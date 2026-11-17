@@ -35,7 +35,7 @@ import { parseSidekickViewerQuery } from "@/lib/sidekick-viewer";
  * itself once it has loaded, so nothing awaits between a click and a
  * `window.open`. `document.title` is set from the name on the query before any
  * of that, because the native title bar is the only chrome a viewer window has
- * and it should never read "Player One" while the file loads.
+ * and it should never read the product name while the file loads.
  *
  * A page (`kind=url`) is the other thing the chat previews: what `preview_url`
  * puts in the URL pane beside the chat on the site -- a hosted site, a form,

@@ -13,7 +13,7 @@ import { DEFAULT_THEME_COLOR } from "./spec.js";
 // that the navy header's (rulings B2 and B3), and before that the accent and a
 // beige background.
 
-const base = { siteName: "Player One", siteDescription: "AI you get to keep.", version: 1, hasIconAssets: false };
+const base = { siteName: "Arc", siteDescription: "AI you get to keep.", version: 1, hasIconAssets: false };
 
 describe("web manifest colours", () => {
   it("are the light page neutral", () => {
@@ -42,7 +42,7 @@ describe("web manifest colours", () => {
 });
 
 describe("brand source and the retired Branding colours (B66)", () => {
-  const settings = { siteName: "Player One", siteDescription: "AI you get to keep." };
+  const settings = { siteName: "Arc", siteDescription: "AI you get to keep." };
   // Settings as an older file may still hold them: readSiteSettings drops them,
   // and a caller that passes them anyway must not reach the brand.
   const coloured = { ...settings, topbarColor: "#232351", accentColor: "#5354d8" } as typeof settings;
@@ -65,7 +65,7 @@ describe("brand source and the retired Branding colours (B66)", () => {
 });
 
 describe("brand source and the retired topbar wordmark (B69)", () => {
-  const settings = { siteName: "Player One", siteDescription: "AI you get to keep." };
+  const settings = { siteName: "Arc", siteDescription: "AI you get to keep." };
   // An older settings file may still hold the wordmark: readSiteSettings drops
   // it, and a caller that passes it anyway must not reach the brand.
   const withWordmark = { ...settings, topbarLogoDataUrl: "data:image/png;base64,iVBORw0KGgo=" } as typeof settings;

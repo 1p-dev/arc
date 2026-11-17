@@ -996,11 +996,14 @@ export const LEGACY_HOST_SITE_SHIM_FILE = "__easy.js";
 export const LEGACY_HOST_SITE_SHIM_GLOBAL = "Easy";
 
 /**
- * The product's default site name before the rename, which every Branding save
- * on an older build stored. A site still named it never chose a name
- * (`branding/defaults.ts` and the UI's `generate-icon.ts`).
+ * The product's default site names before the current one, which every
+ * Branding save on an older build stored: "Easy" (ruling 45) and "Player One"
+ * (until the product became Arc, 17 Nov 2026). A site still named one of them
+ * never chose a name: it reads as the current default, Arc, and keeps the
+ * product's icon (`branding/defaults.ts`, `platform/site-settings.ts` and the
+ * UI's `generate-icon.ts`). The list only grows: a name is never taken off it.
  */
-export const LEGACY_DEFAULT_SITE_NAMES: readonly string[] = ["Easy"];
+export const LEGACY_DEFAULT_SITE_NAMES: readonly string[] = ["Easy", "Player One"];
 
 // ---------------------------------------------------------------------------
 // The web UI's browser storage. The UI imports these by a relative path, as it

@@ -2,19 +2,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PRODUCT_APPLE_TOUCH_ICON_URL,
   PRODUCT_FAVICON_URL,
-  isDefaultSiteName,
   updateAppIcons,
 } from "@/lib/generate-icon";
+import { DEFAULT_SITE_NAME, isDefaultSiteName } from "@/lib/default-site-name";
 
-// Every Branding save on an older build stored the old product name as the
-// site name (operator ruling 45). Such a site never chose a name, so it keeps
-// the product's icon, as runtime/src/branding/defaults.ts decides on the server.
+// Every Branding save on an older build stored the product's name of the day as
+// the site name ("Easy" under ruling 45, then "Player One"). Such a site never
+// chose a name, so it keeps the product's icon, as
+// runtime/src/branding/defaults.ts decides on the server.
 describe("the default site name", () => {
-  it("is the product's name, before and after the rename, and nothing else", () => {
-    for (const name of ["", "Player One", "  Player One  ", "Easy", " Easy "]) {
+  it("is Arc, and the two names before it still count as the default, and nothing else", () => {
+    expect(DEFAULT_SITE_NAME).toBe("Arc");
+    for (const name of ["", "Arc", "  Arc  ", "Player One", "  Player One  ", "Easy", " Easy "]) {
       expect(isDefaultSiteName(name), name).toBe(true);
     }
-    for (const name of ["Acme", "Easy Co", "easy", "Player Two"]) {
+    for (const name of ["Acme", "Easy Co", "easy", "Player Two", "Player One Co", "Arcade"]) {
       expect(isDefaultSiteName(name), name).toBe(false);
     }
   });
@@ -62,7 +64,7 @@ describe("updateAppIcons independent branding assets", () => {
     );
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
 
-    for (const siteName of ["Player One", "", "Easy"]) {
+    for (const siteName of ["Arc", "Player One", "", "Easy"]) {
       await updateAppIcons(siteName, "Description", false, "https://gateway.test/__branding__", "44", true);
 
       const icons = [...document.querySelectorAll<HTMLLinkElement>('link[rel="icon"]')];
@@ -82,7 +84,7 @@ describe("updateAppIcons independent branding assets", () => {
   });
 
   it("keeps a default-named site's own uploaded icon ahead of the product's", async () => {
-    await updateAppIcons("Player One", "Description", true, "https://gateway.test/__branding__", "45", true);
+    await updateAppIcons("Arc", "Description", true, "https://gateway.test/__branding__", "45", true);
 
     expect(document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.href)
       .toBe("https://gateway.test/__branding__/favicon.png?v=45");

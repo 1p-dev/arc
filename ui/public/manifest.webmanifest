@@ -1,6 +1,6 @@
 {
-  "name": "Player One",
-  "short_name": "Player One",
+  "name": "Arc",
+  "short_name": "Arc",
   "description": "AI agent orchestration platform",
   "start_url": "/",
   "display": "standalone",

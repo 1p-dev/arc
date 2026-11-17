@@ -14,7 +14,7 @@ vi.mock("@/components/AvatarCropDialog", () => ({
 vi.mock("@/contexts/SiteSettingsContext", () => ({
   useSiteSettings: () => ({
     settings: {
-      siteName: "Player One",
+      siteName: "Arc",
       siteDescription: "AI agent orchestration platform",
       hasSiteLogo: true,
       hasSiteIcon: false,
@@ -95,7 +95,7 @@ describe("BrandingSettingsForm image handling", () => {
     expect(screen.getByRole("heading", { name: "Identity" })).toBeInTheDocument();
     expect(screen.getByLabelText("Display logo image file")).toBeInTheDocument();
     expect(screen.getByLabelText("App icon image file")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Player One")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Arc")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("AI agent orchestration platform")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Save branding/ }));
@@ -104,7 +104,8 @@ describe("BrandingSettingsForm image handling", () => {
     for (const key of ["topbarColor", "accentColor", "topbarIconColor"]) {
       expect(patch).not.toHaveProperty(key);
     }
-    expect(patch).toMatchObject({ siteName: "Player One", siteDescription: "AI agent orchestration platform" });
+    // The default name is not saved as a name: the runtime stores none, and the site reads as Arc.
+    expect(patch).toMatchObject({ siteName: "", siteDescription: "AI agent orchestration platform" });
   });
 
   it("has no topbar logo control, and Save sends no topbarLogoDataUrl (retired on 2026-10-13, B69)", async () => {
@@ -142,5 +143,28 @@ describe("BrandingSettingsForm image handling", () => {
     const patch = (update.mock.calls[0] as unknown as [Record<string, unknown>])[0];
     expect(patch).toMatchObject({ siteLogoDataUrl: DISPLAY, siteIconDataUrl: ICON });
     expect(patch).not.toHaveProperty("topbarLogoDataUrl");
+  });
+
+  it("saves a name the operator typed, and never saves the default as a name", async () => {
+    const update = vi.fn(() => Promise.resolve());
+    state.update = update;
+    render(<BrandingSettingsForm />);
+    const field = screen.getByPlaceholderText("Arc");
+    const save = () => fireEvent.click(screen.getByRole("button", { name: /Save branding/ }));
+    const sentName = (call: number) => (update.mock.calls[call] as unknown as [Record<string, unknown>])[0].siteName;
+
+    // The site's own name goes through as typed.
+    fireEvent.change(field, { target: { value: "  Acme Desk  " } });
+    save();
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+    expect(sentName(0)).toBe("Acme Desk");
+
+    // The default, an older default and a blank all mean "no name": the runtime stores none.
+    for (const [index, typed] of ["Arc", "Player One", "Easy", "   "].entries()) {
+      fireEvent.change(field, { target: { value: typed } });
+      save();
+      await waitFor(() => expect(update).toHaveBeenCalledTimes(index + 2));
+      expect(sentName(index + 1), JSON.stringify(typed)).toBe("");
+    }
   });
 });

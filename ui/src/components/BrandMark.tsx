@@ -1,3 +1,4 @@
+import { DEFAULT_SITE_NAME } from "@/lib/default-site-name";
 import { cn } from "@/lib/utils";
 
 interface BrandMarkProps {
@@ -15,7 +16,7 @@ export function BrandMark({
   textClassName,
   roundedClassName = "rounded-lg",
 }: BrandMarkProps) {
-  const fallback = (name || "Player One").charAt(0).toUpperCase();
+  const fallback = (name || DEFAULT_SITE_NAME).charAt(0).toUpperCase();
 
   return (
     <div

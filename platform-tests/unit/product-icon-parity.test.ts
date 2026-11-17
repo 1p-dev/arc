@@ -20,11 +20,13 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_SITE_NAME as RUNTIME_DEFAULT_SITE_NAME,
   PRODUCT_FAVICON_SVG as RUNTIME_FAVICON,
   PRODUCT_ICON_SVG as RUNTIME_ICON,
   fallbackIconSvg,
   isDefaultSiteName,
 } from "../../runtime/src/branding/defaults.ts";
+import { DEFAULT_SITE_NAME as UI_DEFAULT_SITE_NAME, isDefaultSiteName as uiIsDefaultSiteName } from "../../ui/src/lib/default-site-name.ts";
 import { PLAYER_ONE_MARK_DATA_URI, PLAYER_ONE_MARK_SVG } from "../../ui/src/lib/player-one-mark.ts";
 
 const repo = (relative: string) => fileURLToPath(new URL(`../../${relative}`, import.meta.url));
@@ -63,7 +65,7 @@ describe("the product icon", () => {
   });
 
   it("is what a site with no icon gets while it keeps the default name, and only then", () => {
-    for (const name of ["", "Player One", "  Player One  "]) {
+    for (const name of ["", "Arc", "  Arc  ", "Player One", "  Player One  ", "Easy"]) {
       expect(isDefaultSiteName(name), name).toBe(true);
       expect(fallbackIconSvg(name), name).toBe(RUNTIME_ICON);
       expect(fallbackIconSvg(name, "favicon"), name).toBe(RUNTIME_FAVICON);
@@ -72,6 +74,13 @@ describe("the product icon", () => {
       const acme = fallbackIconSvg("Acme", use);
       expect(acme).not.toBe(RUNTIME_ICON);
       expect(acme).toContain(">A</text>");
+    }
+  });
+
+  it("is the same default site name and the same defaults in the runtime and in the UI's copy", () => {
+    expect(UI_DEFAULT_SITE_NAME).toBe(RUNTIME_DEFAULT_SITE_NAME);
+    for (const name of ["", "Arc", "  Arc  ", "Player One", "Easy", "Acme", "Player Two", "Arcade"]) {
+      expect(uiIsDefaultSiteName(name), name).toBe(isDefaultSiteName(name));
     }
   });
 });

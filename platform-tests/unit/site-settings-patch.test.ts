@@ -53,7 +53,7 @@ describe("site settings defaults", () => {
   it("answers the built-in defaults before anything is written", async () => {
     const settings = await readSiteSettings(stateDir);
     expect(settings).toEqual({
-      siteName: "Player One",
+      siteName: "Arc",
       siteDescription: "AI agent orchestration platform",
     });
   });
@@ -143,7 +143,7 @@ describe("a site settings patch", () => {
   it("falls back to the default rather than storing a blank required field", async () => {
     await writeSiteSettings(stateDir, { siteName: "Acme" });
     const blanked = await writeSiteSettings(stateDir, { siteName: "   " });
-    expect(blanked.siteName).toBe("Player One");
+    expect(blanked.siteName).toBe("Arc");
   });
 });
 

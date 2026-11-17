@@ -126,7 +126,7 @@ describe("branding/manifest", () => {
   it("lists the product's PNG icons from the UI for a default-named site with no icon of its own", () => {
     // The operator's approved red logomark, built into ui/public: the installed
     // app wears it, not the drawn /__branding__/icon.svg.
-    for (const siteName of ["", "Player One", "  Player One  ", ...LEGACY_DEFAULT_SITE_NAMES]) {
+    for (const siteName of ["", "Arc", "  Arc  ", "Player One", "  Player One  ", ...LEGACY_DEFAULT_SITE_NAMES]) {
       const m = buildWebManifest({ siteName, siteDescription: "d", version: 7, hasIconAssets: false });
       expect(m.icons, siteName).toEqual([
         { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
@@ -137,7 +137,7 @@ describe("branding/manifest", () => {
   });
 
   it("keeps a default-named site's own uploaded icon ahead of the product's", () => {
-    const m = buildWebManifest({ siteName: "Player One", siteDescription: "d", version: 8, hasIconAssets: true });
+    const m = buildWebManifest({ siteName: "Arc", siteDescription: "d", version: 8, hasIconAssets: true });
     const icons = m.icons as Array<{ src: string }>;
     expect(icons.map((i) => i.src)).toEqual(
       ICONS.filter((i) => i.purpose).map((i) => `/__branding__/${i.file}?v=8`),
@@ -679,6 +679,33 @@ describe("branding/reconcile", () => {
     expect(manifest.icons).toEqual(PRODUCT_MANIFEST_ICONS);
 
     // Once rewritten, the next boot is the usual no-op.
+    expect((await reconcileBranding(dir, src)).regenerated).toBe(false);
+  });
+
+  it("rewrites, once, the manifest an install wrote while Player One was the product's name, as Arc", async () => {
+    // The install's files as that build left them: a stored name and the hosted
+    // manifest made from it.
+    await materialiseBranding(
+      dir,
+      brandSourceFromSettings({ siteName: "Player One", siteDescription: "desc", updatedAt: 4 }),
+    );
+    const before = JSON.parse(await fs.readFile(brandingFile(dir, MANIFEST_FILE), "utf-8"));
+    expect(before.name).toBe("Player One");
+    await fs.writeFile(
+      path.join(dir, "site-settings.json"),
+      JSON.stringify({ siteName: "Player One", siteDescription: "desc", updatedAt: 4 }),
+    );
+
+    // This build reads that name as the default, which is Arc, and the boot
+    // reconcile sees a different brand.
+    const src = brandSourceFromSettings(await readSiteSettings(dir));
+    expect(src.siteName).toBe("Arc");
+    expect((await reconcileBranding(dir, src)).regenerated).toBe(true);
+    const manifest = JSON.parse(await fs.readFile(brandingFile(dir, MANIFEST_FILE), "utf-8"));
+    expect(manifest.name).toBe("Arc");
+    expect(manifest.short_name).toBe("Arc");
+    expect(manifest.icons).toEqual(PRODUCT_MANIFEST_ICONS);
+
     expect((await reconcileBranding(dir, src)).regenerated).toBe(false);
   });
 });

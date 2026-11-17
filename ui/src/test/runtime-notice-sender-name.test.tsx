@@ -126,7 +126,7 @@ describe("the sender of a message the runtime wrote", () => {
   it("is the installation, not a sender called Agent", () => {
     renderRow(storedRow({ kind: "inter_session", sourceTool: "subagent_orphan_recovery" }));
 
-    expect(screen.getByText("Player One")).toBeInTheDocument();
+    expect(screen.getByText("Arc")).toBeInTheDocument();
     expect(screen.queryByText("Agent")).toBeNull();
     // The operator did not write it either.
     expect(screen.queryByText("Operator")).toBeNull();
@@ -138,7 +138,7 @@ describe("the sender of a message the runtime wrote", () => {
     ));
 
     await waitFor(() => expect(screen.getByText("Acme Desk")).toBeInTheDocument());
-    expect(screen.queryByText("Player One")).toBeNull();
+    expect(screen.queryByText("Arc")).toBeNull();
     expect(screen.queryByText("Agent")).toBeNull();
   });
 
@@ -148,6 +148,6 @@ describe("the sender of a message the runtime wrote", () => {
     );
 
     expect(screen.getByRole("button", { name: "General" })).toBeInTheDocument();
-    expect(screen.queryByText("Player One")).toBeNull();
+    expect(screen.queryByText("Arc")).toBeNull();
   });
 });

@@ -6,6 +6,7 @@
  */
 
 import { LEGACY_DEFAULT_SITE_NAMES } from "../canon/legacy-names.js";
+import { PRODUCT_NAME } from "../canon/product-name.js";
 
 export function escapeXml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -36,12 +37,12 @@ export const PRODUCT_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox
 export const PRODUCT_FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${ICON_ARTWORK}</svg>`;
 
 /** The product's own name, which a site carries until the operator names it. */
-export const DEFAULT_SITE_NAME = "Player One";
+export const DEFAULT_SITE_NAME = PRODUCT_NAME;
 
 /**
  * Site names that mean the operator never named the site: the default, and the
- * default before the rename, which every Branding save on an older build
- * stored (operator ruling 45).
+ * defaults before it ("Easy", then "Player One"), which every Branding save on
+ * an older build stored (operator ruling 45; `LEGACY_DEFAULT_SITE_NAMES`).
  */
 const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", DEFAULT_SITE_NAME, ...LEGACY_DEFAULT_SITE_NAMES]);
 

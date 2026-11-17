@@ -40,6 +40,7 @@ import { OPEN_MENU_KEY, isNewChatPath, sidebarMenuStateForPath, sidebarNavItemsF
 import { SidebarRecentChats } from "./recent-chats/SidebarRecentChats";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 import { usePanelsOpen } from "@/lib/panels-open-store";
+import { DEFAULT_SITE_NAME } from "@/lib/default-site-name";
 
 /** The one icon's holder: 10px down, in the chat's 52px lane and over the title row. */
 const TOGGLE_HOLDER_CLASS =
@@ -84,7 +85,7 @@ export default function Sidebar({
   // The wordmark is the tenant's site name, the one the tab title shows
   // (ruling 20: text only, no mark).
   const { settings: siteSettings } = useSiteSettings();
-  const siteName = siteSettings.siteName.trim() || "Player One";
+  const siteName = siteSettings.siteName.trim() || DEFAULT_SITE_NAME;
   const activeFlowRunCount = useActiveFlowRunCount();
   const cancelScheduledNavigationRef = useRef<(() => void) | null>(null);
   useEffect(() => () => {

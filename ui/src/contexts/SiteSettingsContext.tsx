@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { DEFAULT_SITE_NAME, isDefaultSiteName } from "../lib/default-site-name";
 import { updateAppIcons } from "../lib/generate-icon";
 import { setGatewayBaseUrl } from "../lib/agentAvatar";
 import { setProjectAvatarBaseUrl } from "../lib/project-avatar";
@@ -44,14 +45,18 @@ export interface SiteSettings {
 }
 
 const defaults: SiteSettings = {
-  siteName: "Player One",
+  siteName: DEFAULT_SITE_NAME,
   siteDescription: "AI agent orchestration platform",
 };
 
 function normaliseSettings(raw: unknown): SiteSettings {
   const value = raw && typeof raw === "object" ? raw as Partial<SiteSettings> : {};
+  // A name that is one of the product's default names ("Player One" and "Easy"
+  // are the older ones) is no name: an older runtime still sends it, and it
+  // shows as the product's own, as the runtime now reads it.
+  const siteName = typeof value.siteName === "string" ? value.siteName.trim() : "";
   const settings: SiteSettings = {
-    siteName: typeof value.siteName === "string" && value.siteName.trim() ? value.siteName.trim() : defaults.siteName,
+    siteName: siteName && !isDefaultSiteName(siteName) ? siteName : defaults.siteName,
     siteDescription: typeof value.siteDescription === "string" && value.siteDescription.trim() ? value.siteDescription.trim() : defaults.siteDescription,
   };
   if (typeof value.siteLogoDataUrl === "string" && value.siteLogoDataUrl) settings.siteLogoDataUrl = value.siteLogoDataUrl;

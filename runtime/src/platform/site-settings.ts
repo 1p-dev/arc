@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { materialiseBranding, type BrandingIndex } from "../branding/materialise.js";
 import { brandSourceFromSettings } from "../branding/source.js";
+import { DEFAULT_SITE_NAME, isDefaultSiteName } from "../branding/defaults.js";
 import { LEGACY_DEFAULT_SITE_NAMES } from "../canon/legacy-names.js";
 
 /**
@@ -31,7 +32,7 @@ type LegacyOperatorSiteSettingKey = (typeof LEGACY_OPERATOR_SITE_SETTING_KEYS)[n
 export type LegacyOperatorSiteSettings = { userName?: string; userRole?: string; userAvatarDataUrl?: string };
 
 const DEFAULT_SITE_SETTINGS: SiteSettings = {
-  siteName: "Player One",
+  siteName: DEFAULT_SITE_NAME,
   siteDescription: "AI agent orchestration platform",
 };
 
@@ -239,8 +240,9 @@ function readCurrentDefaultSiteName(siteName: string): string {
 function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
   const value = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const settings: StoredSiteSettings = {
-    // A site name saved as an older build's default ("Easy") is the default:
-    // it reads as this build's, in the title and manifest too (ruling 45).
+    // A site name saved as an older build's default ("Easy", "Player One") is
+    // the default: it reads as this build's, in the title and manifest too
+    // (ruling 45; `LEGACY_DEFAULT_SITE_NAMES`).
     siteName: readCurrentDefaultSiteName(cleanString(value.siteName, DEFAULT_SITE_SETTINGS.siteName, 80)),
     siteDescription: cleanString(value.siteDescription, DEFAULT_SITE_SETTINGS.siteDescription, 240),
   };
@@ -350,7 +352,15 @@ export async function writeSiteSettings(stateDir: string, patch: SiteSettingsPat
   }
 
   const next = normaliseSiteSettings({ ...merged, updatedAt: Date.now() });
-  await writeJsonFile(siteSettingsPath(stateDir), { ...next, ...legacy });
+  // The default name is never stored. A site that has not chosen a name reads
+  // as whatever this build calls the product, so a file that held the literal
+  // would pin the old name the next time the product is renamed, and look like
+  // a name the operator chose. An operator's own name is kept.
+  const stored: Record<string, unknown> = { ...next };
+  if (isDefaultSiteName(next.siteName)) {
+    delete stored.siteName;
+  }
+  await writeJsonFile(siteSettingsPath(stateDir), { ...stored, ...legacy });
   // Regenerate the hosted branding assets (resized logo + favicon/icon set +
   // web manifest) from the new brand so /__branding__ serves current files.
   // Best-effort: a transcode failure must never fail the settings save.

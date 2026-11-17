@@ -1,4 +1,4 @@
-import { LEGACY_DEFAULT_SITE_NAMES } from "../../../runtime/src/canon/legacy-names.js";
+import { DEFAULT_SITE_NAME, isDefaultSiteName } from "./default-site-name";
 import { setIconLink } from "./favicon/favicon-links";
 
 /**
@@ -19,20 +19,7 @@ export const APP_ICON_BACKGROUND = "#262523";
 export const APP_ICON_FOREGROUND = "#FCFCFA";
 const BG = APP_ICON_BACKGROUND;
 const FG = APP_ICON_FOREGROUND;
-const DEFAULT_NAME = "Player One";
 const DEFAULT_DESCRIPTION = "AI agent orchestration platform";
-
-/**
- * Site names that mean the operator never named the site
- * (runtime/src/branding/defaults.ts): the default, and the default before the
- * rename, which every Branding save on an older build stored.
- */
-const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", DEFAULT_NAME, ...LEGACY_DEFAULT_SITE_NAMES]);
-
-/** True when the site still carries the product's own (default) name. */
-export function isDefaultSiteName(siteName: string | undefined): boolean {
-  return DEFAULT_SITE_NAMES.has((siteName ?? "").trim());
-}
 
 /** Generate an SVG app icon with a single letter on a near-black rounded-rect. */
 export function generateIconSvg(letter: string): string {
@@ -106,14 +93,14 @@ function generateOgImageDataUrl(
         ctx.font = "700 118px system-ui, -apple-system, Segoe UI, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText((siteName || DEFAULT_NAME).charAt(0).toUpperCase(), 228, 247);
+        ctx.fillText((siteName || DEFAULT_SITE_NAME).charAt(0).toUpperCase(), 228, 247);
       }
 
       ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
       ctx.fillStyle = "#111827";
       ctx.font = "700 76px system-ui, -apple-system, Segoe UI, sans-serif";
-      ctx.fillText(siteName || DEFAULT_NAME, 352, 234, 660);
+      ctx.fillText(siteName || DEFAULT_SITE_NAME, 352, 234, 660);
 
       ctx.fillStyle = "#4b5563";
       ctx.font = "400 34px system-ui, -apple-system, Segoe UI, sans-serif";
@@ -222,7 +209,7 @@ export async function updateAppIcons(
     const meta = document.querySelector<HTMLMetaElement>(
       'meta[name="apple-mobile-web-app-title"]',
     );
-    if (meta) meta.content = siteName || "Player One";
+    if (meta) meta.content = siteName || DEFAULT_SITE_NAME;
 
     const ogImage = useHostedLogo
       ? assetUrl("og.svg")
