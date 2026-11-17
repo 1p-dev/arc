@@ -55,6 +55,7 @@ beforeEach(() => {
   resetSessionToldForTest();
   mocks.rows = { [LEAD]: {}, [WORKER]: ROW };
   mocks.append.mockResolvedValue({ ok: true });
+  mocks.lifecycle.mockResolvedValue(undefined);
 });
 
 describe("telling the manager", () => {
