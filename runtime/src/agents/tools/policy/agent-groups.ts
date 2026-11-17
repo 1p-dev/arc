@@ -1,3 +1,4 @@
+import { currentToolNames } from "../../tool-policy-shared.js";
 import {
   MAIN_EXTRA_TOOLS,
   COORDINATOR_TOOLS,
@@ -208,6 +209,9 @@ export function readToolGroup(name: unknown): ToolGroup | null {
  * - Start from the group's profile / allow / alsoAllow / deny.
  * - Union operator `alsoAllow` into the resolved allowlist.
  * - Any tool in operator `deny` is removed from allow/alsoAllow AND added to deny.
+ * - An operator entry under another spelling of a tool (`judge` for `decide`,
+ *   `currentToolName`) is read as the tool's name, so a deny of a retired name
+ *   still removes the tool the template grants.
  * - Deduplicate and return.
  *
  * The resolved shape is stable (sorted) so config diffs are minimal.
@@ -217,8 +221,8 @@ export function resolveTools(
   overrides?: { alsoAllow?: string[]; deny?: string[] },
 ): ResolvedToolConfig {
   const def = GROUP_DEFINITIONS[group];
-  const operatorAllow = overrides?.alsoAllow ?? [];
-  const operatorDeny = overrides?.deny ?? [];
+  const operatorAllow = currentToolNames(overrides?.alsoAllow ?? []);
+  const operatorDeny = currentToolNames(overrides?.deny ?? []);
   const denySet = new Set<string>([...def.deny, ...operatorDeny]);
 
   const exclusiveAllow = def.allow

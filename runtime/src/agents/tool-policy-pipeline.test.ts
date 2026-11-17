@@ -47,7 +47,9 @@ describe("tool-policy-pipeline", () => {
 
   // #658: the warning is where an operator meets a name a rename left behind,
   // so it has to say how to get rid of it everywhere rather than only that it
-  // matches nothing. Both halves are named: the screen and the RPC pair.
+  // matches nothing. Both halves are named: the screen and the RPC pair. A
+  // rename listed in RENAMED_TOOL_ALIASES (`host_site`) no longer reaches it:
+  // the entry is read as the tool's current name.
   test("names the instance-wide removal action in the unknown-entry warning", () => {
     const warnings: string[] = [];
     applyToolPolicyPipeline({
@@ -57,7 +59,7 @@ describe("tool-policy-pipeline", () => {
       warn: (msg) => warnings.push(msg),
       steps: [
         {
-          policy: { allow: ["host_site"] },
+          policy: { allow: ["former_tool_nobody_registers"] },
           label: "agents.main.tools.allow",
           stripPluginOnlyAllowlist: true,
         },

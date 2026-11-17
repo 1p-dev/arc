@@ -33,8 +33,7 @@ export type StoredPolicyList = (typeof STORED_POLICY_LISTS)[number];
  * Old tool names that survive in policy lists after a rename, and the name the
  * tool answers to now. One owner for the fact "this policy entry is the former
  * spelling of a tool that still exists": the preview reports it so an operator
- * removing `host_site` can see that `hosting` is the live name and that the
- * removal takes nothing away.
+ * removing `host_site` can see that `hosting` is the live name.
  *
  * A name belongs here only when the rename is finished: the old name registers
  * nothing, no shipped group template still emits it (which
@@ -47,9 +46,12 @@ export type StoredPolicyList = (typeof STORED_POLICY_LISTS)[number];
  * `agent-tool-reachability-inventory.test.ts` documents each one; calling them
  * retired would advise a removal the next sweep undoes.
  *
- * This is not a dispatch alias either: `normalizeToolName`'s
- * `TOOL_NAME_ALIASES` is what makes a call under an old spelling reach the
- * tool, and nothing here changes dispatch.
+ * A retired name keeps its meaning wherever a policy is read: `TOOL_NAME_ALIASES`
+ * (`tool-policy-shared.ts`) folds every entry here, so the construction filter,
+ * the group merge and the allowlist reader all read a deny of `judge` as a
+ * deny of `decide`, and the stored-policy migration writes the live name in
+ * its place (`agent-tool-config.ts`). A rename must never widen a deny.
+ * This module imports nothing, so that table can read it from anywhere.
  */
 export const RENAMED_TOOL_ALIASES: Readonly<Record<string, string>> = {
   host_site: "hosting",

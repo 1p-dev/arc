@@ -123,12 +123,14 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * stored override on every provisioning sweep, so a tool added to a template
  * reaches an existing agent without touching the override at all.
  *
- * The one thing the migration may take out of a stored list is a name that
- * no longer exists -- a spelling a finished rename retired
- * (`RENAMED_TOOL_ALIASES`, the #658 vocabulary). Those entries match no tool,
- * so removing one changes no agent's access; what it stops is the
- * unknown-entry warning every agent construction emits for ever. Each drop
- * is logged by agent and name.
+ * The one name the migration rewrites in a stored list is a spelling a
+ * finished rename retired (`RENAMED_TOOL_ALIASES`, the #658 vocabulary): it is
+ * written as the tool's current name, so the entry keeps its meaning and the
+ * unknown-entry warning every agent construction emitted for it stops. Until
+ * 2026-11-17 the migration dropped the entry instead, which widened a deny: a
+ * stored `deny: ["judge"]` denied `decide` until the next bump took it out,
+ * and the group template granted `decide` again. Each rewrite is logged by
+ * agent and name.
  *
  * Deliberately NOT classified against the live catalogue. `listTools()` at
  * the moment `loadToolConfigCache` runs is incomplete: the boot primes this
@@ -247,8 +249,8 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
 export const TOOL_CONFIG_VERSION = 25;
 
 /**
- * A name a migration is allowed to take out of a stored override, mapped to
- * the name the tool answers to now.
+ * A name a migration writes as another in a stored override, mapped to the
+ * name the tool answers to now.
  *
  * One owner for the fact "this policy entry is the former spelling of a tool
  * that still exists": `policy/stale-tool-name.ts`, which is also what the
@@ -256,7 +258,7 @@ export const TOOL_CONFIG_VERSION = 25;
  * place there only when the rename is finished -- the old spelling registers
  * nothing, no shipped template emits it (`agent-tool-groups-retired-names.test.ts`
  * enforces that), and the new name registers the same capability -- which is
- * what makes an unattended removal safe.
+ * what makes an unattended rewrite safe.
  */
 function retiredToolNames(): Map<string, string> {
   const retired = new Map<string, string>();
@@ -266,8 +268,8 @@ function retiredToolNames(): Map<string, string> {
   return retired;
 }
 
-/** One name a migration took out of one agent's stored override. */
-type RetiredNameDrop = { agentId: string; name: string; list: StoredPolicyList; liveName: string };
+/** One retired name a migration wrote as the tool's current name in one agent's stored override. */
+type RetiredNameCarry = { agentId: string; name: string; list: StoredPolicyList; liveName: string };
 
 /** One stored group name a migration wrote as the name its group has now. */
 type FormerGroupRename = { agentId: string; formerGroup: string; group: string };
@@ -276,18 +278,23 @@ type FormerGroupRename = { agentId: string; formerGroup: string; group: string }
 type CarriedDeny = { agentId: string; name: string; group: string };
 
 /** What `migrateStoredToolConfig` did to the stored map, for the log. */
-type StoredToolConfigChanges = { drops: RetiredNameDrop[]; renames: FormerGroupRename[]; carried: CarriedDeny[] };
+type StoredToolConfigChanges = {
+  retiredNames: RetiredNameCarry[];
+  renames: FormerGroupRename[];
+  carried: CarriedDeny[];
+};
 
 /**
  * Carry the stored `toolConfig` map across a version bump.
  *
  * Everything survives: every agent key, every entry key this module does not
  * know about, and both override lists, in place. Only a retired spelling is
- * filtered out, and only from `alsoAllow` and `deny`. A former group name is
- * written as the name its group has now (`former-group-names.ts`), which
- * resolves to the same tools. `denies` are the dynamic tools the agent's new
- * group would hand it and its former one did not
- * (`former-group-dynamic-tools.ts`); they join its `deny`.
+ * rewritten, as the tool's current name, and only in `alsoAllow` and `deny`: a
+ * deny of the old name still denies the tool, and an allow still grants it.
+ * A former group name is written as the name its group has now
+ * (`former-group-names.ts`), which resolves to the same tools. `denies` are
+ * the dynamic tools the agent's new group would hand it and its former one did
+ * not (`former-group-dynamic-tools.ts`); they join its `deny`.
  *
  * It works on the RAW object rather than on `parseToolConfigMap`'s output on
  * purpose. An entry this build cannot parse -- an unknown group, say -- is
@@ -299,11 +306,11 @@ function migrateStoredToolConfig(
   raw: unknown,
   denies: ReadonlyMap<string, readonly string[]>,
 ): { toolConfig: Record<string, unknown> } & StoredToolConfigChanges {
-  const drops: RetiredNameDrop[] = [];
+  const retiredNames: RetiredNameCarry[] = [];
   const renames: FormerGroupRename[] = [];
   const carried: CarriedDeny[] = [];
   if (!raw || typeof raw !== "object") {
-    return { toolConfig: {}, drops, renames, carried };
+    return { toolConfig: {}, retiredNames, renames, carried };
   }
   const retired = retiredToolNames();
   const out: Record<string, unknown> = {};
@@ -335,24 +342,25 @@ function migrateStoredToolConfig(
       if (!Array.isArray(current)) {
         continue;
       }
-      const kept = current.filter((name) => {
-        if (typeof name !== "string") {
-          return true;
-        }
-        const liveName = retired.get(normaliseStaleToolName(name));
+      let rewrote = false;
+      const next = current.map((name) => {
+        const liveName = typeof name === "string" ? retired.get(normaliseStaleToolName(name)) : undefined;
         if (!liveName) {
-          return true;
+          return name;
         }
-        drops.push({ agentId, name, list, liveName });
-        return false;
+        retiredNames.push({ agentId, name, list, liveName });
+        rewrote = true;
+        return liveName;
       });
-      if (kept.length !== current.length) {
-        entry[list] = kept;
+      if (rewrote) {
+        // One entry per name, sorted like a save from the Tools tab leaves it.
+        const unique = [...new Set(next)];
+        entry[list] = unique.every((name) => typeof name === "string") ? unique.toSorted() : unique;
       }
     }
     out[agentId] = entry;
   }
-  return { toolConfig: out, drops, renames, carried };
+  return { toolConfig: out, retiredNames, renames, carried };
 }
 
 /** A version migration as one update of the file worked it out. */
@@ -388,12 +396,12 @@ function logStoredMigration(migration: ToolConfigMigration): void {
   console.log(
     `[agent-tool-config] migrated v${migration.storedVersion} -> v${TOOL_CONFIG_VERSION}: ` +
       `kept ${Object.keys(migration.map).length} per-agent override(s); ` +
-      `dropped ${migration.drops.length} retired tool name(s)`,
+      `rewrote ${migration.retiredNames.length} retired tool name(s) as the current name`,
   );
-  for (const drop of migration.drops) {
-    console.log(
-      `[agent-tool-config] migrate: ${drop.agentId} -- removed "${drop.name}" from ${drop.list} ` +
-        `(retired spelling of "${drop.liveName}"; it matched no tool, so nothing is taken away)`,
+  for (const carry of migration.retiredNames) {
+    log.info(
+      `migrate: ${carry.agentId} -- "${carry.name}" in ${carry.list} is "${carry.liveName}" now ` +
+        `(a retired spelling of the same tool; the entry keeps its meaning)`,
     );
   }
   for (const rename of migration.renames) {
@@ -413,7 +421,8 @@ function logStoredMigration(migration: ToolConfigMigration): void {
  *
  * Runs the version migration when the stored `toolConfigVersion` is missing
  * or below TOOL_CONFIG_VERSION: every stored group, `alsoAllow` and `deny` is
- * kept, any retired tool spelling is dropped and logged by agent and name,
+ * kept, any retired tool spelling is written as the tool's current name and
+ * logged by agent and name,
  * and the current version is stamped so the migration never runs again. A
  * store already at the current version is not touched, so a second load on a
  * migrated file writes nothing.

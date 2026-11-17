@@ -31,6 +31,7 @@ import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { agentHasLocalResourcePrincipal } from "../../policy/local-resource-principal.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../policy/system-agents.js";
 import { isActiveSandboxMode } from "../../sandbox/sandboxed-agents.js";
+import { currentToolNames } from "../../tool-policy-shared.js";
 import { operatorToolsGrantedTo } from "./operator-tool-grant.js";
 import { holdsTeammateSendInstead, TEAMMATE_TOOL_NAME } from "./teammate-tools.js";
 import type { AgentToolPolicy } from "./visibility.js";
@@ -129,10 +130,12 @@ export function allowlistFromConfig(config: ConfigShape | null, agentId: string)
   if (!tools) {
     return null;
   }
-  const explicitAllow = [...(tools.allow ?? []), ...(tools.alsoAllow ?? [])].filter(
-    (t): t is string => typeof t === "string",
+  // An entry under another spelling of a tool (`judge` for `decide`) means the
+  // tool by its name, in both lists: a rename must never widen a deny.
+  const explicitAllow = currentToolNames(
+    [...(tools.allow ?? []), ...(tools.alsoAllow ?? [])].filter((t): t is string => typeof t === "string"),
   );
-  const deny = new Set(tools.deny ?? []);
+  const deny = new Set(currentToolNames((tools.deny ?? []).filter((t): t is string => typeof t === "string")));
   // `deny: ["*"]` is an explicit deny-all contract. Returning null here
   // would mean "no ceiling" to every allowlist consumer and silently expose
   // plugin tools for a relay-style agent whose id is not literally passthrough.

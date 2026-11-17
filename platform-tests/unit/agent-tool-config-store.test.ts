@@ -22,8 +22,8 @@ import { isKnownGroup, listGroups, readToolGroup } from "../../runtime/src/agent
  * 2026-09-14 ended that -- a bump re-resolves group defaults underneath the
  * overrides, it does not throw them away -- so what is pinned here is the new
  * contract: the migration stamps the current version, KEEPS every stored
- * group, `alsoAllow` and `deny`, and drops only a name a finished rename
- * retired. The digit itself is deliberately not restated; it moves whenever a
+ * group, `alsoAllow` and `deny`, and writes a name a finished rename retired
+ * as the tool's current name. The digit itself is deliberately not restated; it moves whenever a
  * tool joins a provisioning group, and a literal copy of it only ever turned
  * every bump into a red suite.
  */
@@ -88,37 +88,36 @@ describe("TOOL_CONFIG_VERSION migration on load", () => {
     expect(getAgentToolConfig("a")).toEqual(denied);
     expect(getAgentToolConfig("b")).toEqual({ ...widened, deny: [] });
     expect(log).toHaveBeenCalledWith(
-      `[agent-tool-config] migrated v${CURRENT_TOOL_CONFIG_VERSION - 1} -> v${CURRENT_TOOL_CONFIG_VERSION}: kept 2 per-agent override(s); dropped 0 retired tool name(s)`,
+      `[agent-tool-config] migrated v${CURRENT_TOOL_CONFIG_VERSION - 1} -> v${CURRENT_TOOL_CONFIG_VERSION}: kept 2 per-agent override(s); rewrote 0 retired tool name(s) as the current name`,
     );
   });
 
-  it("drops a retired spelling from the lists that hold it and names each drop", () => {
-    // `host_site` is the one finished rename in RENAMED_TOOL_ALIASES: no tool
+  it("writes a retired spelling as the current name in the lists that hold it", () => {
+    // `host_site` is a finished rename in RENAMED_TOOL_ALIASES: no tool
     // registers it, no shipped template emits it, and `hosting` answers to the
-    // same capability. Removing it takes nothing away (#658) -- it is dead
-    // weight that makes every agent construction warn about an unknown entry.
+    // same capability. The entry keeps its meaning under the live name: until
+    // 2026-11-17 it was dropped, and a stored deny of the old name stopped
+    // denying the tool (retired-tool-name-keeps-policy.test.ts).
     writeState({
       toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION - 1,
       toolConfig: {
-        a: { group: "worker", alsoAllow: ["host_site", "oc_cron"], deny: ["Host_Site "] },
-        b: { group: "worker", alsoAllow: ["hosting"], deny: [] },
+        a: { group: "worker", alsoAllow: ["oc_cron", "host_site"], deny: ["Host_Site ", "exec"] },
+        b: { group: "worker", alsoAllow: ["hosting", "host_site"], deny: [] },
       },
     });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
     loadToolConfigCache();
 
-    expect(getAgentToolConfig("a")).toEqual({ group: "worker", alsoAllow: ["oc_cron"], deny: [] });
-    // The live name is not a retired one: an agent that already names it keeps it.
+    expect(getAgentToolConfig("a")).toEqual({ group: "worker", alsoAllow: ["hosting", "oc_cron"], deny: ["exec", "hosting"] });
+    // An agent that already names the live name holds it once.
     expect(getAgentToolConfig("b")).toEqual({ group: "worker", alsoAllow: ["hosting"], deny: [] });
+    expect(readState().toolConfig).toEqual({
+      a: { group: "worker", alsoAllow: ["hosting", "oc_cron"], deny: ["exec", "hosting"] },
+      b: { group: "worker", alsoAllow: ["hosting"], deny: [] },
+    });
     expect(log).toHaveBeenCalledWith(
-      `[agent-tool-config] migrated v${CURRENT_TOOL_CONFIG_VERSION - 1} -> v${CURRENT_TOOL_CONFIG_VERSION}: kept 2 per-agent override(s); dropped 2 retired tool name(s)`,
-    );
-    expect(log).toHaveBeenCalledWith(
-      '[agent-tool-config] migrate: a -- removed "host_site" from alsoAllow (retired spelling of "hosting"; it matched no tool, so nothing is taken away)',
-    );
-    expect(log).toHaveBeenCalledWith(
-      '[agent-tool-config] migrate: a -- removed "Host_Site " from deny (retired spelling of "hosting"; it matched no tool, so nothing is taken away)',
+      `[agent-tool-config] migrated v${CURRENT_TOOL_CONFIG_VERSION - 1} -> v${CURRENT_TOOL_CONFIG_VERSION}: kept 2 per-agent override(s); rewrote 3 retired tool name(s) as the current name`,
     );
   });
 
@@ -135,7 +134,7 @@ describe("TOOL_CONFIG_VERSION migration on load", () => {
   it("leaves an entry this build cannot parse on disk rather than deleting it", () => {
     // An unknown group is ignored in memory (parseToolConfigMap), but it is
     // still the operator's data and a newer build may know the name. The
-    // migration rewrites only the names it drops.
+    // migration rewrites only the retired names it carries.
     writeState({
       toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION - 1,
       toolConfig: { odd: { group: "wizard", alsoAllow: ["x"] } },
@@ -196,7 +195,7 @@ describe("TOOL_CONFIG_VERSION migration on load", () => {
     expect(getAllAgentToolConfigs()).toEqual({});
     expect(readState()).toEqual({ toolConfig: {}, toolConfigVersion: CURRENT_TOOL_CONFIG_VERSION });
     expect(log).toHaveBeenCalledWith(
-      `[agent-tool-config] migrated v0 -> v${CURRENT_TOOL_CONFIG_VERSION}: kept 0 per-agent override(s); dropped 0 retired tool name(s)`,
+      `[agent-tool-config] migrated v0 -> v${CURRENT_TOOL_CONFIG_VERSION}: kept 0 per-agent override(s); rewrote 0 retired tool name(s) as the current name`,
     );
   });
 });
