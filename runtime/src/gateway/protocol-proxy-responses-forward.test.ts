@@ -239,7 +239,9 @@ beforeEach(() => {
   inference.run.mockReset();
   inference.resolve.mockReset();
   providers.forward.mockReset();
-  providers.forward.mockImplementation(({ provider }: { provider: string }) => (provider === "acme" ? ACME : undefined));
+  providers.forward.mockImplementation(({ provider }: { provider: string }) =>
+    provider === "acme" ? ACME : undefined,
+  );
   effort.takesNone.mockReturnValue(false);
   reply = () => streamed(sse([{ type: "response.created", response: { id: "resp_1" } }, COMPLETED]), 64);
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
@@ -330,10 +332,12 @@ describe("a Responses request to a provider that forwards it", () => {
     expect(res.statusCode).toBe(200);
     expect(sent).toHaveLength(1);
     expect(sent[0]?.url).toBe(url);
+    // The caller's own JSON, less the route's edits (the model id, the scoped session) and the provider's own field.
     expect(sent[0]?.body).toEqual({
       ...request,
       model: row.model.id,
       prompt_cache_key: scopePromptCacheKey(KEY_A.id, SESSION),
+      acme_tenant: "operator-tenant",
     });
   });
 
@@ -531,8 +535,8 @@ describe("a Responses request to a provider that forwards it", () => {
       new Response(
         JSON.stringify({
           error: {
-            message: "line one\norg-DeF456 and proj_Xyz9 with key sk-proj-abcd1234wxyz",
-            nested: ["\torg-GhI789"],
+            message: "line one\nacct-DeF456 and tenant_Xyz9 with key-abcd1234wxyz",
+            nested: ["\tacct-GhI789"],
           }, // secret-scan-ok: test fixture
         }),
         { status: 400, headers: { "content-type": "application/json" } },

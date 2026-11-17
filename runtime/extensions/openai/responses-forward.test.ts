@@ -63,9 +63,9 @@ describe("the OpenAI API's forward", () => {
   it("takes a request to a row on the Responses wire, streaming or not, and no other", () => {
     expect(forward.forwards({ model: API_ROW, body: {} })).toBe(true);
     expect(forward.forwards({ model: API_ROW, body: { stream: true } })).toBe(true);
-    expect(forward.forwards({ model: { ...API_ROW, api: "openai-completions" } as ProviderRuntimeModel, body: {} })).toBe(
-      false,
-    );
+    expect(
+      forward.forwards({ model: { ...API_ROW, api: "openai-completions" } as ProviderRuntimeModel, body: {} }),
+    ).toBe(false);
   });
 
   it("sends to the row's own base URL", () => {
@@ -73,9 +73,9 @@ describe("the OpenAI API's forward", () => {
     expect(forward.upstreamUrl({ ...API_ROW, baseUrl: "https://proxy.example/v1/" } as ProviderRuntimeModel)).toBe(
       "https://proxy.example/v1/responses",
     );
-    expect(forward.upstreamUrl({ ...API_ROW, baseUrl: "https://proxy.example/v1/responses" } as ProviderRuntimeModel)).toBe(
-      "https://proxy.example/v1/responses",
-    );
+    expect(
+      forward.upstreamUrl({ ...API_ROW, baseUrl: "https://proxy.example/v1/responses" } as ProviderRuntimeModel),
+    ).toBe("https://proxy.example/v1/responses");
   });
 
   it("sends the client's identity and what it declares, and the session ids, and nothing that steers or authenticates", () => {
@@ -130,12 +130,15 @@ describe("the ChatGPT backend's forward", () => {
       "https://user:pass@chatgpt.com/backend-api", // secret-scan-ok: test fixture
       "not a url",
     ]) {
-      expect(forward.forwards({ model: { ...CHATGPT_ROW, baseUrl: moved } as ProviderRuntimeModel, body: { stream: true } })).toBe(
-        false,
-      );
+      expect(
+        forward.forwards({ model: { ...CHATGPT_ROW, baseUrl: moved } as ProviderRuntimeModel, body: { stream: true } }),
+      ).toBe(false);
     }
     expect(
-      forward.forwards({ model: { ...CHATGPT_ROW, api: "openai-responses" } as ProviderRuntimeModel, body: { stream: true } }),
+      forward.forwards({
+        model: { ...CHATGPT_ROW, api: "openai-responses" } as ProviderRuntimeModel,
+        body: { stream: true },
+      }),
     ).toBe(false);
   });
 
@@ -190,7 +193,14 @@ describe("the ChatGPT backend's forward", () => {
       "session-id": "p1-scoped",
       "x-codex-turn-state": "turn-state-1",
     });
-    for (const name of ["authorization", "x-api-key", "openai-organization", "openai-project", "session_id", "cookie"]) {
+    for (const name of [
+      "authorization",
+      "x-api-key",
+      "openai-organization",
+      "openai-project",
+      "session_id",
+      "cookie",
+    ]) {
       expect(headers).not.toHaveProperty(name);
     }
     expect(headers?.["chatgpt-account-id"]).not.toBe("acct-someone-else");

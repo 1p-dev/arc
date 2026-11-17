@@ -4,12 +4,7 @@ import { stripReasoningEffort, takesNoReasoningEffort } from "../agents/reasonin
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { parsePromptCacheKey, scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
 import { isObject, type JsonObject, ProtocolRequestError, type ProxyUsageKey } from "./protocol-proxy-shared.js";
-import {
-  emptyPromptSummary,
-  summarisePrompt,
-  type PromptPart,
-  type PromptSummary,
-} from "./usage-db/prompt-summary.js";
+import { emptyPromptSummary, summarisePrompt, type PromptPart, type PromptSummary } from "./usage-db/prompt-summary.js";
 
 /**
  * The route's half of the Responses forward (protocol-proxy-responses-forward.ts):
@@ -272,7 +267,6 @@ export function summariseResponsesPrompt(body: JsonObject, callingKey: ProxyUsag
   }
 }
 
-
 /** Cuts what is the operator's own out of every string of a parsed refusal, at any depth. */
 function redactStrings(value: unknown, redact: (text: string) => string): unknown {
   if (typeof value === "string") {
@@ -300,11 +294,7 @@ function redactStrings(value: unknown, redact: (text: string) => string): unknow
  * whatever its content type says (a gateway's HTML error page, a body cut at
  * the cap) is replaced by the generic error with the same status.
  */
-export function refusalForCaller(params: {
-  status: number;
-  text: string;
-  redact?: (text: string) => string;
-}): {
+export function refusalForCaller(params: { status: number; text: string; redact?: (text: string) => string }): {
   status: number;
   text: string;
   replaced: boolean;
