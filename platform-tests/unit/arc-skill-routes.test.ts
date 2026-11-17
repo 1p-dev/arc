@@ -258,7 +258,8 @@ describe("arc skill routes", () => {
     expect(clone).toContain("**No link back:** nothing you copied names the original's labels, folders or files.");
     // Test arc of 2026-11-13: main founded the clone itself, so two sessions wrote in its folder.
     expect(clone).toContain("The new division's memory space is the main chat's to make, since only it holds `memory_system_create`");
-    expect(clone).toContain("you mint its id and write its line in `ARC.md`, its folder, its arc-repo area and its own `goal.md`, with the memory space your directive names");
+    // The id comes with the start (`arcDivision`), so the new manager records its division and mints nothing.
+    expect(clone).toContain("set your division up as `arc-new-team` says, under the id you were started with: write its line in `ARC.md`, its folder, its arc-repo area and its own `goal.md`, with the memory space your directive names");
     expect(read("skill-data/arc-manager")).toContain("`arc-clone-division`");
   });
 
