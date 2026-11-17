@@ -372,7 +372,7 @@ export async function runTeammateReparent(
       idempotencyKey,
     );
     if (!isMoveDone(result)) {
-      const why = "error" in result ? result.error : result.status;
+      const why = result.error;
       return {
         status: result.status,
         error:
