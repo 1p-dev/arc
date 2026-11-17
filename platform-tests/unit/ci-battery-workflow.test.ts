@@ -1605,6 +1605,97 @@ describe("the battery never runs on a tag, a push, a pull request or a schedule"
   });
 });
 
+describe("a boot-only dispatch starts no GitHub-hosted job", () => {
+  // Frank, 2026-11-17: before each release tag the release lane dispatches the
+  // boot rehearsal ALONE, on mai-battery-docker, so it spends no GitHub-hosted
+  // minutes. The runner gate has no Docker, so this is where the rehearsal
+  // runs. `only=boot` derives an empty matrix, and the lane job, the one job
+  // that can land on a hosted runner, is gated on a matrix with entries.
+  const runStep = (name: string, env: Record<string, string>) => {
+    const dir = tempTree();
+    const script = join(dir, "step.sh");
+    writeFileSync(script, `set -eo pipefail\n${workflowStep(name)}\n`);
+    const output = join(dir, "github-output");
+    writeFileSync(output, "");
+    const r = shAny(script, [], ROOT, { GITHUB_OUTPUT: output, RUNNER_TEMP: dir, ...env });
+    return { ...r, output: readFileSync(output, "utf8") };
+  };
+  /** Each job's `runs-on:` and `if:`, as battery.yml spells them. */
+  const jobs = () => {
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    const out: Record<string, { runsOn?: string; if?: string }> = {};
+    for (const m of yaml.slice(yaml.indexOf("\njobs:\n")).matchAll(/^ {2}(\w+):\n((?:(?: {4}.*)?\n)*)/gm)) {
+      out[m[1]!] = {
+        runsOn: /^ {4}runs-on: (.+)$/m.exec(m[2]!)?.[1],
+        if: /^ {4}if: (.+)$/m.exec(m[2]!)?.[1],
+      };
+    }
+    return out;
+  };
+
+  it("is a dispatch input, `all` unless asked", () => {
+    expect(readFileSync(WORKFLOW, "utf8")).toMatch(
+      /\n {6}only:\n(?: {8}.*\n)*? {8}type: choice\n {8}default: 'all'\n {8}options: \['all', 'boot'\]\n/,
+    );
+  });
+
+  it("derives no matrix, even where each lane would run against its own last pass", () => {
+    const r = runStep("Derive the matrix from scripts/test-all.sh", {
+      BATTERY_ONLY: "boot",
+      BATTERY_PER_LANE: "1",
+      LANE_FILTER: "",
+      SHA: "0123abc",
+    });
+    expect(r.status, r.out).toBe(0);
+    expect(r.output.split("\n")).toEqual(["matrix=[]", "skipped=[]", ""]);
+  });
+
+  it("leaves only self-hosted jobs to run: lanes, then the boot rehearsal on the VM slot", () => {
+    const all = jobs();
+    expect(Object.keys(all).sort()).toEqual(["boot_matrix", "lane", "lanes", "summary"]);
+    const hosted = Object.entries(all).filter(([, job]) => !job.runsOn?.startsWith("[self-hosted,"));
+    // The lane job is the only one that can be hosted, and it never starts on
+    // an empty matrix, which is what a boot-only run derives.
+    expect(hosted.map(([name]) => name)).toEqual(["lane"]);
+    expect(all.lane!.if).toBe("${{ needs.lanes.outputs.matrix != '[]' }}");
+    expect(all.lanes!.runsOn).toBe("[self-hosted, mai-battery]");
+    expect(all.boot_matrix!.runsOn).toBe("[self-hosted, mai-battery-docker]");
+    expect(all.boot_matrix!.if).toBe("${{ inputs.boot_matrix != 'no' }}");
+    // No lane table to fold, so no summary job: the boot_matrix job is the result.
+    expect(all.summary!.if).toBe("${{ always() && needs.lanes.result == 'success' && inputs.only != 'boot' }}");
+    // A boot-only run never cancels a battery running on the same ref.
+    expect(readFileSync(WORKFLOW, "utf8")).toContain(
+      "group: battery-${{ inputs.only == 'boot' && 'boot-' || '' }}${{ inputs.ref || github.ref }}",
+    );
+  });
+
+  it("refuses an input that would choose lanes or turn the rehearsal off, by name", () => {
+    const check = (env: Record<string, string>) =>
+      runStep("Check the tested ref supports what was asked", {
+        BATTERY_ONLY: "boot",
+        LANE_FILTER: "",
+        SHA: "0123abc",
+        BATTERY_WITH_E2E: "",
+        BATTERY_CHANGED_SINCE: "",
+        BOOT_MATRIX_INPUT: "yes",
+        ...env,
+      });
+    expect(check({}).status).toBe(0);
+    // force-skip still proves a skip fails the job, so it is allowed.
+    expect(check({ BOOT_MATRIX_INPUT: "force-skip" }).status).toBe(0);
+    for (const [env, named] of [
+      [{ LANE_FILTER: "tc-ui" }, "lanes=tc-ui"],
+      [{ BATTERY_CHANGED_SINCE: "abc" }, "changed_since=abc"],
+      [{ BATTERY_WITH_E2E: "1" }, "with_e2e=yes"],
+      [{ BOOT_MATRIX_INPUT: "no" }, "boot_matrix=no"],
+    ] as const) {
+      const r = check(env);
+      expect(r.status, named).toBe(1);
+      expect(r.out).toContain(named);
+    }
+  });
+});
+
 describe("the no-test escape hatch stays wired, as a second guard", () => {
   it("skips every job when a pushed tag says no-test", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
