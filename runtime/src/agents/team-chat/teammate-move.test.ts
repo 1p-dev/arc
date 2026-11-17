@@ -18,6 +18,7 @@ import {
   resetHarnessSessionCredentialsForTests,
   resolveHarnessSessionToken,
 } from "../../mcp-server/harness-session/credential.js";
+import { findArcTeamLeadInTree } from "../../sessions/arc-team-store.js";
 import { isSessionAncestor, listSessionsBelow } from "../../sessions/session-subtree.js";
 import { readSystemEntryType } from "../../sessions/system-entry-reader.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
@@ -45,6 +46,9 @@ import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from ".
  *
  *   TOP > A (div-a) > WORKER > HELPER
  *   TOP > B (div-b)
+ *
+ * Each manager leads the division it belongs to (`arcTeam` equal to
+ * `arcTeamsLed`), as a start gives it; the main chat leads none.
  */
 
 /** The notices written to a transcript in the session's lane, for a turn to come. */
@@ -73,9 +77,9 @@ const WORKER = "agent:main:subagent:worker";
 const HELPER = "agent:main:subagent:helper";
 
 const ROWS: Record<string, Partial<SessionEntry>> = {
-  [TOP]: { arcTeamsLed: ["div-top"] },
-  [A]: { spawnedBy: TOP, role: "manager", arcTeam: "div-top", arcTeamsLed: ["div-a"], label: "a", spawnDepth: 1 },
-  [B]: { spawnedBy: TOP, role: "manager", arcTeam: "div-top", arcTeamsLed: ["div-b"], label: "b", spawnDepth: 1 },
+  [TOP]: {},
+  [A]: { spawnedBy: TOP, role: "manager", arcTeam: "div-a", arcTeamsLed: ["div-a"], label: "a", spawnDepth: 1 },
+  [B]: { spawnedBy: TOP, role: "manager", arcTeam: "div-b", arcTeamsLed: ["div-b"], label: "b", spawnDepth: 1 },
   [WORKER]: { spawnedBy: A, role: "worker", arcTeam: "div-a", label: "w", spawnDepth: 2 },
   [HELPER]: { spawnedBy: WORKER, spawnDepth: 3 },
 };
@@ -441,7 +445,7 @@ describe("teammate action=move", () => {
       expect(result).toMatchObject({
         status: "moved",
         sessionKey: A,
-        to: { manager: B, division: "div-top" },
+        to: { manager: B, division: "div-a" },
         below: 2,
       });
       expect(row(A)).toMatchObject({ reportsTo: B, arcTeamsLed: ["div-a"], role: "manager", spawnDepth: 2 });
@@ -457,7 +461,7 @@ describe("teammate action=move", () => {
         spawnedBy: A,
         reportsTo: A,
         role: "manager",
-        arcTeam: "div-a",
+        arcTeam: "div-sub",
         arcTeamsLed: ["div-sub"],
         spawnDepth: 2,
         rootSessionKey: TOP,
@@ -503,6 +507,234 @@ describe("teammate action=move", () => {
       } as SessionEntry);
       expect((await move(TOP, { sessionKey: forged, under: B })).status).toBe("not_below");
       expect(row(forged)?.reportsTo).toBeUndefined();
+    });
+  });
+});
+
+/**
+ * A division with several managers (Frank, 2026-11-17: "the parent division was
+ * the main manager"). The manager above a division adds a manager to it by
+ * moving one in; that manager reports to the main manager, not to the
+ * division's first manager, and leads nothing. A worker still goes under the
+ * lead, or under a live manager when the lead has ended.
+ *
+ *   TOP > M (div-m) > XL (div-x) > XW > (SUBX (div-sx) > SUBX_W)
+ *                   > RECRUIT, RECRUIT2 (managers in div-m, leading nothing)
+ *                   > HAND (a worker in div-m)
+ *   TOP > B (div-b) > WB
+ */
+describe("a division with several managers", () => {
+  const M = "agent:main:subagent:manager-m";
+  const XL = "agent:main:subagent:lead-x";
+  const XW = "agent:main:subagent:worker-x";
+  const SUBX = "agent:main:subagent:sub-x";
+  const SUBX_W = "agent:main:subagent:worker-sub-x";
+  const RECRUIT = "agent:main:subagent:recruit";
+  const RECRUIT2 = "agent:main:subagent:recruit-2";
+  const HAND = "agent:main:subagent:hand";
+  const WB = "agent:main:subagent:worker-b";
+
+  beforeEach(async () => {
+    const manager = (reportsTo: string, depth: number, label: string, own?: string, led = true) => ({
+      reportsTo,
+      spawnedBy: reportsTo,
+      role: "manager",
+      arcTeam: own,
+      ...(own && led ? { arcTeamsLed: [own] } : {}),
+      label,
+      spawnDepth: depth,
+    });
+    const worker = (reportsTo: string, depth: number, label: string, own: string) => ({
+      reportsTo,
+      spawnedBy: reportsTo,
+      role: "worker",
+      arcTeam: own,
+      label,
+      spawnDepth: depth,
+    });
+    const rows: Array<[string, Partial<SessionEntry>]> = [
+      [M, manager(TOP, 1, "m", "div-m")],
+      [XL, manager(M, 2, "xl", "div-x")],
+      [XW, worker(XL, 3, "xw", "div-x")],
+      [SUBX, manager(XL, 3, "subx", "div-sx")],
+      [SUBX_W, worker(SUBX, 4, "subx-w", "div-sx")],
+      [RECRUIT, manager(M, 2, "recruit", "div-m", false)],
+      [RECRUIT2, manager(M, 2, "recruit2", "div-m", false)],
+      [HAND, worker(M, 2, "hand", "div-m")],
+      [WB, worker(B, 2, "wb", "div-b")],
+    ];
+    for (const [key, fields] of rows) {
+      await SessionStore.upsert(storePath(), key, {
+        sessionId: `sid-${key}`,
+        updatedAt: 1,
+        rootSessionKey: TOP,
+        ...fields,
+      } as SessionEntry);
+      sessionIndexSetLineage(key, { leadKey: fields.reportsTo ?? null, rootKey: TOP, depth: fields.spawnDepth ?? 0 });
+    }
+  });
+
+  const noLed = (key: string) => expect(row(key)?.arcTeamsLed).toBeUndefined();
+
+  describe("moved in by the manager above it", () => {
+    it("is one more manager of the division, under the manager that moved it, leading nothing", async () => {
+      const result = await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+
+      expect(result).toMatchObject({
+        status: "moved",
+        sessionKey: RECRUIT,
+        from: { manager: M, division: "div-m" },
+        to: { manager: M, division: "div-x" },
+      });
+      expect(row(RECRUIT)).toMatchObject({ reportsTo: M, arcTeam: "div-x", role: "manager" });
+      noLed(RECRUIT);
+      // The division's id stays its first manager's: nothing else reads two.
+      expect(findArcTeamLeadInTree({ sessionKey: TOP, team: "div-x" })).toBe(XL);
+    });
+
+    it("reports to the manager that moved it when that is further above, not to the first manager", async () => {
+      // The main chat is above M, which is above XL: both are above the division.
+      const result = await move(TOP, { label: "recruit", arcDivision: "div-x", role: "manager" });
+
+      expect(result).toMatchObject({ status: "moved", to: { manager: TOP, division: "div-x" } });
+      expect(row(RECRUIT)).toMatchObject({ reportsTo: TOP, arcTeam: "div-x", role: "manager", spawnDepth: 1 });
+      noLed(RECRUIT);
+    });
+
+    it("goes under the manager it is named under, when that manager is above the division", async () => {
+      const result = await move(TOP, { label: "recruit", arcDivision: "div-x", role: "manager", under: "m" });
+
+      expect(result).toMatchObject({ status: "moved", to: { manager: M, division: "div-x" } });
+      expect(row(RECRUIT)).toMatchObject({ reportsTo: M, arcTeam: "div-x", role: "manager" });
+    });
+
+    it("is where the session already is the second time: it says so and writes nothing", async () => {
+      await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+      await SessionStore.update(storePath(), RECRUIT, async () => ({ spawnDepth: 9 }));
+      const again = await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+
+      expect(again).toMatchObject({ status: "already_there", sessionKey: RECRUIT, manager: M, division: "div-x" });
+      expect(row(RECRUIT)?.spawnDepth).toBe(9);
+    });
+
+    it("leaves a worker moved into the division under its lead, co-managers or not", async () => {
+      await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+      const result = await move(M, { label: "hand", arcDivision: "div-x" });
+
+      expect(result).toMatchObject({ status: "moved", to: { manager: XL, division: "div-x" } });
+      expect(row(HAND)).toMatchObject({ reportsTo: XL, arcTeam: "div-x", role: "worker" });
+    });
+  });
+
+  describe("moved in by a session with no reach over it", () => {
+    it("is refused when the manager is below the division, and nothing moves", async () => {
+      const result = await move(SUBX, { sessionKey: SUBX_W, arcDivision: "div-x", role: "manager" });
+
+      expect(result.status).toBe("division_refused");
+      expect(row(SUBX_W)).toMatchObject({ reportsTo: SUBX, arcTeam: "div-sx", role: "worker" });
+    });
+
+    it("is refused when the manager is a sibling of the division's own manager, saying only one above can", async () => {
+      const result = await move(B, { label: "wb", arcDivision: "div-x", role: "manager" });
+
+      expect(result.status).toBe("division_refused");
+      expect(result.error).toContain("only a manager above it can move a session into div-x");
+      expect(row(WB)).toMatchObject({ reportsTo: B, arcTeam: "div-b", role: "worker" });
+    });
+
+    it("is refused for a session placed under a manager that is not above the division, whoever names it", async () => {
+      const result = await move(TOP, { label: "recruit", arcDivision: "div-x", role: "manager", under: "b" });
+
+      expect(result.status).toBe("division_refused");
+      expect(row(RECRUIT)).toMatchObject({ reportsTo: M, arcTeam: "div-m" });
+    });
+  });
+
+  describe("whose first manager has ended", () => {
+    const end = (key: string) => SessionStore.update(storePath(), key, async () => ({ status: "killed" }));
+
+    it("takes a worker in under a live co-manager, never under the dead lead", async () => {
+      await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+      await end(XL);
+      const result = await move(M, { label: "hand", arcDivision: "div-x" });
+
+      expect(result).toMatchObject({ status: "moved", to: { manager: RECRUIT, division: "div-x" } });
+      expect(row(HAND)).toMatchObject({ reportsTo: RECRUIT, arcTeam: "div-x", role: "worker" });
+    });
+
+    it("skips a co-manager that has ended too, and takes the next live one", async () => {
+      await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+      await move(M, { label: "recruit2", arcDivision: "div-x", role: "manager" });
+      await end(XL);
+      await end(RECRUIT);
+      const result = await move(M, { label: "hand", arcDivision: "div-x" });
+
+      expect(result).toMatchObject({ status: "moved", to: { manager: RECRUIT2 } });
+    });
+
+    it("is refused when no manager of the division is alive, and says how to add one", async () => {
+      await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+      await end(XL);
+      await end(RECRUIT);
+      const result = await move(M, { label: "hand", arcDivision: "div-x" });
+
+      expect(result.status).toBe("division_refused");
+      expect(result.error).toBe(
+        `div-x has no live manager: its lead "xl" has ended, and no other manager in it is running. Add a manager to div-x from above (a start into div-x with role manager), or name a live manager with under. Nothing was moved.`,
+      );
+      expect(row(HAND)).toMatchObject({ reportsTo: M, arcTeam: "div-m" });
+    });
+
+    it("still takes a new co-manager in from above, which is how a division with none alive gets one", async () => {
+      await end(XL);
+      const result = await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+
+      expect(result).toMatchObject({ status: "moved", to: { manager: M, division: "div-x" } });
+      const worker = await move(M, { label: "hand", arcDivision: "div-x" });
+      expect(worker).toMatchObject({ status: "moved", to: { manager: RECRUIT } });
+    });
+
+    it("is not ended by a finished turn: an idle lead still takes workers", async () => {
+      await SessionStore.update(storePath(), XL, async () => ({ status: "done" }));
+      const result = await move(M, { label: "hand", arcDivision: "div-x" });
+
+      expect(result).toMatchObject({ status: "moved", to: { manager: XL } });
+    });
+  });
+
+  describe("teammate action=reparent", () => {
+    it("moves the division's managers that report to the same manager as its lead, with the lead", async () => {
+      await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+      // A manager of the division put under the main chat on purpose stays where it was put.
+      await move(TOP, { label: "recruit2", arcDivision: "div-x", role: "manager" });
+
+      const result = await move(TOP, { action: "reparent", arcDivision: "div-x", under: "b" });
+
+      expect(result).toMatchObject({ status: "moved", sessionKey: XL, to: { manager: B }, alsoMoved: [RECRUIT] });
+      expect(row(XL)).toMatchObject({ reportsTo: B, arcTeamsLed: ["div-x"], spawnDepth: 2 });
+      expect(row(RECRUIT)).toMatchObject({ reportsTo: B, arcTeam: "div-x", role: "manager", spawnDepth: 2 });
+      noLed(RECRUIT);
+      expect(row(RECRUIT2)?.reportsTo).toBe(TOP);
+      // The branch below the lead came along untouched.
+      expect(row(XW)).toMatchObject({ reportsTo: XL, spawnDepth: 3 });
+      expect(row(SUBX_W)).toMatchObject({ reportsTo: SUBX, spawnDepth: 4 });
+      expect(findArcTeamLeadInTree({ sessionKey: TOP, team: "div-x" })).toBe(XL);
+    });
+
+    it("moves a division with one manager as before: no alsoMoved", async () => {
+      const result = await move(TOP, { action: "reparent", arcDivision: "div-x", under: "b" });
+
+      expect(result).toMatchObject({ status: "moved", sessionKey: XL, to: { manager: B } });
+      expect(result).not.toHaveProperty("alsoMoved");
+    });
+
+    it("refuses a new parent that is one of the division's own managers before anything moves", async () => {
+      await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+      const result = await move(TOP, { action: "reparent", arcDivision: "div-x", under: "recruit" });
+
+      expect(result.status).toBe("cycle");
+      expect(row(XL)?.reportsTo).toBe(M);
+      expect(row(RECRUIT)?.reportsTo).toBe(M);
     });
   });
 });

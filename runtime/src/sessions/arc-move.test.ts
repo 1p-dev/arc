@@ -14,14 +14,24 @@ const MANAGER_B = "agent:main:subagent:manager-b";
 const WORKER = "agent:main:subagent:worker";
 const HELPER = "agent:main:subagent:helper";
 const SUB = "agent:main:subagent:sub-manager";
+const RECRUIT = "agent:main:subagent:recruit";
+const CO_MANAGER = "agent:main:subagent:co-manager";
 
+/**
+ * Each manager leads the division it belongs to (`arcTeam` equal to
+ * `arcTeamsLed`), as a start gives it, and the main chat leads none. RECRUIT is
+ * a manager that leads nothing, under B; CO_MANAGER is one of div-a's managers,
+ * under the main chat.
+ */
 const ROWS: Record<string, ArcMoveRow> = {
-  [TOP]: { arcTeamsLed: ["div-top"] },
-  [MANAGER_A]: { spawnedBy: TOP, role: "manager", arcTeam: "div-top", arcTeamsLed: ["div-a"], label: "a" },
-  [MANAGER_B]: { spawnedBy: TOP, role: "manager", arcTeam: "div-top", arcTeamsLed: ["div-b"], label: "b" },
+  [TOP]: {},
+  [MANAGER_A]: { spawnedBy: TOP, role: "manager", arcTeam: "div-a", arcTeamsLed: ["div-a"], label: "a" },
+  [MANAGER_B]: { spawnedBy: TOP, role: "manager", arcTeam: "div-b", arcTeamsLed: ["div-b"], label: "b" },
   [WORKER]: { spawnedBy: MANAGER_A, role: "worker", arcTeam: "div-a", label: "w" },
   [HELPER]: { spawnedBy: WORKER },
-  [SUB]: { spawnedBy: MANAGER_A, role: "manager", arcTeam: "div-a", arcTeamsLed: ["div-sub"] },
+  [SUB]: { spawnedBy: MANAGER_A, role: "manager", arcTeam: "div-sub", arcTeamsLed: ["div-sub"] },
+  [RECRUIT]: { spawnedBy: MANAGER_B, role: "manager", arcTeam: "div-b", label: "recruit" },
+  [CO_MANAGER]: { spawnedBy: TOP, role: "manager", arcTeam: "div-a", label: "co" },
 };
 
 function above(rows: Record<string, ArcMoveRow>) {
@@ -43,8 +53,8 @@ function above(rows: Record<string, ArcMoveRow>) {
 
 function facts(
   over: Partial<ArcMoveFacts> & Pick<ArcMoveFacts, "callerKey" | "sessionKey" | "underKey">,
+  rows: Record<string, ArcMoveRow> = ROWS,
 ): ArcMoveFacts {
-  const rows = ROWS;
   return {
     caller: rows[over.callerKey],
     session: rows[over.sessionKey],
@@ -128,13 +138,13 @@ describe("decideArcMove", () => {
 
   it("keeps a division's manager in its own division with its role: only who it reports to changes", () => {
     const decided = decideArcMove(facts({ callerKey: TOP, sessionKey: SUB, underKey: MANAGER_B, branchHeight: 2 }));
-    expect(decided.ok && decided.plan).toMatchObject({ role: "manager", to: { division: "div-a" }, depth: 2 });
+    expect(decided.ok && decided.plan).toMatchObject({ role: "manager", to: { division: "div-sub" }, depth: 2 });
     if (!decided.ok) {
       throw new Error(decided.error);
     }
     expect(movedRowPatch(decided.plan, TOP)).toEqual({
       reportsTo: MANAGER_B,
-      arcTeam: "div-a",
+      arcTeam: "div-sub",
       role: "manager",
       spawnDepth: 2,
       rootSessionKey: TOP,
@@ -149,6 +159,96 @@ describe("decideArcMove", () => {
     const demoted = facts({ callerKey: TOP, sessionKey: SUB, underKey: MANAGER_B, role: "worker" });
     expect(decideArcMove(demoted)).toMatchObject({ ok: false, status: "division_refused" });
     expect(decideArcMove(facts({ callerKey: TOP, sessionKey: SUB, underKey: TOP, underDepth: 0 })).ok).toBe(true);
+  });
+
+  // A division may have several managers (Frank, 2026-11-17: "the parent
+  // division was the main manager"): moved under the manager above a division,
+  // a manager becomes one more of its managers, in it and leading nothing.
+  describe("a manager moved into a division that has one", () => {
+    const toDivisionA = (over: Partial<ArcMoveFacts> = {}) =>
+      decideArcMove(
+        facts({
+          callerKey: TOP,
+          sessionKey: RECRUIT,
+          underKey: TOP,
+          underDepth: 0,
+          arcDivision: "div-a",
+          divisionLead: MANAGER_A,
+          role: "manager",
+          ...over,
+        }),
+      );
+
+    it("goes under the manager above the division, in it as a manager that leads nothing", () => {
+      const decided = toDivisionA();
+      expect(decided).toMatchObject({
+        ok: true,
+        unchanged: false,
+        plan: { to: { manager: TOP, division: "div-a" }, role: "manager", depth: 1 },
+      });
+      if (!decided.ok) {
+        throw new Error(decided.error);
+      }
+      expect(decided.plan).not.toHaveProperty("founds");
+      expect(decided.plan).not.toHaveProperty("teamsLed");
+      const patch = movedRowPatch(decided.plan, TOP);
+      expect(patch).toMatchObject({ reportsTo: TOP, arcTeam: "div-a", role: "manager" });
+      expect(patch).not.toHaveProperty("arcTeamsLed");
+    });
+
+    it("takes the role the session has when the move names none, and a worker's is not one", () => {
+      expect(toDivisionA({ role: undefined })).toMatchObject({ ok: true, plan: { to: { manager: TOP } } });
+      // A worker is joined under the division's own manager: not under the manager above it.
+      const worker = toDivisionA({ sessionKey: HELPER, role: "worker" });
+      expect(worker).toMatchObject({ ok: false, status: "division_refused" });
+    });
+
+    it("goes under a manager that is above the division's lead, not only the top chat", () => {
+      // B is above A here: the main manager of div-a is B.
+      const rows = { ...ROWS, [MANAGER_A]: { ...ROWS[MANAGER_A], spawnedBy: MANAGER_B } };
+      const decided = decideArcMove(
+        facts(
+          {
+            callerKey: TOP,
+            sessionKey: RECRUIT,
+            underKey: MANAGER_B,
+            arcDivision: "div-a",
+            divisionLead: MANAGER_A,
+            role: "manager",
+          },
+          rows,
+        ),
+      );
+      expect(decided).toMatchObject({ ok: true, plan: { to: { manager: MANAGER_B, division: "div-a" } } });
+    });
+
+    it("is refused under a manager that is not above the division's lead", () => {
+      // B and A are siblings: B has no reach over div-a.
+      const decided = toDivisionA({ underKey: MANAGER_B, underDepth: 1 });
+      expect(decided).toMatchObject({ ok: false, status: "division_refused" });
+      expect(!decided.ok && decided.error).toMatch(/^div-a is led by agent:main:subagent:manager-a, and "b" is not in it\. /);
+    });
+
+    it("is refused under a manager below the division's lead", () => {
+      const decided = toDivisionA({ underKey: SUB, underDepth: 2 });
+      expect(decided).toMatchObject({ ok: false, status: "division_refused" });
+    });
+
+    it("keeps today's move under a manager inside the division, which is under that manager", () => {
+      const decided = toDivisionA({ underKey: MANAGER_A, underDepth: 1 });
+      expect(decided).toMatchObject({ ok: true, plan: { to: { manager: MANAGER_A, division: "div-a" } } });
+      expect(decided.ok && decided.plan).not.toHaveProperty("founds");
+    });
+
+    it("is unchanged when the session is already one of the division's managers under that manager", () => {
+      const decided = toDivisionA({ sessionKey: CO_MANAGER });
+      expect(decided).toMatchObject({ ok: true, unchanged: true, plan: { to: { manager: TOP, division: "div-a" } } });
+    });
+
+    it("never founds the division again: a division no session leads is still a new id", () => {
+      const decided = toDivisionA({ arcDivision: "div-new", divisionLead: null });
+      expect(decided).toMatchObject({ ok: true, plan: { founds: "div-new", teamsLed: ["div-new"] } });
+    });
   });
 
   it("founds a division the moved session leads when it is moved as a manager under a new id", () => {
@@ -236,11 +336,15 @@ describe("decideArcMove", () => {
       expect(decided).toMatchObject({ ok: false, status: "not_below" });
     });
 
-    it("refuses founding a division under a non-manager, and joining the one the session leads", () => {
+    it("refuses founding a division under a non-manager, and a division's manager joining another division", () => {
       const founding = facts({ callerKey: TOP, sessionKey: HELPER, underKey: WORKER, arcDivision: "div-new" });
       expect(decideArcMove(founding)).toMatchObject({ ok: false, status: "division_refused" });
+      // SUB leads div-sub and keeps it: naming another division is refused, from any manager above it.
+      const other = facts({ callerKey: TOP, sessionKey: SUB, underKey: MANAGER_B, arcDivision: "div-b" });
+      expect(decideArcMove(other)).toMatchObject({ ok: false, status: "division_refused" });
+      // Naming its own division is only a way of leaving it where it is.
       const itsOwn = facts({ callerKey: TOP, sessionKey: SUB, underKey: MANAGER_B, arcDivision: "div-sub" });
-      expect(decideArcMove(itsOwn)).toMatchObject({ ok: false, status: "division_refused" });
+      expect(decideArcMove(itsOwn)).toMatchObject({ ok: true, plan: { to: { division: "div-sub" } } });
     });
   });
 });

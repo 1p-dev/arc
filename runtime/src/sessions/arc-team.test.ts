@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { arcTeamSetOf, decideArcStartTeam, parseArcStart, readArcTeamPlace, type ArcTeamFields } from "./arc-team.js";
+import {
+  arcTeamSetOf,
+  decideArcStartTeam,
+  divisionIdTakenRefusal,
+  parseArcStart,
+  readArcTeamPlace,
+  type ArcTeamFields,
+} from "./arc-team.js";
 
 /**
  * Arc's teams: a team is the sessions a manager adds below it, led by that
@@ -16,16 +23,19 @@ const API = "agent:main:subagent:api";
 const WORKER = "agent:main:subagent:api-w1";
 
 /**
- * The main chat leads team-arc; its member arc1-lead leads team-ui; its member
- * arc1-ui leads team-ui-api; its member arc1-api leads team-api, whose worker
- * is arc1-api-w1. Every manager is a member of one team and leads another.
+ * The main chat leads nothing: it founded team-arc by starting arc1-lead, which
+ * leads it. Each manager leads the division it was started for and is a member
+ * of it (`arcTeam` equal to `arcTeamsLed`): arc1-lead team-arc, its manager
+ * arc1-ui team-ui, and arc1-ui's manager arc1-api team-ui-api, whose worker is
+ * arc1-api-w1. The shape a start gives (Frank, 2026-11-17: every division has a
+ * manager, but not every manager has a division).
  */
 const ROWS: Record<string, ArcTeamFields> = {
-  [MAIN]: { arcTeamsLed: ["team-arc"] },
-  [LEAD]: { spawnedBy: MAIN, label: "arc1-lead", arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"] },
-  [UI]: { spawnedBy: LEAD, label: "arc1-ui", arcTeam: "team-ui", role: "manager", arcTeamsLed: ["team-ui-api"] },
-  [API]: { spawnedBy: UI, label: "arc1-api", arcTeam: "team-ui-api", role: "manager", arcTeamsLed: ["team-api"] },
-  [WORKER]: { spawnedBy: API, label: "arc1-api-w1", arcTeam: "team-api", role: "worker" },
+  [MAIN]: {},
+  [LEAD]: { spawnedBy: MAIN, label: "arc1-lead", arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-arc"] },
+  [UI]: { spawnedBy: LEAD, label: "arc1-ui", arcTeam: "team-ui", role: "manager", arcTeamsLed: ["team-ui"] },
+  [API]: { spawnedBy: UI, label: "arc1-api", arcTeam: "team-ui-api", role: "manager", arcTeamsLed: ["team-ui-api"] },
+  [WORKER]: { spawnedBy: API, label: "arc1-api-w1", arcTeam: "team-ui-api", role: "worker" },
 };
 const read = (key: string) => ROWS[key];
 
@@ -39,13 +49,13 @@ describe("the team and role a new session takes", () => {
   });
 
   it("a session a manager starts without a team joins the team that manager leads, as a worker", () => {
-    expect(decideArcStartTeam({ manager: ROWS[UI] })).toEqual(placed({ team: "team-ui-api", role: "worker" }));
-    // The main chat only leads.
-    expect(decideArcStartTeam({ manager: ROWS[MAIN] })).toEqual(placed({ team: "team-arc", role: "worker" }));
+    expect(decideArcStartTeam({ manager: ROWS[UI] })).toEqual(placed({ team: "team-ui", role: "worker" }));
+    // The main chat leads no division: what it starts without one is in none.
+    expect(decideArcStartTeam({ manager: ROWS[MAIN] })).toEqual(placed({}));
   });
 
   it("a helper a worker starts joins the worker's own team, since a worker leads none", () => {
-    expect(decideArcStartTeam({ manager: ROWS[WORKER] })).toEqual(placed({ team: "team-api", role: "worker" }));
+    expect(decideArcStartTeam({ manager: ROWS[WORKER] })).toEqual(placed({ team: "team-ui-api", role: "worker" }));
   });
 
   // The protocol (Frank, 2026-11-17, after test 5): the manager of a division
@@ -74,11 +84,11 @@ describe("the team and role a new session takes", () => {
     expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui-apl" })).toEqual(
       placed({ team: "team-ui-apl", role: "manager", teamsLed: ["team-ui-apl"] }, true),
     );
-    // Its own division, or the one it leads, is still a start like any other.
+    // Its own division, which it leads, is still a start like any other.
     expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui" })).toEqual(
       placed({ team: "team-ui", role: "worker" }),
     );
-    expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui-api" })).toEqual(
+    expect(decideArcStartTeam({ manager: ROWS[API], team: "team-ui-api" })).toEqual(
       placed({ team: "team-ui-api", role: "worker" }),
     );
   });
@@ -127,7 +137,7 @@ describe("the team and role a new session takes", () => {
     expect(refused).toEqual({
       ok: false,
       message: expect.stringMatching(
-        /^Only a manager or the main chat founds a division, and the session this one goes under is a worker in team-api, so team-new1 cannot be founded under it\. Leave arcDivision out to start into team-api, .*No session was created\.$/,
+        /^Only a manager or the main chat founds a division, and the session this one goes under is a worker in team-ui-api, so team-new1 cannot be founded under it\. Leave arcDivision out to start into team-ui-api, .*No session was created\.$/,
       ),
     });
     // Any role but manager is a worker here, whatever its words.
@@ -156,15 +166,14 @@ describe("the team and role a new session takes", () => {
     expect(decideArcStartTeam({ manager: ROWS[WORKER], role: "manager" })).toEqual({
       ok: false,
       message: expect.stringMatching(
-        /^Only a manager or the main chat adds a manager, and the session this one goes under is a worker in team-api, so it cannot add a manager\. Leave role out, .*No session was created\.$/,
+        /^Only a manager or the main chat adds a manager, and the session this one goes under is a worker in team-ui-api, so it cannot add a manager\. Leave role out, .*No session was created\.$/,
       ),
     });
     expect(decideArcStartTeam({ manager: ROWS[UI], role: "manager" })).toEqual(
-      placed({ team: "team-ui-api", role: "manager" }),
+      placed({ team: "team-ui", role: "manager" }),
     );
-    expect(decideArcStartTeam({ manager: ROWS[MAIN], role: "manager" })).toEqual(
-      placed({ team: "team-arc", role: "manager" }),
-    );
+    // The main chat leads no division, so a manager it starts without one is placed in none.
+    expect(decideArcStartTeam({ manager: ROWS[MAIN], role: "manager" })).toEqual(placed({ role: "manager" }));
     // Outside an arc "manager" is only a word: nothing is founded and nothing is refused.
     expect(decideArcStartTeam({ manager: { spawnedBy: MAIN }, role: "manager" })).toEqual(placed({ role: "manager" }));
   });
@@ -184,17 +193,17 @@ describe("the team and role a new session takes", () => {
       return true;
     };
     decideArcStartTeam({ manager: ROWS[UI], managerInATeam });
-    decideArcStartTeam({ manager: ROWS[UI], team: "team-ui-api", managerInATeam });
+    decideArcStartTeam({ manager: ROWS[UI], team: "team-ui", managerInATeam });
     expect(asked).toBe(0);
   });
 
   it("a replacement keeps its position's team, role and the team it led, unless the start names its own", () => {
-    const position = { arcTeam: "team-ui-api", role: "manager" as const, arcTeamsLed: ["team-api"] };
+    const position = { arcTeam: "team-ui-api", role: "manager" as const, arcTeamsLed: ["team-ui-api"] };
     expect(decideArcStartTeam({ position, manager: ROWS[UI] })).toEqual(
-      placed({ team: "team-ui-api", role: "manager", teamsLed: ["team-api"] }),
+      placed({ team: "team-ui-api", role: "manager", teamsLed: ["team-ui-api"] }),
     );
     expect(decideArcStartTeam({ position, role: "worker", manager: ROWS[UI] })).toEqual(
-      placed({ team: "team-ui-api", role: "worker", teamsLed: ["team-api"] }),
+      placed({ team: "team-ui-api", role: "worker", teamsLed: ["team-ui-api"] }),
     );
   });
 
@@ -211,9 +220,7 @@ describe("the team and role a new session takes", () => {
   });
 
   it("a replacement whose position had no team takes the rule through the position's manager", () => {
-    expect(decideArcStartTeam({ position: {}, manager: ROWS[UI] })).toEqual(
-      placed({ team: "team-ui-api", role: "worker" }),
-    );
+    expect(decideArcStartTeam({ position: {}, manager: ROWS[UI] })).toEqual(placed({ team: "team-ui", role: "worker" }));
   });
 });
 
@@ -299,7 +306,7 @@ describe("a division id of a meaningful prefix and twelve hex characters", () =>
       placed({ team: FRESH, role: "worker" }),
     );
     // A manager that leads it puts an unnamed start there, and a second id founds one below it.
-    const lead = { arcTeam: "div-a1b2", role: "manager" as const, arcTeamsLed: [FRESH] };
+    const lead = { arcTeam: FRESH, role: "manager" as const, arcTeamsLed: [FRESH] };
     expect(decideArcStartTeam({ manager: lead })).toEqual(placed({ team: FRESH, role: "worker" }));
     expect(decideArcStartTeam({ manager: lead, team: "leaflet-000000000000" })).toEqual(
       placed({ team: "leaflet-000000000000", role: "manager", teamsLed: ["leaflet-000000000000"] }, true),
@@ -308,12 +315,13 @@ describe("a division id of a meaningful prefix and twelve hex characters", () =>
 
   it("a division of the new form sits inside one of the old form, and the set of ids reads through both", () => {
     const rows: Record<string, ArcTeamFields> = {
-      [MAIN]: { arcTeamsLed: ["div-a1b2"] },
-      [LEAD]: { spawnedBy: MAIN, arcTeam: "div-a1b2", role: "manager", arcTeamsLed: [FRESH] },
-      [WORKER]: { spawnedBy: LEAD, arcTeam: FRESH, role: "worker" },
+      [MAIN]: {},
+      [LEAD]: { spawnedBy: MAIN, arcTeam: "div-a1b2", role: "manager", arcTeamsLed: ["div-a1b2"] },
+      [UI]: { spawnedBy: LEAD, arcTeam: FRESH, role: "manager", arcTeamsLed: [FRESH] },
+      [WORKER]: { spawnedBy: UI, arcTeam: FRESH, role: "worker" },
     };
     const place = readArcTeamPlace(WORKER, (key) => rows[key]);
-    expect(place).toMatchObject({ team: FRESH, teamsAbove: ["div-a1b2"], parentTeam: "div-a1b2" });
+    expect(place).toMatchObject({ team: FRESH, teamsAbove: [FRESH, "div-a1b2"], parentTeam: "div-a1b2" });
     expect(place && arcTeamSetOf(place)).toEqual([FRESH, "div-a1b2"]);
   });
 });
@@ -325,14 +333,14 @@ describe("a session's place among the teams", () => {
       label: "arc1-ui",
       role: "manager",
       team: "team-ui",
-      teamsLed: ["team-ui-api"],
+      teamsLed: ["team-ui"],
       teamsAbove: ["team-arc"],
       parentTeam: "team-arc",
     });
   });
 
-  it("a worker's parent team is the team above its own team, not its own manager's", () => {
-    expect(readArcTeamPlace(WORKER, read)).toMatchObject({ team: "team-api", parentTeam: "team-ui-api" });
+  it("a worker's parent team is the team above its own team, which its own manager also belongs to", () => {
+    expect(readArcTeamPlace(WORKER, read)).toMatchObject({ team: "team-ui-api", parentTeam: "team-ui" });
   });
 
   it("is null for a session the store does not hold", () => {
@@ -345,12 +353,12 @@ describe("a session's place among the teams", () => {
     const helper = "agent:main:subagent:helper";
     const withHelper: Record<string, ArcTeamFields> = { ...ROWS, [helper]: { spawnedBy: UI } };
     expect(readArcTeamPlace(helper, (key) => withHelper[key])).toMatchObject({
-      team: "team-ui-api",
-      parentTeam: "team-ui",
+      team: "team-ui",
+      parentTeam: "team-arc",
     });
     // Under a worker, which leads none, it is in the worker's own team.
     const underWorker: Record<string, ArcTeamFields> = { ...ROWS, [helper]: { spawnedBy: WORKER } };
-    expect(readArcTeamPlace(helper, (key) => underWorker[key])?.team).toBe("team-api");
+    expect(readArcTeamPlace(helper, (key) => underWorker[key])?.team).toBe("team-ui-api");
     // Under a chat in no team, it is in none.
     expect(readArcTeamPlace(helper, (key) => ({ [helper]: { spawnedBy: "agent:main:x" } })[key])?.team).toBeUndefined();
   });
@@ -365,8 +373,8 @@ describe("a session's place among the teams", () => {
       [second]: { spawnedBy: first },
     };
     const place = readArcTeamPlace(second, (key) => chain[key]);
-    expect(place?.team).toBe("team-ui-api");
-    expect(place ? arcTeamSetOf(place) : null).toEqual(["team-ui-api", "team-ui", "team-arc"]);
+    expect(place?.team).toBe("team-ui");
+    expect(place ? arcTeamSetOf(place) : null).toEqual(["team-ui", "team-arc"]);
   });
 
   it("stops at a cycle in the stored links rather than looping", () => {
@@ -385,8 +393,98 @@ describe("the set of team ids an entry belongs to", () => {
       const place = readArcTeamPlace(key, read);
       return place ? arcTeamSetOf(place) : null;
     };
-    expect(setOf(WORKER)).toEqual(["team-api", "team-ui-api", "team-ui", "team-arc"]);
-    expect(setOf(UI)).toEqual(["team-ui", "team-ui-api", "team-arc"]);
-    expect(setOf(MAIN)).toEqual(["team-arc"]);
+    expect(setOf(WORKER)).toEqual(["team-ui-api", "team-ui", "team-arc"]);
+    expect(setOf(UI)).toEqual(["team-ui", "team-arc"]);
+    // The main chat is in no division and leads none.
+    expect(setOf(MAIN)).toEqual([]);
+  });
+});
+
+/**
+ * A division may have several managers (Frank, 2026-11-17: "the parent division
+ * was the main manager"). The manager above a division adds one with a start
+ * that names the division and the manager role: a co-manager is in the division
+ * as a manager and leads nothing, and the division's id stays its first
+ * manager's. Any other session naming an id the tree already has is founding it,
+ * which the caller refuses as taken.
+ */
+describe("a manager added to a division that has one", () => {
+  // UI leads team-ui and reports to LEAD, which is above it; API sits below UI.
+  const leadOf = (team: string) => (team === "team-ui" ? UI : null);
+  const reachesUi = (lead: string) => lead === UI;
+  const coManager = placed({ team: "team-ui", role: "manager" });
+
+  it("is a manager that leads nothing when the session above the division's lead starts it", () => {
+    expect(decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", role: "manager", leadOf, reaches: reachesUi })).toEqual(
+      coManager,
+    );
+    // The role defaults to a manager's for a start naming another division, as a founding's does.
+    expect(decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", leadOf, reaches: reachesUi })).toEqual(coManager);
+    // The main chat is above every division.
+    expect(decideArcStartTeam({ manager: ROWS[MAIN], team: "team-ui", role: "manager", leadOf, reaches: reachesUi })).toEqual(
+      coManager,
+    );
+  });
+
+  it("founds nothing: the result has no teamsLed, so the division's id stays its first manager's", () => {
+    const decided = decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", role: "manager", leadOf, reaches: reachesUi });
+    expect(decided.ok && decided.value).toEqual({ team: "team-ui", role: "manager", founds: false });
+  });
+
+  it("is a founding, and so refused as a taken id by the caller, from a session that does not reach the lead", () => {
+    // A manager beside the lead, or below it, has no reach over the division.
+    const sibling = decideArcStartTeam({ manager: ROWS[API], team: "team-ui", role: "manager", leadOf, reaches: () => false });
+    expect(sibling).toEqual(placed({ team: "team-ui", role: "manager", teamsLed: ["team-ui"] }, true));
+    // Left out, no start adds a manager.
+    expect(decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", role: "manager", leadOf })).toEqual(
+      placed({ team: "team-ui", role: "manager", teamsLed: ["team-ui"] }, true),
+    );
+    // A division no session leads is a new id: founded, whoever starts it.
+    expect(decideArcStartTeam({ manager: ROWS[LEAD], team: "team-new1", leadOf, reaches: reachesUi })).toEqual(
+      placed({ team: "team-new1", role: "manager", teamsLed: ["team-new1"] }, true),
+    );
+  });
+
+  it("is never a worker: a worker named into the division from above is still refused, saying to move it", () => {
+    const refused = decideArcStartTeam({
+      manager: ROWS[LEAD],
+      team: "team-ui",
+      role: "worker",
+      leadOf,
+      reaches: reachesUi,
+    });
+    expect(refused).toMatchObject({
+      ok: false,
+      message: expect.stringContaining(`team-ui is led by ${UI}, and the session this one goes under is not in it`),
+    });
+  });
+
+  it("is added only by a manager or the main chat: a worker above nothing is refused like any manager start", () => {
+    expect(
+      decideArcStartTeam({ manager: ROWS[WORKER], team: "team-ui", role: "manager", leadOf, reaches: () => true }),
+    ).toMatchObject({ ok: false, message: expect.stringMatching(/^Only a manager or the main chat adds a manager/) });
+  });
+
+  it("still lets a manager in the division add one under itself, as before", () => {
+    expect(decideArcStartTeam({ manager: ROWS[UI], role: "manager" })).toEqual(coManager);
+    expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui", role: "manager", leadOf, reaches: () => false })).toEqual(
+      coManager,
+    );
+  });
+
+  it("a replacement of a co-manager takes its place back, with no leading and no founding", () => {
+    const position = { arcTeam: "team-ui", role: "manager" as const };
+    expect(decideArcStartTeam({ position, manager: ROWS[LEAD], leadOf, reaches: reachesUi })).toEqual(coManager);
+  });
+});
+
+describe("the refusal of an id the tree already has", () => {
+  const text = divisionIdTakenRefusal("team-ui", UI);
+
+  it("names the two ways forward and never advises minting another id to a caller who meant to add a manager", () => {
+    expect(text).toContain("team-ui is already a division in this tree, led by " + UI);
+    expect(text).toContain("To add a manager to team-ui, a manager above " + UI + " adds one");
+    expect(text).toContain("To found a new division instead, use an id that no division here has.");
+    expect(text).not.toMatch(/Mint another id/i);
   });
 });

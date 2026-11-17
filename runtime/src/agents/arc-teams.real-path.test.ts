@@ -155,11 +155,15 @@ describe("arc teams through the registered tools and the session store", () => {
     // arcTeam, the old name, still starts into the division: an arc built before divisions keeps working.
     expect(await start(leadKey, { arcTeam: TOP })).toMatchObject({ status: "accepted", arcDivision: TOP });
 
-    // An id the tree already has is refused under any other session.
-    expect(await start(leadKey, { arcDivision: UI })).toMatchObject({
+    // An id the tree already has is refused from a session that is not above its lead, with the two ways forward.
+    const taken = await start(leadKey, { arcDivision: UI });
+    expect(taken).toMatchObject({
       status: "error",
-      error: expect.stringContaining(`${UI} is already the id of a division in this tree, led by ${secondKey}`),
+      error: expect.stringContaining(`${UI} is already a division in this tree, led by ${secondKey}`),
     });
+    expect(taken.error).toContain(`To add a manager to ${UI}, a manager above ${secondKey} adds one`);
+    expect(taken.error).toContain("To found a new division instead, use an id that no division here has.");
+    expect(taken.error).not.toMatch(/Mint another id/i);
 
     // The journal stamps the worker's entry with its division, from the rows.
     const workerKey = String(worker.sessionKey);
@@ -210,5 +214,113 @@ describe("arc teams through the registered tools and the session store", () => {
     expect(tree.get(MAIN)).not.toHaveProperty("arcApprovedAt");
     await SessionStore.update(storePath, MAIN, async () => ({ arcApprovedAt: 1_763_100_000_000 }));
     expect(readSessionTeam({ sessionKey: MAIN }).current).toMatchObject({ arcApprovedAt: 1_763_100_000_000 });
+  });
+});
+
+/**
+ * A division may have several managers (Frank, 2026-11-17: "the parent division
+ * was the main manager"). The manager above a division starts another manager
+ * into it; that manager is in the division, leads nothing and reports to the
+ * manager that started it, and the division's id stays its first manager's.
+ */
+describe("a division with several managers, through the registered tools and the store", () => {
+  const MID = "team-mid-2c6e41ba";
+
+  it("the manager above a division adds a manager to it: it reports to the manager above, leads nothing and shares the division", async () => {
+    const lead = await start(MAIN, { arcDivision: TOP, role: "manager", label: "arc1-top-lead" });
+    const leadKey = String(lead.sessionKey);
+    const added = await start(MAIN, { arcDivision: TOP, role: "manager", label: "arc1-top-second" });
+    expect(added).toMatchObject({ status: "accepted", arcDivision: TOP, role: "manager" });
+    const addedKey = String(added.sessionKey);
+
+    // In the division as a manager, under the manager that started it, and leading nothing.
+    expect(row(addedKey)).toMatchObject({ arcTeam: TOP, role: "manager", parentSessionKey: MAIN, spawnedBy: MAIN });
+    expect(row(addedKey)?.arcTeamsLed).toBeUndefined();
+    // The division's id is still its first manager's.
+    expect(findArcTeamLeadInTree({ sessionKey: MAIN, team: TOP })).toBe(leadKey);
+    expect(row(leadKey)).toMatchObject({ arcTeam: TOP, arcTeamsLed: [TOP] });
+
+    // Each manager's own starts join the division, as workers.
+    const leadWorker = await start(leadKey, {});
+    const addedWorker = await start(addedKey, {});
+    expect(leadWorker).toMatchObject({ status: "accepted", arcDivision: TOP, role: "worker" });
+    expect(addedWorker).toMatchObject({ status: "accepted", arcDivision: TOP, role: "worker" });
+
+    // The tree names the added manager a manager of the division, leading nothing.
+    const tree = new Map(readSessionTeamTree({ sessionKey: addedKey }).rows.map((entry) => [entry.key, entry]));
+    expect(tree.get(addedKey)).toMatchObject({ sessionRole: "manager", arcTeam: TOP, label: "arc1-top-second" });
+    expect(tree.get(addedKey)).not.toHaveProperty("arcTeamsLed");
+
+    // The journal tags what each wrote with the division, whichever manager it sits under.
+    for (const [key, note] of [
+      [addedKey, "Second manager's note"],
+      [String(addedWorker.sessionKey), "Second manager's worker's note"],
+    ] as const) {
+      await createJournalTool({ sessionKey: key }).execute("call-w", {
+        action: "write",
+        kind: "status",
+        scale: "task",
+        urgency: "routine",
+        status: "active",
+        note,
+      });
+    }
+    const read = await createJournalTool({ sessionKey: MAIN }).execute("call-r", { action: "read", division: TOP });
+    const entries = (read.details as { entries: Array<{ session: string; role?: string; divisions?: string[] }> })
+      .entries;
+    expect(entries).toHaveLength(2);
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ session: addedKey, role: "manager", divisions: [TOP] }),
+        expect.objectContaining({ session: String(addedWorker.sessionKey), role: "worker", divisions: [TOP] }),
+      ]),
+    );
+  });
+
+  it("a manager above the division adds one under itself, and the main chat above that does the same", async () => {
+    const mid = await start(MAIN, { arcDivision: MID, role: "manager", label: "arc1-mid" });
+    const midKey = String(mid.sessionKey);
+    const lead = await start(midKey, { arcDivision: UI, role: "manager", label: "arc1-ui-lead" });
+    const leadKey = String(lead.sessionKey);
+
+    const byMid = await start(midKey, { arcDivision: UI, role: "manager", label: "arc1-ui-by-mid" });
+    const byMain = await start(MAIN, { arcDivision: UI, role: "manager", label: "arc1-ui-by-main" });
+
+    expect(byMid).toMatchObject({ status: "accepted", arcDivision: UI, role: "manager" });
+    expect(byMain).toMatchObject({ status: "accepted", arcDivision: UI, role: "manager" });
+    expect(row(String(byMid.sessionKey))).toMatchObject({ arcTeam: UI, role: "manager", parentSessionKey: midKey });
+    expect(row(String(byMain.sessionKey))).toMatchObject({ arcTeam: UI, role: "manager", parentSessionKey: MAIN });
+    expect(row(String(byMid.sessionKey))?.arcTeamsLed).toBeUndefined();
+    expect(row(String(byMain.sessionKey))?.arcTeamsLed).toBeUndefined();
+    expect(findArcTeamLeadInTree({ sessionKey: MAIN, team: UI })).toBe(leadKey);
+  });
+
+  it("is refused from a manager beside or below the division and for a worker, and creates nothing", async () => {
+    const first = await start(MAIN, { arcDivision: TOP, role: "manager", label: "arc1-top-lead" });
+    const firstKey = String(first.sessionKey);
+    const beside = await start(MAIN, { arcDivision: UI, role: "manager", label: "arc1-ui-lead" });
+    const besideKey = String(beside.sessionKey);
+    const below = await start(firstKey, { arcDivision: "team-below-5e7a90d3", role: "manager", label: "arc1-below" });
+    const belowKey = String(below.sessionKey);
+    const createdSessions = () =>
+      (callGatewayMock.mock.calls as Array<[{ method?: string }]>).filter(([request]) => request?.method === "sessions.create")
+        .length;
+    const created = createdSessions();
+
+    for (const from of [besideKey, belowKey]) {
+      const refused = await start(from, { arcDivision: TOP, role: "manager" });
+      expect(refused).toMatchObject({
+        status: "error",
+        error: expect.stringContaining(`${TOP} is already a division in this tree, led by ${firstKey}`),
+      });
+    }
+    // A worker is never added to a division this way, even by the manager above it: it is moved in.
+    const worker = await start(MAIN, { arcDivision: TOP, role: "worker" });
+    expect(worker).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("so a worker cannot join it here"),
+    });
+    expect(createdSessions()).toBe(created);
+    expect(findArcTeamLeadInTree({ sessionKey: MAIN, team: TOP })).toBe(firstKey);
   });
 });

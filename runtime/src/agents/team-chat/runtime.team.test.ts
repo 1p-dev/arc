@@ -54,6 +54,8 @@ function harness(
     plan?: Plan;
     /** The session in the tree that already leads the team a start founds. */
     leadInTree?: string;
+    /** Whether the first session is above the second, for a start that names a division another session leads. */
+    above?: (ancestorKey: string, sessionKey: string) => boolean;
     /** The team write finds no row. */
     noRow?: boolean;
   } = {},
@@ -94,6 +96,7 @@ function harness(
           return !params.noRow;
         }),
         findLead: vi.fn(() => params.leadInTree ?? null),
+        ...(params.above ? { isAbove: params.above } : {}),
       },
       // No core team in this project: those rules are `runtime.placement.test.ts`.
       teams: {
@@ -192,7 +195,45 @@ describe("teammate action=start puts the new session in a team", () => {
 
     expect(result.details).toMatchObject({
       status: "error",
-      error: expect.stringContaining("team-docs is already the id of a division in this tree"),
+      error: expect.stringContaining("team-docs is already a division in this tree, led by agent:main:subagent:docs-lead"),
+    });
+    const error = (result.details as { error: string }).error;
+    // Not an id to mint again for someone who meant to add a manager: the two ways forward.
+    expect(error).not.toMatch(/Mint another id/i);
+    expect(error).toContain("To add a manager to team-docs, a manager above agent:main:subagent:docs-lead adds one");
+    expect(error).toContain("To found a new division instead, use an id that no division here has.");
+    expect(operations).not.toContain("sessions.create");
+  });
+
+  // A division may have several managers: the manager above it gives it another.
+  it("a manager started into a division another session leads, from above its lead, is added to it and founds nothing", async () => {
+    const lead = "agent:main:subagent:docs-lead";
+    const { execute, written, led, operations } = harness({
+      rows: { [STARTER]: { arcTeam: "team-arc", role: "manager" } },
+      leadInTree: lead,
+      above: (ancestorKey, sessionKey) => ancestorKey === STARTER && sessionKey === lead,
+    });
+    const result = await execute(start({ arcTeam: "team-docs", role: "manager" }));
+
+    expect(result.details).toMatchObject({ status: "accepted", arcDivision: "team-docs", role: "manager" });
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ team: "team-docs", role: "manager" });
+    expect(written[0]).not.toHaveProperty("teamsLed");
+    expect(led()).toEqual([]);
+    expect(operations).toContain("sessions.create");
+  });
+
+  it("is refused as a taken id from a manager that is not above the lead, even with the reach check wired", async () => {
+    const { execute, operations } = harness({
+      rows: { [STARTER]: { arcTeam: "team-arc", role: "manager" } },
+      leadInTree: "agent:main:subagent:docs-lead",
+      above: () => false,
+    });
+    const result = await execute(start({ arcTeam: "team-docs", role: "manager" }));
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("team-docs is already a division in this tree"),
     });
     expect(operations).not.toContain("sessions.create");
   });

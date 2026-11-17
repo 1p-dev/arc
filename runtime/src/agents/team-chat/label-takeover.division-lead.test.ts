@@ -12,6 +12,7 @@ import type { SessionEntry } from "../../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { getSessionEntry, updateSessionStoreKeys } from "../../config/sessions/store.js";
 import { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
+import { decideArcStartTeam } from "../../sessions/arc-team.js";
 import type { LineageEntryFields } from "../../sessions/session-lineage-stamp.js";
 import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { claimLabelFromHolder } from "./label-claim.js";
@@ -219,5 +220,90 @@ describe("a replacement by label takes the division the position led", () => {
     });
 
     expect(row(OLD_LEAD)).toMatchObject({ label: LABEL, arcTeamsLed: [DIVISION] });
+  });
+});
+
+/**
+ * A division may have several managers (Frank, 2026-11-17): the replacement of
+ * one that leads nothing takes its place, as a manager in the division with no
+ * `arcTeamsLed`, and the division keeps its one lead.
+ */
+describe("a replacement by label of a division's other manager", () => {
+  const OLD_CO = "agent:worker:subagent:a2a-old-second";
+  const NEW_CO = "agent:worker:subagent:a2a-new-second";
+  const CO_LABEL = "second-manager";
+
+  async function seedCoManager(): Promise<void> {
+    links.set(OLD_CO, { spawnedBy: MAIN });
+    links.set(NEW_CO, { spawnedBy: MAIN });
+    await updateSessionStoreKeys({
+      storePath: storePathOf("worker"),
+      caller: "test",
+      sessionKeys: [OLD_CO],
+      mutate: (store) => {
+        store[OLD_CO] = {
+          sessionId: "s-old-co",
+          updatedAt: 1,
+          label: CO_LABEL,
+          status: "killed",
+          spawnedBy: MAIN,
+          parentSessionKey: MAIN,
+          arcTeam: DIVISION,
+          role: "manager",
+        } as SessionEntry;
+      },
+    });
+    const insert = getChatCatalogDb().prepare(
+      `INSERT INTO session_index (sessionKey, sessionId, agentId, leadKey, rootKey, depth, messageCount, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, 0, '2026-11-10', '2026-11-10')`,
+    );
+    insert.run(OLD_CO, "s-old-co", "worker", MAIN, MAIN, 1);
+    insert.run(NEW_CO, "s-new-co", "worker", MAIN, MAIN, 1);
+  }
+
+  it("takes its place in the division as a manager that leads nothing, and the division keeps its lead", async () => {
+    await seedCoManager();
+    const planned = await planLabelTakeover({
+      cfg,
+      label: CO_LABEL,
+      newSessionKey: NEW_CO,
+      callerSessionKey: MAIN,
+      reach: "descendants",
+      deps,
+    });
+    expect(planned.kind).toBe("planned");
+    const takeover = planned as PlannedLabelTakeover;
+    expect(takeover.position).toMatchObject({ arcTeam: DIVISION, role: "manager" });
+    expect(takeover.position.arcTeamsLed).toBeUndefined();
+    await updateSessionStoreKeys({
+      storePath: storePathOf("worker"),
+      caller: "test",
+      sessionKeys: [NEW_CO],
+      mutate: (store) => {
+        store[NEW_CO] = {
+          sessionId: "s-new-co",
+          updatedAt: 1,
+          label: takeover.claimLabel,
+          spawnedBy: MAIN,
+          parentSessionKey: MAIN,
+        } as SessionEntry;
+      },
+    });
+    // The start's own placement: the position's, a manager in it, founding nothing.
+    const decided = decideArcStartTeam({ position: takeover.position, manager: {} });
+    expect(decided).toMatchObject({ ok: true, value: { team: DIVISION, role: "manager", founds: false } });
+    const { founds: _founds, ...placed } = decided.ok ? decided.value : { founds: false };
+    expect(await writeArcTeam({ sessionKey: NEW_CO, ...placed })).toBe(true);
+
+    expect(await claimLabelFromHolder({ cfg, plan: takeover, newSessionKey: NEW_CO, deps })).toMatchObject({
+      ok: true,
+    });
+
+    expect(row(NEW_CO)).toMatchObject({ arcTeam: DIVISION, role: "manager", label: CO_LABEL });
+    expect(row(NEW_CO)?.arcTeamsLed).toBeUndefined();
+    expect(row(OLD_CO)).toMatchObject({ arcTeam: DIVISION, label: takeover.movedTo });
+    // The division's id is still its first manager's alone.
+    expect(leadsOf(DIVISION)).toEqual([OLD_LEAD]);
+    expect(findArcTeamLeadInTree({ sessionKey: MAIN, team: DIVISION })).toBe(OLD_LEAD);
   });
 });

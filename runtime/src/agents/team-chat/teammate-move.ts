@@ -9,7 +9,7 @@ import type { ArcMovePlan } from "../../sessions/arc-move.js";
 import { findArcTeamLeadInTree, listArcCoManagersInTree } from "../../sessions/arc-team-store.js";
 import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
-import { isManagerRole } from "../../sessions/session-role.js";
+import { isManagerRole, MANAGER_ROLE } from "../../sessions/session-role.js";
 import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
@@ -51,6 +51,8 @@ export type TeammateMoveResult =
       manager: string;
       division: string | null;
       text: string;
+      /** A reparent only: the division's other managers that moved although its lead was already there. */
+      alsoMoved?: string[];
     }
   | { status: string; error: string };
 
@@ -348,25 +350,34 @@ export async function runTeammateReparent(
   if (loop) {
     return loop;
   }
-  const moves: TeammateMoveResult[] = [];
-  for (const sessionKey of [lead, ...companions]) {
-    const result = await runTeammateMove({ sessionKey, under: input.under }, options, idempotencyKey);
-    if (result.status !== "moved" && result.status !== "already_there") {
-      return moves.length === 0
-        ? result
-        : {
-            status: result.status,
-            error: `${division} moved only in part (${moves.length} of ${companions.length + 1} managers): ${nameOf(sessionKey)} did not move. ${"error" in result ? result.error : ""}`.trim(),
-          };
+  // The lead first, so the others go in from above it: each is a manager of the
+  // division, kept in it, under the same new parent.
+  const leadResult = await runTeammateMove({ sessionKey: lead, under: input.under }, options, idempotencyKey);
+  if (!isMoveDone(leadResult)) {
+    return leadResult;
+  }
+  const alsoMoved: string[] = [];
+  for (const sessionKey of companions) {
+    const result = await runTeammateMove(
+      { sessionKey, under: input.under, arcDivision: division, role: MANAGER_ROLE },
+      options,
+      idempotencyKey,
+    );
+    if (!isMoveDone(result)) {
+      const why = "error" in result ? result.error : "";
+      return { status: result.status, error: `${division} moved only in part: ${nameOf(sessionKey)} did not move. ${why}`.trim() };
     }
-    moves.push(result);
+    if (result.status === "moved") {
+      alsoMoved.push(sessionKey);
+    }
   }
-  const moved = moves.filter((move): move is Extract<TeammateMoveResult, { status: "moved" }> => move.status === "moved");
-  const [first, ...rest] = moved;
-  if (!first) {
-    return moves[0];
-  }
-  return rest.length > 0 ? { ...first, alsoMoved: rest.map((move) => move.sessionKey) } : first;
+  return alsoMoved.length > 0 ? { ...leadResult, alsoMoved } : leadResult;
+}
+
+type MoveDone = Extract<TeammateMoveResult, { status: "moved" | "already_there" }>;
+
+function isMoveDone(result: TeammateMoveResult): result is MoveDone {
+  return result.status === "moved" || result.status === "already_there";
 }
 
 /**

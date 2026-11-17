@@ -83,6 +83,23 @@ describe("a session's work ends", () => {
     );
   });
 
+  // A division may have several managers, each reporting to the main manager
+  // above it: a co-manager's end is told to that manager, not to the division's
+  // first manager, which is only its peer.
+  it("tells the manager a co-manager reports to, and not the division's first manager beside it", async () => {
+    const CO_MANAGER = "agent:main:subagent:co-manager";
+    const { woken, written, end } = setup({
+      rows: { [CO_MANAGER]: { spawnedBy: ABOVE, reportsTo: ABOVE, label: "co", startedAt: AT - 60_000 } },
+    });
+
+    await end({ sessionKey: CO_MANAGER });
+
+    expect(written).toEqual([]);
+    expect(woken).toHaveLength(1);
+    expect(woken[0]).toMatchObject({ leadKey: ABOVE, data: { sessionKey: CO_MANAGER, outcome: "ended" } });
+    expect(woken.some((notice) => notice.leadKey === LEAD)).toBe(false);
+  });
+
   it("is a line that wakes nobody when it reported in that run", async () => {
     const { woken, written, end } = setup({
       rows: { [WORKER]: { parentSessionKey: LEAD, label: "w1", startedAt: AT - 60_000, lastReportedAt: AT - 1_000 } },

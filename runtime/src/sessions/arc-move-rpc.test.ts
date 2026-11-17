@@ -23,6 +23,9 @@ import { isSessionAncestor } from "./session-subtree.js";
  * chat whose branch leads a division the arc already has are refused.
  *
  *   TOP > A (div-a), TOP > B (div-b); CHAT, on its own, with HELPER below it
+ *
+ * Each manager leads the division it belongs to (`arcTeam` equal to
+ * `arcTeamsLed`), as a start gives it; the main chat leads none.
  */
 
 const notices: Array<{ sessionKey: string; type: string }> = [];
@@ -41,6 +44,7 @@ const A = "agent:main:subagent:manager-a";
 const B = "agent:main:subagent:manager-b";
 const CHAT = "agent:main:aa:operator-chat";
 const HELPER = "agent:main:subagent:chat-helper";
+const CO = "agent:main:subagent:co-manager";
 
 let tempRoot = "";
 let previousStateDir: string | undefined;
@@ -73,10 +77,10 @@ beforeEach(async () => {
   setChatCatalogDbPathForTests(path.join(stateDir, "1p.db"));
   clearConfigCache();
   notices.length = 0;
-  await seed(TOP, { arcTeamsLed: ["div-top"] }, null, 0);
-  const manager = { role: "manager", arcTeam: "div-top", spawnDepth: 1, rootSessionKey: TOP };
-  await seed(A, { ...manager, spawnedBy: TOP, reportsTo: TOP, arcTeamsLed: ["div-a"], label: "a" }, TOP, 1);
-  await seed(B, { ...manager, spawnedBy: TOP, reportsTo: TOP, arcTeamsLed: ["div-b"], label: "b" }, TOP, 1);
+  await seed(TOP, {}, null, 0);
+  const manager = { role: "manager", spawnDepth: 1, rootSessionKey: TOP, spawnedBy: TOP, reportsTo: TOP };
+  await seed(A, { ...manager, arcTeam: "div-a", arcTeamsLed: ["div-a"], label: "a" }, TOP, 1);
+  await seed(B, { ...manager, arcTeam: "div-b", arcTeamsLed: ["div-b"], label: "b" }, TOP, 1);
   await seed(CHAT, { label: "my chat" }, null, 0);
   await SessionStore.upsert(storePath(), HELPER, {
     sessionId: "sid-helper",
@@ -170,5 +174,72 @@ describe("arc.move", () => {
     const answer = await adopt({ sessionKey: CHAT, arcDivision: "div-b" });
     expect(answer.payload).toMatchObject({ ok: false, code: "division_id_taken" });
     expect(row(CHAT)?.reportsTo).toBeUndefined();
+  });
+
+  // A division may have several managers (Frank, 2026-11-17: "the parent
+  // division was the main manager"): a co-manager is in the division as a
+  // manager and leads nothing, and the operator may name it as the manager.
+  describe("a division with several managers", () => {
+    const addCoManager = () =>
+      seed(
+        CO,
+        { role: "manager", arcTeam: "div-a", spawnedBy: TOP, reportsTo: TOP, spawnDepth: 1, rootSessionKey: TOP, label: "co" },
+        TOP,
+        1,
+      );
+    const end = (key: string) => SessionStore.update(storePath(), key, async () => ({ status: "killed" }));
+
+    it("accepts a co-manager as the manager the chat goes under", async () => {
+      await addCoManager();
+      const answer = await adopt({ sessionKey: CHAT, arcDivision: "div-a", under: CO });
+
+      expect(answer.payload).toMatchObject({ ok: true, status: "moved", to: { manager: CO, division: "div-a" } });
+      expect(row(CHAT)).toMatchObject({ reportsTo: CO, arcTeam: "div-a", role: "worker", spawnDepth: 2 });
+    });
+
+    it("refuses a manager named under that is neither the division's lead nor one of its managers", async () => {
+      const answer = await adopt({ sessionKey: CHAT, arcDivision: "div-a", under: B });
+
+      expect(answer.payload).toMatchObject({ ok: false, code: "unknown_division" });
+      expect(row(CHAT)?.reportsTo).toBeUndefined();
+    });
+
+    it("goes under the lead while it lives, co-managers or not", async () => {
+      await addCoManager();
+      const answer = await adopt({ sessionKey: CHAT, arcDivision: "div-a" });
+
+      expect(answer.payload).toMatchObject({ ok: true, to: { manager: A, division: "div-a" } });
+    });
+
+    it("falls back to a live co-manager when the lead has ended, never going under the dead lead", async () => {
+      await addCoManager();
+      await end(A);
+      const answer = await adopt({ sessionKey: CHAT, arcDivision: "div-a" });
+
+      expect(answer.payload).toMatchObject({ ok: true, to: { manager: CO, division: "div-a" } });
+      expect(row(CHAT)?.reportsTo).toBe(CO);
+    });
+
+    it("is refused when the lead has ended and no other manager of the division is alive", async () => {
+      await addCoManager();
+      await end(A);
+      await end(CO);
+      const answer = await adopt({ sessionKey: CHAT, arcDivision: "div-a" });
+
+      expect(answer.payload).toMatchObject({
+        ok: false,
+        code: "unknown_division",
+        message: expect.stringContaining("div-a has no live manager"),
+      });
+      expect(row(CHAT)?.reportsTo).toBeUndefined();
+    });
+
+    it("is refused for a division with one manager that has ended", async () => {
+      await end(B);
+      const answer = await adopt({ sessionKey: CHAT, arcDivision: "div-b" });
+
+      expect(answer.payload).toMatchObject({ ok: false, code: "unknown_division" });
+      expect(row(CHAT)?.reportsTo).toBeUndefined();
+    });
   });
 });
