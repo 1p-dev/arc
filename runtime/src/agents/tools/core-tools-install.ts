@@ -91,6 +91,7 @@ import { createJournalTool } from "../../agents/tools/journal-tool.js";
 import { createLockTool } from "../../agents/tools/lock-tool.js";
 import { createLogsQueryTool } from "../../agents/tools/logs-query.js";
 import { createMachinesTool } from "../../agents/tools/machines-tool.js";
+import { createMemoryAccountsTool } from "../../agents/tools/memory-accounts.js";
 import { createModelsTool } from "../../agents/tools/models.js";
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
 import { createOcVaultTool } from "../../agents/tools/oc-vault-tool.js";
@@ -506,6 +507,8 @@ export function installCoreAgentTools(): void {
     createRoutingTool({ sessionKey: ctx?.sessionKey, operatorDeviceTurn: ctx?.operatorDeviceTurn }),
   );
   api.registerTool((ctx: any) => createProvidersTool(ctx));
+  // Memory accounts from an agent, through the pages' own runtime methods (memory-space-providers, section 08).
+  api.registerTool((ctx: any) => createMemoryAccountsTool(ctx));
 
   // --- Sandbox workspace sharing (owner-only; caller agent id gates the share) ---
   api.registerTool((ctx: any) =>

@@ -49,6 +49,9 @@ export const OWNER_ONLY_TOOL_NAME_FALLBACKS: ReadonlySet<string> = new Set<strin
   // The operator's own display setting, on every agent including sandboxed
   // ones: only a turn the operator is driving may read or change it.
   "team_chat_display",
+  // Links a Vault key to a memory account's address and raises billing cards:
+  // the operator's own setup, from a turn the operator is driving.
+  "memory_accounts",
 ]);
 
 const learnedOwnerOnlyToolNames = resolveGlobalSingleton(

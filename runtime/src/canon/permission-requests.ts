@@ -59,6 +59,11 @@
  *   its use of data. Raised only by the `providers` tool (`use_for`, and
  *   `set_place` up), whenever the operator asked for it: the card is the
  *   operator's yes, so it is not behind the switch for models outside routing.
+ * - `memory`: a choice about a memory provider that can add to the operator's
+ *   bill, such as using a memory account automatically: approving writes it
+ *   as the last step of adding the account does. Instance-wide, and raised
+ *   only by the `memory_accounts` tool; its vocabulary and wording are
+ *   `permission-requests-memory.ts`.
  * - `share`: a widening act on a share of this chat's files (planning/
  *   shared-documents D7): make one, add documents, hand its link to a member,
  *   ask to join one, be woken by a member, or widen its settings. Instance-wide
@@ -81,6 +86,12 @@ import {
   type PermissionMode,
 } from "./exec-permission-modes.js";
 import {
+  describeMemoryChangeAsked,
+  describeMemoryRequestOutcome,
+  normalizeMemoryRequestChange,
+  type MemoryRequestChange,
+} from "./permission-requests-memory.js";
+import {
   describeShareChangeAsked,
   describeShareRequestOutcome,
   normalizeShareRequestChange,
@@ -97,6 +108,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "model-pin",
   "model-allow",
   "account-place",
+  "memory",
   "share",
 ] as const;
 
@@ -291,6 +303,7 @@ export type PermissionRequestChange =
       label: string;
       accountKind?: AccountKind;
     } & AccountPlaceTerms)
+  | MemoryRequestChange
   | ShareRequestChange;
 
 /**
@@ -331,6 +344,7 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
     kind === "model-pin" ||
     kind === "model-allow" ||
     kind === "account-place" ||
+    kind === "memory" ||
     kind === "share"
   );
 }
@@ -707,6 +721,8 @@ export function normalizePermissionRequestChange(
     case "model-allow":
     case "account-place":
       return normalizeOutsideRoutingChange(raw);
+    case "memory":
+      return normalizeMemoryRequestChange(raw);
     case "share":
       return normalizeShareRequestChange(raw);
     default:
@@ -778,6 +794,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return `let Player One use ${change.label} by itself for ${routingKindWords(change.routingKind)}, although it is used only when picked and may bill per use`;
     case "account-place":
       return `let Player One use the account ${change.label} by itself for ${accountPlaceKindWords(change)}, which ${accountPlaceBillingWords(change)}`;
+    case "memory":
+      return describeMemoryChangeAsked(change);
     case "share":
       return describeShareChangeAsked(change);
   }
@@ -882,6 +900,9 @@ export function describePermissionRequestOutcome(
 ): string {
   if (change.kind === "share") {
     return describeShareRequestOutcome(change, status, outcomeData);
+  }
+  if (change.kind === "memory") {
+    return describeMemoryRequestOutcome(change, status);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {

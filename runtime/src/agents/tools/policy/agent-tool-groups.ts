@@ -260,6 +260,11 @@ export const TOOLS_PROVISIONING = [
   // beside site_admin: it writes a credential, the same operator-config trust
   // level. The underlying providers.connect RPC is admin-scoped too.
   "providers",
+  // Add a memory account and connect its spaces from chat, with a key from the
+  // Vault by reference: the memory-space-providers plan's agent setup. Main
+  // only beside providers: it links a Vault key to an address, the same trust
+  // level, and its runtime methods are the Accounts page's.
+  "memory_accounts",
   // Approve inbound DM pairing without shelling back into the Player One CLI. Main
   // only, beside the other operator-owned connection setup surfaces.
   "channel_pairing",

@@ -313,6 +313,14 @@ export async function linkFoldSourceCredential(
   return { ref, item, grantCreated };
 }
 
+/** The Vault item a credential reference names, read in the operator's context
+ *  so a caller can check where it came from before anything is linked. */
+export async function readFoldSourceCredentialItem(credentialRef: unknown): Promise<VaultStoredItem> {
+  const ref = parseFoldSourceCredentialRef(credentialRef);
+  const service = await readyService();
+  return service.getManagedItem(operatorContext("check a captured Fold source credential"), ref.id);
+}
+
 export async function revokeFoldSourceCredentialGrant(
   sourceId: string,
   credentialRef: unknown,

@@ -25,3 +25,13 @@ A space connected from an account is a Fold source made through the Fold Sources
 ## Runtime methods
 
 `memory_accounts.list` (read); `memory_accounts.spaces`, `add`, `set_place`, `remove`, `connect`, `update_connection` and `disconnect` (write). `spaces` is a write because it asks the provider with the account's key.
+
+`spaces` and `add` list each space with `connectedHere`: the sources here that already reach it (`accounts/twins.ts`).
+
+## A space connected once
+
+A space's identity is its provider and the id the provider gave it (`sourceFoldProjectId` with `providerFor`), never the typed address. `connectMemory` refuses a space any other source reaches (`memory_space_already_connected`, naming it and the one step that clears it), and the Fold Sources service refuses a plain source for a space a connected memory reaches (`source_is_connected_memory`) or an account's key reaches (`source_reached_by_account`), through its `refuseSecondWayToSpace` dependency, whose words are the memory providers'. The memory accounts' own connect makes its source past that check with the call context's `connectingMemoryOf`, which no tool or page sets. A connected memory's view lists `doubledBy`: other sources that reach its space, each with its step. Every source of one space carries the space's one tag, so search shows each note once.
+
+## The agent's tool
+
+`memory_accounts` (`agents/tools/memory-accounts.ts`, main group, owner only, refused to a sandboxed agent) calls the runtime methods above through the loopback gateway, and `providers.testAccount` for `test`. Its guide is the `memory-providers` skill. `add` takes the key by its Vault reference only, and only a key typed for it (`accounts/agent-key.ts`): one the operator typed in this agent's form card in the last half hour, or the key the same account at the same address already uses; any other Vault item is refused, since adding sends the key to the address the agent names. `use_automatically` raises the `memory` permission request (`canon/permission-requests-memory.ts`, action `place`) for an account that can bill, naming what it is then used for, how it bills and what leaves the instance (`accounts/requests.ts`, `memoryPlaceChange`); Allow writes the place the last step writes (`applyMemoryRequest`). `set_place` only moves an account down. Connecting as Use and update is refused below Contributor where the provider says the level.

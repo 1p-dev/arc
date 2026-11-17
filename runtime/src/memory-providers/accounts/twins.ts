@@ -68,7 +68,7 @@ export function twinsOf(source: ContextSource, registered: readonly ContextSourc
 /** The one step that clears a source in the way, or why there is none to take. */
 export function stepThatRemoves(twin: SpaceTwin): string {
   if (twin.account) {
-    return `disconnect ${twin.name} (${twin.ref}) from the account ${twin.account.name} on the Memories page`;
+    return `disconnect ${twin.name} (${twin.ref}) from the account ${twin.account.name}, on the Memories page or with memory_accounts action=disconnect source=${twin.sourceId}`;
   }
   if (twin.manual) {
     return `remove the Fold source ${twin.name} (${twin.ref}), from its projects' Fold sources or with fold_sources action=delete id=${twin.sourceId} confirm=${twin.sourceId}`;
@@ -130,13 +130,13 @@ export function plainSourceRefusal(holder: SpaceHolder): FoldSourcesError {
   if (holder.kind === "memory") {
     return new FoldSourcesError(
       "source_is_connected_memory",
-      `That space is already connected here as the memory ${holder.twin.name} (${holder.twin.ref}), from the account ${holder.twin.account?.name ?? "it came from"}. A space is connected once: search it as ${holder.twin.ref}, and change the projects it is used in on the Memories page.`,
+      `That space is already connected here as the memory ${holder.twin.name} (${holder.twin.ref}), from the account ${holder.twin.account?.name ?? "it came from"}. A space is connected once: search it as ${holder.twin.ref}, and change the projects it is used in on the Memories page or with memory_accounts action=update source=${holder.twin.sourceId}.`,
       { twin: holder.twin },
     );
   }
   return new FoldSourcesError(
     "source_reached_by_account",
-    `The memory account ${holder.account.name} reaches that space. A space is connected once, from its account: connect it from that account on the Memories page, rather than as a plain Fold source.`,
+    `The memory account ${holder.account.name} reaches that space. A space is connected once, from its account: connect it with memory_accounts action=connect account=${holder.account.id} and the space's id, or on the Memories page, rather than as a plain Fold source.`,
     { account: holder.account },
   );
 }

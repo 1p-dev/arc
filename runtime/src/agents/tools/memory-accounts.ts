@@ -1,0 +1,266 @@
+/**
+ * The `memory_accounts` tool: an agent adds and connects a memory account
+ * through the same runtime methods the Accounts and Memories pages call
+ * (`memory_accounts.*`, `providers.testAccount`), so what one can do the other
+ * can, and each checks the same things
+ * (private-repo/1p/plans/memory-space-providers/sections/08-setup-from-an-agent-and-the-ui.md).
+ *
+ * It exists for what words cannot do: holding a Vault reference, proving a
+ * key and raising a card. The steps and when to offer them are the
+ * memory-providers skill, which is this tool's guide. The key comes from the
+ * Vault by reference and never through the chat; a key the agent may not send
+ * where it names is refused (`agent-key.ts`). Using a paying account
+ * automatically is the operator's yes on a card. Main and owner only; a
+ * sandboxed agent is refused.
+ */
+
+import { phraseCanBill } from "../../canon/billing-phrase.js";
+import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { normaliseFoldEndpoint } from "../../knowledge/fold-sources/service.js";
+import { FoldSourcesError, parseFoldSourceCredentialRef } from "../../knowledge/fold-sources/types.js";
+import { agentKeyProblem } from "../../memory-providers/accounts/agent-key.js";
+import { memoryPlaceChange } from "../../memory-providers/accounts/requests.js";
+import {
+  connectedCounts,
+  requireAddableProvider,
+  requireStoredMemoryAccount,
+} from "../../memory-providers/accounts/views.js";
+import { agentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
+import { askForAccess } from "./permission-request-tool.js";
+import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+
+/** Fields that would carry a key's value, which the tool never takes. */
+const RAW_KEY_FIELDS = ["apiKey", "api_key", "key", "token", "secret", "password", "value", "credential"];
+
+const ACTIONS = [
+  "list",
+  "add",
+  "spaces",
+  "connect",
+  "update",
+  "use_automatically",
+  "set_place",
+  "test",
+  "disconnect",
+  "remove",
+] as const;
+type Action = (typeof ACTIONS)[number];
+
+function ok(data: Record<string, unknown>) {
+  return { status: "ok", ...data };
+}
+function err(code: string, message: string) {
+  return { status: "error", error: code, message };
+}
+
+function text(params: Record<string, unknown>, key: string): string | undefined {
+  const value = params[key];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function rpc<T>(method: string, params: Record<string, unknown>): Promise<T> {
+  return withLoopbackGateway((client: LoopbackGatewayClient) => client.request<T>(method, params));
+}
+
+export type MemoryAccountsToolContext = {
+  agentId?: unknown;
+  sessionKey?: unknown;
+  operatorDeviceTurn?: OperatorDeviceTurn;
+};
+
+/** `add`: the key is checked for where it may go before the account is added with it. */
+async function addAccount(agentId: string, params: Record<string, unknown>) {
+  const provider = requireAddableProvider(params.provider);
+  const url = normaliseFoldEndpoint(params.url);
+  const ref = params.credentialRef === undefined ? undefined : parseFoldSourceCredentialRef(params.credentialRef);
+  if (ref) {
+    const { readFoldSourceCredentialItem } = await import("../../knowledge/fold-source-credentials.js");
+    const item = await readFoldSourceCredentialItem(ref);
+    const problem = agentKeyProblem({ agentId, provider: provider.id, url, ref, item, now: Date.now() });
+    if (problem) {
+      return err("key_not_for_this_account", `Refused: ${problem}. Nothing was added.`);
+    }
+  }
+  const added = await rpc<{ account: Record<string, unknown>; spaces: unknown[] }>("memory_accounts.add", {
+    provider: provider.id,
+    url,
+    ...(ref ? { credentialRef: ref } : {}),
+    ...(text(params, "controlUrl") ? { controlUrl: text(params, "controlUrl") } : {}),
+  });
+  return ok({
+    ...added,
+    next:
+      added.account.place === "automatic"
+        ? "Connect the spaces the operator names with action=connect."
+        : "Connect the spaces the operator names with action=connect. The account is used only when a search or a save names it until the operator says yes: offer action=use_automatically, which asks on a card.",
+  });
+}
+
+/** `use_automatically`: a use that can bill asks on a card; nothing changes before Allow. */
+async function useAutomatically(ctx: MemoryAccountsToolContext, agentId: string, params: Record<string, unknown>) {
+  const account = requireStoredMemoryAccount(params.account);
+  const provider = requireAddableProvider(account.provider);
+  if (account.place === "automatic" && account.confirmed) {
+    return ok({ account: account.id, place: "automatic", note: `${account.name} is already used automatically.` });
+  }
+  if (!phraseCanBill(provider.added.bills)) {
+    const set = await rpc("memory_accounts.set_place", { id: account.id, place: "automatic", confirm: true });
+    return ok({
+      ...(set as Record<string, unknown>),
+      note: `${account.name} bills nothing, so it is used automatically now.`,
+    });
+  }
+  const change = memoryPlaceChange(account, provider, connectedCounts().get(account.id) ?? 0);
+  const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
+  const asking = await askForAccess({
+    requesterId: agentId,
+    change,
+    // The card shows the agent's reason and the terms under the question.
+    reason: `${text(params, "reason") ?? `Finishing the setup of ${account.name}, as you asked.`} ${change.uses} ${change.sends}`,
+    sessionKey,
+    operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey, agentId },
+  });
+  if (!asking.ok) {
+    return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
+  }
+  return ok({
+    account: account.id,
+    asked: true,
+    pending: true,
+    requestId: asking.requestId,
+    question: asking.question,
+    ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
+    note: `${asking.message} The card shows what ${account.name} is then used for, how it bills and what leaves this instance, with Allow and Not now. Nothing changes until they answer.`,
+  });
+}
+
+async function run(action: Action, ctx: MemoryAccountsToolContext, agentId: string, params: Record<string, unknown>) {
+  switch (action) {
+    case "list":
+      return ok(await rpc("memory_accounts.list", {}));
+    case "add":
+      return await addAccount(agentId, params);
+    case "spaces":
+      return ok(await rpc("memory_accounts.spaces", { id: params.account }));
+    case "connect":
+      return ok(
+        await rpc("memory_accounts.connect", {
+          account: params.account,
+          space: params.space,
+          title: params.title,
+          projects: params.projects,
+          everyProject: params.everyProject,
+          access: params.access,
+        }),
+      );
+    case "update":
+      return ok(
+        await rpc("memory_accounts.update_connection", {
+          source: params.source,
+          projects: params.projects,
+          everyProject: params.everyProject,
+          access: params.access,
+        }),
+      );
+    case "use_automatically":
+      return await useAutomatically(ctx, agentId, params);
+    case "set_place":
+      if (params.place !== "when-picked") {
+        return err(
+          "place_up_asks",
+          "Using an account automatically is the operator's yes on a card: use action=use_automatically. set_place only moves an account down, to when-picked.",
+        );
+      }
+      return ok(await rpc("memory_accounts.set_place", { id: params.account, place: "when-picked" }));
+    case "test": {
+      const account = requireStoredMemoryAccount(params.account);
+      return ok(await rpc("providers.testAccount", { provider: account.provider, account: account.id }));
+    }
+    case "disconnect":
+      return ok(await rpc("memory_accounts.disconnect", { source: params.source }));
+    case "remove":
+      return ok(await rpc("memory_accounts.remove", { id: params.account }));
+  }
+}
+
+export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
+  const agentId = typeof ctx.agentId === "string" ? ctx.agentId.trim() : "";
+  return {
+    name: "memory_accounts",
+    label: "Memory accounts",
+    ownerOnly: true,
+    description:
+      "Add a memory account (Fold, or a Fold Community server the operator runs) and connect its spaces to projects, through the same runtime methods as the Accounts and Memories pages. " +
+      "The key comes from the Vault by reference (credentialRef): ask the operator for it with a secret field in a form card and use the reference within half an hour; a raw key, or a Vault item not typed for this, is refused. " +
+      "action=list: accounts (with place: automatic, or when-picked), the providers an account can be added for, and connected memories (each with its level held, who pays, and any other source that doubles it). " +
+      "action=add (provider, url: the server's or Fold's query address, credentialRef, controlUrl for Fold's writes): lists what the key reaches before keeping anything, so a wrong key keeps nothing and Fold's reason comes back. " +
+      "action=spaces (account): each space with the level held, who pays and whether it is connected here. " +
+      "action=connect (account, space: its id, projects: project ids, or everyProject: true; access: use or update where the provider takes saves; title). A space already reached here another way is refused with the one step that clears it: take that step, then connect. " +
+      "action=update (source, projects, everyProject, access). action=use_automatically (account, reason: one sentence): an account that can bill asks the operator on a card in this chat, showing what it is used for, how it bills and what leaves the instance, and nothing changes until Allow; never move it up any other way. " +
+      "action=set_place (account, place: when-picked) moves one down, which is yours to do; say you did. action=test (account): lists what the key reaches, as Test on the Accounts page. action=disconnect (source): nothing at the provider is deleted. action=remove (account). " +
+      "For a repository or documents on a Fold server rather than a memory, use fold_sources. Main and owner only.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: [...ACTIONS], description: "What to do. Defaults to list." },
+        provider: { type: "string", description: "add: the provider's id, as action=list's providers give it." },
+        url: {
+          type: "string",
+          description: "add: the server's address, or Fold's query address. HTTPS, except localhost.",
+        },
+        controlUrl: { type: "string", description: "add, Fold only: its control address, where writes go." },
+        credentialRef: {
+          type: "object",
+          additionalProperties: false,
+          required: ["source", "provider", "id"],
+          properties: {
+            source: { type: "string", const: "vault" },
+            provider: { type: "string", const: "player-one" },
+            id: { type: "string", minLength: 1, maxLength: 200 },
+          },
+          description: "add: the Vault reference of the key, from a form card's secret field.",
+        },
+        account: { type: "string", description: "The memory account's id, from action=list." },
+        space: { type: "string", description: "connect: the space's id at the provider, from action=spaces." },
+        title: { type: "string", description: "connect: what it is called here; its own title when left out." },
+        projects: { type: "array", items: { type: "string" }, description: "connect, update: project ids." },
+        everyProject: { type: "boolean", description: "connect, update: every project uses it." },
+        access: { type: "string", enum: ["use", "update"], description: "connect, update: use, or use and update." },
+        source: { type: "string", description: "update, disconnect: the connected memory's source id." },
+        place: { type: "string", enum: ["when-picked"], description: "set_place: only down, to when-picked." },
+        reason: { type: "string", description: "use_automatically: why, one sentence for the card." },
+      },
+      required: [],
+    },
+    execute: async (_id: string, params: Record<string, unknown>) => {
+      if (!agentId) {
+        return err("caller_identity_required", "A caller agent identity is required.");
+      }
+      if (!agentHasLocalResourcePrincipal(agentId)) {
+        return err(
+          "sandboxed_agent",
+          "A sandboxed agent does not manage memory accounts. Ask the operator's main agent.",
+        );
+      }
+      const found = RAW_KEY_FIELDS.find((field) => params[field] !== undefined);
+      if (found) {
+        return err(
+          "raw_credential_rejected",
+          `Refused: a key is never passed as ${found}. Give credentialRef, the Vault reference from a form card's secret field. Nothing was added.`,
+        );
+      }
+      const action = (typeof params.action === "string" ? params.action : "list") as Action;
+      if (!ACTIONS.includes(action)) {
+        return err("invalid_action", `action is one of ${ACTIONS.join(", ")}.`);
+      }
+      try {
+        return await run(action, ctx, agentId, params);
+      } catch (error) {
+        if (error instanceof FoldSourcesError) {
+          return err(error.code, error.message);
+        }
+        return err("memory_accounts_failed", error instanceof Error ? error.message : String(error));
+      }
+    },
+  };
+}

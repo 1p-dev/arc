@@ -12,7 +12,9 @@
  * rights are the sandbox-agent tool's sudoers rule. A model default is
  * written as its admin model page writes it, config.get then config.patch
  * over the loopback (agents/tools/model-defaults.ts). A model pin stores one
- * grant that the pin writer spends (agents/model-pin-approval.ts). A share is the sharing
+ * grant that the pin writer spends (agents/model-pin-approval.ts). A memory
+ * account's place is written as the last step of adding it writes it
+ * (memory-providers/accounts/requests.ts). A share is the sharing
  * service's own act under the decision's authority
  * (`sharing/files/share-request-apply.ts`).
  */
@@ -237,6 +239,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           if (written === "changed") {
             throw new Error(`Nothing was changed: ${change.label} changed since this was asked. Ask again.`);
           }
+          return;
+        }
+        case "memory": {
+          // The memory providers write it as the page would (memory-providers/accounts/requests.ts).
+          const { applyMemoryRequest } = await import("../memory-providers/accounts/requests.js");
+          await applyMemoryRequest(change);
           return;
         }
         case "share":

@@ -17,7 +17,7 @@ import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { getProject } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { VaultRef } from "../../vault/types.js";
-import { heldOf, type SpaceHeld } from "../space-facts.js";
+import { SPACE_LEVEL_LABELS, heldOf, levelAtLeast, type SpaceHeld } from "../space-facts.js";
 import type { MemoryProviderId } from "../types.js";
 import { listConnectedMemories, requireConnectedMemory, type ConnectedMemoryView } from "./connected.js";
 import { isMemoryConnectionAccess, memoryConnectionOf, type MemoryConnection } from "./connection.js";
@@ -145,6 +145,13 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
   const existing = findFoldSourceByIdentity(account.url, space);
   const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : space;
   const held = await spaceHeld(account, space);
+  if (checked.access === "update" && held?.level && !levelAtLeast(held.level, "contribute")) {
+    // The provider's access refuses this, not Player One's: say which layer and what would change it.
+    throw new FoldSourcesError(
+      "memory_level_too_low",
+      `The account holds ${SPACE_LEVEL_LABELS[held.level]} on that space at ${provider.name}, which reads but does not add notes. Connect it as "use", or ask the space's admin for Contributor.`,
+    );
+  }
   const connection: MemoryConnection = held ? { ...checked, held } : checked;
   const service = await foldSources();
   // Made with no project link, so nothing searches it until it carries the
