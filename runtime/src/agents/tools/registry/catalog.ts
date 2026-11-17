@@ -150,7 +150,7 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "teammate",
     description:
-      "Start a new chat with an agent or send an explicit message to an exact existing agent session. Active recipients are steered and idle recipients start a turn.",
+      "Start a chat with an agent, message an exact session, move a running session to another manager, or reparent a division. Active recipients are steered and idle recipients start a turn.",
   },
   {
     name: TEAMMATE_SEND_TOOL_NAME,

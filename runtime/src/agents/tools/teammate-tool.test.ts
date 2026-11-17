@@ -4,6 +4,9 @@ import { buildTeamChatInboundSystemContext, TEAM_CHAT_MAX_CAUSAL_HOPS } from "..
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { PlacementRequest } from "../../teams/placement/types.js";
 import { __testing as teamChatTesting } from "../team-chat/runtime.js";
+import { toolSummaryLine } from "./policy/tools-load.js";
+import { getTool } from "./registry/catalog.js";
+import { tableSummaryFor } from "./registry/tool-summaries.js";
 import { createTeammateTool } from "./teammate-tool.js";
 
 // Placement stood in for at the start's deps, where the runtime takes it:
@@ -93,6 +96,27 @@ describe("teammate tool", () => {
     );
     expect(schema.properties?.message?.description).toContain("do not put a callback or return sessionKey");
     expect(schema.properties?.message?.description).not.toContain("acknowledgement");
+  });
+
+  // Protocol test 5b: three agents in two runs never used `move`, because it was the last
+  // clause of one long sentence, and the load message ("Now available: - teammate: ...")
+  // shows only a description's first sentence. Each action gets a line saying what it does
+  // and when to use it, and the first sentence, the catalogue's and the table's name both.
+  it("names move and reparent where an agent reads first, each with a line of its own", () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const lines = tool.description.split("\n");
+    expect(lines.find((line) => line.startsWith("action=move:"))).toContain("without restarting it");
+    expect(lines.find((line) => line.startsWith("action=reparent:"))).toContain("a new parent");
+
+    // What a load shows: the first sentence, which a cut at 140 characters would end in a marker.
+    for (const description of [tool.description, getTool("teammate")?.description]) {
+      const shown = toolSummaryLine(description);
+      expect(shown).toMatch(/move a running session to another manager/);
+      expect(shown).toMatch(/reparent a division/);
+      expect(shown).not.toContain("truncated");
+    }
+    expect(tableSummaryFor("teammate")).toMatch(/move hands a running session to another manager without a restart/);
+    expect(tableSummaryFor("teammate")).toMatch(/reparent gives a division a new parent/);
   });
 
   it("offers start the new session's compaction settings, and says what idle does", () => {
@@ -231,15 +255,16 @@ describe("teammate tool", () => {
   // 2026-11-13), whose three fields carry about 450 characters more of their own,
   // and from 4,650 for harness and cwd (a coding harness as a worker, 2026-11-14),
   // and from 4,900 for move and its under (moving a session in an arc, 2026-11-17),
-  // and from 5,150 for reparent.
-  it("sends the model at most 5,250 characters of description, the tool's and its parameters' together", () => {
+  // and from 5,150 for reparent, and from 5,250 for the move and reparent lines
+  // that name what each is for (agents never found `move`, 2026-11-17).
+  it("sends the model at most 5,350 characters of description, the tool's and its parameters' together", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
     const total = Object.values(props).reduce(
       (sum, prop) => sum + (prop.description?.length ?? 0),
       tool.description.length,
     );
-    expect(total).toBeLessThanOrEqual(5250);
+    expect(total).toBeLessThanOrEqual(5350);
   });
 
   it("advertises label targeting for send", () => {

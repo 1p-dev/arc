@@ -183,7 +183,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Start a new chat with an agent or send an explicit message to an exact existing agent session. Active recipients are steered and idle recipients start a turn.",
+    "description": "Start a chat with an agent, message an exact session, move a running session to another manager, or reparent a division. Active recipients are steered and idle recipients start a turn.",
     "label": null,
     "name": "teammate",
     "parameters": null,
