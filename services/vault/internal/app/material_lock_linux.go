@@ -8,11 +8,6 @@ import (
 	"syscall"
 )
 
-// errMaterialDirectoryHeld means another open file description already holds the
-// directory's lock. A directory this process has just made can only be held by
-// the gateway's sweep, which is about to remove it.
-var errMaterialDirectoryHeld = errors.New("player-one-vault material directory is locked by another process")
-
 // lockMaterialDirectory opens the directory and takes an exclusive flock on it
 // without waiting. The lock belongs to the open file description, not to this
 // process: the command the launcher starts inherits the descriptor

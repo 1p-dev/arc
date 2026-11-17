@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/creack/pty"
 )
 
 const (
@@ -69,6 +71,15 @@ func sweepToolSaysLocked(t *testing.T, directory string) (locked bool, ran bool)
 	}
 }
 
+// requireLock fails the test when the helper ran without a lock. The helper does that on a filesystem
+// with no flock, but these tests run under t.TempDir, where a missing lock is a regression, not a skip.
+func requireLock(t *testing.T, lock *os.File) {
+	t.Helper()
+	if lock == nil {
+		t.Fatal("the helper made its key-file directory without taking a lock on it")
+	}
+}
+
 func prepareOneKeyFile(t *testing.T) (directory string, lock *os.File, cleanup func()) {
 	t.Helper()
 	t.Setenv("TMPDIR", t.TempDir())
@@ -85,9 +96,7 @@ func prepareOneKeyFile(t *testing.T) (directory string, lock *os.File, cleanup f
 
 func TestMaterialDirectoryStaysLockedUntilCleanup(t *testing.T) {
 	directory, lock, cleanup := prepareOneKeyFile(t)
-	if lock == nil {
-		t.Skip("this filesystem has no flock, so the helper runs without the lock")
-	}
+	requireLock(t, lock)
 	if !directoryIsLocked(t, directory) {
 		t.Fatal("the launcher did not hold a lock on its key-file directory")
 	}
@@ -110,9 +119,7 @@ func TestMaterialDirectoryStaysLockedUntilCleanup(t *testing.T) {
 func TestLockingAHeldMaterialDirectoryFailsAtOnce(t *testing.T) {
 	directory, lock, cleanup := prepareOneKeyFile(t)
 	defer cleanup()
-	if lock == nil {
-		t.Skip("this filesystem has no flock")
-	}
+	requireLock(t, lock)
 	done := make(chan error, 1)
 	go func() {
 		again, err := lockMaterialDirectory(directory)
@@ -134,9 +141,7 @@ func TestLockingAHeldMaterialDirectoryFailsAtOnce(t *testing.T) {
 func TestMaterialisedCommandInheritsTheDirectoryLockAsDescriptorThree(t *testing.T) {
 	directory, lock, cleanup := prepareOneKeyFile(t)
 	defer cleanup()
-	if lock == nil {
-		t.Skip("this filesystem has no flock")
-	}
+	requireLock(t, lock)
 	script := `[ /proc/$$/fd/3 -ef "$LOCKED_DIRECTORY" ]`
 	err := runMaterialisedCommand(
 		context.Background(),
@@ -151,28 +156,21 @@ func TestMaterialisedCommandInheritsTheDirectoryLockAsDescriptorThree(t *testing
 }
 
 // The helper process of TestCommandOutlivingAKilledLauncherKeepsTheDirectoryLocked: a launcher
-// that makes the key-file directory and runs a long command, as `player-one-vault file` does.
+// that makes the key-file directory and runs a long command.
 func TestVaultMaterialLauncherProcess(t *testing.T) {
 	report := os.Getenv(launcherReportEnv)
 	if report == "" {
 		t.Skip("runs only as the launcher of the test that kills it")
 	}
-	environment, lock, cleanup, err := prepareVaultMaterialFiles(
+	// The same function `player-one-vault file` runs once it has the keys.
+	script := `dirname "$KEY_FILE" > "$` + launcherReportEnv + `.tmp" && echo $$ >> "$` + launcherReportEnv + `.tmp" && mv "$` + launcherReportEnv + `.tmp" "$` + launcherReportEnv + `" && exec sleep 120`
+	_ = runWithMaterialFiles(
+		context.Background(),
 		[]vaultFileBinding{{environment: "KEY_FILE", itemID: "item-1"}},
 		map[string][]byte{"item-1": []byte("test fixture standing in for a key")},
-		os.Environ(),
+		[]string{"sh", "-c", script},
+		io.Discard, io.Discard,
 	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cleanup()
-	var inherited []*os.File
-	if lock != nil {
-		inherited = append(inherited, lock)
-	}
-	// The command says where its directory is and which process it is, then stays.
-	script := `dirname "$KEY_FILE" > "$` + launcherReportEnv + `.tmp" && echo $$ >> "$` + launcherReportEnv + `.tmp" && mv "$` + launcherReportEnv + `.tmp" "$` + launcherReportEnv + `" && exec sleep 120`
-	_ = runMaterialisedCommand(context.Background(), []string{"sh", "-c", script}, environment, io.Discard, io.Discard, nil, inherited)
 }
 
 func TestCommandOutlivingAKilledLauncherKeepsTheDirectoryLocked(t *testing.T) {
@@ -207,7 +205,7 @@ func TestCommandOutlivingAKilledLauncherKeepsTheDirectoryLocked(t *testing.T) {
 	t.Cleanup(func() { _ = syscall.Kill(commandPid, syscall.SIGKILL) })
 
 	if !directoryIsLocked(t, directory) {
-		t.Skip("this filesystem has no flock, so the helper runs without the lock")
+		t.Fatal("the launcher did not hold a lock on its key-file directory")
 	}
 
 	// The launcher is killed outright: no defer runs, the key file stays, and only the command is left holding the lock.
@@ -243,5 +241,82 @@ func TestCommandOutlivingAKilledLauncherKeepsTheDirectoryLocked(t *testing.T) {
 	}
 	if locked, ran := sweepToolSaysLocked(t, directory); ran && locked {
 		t.Fatal("the sweep's flock command found the directory held after the command ended")
+	}
+}
+
+func TestPTYChildInheritsTheDirectoryLockAsDescriptorThree(t *testing.T) {
+	// runCommandWithPTY needs a terminal on stdin, which a test run has not got; it starts the command with
+	// pty.Start after runMaterialisedCommand has set ExtraFiles, so this is the part that could drop it.
+	directory, lock, cleanup := prepareOneKeyFile(t)
+	defer cleanup()
+	requireLock(t, lock)
+	command := exec.Command("sh", "-c", `[ /proc/$$/fd/3 -ef "$LOCKED_DIRECTORY" ]`)
+	command.Env = append(os.Environ(), "LOCKED_DIRECTORY="+directory)
+	command.ExtraFiles = []*os.File{lock}
+	terminal, err := pty.Start(command)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terminal.Close()
+	_, _ = io.Copy(io.Discard, terminal)
+	if err := command.Wait(); err != nil {
+		t.Fatalf("the command on a pseudoterminal did not get the directory as descriptor 3: %v", err)
+	}
+}
+
+func leftovers(t *testing.T, temporary string) int {
+	t.Helper()
+	entries, err := os.ReadDir(temporary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(entries)
+}
+
+func TestLauncherMakesAnotherDirectoryWhenTheSweepHoldsTheFirst(t *testing.T) {
+	temporary := t.TempDir()
+	t.Setenv("TMPDIR", temporary)
+	attempts := 0
+	directory, lock, err := makeLockedMaterialDirectory(func(directory string) (*os.File, error) {
+		attempts++
+		if attempts < 3 {
+			return nil, errMaterialDirectoryHeld
+		}
+		return lockMaterialDirectory(directory)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if attempts != 3 || leftovers(t, temporary) != 1 {
+		t.Fatalf("attempts = %d, directories left = %d; want 3 and only the last", attempts, leftovers(t, temporary))
+	}
+	if _, err := os.Stat(directory); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLauncherGivesUpWhenEveryDirectoryIsHeldAndLeavesNothing(t *testing.T) {
+	temporary := t.TempDir()
+	t.Setenv("TMPDIR", temporary)
+	_, _, err := makeLockedMaterialDirectory(func(string) (*os.File, error) { return nil, errMaterialDirectoryHeld })
+	if !errors.Is(err, errPrepareMaterialFiles) {
+		t.Fatalf("error = %v", err)
+	}
+	if leftovers(t, temporary) != 0 {
+		t.Fatal("a directory was left behind")
+	}
+}
+
+func TestLauncherDoesNotRetryAnotherLockFailure(t *testing.T) {
+	temporary := t.TempDir()
+	t.Setenv("TMPDIR", temporary)
+	attempts := 0
+	_, _, err := makeLockedMaterialDirectory(func(string) (*os.File, error) {
+		attempts++
+		return nil, errors.New("some other failure")
+	})
+	if !errors.Is(err, errPrepareMaterialFiles) || attempts != 1 || leftovers(t, temporary) != 0 {
+		t.Fatalf("error = %v, attempts = %d, directories left = %d", err, attempts, leftovers(t, temporary))
 	}
 }

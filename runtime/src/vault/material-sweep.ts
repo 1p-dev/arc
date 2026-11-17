@@ -93,6 +93,8 @@ type Context = {
   deviceOf: (stats: fs.Stats) => number;
   procRoot: string | undefined;
   lockDirectory: (fd: number) => Promise<DirectoryLockResult>;
+  /** Set once a try of the lock could not be made, so the rest of the run does not spend the tool's time limit on every directory. */
+  lockToolFailed: boolean;
 };
 
 /**
@@ -231,8 +233,12 @@ async function removeCandidate(
  * by the process scan.
  */
 async function lockIsHeld(handle: FileHandle, context: Context): Promise<boolean> {
+  if (context.lockToolFailed) {
+    return false;
+  }
   const outcome = await context.lockDirectory(handle.fd);
   if (outcome === "unknown") {
+    context.lockToolFailed = true;
     warnOncePerHour(
       "lock-unknown",
       {},
@@ -443,6 +449,7 @@ export async function sweepStaleVaultMaterialDirs(
     deviceOf: deps.deviceOf ?? ((stats) => stats.dev),
     procRoot: deps.procRoot,
     lockDirectory: deps.lockDirectory ?? ((fd) => tryLockDirectory(fd)),
+    lockToolFailed: false,
   };
   const candidates: Candidate[] = [];
   let unseenProcesses = 0;

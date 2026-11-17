@@ -8,7 +8,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tryLockDirectory } from "./material-lock.js";
-import { sweepStaleVaultMaterialDirs, type VaultMaterialSweepDeps } from "./material-sweep.js";
+import {
+  settleVaultMaterialScans,
+  sweepStaleVaultMaterialDirs,
+  type VaultMaterialSweepDeps,
+} from "./material-sweep.js";
 
 const linuxOnly = describe.skipIf(process.platform !== "linux");
 
@@ -190,7 +194,7 @@ linuxOnly("the sweep and the helper's directory lock", () => {
     expect(fs.existsSync(directory)).toBe(false);
   });
 
-  it("removes a directory whose lock is free when no process uses it, and has taken the lock first", async () => {
+  it("removes a directory whose lock is free when no process uses it, after trying the lock once", async () => {
     const directory = keyDir(DEAD);
     const tried: number[] = [];
 
@@ -226,6 +230,63 @@ linuxOnly("the sweep and the helper's directory lock", () => {
     expect(result).toMatchObject({ removed: 1, kept: 1 });
     expect(fs.existsSync(clean)).toBe(false);
     expect(fs.existsSync(busy)).toBe(true);
+  });
+
+  it("stops trying locks for the rest of a run once the tool could not be used", async () => {
+    keyDir(DEAD);
+    keyDir(".player-one-vault-materials-4343-5");
+    keyDir(".player-one-vault-materials-4444-6");
+    let tried = 0;
+
+    const result = await sweep({
+      lockDirectory: async () => {
+        tried += 1;
+        return "unknown";
+      },
+    });
+
+    // One failure costs one wait, not one for every directory; the directories are judged by the process scan.
+    expect(tried).toBe(1);
+    expect(result).toMatchObject({ removed: 3 });
+  });
+
+  it("holds the lock it took until the run ends, so nothing else can take the directory while it is judged and removed", async () => {
+    const directory = keyDir(DEAD);
+    // A process whose arguments never come stalls the scan, which happens after the lock was taken and before the removal.
+    fakeProcess(79, "HOME=/nowhere");
+    const stuck = path.join(emptyProc, "79", "cmdline");
+    fs.rmSync(stuck);
+    expect(spawnSync("mkfifo", [stuck]).status).toBe(0);
+    let tookLock = () => {};
+    const taken = new Promise<void>((resolve) => (tookLock = resolve));
+
+    const running = sweep({
+      scanDeadlineMs: 1_500,
+      lockDirectory: async (fd) => {
+        const outcome = await tryLockDirectory(fd);
+        tookLock();
+        return outcome;
+      },
+    });
+    try {
+      await taken;
+      expect(await lockIsFree(directory)).toBe(false);
+      await expect(running).resolves.toMatchObject({ removed: 0, unverified: 1 });
+    } finally {
+      // Let the stuck read finish, so no thread is left waiting on it.
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        try {
+          fs.closeSync(fs.openSync(stuck, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK));
+          break;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }
+      await settleVaultMaterialScans();
+    }
+
+    // The run is over and its descriptors are closed: the lock went with them.
+    expect(await lockIsFree(directory)).toBe(true);
   });
 
   it("does not try a lock on a directory from an old helper, and judges it as before", async () => {

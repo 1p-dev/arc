@@ -154,13 +154,25 @@ func runAssistedFileCommand(ctx context.Context, arguments []string, stdout, std
 		return err
 	}
 	defer destroyCommandMaterials(materials)
+	return runWithMaterialFiles(ctx, bindings, materials, command, stdout, stderr)
+}
+
+// runWithMaterialFiles writes the key files, runs the command with their paths in its
+// environment and removes them when it exits. The command inherits the lock on the
+// directory, so a launcher that is killed leaves the lock held for as long as the
+// command runs.
+func runWithMaterialFiles(
+	ctx context.Context,
+	bindings []vaultFileBinding,
+	materials map[string][]byte,
+	command []string,
+	stdout, stderr io.Writer,
+) error {
 	environment, directoryLock, cleanup, err := prepareVaultMaterialFiles(bindings, materials, os.Environ())
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-	// The command inherits the lock on the directory, so a launcher that is killed
-	// leaves the lock held for as long as the command runs.
 	var inherited []*os.File
 	if directoryLock != nil {
 		inherited = append(inherited, directoryLock)
@@ -270,22 +282,9 @@ func destroyCommandMaterials(materials map[string][]byte) {
 // flock; the caller hands it to the command so a killed launcher leaves it held) and the
 // cleanup that removes the directory and then lets go of the lock.
 func prepareVaultMaterialFiles(bindings []vaultFileBinding, materials map[string][]byte, environment []string) ([]string, *os.File, func(), error) {
-	// The launcher's pid is part of the name so the gateway's sweep can tell a
-	// directory a killed launcher left behind from one whose launcher is still
-	// running (runtime/src/vault/material-dirs.ts owns the other half).
-	directory, err := os.MkdirTemp("", vaultMaterialsDirectoryPrefix+strconv.Itoa(os.Getpid())+"-")
-	if err != nil || os.Chmod(directory, 0o700) != nil {
-		if directory != "" {
-			_ = os.RemoveAll(directory)
-		}
-		return nil, nil, nil, errors.New("player-one-vault could not prepare private material files")
-	}
-	// The lock comes before any key is written, so a key never sits in a directory
-	// the sweep could take for free.
-	lock, err := lockMaterialDirectory(directory)
+	directory, lock, err := makeLockedMaterialDirectory(lockMaterialDirectory)
 	if err != nil {
-		_ = os.RemoveAll(directory)
-		return nil, nil, nil, errors.New("player-one-vault could not prepare private material files")
+		return nil, nil, nil, err
 	}
 	cleanup := func() {
 		_ = os.RemoveAll(directory)
@@ -299,14 +298,14 @@ func prepareVaultMaterialFiles(bindings []vaultFileBinding, materials map[string
 			file, openErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if openErr != nil {
 				cleanup()
-				return nil, nil, nil, errors.New("player-one-vault could not prepare private material files")
+				return nil, nil, nil, errPrepareMaterialFiles
 			}
 			material := materials[binding.itemID]
 			_, writeErr := file.Write(material)
 			closeErr := file.Close()
 			if writeErr != nil || closeErr != nil {
 				cleanup()
-				return nil, nil, nil, errors.New("player-one-vault could not prepare private material files")
+				return nil, nil, nil, errPrepareMaterialFiles
 			}
 			paths[binding.itemID] = path
 		}
