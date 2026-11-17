@@ -93,6 +93,10 @@ export function memoryPayerLine(payer: MemorySpacePayer | undefined): string {
 
 /** A second way in to a space, with the one step the runtime gave that removes it. */
 export function memoryTwinLine(twin: { name: string; ref: string; step: string }): string {
-  const step = twin.step.charAt(0).toUpperCase() + twin.step.slice(1);
-  return `Also reached here as ${twin.name} (${twin.ref}). ${/[.!?]$/.test(step) ? step : `${step}.`}`;
+  return `Also reached here as ${twin.name} (${twin.ref}). ${twin.step}`;
+}
+
+/** The projects a connected memory is used in, as a line. */
+export function memoryUsedIn(memory: { everyProject: boolean; projectIds: readonly string[] }, projectName: (id: string) => string): string {
+  return memory.everyProject ? "All projects" : memory.projectIds.map(projectName).join(", ") || "No project";
 }

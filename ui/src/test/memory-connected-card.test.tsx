@@ -112,9 +112,9 @@ describe("a connected memory's card", () => {
     const warnings = card.querySelectorAll("[data-doubled-by]");
     expect(warnings).toHaveLength(2);
     expect(warnings[0]).toHaveTextContent(
-      "Also reached here as Notes (fold:notes). Remove the Fold source Notes (fold:notes), from its projects' Fold sources.",
+      "Also reached here as Notes (fold:notes). remove the Fold source Notes (fold:notes), from its projects' Fold sources",
     );
-    expect(warnings[1]).toHaveTextContent("Also reached here as Other (fold:other). Disconnect Other (fold:other) from the account Fold 2.");
+    expect(warnings[1]).toHaveTextContent("Also reached here as Other (fold:other). disconnect Other (fold:other) from the account Fold 2");
   });
 
   it("names a server the operator runs by its host, from the runtime's selfRun", () => {

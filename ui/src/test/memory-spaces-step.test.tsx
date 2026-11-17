@@ -150,8 +150,8 @@ describe("the spaces step", () => {
 
   it("shows a space reached here already as that, and cannot tick it", async () => {
     spaces = [
-      { id: "a", title: "Connected one", summary: "", connectedHere: [{ sourceId: "s1", name: "Connected one", ref: "fold:a", manual: false, account: { id: "fold-cloud:1", name: "Fold" } }] },
-      { id: "b", title: "By hand", summary: "", connectedHere: [{ sourceId: "s2", name: "Hand source", ref: "fold:b", manual: true }] },
+      { id: "a", title: "Connected one", summary: "", connectedHere: [{ sourceId: "s1", name: "Connected one", ref: "fold:a", manual: false, account: { id: "fold-cloud:1", name: "Fold" }, refusal: "unused" }] },
+      { id: "b", title: "By hand", summary: "", connectedHere: [{ sourceId: "s2", name: "Hand source", ref: "fold:b", manual: true, refusal: "That space is already reached here by Hand source (fold:b). A space is connected once. To connect it from the account, first remove the Fold source Hand source (fold:b), from its projects' Fold sources." }] },
     ];
     renderAddAccount({ step: "choose", group: "memory" });
     await waitFor(() => expect(hasCard("memory:fold-cloud")).toBe(true));
@@ -161,7 +161,8 @@ describe("the spaces step", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connect Fold" }));
     await screen.findByText("Fold reaches 2 spaces");
     expect(within(row("a")).getByText("Connected here as Connected one (fold:a), from Fold.")).toBeInTheDocument();
-    expect(within(row("b")).getByText(/Already reached here by Hand source \(fold:b\), a source added by hand\. A space is connected once: remove that source first/)).toBeInTheDocument();
+    // The runtime's own refusal, as it is, with the step that removes the source.
+    expect(within(row("b")).getByText(/^That space is already reached here by Hand source \(fold:b\)\. A space is connected once\. To connect it from the account, first remove the Fold source Hand source/)).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 

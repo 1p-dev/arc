@@ -113,8 +113,8 @@ export type AccountSpace = {
   owner?: string;
   level?: MemorySpaceLevel;
   payer?: MemorySpacePayer;
-  /** The sources here that reach it already: absent when none does. */
-  connectedHere?: SpaceTwin[];
+  /** The sources here that reach it already: absent when none does. Each carries the refusal connecting the space would answer with, which names it and the one step that removes it. */
+  connectedHere?: Array<SpaceTwin & { refusal: string }>;
 };
 
 export type MemoryAccountsAnswer = {

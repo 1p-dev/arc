@@ -51,6 +51,7 @@ const { ensureContextSourceStoreReady, listSources } = await import("../../conte
 const { getFoldSourcesService } = await import("../../knowledge/fold-sources/default-service.js");
 const { saveStoredMemoryAccount } = await import("./store.js");
 const { connectMemory } = await import("./memories.js");
+const { listMemoryAccountSpaces } = await import("./service.js");
 const { listConnectedMemories } = await import("./connected.js");
 const { foldSourceTag } = await import("../../search/sources/refs.js");
 const { deduplicateResults } = await import("../../search/context-search-rank.js");
@@ -114,6 +115,21 @@ describe("connecting a space from an account while a plain Fold source reaches i
     await expect(refused).rejects.toThrow(/Agent's docs/);
     await expect(refused).rejects.toThrow(new RegExp(`fold_sources action=delete id=${source.id}`));
     expect(listConnectedMemories()).toEqual([]);
+  });
+
+  it("is listed with the refusal connecting it would answer with, for the Add an account dialog to show as it is", async () => {
+    const project = createProject({ name: "Launches" });
+    const { source } = await plainSource(project.id);
+    const account = await foldAccount();
+    const refused = await connectMemory({ account: account.id, space: SPACE, projects: [project.id] }).catch(
+      (error: unknown) => error as Error,
+    );
+
+    const [space] = await listMemoryAccountSpaces(account.id);
+    expect(space?.connectedHere).toEqual([
+      expect.objectContaining({ sourceId: source.id, manual: true, refusal: refused.message }),
+    ]);
+    expect(refused.message).toContain(`fold_sources action=delete id=${source.id}`);
   });
 });
 

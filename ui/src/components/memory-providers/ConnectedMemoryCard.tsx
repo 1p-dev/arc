@@ -3,14 +3,9 @@ import { CHIP_BASE, CHIP_NEUTRAL, CHIP_WARN } from "@/components/chat/model-pick
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { Card } from "@/components/ui/card";
 import type { ConnectedMemory } from "@/gateway/memoryAccountsApi";
-import { MEMORY_ACCESS_WORDS, memoryKeptAt } from "@/lib/memory-providers";
+import { MEMORY_ACCESS_WORDS, memoryKeptAt, memoryUsedIn } from "@/lib/memory-providers";
 import { cn } from "@/lib/utils";
 import { SpaceKindChip } from "./SpaceKindChip";
-
-/** The projects a connected memory is used in, as a line. */
-export function memoryUsedIn(memory: ConnectedMemory, projectName: (id: string) => string): string {
-  return memory.everyProject ? "All projects" : memory.projectIds.map(projectName).join(", ") || "No project";
-}
 
 /**
  * A memory connected from an account, as one entry of the Memories page's list,

@@ -22,7 +22,7 @@ import {
   saveStoredMemoryAccount,
   setStoredMemoryAccountPlace,
 } from "./store.js";
-import { sourcesReachingSpace, type SpaceTwin } from "./twins.js";
+import { connectRefusal, sourcesReachingSpace, type SpaceTwin } from "./twins.js";
 import {
   connectedCounts,
   hostOf,
@@ -35,13 +35,18 @@ import {
 /** A space an account reaches, with what already reaches it here, if anything. */
 export type ListedSpace = AccountSpace & {
   /** The sources here that reach it already: a memory connected from this or
-   *  another account, or a plain Fold source. Absent when none does. */
-  connectedHere?: SpaceTwin[];
+   *  another account, or a plain Fold source. Absent when none does. Each
+   *  carries the refusal connecting the space would answer with, which names
+   *  it and the one step that removes it, for a page to show as it is. */
+  connectedHere?: Array<SpaceTwin & { refusal: string }>;
 };
 
 function withConnectedHere(provider: MemoryProviderId, spaces: readonly AccountSpace[]): ListedSpace[] {
   return spaces.map((space) => {
-    const here = sourcesReachingSpace(provider, space.id);
+    const here = sourcesReachingSpace(provider, space.id).map((twin) => ({
+      ...twin,
+      refusal: connectRefusal(twin).message,
+    }));
     return here.length > 0 ? { ...space, connectedHere: here } : space;
   });
 }

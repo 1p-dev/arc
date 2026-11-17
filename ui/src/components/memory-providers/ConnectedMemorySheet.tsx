@@ -25,9 +25,9 @@ import {
   memoryLeavesLine,
   memoryPayerLine,
   memoryTwinLine,
+  memoryUsedIn,
 } from "@/lib/memory-providers";
 import { toast } from "sonner";
-import { memoryUsedIn } from "./ConnectedMemoryCard";
 import { SpaceKindChip } from "./SpaceKindChip";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -102,7 +102,7 @@ export function ConnectedMemorySheet({
             </SheetHeader>
 
             {memory.doubledBy?.map((twin) => (
-              <Notice key={twin.sourceId} tone="warning" accent role="alert" data-doubled-by={twin.sourceId}>
+              <Notice key={twin.sourceId} tone="warning" accent data-doubled-by={twin.sourceId}>
                 <TriangleAlert aria-hidden />
                 <NoticeText>{memoryTwinLine(twin)}</NoticeText>
               </Notice>

@@ -202,6 +202,31 @@ describe("connecting a memory from an account", () => {
     );
   });
 
+  it("falls back to Use when the space picked after Use and update is held below Contributor", async () => {
+    const answered = mocks.request.getMockImplementation() as (method: string, params?: Record<string, unknown>) => Promise<unknown>;
+    mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) =>
+      method === "memory_accounts.spaces"
+        ? {
+            ok: true,
+            payload: {
+              spaces: [
+                { id: "alpha", title: "Alpha", summary: "", level: "edit" },
+                { id: "beta", title: "Beta", summary: "", level: "read" },
+              ],
+            },
+          }
+        : answered(method, params),
+    );
+    open({ takesSaves: true });
+    fireEvent.click(await screen.findByRole("radio", { name: /Alpha/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Use and update/ }));
+    fireEvent.click(screen.getByRole("radio", { name: /Beta/ }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "All projects" }));
+    expect(screen.getByRole("radio", { name: /Use and update/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(calls("memory_accounts.connect")).toEqual([expect.objectContaining({ space: "beta", access: "use" })]));
+  });
+
   it("offers only use for an account whose memories take no saves", async () => {
     open({ takesSaves: false });
     await screen.findByRole("radio", { name: /Launch notes/ });

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import { FRAME_SCROLLER } from "@/components/add-account/frame";
+import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,7 +14,6 @@ import {
   type AccountSpace,
   type MemoryAccess,
   type MemoryAccount,
-  type SpaceTwin,
 } from "@/gateway/memoryAccountsApi";
 import { billingCanCost } from "@/lib/billingPhrase";
 import { cn } from "@/lib/utils";
@@ -25,13 +25,13 @@ type Outcome = { state: "connected" } | { state: "refused"; message: string };
 
 const FRESH: Pick = { ticked: false, everyProject: false, projects: [], access: "use" };
 
-/** What already reaches a space here, as a line: a memory connected from an account, or a source added by hand. */
-function reachedLine(twin: SpaceTwin): string {
-  if (twin.account) return `Connected here as ${twin.name} (${twin.ref}), from ${twin.account.name}.`;
-  if (twin.manual) {
-    return `Already reached here by ${twin.name} (${twin.ref}), a source added by hand. A space is connected once: remove that source first, then connect the space from this account.`;
-  }
-  return `Already here as ${twin.name} (${twin.ref}), this instance's own. Link it to the projects that need it rather than connecting it again.`;
+/**
+ * What already reaches a space here, as a line: a memory connected from an account is said as that; any other
+ * source is said in the words the runtime would refuse connecting the space with, which name the source and the
+ * one step that removes it.
+ */
+function reachedLine(twin: SpaceTwin & { refusal: string }): string {
+  return twin.account ? `Connected here as ${twin.name} (${twin.ref}), from ${twin.account.name}.` : twin.refusal;
 }
 
 /**
@@ -114,7 +114,8 @@ export function MemorySpacesStep({
         </DialogHeader>
         {close}
       </div>
-      <div className={`min-h-0 flex-1 space-y-2 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
+      <div className={`min-h-0 flex-1 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
+        <div className={SECTION_LIST_CLASS}>
         {spaces.map((space) => {
           const pick = pickOf(space.id);
           const outcome = outcomes[space.id];
@@ -124,7 +125,11 @@ export function MemorySpacesStep({
             <div
               key={space.id}
               data-space-row={space.id}
-              className={cn("rounded-xl border border-border", pick.ticked && !connected && "border-primary/50 bg-primary/5")}
+              className={cn(
+                "first:rounded-t-xl last:rounded-b-xl",
+                // A ticked row is one step of the primary over the list's own surface, opaque so its text stays on solid paint.
+                pick.ticked && !connected && "bg-[color-mix(in_srgb,hsl(var(--primary))_5%,hsl(var(--card)))]",
+              )}
             >
               {here ? (
                 <div className="flex items-start gap-3 p-3">
@@ -190,6 +195,7 @@ export function MemorySpacesStep({
             </div>
           );
         })}
+        </div>
       </div>
       <DialogFooter className="shrink-0 gap-2 px-[var(--add-account-gutter,1.5rem)] pb-5 pt-1 sm:gap-0">
         {incomplete.length > 0 ? (

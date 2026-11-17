@@ -13,19 +13,20 @@ import type { ConnectedMemory, MemoryAccount } from "@/gateway/memoryAccountsApi
 import type { MemorySystemRow } from "@/monitors/memory-systems";
 
 export type SpaceEntry =
-  | { type: "instance"; key: string; kind: string; system: MemorySystemRow }
+  | { type: "instance"; key: string; kind: string | null; system: MemorySystemRow }
   | { type: "connected"; key: string; kind: string; memory: ConnectedMemory };
 
 export type Audience = "all" | "internal" | "public";
 export type SpaceFilters = { audience: Audience; kind: string; tag: string; query: string };
 export const ALL = "all";
 
-/** What an instance with no provider of its own spaces still calls them. */
-const INSTANCE_FALLBACK = "This instance";
-
-/** The kind of this instance's own Memory Spaces: the provider that keeps them, by the account that serves notes. */
-export function instanceKind(accounts: readonly MemoryAccount[] | undefined): string {
-  return accounts?.find((account) => account.own && account.declares?.serves.includes("notes"))?.providerName ?? INSTANCE_FALLBACK;
+/**
+ * The kind of this instance's own Memory Spaces: the provider that keeps them, by the own account that serves
+ * notes. Null until the runtime has said (loading, or no such account), when the spaces carry no label rather
+ * than one the page makes up.
+ */
+export function instanceKind(accounts: readonly MemoryAccount[] | undefined): string | null {
+  return accounts?.find((account) => account.own && account.declares?.serves.includes("notes"))?.providerName ?? null;
 }
 
 /** A connected memory is used in the selected project (or every project uses it). */
@@ -36,7 +37,7 @@ export function memoryInProject(memory: ConnectedMemory, scopeProjectId: string 
 export function spaceEntries(
   systems: readonly MemorySystemRow[],
   memories: readonly ConnectedMemory[],
-  kindOfSystems: string,
+  kindOfSystems: string | null,
 ): SpaceEntry[] {
   return [
     ...systems.map((system): SpaceEntry => ({ type: "instance", key: `space:${system.slug}`, kind: kindOfSystems, system })),
@@ -70,7 +71,7 @@ export const filterEntries = (entries: readonly SpaceEntry[], filters: SpaceFilt
 
 /** The kinds present, in the order they first appear, each with how many entries choosing it would show. */
 export function kindOptions(entries: readonly SpaceEntry[], filters: SpaceFilters): Array<{ kind: string; count: number }> {
-  const seen = [...new Set(entries.map((entry) => entry.kind))];
+  const seen = [...new Set(entries.map((entry) => entry.kind).filter((kind): kind is string => kind !== null))];
   const counted = entries.filter((entry) => passes(entry, filters, "kind"));
   return seen.map((kind) => ({ kind, count: counted.filter((entry) => entry.kind === kind).length }));
 }

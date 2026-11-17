@@ -33,7 +33,9 @@ const base: SpaceFilters = { audience: "all", kind: ALL, tag: ALL, query: "" };
 describe("the one list of memory spaces", () => {
   it("labels this instance's spaces with the provider that keeps them, the way the runtime names it", () => {
     expect(instanceKind([chatIndex, own])).toBe("Fold Community");
-    expect(instanceKind([chatIndex])).toBe("This instance");
+    // Until the runtime has said, the spaces carry no label rather than one the page makes up.
+    expect(instanceKind([chatIndex])).toBeNull();
+    expect(instanceKind(undefined)).toBeNull();
     expect(entries.map((entry) => [entry.key, entry.kind])).toEqual([
       ["space:recipes", "Fold Community"],
       ["space:press", "Fold Community"],
@@ -42,6 +44,16 @@ describe("the one list of memory spaces", () => {
       ["memory:notes", "Fold"],
       ["memory:local", "Fold Community"],
     ]);
+  });
+
+  it("leaves an unlabelled space out of the kind choices, under All only", () => {
+    const unlabelled = spaceEntries(SYSTEMS, MEMORIES, null);
+    expect(kindOptions(unlabelled, base)).toEqual([
+      { kind: "Fold", count: 2 },
+      { kind: "Fold Community", count: 1 },
+    ]);
+    expect(filterEntries(unlabelled, { ...base, kind: "Fold" })).toHaveLength(2);
+    expect(filterEntries(unlabelled, base)).toHaveLength(6);
   });
 
   it("counts each kind as the rows choosing it would leave", () => {

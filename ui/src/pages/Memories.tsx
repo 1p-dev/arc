@@ -88,6 +88,7 @@ import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { ConnectedMemoryCard } from "@/components/memory-providers/ConnectedMemoryCard";
 import { ConnectedMemoryManager } from "@/components/memory-providers/ConnectedMemories";
 import { MemorySpaceFilters } from "@/components/memory-providers/MemorySpaceFilters";
+import { CHIP_BASE, CHIP_OUTLINE } from "@/components/chat/model-picker/pickerStyles";
 import { SpaceKindChip } from "@/components/memory-providers/SpaceKindChip";
 import { useMemoryAccounts } from "@/gateway/memoryAccountsApi";
 import {
@@ -441,15 +442,13 @@ export default function Memories() {
       ),
     [accounts.data, concreteProjectScope, projectSystems, scopeProjectId],
   );
-  const kinds = useMemo(() => [...new Set(entries.map((entry) => entry.kind))], [entries]);
+  const kinds = useMemo(() => new Set(entries.map((entry) => entry.kind)), [entries]);
   const tagsPresent = useMemo(() => new Set(entries.flatMap((entry) => (entry.type === "instance" ? entry.system.categories ?? [] : []))), [entries]);
-  // A chosen kind or tag that nothing carries any more (the last one disconnected) no longer filters.
-  const filters = {
-    audience: filter,
-    kind: kinds.includes(kind) ? kind : ALL,
-    tag: tagsPresent.has(tag) ? tag : ALL,
-    query: search,
-  };
+  // A chosen kind or tag that nothing carries any more (the last one disconnected) goes back to All, in this render,
+  // so it does not come back by itself when another is connected later.
+  if (kind !== ALL && !kinds.has(kind)) setKind(ALL);
+  if (tag !== ALL && !tagsPresent.has(tag)) setTag(ALL);
+  const filters = { audience: filter, kind, tag, query: search };
   const filtered = useMemo(() => filterEntries(entries, filters), [entries, filters.audience, filters.kind, filters.tag, filters.query]); // eslint-disable-line react-hooks/exhaustive-deps -- filters is rebuilt each render from these four
   const projectName = useMemo(() => {
     const names = new Map(projects.map((project) => [project.id, project.name]));
@@ -687,8 +686,8 @@ function MemoryCard({
   onClick,
 }: {
   system: MemorySystemRow;
-  /** The kind it is kept as, from the provider that keeps this instance's spaces. */
-  kind: string;
+  /** The kind it is kept as, from the provider that keeps this instance's spaces; null until the runtime has said. */
+  kind: string | null;
   fold?: { item: FoldRuntimeItem; health?: FoldRuntimeHealth };
   /** A tag chip chosen: the page filters by it. */
   onTag: (tag: string) => void;
@@ -723,15 +722,21 @@ function MemoryCard({
           {system.summary ?? system.purpose ?? "No description"}
         </p>
       </button>
-      <div className="mb-3 mt-2 flex flex-wrap items-center gap-1.5">
-        <SpaceKindChip kind={kind} />
+      <div className="mb-3 mt-2 flex min-h-[18px] flex-wrap items-center gap-1.5">
+        {kind ? <SpaceKindChip kind={kind} /> : null}
         {(system.categories ?? []).slice(0, 3).map((category) => (
           <button
             key={category}
             type="button"
             onClick={() => onTag(category)}
-            title={`Show only ${category}`}
-            className="inline-flex h-[18px] max-w-full items-center truncate rounded-[5px] px-1.5 text-[11px] font-medium text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            aria-label={`Show only ${category}`}
+            // A touch screen gets a 44px reach without growing the 18px chip.
+            className={cn(
+              CHIP_BASE,
+              CHIP_OUTLINE,
+              "relative max-w-full truncate hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "[@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-y-3.5 [@media(pointer:coarse)]:before:inset-x-0 [@media(pointer:coarse)]:before:content-['']",
+            )}
           >
             {category}
           </button>
