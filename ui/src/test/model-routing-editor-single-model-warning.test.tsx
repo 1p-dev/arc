@@ -34,4 +34,17 @@ describe("ModelRoutingEditor single-model failover warning", () => {
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  it("leaves the warning off for a page whose chain is not what fails over (a harness fails over between accounts)", () => {
+    render(
+      <ModelRoutingEditor
+        modelList={["anthropic/claude-fable-5"]}
+        onChange={vi.fn()}
+        connectedModels={MODELS}
+        showNoFailoverNotice={false}
+      />,
+    );
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });
