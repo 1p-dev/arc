@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 
 import { NamePopupGroup } from "@/components/name-popup";
+import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { PanViewport } from "@/components/PanViewport";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -45,6 +46,7 @@ export type OrgChartProps = {
  */
 export function OrgChart({ nodes, title, focusId, onOpenNode, assistSurface = "Org chart", className }: OrgChartProps) {
   const isMobile = useIsMobile();
+  const linesRef = useRef<HTMLDivElement>(null);
   const focus = focusId === undefined ? defaultFocusId(nodes) : focusId;
   const onFocus = useMemo(() => (viewport: HTMLElement) => nodeElement(viewport, focus), [focus]);
   if (countNodes(nodes) === 0) return null;
@@ -63,7 +65,14 @@ export function OrgChart({ nodes, title, focusId, onOpenNode, assistSurface = "O
       </OrgChartFullPage>
       <NamePopupGroup>
         {isMobile ? (
-          <OrgChartLines nodes={nodes} title={title} onOpen={onOpenNode} />
+          // The lines are a list that is as tall as it needs; in a box of its own height (the chat's) it scrolls inside
+          // it, on the card's own tone, instead of spilling over what follows.
+          <div className="relative min-h-0 flex-1">
+            <div ref={linesRef} className="scrollbar-none h-full overflow-y-auto overscroll-contain bg-card" data-org-chart-lines-scroll>
+              <OrgChartLines nodes={nodes} title={title} onOpen={onOpenNode} />
+            </div>
+            <OverlayScrollbar scrollRef={linesRef} axis="y" />
+          </div>
         ) : (
           // A chart wider or taller than the panel moves inside it, in the helpers map's viewport without its grid:
           // dragged by the space between nodes, scrolled by the wheel, a trackpad or a finger (natively, so the

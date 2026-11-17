@@ -76,6 +76,16 @@ describe("the chart draws any tree of nodes", () => {
     expect(ids(within(panel).getByRole("list", { name: "Under RESEARCH" }))).toEqual(["scout", "reader"]);
   });
 
+  it("scrolls the phone's lines inside the box they are given, rather than spilling out of it", () => {
+    state.mobile = true;
+    render(<OrgChart nodes={TREE} title="Divisions" />);
+    const scroller = document.querySelector<HTMLElement>("[data-org-chart-lines-scroll]")!;
+    expect(scroller.className).toMatch(/overflow-y-auto/);
+    expect(scroller.className).toMatch(/\bh-full\b/);
+    expect(scroller.className, "an opaque scroller, so its text keeps ClearType").toMatch(/bg-card/);
+    expect(scroller.querySelector('[data-org-chart="lines"]')).not.toBeNull();
+  });
+
   it("holds no node that is not a button, and one other button, Full page", () => {
     render(<OrgChart nodes={TREE} title="Divisions" />);
     const panel = screen.getByRole("region", { name: "Divisions chart" });
