@@ -67,7 +67,7 @@ const agentTool = client("gateway-client");
 
 async function call(method: string, params: unknown, who: GatewayClient = operatorUi) {
   const respond = vi.fn();
-  await memoryAccountsHandlers[method]!({
+  await memoryAccountsHandlers[method]({
     params,
     respond: respond as never,
     context: {} as never,
