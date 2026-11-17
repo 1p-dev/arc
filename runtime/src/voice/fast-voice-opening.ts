@@ -7,8 +7,10 @@
  * calls are in have their own words here, and a call in any other language opens in English. The voice bot's speech
  * service says them as written, so they spend no model turn.
  *
- * No imports: the realtime session builder and its tests read it, and tests that mock the builder still get the real one.
+ * It imports only language-tag.ts, which imports nothing: the realtime session builder and its tests read it, and tests
+ * that mock the builder still get the real one. A chained call's cues are in connection-cues.ts.
  */
+import { primaryLanguage } from "./language-tag.js";
 
 /**
  * What the Fast voice calls itself: Fast Chat, a quick voice that checks things with the agent, never the agent (Frank,
@@ -90,8 +92,7 @@ export const FAST_VOICE_OPENING_LANGUAGES: readonly string[] = [...OPENING_WORDS
 
 /** The words for a call in this language, by the tag's language ("fr-CA" is French), else English's. */
 function openingWords(language: string | undefined): OpeningWords {
-  const primary = (language ?? "").trim().toLowerCase().split(/[-_]/, 1)[0] ?? "";
-  return OPENING_WORDS.get(primary) ?? ENGLISH;
+  return OPENING_WORDS.get(primaryLanguage(language)) ?? ENGLISH;
 }
 
 /**

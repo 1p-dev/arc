@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
+import { chainedCallCues } from "../voice/connection-cues.js";
 import { fastVoiceCues } from "../voice/fast-voice-opening.js";
 import { FAST_VOICE_SET_LANGUAGE_TOOL } from "../voice/fast-voice-tool-specs.js";
 import {
@@ -227,11 +228,15 @@ describe("the socket a live call speaks over", () => {
     expect(wire).toContain(`CAPABILITY_FAST_VOICE_CONTEXT = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT}"`);
     expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_CONTEXT[^)]*\)$/m);
     expect(voiceBot("bot.py")).toContain("session.realtime_opening");
-    // The lines to say in the call's language (fast-voice-opening.ts), read before the English opening; a runtime
-    // that predates them gets the voice-bot's own "I'm listening.", the same as the runtime's English.
-    expect(voiceBot("bot.py")).toContain("session.realtime_cues");
+    // The lines to say in the call's language (connection-cues.ts), read before the English opening, on a chained
+    // call as on a Fast voice call; the name a runtime built from main between the realtime cues and these sends is
+    // still read. A runtime that predates them gets the voice-bot's own English, the same as the runtime's.
+    expect(voiceBot("bot.py")).toContain("session.connection_cues");
+    expect(voiceBot("models.py")).toContain('_pick(data, "connection_cues", "connectionCues")');
     expect(voiceBot("models.py")).toContain('_pick(data, "realtime_cues", "realtimeCues")');
     expect(voiceBot("bot.py")).toContain(`FAST_VOICE_LISTENING_CUE = "${fastVoiceCues("Ada", true, "en")[1]}"`);
+    const [connecting, listening] = chainedCallCues("en");
+    expect(voiceBot("bot.py")).toContain(`STARTUP_CUES = (\n    "${connecting}",\n    "${listening}",\n)`);
     expect(voiceBot("providers.py")).toContain("chat_context=session.realtime_context");
   });
 

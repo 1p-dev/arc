@@ -228,6 +228,9 @@ class NonSpeechFilter(FrameProcessor):
         await self.push_frame(frame, direction)
 
 
+# A chained call's cues in English. The runtime sends them in the call's
+# language (connection_cues, chainedCallCues in connection-cues.ts), and a
+# runtime that predates that leaves the call with these, on every connection.
 STARTUP_CUES = (
     "Just a moment, connecting.",
     "Listening, go ahead!",
@@ -235,7 +238,7 @@ STARTUP_CUES = (
 
 # A Fast voice call's whole opening, in Frank's words (2026-11-16): "Hi, I'm
 # fast chat, I can check things with mai - i'm listening". The runtime sends
-# both lines in the call's language (realtime_cues, fastVoiceCues in
+# both lines in the call's language (connection_cues, fastVoiceCues in
 # fast-voice-opening.ts) and tells the model the caller heard them, so the
 # model does not introduce itself again. A runtime that predates the cues sends
 # the first line alone, in English (realtime_opening), and one older still sends
@@ -247,14 +250,15 @@ FAST_VOICE_LISTENING_CUE = "I'm listening."
 def startup_cues(session: SessionDescriptor) -> tuple[str, ...]:
     """The connection cues a call speaks.
 
-    A Fast voice call says the runtime's cues: its opening and "I'm listening" in
-    the call's language on a new call, and nothing on a reconnect of the call,
-    whose caller heard them when it first connected. A runtime that predates the
-    cues gets its opening, then "I'm listening", on every connection.
+    Any call says the runtime's cues: a new call's two lines in the call's
+    language, and nothing on a reconnect of the call, whose caller heard them
+    when it first connected. A runtime that predates them leaves the call with
+    this service's own English, on every connection: a Fast voice call's opening
+    and "I'm listening", a chained call's STARTUP_CUES.
     """
+    if session.connection_cues is not None:
+        return tuple(session.connection_cues)
     if session.realtime_mode:
-        if session.realtime_cues is not None:
-            return tuple(session.realtime_cues)
         return (session.realtime_opening or FAST_VOICE_DEFAULT_OPENING, FAST_VOICE_LISTENING_CUE)
     return STARTUP_CUES
 

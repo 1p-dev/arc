@@ -61,13 +61,15 @@ export type RealtimeVoiceSession = {
   /** What the model may call, in no provider's format: the voice bot runs each over the tunnel. Empty for a voice bot that cannot. */
   tools: FastVoiceTool[];
   /**
-   * The opening in English, which a voice bot that predates `cues` says on every connection of the call, then "I'm
-   * listening"; only to a voice bot that speaks the opening. It goes once the shared voice bot reads `cues`.
+   * The opening in English, which a voice bot that predates the call's cues (`connectionCues`) says on every
+   * connection of the call, then "I'm listening"; only to a voice bot that speaks the opening. It goes once the shared
+   * voice bot reads `connectionCues`.
    */
   opening?: string;
   /**
    * What the voice bot says while a new call connects, in order and in the call's language: the opening, then "I'm
-   * listening" (`fastVoiceCues`); only to a voice bot that speaks the opening.
+   * listening" (`fastVoiceCues`); only to a voice bot that speaks the opening. The call's `connectionCues`
+   * (connection-cues.ts).
    */
   cues?: string[];
   /** The recent part of the call's chat, which the voice bot replays as the conversation's earlier turns. */

@@ -51,6 +51,7 @@ import {
   setAgentVoiceConfig,
   type AgentVoiceConfig,
 } from "../../voice/config.js";
+import { connectionCuesForStart } from "../../voice/connection-cues.js";
 import {
   connectedVoiceProviders,
   resolveVoiceCallConnections,
@@ -446,10 +447,10 @@ export const voiceHandlers: GatewayRequestHandlers = {
             }
           : {}),
       });
-      // What the voice bot says while the call connects. A reconnect of the live call says nothing: its caller heard
-      // the opening when the call first connected (ARC, 2026-11-17). A voice bot that predates the cues says
-      // `realtimeOpening` on every connection, as before.
-      const realtimeCues = preexistingCall ? (preexistingCall.realtimeCues ? [] : undefined) : realtime?.cues;
+      // What the voice bot says while the call connects, a chained call's as a Fast voice call's: a new call's cues in
+      // its language, and none on a reconnect of the live call, whose caller heard them when it first connected (ARC,
+      // 2026-11-17). A voice bot that predates them says its own English cues on every connection, as before.
+      const connectionCues = connectionCuesForStart({ reconnecting: preexistingCall, realtime, language: sttLanguage });
 
       // What the call listens, speaks and converses with, the models and the voice, and the account use of each
       // direction: the voice resolver's answer (voice/resolver/call.ts). A reconnect stays on the providers its call
@@ -595,7 +596,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
           : {}),
         // Apart from the realtime fields: a reconnect of a Fast voice call says nothing even when this start resolved
         // no realtime session, since the record keeps the mode the call started with.
-        ...(realtimeCues ? { realtimeCues } : {}),
+        ...(connectionCues ? { connectionCues } : {}),
         metadata:
           params?.metadata && typeof params.metadata === "object" && !Array.isArray(params.metadata)
             ? (params.metadata as Record<string, unknown>)

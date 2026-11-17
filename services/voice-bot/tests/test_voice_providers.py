@@ -561,30 +561,50 @@ class RealtimeContextPayloadTests(unittest.TestCase):
         self.assertEqual(session.realtime_context.messages[0].text, "What's on today?")
         self.assertNotIn("realtime_context", session.public_dict())
         # A runtime that predates the connection cues sends none.
-        self.assertIsNone(session.realtime_cues)
+        self.assertIsNone(session.connection_cues)
 
     def test_the_session_reads_the_connection_cues_and_keeps_a_reconnect_s_none_from_start_to_socket(self):
         from voice_bot import models
 
-        def read(cues):
+        def read(cues, **fields):
             return SessionDescriptor.from_payload(
-                {"agentId": "main", "sessionKey": "agent:main:chat:c1", "realtimeMode": True, "realtimeCues": cues},
+                {"agentId": "main", "sessionKey": "agent:main:chat:c1", "connectionCues": cues, **fields},
                 app_config(),
             )
 
+        chained = ["Un instant, connexion en cours.", "Je vous écoute, allez-y !"]
+        self.assertEqual(read(chained).connection_cues, chained)
         french = ["Bonjour, je suis Fast Chat. Je peux vérifier des choses avec Mai.", "Je vous écoute."]
-        self.assertEqual(read(french).realtime_cues, french)
+        self.assertEqual(read(french, realtimeMode=True).connection_cues, french)
         # A reconnect's empty list is the runtime's answer, not a missing one.
         reconnect = read([])
-        self.assertEqual(reconnect.realtime_cues, [])
+        self.assertEqual(reconnect.connection_cues, [])
         # /start keeps the session as its model_dump, and the socket reads it back from there.
         stored = {**reconnect.model_dump(exclude_none=True), "_prepared_session": True}
-        self.assertEqual(SessionDescriptor.from_payload(stored, app_config()).realtime_cues, [])
+        self.assertEqual(SessionDescriptor.from_payload(stored, app_config()).connection_cues, [])
         # What is not a list of lines is no cues at all; a line that is not text is dropped, and each is clipped.
-        self.assertIsNone(read("Hello").realtime_cues)
-        self.assertIsNone(read({"0": "Hello"}).realtime_cues)
-        self.assertEqual(read(["  Hi.  ", 3, None, "", "x" * 500]).realtime_cues, ["Hi.", "x" * models.OPENING_MAX_CHARS])
-        self.assertEqual(len(read(["a", "b", "c", "d", "e", "f"]).realtime_cues), models.CUES_MAX)
+        self.assertIsNone(read("Hello").connection_cues)
+        self.assertIsNone(read({"0": "Hello"}).connection_cues)
+        self.assertEqual(
+            read(["  Hi.  ", 3, None, "", "x" * 500]).connection_cues, ["Hi.", "x" * models.OPENING_MAX_CHARS]
+        )
+        self.assertEqual(len(read(["a", "b", "c", "d", "e", "f"]).connection_cues), models.CUES_MAX)
+
+    def test_the_session_reads_the_cues_a_runtime_from_before_the_chained_cues_names_realtime_cues(self):
+        # A runtime built from main between the realtime cues and the cues for every call (2026-11-17) sends them as
+        # realtimeCues, on a Fast voice call only.
+        def read(**fields):
+            return SessionDescriptor.from_payload(
+                {"agentId": "main", "sessionKey": "agent:main:chat:c1", **fields}, app_config()
+            )
+
+        french = ["Bonjour, je suis Fast Chat. Je peux vérifier des choses avec Mai.", "Je vous écoute."]
+        self.assertEqual(read(realtimeMode=True, realtimeCues=french).connection_cues, french)
+        self.assertEqual(read(realtimeMode=True, realtimeCues=[]).connection_cues, [])
+        # The new name wins when a runtime sends both.
+        self.assertEqual(read(realtimeMode=True, realtimeCues=["Old."], connectionCues=french).connection_cues, french)
+        # A chained call was never sent that name, and does not take it.
+        self.assertIsNone(read(realtimeCues=[]).connection_cues)
 
 
 if __name__ == "__main__":

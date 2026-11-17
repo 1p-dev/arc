@@ -5,10 +5,10 @@ caller's words (runtime/src/voice/voice-resume.ts)."""
 
 import os
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import unquote
 
-from pipecat.frames.frames import InputTransportMessageFrame, LLMMessagesAppendFrame
+from pipecat.frames.frames import InputTransportMessageFrame, LLMMessagesAppendFrame, TTSSpeakFrame
 from pipecat.processors.frame_processor import FrameDirection
 from pipecat.services.openai.llm import OpenAILLMService
 
@@ -18,6 +18,7 @@ from voice_bot.bot import (
     _FirstTokenGate,
     _InterruptedTextTracker,
     _UserMessageBuffer,
+    _queue_startup_greeting,
 )
 from voice_bot.chat.player_one import RESUME_PLACEHOLDER, TunnelLLMService, resume_headers
 from voice_bot.config import load_config
@@ -104,6 +105,54 @@ class ResumeReplyTests(unittest.IsolatedAsyncioTestCase):
         buffer = MessageBufferProcessor(_UserMessageBuffer(), _FirstTokenGate(), tracker)
         messages = [{"role": "system", "content": "You are Ada."}, {"role": "user", "content": RESUME_PLACEHOLDER}]
         self.assertEqual(buffer._enrich_messages(list(messages)), messages)
+
+
+def reconnect_notice(text: str) -> InputTransportMessageFrame:
+    return InputTransportMessageFrame(
+        message={"label": "rtvi-ai", "type": "client-message", "data": {"t": "reconnect-notice", "d": {"text": text}}}
+    )
+
+
+class ResumeWithoutConnectionCuesTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_reconnect_that_says_no_connection_cues_still_says_the_notice_then_the_rest_of_the_reply(self):
+        # A chained call's reconnect is given no connection cues (ARC, 2026-11-17). What the caller hears after the
+        # drop is the browser's notice, then the rest of the reply: only the cues go.
+        with patch.dict(os.environ, {}, clear=True):
+            config = load_config()
+        session = SessionDescriptor.from_payload(
+            {
+                "agentId": "ada",
+                "sessionKey": "agent:ada:voice:call-1",
+                "callId": "call-1",
+                "gatewayId": "gw",
+                "voiceResume": True,
+                "connectionCues": [],
+            },
+            config,
+        )
+        task = Mock()
+        task.queue_frame = AsyncMock()
+        await _queue_startup_greeting(task, session)
+        task.queue_frame.assert_not_awaited()
+
+        tracker = _InterruptedTextTracker()
+        tracker.set("the 3pm slot is")
+        heard: list[str] = []
+        # The pipeline gives the filter its resume hook on a call the runtime marked (bot.py).
+        self.assertTrue(session.voice_resume)
+        non_speech = NonSpeechFilter(interrupted_tracker=tracker, on_resume=heard.append)
+        non_speech.push_frame = AsyncMock()
+        down = FrameDirection.DOWNSTREAM
+        await non_speech.process_frame(reconnect_notice("One moment, we have just reconnected."), down)
+        await non_speech.process_frame(resume_reply("the 3pm slot is"), down)
+
+        pushed = [call.args[0] for call in non_speech.push_frame.await_args_list]
+        self.assertEqual(len(pushed), 2)
+        self.assertIsInstance(pushed[0], TTSSpeakFrame)
+        self.assertEqual(pushed[0].text, "One moment, we have just reconnected.")
+        self.assertIsInstance(pushed[1], LLMMessagesAppendFrame)
+        self.assertEqual(pushed[1].messages, [{"role": "user", "content": RESUME_PLACEHOLDER}])
+        self.assertEqual(heard, ["the 3pm slot is"])
 
 
 class ResumeSessionTests(unittest.TestCase):

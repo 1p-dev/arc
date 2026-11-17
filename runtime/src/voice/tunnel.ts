@@ -419,12 +419,14 @@ export class VoiceTunnelClient {
       });
       const runtime = voiceCallKeys(connections);
       const supportsPreparationAck = this.supportsCapability(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK);
-      // A Fast voice call's tools, opening, connection cues and chat context, and a call's pause before the caller's
-      // turn ends (turn-end.ts), are the gateway's to give (voice.session.start), never the tunnel peer's.
+      // A Fast voice call's tools, opening and chat context, a call's connection cues (a reconnect's none, which this
+      // start must keep), and its pause before the caller's turn ends (turn-end.ts), are the gateway's to give
+      // (voice.session.start), never the tunnel peer's.
       const {
         realtimeTools: _peerTools,
         realtimeOpening: _peerOpening,
-        realtimeCues: _peerCues,
+        connectionCues: _peerCues,
+        realtimeCues: _peerRealtimeCues,
         realtimeContext: _peerContext,
         turnEndSilenceMs: _peerTurnEnd,
         ...peerBody

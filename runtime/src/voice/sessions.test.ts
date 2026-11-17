@@ -168,7 +168,7 @@ describe("voice session registration", () => {
       realtimeVoice: "marin",
       realtimeInstructions: "You are Ada.",
       realtimeOpening: "Hi, I'm Fast Chat. I can check things with Ada.",
-      realtimeCues: ["Hi, I'm Fast Chat. I can check things with Ada.", "I'm listening."],
+      connectionCues: ["Hi, I'm Fast Chat. I can check things with Ada.", "I'm listening."],
       realtimeContext: { messages: [{ role: "user", text: "What's on today?" }] },
     });
     try {
@@ -180,13 +180,19 @@ describe("voice session registration", () => {
         realtimeVoice: "marin",
         realtimeInstructions: "You are Ada.",
         realtimeOpening: "Hi, I'm Fast Chat. I can check things with Ada.",
+        connectionCues: ["Hi, I'm Fast Chat. I can check things with Ada.", "I'm listening."],
+        // The same list under the name a voice-bot built between the realtime cues and these reads.
         realtimeCues: ["Hi, I'm Fast Chat. I can check things with Ada.", "I'm listening."],
         realtimeContext: { messages: [{ role: "user", text: "What's on today?" }] },
       });
       // The browser's reconnect says nothing (voice.session.start), and the voice-bot's own start after it keeps that.
-      expect(startVoiceSession({ sessionKey, callId, realtimeCues: [] }).realtimeCues).toEqual([]);
+      expect(startVoiceSession({ sessionKey, callId, connectionCues: [] })).toMatchObject({
+        connectionCues: [],
+        realtimeCues: [],
+      });
       const reasserted = startVoiceSession({ sessionKey, callId, sttProvider: "openai", ttsProvider: "openai" });
       expect(reasserted).toMatchObject({
+        connectionCues: [],
         realtimeCues: [],
         realtimeOpening: "Hi, I'm Fast Chat. I can check things with Ada.",
       });
@@ -204,6 +210,40 @@ describe("voice session registration", () => {
       expect(plain).not.toHaveProperty("realtimeMode");
     } finally {
       endVoiceSession({ sessionKey: plain.sessionKey });
+    }
+  });
+
+  it("keeps a chained call's connection cues, and a reconnect's none, through the voice-bot's own start", () => {
+    const callId = uniqueCallId("chained-cues");
+    const sessionKey = `agent:main:voice:${callId}`;
+    const french = ["Un instant, connexion en cours.", "Je vous écoute, allez-y !"];
+    const prepared = startVoiceSession({
+      sessionKey,
+      callId,
+      sttLanguage: "fr",
+      voiceResume: true,
+      connectionCues: french,
+    });
+    try {
+      // A chained call carries no Fast voice name for them.
+      expect(prepared).toMatchObject({ connectionCues: french, voiceResume: true });
+      expect(prepared).not.toHaveProperty("realtimeCues");
+      // The voice-bot's control.start names none, so the call keeps its own.
+      const control = { sessionKey, callId, sttProvider: "openai", ttsProvider: "openai" };
+      expect(startVoiceSession(control).connectionCues).toEqual(french);
+      // The browser's reconnect (voice.session.start) gives an empty list, which that start keeps too.
+      expect(startVoiceSession({ sessionKey, callId, connectionCues: [] }).connectionCues).toEqual([]);
+      const reasserted = startVoiceSession(control);
+      expect(reasserted).toMatchObject({ connectionCues: [], voiceResume: true, instanceId: prepared.instanceId });
+      expect(browserVoiceSession(reasserted).connectionCues).toEqual([]);
+    } finally {
+      endVoiceSession({ sessionKey });
+    }
+    // The record goes when the call ends, and the next call has none until its start gives some.
+    try {
+      expect(startVoiceSession({ sessionKey, callId })).not.toHaveProperty("connectionCues");
+    } finally {
+      endVoiceSession({ sessionKey });
     }
   });
 

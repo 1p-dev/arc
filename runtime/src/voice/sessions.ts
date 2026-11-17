@@ -107,13 +107,14 @@ export type VoiceSessionRecord = {
   /** The tools a Fast voice call's model may call (`fast-voice-tools.ts`). Tunnel-only, like the instructions. */
   realtimeTools?: FastVoiceTool[];
   /**
-   * The opening in English (`fastVoiceOpening`), for a voice bot that predates `realtimeCues`: it says it, then "I'm
-   * listening", on every connection of the call. It goes once the shared voice bot reads `realtimeCues`.
+   * The opening in English (`fastVoiceOpening`), for a voice bot that predates `connectionCues`: it says it, then "I'm
+   * listening", on every connection of the call. It goes once the shared voice bot reads `connectionCues`.
    */
   realtimeOpening?: string;
   /**
-   * What the voice bot says while a Fast voice call connects, in order (`fastVoiceCues`): the opening and "I'm
-   * listening" in the call's language on a new call, and nothing once the browser has reconnected it (voice.session.start).
+   * `connectionCues` again, on a Fast voice call only, for a voice bot built from main between the realtime cues
+   * (d0755cc3e4) and the cues for every call, which reads only this name. No release carries one. It goes with
+   * `realtimeOpening`. Derived from `connectionCues` in `buildRecord`, never given.
    */
   realtimeCues?: string[];
   /** The recent part of the call's chat (`realtime-context.ts`). Tunnel-only: it carries the chat's text. */
@@ -123,6 +124,12 @@ export type VoiceSessionRecord = {
    * the call started on a voice-bot that announced `VOICE_TUNNEL_CAPABILITY_VOICE_RESUME`, never on a Fast voice call.
    */
   voiceResume?: boolean;
+  /**
+   * What the voice bot says while the call connects, in order (`connection-cues.ts`), on a chained call as on a Fast
+   * voice call: a new call's cues in its language, and nothing once the browser has reconnected the call
+   * (voice.session.start). None leaves the voice bot its own English cues.
+   */
+  connectionCues?: string[];
   /**
    * How long the caller may fall silent before the call takes their words as finished (`turn-end.ts`). The gateway
    * decides it, and every record the registry builds carries one; a voice-bot that predates it ignores it and keeps
@@ -157,9 +164,9 @@ export type VoiceSessionStartInput = {
   realtimeInstructions?: string;
   realtimeTools?: FastVoiceTool[];
   realtimeOpening?: string;
-  realtimeCues?: string[];
   realtimeContext?: RealtimeVoiceContext;
   voiceResume?: boolean;
+  connectionCues?: string[];
   turnEndSilenceMs?: number;
   metadata?: Record<string, unknown>;
 };
@@ -410,6 +417,12 @@ function buildRecord(
   callId: string,
 ): VoiceSessionRecord {
   const now = new Date().toISOString();
+  // The voice-bot's own start (a reconnect over the tunnel) carries none of these, so the mode the gateway decided
+  // survives it.
+  const realtime = realtimeFields(input, existing);
+  // An empty list is a start's own answer (a reconnect says nothing), so it replaces the call's; none keeps it, and
+  // the voice-bot's own start (control.start) never names one.
+  const connectionCues = Array.isArray(input.connectionCues) ? input.connectionCues : existing?.connectionCues;
   return {
     agentId: cleanString(input.agentId) ?? existing?.agentId ?? "main",
     callId,
@@ -440,9 +453,10 @@ function buildRecord(
     ttsSocket: ttsSocketFor(input, existing),
     ttsCredentialId: cleanString(input.ttsCredentialId) ?? existing?.ttsCredentialId,
     turnEndSilenceMs: turnEndSilenceFor(input, existing),
-    // The voice-bot's own start (a reconnect over the tunnel) carries none of
-    // these, so the mode the gateway decided survives it.
-    ...realtimeFields(input, existing),
+    ...realtime,
+    ...(connectionCues === undefined
+      ? {}
+      : { connectionCues, ...(realtime.realtimeMode ? { realtimeCues: connectionCues } : {}) }),
     metadata: cleanMetadata(input.metadata) ?? existing?.metadata,
   };
 }
@@ -487,7 +501,6 @@ function realtimeFields(
   | "realtimeInstructions"
   | "realtimeTools"
   | "realtimeOpening"
-  | "realtimeCues"
   | "realtimeContext"
   | "languageReport"
 > {
@@ -500,8 +513,6 @@ function realtimeFields(
   const realtimeInstructions = cleanString(input.realtimeInstructions) ?? existing?.realtimeInstructions;
   const realtimeTools = Array.isArray(input.realtimeTools) ? input.realtimeTools : existing?.realtimeTools;
   const realtimeOpening = cleanString(input.realtimeOpening) ?? existing?.realtimeOpening;
-  // An empty list is a start's own answer (a reconnect says nothing), so it replaces the call's; none keeps it.
-  const realtimeCues = Array.isArray(input.realtimeCues) ? input.realtimeCues : existing?.realtimeCues;
   const realtimeContext =
     input.realtimeContext && Array.isArray(input.realtimeContext.messages)
       ? input.realtimeContext
@@ -514,7 +525,6 @@ function realtimeFields(
     ...(realtimeInstructions === undefined ? {} : { realtimeInstructions }),
     ...(realtimeTools === undefined ? {} : { realtimeTools }),
     ...(realtimeOpening === undefined ? {} : { realtimeOpening }),
-    ...(realtimeCues === undefined ? {} : { realtimeCues }),
     ...(realtimeContext === undefined ? {} : { realtimeContext }),
     // The gateway's tools decide it, never a peer's start: control.start drops the voice-bot's tools.
     ...(realtimeTools?.some((tool) => tool.name === FAST_VOICE_SET_LANGUAGE) ? { languageReport: true } : {}),

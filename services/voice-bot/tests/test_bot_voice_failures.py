@@ -417,7 +417,10 @@ class StartupGreetingTests(unittest.IsolatedAsyncioTestCase):
                 stt_language="fr",
                 # What a runtime from before the cues reads is still sent: the cues win over it.
                 realtime_opening="Hi, I'm Fast Chat. I can check things with Mai.",
-                realtime_cues=["Bonjour, je suis Fast Chat. Je peux vérifier des choses avec Mai.", "Je vous écoute."],
+                connection_cues=[
+                    "Bonjour, je suis Fast Chat. Je peux vérifier des choses avec Mai.",
+                    "Je vous écoute.",
+                ],
             ),
         )
 
@@ -438,22 +441,53 @@ class StartupGreetingTests(unittest.IsolatedAsyncioTestCase):
             make_session(
                 realtime_mode=True,
                 realtime_opening="Hi, I'm Fast Chat. I can check things with Mai.",
-                realtime_cues=[],
+                connection_cues=[],
             ),
         )
 
         task.queue_frame.assert_not_awaited()
 
-    async def test_a_chained_call_keeps_its_own_cues_whatever_fast_voice_cues_it_carries(self):
+    async def test_a_chained_call_says_the_runtime_s_cues_in_the_call_s_language(self):
         task = Mock()
         task.queue_frame = AsyncMock()
 
-        await bot_module._queue_startup_greeting(task, make_session(realtime_cues=[]))
+        await bot_module._queue_startup_greeting(
+            task,
+            make_session(
+                stt_language="fr",
+                connection_cues=["Un instant, connexion en cours.", "Je vous écoute, allez-y !"],
+            ),
+        )
+
+        frames = [call.args[0] for call in task.queue_frame.await_args_list]
+        self.assertEqual(
+            [frame.text for frame in frames],
+            ["Un instant, connexion en cours.", "Je vous écoute, allez-y !"],
+        )
+        self.assertTrue(all(isinstance(frame, bot_module.TTSSpeakFrame) for frame in frames))
+        self.assertTrue(all(frame.append_to_context is False for frame in frames))
+
+    async def test_a_reconnect_of_a_chained_call_says_none_of_its_cues(self):
+        # The runtime gives a reconnect of the live call no cues (ARC, 2026-11-17), a resumed reply included: the
+        # browser's reconnect notice and the continuation are spoken from the call's own messages, not from here.
+        task = Mock()
+        task.queue_frame = AsyncMock()
+
+        await bot_module._queue_startup_greeting(task, make_session(connection_cues=[], voice_resume=True))
+
+        task.queue_frame.assert_not_awaited()
+
+    async def test_a_runtime_that_predates_the_cues_leaves_a_chained_call_its_english_ones(self):
+        task = Mock()
+        task.queue_frame = AsyncMock()
+
+        await bot_module._queue_startup_greeting(task, make_session(stt_language="fr"))
 
         self.assertEqual(
             [call.args[0].text for call in task.queue_frame.await_args_list],
-            ["Just a moment, connecting.", "Listening, go ahead!"],
+            list(bot_module.STARTUP_CUES),
         )
+        self.assertEqual(bot_module.STARTUP_CUES, ("Just a moment, connecting.", "Listening, go ahead!"))
 
     async def test_existing_chat_uses_the_same_connection_sequence(self):
         task = Mock()

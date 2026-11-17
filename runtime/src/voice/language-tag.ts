@@ -23,3 +23,11 @@ export function voiceLanguageTag(value: unknown): string | undefined {
   const trimmed = value.trim();
   return trimmed && LANGUAGE_TAG.test(trimmed) ? trimmed : undefined;
 }
+
+/**
+ * The language a tag names, lowercased and without its script or region ("fr-CA" and " FR " are "fr"); empty for
+ * none. What a call's spoken cues are looked up by (`fast-voice-opening.ts`, `connection-cues.ts`).
+ */
+export function primaryLanguage(tag: string | undefined): string {
+  return (tag ?? "").trim().toLowerCase().split(/[-_]/, 1)[0] ?? "";
+}

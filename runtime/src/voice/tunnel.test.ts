@@ -407,8 +407,14 @@ describe("control requests", () => {
   it("takes no connection cues from the voice-bot: the gateway gives them, and a reconnect's none", async () => {
     sessions.startVoiceSession.mockReturnValue({ sessionKey: "k", callId: "c", instanceId: "i" });
     const { socket } = connected();
-    await control(socket, "control.start", { sessionKey: "k", realtimeCues: ["Hello again."] });
-    expect(sessions.startVoiceSession.mock.calls.at(-1)?.[0]).not.toHaveProperty("realtimeCues");
+    await control(socket, "control.start", {
+      sessionKey: "k",
+      connectionCues: ["Hello again."],
+      realtimeCues: ["Hello again."],
+    });
+    const start = sessions.startVoiceSession.mock.calls.at(-1)?.[0];
+    expect(start).not.toHaveProperty("connectionCues");
+    expect(start).not.toHaveProperty("realtimeCues");
   });
 
   it("arms no lease when the voice-bot cannot acknowledge one", async () => {
