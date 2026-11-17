@@ -10,6 +10,7 @@
  */
 
 import { listSources, sourceFoldProjectId, type ContextSource } from "../../context-sources/service.js";
+import { withTimeout } from "../../infra/timeout.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { foldSourceRef } from "../../search/sources/refs.js";
 import { addableProvider, providerFor } from "../registry.js";
@@ -64,7 +65,7 @@ export function twinsOf(source: ContextSource, registered: readonly ContextSourc
   );
 }
 
-/** The one step that clears a source in the way. */
+/** The one step that clears a source in the way, or why there is none to take. */
 export function stepThatRemoves(twin: SpaceTwin): string {
   if (twin.account) {
     return `disconnect ${twin.name} (${twin.ref}) from the account ${twin.account.name} on the Memories page`;
@@ -72,17 +73,21 @@ export function stepThatRemoves(twin: SpaceTwin): string {
   if (twin.manual) {
     return `remove the Fold source ${twin.name} (${twin.ref}), from its projects' Fold sources or with fold_sources action=delete id=${twin.sourceId} confirm=${twin.sourceId}`;
   }
-  return `${twin.name} (${twin.ref}) is this instance's own and is searched already, so nothing more is needed`;
+  // Found on an endpoint this instance runs: nothing here removes it.
+  return `${twin.name} (${twin.ref}) is this instance's own Fold project, which stays; link it to the projects that need it with context_connections`;
 }
 
 /** Connecting a space from an account while another source reaches it. */
 export function connectRefusal(twin: SpaceTwin): FoldSourcesError {
-  return new FoldSourcesError(
-    "memory_space_already_connected",
-    `That space is already reached here by ${twin.name} (${twin.ref}). A space is connected once. To connect it from the account, first ${stepThatRemoves(twin)}.`,
-    { twin },
-  );
+  const message =
+    twin.account || twin.manual
+      ? `That space is already reached here by ${twin.name} (${twin.ref}). A space is connected once. To connect it from the account, first ${stepThatRemoves(twin)}.`
+      : `That space is already here as this instance's own Fold project ${twin.name} (${twin.ref}), so it is not connected from an account too. Link it to the projects that need it with context_connections.`;
+  return new FoldSourcesError("memory_space_already_connected", message, { twin });
 }
+
+/** How long a plain create waits for one account's listing before passing it over. */
+const ACCOUNT_LISTING_DEADLINE_MS = 5_000;
 
 /** What holds a space a plain Fold source would reach: a connected memory, or an account whose key reaches it. */
 export type SpaceHolder =
@@ -104,13 +109,20 @@ export async function findSpaceHolder(input: { backend: string; foldProjectId: s
   if (!addableProvider(provider.id)) {
     return null;
   }
-  for (const account of listStoredMemoryAccounts().filter((entry) => entry.provider === provider.id)) {
-    const spaces = await listAccountServerSpaces(account.id, account).catch(() => []);
-    if (spaces.some((space) => space.id === input.foldProjectId)) {
-      return { kind: "account", account: { id: account.id, name: account.name } };
-    }
-  }
-  return null;
+  const accounts = listStoredMemoryAccounts().filter((entry) => entry.provider === provider.id);
+  // Asked at once, each with a short deadline, so a server that does not
+  // answer costs the create seconds rather than the client's whole backstop.
+  const reached = await Promise.all(
+    accounts.map((account) =>
+      withTimeout(() => listAccountServerSpaces(account.id, account), {
+        timeoutMs: ACCOUNT_LISTING_DEADLINE_MS,
+        label: "a memory account's spaces",
+      }).catch(() => []),
+    ),
+  );
+  const index = reached.findIndex((spaces) => spaces.some((space) => space.id === input.foldProjectId));
+  const account = index >= 0 ? accounts[index] : undefined;
+  return account ? { kind: "account", account: { id: account.id, name: account.name } } : null;
 }
 
 /** Making a plain Fold source for a space something else holds. */

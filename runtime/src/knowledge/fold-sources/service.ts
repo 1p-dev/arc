@@ -396,10 +396,6 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
   }
 
-  /** A memory connected from a memory account is changed where it was
-   *  connected (the Accounts and Memories pages), not by an agent's Fold
-   *  Sources call: its key is the account's, and an every-project memory has
-   *  no project link for the agent check below to hold it to. */
   /** A plain source is never a second way to a space a memory account holds. */
   async function requireSpaceNotHeld(
     backend: FoldSourceBackend,
@@ -415,6 +411,10 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
   }
 
+  /** A memory connected from a memory account is changed where it was
+   *  connected (the Accounts and Memories pages), not by an agent's Fold
+   *  Sources call: its key is the account's, and an every-project memory has
+   *  no project link for the agent check below to hold it to. */
   function requireNotAccountMemory(source: ManualFoldSourceRecord, context: FoldSourcesCallContext): void {
     if (source.memory && context.requireProjectAccess) {
       throw new FoldSourcesError(

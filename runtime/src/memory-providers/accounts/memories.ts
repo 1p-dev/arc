@@ -133,7 +133,10 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
   }
   const provider = requireAddableProvider(account.provider);
   // Connected once: whatever else reaches this space here, at any address, is
-  // named with the step that clears it, and nothing is taken over.
+  // named with the step that clears it, and nothing is taken over. Two
+  // connects of one space from two accounts at the same moment could both
+  // pass this; it takes the operator doing both at once, so it is left to the
+  // card's doubled-by line to show.
   const twins = sourcesReachingSpace(provider.id, space);
   const other = twins.find((twin) => twin.account?.id !== account.id);
   if (other) {
