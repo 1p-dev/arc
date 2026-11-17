@@ -66,7 +66,7 @@ export function planFoldCopy(files: readonly CopyFile[]): ReturnType<CopyInPart[
       left.push({ path: file.path, why: "Fold keeps a space's access and settings outside it" });
       continue;
     }
-    if (CURATED.has(segments[0]!) && isMarkdown(name)) {
+    if (CURATED.has(segments[0] ?? "") && isMarkdown(name)) {
       // A note's name is unique among the space's notes and never a guidance file's: on a clash it takes its folders' names in front.
       const taken = (candidate: string) =>
         noteNames.has(candidate.slice(0, -3).toLowerCase()) || RESERVED.has(candidate.slice(0, -3).toLowerCase());

@@ -24,7 +24,7 @@ function stubFold(answer: { status: number; body: unknown }) {
       calls.push({
         url,
         method: init.method ?? "GET",
-        ...(init.body ? { body: JSON.parse(String(init.body)) } : {}),
+        ...(typeof init.body === "string" ? { body: JSON.parse(init.body) } : {}),
         auth: (init.headers as Record<string, string>).authorization,
       });
       return new Response(JSON.stringify(answer.body), { status: answer.status });

@@ -29,10 +29,8 @@ beforeAll(async () => {
     /\/src\/plugin-sdk\/tool-policy\.ts$/,
   );
   const jiti = createJiti(import.meta.url, { ...buildPluginLoaderJitiOptions(aliasMap), tryNative: false });
-  pluginPolicy = (await jiti.import("player-one/plugin-sdk/tool-policy")) as PluginSdkToolPolicy;
-  pluginRegistry = (await jiti.import(
-    join(dirname(fileURLToPath(import.meta.url)), "..", "registry", "catalog.ts"),
-  )) as PluginSdkToolRegistry;
+  pluginPolicy = await jiti.import("player-one/plugin-sdk/tool-policy");
+  pluginRegistry = await jiti.import(join(dirname(fileURLToPath(import.meta.url)), "..", "registry", "catalog.ts"));
 });
 
 describe("the owner-only name set is one across the plugin loader's second graph", () => {

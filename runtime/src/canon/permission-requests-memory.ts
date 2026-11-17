@@ -105,7 +105,7 @@ function readTarget(raw: unknown): MemoryMemberTarget | undefined {
     return { organisation: true };
   }
   const key = keys[0];
-  const value = line(target[key as string], 320);
+  const value = line(target[key], 320);
   if (!value || value === "." || value === ".." || /[\s/\\]/u.test(value)) {
     return undefined;
   }
