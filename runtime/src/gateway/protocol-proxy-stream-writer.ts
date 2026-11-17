@@ -88,8 +88,8 @@ export function guardFlush(res: ServerResponse): void {
 }
 
 export type StreamWriter = {
-  /** Writes a frame. Throws `StreamStalledError` only past the burst ceiling. */
-  write: (chunk: string) => void;
+  /** Writes a frame, or the bytes of a forwarded reply. Throws `StreamStalledError` only past the burst ceiling. */
+  write: (chunk: string | Uint8Array) => void;
   /**
    * Called between upstream events. Throws `StreamStalledError` once the caller
    * has stayed past the cap for the grace window.

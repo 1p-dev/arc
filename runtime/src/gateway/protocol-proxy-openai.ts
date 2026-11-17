@@ -22,11 +22,14 @@ import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel
 import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 import {
   noteTextFormat,
+  nonFunctionToolRefusal,
   parsePromptCacheKey,
   scopePromptCacheKey,
+  unsupportedInputItemRefusal,
   withoutHostedTools,
   type DroppedResponsesFeatures,
 } from "./protocol-proxy-responses-compat.js";
+import { forwardResponsesToOpenAi, forwardsResponsesUntouched } from "./protocol-proxy-responses-forward.js";
 import {
   addBase64Image,
   announceDropped,
@@ -102,7 +105,7 @@ function parseTools(value: unknown): Tool[] | undefined {
   const names = new Set<string>();
   for (const [index, raw] of value.entries()) {
     if (!isObject(raw) || raw.type !== "function") {
-      throw new ProtocolRequestError(400, `tools[${index}] must be a function tool.`);
+      throw new ProtocolRequestError(400, nonFunctionToolRefusal(index, raw));
     }
     const nested = isObject(raw.function) ? raw.function : raw;
     const name = requiredString(nested.name, `tools[${index}].name`);
@@ -430,7 +433,7 @@ function responsesInputToContext(params: {
       }
       const role = asString(raw.role)?.trim();
       if (raw.type !== "message" && !role) {
-        throw new ProtocolRequestError(400, `Unsupported Responses input item at index ${index}.`);
+        throw new ProtocolRequestError(400, unsupportedInputItemRefusal(index, raw));
       }
       if (!isSystemRole(role) && role !== "user" && role !== "assistant") {
         throw new ProtocolRequestError(400, `Unsupported Responses role "${String(role)}".`);
@@ -943,6 +946,22 @@ export async function handleProtocolProxyResponsesRequest(
     assertRequestOpen(abort.signal);
     resolved = await resolveRequestModel(body, opts.cfg);
     assertRequestOpen(abort.signal);
+    if (isObject(body) && forwardsResponsesUntouched(resolved.model, body)) {
+      // An OpenAI account's own wire: the request goes upstream as the caller wrote it.
+      streaming = body.stream === true;
+      await forwardResponsesToOpenAi({
+        req,
+        res,
+        body,
+        resolved,
+        callingKey: opts.apiKey,
+        abort,
+        out,
+        startedAt,
+      });
+      recorded = true;
+      return;
+    }
     const parsed = parseResponsesRequest(body, resolved);
     announceDropped(res, [...parsed.dropped].toSorted(), "responses", resolved.id);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);

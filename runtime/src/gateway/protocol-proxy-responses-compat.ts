@@ -77,3 +77,23 @@ export function scopePromptCacheKey(apiKeyId: string, callerKey: string): string
   const digest = createHash("sha256").update(apiKeyId).update("\0").update(callerKey).digest("hex");
   return `p1-${digest.slice(0, 40)}`;
 }
+
+/** A tool or item type as a short identifier, or undefined: the refusals below name it, and never echo anything else the caller sent. */
+function plainType(value: unknown): string | undefined {
+  return typeof value === "string" && /^[a-z][a-z0-9_]{0,39}$/.test(value) ? value : undefined;
+}
+
+const OWN_TYPES_NOTE =
+  "Codex's own tool types (custom, namespace, tool_search, local_shell and the rest) and the call, output and reasoning items they produce are carried only on a streaming Responses request to an OpenAI model (an openai/ or openai-codex/ id), where they go upstream untouched. For any other model send function tools and messages, or leave them out.";
+
+/** The refusal for a tool that is not a function tool, on the route that translates (every family but OpenAI's own). */
+export function nonFunctionToolRefusal(index: number, tool: unknown): string {
+  const type = isObject(tool) ? plainType(tool.type) : undefined;
+  return `tools[${index}] is ${type ? `a \`${type}\` tool` : "not a function tool"}, and this model takes function tools only. ${OWN_TYPES_NOTE}`;
+}
+
+/** The refusal for an input item the translating route cannot carry. */
+export function unsupportedInputItemRefusal(index: number, item: unknown): string {
+  const type = isObject(item) ? plainType(item.type) : undefined;
+  return `input[${index}] is ${type ? `a \`${type}\` item` : "an item"} this model cannot take: it takes messages, function calls and their outputs only. ${OWN_TYPES_NOTE}`;
+}
