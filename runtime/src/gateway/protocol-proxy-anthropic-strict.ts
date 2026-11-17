@@ -516,7 +516,7 @@ async function forwardToUpstream(
     }
     const decoder = new TextDecoder();
     let whole = "";
-    for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
+    for await (const chunk of upstream.body) {
       // Forward first, always: measurement never delays or alters the reply.
       res.write(chunk);
       scope.touch();

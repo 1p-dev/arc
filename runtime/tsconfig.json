@@ -6,7 +6,11 @@
     "esModuleInterop": true,
     "experimentalDecorators": true,
     "forceConsistentCasingInFileNames": true,
-    "lib": ["DOM", "DOM.Iterable", "ES2023", "ScriptHost"],
+    // DOM.AsyncIterable types what Node's web streams do: a fetch body is read with
+    // `for await`. TypeScript 7 (tsgo) has it inside DOM; TypeScript 5.9, which the
+    // plugin SDK's declaration build runs, does not, and without it the two disagree
+    // (2026-11-17: four `for await` loops passed tsgo and failed that build).
+    "lib": ["DOM", "DOM.Iterable", "DOM.AsyncIterable", "ES2023", "ScriptHost"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "noEmit": true,

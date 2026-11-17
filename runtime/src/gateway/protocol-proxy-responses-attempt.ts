@@ -66,7 +66,7 @@ export async function sendResponsesAttempt(params: {
   if (!upstream.body || !repliesAsEventStream(upstream.headers.get("content-type"), body.streaming)) {
     return { served: { upstream } };
   }
-  const lead = await readResponsesLead(upstream.body as AsyncIterable<Uint8Array>, params.onChunk);
+  const lead = await readResponsesLead(upstream.body, params.onChunk);
   if (lead.failure) {
     // Read as the refusal it would be: a 429 carrying the failure's error. Only the provider's own word makes it one.
     const refusal = { status: 429, headers: upstream.headers, body: JSON.stringify({ error: lead.failure }) };
@@ -101,7 +101,7 @@ async function readCapped(upstream: Response): Promise<string> {
   let text = "";
   let bytes = 0;
   if (upstream.body) {
-    for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
+    for await (const chunk of upstream.body) {
       bytes += chunk.length;
       if (bytes > MAX_REFUSAL_BYTES) {
         break;

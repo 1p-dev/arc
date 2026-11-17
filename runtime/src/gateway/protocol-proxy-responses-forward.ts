@@ -231,7 +231,7 @@ export async function forwardResponsesToOpenAi(params: {
         out.checkpoint();
       }
     } else if (upstream.body) {
-      for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
+      for await (const chunk of upstream.body) {
         out.onUpstreamEvent();
         relay(chunk);
         out.checkpoint();
