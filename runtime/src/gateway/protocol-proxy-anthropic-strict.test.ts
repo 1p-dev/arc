@@ -417,21 +417,26 @@ describe("strict Anthropic endpoint: which models it serves", () => {
     expect(res.getHeader("x-player-one-proxy-unsupported")).toBe("model-id-rewritten");
   });
 
-  it("serves a harness the row that replaced the model its own release names, and only a harness (roll 120)", async () => {
-    // Claude Code 2.1 behind a gateway asks for the ids it knows; the catalogue's `superseded` says which row replaced
-    // each, and a harness session's key is served that row with only the model field edited.
+  it("serves a harness the model its session was started on for an id it does not serve, and only a harness", async () => {
+    // Roll 120: Claude Code behind a gateway asked for its own default, claude-opus-4-8. A harness session's key is
+    // served its session's model in its place, with only the model field edited; a served id is served as named.
     const { resolveStrictAnthropicModel } = await import("./protocol-proxy-anthropic-strict.js");
-    inference.list.mockResolvedValue([entry(anthropicModel({ id: "claude-opus-5-5", name: "Claude Opus 5.5" }))]);
+    inference.list.mockResolvedValue([
+      entry(anthropicModel({ id: "claude-opus-5-5", name: "Claude Opus 5.5" })),
+      entry(anthropicModel({ id: "claude-haiku-5-5", name: "Claude Haiku 5.5" })),
+    ]);
+    const harness = { main: "claude-opus-5-5" };
 
-    const target = await resolveStrictAnthropicModel({ requested: "claude-opus-4-8", harness: true });
+    const target = await resolveStrictAnthropicModel({ requested: "claude-opus-4-8", harness });
     expect(target).toMatchObject({ upstreamId: "claude-opus-5-5", rewritten: true });
-    expect(target.resolved.model.id).toBe("claude-opus-5-5");
-    // Any other caller gets the endpoint as it was: the id it named, or a 404.
-    await expect(resolveStrictAnthropicModel({ requested: "claude-opus-4-8" })).rejects.toMatchObject({ status: 404 });
-    // A current id is never rewritten, for a harness either.
-    expect(await resolveStrictAnthropicModel({ requested: "claude-opus-5-5", harness: true })).toMatchObject({
-      upstreamId: "claude-opus-5-5",
+    expect(await resolveStrictAnthropicModel({ requested: "claude-haiku-5-5", harness })).toMatchObject({
+      upstreamId: "claude-haiku-5-5",
       rewritten: false,
+    });
+    // Any other caller gets the endpoint as it was, and so does a harness whose session's model is not known here.
+    await expect(resolveStrictAnthropicModel({ requested: "claude-opus-4-8" })).rejects.toMatchObject({ status: 404 });
+    await expect(resolveStrictAnthropicModel({ requested: "claude-opus-4-8", harness: {} })).rejects.toMatchObject({
+      status: 404,
     });
   });
 

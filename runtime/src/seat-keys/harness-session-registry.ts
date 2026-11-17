@@ -108,6 +108,19 @@ export function holdsHarnessSessionKey(keyId: string): boolean {
 }
 
 /**
+ * The model the session holding key `keyId` was started on, as the endpoint serves it (`models.main`), or undefined
+ * when this gateway holds no such key or knows no served model for it. The endpoint's safety net for a harness's key.
+ */
+export function harnessSessionModelOfKey(keyId: string): string | undefined {
+  for (const held of registry.values()) {
+    if (held.keyId === keyId) {
+      return held.access?.models?.main;
+    }
+  }
+  return undefined;
+}
+
+/**
  * Where and with what the session's harness reaches the model endpoint, or undefined when the session goes through
  * no endpoint key (its harness keeps its own login).
  */

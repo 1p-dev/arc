@@ -36,6 +36,7 @@ describe("a routed Claude Code's models", () => {
       ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5",
       ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5",
       ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-5-5",
+      ANTHROPIC_SMALL_FAST_MODEL: "claude-haiku-5-5",
     });
     const fable = { ...ACCESS, models: { ...MODELS, main: "claude-fable-5-1" } };
     expect(harnessEndpointSpawn("claude", fable)?.environment).toMatchObject({ ANTHROPIC_MODEL: "claude-fable-5-1" });

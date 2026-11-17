@@ -9,14 +9,14 @@
  * harness's key is read in its pool's first provider, and the harness never has to know which provider or account
  * serves it. Any other caller, and any qualified id, is left exactly as sent.
  *
- * And a harness left to itself names models by its own release's names, which can be older than the rows the endpoint
- * serves: Claude Code 2.1 behind a gateway asks for `claude-opus-4-8`, `claude-sonnet-5` and
- * `claude-haiku-4-5-20251001` (roll 120 on mai and a runner probe, 2026-11-17). A routed harness is handed the served
- * ids (the acpx plugin's `harness-endpoint.ts`); this is the backstop for any id it names all the same: for a harness's
- * key the endpoint reads it as the row the catalogue says replaced it (`superseded`), when it serves that row.
+ * And a harness left to itself names models by its own release's names, which the endpoint may not serve: Claude Code
+ * 2.1 behind a gateway asks for `claude-opus-4-8` (roll 120 on mai). A routed harness is handed the served ids (the
+ * acpx plugin's `harness-endpoint.ts`); for any id it names all the same that the endpoint does not serve, a harness's
+ * key is served the model its session was started on (`harnessSessionModelOfKey`), logged
+ * `evt=harness-model-mapped`, rather than refused: a harness that cannot name a served model must still answer. A
+ * served id it names is always served as named.
  */
 
-import { curatedSuccessor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { HarnessCaller } from "./caller.js";
@@ -44,20 +44,7 @@ export function qualifyHarnessModel(
   }
 }
 
-/**
- * The row the endpoint serves in place of `requested`, a model the catalogue says was replaced (`curatedSuccessor`), or
- * undefined when it names no replaced model or the endpoint does not serve the replacement.
- */
-export function servedSuccessorOf(
-  requested: string,
-  served: ReadonlyArray<{ provider: string; id: string }>,
-): { provider: string; id: string } | undefined {
-  const providers = [...new Set(served.map((model) => model.provider))];
-  for (const provider of providers) {
-    const successor = curatedSuccessor(provider, requested);
-    if (successor && served.some((model) => model.provider === provider && model.id === successor)) {
-      return { provider, id: successor };
-    }
-  }
-  return undefined;
+/** The log line a harness's unserved model id writes when the session's own model is served in its place. */
+export function harnessModelMappedLine(params: { asked: string; served: string; session?: string }): string {
+  return `evt=harness-model-mapped asked=${params.asked} served=${params.served}${params.session ? ` session=${params.session}` : ""}`;
 }

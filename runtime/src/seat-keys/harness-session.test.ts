@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveApiKeyByToken } from "../gateway/api-keys-store.js";
 import { sweepSeatKeys } from "./boot.js";
 import { endAllSeatKeys } from "./end.js";
-import { readHarnessSessionEndpointAccess, resetHarnessSessionKeysForTests } from "./harness-session-registry.js";
+import {
+  harnessSessionModelOfKey,
+  readHarnessSessionEndpointAccess,
+  resetHarnessSessionKeysForTests,
+} from "./harness-session-registry.js";
 import { HARNESS_SESSION_KEY_LIMITS } from "./harness-session-seat.js";
 import { endHarnessSessionKey, ensureHarnessSessionKey, harnessSessionWasRouted } from "./harness-session.js";
 import {
@@ -97,6 +101,9 @@ describe("a harness session's endpoint key", () => {
     expect(again?.token).toBe(first?.token);
     expect(again?.models?.main).toBe("claude-sonnet-5-5");
     expect(readHarnessSessionEndpointAccess(SESSION)?.models?.main).toBe("claude-sonnet-5-5");
+    // What the endpoint serves this session's key for a model it does not serve.
+    expect(harnessSessionModelOfKey(keyIdOf(again?.token ?? ""))).toBe("claude-sonnet-5-5");
+    expect(harnessSessionModelOfKey("ak_someone_else")).toBeUndefined();
   });
 
   it("ends when the session ends: the token stops working at once, and a new start gets a new key", async () => {
