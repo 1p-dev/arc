@@ -117,7 +117,7 @@ export function memoryCopyChange(input: {
     ...(input.target ? { target: input.target } : {}),
     files: input.plan.files,
     bytes: input.plan.bytes,
-    sends: `The files leave this instance for ${keptAt(input.provider, input.account)}, each with stored secrets masked; the original stays as it is. The new space is then connected to ${input.everyProject ? "every project" : input.projects.length === 1 ? "1 project" : `${input.projects.length} projects`} and used by itself.${counted}`,
+    sends: `The files leave this instance for ${keptAt(input.provider, input.account)}, each with stored secrets masked; the original stays as it is. The ${input.target ? "space" : "new space"} is then connected to ${input.everyProject ? "every project" : input.projects.length === 1 ? "1 project" : `${input.projects.length} projects`} and used by itself.${counted}`,
     projects: input.projects,
     everyProject: input.everyProject,
   };

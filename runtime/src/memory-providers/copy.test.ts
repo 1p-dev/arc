@@ -63,7 +63,7 @@ vi.mock("./accounts/memories.js", () => ({
   },
 }));
 
-const { runCopy, startCopy, latestCopyOf } = await import("./copy.js");
+const { runCopy, startCopy, latestCopyOf, resumeTarget } = await import("./copy.js");
 const { saveCopyRecord, readCopyRecord } = await import("./copy-store.js");
 const { setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
 const { createHash } = await import("node:crypto");
@@ -150,9 +150,14 @@ describe("copying a memory space to a provider", () => {
   });
 
   it("starts an interrupted copy again in the space it was filling, sending only what is not there", async () => {
-    state.there.set("inbox/venue.md", createHash("sha256").update("The venue key is [masked].", "utf8").digest("hex"));
+    const venue = createHash("sha256").update("The venue key is [masked].", "utf8").digest("hex");
+    state.there.set("inbox/venue.md", venue);
     await saveCopyRecord({ ...progress(), target: "launches-x1y2", sent: 1, total: 2 });
-    await startCopy({ space: "launches", account: ACCOUNT, projects: [], everyProject: true });
+    // What the page's plan and the tool's card offer, and pass back as the target.
+    const target = resumeTarget("launches", ACCOUNT.id);
+    expect(target).toBe("launches-x1y2");
+    expect(resumeTarget("launches", "fold-cloud:other")).toBeUndefined();
+    await startCopy({ space: "launches", account: ACCOUNT, target, projects: [], everyProject: true });
     expect(await settled("launches")).toMatchObject({ state: "done", target: "launches-x1y2", sent: 1, received: 2 });
     expect(state.made).toBe(0);
     expect(state.written.map((file) => file.path)).toEqual(["reference/library/bakers.md"]);
@@ -160,9 +165,18 @@ describe("copying a memory space to a provider", () => {
 
   it("makes a new space when the last copy finished, and keeps that it finished", async () => {
     await saveCopyRecord({ ...progress(), space: "events", state: "done", target: "events-old", received: 2 });
+    expect(resumeTarget("events", ACCOUNT.id)).toBeUndefined();
     await startCopy({ space: "events", account: ACCOUNT, projects: [], everyProject: true });
     expect(await settled("events")).toMatchObject({ state: "done", target: "launches-x1y2" });
     expect(state.made).toBe(1);
     expect(readCopyRecord("events")).toMatchObject({ state: "done", target: "launches-x1y2", received: 2 });
+  });
+
+  it("copies into a new space when started without a target, even where a copy could be picked up", async () => {
+    await saveCopyRecord({ ...progress(), space: "trips", target: "trips-old", sent: 1, total: 2 });
+    // The dialog or the card chose a new space: the start decides nothing itself.
+    await startCopy({ space: "trips", account: ACCOUNT, projects: [], everyProject: true });
+    expect(await settled("trips")).toMatchObject({ state: "done", target: "launches-x1y2" });
+    expect(state.made).toBe(1);
   });
 });

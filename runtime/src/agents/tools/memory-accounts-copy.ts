@@ -19,8 +19,9 @@ const err = (code: string, message: string): Result => ({ status: "error", error
 
 export async function copyToProvider(ctx: MembersContext, params: Record<string, unknown>): Promise<Result> {
   const { space, account, provider, projects, everyProject, ...named } = await copyRequestOf(params);
-  // The card names the space a copy that did not finish was filling, since Allow picks up there.
-  const target = named.target ?? resumeTarget(space, account.id);
+  // A copy that did not finish is picked up in the space it was filling unless the agent asks for a new
+  // one; the card names the space either way, and Allow copies into exactly that.
+  const target = named.target ?? (params.fresh === true ? undefined : resumeTarget(space, account.id));
   const plan = await planCopy(space, account);
   const change = memoryCopyChange({
     account,

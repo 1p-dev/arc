@@ -13,7 +13,7 @@ export type CopyRequest = {
   space: string;
   account: StoredMemoryAccount;
   provider: AddableProvider;
-  /** A space at the provider the operator named; absent, a new one, or the one a copy that did not finish was filling. */
+  /** A space at the provider to copy into: an existing one, or the one a copy that did not finish was filling. Absent, a new one. */
   target?: string;
   projects: string[];
   everyProject: boolean;
@@ -23,22 +23,26 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** The space and the account only, as a plan of the copy needs them. */
-export function copySpaceAndAccount(params: Record<string, unknown>): Pick<
-  CopyRequest,
-  "space" | "account" | "provider" | "target"
-> {
+type CopySpaceAndAccount = Pick<CopyRequest, "space" | "account" | "provider" | "target">;
+
+function requireSpace(params: Record<string, unknown>): string {
   const space = text(params.space);
   if (!space) {
     throw new FoldSourcesError("memory_space_required", "space is the slug of the Memory Space to copy.");
   }
+  return space;
+}
+
+/** The space and the account only, as a plan of the copy needs them. */
+export function copySpaceAndAccount(params: Record<string, unknown>): CopySpaceAndAccount {
+  const space = requireSpace(params);
   const account = requireStoredMemoryAccount(params.account);
   const target = text(params.target);
   return { space, account, provider: requireAddableProvider(account.provider), ...(target ? { target } : {}) };
 }
 
 export async function copyRequestOf(params: Record<string, unknown>): Promise<CopyRequest> {
-  const base = copySpaceAndAccount(params);
+  requireSpace(params);
   const projects = Array.isArray(params.projects)
     ? params.projects.filter((id): id is string => typeof id === "string" && Boolean(id.trim()))
     : [];
@@ -55,5 +59,5 @@ export async function copyRequestOf(params: Record<string, unknown>): Promise<Co
     // Checked now, not after every file has gone.
     throw new FoldSourcesError("project_not_found", `No project with the id ${unknown.join(", ")}.`);
   }
-  return { ...base, projects, everyProject };
+  return { ...copySpaceAndAccount(params), projects, everyProject };
 }

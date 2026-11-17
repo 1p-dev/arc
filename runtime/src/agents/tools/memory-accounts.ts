@@ -241,7 +241,7 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
       "action=update (source, projects, everyProject, access). action=use_automatically (account, reason: one sentence): an account that can bill asks the operator on a card in this chat, showing what it is used for, how it bills and what leaves the instance, and nothing changes until Allow; never move it up any other way. " +
       "action=set_place (account, place: when-picked) moves one down, which is yours to do; say you did. action=test (account): lists what the key reaches, as Test on the Accounts page. action=disconnect (source): nothing at the provider is deleted. action=remove (account). " +
       "MEMBERS of a space its provider shares itself (Fold), by source (a connected memory) or account and space: action=members lists who holds it at what level; action=set_member (person: a 1p id, email, team or organisation: true; level: Viewer, Contributor, Editor or Admin; reason) gives or raises a level only after the operator's Allow on a card, which says who pays, and moves a level down at once; action=remove_member takes every grant away at once. Report a change you made without a card. Sharing is usually done on the space's Members tab in Fold; a person not in the organisation is invited in 1p's console first; the account's holder must be the space's Admin. " +
-      "COPY TO FOLD: action=copy_to_fold (space: a Memory Space's slug, account: the Fold account, target: a space there, or a new one when left out, projects or everyProject: where the new space is used, reason) shows the operator a card with the files, their size and what leaves; nothing leaves before Allow. The files go as Fold takes them (notes to inbox/, the rest to reference/), each with stored secrets masked; Fold's sleep files them after. The new space is connected and used by itself; the original is unchanged. action=copy_status (space) says how it goes, and asking again after a stop picks up where it stopped. " +
+      "COPY TO FOLD: action=copy_to_fold (space: a Memory Space's slug, account: the Fold account, target: a space there; left out, the space a copy that did not finish was filling, else a new one, and fresh: true for a new one anyway, projects or everyProject: where the new space is used, reason) shows the operator a card with the files, their size and what leaves; nothing leaves before Allow. The files go as Fold takes them (notes to inbox/, the rest to reference/), each with stored secrets masked; Fold's sleep files them after. The new space is connected and used by itself; the original is unchanged. action=copy_status (space) says how it goes, and asking again after a stop picks up where it stopped. " +
       "For a repository or documents on a Fold server rather than a memory, use fold_sources. Main and owner only.",
     parameters: {
       type: "object",
@@ -287,7 +287,12 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
         level: { type: "string", description: "set_member: Viewer, Contributor, Editor or Admin." },
         target: {
           type: "string",
-          description: "copy_to_fold: a space at the provider to copy into; a new one when left out.",
+          description:
+            "copy_to_fold: a space at the provider to copy into. Left out: the space a copy that did not finish was filling, else a new one.",
+        },
+        fresh: {
+          type: "boolean",
+          description: "copy_to_fold: true makes a new space even when a copy that did not finish could be picked up.",
         },
       },
       required: [],
