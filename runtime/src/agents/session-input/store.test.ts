@@ -8,6 +8,7 @@ import {
   dropQueuedSessionInputsForSession,
   hasQueuedSessionInput,
   stampQueuedSessionInputOrigins,
+  takeQueuedUserInputsForSession,
 } from "./store.js";
 
 function createStore() {
@@ -638,6 +639,79 @@ describe("dropping a halted session's queued inputs", () => {
     expect(dropQueuedSessionInputsForSession(db, HALTED, { queuedBefore: 5, now: 6 })).toEqual({
       dropped: 0,
       leased: 1,
+    });
+  });
+});
+
+// Skills run A, 2026-11-17: what the halt drops is handed on, so the session that
+// takes the position over still gets what a person or a teammate wrote to it.
+describe("handing on what a drop or a take removed", () => {
+  const HOLDER = "agent:main:subagent:a2a-holder";
+  const input = (text: string) => ({ kind: "user" as const, text });
+
+  it("a drop hands each row it removed to the caller, and not a row a drainer holds", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue({ sessionKey: HOLDER, idempotencyKey: "held", input: input("In hand") }, { now: 1 });
+    store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 100, limit: 1 });
+    store.enqueue({ sessionKey: HOLDER, idempotencyKey: "waiting", input: input("Not read") }, { now: 3 });
+    const seen: Array<{ idempotencyKey: string; createdAt: number; text: string }> = [];
+
+    dropQueuedSessionInputsForSession(db, HOLDER, {
+      queuedBefore: 5,
+      now: 6,
+      onDropped: (row) =>
+        seen.push({
+          idempotencyKey: row.idempotencyKey,
+          createdAt: row.createdAt,
+          text: (JSON.parse(row.payloadJson) as { input: { text: string } }).input.text,
+        }),
+    });
+
+    expect(seen).toEqual([{ idempotencyKey: "waiting", createdAt: 3, text: "Not read" }]);
+  });
+
+  it("a take removes a person's and a teammate's messages with a dropped receipt, and leaves the callbacks and a held one", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue({ sessionKey: HOLDER, idempotencyKey: "held", input: input("In hand") }, { now: 1 });
+    store.claimReadyHeads({ owner: "worker", now: 2, leaseMs: 100, limit: 1 });
+    store.enqueue(
+      {
+        sessionKey: HOLDER,
+        idempotencyKey: "timer",
+        input: { kind: "system", type: "tool-call-recovery", text: "Check." },
+      },
+      { now: 3 },
+    );
+    store.enqueue({ sessionKey: HOLDER, idempotencyKey: "operator", input: input("Add a section") }, { now: 4 });
+    store.enqueue(
+      { sessionKey: "agent:main:subagent:a2a-other", idempotencyKey: "other", input: input("Hi") },
+      { now: 4 },
+    );
+    const taken: string[] = [];
+
+    expect(
+      takeQueuedUserInputsForSession(db, HOLDER, {
+        now: 6,
+        canTake: () => true,
+        onTaken: (row) => taken.push(row.idempotencyKey),
+      }),
+    ).toEqual({
+      dropped: 1,
+      leased: 1,
+    });
+
+    expect(taken).toEqual(["operator"]);
+    expect(
+      (
+        db.prepare("SELECT idempotency_key FROM session_input_queue ORDER BY rowid").all() as Array<{
+          idempotency_key: string;
+        }>
+      ).map((row) => row.idempotency_key),
+    ).toEqual(["held", "timer", "other"]);
+    expect(store.deliveryStatus({ sessionKey: HOLDER, idempotencyKey: "operator" }, { now: 7 })).toMatchObject({
+      status: "dropped",
     });
   });
 });

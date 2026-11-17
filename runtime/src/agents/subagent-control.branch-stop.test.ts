@@ -379,6 +379,33 @@ describe("stopping a session by its key, as worker_cancel does", () => {
     }
   });
 
+  // Skills run A, 2026-11-17: what a person or a teammate wrote to the worker
+  // that it had not read is dropped by the halt, and kept for the position.
+  it("keeps on the halted row the messages the halt dropped", async () => {
+    const dropped = {
+      idempotencyKey: "operator-1",
+      queuedAt: 3,
+      from: "operator",
+      preview: "Turn one section into a checklist.",
+      input: { text: "Turn one section into a checklist." },
+    };
+    const release = registerSessionStopper({
+      stopRuns: () => [],
+      cancelHarnessTurn: () => false,
+      quiet: async (sessionKey) =>
+        sessionKey === WORKER ? { wakes: [], queuedInputs: 1, inputs: [dropped] } : { wakes: [], queuedInputs: 0 },
+      recordStop: async () => {},
+    });
+    try {
+      await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
+
+      expect(rowOf(WORKER)).toMatchObject({ haltedBy: MANAGER, haltedInputs: [dropped] });
+      expect(rowOf(HELPER)?.haltedInputs).toBeUndefined();
+    } finally {
+      release();
+    }
+  });
+
   it("cuts a turn a later message started, after the worker's registry run had ended", async () => {
     const worker = getSubagentRunByChildSessionKey(WORKER);
     if (!worker) {

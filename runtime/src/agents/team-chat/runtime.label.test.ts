@@ -3,8 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { HaltedInput } from "../halted-inputs.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { positionAgentBelow } from "./label-takeover.js";
+import { carryPositionInputs } from "./position-takeover.js";
 
 /**
  * Arc: a position is a teammate label, and a session is given it in the call
@@ -124,6 +126,9 @@ describe("teammate action=start replacing a session in its position", () => {
     claimFails?: boolean;
     settleFails?: boolean;
     deliveryDropped?: boolean;
+    /** The messages the holder's halt dropped (the claim hands them over), and those still queued for it. */
+    haltedInputs?: HaltedInput[];
+    queuedInputs?: HaltedInput[];
     options?: Record<string, unknown>;
     /** The sessions every store holds the label in, whether each is below the starter, or a store that fails. */
     holders?: Array<{ sessionKey: string }>;
@@ -154,14 +159,39 @@ describe("teammate action=start replacing a session in its position", () => {
       operations.push("claim");
       return params.claimFails
         ? { ok: false as const, message: "label already in use: release-notes-writer. Another session took it" }
-        : { ok: true as const, todos: 2, wakes: [{ dueAtMs: 9, job: { name: "Timer: the deadline" } }] };
+        : {
+            ok: true as const,
+            todos: 2,
+            wakes: [{ dueAtMs: 9, job: { name: "Timer: the deadline" } }],
+            inputs: params.haltedInputs ?? [],
+          };
     });
+    // What the take-over finds waiting for the holder: the claim's own, then the one the queue still holds.
+    const takeInputs = vi.fn((args: { halted: HaltedInput[] }) => {
+      operations.push("takeInputs");
+      const all = [...args.halted, ...(params.queuedInputs ?? [])];
+      return {
+        carry: all.filter((input) => input.input),
+        notDelivered: all.filter((input) => !input.input).map(({ from, preview }) => ({ from, preview })),
+      };
+    });
+    const carryInputs = vi.fn(
+      async (args: { carry: HaltedInput[]; deliver: (p: DeliverSessionInputParams) => Promise<unknown> }) => {
+        operations.push("carry");
+        return carryPositionInputs(args as never);
+      },
+    );
     const inheritPins = vi.fn(async (_params: Record<string, unknown>) => {
       operations.push("inheritPins");
       return { carried: 3, notCarried: [{ kind: "file" as const, value: "arc/GONE.md", reason: "missing" }] };
     });
     const settle = vi.fn(
-      async (args: { todos: number; pins: { carried: number; notCarried: unknown[] }; wakes: unknown[] }) => {
+      async (args: {
+        todos: number;
+        pins: { carried: number; notCarried: unknown[] };
+        wakes: unknown[];
+        inputs?: { notDelivered: unknown[] };
+      }) => {
         operations.push("settle");
         if (params.settleFails) {
           throw new Error("lock store is locked");
@@ -169,6 +199,7 @@ describe("teammate action=start replacing a session in its position", () => {
         return {
           tookOver: { todos: args.todos, pins: args.pins.carried, timers: args.wakes.length },
           notMoved: { pins: args.pins.notCarried.length },
+          ...(args.inputs?.notDelivered.length ? { notDelivered: args.inputs.notDelivered } : {}),
           locksReleased: ["deploy-mai"],
         };
       },
@@ -204,7 +235,9 @@ describe("teammate action=start replacing a session in its position", () => {
           claim: claim as never,
           positionAgent,
           inheritPins: inheritPins as never,
+          takeInputs: takeInputs as never,
           settle: settle as never,
+          carryInputs: carryInputs as never,
         },
         teams: { list: () => [], writeSessionTeam: vi.fn(async () => true), place },
         applySessionHandOver: vi.fn(async () => {
@@ -222,6 +255,8 @@ describe("teammate action=start replacing a session in its position", () => {
       plan,
       claim,
       inheritPins,
+      takeInputs,
+      carryInputs,
       settle,
       positionAgent,
       place,
@@ -291,6 +326,141 @@ describe("teammate action=start replacing a session in its position", () => {
     });
     expect(operations).not.toContain("sessions.delete");
     expect(operations).toContain("deliver");
+  });
+
+  // Skills run A (2026-11-17): the operator's word to a worker that had not read it died with the worker when its
+  // manager replaced it by label, and the replacement was never told.
+  describe("what was written to the position and not yet read", () => {
+    const operatorWord: HaltedInput = {
+      idempotencyKey: "operator-1",
+      queuedAt: 1,
+      from: "operator",
+      preview: "Turn one section into a checklist.",
+      input: { text: "Turn one section into a checklist." },
+    };
+    const teammateWord: HaltedInput = {
+      idempotencyKey: "teammate-1",
+      queuedAt: 2,
+      from: "agent:main:subagent:manager",
+      preview: "Use plain prose.",
+      input: {
+        text: "Use plain prose.",
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:main:subagent:manager",
+          sourceTool: "teammate",
+        },
+      },
+    };
+
+    it("an operator's message the holder's halt dropped and a teammate's still queued reach the new session after its first message", async () => {
+      const { execute, deliverSessionInput, operations, takeInputs, settle } = takeoverHarness({
+        plan: planned,
+        haltedInputs: [operatorWord],
+        queuedInputs: [teammateWord],
+      });
+      const result = await execute(start({ label: "release-notes-writer" }));
+
+      expect(result.details).toMatchObject({ status: "accepted", tookOver: { inputs: 2 } });
+      expect(result.details).not.toHaveProperty("notDelivered");
+      // The claim's own messages go to the take, which adds what the queue still holds, before the settle's entry.
+      expect(takeInputs.mock.calls[0]?.[0]).toMatchObject({ plan: planned, halted: [operatorWord] });
+      expect(settle.mock.calls[0]?.[0]).toMatchObject({ inputs: { carry: [operatorWord, teammateWord] } });
+      const order = ["claim", "takeInputs", "settle", "deliver", "carry"].map((step) => operations.indexOf(step));
+      expect(order).toEqual(order.toSorted((a, b) => a - b));
+      expect(order.every((index) => index >= 0)).toBe(true);
+      // The brief first, then each message as its sender wrote it, to the new session, oldest first.
+      const [brief, operatorCopy, teammateCopy] = deliverSessionInput.mock.calls.map(([params]) => params);
+      expect(brief?.input).toMatchObject({ kind: "user", text: "Write the release notes." });
+      expect(operatorCopy).toMatchObject({
+        sessionKey: brief?.sessionKey,
+        idempotencyKey: `position-carried:${brief?.sessionKey}:operator-1`,
+        input: { kind: "user", text: "Turn one section into a checklist." },
+      });
+      expect(operatorCopy?.input).not.toHaveProperty("inputProvenance");
+      expect(teammateCopy).toMatchObject({
+        sessionKey: brief?.sessionKey,
+        input: {
+          kind: "user",
+          text: "Use plain prose.",
+          inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:subagent:manager" },
+        },
+      });
+    });
+
+    it("a message that cannot move to another session is named by its sender and first words, and the rest still go", async () => {
+      const withAttachment: HaltedInput = {
+        idempotencyKey: "voice-1",
+        queuedAt: 1,
+        from: "operator",
+        preview: "Listen to this recording.",
+      };
+      const { execute, deliverSessionInput } = takeoverHarness({
+        plan: planned,
+        haltedInputs: [withAttachment, teammateWord],
+      });
+      const result = await execute(start({ label: "release-notes-writer" }));
+
+      expect(result.details).toMatchObject({
+        status: "accepted",
+        tookOver: { inputs: 1 },
+        notDelivered: [{ from: "operator", preview: "Listen to this recording." }],
+      });
+      expect(deliverSessionInput).toHaveBeenCalledTimes(2);
+    });
+
+    it("a delivery that fails is named in the result, and the start is still accepted", async () => {
+      const { execute, deliverSessionInput } = takeoverHarness({
+        plan: planned,
+        haltedInputs: [operatorWord, teammateWord],
+      });
+      // The first message goes; every one after it is refused.
+      let calls = 0;
+      deliverSessionInput.mockImplementation(async () => {
+        calls += 1;
+        if (calls > 1) {
+          throw new Error("queue is full");
+        }
+        return { deliveryId: "delivery-1", status: "queued" as const };
+      });
+      const result = await execute(start({ label: "release-notes-writer" }));
+
+      expect(result.details).toMatchObject({
+        status: "accepted",
+        notDelivered: [
+          { from: "operator", preview: "Turn one section into a checklist." },
+          { from: "agent:main:subagent:manager", preview: "Use plain prose." },
+        ],
+      });
+      expect((result.details as { tookOver?: { inputs?: number } }).tookOver).not.toHaveProperty("inputs");
+    });
+
+    // The claim took them off the old holder, so a start whose first message fails still names them: no copy is left.
+    it("a first message that fails names the messages that were to follow it", async () => {
+      const { execute, deliverSessionInput } = takeoverHarness({
+        plan: planned,
+        haltedInputs: [operatorWord, teammateWord],
+      });
+      deliverSessionInput.mockRejectedValueOnce(new Error("queue is down"));
+      const result = await execute(start({ label: "release-notes-writer" }));
+
+      expect(result.details).toMatchObject({
+        status: "error",
+        error: "queue is down",
+        notDelivered: [
+          { from: "operator", preview: "Turn one section into a checklist." },
+          { from: "agent:main:subagent:manager", preview: "Use plain prose." },
+        ],
+      });
+      expect(deliverSessionInput).toHaveBeenCalledTimes(1);
+    });
+
+    it("a start that takes over nothing has no messages to carry", async () => {
+      const { execute, carryInputs } = takeoverHarness({ plan: planned });
+      await execute(start({ label: "release-notes-writer" }));
+
+      expect(carryInputs).not.toHaveBeenCalled();
+    });
   });
 
   // Protocol test 5b: an ended session of an earlier chat outside the tree

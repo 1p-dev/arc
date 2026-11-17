@@ -431,7 +431,7 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
     seedWorkerStore({ [OLD_WORKER]: ENDED });
     const takeover = await plannedAndCreated();
 
-    expect(await claim(takeover)).toEqual({ ok: true, todos: 0, wakes: [] });
+    expect(await claim(takeover)).toEqual({ ok: true, todos: 0, wakes: [], inputs: [] });
     expect(labelOf(OLD_WORKER)).toBe("release-writer~s-old");
     expect(labelOf(NEW_WORKER)).toBe(LABEL);
   });
@@ -521,7 +521,7 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
     expect(release).toMatchObject({ kind: "planned", mode: "release" });
     await writeRow(NEW_WORKER, { sessionId: "s-new", label: release.claimLabel, spawnedBy: SIBLING });
 
-    expect(await claim(release)).toEqual({ ok: true, todos: 0, wakes: [] });
+    expect(await claim(release)).toEqual({ ok: true, todos: 0, wakes: [], inputs: [] });
     expect(labelOf(NEW_WORKER)).toBe(LABEL);
     expect(getSessionEntry(storePath(), OLD_WORKER)).toMatchObject({
       label: release.movedTo,
@@ -591,7 +591,7 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
       seedWorkerStore({ [OLD_WORKER]: { ...ENDED, todos: TODOS } });
       const takeover = await plannedAndCreated();
 
-      expect(await claim(takeover, { now: () => 50 })).toEqual({ ok: true, todos: 2, wakes: [] });
+      expect(await claim(takeover, { now: () => 50 })).toEqual({ ok: true, todos: 2, wakes: [], inputs: [] });
       expect(todosOf(NEW_WORKER)).toEqual({
         revision: 1,
         updatedAt: 50,
@@ -637,7 +637,7 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
         claimLabelFromHolder({ cfg, plan: second, newSessionKey: SECOND, deps: deps() }),
       ]);
 
-      expect(results.filter((result) => result.ok)).toEqual([{ ok: true, todos: 2, wakes: [] }]);
+      expect(results.filter((result) => result.ok)).toEqual([{ ok: true, todos: 2, wakes: [], inputs: [] }]);
       const winner = results[0]?.ok ? NEW_WORKER : SECOND;
       const loser = winner === NEW_WORKER ? SECOND : NEW_WORKER;
       expect(labelOf(winner)).toBe(LABEL);
@@ -664,8 +664,30 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
     seedWorkerStore({ [OLD_WORKER]: { ...ENDED, haltedAt: 5, haltedBy: MANAGER, haltedWakes: [wake] } });
     const takeover = await plannedAndCreated();
 
-    expect(await claim(takeover)).toEqual({ ok: true, todos: 0, wakes: [wake] });
+    expect(await claim(takeover)).toEqual({ ok: true, todos: 0, wakes: [wake], inputs: [] });
     expect(getSessionEntry(storePath(), OLD_WORKER)?.haltedWakes).toBeUndefined();
+    expect(getSessionEntry(storePath(), OLD_WORKER)?.haltedAt).toBe(5);
+    expect(await claim(takeover)).toMatchObject({ ok: false });
+  });
+
+  // Skills run A, 2026-11-17: a halt keeps the messages it dropped on the row,
+  // and the claim takes them off it, so they reach one new session only.
+  it("takes the messages the holder's halt dropped off its row, for the new session, once", async () => {
+    const dropped = [
+      {
+        idempotencyKey: "k1",
+        queuedAt: 3,
+        from: "operator",
+        preview: "Make it a checklist.",
+        input: { text: "Make it a checklist." },
+      },
+      { idempotencyKey: "k2", queuedAt: 4, from: "agent:main:subagent:manager", preview: "Plain prose." },
+    ];
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, haltedAt: 5, haltedBy: MANAGER, haltedInputs: dropped } });
+    const takeover = await plannedAndCreated();
+
+    expect(await claim(takeover)).toEqual({ ok: true, todos: 0, wakes: [], inputs: dropped });
+    expect(getSessionEntry(storePath(), OLD_WORKER)?.haltedInputs).toBeUndefined();
     expect(getSessionEntry(storePath(), OLD_WORKER)?.haltedAt).toBe(5);
     expect(await claim(takeover)).toMatchObject({ ok: false });
   });
@@ -770,13 +792,31 @@ describe("a replacement of another agent takes the position over across the stor
         payload: { kind: "sessionInput" as const, systemMessage: "Report.", uiMessage: "Report", maxRuns: 1 },
       },
     };
-    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, haltedAt: 5, haltedBy: MANAGER, todos: TODOS, haltedWakes: [wake] } });
+    const dropped = [
+      {
+        idempotencyKey: "k1",
+        queuedAt: 3,
+        from: "operator",
+        preview: "Add a section.",
+        input: { text: "Add a section." },
+      },
+    ];
+    seedWorkerStore({
+      [OLD_WORKER]: {
+        ...ENDED,
+        haltedAt: 5,
+        haltedBy: MANAGER,
+        todos: TODOS,
+        haltedWakes: [wake],
+        haltedInputs: dropped,
+      },
+    });
     seedWriterStore({});
     const takeover = await crossPlannedAndCreated();
 
     expect(
       await claimLabelFromHolder({ cfg, plan: takeover, newSessionKey: WRITER_NEW, deps: deps({ now: () => 50 }) }),
-    ).toEqual({ ok: true, todos: 1, wakes: [wake] });
+    ).toEqual({ ok: true, todos: 1, wakes: [wake], inputs: dropped });
     expect(rowIn(writerStorePath(), WRITER_NEW)).toMatchObject({
       label: LABEL,
       todos: { items: [{ id: "t1", status: "pending" }] },
@@ -784,6 +824,7 @@ describe("a replacement of another agent takes the position over across the stor
     const old = rowIn(storePath(), OLD_WORKER);
     expect(old).toMatchObject({ label: "release-writer~s-old", todos: { items: [{ id: "t2" }] } });
     expect(old?.haltedWakes).toBeUndefined();
+    expect(old?.haltedInputs).toBeUndefined();
   });
 
   it("is refused, moving nothing, when another session of the new agent took the label meanwhile", async () => {

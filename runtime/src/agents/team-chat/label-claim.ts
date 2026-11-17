@@ -1,8 +1,8 @@
 /**
  * The take-over's last step (`label-takeover.ts` decides it): the label passes
  * from the ended holder to the new session, with what moves with it, the
- * holder's open todo items and the record of the wakes its halt removed, under
- * the store's lock, after everything is checked again there.
+ * holder's open todo items and the records of the wakes and the messages its
+ * halt removed, under the store's lock, after everything is checked again there.
  *
  * A replacement may be another agent (Frank, 2026-11-17), whose sessions are in
  * another store. Then both stores are locked, the holder's outside the new
@@ -18,6 +18,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { takeOpenTodos } from "../../sessions/todos.js";
+import type { HaltedInput } from "../halted-inputs.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { beingHalted, holderHasEnded, holderRunLive } from "./label-holder.js";
 import { type LabelTakeoverDeps, labelTakeoverDeps, type PlannedLabelTakeover } from "./label-takeover.js";
@@ -38,10 +39,11 @@ function holderAfterTakeover(holder: SessionEntry, movedTo: string): SessionEntr
 
 /**
  * What the claim passed on beside the label: how many open todo items moved,
- * and the wakes the holder's halt removed, taken off its row to be set again
- * for the new session (`position-takeover.ts`).
+ * the wakes the holder's halt removed, taken off its row to be set again for
+ * the new session, and the messages its halt dropped, taken off it to be
+ * delivered to the new session (`position-takeover.ts`).
  */
-export type LabelClaimed = { ok: true; todos: number; wakes: HaltedWake[] };
+export type LabelClaimed = { ok: true; todos: number; wakes: HaltedWake[]; inputs: HaltedInput[] };
 
 const CLAIM_REFUSALS: Record<ClaimOutcome, (plan: PlannedLabelTakeover) => string> = {
   raced: (plan) =>
@@ -54,7 +56,13 @@ const CLAIM_REFUSALS: Record<ClaimOutcome, (plan: PlannedLabelTakeover) => strin
 };
 
 /** What the claim writes once every check passes: both rows, and what moved. */
-type PassedOn = { holderRow: SessionEntry; freshRow: SessionEntry; todos: number; wakes: HaltedWake[] };
+type PassedOn = {
+  holderRow: SessionEntry;
+  freshRow: SessionEntry;
+  todos: number;
+  wakes: HaltedWake[];
+  inputs: HaltedInput[];
+};
 
 /** Why the holder's row stops the label passing now, or undefined when it may pass. */
 function holderStops(
@@ -94,18 +102,20 @@ function passOn(
       holderRow: { ...holder, label: plan.movedTo },
       todos: 0,
       wakes: [],
+      inputs: [],
     };
   }
   if (holder.arcTeamsLed?.some((team) => !fresh.arcTeamsLed?.includes(team))) {
     return "raced";
   }
   const open = takeOpenTodos(holder.todos, now);
-  const { haltedWakes, ...kept } = holder;
+  const { haltedWakes, haltedInputs, ...kept } = holder;
   return {
     freshRow: { ...fresh, label: plan.label, ...(open.taken ? { todos: open.taken } : {}) },
     holderRow: { ...holderAfterTakeover(kept, plan.movedTo), ...(open.kept ? { todos: open.kept } : {}) },
     todos: open.moved.length,
     wakes: haltedWakes ?? [],
+    inputs: haltedInputs ?? [],
   };
 }
 
@@ -274,6 +284,7 @@ export async function claimLabelFromHolder(params: {
     acrossStores,
     todos: passed.todos,
     wakes: passed.wakes.length,
+    inputs: passed.inputs.length,
   });
-  return { ok: true, todos: passed.todos, wakes: passed.wakes };
+  return { ok: true, todos: passed.todos, wakes: passed.wakes, inputs: passed.inputs };
 }

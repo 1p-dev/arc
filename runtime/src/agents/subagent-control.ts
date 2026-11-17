@@ -33,6 +33,7 @@ import {
 } from "../shared/subagents-format.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { markerForOneHalt } from "./bash-process-halt.js";
+import { keptHaltedInputs } from "./halted-inputs.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { isSessionRunQueued, type QueuedRunState } from "./pi-embedded-runner/queued-runs.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
@@ -792,6 +793,9 @@ async function haltStoppedBranch(params: {
           current.haltedBy = halt.haltedBy;
           if (halt.wakes?.length) {
             current.haltedWakes = [...(current.haltedWakes ?? []), ...halt.wakes];
+          }
+          if (halt.inputs?.length) {
+            current.haltedInputs = keptHaltedInputs(current.haltedInputs ?? [], halt.inputs);
           }
           return current;
         });

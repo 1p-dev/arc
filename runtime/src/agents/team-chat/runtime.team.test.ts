@@ -77,10 +77,12 @@ function harness(
         ? {
             labelTakeover: {
               plan: vi.fn(async () => params.plan) as never,
-              claim: vi.fn(async () => ({ ok: true as const, todos: 0 })) as never,
+              claim: vi.fn(async () => ({ ok: true as const, todos: 0, wakes: [], inputs: [] })) as never,
               positionAgent: vi.fn(() => undefined),
               inheritPins: vi.fn(async () => ({ carried: 0, notCarried: [] })) as never,
+              takeInputs: vi.fn(() => ({ carry: [], notDelivered: [] })) as never,
               settle: vi.fn(async () => ({ tookOver: { todos: 0, pins: 0 } })) as never,
+              carryInputs: vi.fn(async () => ({ delivered: 0, notDelivered: [] })) as never,
             },
           }
         : {}),

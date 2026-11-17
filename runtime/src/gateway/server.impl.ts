@@ -7,6 +7,7 @@ import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
 import { setCooldownEventSink } from "../agents/cooldown/events.js";
 import { scheduleDurableWakeReload } from "../agents/durable-wake-ledger.js";
+import { haltedInputsOf, type QueuedRowTaken } from "../agents/halted-inputs.js";
 import { getActiveEmbeddedRunCount } from "../agents/pi-embedded-runner/runs.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import { setCatalogChangedSink } from "../agents/providers/events.js";
@@ -2051,8 +2052,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       }
       // Each removed wake is kept, so a session that takes this one's position over has it again.
       const { wakes, removed } = await removeSessionWakes(cron, await haltCronList.jobs, sessionKey);
-      const queued = dropQueuedSessionInputsForSession(getPlayerOneDb(), sessionKey, { queuedBefore: haltedAtMs });
-      return { wakes, removed, queuedInputs: queued.dropped };
+      // The messages it drops are kept the same way, for the position's next holder.
+      const dropped: QueuedRowTaken[] = [];
+      const queued = dropQueuedSessionInputsForSession(getPlayerOneDb(), sessionKey, {
+        queuedBefore: haltedAtMs,
+        onDropped: (row) => dropped.push(row),
+      });
+      const inputs = haltedInputsOf(dropped);
+      return { wakes, removed, queuedInputs: queued.dropped, ...(inputs.length > 0 ? { inputs } : {}) };
     },
     // The same wakes, left in place. Read per call: no halt shares its list.
     wakesOf: async (sessionKey) => sessionWakeIds(await cron.list(), sessionKey),

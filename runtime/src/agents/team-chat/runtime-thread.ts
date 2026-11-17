@@ -20,6 +20,7 @@ import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "..
 import type { PlacementAnswer, PlacementRequest, TeamRef } from "../../teams/placement/types.js";
 import type { Team } from "../../teams/types.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
+import type { HaltedInput } from "../halted-inputs.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
@@ -28,11 +29,15 @@ import { createSessionVisibilityGuard } from "../tools/sessions-helpers.js";
 import type { claimLabelFromHolder } from "./label-claim.js";
 import { LabelHeldError } from "./label-holder.js";
 import type { LabelTakeoverPlan, planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
-import type {
-  inheritPositionPins,
-  PinsInherited,
-  PositionTakeOverReport,
-  settlePositionTakeOver,
+import {
+  type carryPositionInputs,
+  type inheritPositionPins,
+  type PinsInherited,
+  type PositionInputs,
+  type PositionTakeOverReport,
+  type settlePositionTakeOver,
+  type takePositionInputs,
+  withCarriedInputs,
 } from "./position-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
@@ -65,7 +70,9 @@ export type TeamChatRuntimeDeps = {
     claim: typeof claimLabelFromHolder;
     positionAgent: typeof positionAgentBelow;
     inheritPins: typeof inheritPositionPins;
+    takeInputs: typeof takePositionInputs;
     settle: typeof settlePositionTakeOver;
+    carryInputs: typeof carryPositionInputs;
   };
   /** The new session's division, role and the division it leads (`sessions/arc-team-store.ts`). */
   arcTeams: {
@@ -399,6 +406,8 @@ async function createTeamChatSession(params: {
   /** An ended session outside the starter's tree that gave the label up, and the label it keeps now. */
   labelReleased?: { sessionKey: string; label: string };
   takenOver?: PositionTakeOverReport;
+  /** The messages written to the position, to deliver to the new session once its first message is. */
+  inputsToCarry?: HaltedInput[];
   pins?: HandOverNotes;
   team?: string;
   role?: string;
@@ -474,6 +483,7 @@ async function createTeamChatSession(params: {
   let inherited: PinsInherited | undefined;
   let todosMoved = 0;
   let wakesTaken: HaltedWake[] = [];
+  let inputsHalted: HaltedInput[] = [];
   try {
     await params.deps.callGateway({
       method: "sessions.create",
@@ -601,6 +611,7 @@ async function createTeamChatSession(params: {
       }
       todosMoved = claimed.todos;
       wakesTaken = claimed.wakes;
+      inputsHalted = claimed.inputs;
     }
   } catch (error) {
     if (created) {
@@ -627,20 +638,28 @@ async function createTeamChatSession(params: {
   // the new session, before its first message. Best effort from here, since
   // undoing the start now would leave the position empty.
   let takenOver: PositionTakeOverReport | undefined;
+  let positionInputs: PositionInputs | undefined;
   if (takeover.kind === "planned" && takesOver) {
     try {
+      // The messages written to the position that nobody read, taken now so the
+      // old holder never starts on them; they are delivered after the first one.
+      positionInputs = params.deps.labelTakeover.takeInputs({ plan: takeover, halted: inputsHalted });
       takenOver = await params.deps.labelTakeover.settle({
         plan: takeover,
         newSessionKey: params.oriented.recipientSessionKey,
         todos: todosMoved,
         pins: inherited ?? { carried: 0, notCarried: [] },
         wakes: wakesTaken,
+        inputs: positionInputs,
       });
     } catch (error) {
       // What moved still moved: the result says so, from what this start knows.
       takenOver = {
         tookOver: { todos: todosMoved, pins: inherited?.carried ?? 0, timers: 0, reports: 0 },
         ...(wakesTaken.length > 0 ? { notMoved: { timers: wakesTaken.length } } : {}),
+        ...(positionInputs && positionInputs.notDelivered.length > 0
+          ? { notDelivered: positionInputs.notDelivered }
+          : {}),
       };
       log.warn("team chat: a take-over was not settled", {
         evt: "position-takeover-not-settled",
@@ -669,6 +688,7 @@ async function createTeamChatSession(params: {
       ? { labelReleased: { sessionKey: takeover.holderKey, label: takeover.movedTo } }
       : {}),
     ...(takenOver ? { takenOver } : {}),
+    ...(positionInputs && positionInputs.carry.length > 0 ? { inputsToCarry: positionInputs.carry } : {}),
     ...(pins ? { pins } : {}),
     ...(placed.team ? { team: placed.team } : {}),
     ...(placed.role ? { role: placed.role } : {}),
@@ -801,6 +821,8 @@ export async function startTeamChatExchange(params: {
     // Set once the new session is created and kept: a failure after it (its
     // first message not delivered) still names it.
     let kept = false;
+    // The messages written to a position this start took over, until they are delivered: a first message that fails still names them.
+    let awaitingCarry: HaltedInput[] = [];
     try {
       const created = shouldCreateSession
         ? await createTeamChatSession({
@@ -823,6 +845,7 @@ export async function startTeamChatExchange(params: {
           })
         : undefined;
       kept = created !== undefined;
+      awaitingCarry = created?.inputsToCarry ?? [];
       // A chat started into a core team is told it, and its role there, on
       // this first message's guidance and nowhere else.
       const delivered: TeamChatRecord = created?.coreTeam
@@ -860,6 +883,17 @@ export async function startTeamChatExchange(params: {
         senderKey: oriented.senderSessionKey,
         recipientKey: oriented.recipientSessionKey,
       });
+      // What was written to the position it took over follows its first message.
+      const carried = created?.inputsToCarry
+        ? await params.deps.labelTakeover.carryInputs({
+            newSessionKey: oriented.recipientSessionKey,
+            carry: created.inputsToCarry,
+            deliver: params.deps.deliverSessionInput,
+          })
+        : undefined;
+      const takenOver =
+        created?.takenOver && carried ? withCarriedInputs(created.takenOver, carried) : created?.takenOver;
+      awaitingCarry = [];
 
       const updated = recordTeamChatRun(current.threadId, replyId) ?? current;
       return {
@@ -872,7 +906,7 @@ export async function startTeamChatExchange(params: {
           incoming,
           outgoing: { ...incoming, direction: "outgoing" },
           ...(created?.replaced ? { replaced: created.replaced } : {}),
-          ...(created?.takenOver ? { takenOver: created.takenOver } : {}),
+          ...(takenOver ? { takenOver } : {}),
           ...(created?.labelReleased ? { labelReleased: created.labelReleased } : {}),
           ...(created?.pins ? { pins: created.pins } : {}),
           ...(created?.team ? { team: created.team } : {}),
@@ -887,6 +921,15 @@ export async function startTeamChatExchange(params: {
       // start whose session was kept before the failure, name that session.
       const holderKey = error instanceof LabelHeldError ? error.holderKey : undefined;
       const sessionKey = holderKey ?? (shouldCreateSession && !kept ? undefined : oriented.recipientSessionKey);
+      // The claim took them off the old holder, so they are named here and in the log, since no copy is left.
+      const notDelivered = awaitingCarry.map(({ from, preview }) => ({ from, preview }));
+      if (notDelivered.length > 0) {
+        log.warn("messages for a position were not delivered: the start's first message failed", {
+          evt: "position-inputs-not-delivered",
+          newSession: oriented.recipientSessionKey,
+          count: notDelivered.length,
+        });
+      }
       return {
         ok: false,
         result: jsonResult({
@@ -895,6 +938,7 @@ export async function startTeamChatExchange(params: {
           threadId: current.threadId,
           ...(sessionKey ? { sessionKey } : {}),
           ...(holderKey ? { heldBy: holderKey } : {}),
+          ...(notDelivered.length > 0 ? { notDelivered } : {}),
         }),
       };
     }

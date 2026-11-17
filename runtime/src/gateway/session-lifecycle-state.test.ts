@@ -187,6 +187,9 @@ describe("session lifecycle state", () => {
       // The wakes the halt removed go with it: a resumed session sets its own again.
       expect(Object.hasOwn(patch, "haltedWakes")).toBe(true);
       expect(patch.haltedWakes).toBeUndefined();
+      // So do the messages it dropped: a resumed session reads what is queued for it again.
+      expect(Object.hasOwn(patch, "haltedInputs")).toBe(true);
+      expect(patch.haltedInputs).toBeUndefined();
     });
 
     // A manager that halted its own branch is its direct children's own

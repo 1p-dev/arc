@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { Skill } from "@earendil-works/pi-coding-agent/core/skills";
+import type { HaltedInput } from "../../agents/halted-inputs.js";
 import type { HaltedWake } from "../../agents/session-wakes.js";
 import type { ChatType } from "../../channels/chat-type.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
@@ -550,6 +551,15 @@ export type SessionEntry = {
    * session sets its own wakes again.
    */
   haltedWakes?: HaltedWake[];
+  /**
+   * The messages a person or a teammate had written to this session that it
+   * had not read when the halt dropped them (`agents/halted-inputs.ts`), so a
+   * session that takes this one's position over still gets them: the take-over
+   * takes them off this row in the claim's own write. The halt's lift clears
+   * them: a resumed session is the same session, and what its halt dropped
+   * stays dropped for it.
+   */
+  haltedInputs?: HaltedInput[];
   /**
    * Arc's team: the id of the team this session is a member of, a short slug
    * the manager that leads that team made (`sessions/arc-team.ts`). Written by

@@ -28,7 +28,12 @@ import { readRunTurnOrigin } from "../turn-origin.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder } from "./label-claim.js";
 import { planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
-import { inheritPositionPins, settlePositionTakeOver } from "./position-takeover.js";
+import {
+  carryPositionInputs,
+  inheritPositionPins,
+  settlePositionTakeOver,
+  takePositionInputs,
+} from "./position-takeover.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
 import {
   queueTeamChatPost,
@@ -189,7 +194,9 @@ export function createAgentChatRuntime(
       claim: claimLabelFromHolder,
       positionAgent: positionAgentBelow,
       inheritPins: inheritPositionPins,
+      takeInputs: takePositionInputs,
       settle: settlePositionTakeOver,
+      carryInputs: carryPositionInputs,
     },
     arcTeams: overrides?.arcTeams ?? {
       read: readArcTeamEntryFromStore,

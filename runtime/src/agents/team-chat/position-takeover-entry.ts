@@ -9,7 +9,7 @@ import type { PinNotCarried } from "../pins/pins-service.js";
 import { type HaltedWake, wakeDueAtMs, wakeText } from "../session-wakes.js";
 import type { PlannedLabelTakeover } from "./label-takeover.js";
 import type { PositionReport, ReportsRepointed } from "./position-reports.js";
-import type { LocksGivenUp, PinsInherited } from "./position-takeover.js";
+import type { LocksGivenUp, PinsInherited, PositionInputs } from "./position-takeover.js";
 
 const MAX_NAMED = 8;
 const MAX_NAME_CHARS = 80;
@@ -60,6 +60,7 @@ export function describePositionTakeOver(params: {
   locks?: LocksGivenUp;
   wakes?: WakesTakenOver;
   reports?: ReportsRepointed;
+  inputs?: PositionInputs;
 }): string {
   const { plan, todos, pins, locks } = params;
   const wakes = params.wakes ?? NO_WAKES_TAKEN_OVER;
@@ -94,6 +95,33 @@ export function describePositionTakeOver(params: {
     lines.push(
       `${plural(reports.notMoved.length, "session", "sessions")} that reported to it could not be moved under you: ${named(reports.notMoved)}. Move them with teammate action=move.`,
     );
+  }
+  const inputs = params.inputs;
+  if (inputs && inputs.carry.length > 0) {
+    lines.push(
+      `${plural(inputs.carry.length, "message", "messages")} written to the position that it had not read follow this one, oldest first, each as its sender wrote it: ${joined([...new Set(inputs.carry.map((input) => input.from))].slice(0, MAX_NAMED))}. They were sent before you took over, so answer or act on each as the position's.`,
+    );
+  }
+  if (inputs && inputs.notDelivered.length > 0) {
+    // Quoted as data: what a contact or a peer wrote is not the entry's own words.
+    const shown = inputs.notDelivered
+      .slice(0, MAX_NAMED)
+      .map(
+        (input) =>
+          `from ${JSON.stringify(clip(input.from, MAX_NAME_CHARS))}: ${JSON.stringify(clip(input.preview, MAX_NAME_CHARS))}`,
+      );
+    const more = inputs.notDelivered.length > MAX_NAMED ? `; and ${inputs.notDelivered.length - MAX_NAMED} more` : "";
+    lines.push(
+      `${plural(inputs.notDelivered.length, "message", "messages")} written to the position could not be passed on (an attachment, or a sender that only its own session can answer): ${shown.join("; ")}${more}. Ask each sender to send it again.`,
+    );
+  }
+  if (inputs?.leased) {
+    lines.push(
+      `${plural(inputs.leased, "message", "messages")} for the position ${inputs.leased === 1 ? "was" : "were"} being delivered to its last holder when it ended, and stay with it.`,
+    );
+  }
+  if (inputs?.unreadable) {
+    lines.push("The messages still queued for it could not be read, so some may be missing: ask your manager.");
   }
   lines.push(
     came.length > 0

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
+import type { QueuedRowTaken } from "../halted-inputs.js";
 import {
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
@@ -146,7 +147,7 @@ export function dropQueuedSessionInputsForJob(
   // belt and braces rather than a known case.
   return dropUnleasedRows(
     db,
-    `SELECT delivery_id, session_key, idempotency_key, lease_expires_at
+    `SELECT delivery_id, session_key, idempotency_key, lease_expires_at, created_at, payload_json
        FROM session_input_queue
       WHERE json_valid(payload_json)
         AND json_extract(payload_json, '$.input.data.jobId') = ?`,
@@ -171,15 +172,42 @@ export function dropQueuedSessionInputsForJob(
 export function dropQueuedSessionInputsForSession(
   db: DatabaseSync,
   sessionKey: string,
-  options: { queuedBefore: number; now?: number },
+  options: { queuedBefore: number; now?: number; onDropped?: (row: QueuedRowTaken) => void },
 ): DropQueuedSessionInputsForJobResult {
   return dropUnleasedRows(
     db,
-    `SELECT delivery_id, session_key, idempotency_key, lease_expires_at
+    `SELECT delivery_id, session_key, idempotency_key, lease_expires_at, created_at, payload_json
        FROM session_input_queue
       WHERE session_key = ? AND created_at < ?`,
     [sessionKey, options.queuedBefore],
     options.now ?? Date.now(),
+    options.onDropped,
+  );
+}
+
+/**
+ * Take the messages a person or a teammate wrote to a session that nothing has
+ * taken yet, for the session that takes its position over
+ * (`agents/halted-inputs.ts`): each that `canTake` accepts is removed with the
+ * same `dropped` receipt a drop writes, so the old session never starts on it,
+ * and handed to `onTaken` whole. Any other row stays, as does one a drainer
+ * holds a live lease on, which the result counts.
+ */
+export function takeQueuedUserInputsForSession(
+  db: DatabaseSync,
+  sessionKey: string,
+  options: { canTake: (row: QueuedRowTaken) => boolean; onTaken: (row: QueuedRowTaken) => void; now?: number },
+): DropQueuedSessionInputsForJobResult {
+  return dropUnleasedRows(
+    db,
+    `SELECT delivery_id, session_key, idempotency_key, lease_expires_at, created_at, payload_json
+       FROM session_input_queue
+      WHERE session_key = ? AND input_kind = 'user'
+      ORDER BY rowid`,
+    [sessionKey],
+    options.now ?? Date.now(),
+    options.onTaken,
+    options.canTake,
   );
 }
 
@@ -273,6 +301,8 @@ function dropUnleasedRows(
   select: string,
   args: Array<string | number>,
   now: number,
+  onDropped?: (row: QueuedRowTaken) => void,
+  canDrop?: (row: QueuedRowTaken) => boolean,
 ): DropQueuedSessionInputsForJobResult {
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -281,6 +311,8 @@ function dropUnleasedRows(
       session_key: string;
       idempotency_key: string;
       lease_expires_at: number | null;
+      created_at: number;
+      payload_json: string;
     }>;
     const upsertReceipt = db.prepare(
       `INSERT INTO session_input_receipts (
@@ -295,12 +327,22 @@ function dropUnleasedRows(
     let dropped = 0;
     let leased = 0;
     for (const row of rows) {
+      if (
+        canDrop &&
+        !canDrop({ idempotencyKey: row.idempotency_key, createdAt: row.created_at, payloadJson: row.payload_json })
+      ) {
+        continue;
+      }
       if (row.lease_expires_at !== null && row.lease_expires_at > now) {
         leased += 1;
         continue;
       }
       upsertReceipt.run(row.session_key, row.idempotency_key, row.delivery_id, now);
-      dropped += Number(deleteRow.run(row.delivery_id).changes ?? 0);
+      const removed = Number(deleteRow.run(row.delivery_id).changes ?? 0);
+      dropped += removed;
+      if (removed > 0) {
+        onDropped?.({ idempotencyKey: row.idempotency_key, createdAt: row.created_at, payloadJson: row.payload_json });
+      }
     }
     db.exec("COMMIT");
     return { dropped, leased };

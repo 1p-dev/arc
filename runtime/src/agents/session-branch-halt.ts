@@ -7,6 +7,7 @@ import {
   type SessionTreeNode,
 } from "../sessions/session-subtree.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
+import type { HaltedInput } from "./halted-inputs.js";
 import { pendingReasons, type PendingReason } from "./session-pending-work.js";
 import type { HaltedWake } from "./session-wakes.js";
 
@@ -62,6 +63,8 @@ export type SessionQuieted = {
   removed?: HaltedWake[];
   /** The inputs queued before the halt that were dropped. */
   queuedInputs: number;
+  /** Those of them a person or a teammate wrote, each as a session that takes this one's position over gets it. */
+  inputs?: HaltedInput[];
 };
 
 export type BranchHaltDeps = {
@@ -70,7 +73,10 @@ export type BranchHaltDeps = {
    * key of the stopper ("operator" for the operator's own kill). The tree,
    * a manager's recovery check and the label takeover read it.
    */
-  markHalted: (sessionKey: string, halt: { haltedAt: number; haltedBy: string; wakes?: HaltedWake[] }) => Promise<void>;
+  markHalted: (
+    sessionKey: string,
+    halt: { haltedAt: number; haltedBy: string; wakes?: HaltedWake[]; inputs?: HaltedInput[] },
+  ) => Promise<void>;
   /** Remove the session's own wakes and drop its inputs queued before `haltedAtMs`. */
   quiet: (sessionKey: string, haltedAtMs: number) => Promise<SessionQuieted>;
   /**
@@ -462,7 +468,11 @@ export async function haltSessionBranch(params: {
         }
         // The wakes it removed are kept beside the halt, so a session that takes
         // this one's position over has them again (`team-chat/position-takeover.ts`).
-        await deps.markHalted(key, { ...halt, ...(quieted.removed?.length ? { wakes: quieted.removed } : {}) });
+        await deps.markHalted(key, {
+          ...halt,
+          ...(quieted.removed?.length ? { wakes: quieted.removed } : {}),
+          ...(quieted.inputs?.length ? { inputs: quieted.inputs } : {}),
+        });
         // Exits it is still owed go only now that it is halted; a session the
         // halt leaves keeps them (re-check 2).
         commandsOf.get(key)?.dropOwedExits();

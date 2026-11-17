@@ -18,6 +18,12 @@
  *   session through the move lane's writer, each told once
  *   (`position-reports.ts`); so a holder that died with them still running
  *   can be replaced.
+ * - **Messages** a person or a teammate wrote to it that it had not read, the
+ *   ones its halt dropped (kept on its row) and any still queued, are taken
+ *   from it before the start's first message and delivered to the new session
+ *   after that message, each as its sender wrote it; those that cannot move
+ *   are named in the result (`notDelivered`) with their sender and first words
+ *   (`agents/halted-inputs.ts`).
  * - **Wakes**, where its deadlines are: those its halt removed are taken off
  *   its row by the claim, and after it set again for the new session when
  *   still to come, or listed when their time went by while the position was
@@ -34,8 +40,14 @@ import { appendSystemEntryMakingTranscript } from "../../gateway/system-entry.js
 import { formatErrorMessage } from "../../infra/errors.js";
 import { releaseLocksOfSessions } from "../../locks/service.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import type { TeamChatRunContext } from "../../sessions/team-chat.js";
+import { type HaltedInput, haltedInputsOf, type InputNotDelivered, type QueuedRowTaken } from "../halted-inputs.js";
 import { type PinNotCarried, pinInherited } from "../pins/pins-service.js";
 import { readPinTargetEntry } from "../pins/pins-store.js";
+import { takeQueuedUserInputsForSession } from "../session-input/store.js";
+import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../session-input/types.js";
 import { type HaltedWake, wakeDueAtMs } from "../session-wakes.js";
 import type { PlannedLabelTakeover } from "./label-takeover.js";
 import { type ReportsRepointed, repointPositionReports } from "./position-reports.js";
@@ -58,7 +70,10 @@ export type PinsInherited = {
  * that came, and of each that did not, the second only when something did not.
  */
 export type PositionTakeOverReport = {
-  tookOver: { todos: number; pins: number; timers: number; reports: number };
+  /** `inputs` counts the messages delivered to the new session, and is there only when some were. */
+  tookOver: { todos: number; pins: number; timers: number; reports: number; inputs?: number };
+  /** The messages written to the position that did not reach the new session, by sender and first words. */
+  notDelivered?: InputNotDelivered[];
   /** How many did not come, or that the holder's pins could not be read at all. */
   notMoved?: { pins?: number | "unreadable"; timers?: number; reports?: number };
   /** The one-shot wakes whose time went by while the position was empty, which did not fire. */
@@ -135,9 +150,12 @@ export async function settlePositionTakeOver(params: {
   pins: PinsInherited;
   /** The wakes the holder's halt removed, taken off its row by the claim. */
   wakes?: HaltedWake[];
+  /** What `takePositionInputs` took: the messages that follow the start's first, and those that cannot. */
+  inputs?: PositionInputs;
   deps?: Partial<SettleDeps>;
 }): Promise<PositionTakeOverReport> {
   const { plan, newSessionKey, todos, pins } = params;
+  const inputs = params.inputs ?? NO_POSITION_INPUTS;
   const deps: SettleDeps = { ...DEFAULT_SETTLE_DEPS, ...params.deps };
   let locks: LocksGivenUp;
   try {
@@ -196,6 +214,7 @@ export async function settlePositionTakeOver(params: {
       reports: reports.moved.length,
     },
     ...(Object.keys(notMoved).length > 0 ? { notMoved } : {}),
+    ...(inputs.notDelivered.length > 0 ? { notDelivered: inputs.notDelivered } : {}),
     ...(wakes.passed.length > 0
       ? {
           timersPassed: wakes.passed.slice(0, MAX_PASSED_LISTED).map((wake) => {
@@ -212,7 +231,7 @@ export async function settlePositionTakeOver(params: {
     const written = await deps.appendEntry({
       sessionKey: newSessionKey,
       type: "position-taken-over",
-      text: describePositionTakeOver({ plan, todos, pins, locks, wakes, reports }),
+      text: describePositionTakeOver({ plan, todos, pins, locks, wakes, reports, inputs }),
       // The wakes that could not be set are the only copy left: kept whole here.
       data: {
         label: plan.label,
@@ -247,6 +266,145 @@ export async function settlePositionTakeOver(params: {
     timersNotMoved: wakes.failed.length + wakes.stuck.length,
     reports: reports.moved.length,
     reportsNotMoved: reports.notMoved.length,
+    inputsToCarry: inputs.carry.length,
+    inputsNotDelivered: inputs.notDelivered.length,
+    inputsLeased: inputs.leased ?? 0,
   });
   return report;
+}
+
+/**
+ * The messages written to the position that have not been read: what its halt
+ * dropped (`halted`, taken off its row by the claim) and what still waits in
+ * the queue for it, which a drainer has not claimed.
+ */
+export type PositionInputs = {
+  /** Those that move to the new session, oldest first. */
+  carry: HaltedInput[];
+  /** Those that cannot, or that could not be read. */
+  notDelivered: InputNotDelivered[];
+  /** The queue could not be read, so what still waited in it is not known. */
+  unreadable?: true;
+  /** How many messages a drainer held a lease on, so they stay with the old holder. */
+  leased?: number;
+};
+
+export const NO_POSITION_INPUTS: PositionInputs = { carry: [], notDelivered: [] };
+
+export type TakeInputsDeps = {
+  /** Take the queued messages that can move (a person's and a teammate's) off the holder's queue. */
+  takeQueued: (sessionKey: string) => { inputs: HaltedInput[]; leased: number };
+};
+
+const DEFAULT_TAKE_INPUTS_DEPS: TakeInputsDeps = {
+  takeQueued: (sessionKey) => {
+    const taken: QueuedRowTaken[] = [];
+    const { leased } = takeQueuedUserInputsForSession(getPlayerOneDb(), sessionKey, {
+      // Only a message that moves: any other row stays for the old session, as it did.
+      canTake: (row) => haltedInputsOf([row])[0]?.input !== undefined,
+      onTaken: (row) => taken.push(row),
+    });
+    return { inputs: haltedInputsOf(taken), leased };
+  },
+};
+
+/**
+ * Gather the messages waiting for the position's last holder, taking the queued
+ * ones off it so it never starts on them. Before the start's first message, so
+ * the entry that tells the new session of the take-over can name them. Never
+ * throws: the label has passed.
+ */
+export function takePositionInputs(params: {
+  plan: PlannedLabelTakeover;
+  halted: readonly HaltedInput[];
+  deps?: Partial<TakeInputsDeps>;
+}): PositionInputs {
+  const deps: TakeInputsDeps = { ...DEFAULT_TAKE_INPUTS_DEPS, ...params.deps };
+  let queued: HaltedInput[] = [];
+  let leased = 0;
+  let unreadable = false;
+  try {
+    ({ inputs: queued, leased } = deps.takeQueued(params.plan.holderKey));
+  } catch (error) {
+    unreadable = true;
+    log.warn("the position's queued messages could not be read", {
+      evt: "position-inputs-unreadable",
+      holder: params.plan.holderKey,
+      error: formatErrorMessage(error),
+    });
+  }
+  const all = [...params.halted, ...queued].toSorted((a, b) => a.queuedAt - b.queuedAt);
+  return {
+    carry: all.filter((input) => input.input !== undefined),
+    notDelivered: all.filter((input) => input.input === undefined).map(({ from, preview }) => ({ from, preview })),
+    ...(unreadable ? { unreadable: true as const } : {}),
+    ...(leased > 0 ? { leased } : {}),
+  };
+}
+
+/** A teammate message's team chat, written to the position's last holder, as written to the new session. */
+function addressedTo(teamChat: TeamChatRunContext, sessionKey: string): TeamChatRunContext {
+  return {
+    ...teamChat,
+    record: { ...teamChat.record, toSessionKey: sessionKey, toAgentId: resolveAgentIdFromSessionKey(sessionKey) },
+  };
+}
+
+/**
+ * Deliver the gathered messages to the new session, oldest first, each as its
+ * sender wrote it (its words, its provenance and its team chat). After the
+ * start's first message, so they follow the brief rather than precede it. A
+ * message that is refused or fails is named by its sender and first words; the
+ * rest still go. Never throws.
+ */
+export async function carryPositionInputs(params: {
+  newSessionKey: string;
+  carry: readonly HaltedInput[];
+  deliver: (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
+}): Promise<{ delivered: number; notDelivered: InputNotDelivered[] }> {
+  let delivered = 0;
+  const notDelivered: InputNotDelivered[] = [];
+  for (const item of params.carry) {
+    try {
+      const result = item.input
+        ? await params.deliver({
+            sessionKey: params.newSessionKey,
+            // One copy per message and per new session, so a retry is harmless.
+            idempotencyKey: `position-carried:${params.newSessionKey}:${item.idempotencyKey}`,
+            input: {
+              kind: "user",
+              text: item.input.text,
+              ...(item.input.inputProvenance ? { inputProvenance: item.input.inputProvenance } : {}),
+              // Its team chat now names the new session as the one it was written to.
+              ...(item.input.teamChat ? { teamChat: addressedTo(item.input.teamChat, params.newSessionKey) } : {}),
+            },
+          })
+        : undefined;
+      if (result && result.status !== "dropped") {
+        delivered += 1;
+        continue;
+      }
+    } catch (error) {
+      log.warn("a message for the position was not delivered", {
+        evt: "position-input-not-delivered",
+        newSession: params.newSessionKey,
+        error: formatErrorMessage(error),
+      });
+    }
+    notDelivered.push({ from: item.from, preview: item.preview });
+  }
+  return { delivered, notDelivered };
+}
+
+/** The take-over's result once the messages were delivered: how many came, and which did not. */
+export function withCarriedInputs(
+  report: PositionTakeOverReport,
+  carried: { delivered: number; notDelivered: InputNotDelivered[] },
+): PositionTakeOverReport {
+  const notDelivered = [...(report.notDelivered ?? []), ...carried.notDelivered];
+  return {
+    ...report,
+    tookOver: { ...report.tookOver, ...(carried.delivered > 0 ? { inputs: carried.delivered } : {}) },
+    ...(notDelivered.length > 0 ? { notDelivered } : {}),
+  };
 }
