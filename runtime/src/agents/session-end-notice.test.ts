@@ -38,7 +38,6 @@ function setup(options: { rows?: Record<string, SessionEndRow>; deps?: Partial<S
   const deps: SessionEndNoticeDeps = {
     readRow: (key) => rows[key],
     toldElsewhere: () => false,
-    isClosing: () => false,
     pendingWork: async () => [],
     claimOnce: (key) => {
       if (told.has(key)) {
@@ -277,13 +276,10 @@ describe("a session dies", () => {
 });
 
 describe("a session is closed", () => {
-  it("is told as the close, silently, and the end of the run the close stopped is not told as a death", async () => {
-    const { rows, woken, written, end } = setup({ deps: { isClosing: (key) => key === WORKER } });
-    const before = rows[WORKER];
-    delete rows[WORKER];
+  it("is a line that wakes nobody, from the row as it was", async () => {
+    const { woken, written, end } = setup();
 
-    expect(await end({ outcome: "died", died: "run-failed", row: before })).toEqual({ tell: false, skip: "closing" });
-    await end({ outcome: "closed", runId: undefined, row: before });
+    await end({ outcome: "closed", runId: undefined, row: { parentSessionKey: LEAD, label: "w1" } });
 
     expect(woken).toEqual([]);
     expect(written).toHaveLength(1);

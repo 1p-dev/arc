@@ -30,8 +30,8 @@ vi.mock("./system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.appe
 import {
   gatewaySessionEndDeps,
   isTeammateSession,
-  markSessionClosing,
   noticeGatewaySessionEnd,
+  noticeSessionsClosed,
 } from "./session-end-notices.js";
 
 const ROW = { parentSessionKey: LEAD, label: "w1", startedAt: 100 };
@@ -104,23 +104,16 @@ describe("telling the manager", () => {
   });
 });
 
-describe("a delete's mark", () => {
-  it("covers the one end of the run the delete stopped, and nothing after it", async () => {
-    markSessionClosing(WORKER);
+describe("chats moved to the Trash", () => {
+  it("tell each moved session's manager that stays outside the Trash, and no manager moved with it", async () => {
+    const BELOW = "agent:writer:subagent:a2a-below";
+    mocks.rows = { [LEAD]: {}, [WORKER]: ROW, [BELOW]: { parentSessionKey: WORKER, label: "below" } };
 
-    await noticeGatewaySessionEnd({ sessionKey: WORKER, outcome: "died", at: 200, runId: nextRun(), row: ROW }, deps());
+    await noticeSessionsClosed([WORKER, BELOW]);
+
+    expect(mocks.append.mock.calls.map(([params]) => params.sessionKey)).toEqual([LEAD]);
+    expect(mocks.append.mock.calls[0]?.[0]).toMatchObject({ type: "session-end", data: { outcome: "closed" } });
     expect(mocks.deliver).not.toHaveBeenCalled();
-
-    await noticeGatewaySessionEnd({ sessionKey: WORKER, outcome: "died", at: 300, runId: nextRun(), row: ROW }, deps());
-    expect(mocks.deliver).toHaveBeenCalledTimes(1);
-  });
-
-  it("never holds back the close itself", async () => {
-    markSessionClosing(WORKER);
-
-    await noticeGatewaySessionEnd({ sessionKey: WORKER, outcome: "closed", at: 200, row: ROW }, deps());
-
-    expect(mocks.append).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: LEAD }));
   });
 });
 

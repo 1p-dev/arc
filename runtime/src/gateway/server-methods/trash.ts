@@ -29,6 +29,7 @@ import {
   type TrashedChatListOptions,
 } from "../../trash/chat-trash.js";
 import { markUiCardsSessionStale } from "../../ui-cards/index.js";
+import { noticeSessionsClosed } from "../session-end-notices.js";
 import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -318,6 +319,9 @@ export const trashHandlers: GatewayRequestHandlers = {
         // and its locks, so nobody waits behind a chat that will not run.
         await freeTrashedChatLabels(sessionKeys);
         await releaseTrashedChatLocks(sessionKeys);
+        // Each moved chat's manager left outside the Trash hears it was closed,
+        // in a line. Not awaited: the line queues behind the manager's own run.
+        void noticeSessionsClosed(sessionKeys);
         emitSessionIndexUpdated("*", {
           action: "trash_bulk",
           trashType: CHAT_TRASH_TYPE,

@@ -81,7 +81,6 @@ export type SessionEndSkip =
   | "an-outside-turn"
   | "another-sessions-turn"
   | "lead-stopped-it"
-  | "closing"
   | "lead-gone"
   | "lead-halted"
   | "work-pending"
@@ -157,14 +156,9 @@ export function decideSessionEndNotice(input: {
   leadRow: SessionEndRow | undefined;
   /** The stopper's label, when a session stopped it and has one. */
   stopperLabel?: string;
-  closing: boolean;
   pending: readonly PendingReason[];
 }): SessionEndDecision {
   const { facts, row, leadKey } = input;
-  // A run that ends because its session is being closed is told as the close.
-  if (facts.outcome !== "closed" && input.closing) {
-    return { tell: false, skip: "closing" };
-  }
   if (!input.leadRow) {
     return { tell: false, skip: "lead-gone" };
   }
@@ -245,8 +239,6 @@ export type SessionEndNoticeDeps = {
    * tells a stop by anyone but the lead, nor a close.
    */
   toldElsewhere: (sessionKey: string, row: SessionEndRow, outcome: SessionEndOutcome) => boolean;
-  /** The session is being closed, and this is the end of the run the close stopped. */
-  isClosing: (sessionKey: string) => boolean;
   /** What it still has going after the run that started at `row.startedAt` ended. */
   pendingWork: (sessionKey: string, row: SessionEndRow) => Promise<readonly PendingReason[]>;
   /** False when this key was told already in this process; marks it told otherwise. */
@@ -280,7 +272,6 @@ export async function noticeSessionEnd(
     leadKey: receiver.leadKey,
     leadRow: deps.readRow(receiver.leadKey),
     ...(stopperLabel ? { stopperLabel } : {}),
-    closing: facts.outcome !== "closed" && deps.isClosing(facts.sessionKey),
     pending: outcomeWaitsOnWork(facts.outcome) ? await deps.pendingWork(facts.sessionKey, row) : [],
   });
   if (!decision.tell) {

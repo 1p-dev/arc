@@ -28,7 +28,7 @@ import { appendSystemEntryInSessionLane } from "./system-entry.js";
  * (`agents/session-end-notice.ts`): the reads the decision needs, the two ways
  * the line is written, and the hooks that call it. Every hook is a
  * convenience: a failure is logged and never reaches the run, the halt, the
- * boot or the delete it came from.
+ * boot or the move to the Trash it came from.
  */
 
 export const SESSION_END_EVENTS = {
@@ -58,31 +58,6 @@ function claimOnce(key: string): boolean {
     }
   }
   return true;
-}
-
-/**
- * Sessions being closed: the delete stops a live run before it removes the
- * row, and that run's end must not be told as a death beside the close. The
- * mark covers that one end and is gone once it is read, so a delete that
- * fails afterwards silences nothing else; unread, it lapses after the
- * cleanup's own wait for the run (15 s) and a margin.
- */
-const CLOSING_MS = 30_000;
-const closing = new Map<string, number>();
-
-export function markSessionClosing(sessionKey: string, now: number = Date.now()): void {
-  for (const [key, until] of closing) {
-    if (until <= now) {
-      closing.delete(key);
-    }
-  }
-  closing.set(sessionKey, now + CLOSING_MS);
-}
-
-function isClosing(sessionKey: string): boolean {
-  const until = closing.get(sessionKey);
-  closing.delete(sessionKey);
-  return until !== undefined && until > Date.now();
 }
 
 function readSafely<T>(read: () => T, fallback: T): T {
@@ -154,7 +129,6 @@ export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
   return {
     readRow: (sessionKey) => loadSessionEntry(sessionKey).entry ?? undefined,
     toldElsewhere: (sessionKey, row, outcome) => outcomeWaitsOnWork(outcome) && hasItsOwnTelling(sessionKey, row),
-    isClosing,
     pendingWork: pendingWorkOf,
     claimOnce,
     releaseClaim: (key) => {
@@ -280,15 +254,19 @@ export async function noticeHaltedSessionStopped(params: {
   });
 }
 
-/** The session was moved to the Trash; `row` is its row as it was, since it is gone now. */
-export async function noticeSessionClosed(params: {
-  sessionKey: string;
-  row: SessionEndRow | undefined;
-}): Promise<void> {
-  await noticeGatewaySessionEnd({
-    sessionKey: params.sessionKey,
-    outcome: "closed",
-    at: Date.now(),
-    ...(params.row ? { row: params.row } : {}),
-  });
+/**
+ * These chats were moved to the Trash, a subtree at a time, so each session's
+ * manager that stays outside it hears the session was closed. A manager moved
+ * with it hears nothing: nobody will read it there.
+ */
+export async function noticeSessionsClosed(sessionKeys: readonly string[]): Promise<void> {
+  const moved = new Set(sessionKeys);
+  const at = Date.now();
+  for (const sessionKey of sessionKeys) {
+    const row = readSafely(() => loadSessionEntry(sessionKey).entry ?? undefined, undefined);
+    const lead = row ? leadKeyOf(row) : null;
+    if (row && lead && !moved.has(lead)) {
+      await noticeGatewaySessionEnd({ sessionKey, outcome: "closed", at, row });
+    }
+  }
 }
