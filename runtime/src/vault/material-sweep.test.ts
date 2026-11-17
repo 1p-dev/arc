@@ -2,7 +2,7 @@
 // Every test runs against real directories under a scratch root, with the launcher's
 // pid decided by the test unless the test says it is using a real one.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,9 +15,13 @@ const linuxOnly = describe.skipIf(process.platform !== "linux");
 const DEAD = ".player-one-vault-materials-4242-381274619";
 const SECRET = "test fixture standing in for a key\nsecond line\n";
 
+const NO_RESULT = { removed: 0, kept: 0, skipped: 0, failed: 0, unverified: 0, overCap: 0 };
+const counts = (some: Partial<typeof NO_RESULT>) => ({ ...NO_RESULT, ...some });
+
 let scratch: string;
 let root: string;
 let outside: string;
+let quietProc: string;
 
 beforeEach(() => {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "vault-material-sweep-"));
@@ -25,6 +29,7 @@ beforeEach(() => {
   outside = path.join(scratch, "elsewhere");
   fs.mkdirSync(root);
   fs.mkdirSync(outside);
+  quietProc = fakeProc({ 1: {} });
 });
 
 afterEach(() => {
@@ -40,15 +45,49 @@ function launcherDir(name: string, files: Record<string, string> = { "material-1
   return directory;
 }
 
+type FakeProcess = {
+  /** The arguments, as `/proc/<pid>/cmdline` holds them. */
+  cmdline?: string[];
+  /** `NAME=value` entries. */
+  environ?: string[];
+  maps?: string;
+  cwd?: string;
+  /** Where each open descriptor points. */
+  fds?: string[];
+  /** The process is one this user may not look into: its descriptor list cannot be read. */
+  hidden?: boolean;
+};
+
+/** A process table with the given processes in it, so a test decides who is running and what they hold. */
+function fakeProc(processes: Record<number, FakeProcess>): string {
+  const table = fs.mkdtempSync(path.join(scratch, "proc-"));
+  for (const [pid, spec] of Object.entries(processes)) {
+    const base = path.join(table, pid);
+    fs.mkdirSync(base);
+    fs.writeFileSync(path.join(base, "cmdline"), (spec.cmdline ?? ["sleep", "1000"]).join("\0"));
+    fs.writeFileSync(path.join(base, "environ"), (spec.environ ?? ["HOME=/nowhere"]).join("\0"));
+    fs.writeFileSync(path.join(base, "maps"), spec.maps ?? "");
+    fs.symlinkSync(spec.cwd ?? "/", path.join(base, "cwd"));
+    fs.symlinkSync("/", path.join(base, "root"));
+    if (spec.hidden) {
+      fs.writeFileSync(path.join(base, "fd"), "");
+    } else {
+      fs.mkdirSync(path.join(base, "fd"));
+      (spec.fds ?? []).forEach((target, index) => fs.symlinkSync(target, path.join(base, "fd", String(index + 3))));
+    }
+  }
+  return table;
+}
+
 function sweep(deps: VaultMaterialSweepDeps = {}) {
-  return sweepStaleVaultMaterialDirs({ roots: [root], isPidAlive: () => false, ...deps });
+  return sweepStaleVaultMaterialDirs({ roots: [root], isPidAlive: () => false, procRoot: quietProc, ...deps });
 }
 
 linuxOnly("sweeping the key files of a launcher that is gone", () => {
   it("removes a directory whose launcher pid is dead, with its files", async () => {
     const directory = launcherDir(DEAD, { "material-1": SECRET, "material-2": "second" });
 
-    await expect(sweep()).resolves.toEqual({ removed: 1, kept: 0, skipped: 0, failed: 0 });
+    await expect(sweep()).resolves.toEqual(counts({ removed: 1, kept: 0, skipped: 0, failed: 0 }));
 
     expect(fs.existsSync(directory)).toBe(false);
     expect(fs.existsSync(root)).toBe(true);
@@ -60,7 +99,7 @@ linuxOnly("sweeping the key files of a launcher that is gone", () => {
 
     const result = await sweep({ isPidAlive: (pid) => pid === 4242 });
 
-    expect(result).toEqual({ removed: 1, kept: 1, skipped: 0, failed: 0 });
+    expect(result).toEqual(counts({ removed: 1, kept: 1, skipped: 0, failed: 0 }));
     expect(fs.readFileSync(path.join(live, "material-1"), "utf8")).toBe(SECRET);
     expect(fs.existsSync(dead)).toBe(false);
   });
@@ -112,21 +151,21 @@ linuxOnly("what the sweep must not touch", () => {
     const link = path.join(root, DEAD);
     fs.symlinkSync(target, link);
 
-    await expect(sweep()).resolves.toEqual({ removed: 0, kept: 0, skipped: 1, failed: 0 });
+    await expect(sweep()).resolves.toEqual(counts({ removed: 0, kept: 0, skipped: 1, failed: 0 }));
 
     expect(fs.lstatSync(link).isSymbolicLink()).toBe(true);
     expect(fs.readFileSync(path.join(target, "material-1"), "utf8")).toBe(SECRET);
   });
 
-  it("does not follow a symlink inside a stale directory, and does not rewrite what it points at", async () => {
+  it("does not follow a symlink inside a stale directory, does not rewrite what it points at, and leaves the directory", async () => {
     const directory = launcherDir(DEAD, {});
     const target = path.join(outside, "precious-file");
     fs.writeFileSync(target, SECRET);
     fs.symlinkSync(target, path.join(directory, "material-1"));
 
-    await expect(sweep()).resolves.toMatchObject({ removed: 1 });
+    await expect(sweep()).resolves.toEqual(counts({ skipped: 1 }));
 
-    expect(fs.existsSync(directory)).toBe(false);
+    expect(fs.lstatSync(path.join(directory, "material-1")).isSymbolicLink()).toBe(true);
     expect(fs.readFileSync(target, "utf8")).toBe(SECRET);
   });
 
@@ -134,7 +173,7 @@ linuxOnly("what the sweep must not touch", () => {
     fs.writeFileSync(path.join(root, ".player-one-vault-materials-4242-1"), SECRET);
     fs.symlinkSync(path.join(outside, "nowhere"), path.join(root, ".player-one-vault-materials-4242-2"));
 
-    await expect(sweep()).resolves.toEqual({ removed: 0, kept: 0, skipped: 2, failed: 0 });
+    await expect(sweep()).resolves.toEqual(counts({ removed: 0, kept: 0, skipped: 2, failed: 0 }));
 
     expect(fs.readdirSync(root).toSorted()).toEqual([
       ".player-one-vault-materials-4242-1",
@@ -146,7 +185,7 @@ linuxOnly("what the sweep must not touch", () => {
     const directory = launcherDir(DEAD);
     const someoneElse = (process.getuid?.() ?? 0) + 1;
 
-    await expect(sweep({ uid: someoneElse })).resolves.toEqual({ removed: 0, kept: 0, skipped: 1, failed: 0 });
+    await expect(sweep({ uid: someoneElse })).resolves.toEqual(counts({ removed: 0, kept: 0, skipped: 1, failed: 0 }));
 
     expect(fs.readFileSync(path.join(directory, "material-1"), "utf8")).toBe(SECRET);
   });
@@ -157,7 +196,7 @@ linuxOnly("what the sweep must not touch", () => {
 
     const result = await sweep({ deviceOf: (stats) => (stats.ino === mounted ? stats.dev + 1 : stats.dev) });
 
-    expect(result).toEqual({ removed: 0, kept: 0, skipped: 1, failed: 0 });
+    expect(result).toEqual(counts({ removed: 0, kept: 0, skipped: 1, failed: 0 }));
     expect(fs.readFileSync(path.join(directory, "material-1"), "utf8")).toBe(SECRET);
   });
 
@@ -176,37 +215,45 @@ linuxOnly("what the sweep must not touch", () => {
     fs.mkdirSync(nested);
     fs.mkdirSync(path.join(nested, DEAD));
 
-    await expect(sweep()).resolves.toEqual({ removed: 0, kept: 0, skipped: 0, failed: 0 });
+    await expect(sweep()).resolves.toEqual(counts({ removed: 0, kept: 0, skipped: 0, failed: 0 }));
 
     expect(fs.readdirSync(root).toSorted()).toEqual([...names, "subdir"].toSorted());
     expect(fs.existsSync(path.join(nested, DEAD))).toBe(true);
   });
 
-  it("leaves a directory that holds anything but files, for a person to look at", async () => {
+  it("leaves a directory that holds anything but the helper's key files, all of it, for a person to look at", async () => {
     const directory = launcherDir(DEAD);
     fs.mkdirSync(path.join(directory, "unexpected"));
 
-    await expect(sweep()).resolves.toEqual({ removed: 0, kept: 0, skipped: 1, failed: 0 });
+    await expect(sweep()).resolves.toEqual(counts({ skipped: 1 }));
 
     expect(fs.existsSync(path.join(directory, "unexpected"))).toBe(true);
-    // Whichever order the entries come in, the stray one does not keep the key file beside it.
-    expect(fs.existsSync(path.join(directory, "material-1"))).toBe(false);
+    expect(fs.readFileSync(path.join(directory, "material-1"), "utf8")).toBe(SECRET);
   });
 
-  it("does not wait on a pipe swapped in for a key file", async () => {
+  it("leaves a directory with a file the helper never names, as it would a store mounted under the helper's name", async () => {
+    const directory = launcherDir(DEAD, { "material-1": SECRET, "vault.db": "not a key file" });
+
+    await expect(sweep()).resolves.toEqual(counts({ skipped: 1 }));
+
+    expect(fs.readFileSync(path.join(directory, "vault.db"), "utf8")).toBe("not a key file");
+    expect(fs.readFileSync(path.join(directory, "material-1"), "utf8")).toBe(SECRET);
+  });
+
+  it("does not wait on a pipe swapped in for a key file, and leaves the directory", async () => {
     const directory = launcherDir(DEAD, {});
     const made = spawnSync("mkfifo", [path.join(directory, "material-1")]);
     expect(made.status).toBe(0);
 
-    await expect(sweep()).resolves.toMatchObject({ removed: 1 });
+    await expect(sweep()).resolves.toEqual(counts({ skipped: 1 }));
 
-    expect(fs.existsSync(directory)).toBe(false);
+    expect(fs.existsSync(path.join(directory, "material-1"))).toBe(true);
   });
 
   it("does nothing off Linux, where the helper does not run", async () => {
     const directory = launcherDir(DEAD);
 
-    await expect(sweep({ platform: "darwin" })).resolves.toEqual({ removed: 0, kept: 0, skipped: 0, failed: 0 });
+    await expect(sweep({ platform: "darwin" })).resolves.toEqual(counts({ removed: 0, kept: 0, skipped: 0, failed: 0 }));
 
     expect(fs.existsSync(directory)).toBe(true);
   });
@@ -240,6 +287,235 @@ linuxOnly("a directory from a helper that did not put its pid in the name", () =
     await sweep({ isPidAlive: () => true, nowMs: Date.now() + 2 * DAY_MS });
 
     expect(fs.existsSync(directory)).toBe(false);
+  });
+
+  it("is kept, however old, while a command started under the launcher still has its path", async () => {
+    const directory = launcherDir(PRE_PID);
+    const procRoot = fakeProc({
+      1: {},
+      300: { environ: [`KEY_FILE=${directory}/material-1`] },
+    });
+
+    await expect(sweep({ procRoot, nowMs: Date.now() + 30 * DAY_MS })).resolves.toEqual(counts({ kept: 1 }));
+
+    expect(fs.readFileSync(path.join(directory, "material-1"), "utf8")).toBe(SECRET);
+  });
+
+  it("is kept, however old and unreferenced, while any `player-one-vault file` launcher is running", async () => {
+    const directory = launcherDir(PRE_PID);
+    const procRoot = fakeProc({
+      1: {},
+      301: { cmdline: ["/usr/local/bin/player-one-vault", "file", "KEY_FILE=vault:{abc}", "--", "sleep", "100000"] },
+    });
+
+    await expect(sweep({ procRoot, nowMs: Date.now() + 30 * DAY_MS })).resolves.toEqual(counts({ kept: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+
+  it("is not kept by a launcher of another kind, or by a process that only has a similar name", async () => {
+    const directory = launcherDir(PRE_PID);
+    const procRoot = fakeProc({
+      1: {},
+      302: { cmdline: ["player-one-vault", "env", "API_KEY=vault:{abc}", "sleep", "100000"] },
+      303: { cmdline: ["tail", "-f", "/var/log/player-one-vault-file.log"] },
+    });
+
+    await expect(sweep({ procRoot, nowMs: Date.now() + 2 * DAY_MS })).resolves.toEqual(counts({ removed: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(false);
+  });
+});
+
+linuxOnly("a dead launcher whose command is still running", () => {
+  // A launcher killed by SIGKILL does not take its child with it. The child has the key file's path and may read it again.
+  it.each([
+    ["in its environment", (directory: string): FakeProcess => ({ environ: [`KEY_FILE=${directory}/material-1`] })],
+    ["in its arguments", (directory: string): FakeProcess => ({ cmdline: ["ssh", "-i", `${directory}/material-1`, "host"] })],
+    ["as an open file", (directory: string): FakeProcess => ({ fds: [`${directory}/material-1`] })],
+    ["as an open file that has been unlinked", (directory: string): FakeProcess => ({ fds: [`${directory}/material-1 (deleted)`] })],
+    ["as its working directory", (directory: string): FakeProcess => ({ cwd: directory })],
+    ["mapped into memory", (directory: string): FakeProcess => ({
+      maps: `7f0000000000-7f0000001000 r--s 00000000 08:01 4242 ${directory}/material-1\n`,
+    })],
+  ])("keeps the directory when the command has it %s", async (_way, processFor) => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({ 1: {}, 400: processFor(directory) });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ kept: 1 }));
+
+    expect(fs.readFileSync(path.join(directory, "material-1"), "utf8")).toBe(SECRET);
+  });
+
+  it("keeps the directory when the command holds the key file under another name (a second link)", async () => {
+    const directory = launcherDir(DEAD);
+    const elsewhere = path.join(outside, "other-name");
+    fs.linkSync(path.join(directory, "material-1"), elsewhere);
+    const procRoot = fakeProc({ 1: {}, 401: { fds: [elsewhere] } });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ kept: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+
+  it("is not kept by a process that has the name of a different directory, even one that starts the same", async () => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({
+      1: {},
+      402: { environ: [`KEY_FILE=${root}/${DEAD}9/material-1`] },
+      403: { environ: [`KEY_FILE=${root}/${DEAD.slice(0, -2)}/material-1`] },
+    });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ removed: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(false);
+  });
+
+  it("removes one directory and keeps its neighbour that a command still uses", async () => {
+    const used = launcherDir(".player-one-vault-materials-4343-2");
+    const unused = launcherDir(DEAD);
+    const procRoot = fakeProc({ 1: {}, 404: { environ: [`KEY_FILE=${used}/material-1`] } });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ removed: 1, kept: 1 }));
+
+    expect(fs.existsSync(used)).toBe(true);
+    expect(fs.existsSync(unused)).toBe(false);
+  });
+
+  it("keeps the directory of a real process that has the path in its environment, and removes it when that process ends", async () => {
+    const directory = launcherDir(DEAD);
+    const child = spawn("sleep", ["60"], { env: { ...process.env, KEY_FILE: `${directory}/material-1` }, stdio: "ignore" });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        child.once("spawn", () => resolve());
+        child.once("error", reject);
+      });
+      await expect(sweepStaleVaultMaterialDirs({ roots: [root], isPidAlive: () => false })).resolves.toEqual(
+        counts({ kept: 1 }),
+      );
+      expect(fs.existsSync(directory)).toBe(true);
+    } finally {
+      const ended = new Promise((resolve) => child.once("exit", resolve));
+      child.kill("SIGKILL");
+      await ended;
+    }
+
+    await expect(sweepStaleVaultMaterialDirs({ roots: [root], isPidAlive: () => false })).resolves.toEqual(
+      counts({ removed: 1 }),
+    );
+    expect(fs.existsSync(directory)).toBe(false);
+  });
+});
+
+linuxOnly("when the sweep cannot see every process", () => {
+  it("deletes nothing when the process table hides pid 1 (hidepid)", async () => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({ 4242: {} });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ unverified: 1 }));
+
+    expect(fs.readFileSync(path.join(directory, "material-1"), "utf8")).toBe(SECRET);
+  });
+
+  it("deletes nothing when there is no process table", async () => {
+    const directory = launcherDir(DEAD);
+
+    await expect(sweep({ procRoot: path.join(scratch, "no-proc") })).resolves.toEqual(counts({ unverified: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+
+  it("still keeps a live launcher's directory first, without needing the process table", async () => {
+    const directory = launcherDir(".player-one-vault-materials-4242-1");
+
+    await expect(sweep({ isPidAlive: () => true, procRoot: path.join(scratch, "no-proc") })).resolves.toEqual(
+      counts({ kept: 1 }),
+    );
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+
+  it("goes on when a process cannot be looked into, and says how many", async () => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({ 1: {}, 405: { hidden: true } });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ removed: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(false);
+  });
+});
+
+linuxOnly("how many directories one run removes", () => {
+  it("removes no more than the cap and leaves the rest for the next run", async () => {
+    const names = [1, 2, 3, 4, 5].map((n) => `.player-one-vault-materials-4${n}00-${n}`);
+    for (const name of names) {
+      launcherDir(name);
+    }
+
+    const first = await sweep({ maxRemovals: 2 });
+
+    expect(first.removed).toBe(2);
+    expect(first.overCap).toBe(3);
+    expect(fs.readdirSync(root)).toHaveLength(3);
+
+    const second = await sweep({ maxRemovals: 2 });
+    expect(second.removed).toBe(2);
+    expect(fs.readdirSync(root)).toHaveLength(1);
+  });
+
+  it("does not hold a descriptor for every one of a crowd of directories", async () => {
+    for (let n = 1; n <= 12; n += 1) {
+      launcherDir(`.player-one-vault-materials-5${n}00-${n}`);
+    }
+
+    const result = await sweep({ maxRemovals: 2 });
+
+    expect(result.removed).toBe(2);
+    expect(result.removed + result.overCap).toBe(12);
+    expect(fs.readdirSync(root)).toHaveLength(10);
+  });
+
+  it("does not count a directory that is kept against the cap", async () => {
+    launcherDir(".player-one-vault-materials-4242-1");
+    launcherDir(".player-one-vault-materials-4343-2");
+
+    const result = await sweep({ maxRemovals: 1, isPidAlive: (pid) => pid === 4242 });
+
+    expect(result).toEqual(counts({ removed: 1, kept: 1 }));
+  });
+});
+
+linuxOnly("the switch that turns the sweep off", () => {
+  it.each(["1", "true", "TRUE", "yes", "on"])("removes nothing when it is %j", async (value) => {
+    const directory = launcherDir(DEAD);
+
+    await expect(sweep({ env: { PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP: value } })).resolves.toEqual(counts({}));
+
+    expect(fs.readFileSync(path.join(directory, "material-1"), "utf8")).toBe(SECRET);
+  });
+
+  it.each(["", "0", "false", "off", "no"])("does not stop the sweep when it is %j", async (value) => {
+    launcherDir(DEAD);
+
+    await expect(sweep({ env: { PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP: value } })).resolves.toMatchObject({
+      removed: 1,
+    });
+  });
+
+  it("is read from the process environment when no environment is passed", async () => {
+    const directory = launcherDir(DEAD);
+    const previous = process.env.PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP;
+    process.env.PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP = "1";
+    try {
+      await expect(sweep()).resolves.toEqual(counts({}));
+      expect(fs.existsSync(directory)).toBe(true);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP;
+      } else {
+        process.env.PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP = previous;
+      }
+    }
   });
 });
 

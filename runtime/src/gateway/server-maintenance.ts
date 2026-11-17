@@ -320,7 +320,7 @@ export function startGatewayMaintenanceTimers(params: {
     name: "vault-material-sweep",
     label: "Vault key file cleanup",
     description:
-      "Removes key files that the Vault launcher left in the temporary directory when it was killed before it could clean up.",
+      "Removes key files that the Vault launcher left in the temporary directory when it was killed before it could clean up. Only a directory no running process uses, at most 50 a run. Set PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP=1 to turn it off.",
     intervalMs: VAULT_MATERIAL_SWEEP_INTERVAL_MS,
     initialDelayMs: 0,
     run: runVaultMaterialCleanup,

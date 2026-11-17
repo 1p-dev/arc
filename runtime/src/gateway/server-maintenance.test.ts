@@ -15,7 +15,7 @@ import type * as ServerMaintenance from "./server-maintenance.js";
 
 const defaultTempCleanupResult = () => ({ removed: 0, skipped: 0, failed: 0 });
 const defaultUsagePruneResult = () => ({ deletedByAge: 0, deletedByCeiling: 0 });
-const defaultVaultSweepResult = () => ({ removed: 0, kept: 0, skipped: 0, failed: 0 });
+const defaultVaultSweepResult = () => ({ removed: 0, kept: 0, skipped: 0, failed: 0, unverified: 0, overCap: 0 });
 
 const cleanOldMediaMock = vi.fn(async () => {});
 const reapStaleManagedTempEntriesMock = vi.fn(async () => defaultTempCleanupResult());
