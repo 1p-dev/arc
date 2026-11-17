@@ -1,6 +1,6 @@
 ---
 name: codex-setup
-description: "Install and set up OpenAI Codex on this instance as a coding harness: install the codex CLI, enable the ACP runtime with oc_acpx_setup, connect the operator's OpenAI or Codex account with their permission, verify with oc_acp_test; then run it headless with codex exec (write sandbox, streaming through cli_mirror, model choice). Also installs and starts it on another machine (a server in machines) with no sign-in there, through this installation's LLM endpoint with the seat's key and Codex's model description overridden in config.toml, which needs the operator's switch Let agents make seat keys. For install, set up, connect or headless codex exec requests; launching sessions on a working harness is acp-router. Sibling of claude-code-setup."
+description: "Install and set up OpenAI Codex on this instance as a coding harness: install the codex CLI, enable the ACP runtime with oc_acpx_setup, connect the operator's OpenAI or Codex account with their permission, verify with oc_acp_test; then run it headless with codex exec (write sandbox, streaming through cli_mirror, model choice). Also installs and starts it on another machine (a server in machines) with no sign-in there, through this installation's LLM endpoint with the seat's key and Codex's own tools (patch tool, team, search) intact, which needs the operator's switch Let agents make seat keys. For install, set up, connect or headless codex exec requests; launching sessions on a working harness is acp-router. Sibling of claude-code-setup."
 metadata:
   player-one:
     emoji: "⌁"
@@ -119,50 +119,22 @@ with high reasoning applied through a separate ACP session option; operator-over
 
 ## On another machine
 
-Everything above is for this machine. On a server in `machines` (`machines-ssh`), Codex signs in to nothing: it is pointed at this installation's LLM endpoint with the key made for your seat there, so the operator's ChatGPT or OpenAI account serves it from here. Codex goes through the endpoint with its model description overridden, so that it sends plain function tools: a stock Codex sends tool forms the endpoint refuses.
+Everything above is for this machine. On a server in `machines` (`machines-ssh`), Codex signs in to nothing: it is pointed at this installation's LLM endpoint with the key made for your seat there, so the operator's ChatGPT or OpenAI account serves it from here. Codex goes through the endpoint as it is: the endpoint forwards a request for an OpenAI or ChatGPT model untouched, so Codex's own patch tool (`apply_patch`), its team (sub-agents), its search and its reasoning all work, and it needs no override of its model description or its features.
 
 - **The operator's switch must be on:** **Let agents make seat keys** on **Admin > API keys** (`gateway.apiKeys.seatKeys`). When it is off, `machines seat_key` answers `switch_off`: tell the operator that to run Codex on that machine you need a key for your seat there, and ask them to turn the switch on, which lets agents make a key that works only while they hold a seat and for a day at most. Do not look for another key.
 - **Install it there,** sudo-free, through `machines get`'s command, with `PATH` set in each command (ssh does not read the account's profile). Node 18 or later first, as `claude-code-setup` "On another machine" shows; then `'export PATH="$HOME/.local/node/bin:$PATH"; npm i -g --no-fund --no-audit @openai/codex && codex --version'`. The download is large (several hundred MB): run it in the background on the server (`nohup ... > ~/npm-codex.log 2>&1 &`) and read the log, rather than holding one command open for it.
-- **Choose the model** from the endpoint's own list (`GET /proxy/openai/v1/models`), for example a ChatGPT plan's `openai-codex/<model>`: the catalogue's coding pick for real work, the smallest for a quick check. Note which of Codex's own models it is (`codex debug models --bundled` lists their slugs).
-- **Write its model description, overridden,** once per model. Save this script in your workspace and send it with `exec`, piping it into `machines get`'s command with `'mkdir -p ~/.codex && cat > ~/.codex/p1-catalog.js'` as the remote command:
-
-```js
-// usage: codex debug models --bundled | node p1-catalog.js <codex slug> <endpoint model id>
-const fs = require("node:fs");
-const path = require("node:path");
-const [slug, id] = process.argv.slice(2);
-const all = JSON.parse(fs.readFileSync(0, "utf8")).models;
-const model = all.find((m) => m.slug === slug);
-if (!model || !id) {
-  console.error(`usage: <codex slug> <endpoint model id>; Codex knows: ${all.map((m) => m.slug).join(" ")}`);
-  process.exit(1);
-}
-Object.assign(model, {
-  slug: id, tool_mode: "direct", apply_patch_tool_type: null, supports_search_tool: false,
-  use_responses_lite: false, experimental_supported_tools: [], prefer_websockets: false, multi_agent_version: null,
-});
-const out = path.join(process.env.HOME, ".codex", "p1-catalog.json");
-fs.writeFileSync(out, JSON.stringify({ models: [model] }));
-console.log(out);
-```
-
-  Then run `'export PATH="$HOME/.local/node/bin:$PATH"; codex debug models --bundled | node ~/.codex/p1-catalog.js <codex slug> <endpoint model id>'`. The entry is named for the endpoint's id: Codex looks its model up by exactly that name, and without a match it falls back to a generic description and warns `Model metadata ... not found`.
-- **Write `~/.codex/config.toml`** the same way (a file in your workspace piped into `'cat > ~/.codex/config.toml'`), with the account's home in the path:
+- **Choose the model** from the endpoint's own list (`GET /proxy/openai/v1/models`), for example a ChatGPT plan's `openai-codex/<model>`: the catalogue's coding pick for real work, the smallest for a quick check. Pick one Codex bundles (`codex debug models --bundled` lists its slugs): Codex finds its own description of the model by the last part of the name, so `openai-codex/gpt-6-luna` is read as `gpt-6-luna`. For a model Codex does not bundle it warns `Model metadata ... not found` and falls back to a plain description with fewer tools.
+- **Write `~/.codex/config.toml`** (a file in your workspace piped into `'cat > ~/.codex/config.toml'`). Nothing in it turns a Codex tool off:
 
 ```toml
 model = "<endpoint model id>"
 model_provider = "p1"
-model_catalog_json = "/home/<user>/.codex/p1-catalog.json"
-web_search = "disabled"
 
 [model_providers.p1]
 name = "Arc"
 base_url = "http://127.0.0.1:9/proxy/openai/v1"  # replaced on every run, below
 env_key = "P1_SEAT_KEY"
 wire_api = "responses"
-
-[features]
-multi_agent = false
 
 [analytics]
 enabled = false
