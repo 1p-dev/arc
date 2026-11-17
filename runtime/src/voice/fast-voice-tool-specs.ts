@@ -19,6 +19,7 @@ export type FastVoiceTool = {
 export const FAST_VOICE_LOOK_UP = "look_up";
 export const FAST_VOICE_ASK_AGENT = "ask_agent";
 export const FAST_VOICE_END_CALL = "end_call";
+export const FAST_VOICE_SET_LANGUAGE = "set_language";
 
 export const FAST_VOICE_TOOLS: readonly FastVoiceTool[] = [
   {
@@ -65,4 +66,28 @@ export const FAST_VOICE_END_CALL_TOOL: FastVoiceTool = {
   description:
     'End the call yourself. You can hang up: never tell the caller to press a button. Use it only when the caller clearly says goodbye or asks you to hang up: a thank-you or an "okay" is not a goodbye. Never use it on your own in the middle of the conversation, and while a request is with the agent, only when the caller says goodbye. Say a short goodbye first, then call it. If an answer from ask_agent has not come back yet, tell the caller the agent will reply in the chat, then call it.',
   parameters: { type: "object", properties: {}, required: [] },
+};
+
+/**
+ * The call's own language switch (a call on mai, 2026-11-17: the caller asked
+ * for the call in French and the agent agreed, but the voice went on speaking
+ * and transcribing English). The voice bot runs it itself, never over the
+ * tunnel: it gives the realtime session new instructions and a new
+ * transcription language, never a new voice. Offered only to a voice bot that
+ * announces `VOICE_TUNNEL_CAPABILITY_FAST_VOICE_LANGUAGE`.
+ */
+export const FAST_VOICE_SET_LANGUAGE_TOOL: FastVoiceTool = {
+  name: FAST_VOICE_SET_LANGUAGE,
+  description:
+    "Switch the call to another language: your speech and the transcription of the caller. Use it only once the agent's answer from ask_agent agrees to the caller's request for that language, never on your own. Then speak only in that language.",
+  parameters: {
+    type: "object",
+    properties: {
+      language: {
+        type: "string",
+        description: "The language's two-letter ISO 639-1 code, such as fr for French or de for German.",
+      },
+    },
+    required: ["language"],
+  },
 };

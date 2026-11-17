@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
+import { FAST_VOICE_SET_LANGUAGE_TOOL } from "../voice/fast-voice-tool-specs.js";
 import {
   FAST_VOICE_PROVIDER,
   HOUSE_SPEECH_VOICES,
@@ -29,6 +30,7 @@ import {
   speechVoiceSettingsToSend,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL,
+  VOICE_TUNNEL_CAPABILITY_FAST_VOICE_LANGUAGE,
   VOICE_TUNNEL_CAPABILITY_FAST_VOICE_TOOLS,
   VOICE_TUNNEL_CAPABILITY_REALTIME_XAI,
   VOICE_TUNNEL_CAPABILITY_VOICE_RESUME,
@@ -233,6 +235,17 @@ describe("the socket a live call speaks over", () => {
     expect(wire).toContain(`CAPABILITY_FAST_VOICE_END_CALL = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL}"`);
     expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_END_CALL[^)]*\)$/m);
     expect(voiceBot("fast_voice_tools.py")).toContain('END_CALL = "end_call"');
+  });
+
+  it("is the capability the voice-bot announces when it runs set_language itself, on the argument the runtime declares", () => {
+    const voiceBot = (...file: string[]) => read("services", "voice-bot", "src", "voice_bot", ...file);
+    const wire = voiceBot("wire.py");
+    expect(wire).toContain(`CAPABILITY_FAST_VOICE_LANGUAGE = "${VOICE_TUNNEL_CAPABILITY_FAST_VOICE_LANGUAGE}"`);
+    expect(wire).toMatch(/^TUNNEL_CAPABILITIES = \([^)]*CAPABILITY_FAST_VOICE_LANGUAGE[^)]*\)$/m);
+    const tools = voiceBot("fast_voice_tools.py");
+    expect(tools).toContain(`SET_LANGUAGE = "${FAST_VOICE_SET_LANGUAGE_TOOL.name}"`);
+    expect(FAST_VOICE_SET_LANGUAGE_TOOL.parameters.required).toEqual(["language"]);
+    expect(tools).toContain('SET_LANGUAGE_ARGUMENT = "language"');
   });
 
   it("is the capability the voice-bot announces when it runs a realtime call on xAI", () => {

@@ -22,7 +22,7 @@ const GATEWAY = Object.values(
   import.meta.glob<LanguageTagModule>("../../../runtime/src/voice/language-tag.ts", { eager: true }),
 );
 const VOICE_BOT = Object.values(
-  import.meta.glob<string>("../../../services/voice-bot/src/voice_bot/providers.py", { eager: true, query: "?raw", import: "default" }),
+  import.meta.glob<string>("../../../services/voice-bot/src/voice_bot/realtime_language.py", { eager: true, query: "?raw", import: "default" }),
 );
 
 /** The voice bot's list of the languages OpenAI Realtime's transcription takes. */
@@ -36,7 +36,7 @@ function realtimeLanguages(): Set<string> {
 describe("the languages a call can be spoken in", () => {
   it("are each a language tag the gateway keeps, and one Fast voice's transcription takes", () => {
     expect(GATEWAY, "runtime/src/voice/language-tag.ts has moved: re-point this glob").toHaveLength(1);
-    expect(VOICE_BOT, "services/voice-bot/src/voice_bot/providers.py has moved: re-point this glob").toHaveLength(1);
+    expect(VOICE_BOT, "services/voice-bot/src/voice_bot/realtime_language.py has moved: re-point this glob").toHaveLength(1);
     const realtime = realtimeLanguages();
     expect(CALL_LANGUAGES.length).toBeGreaterThan(40);
     expect(new Set(CALL_LANGUAGES).size).toBe(CALL_LANGUAGES.length);

@@ -47,6 +47,7 @@ const {
   FAST_VOICE_ASSISTANT_NAME,
   FAST_VOICE_END_CALL_LINE,
   FAST_VOICE_FRAME_WITH_TOOLS,
+  FAST_VOICE_LANGUAGE_LINE,
   fastVoiceAnswering,
   fastVoiceHandling,
   fastVoiceIdentity,
@@ -224,6 +225,48 @@ describe("which calls run on OpenAI Realtime", () => {
     });
     expect(noTools?.tools).toEqual([]);
     expect(noTools?.instructions).not.toContain("end_call");
+  });
+
+  it("offers set_language only to a voice-bot that runs it, and has the voice switch only once the agent agrees (a call on mai, 2026-11-17)", async () => {
+    const withLanguage = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      toolsSupported: true,
+      endCallSupported: true,
+      languageSupported: true,
+    });
+    expect(withLanguage?.tools.map((tool) => tool.name)).toEqual(["look_up", "ask_agent", "end_call", "set_language"]);
+    expect(withLanguage?.instructions).toContain(FAST_VOICE_LANGUAGE_LINE);
+    // The caller's request goes to the agent first: the voice switches on the agent's answer, never on its own.
+    expect(FAST_VOICE_LANGUAGE_LINE).toContain(
+      "ask the agent with ask_agent. Once its answer agrees, call set_language",
+    );
+    expect(FAST_VOICE_LANGUAGE_LINE).toContain("then speak and listen in it. Never switch on your own.");
+    const tool = withLanguage?.tools.find((entry) => entry.name === "set_language");
+    expect(tool?.description).toContain("only once the agent's answer from ask_agent agrees");
+    expect(tool?.parameters.required).toEqual(["language"]);
+    const language = tool?.parameters.properties.language;
+    expect(language?.description).toContain("ISO 639-1 code, such as fr");
+
+    const without = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      toolsSupported: true,
+      endCallSupported: true,
+    });
+    expect(without?.tools.map((entry) => entry.name)).toEqual(["look_up", "ask_agent", "end_call"]);
+    expect(without?.instructions).not.toContain("set_language");
+    // No tools at all: nothing to switch with.
+    const noTools = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      languageSupported: true,
+    });
+    expect(noTools?.tools).toEqual([]);
+    expect(noTools?.instructions).not.toContain("set_language");
   });
 
   it("gives a voice-bot that does not speak the opening or replay the chat neither, and has the model introduce itself", async () => {
@@ -473,8 +516,8 @@ describe("what the Realtime session is told", () => {
       "anything the caller wants Ada to do or change, its language included, goes to Ada too, at once.",
     );
     // The agent's mid-call updates are expected only on a voice-bot that tells them.
-    expect(fastVoiceHandling("Ada", true, true, true)).toContain('starting with "Ada says"');
-    expect(fastVoiceHandling("Ada", true, true, false)).not.toContain("Ada says");
+    expect(fastVoiceHandling("Ada", true, { endCall: true, updates: true })).toContain('starting with "Ada says"');
+    expect(fastVoiceHandling("Ada", true, { endCall: true })).not.toContain("Ada says");
     expect(fastVoiceHandling("Ada", false)).toContain("Say plainly when you do not know.");
     expect(fastVoiceHandling("Ada", false)).not.toContain("pass on");
   });
@@ -548,6 +591,27 @@ describe("what the Realtime session is told", () => {
     // Only the agent's part is cut: the frame and the closing line survive whole.
     expect(text.startsWith(FAST_VOICE_FRAME)).toBe(true);
     expect(text.endsWith(FAST_VOICE_CLOSING)).toBe(true);
+  });
+
+  it("stays within its ceiling with every tool the voice-bot runs told: the agent's part and the card's notes give way", async () => {
+    instructions.readPresentInstructionScopes.mockResolvedValue([
+      { fileName: "AGENTS.md", heading: "AGENTS.md", content: "x".repeat(40_000) },
+    ]);
+    cardFacts.readOperatorCardFacts.mockReturnValue({ name: "Sam", agentNotes: "n".repeat(20_000) });
+    writeFileSync(path.join(workspace, "ROLE.md"), `# Role\n\n${"r".repeat(20_000)}`);
+    const text = await buildRealtimeVoiceInstructions({
+      agentId: "ada",
+      withTools: true,
+      openingSpoken: true,
+      context: { messages: [{ role: "user", text: "Hello" }], summary: "Earlier they planned the week." },
+      endCall: true,
+      updates: true,
+      language: true,
+    });
+    expect(text.length).toBeLessThanOrEqual(REALTIME_INSTRUCTIONS_MAX_CHARS);
+    expect(text).toContain(FAST_VOICE_LANGUAGE_LINE);
+    expect(text).toContain(FAST_VOICE_END_CALL_LINE);
+    expect(text.endsWith(FAST_VOICE_CLOSING_WITH_TOOLS)).toBe(true);
   });
 });
 

@@ -121,6 +121,11 @@ END_CALL = {
     "description": "End the call yourself.",
     "parameters": {"type": "object", "properties": {}, "required": []},
 }
+SET_LANGUAGE = {
+    "name": "set_language",
+    "description": "Switch the call to another language.",
+    "parameters": {"type": "object", "properties": {"language": {"type": "string"}}, "required": ["language"]},
+}
 
 
 async def until(condition, timeout=5.0):
@@ -315,7 +320,7 @@ class FastVoiceToolFlowTests(unittest.IsolatedAsyncioTestCase):
             realtime_mode=True,
             stt_model="gpt-transcribe",
             tts_model="gpt-4o-mini-tts",
-            realtime_tools=[LOOK_UP, ASK_AGENT, END_CALL],
+            realtime_tools=[LOOK_UP, ASK_AGENT, END_CALL, SET_LANGUAGE],
         )
         self.websocket = FakeWebSocket()
         self.call = asyncio.create_task(
@@ -344,7 +349,7 @@ class FastVoiceToolFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_tools_reach_the_model_in_its_provider_s_format(self):
         sent = self.socket.sent_of("session.update")[0]["session"]["tools"]
-        self.assertEqual([tool["name"] for tool in sent], ["look_up", "ask_agent", "end_call"])
+        self.assertEqual([tool["name"] for tool in sent], ["look_up", "ask_agent", "end_call", "set_language"])
         self.assertEqual(sent[0]["parameters"]["required"], ["query"])
 
     async def test_a_tool_only_response_then_its_answer_keep_the_transcript_in_order(self):
@@ -479,6 +484,35 @@ class FastVoiceToolFlowTests(unittest.IsolatedAsyncioTestCase):
         # The voice-bot's wait for that answer ended with the call; the agent's
         # turn goes on on the runtime, and its answer lands in the chat.
         self.assertTrue(self.tools.calls["call_a"].done())
+
+    async def test_set_language_once_the_agent_agrees_switches_the_call_but_never_its_voice(self):
+        # A call on mai, 2026-11-17: the agent agreed to French, and the voice went on in English.
+        socket = self.socket
+        socket.caller("u1", "Can we have this call in French?")
+        socket.tool_calls("r1", ("call_a", "ask_agent", {"request": "Have this call in French."}))
+        await until(lambda: "call_a" in self.tools.calls)
+        self.tools.answer("call_a", "Pip agrees: the call can be in French.")
+        await until(lambda: socket.sent_of("response.create"))
+        socket.tool_calls("r2", ("call_l", "set_language", {"language": "fr"}))
+        await until(lambda: len(socket.outputs()) == 2)
+        # Run here, never over the tunnel.
+        self.assertNotIn("call_l", self.tools.calls)
+        updates = socket.sent_of("session.update")
+        self.assertEqual(len(updates), 2)
+        switch = updates[1]["session"]
+        # Only the instructions and the transcription language: OpenAI refuses a voice change after the first audio.
+        self.assertEqual(set(switch), {"type", "instructions", "audio"})
+        self.assertEqual(switch["audio"], {"input": {"transcription": {"model": "gpt-transcribe", "language": "fr"}}})
+        self.assertIn("Always respond in French.", switch["instructions"])
+        self.assertIn("ASYNC TOOLS:", switch["instructions"])
+        # The session is in French before the model reads the result it answers.
+        output = socket.outputs()[1]
+        self.assertEqual(output["call_id"], "call_l")
+        self.assertIn("The call is in French now: speak and listen in French.", output["output"])
+        create = next(e for e in socket.sent_of("conversation.item.create") if e["item"].get("call_id") == "call_l")
+        self.assertLess(socket.sent.index(updates[1]), socket.sent.index(create))
+        # And the voice is asked to speak, in French now.
+        await until(lambda: len(socket.sent_of("response.create")) == 2)
 
     async def test_two_tools_in_flight_both_come_back_and_are_both_answered(self):
         socket = self.socket

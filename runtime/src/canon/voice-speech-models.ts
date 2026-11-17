@@ -149,6 +149,15 @@ export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT = "fast-voice-context-v1
 export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL = "fast-voice-end-call-v1";
 
 /**
+ * The tunnel capability a voice-bot announces when it runs a realtime call's
+ * `set_language` itself: once the agent agrees to the caller's request for
+ * another language, the voice model switches the call to it, both its own
+ * speech and the caller's transcription. Without it the tool is not offered
+ * and the model is not told it can switch.
+ */
+export const VOICE_TUNNEL_CAPABILITY_FAST_VOICE_LANGUAGE = "fast-voice-language-v1";
+
+/**
  * The tunnel capability a voice-bot announces when, after a call reconnects
  * while the agent was speaking, it asks for the rest of the reply itself and
  * speaks it (`voice/voice-resume.ts`, `VOICE_RESUME_HEADER`). Without it the

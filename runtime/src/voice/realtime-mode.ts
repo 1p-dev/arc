@@ -33,7 +33,12 @@ import { redactSensitiveText } from "../logging/redact.js";
 import { renderHostRuleBlocks } from "../plugins/operator-extensions/host-rules.js";
 import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import type { AgentVoiceConfig } from "./config.js";
-import { FAST_VOICE_END_CALL_TOOL, FAST_VOICE_TOOLS, type FastVoiceTool } from "./fast-voice-tool-specs.js";
+import {
+  FAST_VOICE_END_CALL_TOOL,
+  FAST_VOICE_SET_LANGUAGE_TOOL,
+  FAST_VOICE_TOOLS,
+  type FastVoiceTool,
+} from "./fast-voice-tool-specs.js";
 import { buildRealtimeVoiceContext, type RealtimeVoiceContext } from "./realtime-context.js";
 import type { VoicePassedBy } from "./resolver/answer.js";
 import { realtimeCallChoice } from "./resolver/realtime.js";
@@ -215,6 +220,24 @@ export const FAST_VOICE_END_CALL_LINE =
   '- You can end the call yourself with end_call. When the caller clearly says goodbye or asks you to hang up, say a short goodbye, then call end_call; never tell them to press a button. A thank-you or an "okay" is not a goodbye: carry on. Never end the call on your own in the middle of the conversation, and while a request is with the agent, end it only when the caller says goodbye. If an answer from ask_agent has not come back yet when they do, tell them the agent will reply in the chat, then end the call.';
 
 /**
+ * What the voice is told of its own language switch, when its voice bot runs
+ * `set_language` (a call on mai, 2026-11-17: the agent agreed to French and
+ * the voice went on in English). The agent decides; the voice switches.
+ */
+export const FAST_VOICE_LANGUAGE_LINE =
+  "- When the caller asks for the call in another language, ask the agent with ask_agent. Once its answer agrees, call set_language with that language, then speak and listen in it. Never switch on your own.";
+
+/** What the call's voice bot does beyond look_up and ask_agent: the voice is told of each only when it does. */
+export type FastVoiceBotAbilities = {
+  /** `end_call` (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL`). */
+  endCall?: boolean;
+  /** The agent's mid-call updates (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE`). */
+  updates?: boolean;
+  /** `set_language` (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_LANGUAGE`). */
+  language?: boolean;
+};
+
+/**
  * When the voice speaks before it answers, the only rule on it (Frank,
  * 2026-11-16, after "let me check what came just before this" with the answer
  * in hand: "if it has the answer it should just continue, make the 'filler'
@@ -259,7 +282,7 @@ export function fastVoiceUpdateLine(agentName: string): string {
  * basic role prompt to the realtime agents, so they should know how to handle
  * things"). With tools, what the voice does not know goes to the agent.
  */
-export function fastVoiceHandling(agentName: string, withTools: boolean, endCall = false, updates = false): string {
+export function fastVoiceHandling(agentName: string, withTools: boolean, voiceBot: FastVoiceBotAbilities = {}): string {
   return [
     "## How you handle things",
     "- Keep replies short and spoken: no lists, headings or markdown.",
@@ -267,14 +290,15 @@ export function fastVoiceHandling(agentName: string, withTools: boolean, endCall
     withTools
       ? fastVoiceHandsOver(agentName)
       : `- Say plainly when you do not know. Never make up a fact, a name, a number, or something ${agentName} did.`,
-    ...(withTools && updates ? [fastVoiceUpdateLine(agentName)] : []),
+    ...(withTools && voiceBot.language ? [FAST_VOICE_LANGUAGE_LINE] : []),
+    ...(withTools && voiceBot.updates ? [fastVoiceUpdateLine(agentName)] : []),
     ...(withTools
       ? [
           "- Before you pass on anything that sends, deletes, pays, books or cannot be undone, repeat it back and wait for a clear yes.",
         ]
       : []),
     `- The role and standing instructions below are ${agentName}'s, as background: follow them in how you speak and what you care about. What they say ${agentName} can do, ${agentName} does, not you.`,
-    ...(withTools && endCall ? [FAST_VOICE_END_CALL_LINE] : []),
+    ...(withTools && voiceBot.endCall ? [FAST_VOICE_END_CALL_LINE] : []),
   ].join("\n");
 }
 
@@ -303,7 +327,10 @@ function localTimeIn(timeZone: string, now: Date): string | undefined {
  * cloud hosted usually", operator, 2026-09-23; `operatorTimeZoneForTurn`).
  */
 function callTimeSection(params: { agentId: string; sessionKey: string; now: Date }): string {
-  const withheld = withholdsOperatorFacts({ agentId: params.agentId, sessionKey: params.sessionKey || undefined });
+  const withheld = withholdsOperatorFacts({
+    agentId: params.agentId,
+    sessionKey: params.sessionKey || undefined,
+  });
   const zone = withheld ? undefined : resolveOperatorTimeZone();
   const localTime = zone ? localTimeIn(zone.timeZone, params.now) : undefined;
   const line =
@@ -375,6 +402,8 @@ export async function buildRealtimeVoiceInstructions(params: {
   endCall?: boolean;
   /** Whether the voice bot tells the caller the agent's updates (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE`). */
   updates?: boolean;
+  /** Whether the call's tools include set_language (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_LANGUAGE`). */
+  language?: boolean;
 }): Promise<string> {
   const cfg = loadConfig();
   const agentName = resolveAgentName(cfg, params.agentId);
@@ -423,7 +452,11 @@ export async function buildRealtimeVoiceInstructions(params: {
       spokenByVoiceBot: params.openingSpoken === true,
       withTools,
     }),
-    fastVoiceHandling(agentName, withTools, params.endCall === true, params.updates === true),
+    fastVoiceHandling(agentName, withTools, {
+      endCall: params.endCall === true,
+      updates: params.updates === true,
+      language: params.language === true,
+    }),
     callTimeSection({ agentId: params.agentId, sessionKey, now: params.now ?? new Date() }),
   ];
   // The card's notes get what the rest of the fixed part leaves, up to their
@@ -472,6 +505,8 @@ export async function resolveRealtimeVoiceSession(params: {
   endCallSupported?: boolean;
   /** Whether the connected voice bot tells the caller the agent's updates (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE`). */
   updatesSupported?: boolean;
+  /** Whether the connected voice bot runs set_language itself (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_LANGUAGE`). */
+  languageSupported?: boolean;
   /** Reads the recent part of the call's chat; called only for a Fast voice call whose voice bot replays it. */
   readRecentChat?: () => Promise<{ messages: unknown[]; summary?: string }>;
   /** What the connected voice bot announced: which providers' realtime models it runs. Absent, OpenAI's alone. */
@@ -491,6 +526,7 @@ export async function resolveRealtimeVoiceSession(params: {
   const withTools = params.toolsSupported === true;
   const contextSupported = params.contextSupported === true;
   const endCall = withTools && params.endCallSupported === true;
+  const language = withTools && params.languageSupported === true;
   const recentChat =
     contextSupported && params.readRecentChat ? await params.readRecentChat().catch(() => undefined) : undefined;
   const context = recentChat ? buildRealtimeVoiceContext(recentChat) : undefined;
@@ -508,8 +544,15 @@ export async function resolveRealtimeVoiceSession(params: {
       openingSpoken: contextSupported,
       endCall,
       updates: withTools && params.updatesSupported === true,
+      language,
     }),
-    tools: withTools ? [...FAST_VOICE_TOOLS, ...(endCall ? [FAST_VOICE_END_CALL_TOOL] : [])] : [],
+    tools: withTools
+      ? [
+          ...FAST_VOICE_TOOLS,
+          ...(endCall ? [FAST_VOICE_END_CALL_TOOL] : []),
+          ...(language ? [FAST_VOICE_SET_LANGUAGE_TOOL] : []),
+        ]
+      : [],
     ...(contextSupported
       ? { opening: fastVoiceOpening(resolveAgentName(loadConfig(), params.agentId), withTools) }
       : {}),

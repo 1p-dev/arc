@@ -52,6 +52,7 @@ from pipecat.services.llm_service import FunctionCallParams, LLMService
 
 from voice_bot.control.player_one import TOOL_TIMEOUT_SECONDS, PlayerOneControlError, run_voice_tool
 from voice_bot.models import SessionDescriptor, VoiceTool
+from voice_bot.realtime_language import REALTIME_LANGUAGE_LABELS
 
 logger = logging.getLogger(__name__)
 
@@ -100,6 +101,22 @@ TOOLS_DOWN_OUTPUT = (
 END_CALL = "end_call"
 END_CALL_OUTPUT = "The call is ending now. Say nothing more."
 
+# The call's own language switch (runtime/src/voice/fast-voice-tool-specs.ts),
+# run here on the call's realtime service (providers._FastChatRealtimeMixin.set_language),
+# never over the tunnel. The model speaks once it has the result, in the new language.
+SET_LANGUAGE = "set_language"
+SET_LANGUAGE_ARGUMENT = "language"
+LANGUAGE_NOT_SET_OUTPUT = (
+    "That is not a language this call can switch to, so nothing changed. "
+    "Give its two-letter code, such as fr, or tell the caller the call cannot switch to it."
+)
+
+
+def language_set_output(label: str) -> str:
+    """What the model is told once the call is in a new language."""
+    return f"The call is in {label} now: speak and listen in {label}."
+
+
 RunTool = Callable[..., Awaitable[str]]
 
 
@@ -135,13 +152,17 @@ class FastVoiceTools:
         self.pending_requests = 0
         # Set by the pipeline: sends the caller's lines still held, before a request reaches the agent.
         self.before_request: Callable[[], Awaitable[None]] | None = None
+        # The call's realtime service's language switch, taken when the tools are registered on it.
+        self._switch_language: Callable[[str], Awaitable[str | None]] | None = None
 
     def register(self, service: LLMService) -> None:
-        """Give the service a handler for each tool. An interruption never cancels one: the work goes on."""
+        """Give the service a handler for each tool the call was offered, which no interruption cancels."""
+        self._switch_language = getattr(service, "set_language", None)
+        run_here = {END_CALL: self._end_call, SET_LANGUAGE: self._set_language}
         for tool in self._session.realtime_tools:
             service.register_function(
                 tool.name,
-                self._end_call if tool.name == END_CALL else self._handle,
+                run_here.get(tool.name, self._handle),
                 cancel_on_interruption=False,
                 timeout_secs=PIPECAT_TOOL_TIMEOUT_SECONDS,
             )
@@ -154,6 +175,18 @@ class FastVoiceTools:
         await params.result_callback(END_CALL_OUTPUT, properties=FunctionCallResultProperties(run_llm=False))
         if self.on_end_call is not None:
             self.on_end_call()
+
+    async def _set_language(self, params: FunctionCallParams) -> None:
+        code = str((params.arguments or {}).get(SET_LANGUAGE_ARGUMENT) or "")
+        language = await self._switch_language(code) if self._switch_language is not None else None
+        # The code only once it is one the call takes: the model's own argument is never logged.
+        logger.info(
+            "fast voice tool set_language call=%s outcome=%s",
+            params.tool_call_id,
+            f"ok language={language}" if language else "not_set",
+        )
+        output = language_set_output(REALTIME_LANGUAGE_LABELS[language]) if language else LANGUAGE_NOT_SET_OUTPUT
+        await params.result_callback(output)
 
     async def _handle(self, params: FunctionCallParams) -> None:
         started = time.monotonic()

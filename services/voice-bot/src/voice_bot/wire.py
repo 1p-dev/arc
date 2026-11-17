@@ -78,6 +78,11 @@ CAPABILITY_REALTIME_XAI = "realtime-xai-v1"
 # (providers._FastChatRealtimeMixin.tell_update). The runtime tells the model
 # to expect them only on a call this voice-bot runs.
 CAPABILITY_FAST_VOICE_UPDATE = "fast-voice-update-v1"
+# With this one, the runtime offers a realtime call set_language, which this
+# voice-bot runs itself (voice_bot/fast_voice_tools.py SET_LANGUAGE): the call's
+# instructions and the caller's transcription switch to the language the agent
+# agreed to, and the voice stays as it is.
+CAPABILITY_FAST_VOICE_LANGUAGE = "fast-voice-language-v1"
 TUNNEL_CAPABILITIES = (
     CAPABILITY_PREPARATION_ACK,
     CAPABILITY_TEXT_TO_DIALOGUE,
@@ -87,6 +92,7 @@ TUNNEL_CAPABILITIES = (
     CAPABILITY_VOICE_RESUME,
     CAPABILITY_REALTIME_XAI,
     CAPABILITY_FAST_VOICE_UPDATE,
+    CAPABILITY_FAST_VOICE_LANGUAGE,
 )
 
 

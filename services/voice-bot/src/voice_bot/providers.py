@@ -47,6 +47,7 @@ from pipecat.utils.types import assert_given
 from voice_bot.config import AppConfig
 from voice_bot.failures import validate_voice_session_configuration
 from voice_bot.models import RealtimeContext, SessionDescriptor
+from voice_bot.realtime_language import REALTIME_LANGUAGE_LABELS, call_language, realtime_transcription_language
 from voice_bot.speech_models import (
     openai_realtime_input_transcription_model,
     openai_realtime_model,
@@ -409,36 +410,6 @@ def _resolve_language(code: str) -> Language:
     return getattr(Language, normalised, Language.EN)
 
 
-# The languages OpenAI Realtime's input transcription takes: its refusal of any
-# other lists exactly these (2026-11-15).
-OPENAI_REALTIME_TRANSCRIPTION_LANGUAGES = frozenset(
-    "af ar az be bg bs ca cs cy da de el en es et fa fi fr gl he hi hr hu hy id is it iw ja "
-    "kk kn ko lt lv mi mk mr ms ne nl no pl pt ro ru sk sl sr sv sw ta th tl tr uk ur vi zh".split()
-)
-
-
-def realtime_transcription_language(code: str | None) -> str:
-    """The call's language as OpenAI Realtime's input transcription takes it.
-
-    The setting is free text (the browser's Voice page, an agent's voice
-    config), and OpenAI refuses the whole session update over a language it
-    does not list, so the call would run without its instructions, voice and
-    tools. A regional tag keeps its language ("en-GB" is "en"); anything else
-    is English, as the chained path's ``_resolve_language`` makes it.
-    """
-    given = (code or "").strip()
-    primary = given.lower().replace("_", "-").split("-", 1)[0]
-    if primary in OPENAI_REALTIME_TRANSCRIPTION_LANGUAGES:
-        return primary
-    if given:
-        # Its length only: the setting is the caller's.
-        logger.warning(
-            "fast voice: the call's language (%d chars) is not one OpenAI transcription takes; using en",
-            len(given),
-        )
-    return "en"
-
-
 def _resolve_stt_api_key(session: SessionDescriptor, config: AppConfig) -> str:
     # The key comes only with the call, from the provider's connection.
     if session.stt_api_key:
@@ -630,9 +601,10 @@ def realtime_instructions(session: SessionDescriptor, language_label: str) -> st
     if session.realtime_tools:
         # Pipecat composes this into the instructions of a service with a tool
         # that outlives an interruption (cancel_on_interruption=False, as every
-        # Fast voice tool is), but sends it only with a later session update,
-        # which a Fast voice call never sends (FastVoiceRealtimeLLMService): so
-        # the session starts with it and its instructions never change.
+        # Fast voice tool is), but sends it only with a later session update of
+        # its own, which a Fast voice call never sends (FastVoiceRealtimeLLMService):
+        # so the session starts with it, and a language switch (set_language),
+        # which sends its own update, rebuilds the instructions here with it.
         text = f"{text}\n\n{ASYNC_TOOL_INSTRUCTIONS}"
     return text
 
@@ -645,15 +617,17 @@ class _FastChatRealtimeMixin:
     same session, conversation-item and response handling, so what follows
     holds on either. ``_events`` is the provider's own event module.
 
-    **One session update per connection.** The call's pipeline runs no
+    **One full session update per connection.** The call's pipeline runs no
     context aggregator, so the service holds no context until a tool's result
     asks for a reply (fast_voice_tools.ToolReplyTrigger). Pipecat treats that
     first context as the start of the conversation and sends the whole
     session again (`_create_response`, `_send_session_update`), voice
     included, after the model has spoken; OpenAI refuses a voice change after
     the first audio, and Pipecat ends the call on any error it does not list.
-    Nothing in a Fast voice call changes its session, so the update sent for
-    `session.created` is the only one, and a new connection sends its own.
+    So the update sent when the session is created is the only full one, and
+    a new connection sends its own. The one change a call makes to its
+    session, a language switch (`set_language`), goes as an update of its
+    own that carries only the instructions and the transcription language.
 
     **Results a response took in.** Pipecat clears its "results awaiting a
     response" flag at every `response.created`, including one the server
@@ -684,8 +658,19 @@ class _FastChatRealtimeMixin:
     # are dropped oldest first beyond this many.
     _CALLER_LINES_KEPT = 8
 
-    def __init__(self, *, chat_context: RealtimeContext | None = None, **kwargs):
+    # The field of the provider's input transcription settings that names its language.
+    _TRANSCRIPTION_LANGUAGE_FIELD = "language"
+
+    def __init__(
+        self,
+        *,
+        chat_context: RealtimeContext | None = None,
+        call_session: SessionDescriptor | None = None,
+        **kwargs,
+    ):
         super().__init__(**kwargs)
+        # What the instructions are built from, built again for a language switch (set_language).
+        self._call_session = call_session
         self._session_sent = False
         self.connection_ended = False
         self._caller_lines: dict[str, str] = {}
@@ -780,6 +765,47 @@ class _FastChatRealtimeMixin:
             return
         self._session_sent = True
         await super()._send_session_update()
+
+    def _partial_session(self, **fields):
+        """A session update's properties with only ``fields`` set: none of the provider's defaults ride along."""
+        return self._events.SessionProperties(**fields)
+
+    async def set_language(self, code: str) -> str | None:
+        """Switch the call to another language (fast_voice_tools.SET_LANGUAGE): the language it is in now, or None.
+
+        The voice model's instructions are built again in the language
+        (`realtime_instructions`), and the caller's transcription takes it,
+        in a session update that carries those two alone. Never the voice:
+        OpenAI refuses a voice change after the first audio, and the
+        connection ends on that error. The service's own settings take both
+        too, so a new connection's full session update is in the language.
+        A code the call's transcription does not take changes nothing, since
+        OpenAI would refuse the whole update and the connection would end.
+        """
+        language = call_language(code)
+        if language is None or self._call_session is None:
+            return None
+        instructions = realtime_instructions(self._call_session, REALTIME_LANGUAGE_LABELS[language])
+        stored = assert_given(self._settings.session_properties)
+        stored.instructions = instructions
+        # Pipecat sends this one, not the session's own, once the call holds a context.
+        self._settings.system_instruction = instructions
+        audio_input = stored.audio.input if stored.audio else None
+        transcription = audio_input.transcription if audio_input else None
+        if transcription is not None:
+            setattr(transcription, self._TRANSCRIPTION_LANGUAGE_FIELD, language)
+        # A connection whose session is not set yet gets the language with it.
+        if self._session_sent and not self.connection_ended:
+            events = self._events
+            audio = (
+                {"audio": events.AudioConfiguration(input=events.AudioInput(transcription=transcription.model_copy()))}
+                if transcription is not None
+                else {}
+            )
+            update = self._partial_session(instructions=instructions, **audio)
+            await self.send_client_event(events.SessionUpdateEvent(session=update))
+        logger.info("fast voice: the call's language is now %s", language)
+        return language
 
     async def _handle_function_call_result(self, frame: FunctionCallResultFrame):
         is_final = frame.properties.is_final if frame.properties else True
@@ -916,20 +942,17 @@ class FastVoiceGrokRealtimeLLMService(_FastChatRealtimeMixin, GrokRealtimeLLMSer
     """
 
     _events = grok_events
+    _TRANSCRIPTION_LANGUAGE_FIELD = "language_hint"
+
+    def _partial_session(self, **fields) -> grok_events.SessionProperties:
+        # xAI's session properties default the voice to "eve" and the turn
+        # detection to server VAD with xAI's own pause: either would ride along
+        # and change the call's.
+        return grok_events.SessionProperties(voice=None, turn_detection=None, **fields)
 
 
 FAST_CHAT_REALTIME_SERVICES = (FastVoiceRealtimeLLMService, FastVoiceGrokRealtimeLLMService)
 
-
-REALTIME_LANGUAGE_LABELS = {
-    "en": "English",
-    "fr": "French",
-    "de": "German",
-    "es": "Spanish",
-    "it": "Italian",
-    "pt": "Portuguese",
-    "nl": "Dutch",
-}
 
 # xAI's realtime model and voice when the session names none: the catalogue's
 # default for realtime voice, and the voice its realtime API starts with.
@@ -981,6 +1004,7 @@ def build_grok_realtime_service(
             session_properties=session_properties,
         ),
         chat_context=session.realtime_context,
+        call_session=session,
     )
 
 
@@ -1053,4 +1077,5 @@ def build_openai_realtime_service(
             session_properties=session_properties,
         ),
         chat_context=session.realtime_context,
+        call_session=session,
     )
