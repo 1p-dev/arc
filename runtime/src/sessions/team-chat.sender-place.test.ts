@@ -110,7 +110,8 @@ describe("the sender's place on a stored record", () => {
   });
 
   it("drops a text that cleaning would change, so it cannot read as another session's label", () => {
-    const place = (fromPlace: Record<string, unknown>) => normalizeTeamChatRecord({ ...incoming, fromPlace })?.fromPlace;
+    const place = (fromPlace: Record<string, unknown>) =>
+      normalizeTeamChatRecord({ ...incoming, fromPlace })?.fromPlace;
     // A zero-width character, a direction override, a control character and a doubled space each make a
     // label distinct from the manager's own and render as it.
     expect(place({ label: "Roll 50 test arc\u200b", role: "worker" })).toEqual({ role: "worker" });
