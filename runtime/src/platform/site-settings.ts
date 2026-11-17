@@ -1,9 +1,9 @@
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
+import { DEFAULT_SITE_NAME, isDefaultSiteName } from "../branding/defaults.js";
 import { materialiseBranding, type BrandingIndex } from "../branding/materialise.js";
 import { brandSourceFromSettings } from "../branding/source.js";
-import { DEFAULT_SITE_NAME, isDefaultSiteName } from "../branding/defaults.js";
 import { LEGACY_DEFAULT_SITE_NAMES } from "../canon/legacy-names.js";
 
 /**
