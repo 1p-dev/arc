@@ -64,8 +64,8 @@ The G1 runtime fork refuses any of these RPCs unless the params include `acknowl
 Examples (agent side, via the `gateway` tool):
 
 ```
-runtime({ action: "config.patch", raw: "...", baseHash: "...", acknowledged_skills_loaded: true })
-runtime({ action: "config.apply", raw: "...", baseHash: "...", acknowledged_skills_loaded: true })
+gateway({ action: "config.patch", raw: "...", baseHash: "...", acknowledged_skills_loaded: true })
+gateway({ action: "config.apply", raw: "...", baseHash: "...", acknowledged_skills_loaded: true })
 ```
 
 Raw RPC (UI / direct WS) -- include the flag in `params`:
@@ -111,10 +111,10 @@ site_admin({ action: "update_config", section: "env", replace: true,
 
 `replace: true` exists for exactly this and is why it is dangerous: it drops every key you omit from that map, so build the value from a fresh read, never from memory.
 
-**A direct child of the section -- `channels.slack`, `channels.email` -- cannot be deleted by `update_config` at all.** There is no section-level replace: keys of the section you leave out of `updates` are always left alone, whatever `replace` is set to. Removing a whole channel therefore needs the runtime's root merge-patch, which deletes on null:
+**A direct child of the section -- `channels.slack`, `channels.email` -- cannot be deleted by `update_config` at all.** There is no section-level replace: keys of the section you leave out of `updates` are always left alone, whatever `replace` is set to. Removing a whole channel therefore needs the `gateway` tool's root merge-patch, which deletes on null:
 
 ```
-runtime({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
+gateway({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
           acknowledged_skills_loaded: true, baseHash: "<from config.get>" })
 ```
 

@@ -42,7 +42,7 @@ If you find the operator's number, confirm instead of asking cold: *"Shall I loc
 Then configure the channel:
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { whatsapp: {
     enabled: true,
     dmPolicy: "allowlist",
@@ -152,7 +152,7 @@ Ask the user:
 4. Configure the group:
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { whatsapp: {
     groupPolicy: "open",
     groups: {
@@ -173,7 +173,7 @@ To add multiple groups, add an entry per JID to `groups`.
 ### If no:
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { whatsapp: { groupPolicy: "disabled" } }
 }) })
 ```

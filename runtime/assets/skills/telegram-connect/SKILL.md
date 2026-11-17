@@ -97,11 +97,11 @@ Without this the bot answers as the default agent. The binding must match on
 **`accountId`**, not just the channel, or it captures every Telegram account:
 
 `bindings` is a top-level ARRAY, so `site_admin`'s `update_config` cannot write
-it -- that action takes an object and merges. Use the runtime tool's root
+it -- that action takes an object and merges. Use the `gateway` tool's root
 merge-patch, which replaces the array:
 
 ```
-runtime({
+gateway({
   action: "config.patch",
   raw: JSON.stringify({ bindings: [
     ...existing,

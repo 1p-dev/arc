@@ -110,7 +110,7 @@ Bindings are evaluated top-to-bottom. The first match wins. Put narrow matches (
 
 `bindings` is a top-level ARRAY. **`site_admin`'s `update_config` cannot write
 it** -- that action takes an object (`Record<string, any>`) and merges into the
-existing value, so passing an array fails validation. Use the runtime tool's
+existing value, so passing an array fails validation. Use the `gateway` tool's
 root merge-patch, which replaces the array wholesale. It is a ROOT patch (RFC
 7386) with **no `path` argument**, so nest the value under `bindings` in `raw`;
 pass `baseHash` from `config.get` so a concurrent write is rejected rather than
@@ -118,7 +118,7 @@ silently overwritten. Read the current value
 first, prepend the narrower binding, then write the full array back, every existing binding included (each `type: "delivery"` binding too):
 
 ```
-runtime({
+gateway({
   action: "config.patch",
   raw: JSON.stringify({ bindings: [
     { type: "route", agentId: "designer", match: { channel: "telegram", peer: { kind: "direct", id: "555000123" } } },
@@ -134,7 +134,7 @@ Note the narrower binding comes first.
 ### Add an ACP binding for a Discord channel
 
 ```
-runtime({
+gateway({
   action: "config.patch",
   raw: JSON.stringify({ bindings: [
     ...existing,  // every binding config.get returned, each type: "delivery" one included

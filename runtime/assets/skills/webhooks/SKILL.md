@@ -106,7 +106,7 @@ The receipt carries the item `ref` for config and, because `reveal` was requeste
 Patch config with the returned `ref`:
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   hooks: {
     enabled: true,
     token: <ref from the generate receipt>,
@@ -367,7 +367,7 @@ export default function transform(payload, headers) {
 ### Step 3: Add mapping to config
 
 ```
-runtime({ action: "config.patch", raw: JSON.stringify({
+gateway({ action: "config.patch", raw: JSON.stringify({
   hooks: { mappings: [
     {
       match: { path: "github" },
@@ -497,7 +497,7 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
 ### Check if hooks are enabled
 
 ```
-runtime({ action: "config.get", path: "hooks" })
+gateway({ action: "config.get", path: "hooks" })
 ```
 
 `Config path not found: hooks` means the section was never configured -- hooks are simply disabled, not broken. Proceed to Quick Setup.

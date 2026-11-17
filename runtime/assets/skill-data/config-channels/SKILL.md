@@ -261,10 +261,10 @@ Disconnecting a provider for good means removing `channels.<provider>`, which is
 - `updates: { slack: null }` -- nulls are ignored, never deleted. Refused with `no_op_update`.
 - `replace: true` with the other channels listed -- `replace` is per key of `updates`, not per section, so an omitted `slack` is simply left alone.
 
-Use the runtime's root merge-patch, which deletes on null (owner-only; needs the ack flag and a `baseHash` from `config.get`):
+Use the `gateway` tool's root merge-patch, which deletes on null (owner-only; needs the ack flag and a `baseHash` from `config.get`):
 
 ```
-runtime({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
+gateway({ action: "config.patch", raw: "{\"channels\":{\"slack\":null}}",
           acknowledged_skills_loaded: true, baseHash: "<from config.get>" })
 ```
 
