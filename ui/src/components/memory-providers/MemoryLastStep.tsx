@@ -11,13 +11,13 @@ import { memoryKeptAt, memoryLeavesLine, memoryUseLine } from "@/lib/memory-prov
 
 /**
  * The last step of adding a memory account, the same step every account has
- * (routing experience, section 05): what it will be used for, how it bills,
- * and a switch. A memory account has one use, Memory. One that can bill was
- * added as "only when you pick it", so nothing is used by itself until the
- * operator chooses: "Use automatically" always turns it on, whatever the switch
- * shows (the buttons decide, so the words never surprise), with a line above
- * the buttons saying that one use bills per use, and "Use it only when I pick
- * it" keeps it where it is. Closing early writes nothing, so the account's row
+ * (routing experience, section 05): what it will be used for and how it bills.
+ * A memory account has one use, Memory, and so no switch: the two buttons are
+ * the choice, and a switch beside them would change nothing. One that can bill
+ * was added as "only when you pick it", so nothing is used by itself until the
+ * operator chooses: "Use automatically" turns it on, with a line above the
+ * buttons saying that one use bills per use, and "Use it only when I pick it"
+ * keeps it where it is. Closing early writes nothing, so the account's row
  * offers this step again. One that bills nothing is used automatically already
  * and has only "Use automatically".
  */
@@ -34,8 +34,6 @@ export function MemoryLastStep({
   const gateway = useGateway();
   const refreshAccounts = useRefreshMemoryAccounts();
   const canBill = billingCanCost(account.bills);
-  // On where no plan covers Memory, which is always. The switch is a preview: the two buttons decide.
-  const [on, setOn] = useState(true);
   const [saving, setSaving] = useState<"done" | "picked" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const leaves = memoryLeavesLine(account);
@@ -80,11 +78,8 @@ export function MemoryLastStep({
         <UsedForList label={`What ${account.name} will be used for`}>
           <UsedForRowLine
             row={{ kind: "memory", phrase: account.bills }}
-            on={on}
             accountName={account.name}
-            note={on ? memoryUseLine(account) : "Off: its memories are used only when a search names them."}
-            disabled={saving !== null || !canBill}
-            onChange={setOn}
+            note={memoryUseLine(account)}
           />
         </UsedForList>
         <div className="space-y-1 text-xs text-muted-foreground">

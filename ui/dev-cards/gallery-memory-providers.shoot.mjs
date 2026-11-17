@@ -127,7 +127,7 @@ for (const theme of ["light", "dark"]) {
       // The last step of adding Fold.
       await page.goto(url(theme, "&page=last-step"), { waitUntil: "networkidle" });
       await page.waitForSelector("body[data-gallery-ready]");
-      await page.locator("[data-memory-last-step] [role='switch']").waitFor();
+      await page.locator("[data-memory-last-step]").getByRole("button", { name: "Use automatically" }).waitFor();
       await shoot("last-step");
     } catch (error) {
       failures += 1;

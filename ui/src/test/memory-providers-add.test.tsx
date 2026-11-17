@@ -155,11 +155,13 @@ describe("the Memory group of the Add an account dialog", () => {
     );
   });
 
-  it("Use automatically saves Memory as automatic whatever its switch shows", async () => {
+  it("Use automatically saves Memory as automatic, and the step has no switch to change that", async () => {
     await connectFold();
     await screen.findByText("Fold is connected");
-    fireEvent.click(screen.getByRole("switch", { name: /^Memory:/ }));
-    expect(screen.getByRole("switch", { name: /^Memory:/ })).toHaveAttribute("aria-checked", "false");
+    // The two buttons are the choice: a switch beside them would change nothing.
+    const step = document.querySelector("[data-memory-last-step]") as HTMLElement;
+    expect(within(step).queryByRole("switch")).toBeNull();
+    expect(within(step).getByText("Memory")).toBeInTheDocument();
     // The button says what it does, and so does the line above it: one use bills.
     expect(screen.getByText("1 use bills per use.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Use automatically" }));

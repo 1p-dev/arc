@@ -29,10 +29,11 @@ export interface UsedForRowLineProps {
   /** The use's name, where it is not a routing kind's ("Memory"). */
   label?: string;
   /** Where the switch stands: the row's place on a page, the person's choice in the last step. */
-  on: boolean;
+  on?: boolean;
   /** Names the switch for assistive technology with the account ("OpenAI API key"). */
   accountName: string;
-  onChange: (on: boolean) => void;
+  /** Without it the row has no switch: a use the last step's two buttons decide (a memory account's one use). */
+  onChange?: (on: boolean) => void;
   disabled?: boolean;
   /** The quiet line under the kind (`usedForNote`): where it comes in the order, or why it is off. */
   note: string;
@@ -47,13 +48,15 @@ export function UsedForRowLine({ row, label: ownLabel, on, accountName, onChange
       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-2 [@container_usedfor_(min-width:30rem)]:grid-cols-[9rem_minmax(0,1fr)_auto]"
     >
       <span className="col-start-1 row-start-1 min-w-0 truncate text-sm font-medium text-foreground">{label}</span>
-      <Switch
-        checked={on}
-        disabled={disabled}
-        onCheckedChange={onChange}
-        aria-label={`${label}: use ${accountName} automatically`}
-        className="relative col-start-2 row-start-1 justify-self-end before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] [@container_usedfor_(min-width:30rem)]:col-start-3"
-      />
+      {onChange ? (
+        <Switch
+          checked={on === true}
+          disabled={disabled}
+          onCheckedChange={onChange}
+          aria-label={`${label}: use ${accountName} automatically`}
+          className="relative col-start-2 row-start-1 justify-self-end before:absolute before:-inset-x-1 before:-inset-y-2.5 before:content-[''] [@container_usedfor_(min-width:30rem)]:col-start-3"
+        />
+      ) : null}
       <div
         className="col-span-2 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground [@container_usedfor_(min-width:30rem)]:col-span-1 [@container_usedfor_(min-width:30rem)]:col-start-2 [@container_usedfor_(min-width:30rem)]:row-start-1"
       >
