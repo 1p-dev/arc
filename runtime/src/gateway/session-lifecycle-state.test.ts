@@ -3,6 +3,7 @@ import {
   deriveGatewaySessionLifecycleSnapshot,
   derivePersistedSessionLifecyclePatch,
   liftsHalt,
+  resolveRunStarter,
   resolveTurnSenderSession,
 } from "./session-lifecycle-state.js";
 
@@ -292,5 +293,40 @@ describe("the session an input is from", () => {
   it("is no session for a timer or a callback, which carry neither", () => {
     expect(resolveTurnSenderSession({})).toBeUndefined();
     expect(resolveTurnSenderSession(undefined)).toBeUndefined();
+  });
+});
+
+// Who started a run, as the notice of its end reads it (agents/session-end-notice.ts).
+describe("who started a run", () => {
+  const CHILD = "agent:general:subagent:a2a-child";
+
+  it("is someone outside for the operator's own message, a contact or app, and another installation's agent", () => {
+    expect(resolveRunStarter({ inputProvenance: { kind: "external_user" } })).toEqual({ outside: true });
+    expect(resolveRunStarter({ inputProvenance: { kind: "remote_peer" } })).toEqual({ outside: true });
+  });
+
+  it("is the session whose message it was", () => {
+    expect(
+      resolveRunStarter({ inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:subagent:lead" } }),
+    ).toEqual({ sessionKey: "agent:main:subagent:lead" });
+  });
+
+  // Live on the dev host (2026-11-17): a worker's end woke its manager, and the
+  // manager's turn on that news then woke the session above it.
+  it("is the session below whose end or progress the run was started on, so news of it does not climb the tree", () => {
+    expect(
+      resolveRunStarter({ inputSystemEntry: { type: "session-end", data: { sessionKey: CHILD, outcome: "ended" } } }),
+    ).toEqual({ sessionKey: CHILD });
+    expect(
+      resolveRunStarter({
+        inputSystemEntry: { type: "acp-progress", data: { childSessionKey: CHILD, event: "complete" } },
+      }),
+    ).toEqual({ sessionKey: CHILD });
+  });
+
+  it("is nobody for a timer, a callback or a restart's resume", () => {
+    expect(resolveRunStarter({ inputSystemEntry: { type: "timer-callback", data: {} } })).toBeUndefined();
+    expect(resolveRunStarter({ inputSystemEntry: { type: "gateway-restart" } })).toBeUndefined();
+    expect(resolveRunStarter(undefined)).toBeUndefined();
   });
 });

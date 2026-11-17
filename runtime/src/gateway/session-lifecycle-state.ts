@@ -5,6 +5,7 @@ import type { AgentEventPayload } from "../infra/agent-events.js";
 import { lifecycleEndOf, writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
+import type { InputSystemEntry } from "../sessions/system-entry.js";
 import type { TeamChatRecord } from "../sessions/team-chat.js";
 import { isTeammateSession, noticeGatewaySessionEnd } from "./session-end-notices.js";
 import { loadSessionEntry } from "./session-utils.js";
@@ -230,19 +231,35 @@ export function resolveTurnSenderSession(input?: {
 }
 
 /**
+ * The session below whose news a system entry is: a session-end line names the
+ * session that ended, and a harness's progress (`acp-progress`) its child.
+ */
+function childOfSystemEntry(entry: Pick<InputSystemEntry, "type" | "data"> | undefined): string | undefined {
+  const child = entry?.type === "session-end" ? entry.data?.sessionKey : entry?.data?.childSessionKey;
+  return typeof child === "string" && child.trim() ? child.trim() : undefined;
+}
+
+/**
  * Who started a run, from what its input carried: someone outside the tree
  * speaking in that chat (the operator's own message, a contact, an app on the
- * API, another installation's agent), else the session whose message it was.
- * A timer, a callback and a restart's resume have neither.
+ * API, another installation's agent), else the session whose message it was,
+ * else the session below whose news started it. A timer, a callback and a
+ * restart's resume have none. A manager's turn on news of a session below it
+ * is that session's, as a turn its message starts is: told as the manager's own
+ * work, a worker's end woke the manager, and the manager's reply to it woke
+ * the one above, and so up the tree (the dev host, 2026-11-17).
  */
 export function resolveRunStarter(
-  input?: Parameters<typeof resolveTurnSenderSession>[0] & { inputProvenance?: Pick<InputProvenance, "kind"> },
+  input?: Parameters<typeof resolveTurnSenderSession>[0] & {
+    inputProvenance?: Pick<InputProvenance, "kind">;
+    inputSystemEntry?: Pick<InputSystemEntry, "type" | "data">;
+  },
 ): RunStarter | undefined {
   const kind = input?.inputProvenance?.kind;
   if (kind === "external_user" || kind === "remote_peer") {
     return { outside: true };
   }
-  const sessionKey = resolveTurnSenderSession(input);
+  const sessionKey = resolveTurnSenderSession(input) ?? childOfSystemEntry(input?.inputSystemEntry);
   return sessionKey ? { sessionKey } : undefined;
 }
 
