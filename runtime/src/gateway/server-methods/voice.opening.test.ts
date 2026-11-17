@@ -239,7 +239,7 @@ describe("a reconnect of a live chained call", () => {
     expect((await prepareAndStart({ sttLanguage: "fr" })).connectionCues).toEqual([]);
   });
 
-  it("still resumes a reply the drop cut off: the call keeps its voiceResume mark, and only the cues go", async () => {
+  it("keeps the voiceResume mark a cut-off reply's resume needs: only the cues go", async () => {
     voiceBotCapabilities.add(VOICE_TUNNEL_CAPABILITY_VOICE_RESUME);
     const first = await prepareAndStart({ sttLanguage: "fr" });
     expect(first).toMatchObject({ voiceResume: true, connectionCues: CHAINED_FRENCH });
