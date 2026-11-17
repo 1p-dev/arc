@@ -58,14 +58,14 @@ export function ArcGoAhead({ sessionKey, readOnly = false }: { sessionKey: strin
       aria-describedby={lineId}
       className="border-t border-border px-4 py-3 text-xs"
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
         <h3 id={titleId} className="font-semibold text-foreground">
           Go-ahead for this arc
         </h3>
         <span
           data-arc-go-ahead-state
           className={cn(
-            "flex min-w-0 items-center gap-1 text-right",
+            "flex min-w-0 items-center gap-1",
             approved ? "text-success" : "text-muted-foreground",
           )}
         >

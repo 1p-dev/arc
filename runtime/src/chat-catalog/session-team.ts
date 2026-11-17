@@ -282,10 +282,18 @@ export function readSessionTeam(params: {
   const leads = leadRows.map(build);
   const member = build(current);
   const top = leads[0];
-  if (!top) {
-    member.arcMain = readArcMain(member, rootKey, totalHelpers > 0);
-  } else if (arcMainOnChain(top, leads[1] ?? member)) {
-    top.arcMain = true;
+  if (top) {
+    // A chat with one above it is not the main chat, which clears a flag held from when it was.
+    member.arcMain = false;
+    if (arcMainOnChain(top, leads[1] ?? member)) {
+      top.arcMain = true;
+    }
+  } else {
+    member.arcMain = readArcMain(member, rootKey, cfg, {
+      total: totalHelpers,
+      keys: activeRows.map((row) => row.key),
+      entries: store,
+    });
   }
 
   return {
@@ -371,7 +379,7 @@ export function readSessionTeamTree(params: {
   // rows, which the limit may have cut.
   const top = built.find((row) => row.key === rootKey && !row.parentKey);
   if (top) {
-    top.arcMain = readArcMain(top, rootKey, true);
+    top.arcMain = readArcMain(top, rootKey);
   }
   return { rootKey, rows: built, truncated };
 }

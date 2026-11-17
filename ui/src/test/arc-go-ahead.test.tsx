@@ -194,16 +194,40 @@ describe("the go-ahead, from the team read that tells the browser which chat is 
     expect(container.querySelector("[data-arc-go-ahead]")).toBeNull();
   });
 
-  it("does not appear in a division's lead whose read lists no main chat on its own row", async () => {
-    const { container, gw } = mountTeam(DIVISION_LEAD, {
-      parentKey: MANAGEMENT,
-      depth: 1,
-      role: "child",
-      arcTeam: "div-a1b2",
-      arcTeamsLed: ["div-a1b2"],
-      sessionRole: "manager",
-    });
-    await waitFor(() => expect(gw.request).toHaveBeenCalled());
-    expect(container.querySelector("[data-arc-go-ahead]")).toBeNull();
+  it("does not appear in a division's lead, whose read lists the main chat above it as main", async () => {
+    const request = vi.fn(async () => ({
+      ok: true,
+      payload: {
+        team: {
+          rootKey: MANAGEMENT,
+          depthMax: 1,
+          leads: [row(MANAGEMENT, { arcMain: true })],
+          current: row(DIVISION_LEAD, {
+            parentKey: MANAGEMENT,
+            depth: 1,
+            role: "child",
+            arcTeam: "div-a1b2",
+            arcTeamsLed: ["div-a1b2"],
+            sessionRole: "manager",
+            arcMain: false,
+          }),
+          helpers: { active: [], moreCount: 0 },
+          totalHelpers: 0,
+        },
+      },
+    }));
+    const gw = { status: "connected", request } as unknown as React.ContextType<typeof GatewayContext>;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <GatewayContext.Provider value={gw}>
+          <Panel sessionKey={DIVISION_LEAD} />
+          <ArcGoAhead sessionKey={MANAGEMENT} />
+        </GatewayContext.Provider>
+      </QueryClientProvider>,
+    );
+    // The main chat's panel is the proof the read landed; the division lead's own draws none beside it.
+    await waitFor(() => expect(container.querySelectorAll("[data-arc-go-ahead]")).toHaveLength(1));
+    expect(request).toHaveBeenCalledWith("session_team.get", { sessionKey: DIVISION_LEAD });
   });
 });

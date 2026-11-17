@@ -69,6 +69,19 @@ function seed(key: string, params: { leadKey?: string; agoMs?: number; deleted?:
     );
 }
 
+/** Put a chat under another one in the catalogue, as a move does. */
+function relead(key: string, leadKey: string, rootKey: string): void {
+  const sql = "UPDATE session_index SET leadKey = ?, rootKey = ? WHERE sessionKey = ?";
+  getChatCatalogDb().prepare(sql).run(leadKey, rootKey, key);
+}
+
+/** Make a chat's last message and creation older, so the window of recent helpers no longer holds it. */
+function age(key: string, agoMs: number): void {
+  const stamp = new Date(NOW - agoMs).toISOString();
+  const sql = "UPDATE session_index SET lastTextAt = ?, createdAt = ? WHERE sessionKey = ?";
+  getChatCatalogDb().prepare(sql).run(stamp, stamp, key);
+}
+
 function entry(key: string, fields: Partial<SessionEntry>): void {
   entries.set(key, { sessionId: `sid-${key}`, updatedAt: NOW, ...fields } as SessionEntry);
 }
@@ -158,14 +171,46 @@ describe("arcMain on a team read", () => {
     expect(readSessionTeam({ sessionKey: MAIN, now: NOW }).current?.arcMain).toBe(true);
   });
 
-  it("is not said of a division's lead or a worker, which have a chat above them", () => {
+  it("says false of a chat that now has one above it, which clears a flag held from when it was the top", () => {
+    newShapeArc();
+    const above = "agent:main:chat:above";
+    seed(above);
+    relead(MAIN, above, above);
+    expect(readSessionTeam({ sessionKey: MAIN, now: NOW }).current?.arcMain).toBe(false);
+  });
+
+  it("is false when the chat's own row says a session started it, though the catalogue has no lead for it", () => {
+    newShapeArc();
+    entry(MAIN, { spawnedBy: "agent:main:chat:other" });
+    expect(readSessionTeam({ sessionKey: MAIN, now: NOW }).current?.arcMain).toBe(false);
+  });
+
+  it("says nothing, not false, when a report's row could not be read and none led", () => {
+    seed(MAIN);
+    // Recent, so the window holds it: the read has it in hand and no entry for it.
+    seed(HELPER, { leadKey: MAIN });
+    expect(readSessionTeam({ sessionKey: MAIN, now: NOW }).current?.arcMain).toBeUndefined();
+    // Quiet for three days, so only the catalogue scan reaches it.
+    age(HELPER, 3 * DAY_MS);
+    expect(readSessionTeam({ sessionKey: MAIN, now: NOW }).current?.arcMain).toBeUndefined();
+  });
+
+  it("reads exactly one full page of plain reports as none leading", () => {
+    seed(MAIN);
+    for (let i = 0; i < 100; i += 1) {
+      const key = `agent:main:subagent:p${String(i).padStart(3, "0")}`;
+      seed(key, { leadKey: MAIN, agoMs: 2 * DAY_MS });
+      entry(key, { spawnedBy: MAIN });
+    }
+    expect(readSessionTeam({ sessionKey: MAIN, now: NOW }).current?.arcMain).toBe(false);
+  });
+
+  it("is false for a division's lead or a worker, which have a chat above them", () => {
     newShapeArc();
     seed(WORKER, { leadKey: MANAGER });
     entry(WORKER, { reportsTo: MANAGER, role: "worker", arcTeam: "leaflet-3f9a1c2e77b0" });
-    const manager = readSessionTeam({ sessionKey: MANAGER, now: NOW });
-    expect(manager.current?.arcMain).toBeUndefined();
-    const worker = readSessionTeam({ sessionKey: WORKER, now: NOW });
-    expect(worker.current?.arcMain).toBeUndefined();
+    expect(readSessionTeam({ sessionKey: MANAGER, now: NOW }).current?.arcMain).toBe(false);
+    expect(readSessionTeam({ sessionKey: WORKER, now: NOW }).current?.arcMain).toBe(false);
   });
 });
 
@@ -179,6 +224,30 @@ describe("arcMain on the top of a lead chain", () => {
       expect(team.leads[0]?.key).toBe(MAIN);
       expect(team.leads[0]?.arcMain).toBe(true);
     }
+  });
+
+  it("proves it from a third level down as well, through the chain's chat that reports to the top", () => {
+    newShapeArc();
+    const deeper = "agent:main:subagent:deeper";
+    seed(WORKER, { leadKey: MANAGER });
+    entry(WORKER, { reportsTo: MANAGER, role: "worker", arcTeam: "leaflet-3f9a1c2e77b0" });
+    seed(deeper, { leadKey: WORKER });
+    entry(deeper, { reportsTo: WORKER, role: "worker", arcTeam: "leaflet-3f9a1c2e77b0" });
+    const team = readSessionTeam({ sessionKey: deeper, now: NOW });
+    expect(team.leads.map((lead) => lead.key)).toEqual([MAIN, MANAGER, WORKER]);
+    expect(team.leads[0]?.arcMain).toBe(true);
+    expect(team.current?.arcMain).toBe(false);
+  });
+
+  it("does not take a division led further down for one below the top", () => {
+    seed(MAIN);
+    seed(HELPER, { leadKey: MAIN });
+    entry(HELPER, { spawnedBy: MAIN });
+    seed(MANAGER, { leadKey: HELPER });
+    entry(MANAGER, { reportsTo: HELPER, role: "manager", arcTeam: "div-a1b2", arcTeamsLed: ["div-a1b2"] });
+    const team = readSessionTeam({ sessionKey: MANAGER, now: NOW });
+    expect(team.leads.map((lead) => lead.key)).toEqual([MAIN, HELPER]);
+    expect(team.leads[0]?.arcMain).toBeUndefined();
   });
 
   it("says nothing, not false, when the chain does not show a division below the top", () => {
