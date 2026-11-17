@@ -425,6 +425,36 @@ describe("a file pin is held to the workspace", () => {
   });
 });
 
+// Skills tell a session to write files by full path, so it pins by full path.
+describe("a file named by its full path", () => {
+  it("inside the session's workspace is pinned in its relative form, and the relative spelling is the same pin", async () => {
+    const added = await call(
+      WORKER,
+      { action: "add", kind: "file", value: path.join(workspace, "arc", "KEEP.md") },
+      TIMER,
+    );
+    expect(added.details).toMatchObject({ pin: { kind: "file", value: "arc/KEEP.md" } });
+    expect(row(WORKER)?.pins?.map((pin) => pin.value)).toEqual(["arc/KEEP.md"]);
+
+    const again = await call(WORKER, { action: "add", kind: "file", value: "arc/KEEP.md" }, TIMER);
+    expect(again.details.alreadyPinned).toBe(true);
+    expect(row(WORKER)?.pins).toHaveLength(1);
+  });
+
+  it("outside it is refused, and nothing is pinned", async () => {
+    const outside = path.join(tempRoot, "outside.md");
+    fs.writeFileSync(outside, "TOKEN=hunter2");
+    const result = await call(WORKER, { action: "add", kind: "file", value: outside }, TIMER);
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("is absolute and outside the session's workspace"),
+    });
+    expect(JSON.stringify(result.details)).not.toContain("hunter2");
+    expect(row(WORKER)?.pins).toBeUndefined();
+  });
+});
+
 describe("who may pin", () => {
   // Coordinator ruling, 2026-11-10: who sent the turn decides, not where the session sits.
   it("an arc main chat woken by a timer pins for itself", async () => {

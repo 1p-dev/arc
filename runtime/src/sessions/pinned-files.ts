@@ -7,14 +7,24 @@
  * system prompt.
  *
  * This module is the boundary: what a pin may look like before anything is
- * read. A pin is a plain path relative to the session's workspace, written the
- * same way on every host. Nothing is decoded, expanded or resolved here, so a
- * name either passes as written or is refused with the reason; the read
- * (`pinned-file-read.ts`) still confines it to the workspace on disk.
+ * read. A pin is stored as a plain path relative to the session's workspace,
+ * written the same way on every host. Nothing is decoded, expanded or resolved
+ * by the rules below, so a name either passes as written or is refused with
+ * the reason; the read (`pinned-file-read.ts`) still confines it to the
+ * workspace on disk.
+ *
+ * A creator may name a file by its full path, as the skills tell it to write
+ * files. That cannot be judged by those rules, because the session's
+ * workspace is not known where a start checks its arguments; the add judges it
+ * (`workspaceRelativePin`): inside the workspace it is stored in the relative
+ * form, outside it is refused.
  *
  * A file changes by editing it and telling the session; the next delivery
  * after a compaction reads it again.
  */
+
+import path from "node:path";
+import { relativeWithin } from "../canon/paths.js";
 
 /** Files and texts pinned to one session together (operator, 2026-11-10: "make it 20"). */
 export const MAX_PINS = 20;
@@ -56,7 +66,7 @@ export function pinnedPathRefusal(pin: string): string | undefined {
   if (pin.includes("\\")) {
     return "contains a backslash: separate folders with /";
   }
-  if (pin.startsWith("/") || /^[A-Za-z]:/.test(pin)) {
+  if (isAbsolutePin(pin)) {
     return "is absolute: name it relative to the workspace";
   }
   if (RESERVED_NAME_CHARACTERS.test(pin)) {
@@ -73,13 +83,9 @@ export function pinnedPathRefusal(pin: string): string | undefined {
   if (/%[0-9A-Fa-f]{2}/.test(pin)) {
     return "is percent-encoded: write the name as it is on disk";
   }
-  // Compared in compatibility form too, so a full-width "．．" cannot pass as a
-  // folder name and mean ".." to some later reader.
   const segments = pin.split("/");
-  if (
-    segments.some((segment) => [segment, segment.normalize("NFKC")].some((s) => s === "" || s === "." || s === ".."))
-  ) {
-    return 'has an empty, "." or ".." segment';
+  if (hasUnsafeSegment(segments)) {
+    return UNSAFE_SEGMENT;
   }
   // Windows drops a trailing space or dot, so `.env ` and `.env.` open `.env`.
   if (segments.some((segment) => /[ .]$/.test(segment))) {
@@ -89,6 +95,73 @@ export function pinnedPathRefusal(pin: string): string | undefined {
     return "names an environment file, which holds secrets";
   }
   return undefined;
+}
+
+const UNSAFE_SEGMENT = 'has an empty, "." or ".." segment';
+
+/**
+ * An empty, "." or ".." segment, compared in compatibility form too, so a
+ * full-width "．．" cannot pass as a folder name and mean ".." to some later
+ * reader.
+ */
+function hasUnsafeSegment(segments: readonly string[]): boolean {
+  return segments.some((segment) =>
+    [segment, segment.normalize("NFKC")].some((s) => s === "" || s === "." || s === ".."),
+  );
+}
+
+/** A path that starts at a root (`/…` or a drive) instead of in the workspace. */
+export function isAbsolutePin(pin: string): boolean {
+  return pin.startsWith("/") || /^[A-Za-z]:/.test(pin);
+}
+
+/**
+ * What can be refused about an absolute pin before the workspace it is judged
+ * against is known: whatever its root, a control character or a segment that
+ * steps, repeats or is empty after the root can never be inside it. The root
+ * is the first segment (empty for "/…", the drive for "C:/…").
+ */
+function absolutePinRefusal(pin: string): string | undefined {
+  if (pin.length > MAX_PINNED_PATH_LENGTH) {
+    return `is longer than ${MAX_PINNED_PATH_LENGTH} characters`;
+  }
+  // oxlint-disable-next-line no-control-regex -- a control character in a pinned path is what this refuses.
+  if (/[\u0000-\u001f\u007f]/.test(pin)) {
+    return "contains a control character";
+  }
+  return hasUnsafeSegment(pin.split(/[\\/]/).slice(1)) ? UNSAFE_SEGMENT : undefined;
+}
+
+export type WorkspacePin = { ok: true; pin: string } | { ok: false; refusal: string };
+
+/**
+ * A pin in its stored form: a relative path is as written, and an absolute one
+ * is taken as relative when it is inside `root`, the session's workspace,
+ * judged by the canon's own comparison (`canon/paths.ts`, which also reads
+ * the same folder reached through a link as inside it) and refused when it is
+ * not. What it is written as is checked first, so a path that steps or repeats
+ * is refused even where it would resolve back inside; what remains after the
+ * workspace meets every rule of `pinnedPathRefusal`.
+ */
+export function workspaceRelativePin(pin: string, root: string): WorkspacePin {
+  if (!isAbsolutePin(pin)) {
+    return { ok: true, pin };
+  }
+  const written = absolutePinRefusal(pin);
+  if (written) {
+    return { ok: false, refusal: written };
+  }
+  // A drive path on a host with no drives names nothing here.
+  const within = path.isAbsolute(pin) ? relativeWithin(root, pin) : null;
+  if (within === null) {
+    return { ok: false, refusal: "is absolute and outside the session's workspace: name it relative to the workspace" };
+  }
+  if (within === "") {
+    return { ok: false, refusal: "is the workspace itself: name a file in it" };
+  }
+  const relative = path.sep === "/" ? within : within.replaceAll(path.sep, "/");
+  const refusal = pinnedPathRefusal(relative);
+  return refusal ? { ok: false, refusal } : { ok: true, pin: relative };
 }
 
 /**
@@ -105,7 +178,8 @@ function isEnvironmentFileName(segment: string): boolean {
 
 /**
  * Validate a creator's `pinnedFiles` at the boundary: an array of plain
- * workspace paths, trimmed, de-duplicated in order, at most `MAX_PINS`.
+ * workspace paths (or absolute ones, judged later), trimmed, de-duplicated in
+ * order, at most `MAX_PINS`.
  * Absent, null and empty mean no pins.
  */
 export function readPinnedFiles(raw: unknown): PinnedFilesRead {
@@ -121,7 +195,8 @@ export function readPinnedFiles(raw: unknown): PinnedFilesRead {
       return { ok: false, message: "pinnedFiles must contain only workspace file paths" };
     }
     const pin = item.trim();
-    const refusal = pinnedPathRefusal(pin);
+    // An absolute pin is judged against the session's workspace once it is known (`workspaceRelativePin`).
+    const refusal = isAbsolutePin(pin) ? absolutePinRefusal(pin) : pinnedPathRefusal(pin);
     if (refusal) {
       return { ok: false, message: `pinnedFiles: ${JSON.stringify(pin.slice(0, 80))} ${refusal}` };
     }

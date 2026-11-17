@@ -121,6 +121,29 @@ describe("pins.add, pins.list and pins.remove", () => {
     expect(refused.result?.message).not.toMatch(/\bpins?\b|action=/i);
   });
 
+  it("a file named by its full path inside the workspace is pinned as its relative path", async () => {
+    const full = path.join(tempRoot, "workspace", "arc", "DIRECTIVE.md");
+    const added = await call(M.add, { sessionKey: WORKER, kind: "file", value: full });
+    expect(added.result).toMatchObject({ ok: true, pin: { kind: "file", value: "arc/DIRECTIVE.md" } });
+    expect(loadSessionEntry(WORKER).entry?.pins?.map((pin) => pin.value)).toEqual(["arc/DIRECTIVE.md"]);
+
+    // Then the relative spelling is the same pin.
+    const again = await call(M.add, { sessionKey: WORKER, kind: "file", value: "arc/DIRECTIVE.md" });
+    expect(again.result).toMatchObject({ ok: true, alreadyPinned: true });
+  });
+
+  it("a file named by its full path outside the workspace is refused, and nothing is pinned", async () => {
+    const outside = path.join(tempRoot, "outside.md");
+    fs.writeFileSync(outside, "Not for the session.\n");
+    const refused = await call(M.add, { sessionKey: WORKER, kind: "file", value: outside });
+    expect(refused.result).toMatchObject({
+      ok: false,
+      code: "refused",
+      message: expect.stringContaining("is absolute and outside the session's workspace"),
+    });
+    expect(loadSessionEntry(WORKER).entry?.pins).toBeUndefined();
+  });
+
   it("a refusal is an answer with its message", async () => {
     const refused = await call(M.add, { sessionKey: WORKER, kind: "file", value: "../outside.md" });
     expect(refused.result).toMatchObject({ ok: false, code: "refused" });

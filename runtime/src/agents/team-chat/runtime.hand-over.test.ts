@@ -136,7 +136,7 @@ describe("teammate action=start hands over pinned files, texts, skills and tools
 
   it.each([
     ["a traversal", { pinnedFiles: ["../main/DIRECTIVE.md"] }],
-    ["an absolute path", { pinnedFiles: ["/etc/passwd"] }],
+    ["an absolute path that steps out of any workspace", { pinnedFiles: ["/home/node/library/../../etc/passwd"] }],
     ["a skill name that is not one", { skills: ["../evil"] }],
   ])("refuses %s before anything is created", async (_case, extra) => {
     const { execute, applySessionHandOver, operations } = harness();
@@ -145,6 +145,17 @@ describe("teammate action=start hands over pinned files, texts, skills and tools
     expect(result.details).toMatchObject({ status: "error" });
     expect(operations).not.toContain("gateway:sessions.create");
     expect(applySessionHandOver).not.toHaveBeenCalled();
+  });
+
+  // The new session's workspace is not known until its row exists, so a full path is judged by the apply.
+  it("passes an absolute path on for the apply to judge against the new session's workspace", async () => {
+    const { execute, applySessionHandOver } = harness();
+    const result = await execute(start({ pinnedFiles: ["/home/node/.1p/workspaces/library/arc/PLAN.md"] }));
+
+    expect(result.details).toMatchObject({ status: "accepted" });
+    expect(applySessionHandOver.mock.calls[0][0]).toMatchObject({
+      handOver: { pinnedFiles: ["/home/node/.1p/workspaces/library/arc/PLAN.md"] },
+    });
   });
 
   it("a start without them applies nothing", async () => {

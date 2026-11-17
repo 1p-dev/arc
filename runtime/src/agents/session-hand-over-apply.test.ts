@@ -274,6 +274,97 @@ describe("teammate start's hand-over", () => {
     expect(!applied.ok && applied.message).toContain("coding-harness session");
   });
 
+  // Skills tell a session to write files by full path, so it pins them by full path.
+  describe("a file named by its full path", () => {
+    const full = (...parts: string[]) => path.join(tempRoot, "workspace", ...parts);
+
+    it("inside the session's workspace is pinned in its relative form, and read from there", async () => {
+      await setUp();
+      const applied = await handOver({ pinnedFiles: [full("arc", "DIRECTIVE.md")] });
+
+      expect(applied).toEqual({ ok: true });
+      const entry = loadSessionEntry(NEW).entry;
+      expect(entry?.pins?.map((pin) => pin.value)).toEqual(["arc/DIRECTIVE.md"]);
+      expect((await preparePinnedFiles({ cfg, sessionKey: NEW, entry }))?.text).toContain("Write the release notes.");
+    });
+
+    it("the same file named by its full path and its relative path is one pin", async () => {
+      await setUp();
+      const applied = await handOver({ pinnedFiles: [full("arc", "DIRECTIVE.md"), "arc/DIRECTIVE.md"] });
+
+      expect(applied).toEqual({ ok: true });
+      expect(loadSessionEntry(NEW).entry?.pins).toHaveLength(1);
+    });
+
+    it("outside the workspace is refused, naming it and what to do, and nothing is pinned", async () => {
+      await setUp();
+      fs.writeFileSync(path.join(tempRoot, "outside.md"), "Not for the session.\n");
+      const outside = path.join(tempRoot, "outside.md");
+      const applied = await handOver({ pinnedFiles: ["arc/DIRECTIVE.md", outside] });
+
+      expect(applied).toEqual({
+        ok: false,
+        message: `${JSON.stringify(outside)} is absolute and outside the session's workspace: name it relative to the workspace. No session was created.`,
+      });
+      expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
+    });
+
+    it("a path that climbs out of the workspace after its folder is refused, though it starts inside", async () => {
+      await setUp();
+      const applied = await handOver({ pinnedFiles: [`${full("arc")}/../../outside.md`] });
+
+      expect(!applied.ok && applied.message).toContain('has an empty, "." or ".." segment');
+      expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
+    });
+
+    // Counted once: two spellings of an 80 KB file would be 160 KB, past the 150 KB a session may hold.
+    it("the same file named both ways is weighed once", async () => {
+      await setUp();
+      fs.writeFileSync(full("arc", "BIG.md"), "b".repeat(80 * 1024));
+      const applied = await handOver({ pinnedFiles: [full("arc", "BIG.md"), "arc/BIG.md"] });
+
+      expect(applied).toMatchObject({ ok: true, warning: expect.stringContaining("past 64 KB") });
+      expect(loadSessionEntry(NEW).entry?.pins).toHaveLength(1);
+    });
+
+    it("a text that starts with a slash is not a path, and stays as written", async () => {
+      await setUp();
+      const applied = await handOver({
+        pinnedFiles: [full("arc", "DIRECTIVE.md")],
+        pinnedText: ["/etc is not a path here."],
+      });
+
+      expect(applied).toEqual({ ok: true });
+      expect(loadSessionEntry(NEW).entry?.pins?.map((pin) => pin.value)).toEqual([
+        "arc/DIRECTIVE.md",
+        "/etc is not a path here.",
+      ]);
+    });
+
+    it("is refused for a session that runs in a sandbox, as any file is", async () => {
+      await setUp();
+      rootMock.mockReturnValue({ ok: false, reason: "sandboxed" });
+      const applied = await handOver({ pinnedFiles: [full("arc", "DIRECTIVE.md")] });
+
+      expect(!applied.ok && applied.message).toContain("session that runs in a sandbox");
+    });
+
+    it("a relative path is stored as written", async () => {
+      await setUp();
+      await handOver({ pinnedFiles: ["arc/DIRECTIVE.md"] });
+
+      expect(loadSessionEntry(NEW).entry?.pins?.map((pin) => pin.value)).toEqual(["arc/DIRECTIVE.md"]);
+    });
+
+    it("is refused for a session with no workspace to read from, as any file is", async () => {
+      await setUp();
+      rootMock.mockReturnValue({ ok: false, reason: "no-workspace" });
+      const applied = await handOver({ pinnedFiles: [full("arc", "DIRECTIVE.md")] });
+
+      expect(!applied.ok && applied.message).toContain("the session has no workspace");
+    });
+  });
+
   it("an empty hand-over writes nothing", async () => {
     await setUp();
     expect(await handOver({})).toEqual({ ok: true });

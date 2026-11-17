@@ -7,6 +7,9 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { resolveSessionModelRef } from "../../gateway/session-utils.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { resolvePinnedFilesRoot } from "../../sessions/pinned-files-root.js";
+import { isAbsolutePin, workspaceRelativePin } from "../../sessions/pinned-files.js";
+import { pinnedFilesRootRefusal } from "../../sessions/session-hand-over.js";
 import {
   isDeliveredPin,
   newPinId,
@@ -37,6 +40,44 @@ export function deliveryRefusal(cfg: PlayerOneConfig, sessionKey: string, entry:
   return provider && isCliProvider(provider, cfg)
     ? `Files and texts cannot be pinned to a session on a CLI-backed model (${provider}): its turns never pass through what delivers them.`
     : undefined;
+}
+
+/**
+ * The files and texts as they are stored: a file named by an absolute path
+ * inside the session's workspace in its relative form, which is what skills
+ * that write files by full path make a session pin. One outside the workspace
+ * is refused, naming it. A session with no workspace to read from is refused
+ * only when a path needs one.
+ */
+export function placeFilePins(
+  ctx: PinContext,
+  entry: SessionEntry,
+  items: readonly DeliveredItem[],
+): { ok: true; items: DeliveredItem[] } | PinsRefusal {
+  if (!items.some((item) => item.kind === "file" && isAbsolutePin(item.value))) {
+    return { ok: true, items: [...items] };
+  }
+  const root = resolvePinnedFilesRoot({
+    cfg: ctx.cfg,
+    sessionKey: ctx.sessionKey,
+    spawnedWorkspaceDir: entry.spawnedWorkspaceDir,
+  });
+  if (!root.ok) {
+    return { ok: false, message: pinnedFilesRootRefusal(root.reason) };
+  }
+  const placed: DeliveredItem[] = [];
+  for (const item of items) {
+    const file = item.kind === "file" ? workspaceRelativePin(item.value, root.root) : undefined;
+    if (file && !file.ok) {
+      return { ok: false, message: `${JSON.stringify(item.value.slice(0, 80))} ${file.refusal}.` };
+    }
+    const stored: DeliveredItem = file ? { kind: "file", value: file.pin } : item;
+    // One file named both ways is one pin, and weighed once.
+    if (!placed.some((held) => held.kind === stored.kind && held.value === stored.value)) {
+      placed.push(stored);
+    }
+  }
+  return { ok: true, items: placed };
 }
 
 /** Each file's and text's size now, read exactly as delivery reads it, in pinned order. */

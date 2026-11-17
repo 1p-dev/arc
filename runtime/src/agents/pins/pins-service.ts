@@ -38,6 +38,7 @@ import {
   deliveryRefusal,
   type DeliveredItem,
   type PinSize,
+  placeFilePins,
   removeDeliveredPin,
   writeDeliveredPins,
 } from "./pins-files.js";
@@ -151,17 +152,23 @@ type Weighed = { label: string; bytes: number };
 
 /**
  * Files and texts to add: each must be able to reach the session, and each
- * file must read from its workspace. Those not pinned yet, weighed.
+ * file must read from its workspace. Those not pinned yet, weighed, and all
+ * of them as they are stored (a file by its path in the workspace).
  */
 async function weighDelivered(
   ctx: PinContext,
   entry: SessionEntry,
-  items: readonly DeliveredItem[],
-): Promise<{ ok: true; fresh: Weighed[] } | PinsRefusal> {
+  asked: readonly DeliveredItem[],
+): Promise<{ ok: true; fresh: Weighed[]; items: DeliveredItem[] } | PinsRefusal> {
   const refused = deliveryRefusal(ctx.cfg, ctx.sessionKey, entry);
   if (refused) {
     return { ok: false, message: refused };
   }
+  const placed = placeFilePins(ctx, entry, asked);
+  if (!placed.ok) {
+    return placed;
+  }
+  const { items } = placed;
   const badPath = items.find((item) => item.kind === "file" && pinnedPathRefusal(item.value));
   if (badPath) {
     return { ok: false, message: `${JSON.stringify(badPath.value.slice(0, 80))} ${pinnedPathRefusal(badPath.value)}.` };
@@ -182,6 +189,7 @@ async function weighDelivered(
   const held = readSessionPins(entry);
   return {
     ok: true,
+    items,
     fresh: items
       .filter((item) => !held.some((pin) => samePin(pin, item)))
       .map((item) => ({
@@ -204,7 +212,10 @@ async function addCounted(
   skillNames: readonly string[],
   atStart = false,
 ): Promise<{ ok: true; pins: SessionPin[]; fresh: number; warning?: string } | PinsRefusal> {
-  const weighed = items.length > 0 ? await weighDelivered(ctx, entry, items) : { ok: true as const, fresh: [] };
+  const weighed =
+    items.length > 0
+      ? await weighDelivered(ctx, entry, items)
+      : { ok: true as const, fresh: [], items: [] as DeliveredItem[] };
   if (!weighed.ok) {
     return weighed;
   }
@@ -230,7 +241,7 @@ async function addCounted(
     return verdict;
   }
   const written =
-    items.length > 0 ? await writeDeliveredPins(ctx, items) : { ok: true as const, added: [], existing: [] };
+    items.length > 0 ? await writeDeliveredPins(ctx, weighed.items) : { ok: true as const, added: [], existing: [] };
   if (!written.ok) {
     return written;
   }
