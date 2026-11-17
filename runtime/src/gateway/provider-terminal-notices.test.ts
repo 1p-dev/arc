@@ -128,7 +128,7 @@ describe("provider terminal notices (#453)", () => {
     });
     expect(String(entry.text)).toBe(
       "Claude (FRANK) has not been able to refresh its sign-in for 25 hours. The provider has not said the sign-in " +
-        "is dead, so Player One keeps retrying every hour. If it does not recover, reconnect it under Admin → Accounts.",
+        "is dead, so Arc keeps retrying every hour. If it does not recover, reconnect it under Admin → Accounts.",
     );
     expect(JSON.stringify(entry.data)).not.toContain("aabbccdd11223344");
     uninstall();

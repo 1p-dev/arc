@@ -269,7 +269,7 @@ export class AgentCardProtectedError extends ContactCardProtectedError {
         ? "This is an agent's own contact card; it goes when the agent is deleted. Rename the agent by editing the card's name."
         : action === "change"
           ? "This is an agent's own contact card; it stays an agent in the main list. Edit its name, description or picture instead."
-          : `The '${AGENT_CARD_CHANNEL}' channel links a card to its agent; only Player One writes it.`,
+          : `The '${AGENT_CARD_CHANNEL}' channel links a card to its agent; only Arc writes it.`,
     );
     this.name = "AgentCardProtectedError";
   }

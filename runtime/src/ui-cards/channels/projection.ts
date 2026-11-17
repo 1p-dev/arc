@@ -1022,7 +1022,7 @@ export function projectCard(card: CardProjectionInput, opts: { limit?: number; l
   const read = readPresses(card);
   if ("reason" in read || read.presses.length > CARD_MAX_BUTTONS) {
     const reason = "reason" in read ? read.reason : "form";
-    const pointer = `${CARD_MARKS[reason]} → ${opts.link ?? "Player One"}`;
+    const pointer = `${CARD_MARKS[reason]} → ${opts.link ?? "Arc"}`;
     const text = readableText(card, Math.max(100, limit - pointer.length - 2));
     return { kind: "link", text: `${text}\n\n${pointer}`, reason };
   }
@@ -1032,7 +1032,7 @@ export function projectCard(card: CardProjectionInput, opts: { limit?: number; l
     if (!value) {
       return {
         kind: "link",
-        text: `${readableText(card, limit)}\n\n${CARD_MARKS.form} → ${opts.link ?? "Player One"}`,
+        text: `${readableText(card, limit)}\n\n${CARD_MARKS.form} → ${opts.link ?? "Arc"}`,
         reason: "form",
       };
     }

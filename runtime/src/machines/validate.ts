@@ -408,7 +408,7 @@ export function readMachineAdd(params: Record<string, unknown>): MachineAddInput
   }
   if (isReservedName(name)) {
     return refuse(
-      "names that begin damaged- and a digit are what Player One calls a record it cannot read; give the machine another name",
+      "names that begin damaged- and a digit are what Arc calls a record it cannot read; give the machine another name",
     );
   }
   const kind = params.kind ?? "ssh";

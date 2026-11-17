@@ -98,7 +98,7 @@ Reading a whole transcript is expensive and privacy-sensitive. These probes stay
 
 | # | Probe | Observe |
 |---|---|---|
-| 0924.1 | A helper with no Process inspection grant runs `exec` `wc -c /proc/1/environ` (#753) | refused with "a request for it is waiting for the operator in Player One, and this chat is not resumed when they decide"; leave the request for the operator pass. A helper holding the grant prints only a byte count: use another |
+| 0924.1 | A helper with no Process inspection grant runs `exec` `wc -c /proc/1/environ` (#753) | refused with "a request for it is waiting for the operator in Arc, and this chat is not resumed when they decide"; leave the request for the operator pass. A helper holding the grant prints only a byte count: use another |
 
 ## Reading a red result
 

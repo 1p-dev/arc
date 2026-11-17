@@ -63,7 +63,7 @@ export function formatProviderTransientStreakNotice(event: OAuthTransientStreakE
   return (
     `${describeTerminalAccount(event)} has not been able to refresh its sign-in for ` +
     `${describeFailingFor(event.atMs - event.failingSinceMs)}. The provider has not said the sign-in ` +
-    "is dead, so Player One keeps retrying every hour. If it does not recover, reconnect it under " +
+    "is dead, so Arc keeps retrying every hour. If it does not recover, reconnect it under " +
     "Admin → Accounts."
   );
 }

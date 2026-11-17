@@ -99,7 +99,7 @@ export function createImportConversationsTool(ctx: ImportToolContext): AnyAgentT
     label: "Import conversations",
     ownerOnly: true,
     description:
-      "Turns conversation files from another assistant (ChatGPT, Claude, any other), written by you in Player One's conversation format into one workspace folder, into a staged and previewed import. Reports each file packed, refused (with what is wrong) or with files left out. " +
+      "Turns conversation files from another assistant (ChatGPT, Claude, any other), written by you in Arc's conversation format into one workspace folder, into a staged and previewed import. Reports each file packed, refused (with what is wrong) or with files left out. " +
       SKILL_HINT,
     parameters: {
       type: "object",

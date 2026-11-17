@@ -384,7 +384,7 @@ describe("chat.appendMessage: the inline user-turn cap", () => {
       error: "inline_user_turn_rejected",
       message:
         `Attempted inline text: ${LIMIT_BYTES + 1} UTF-8 bytes. Limit: ${LIMIT_BYTES} bytes. ` +
-        "Cut the long text, then paste it into the composer again so Player One adds it as a pasted-text attachment.",
+        "Cut the long text, then paste it into the composer again so Arc adds it as a pasted-text attachment.",
       details: {
         inlineUserTurnRejected: true,
         code: "inline_user_turn_rejected",

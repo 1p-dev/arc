@@ -65,7 +65,7 @@ export function getInlineUserTurnRejection(
 }
 
 export function formatInlineUserTurnRejection(rejection: InlineUserTurnRejection): string {
-  return `Attempted inline text: ${rejection.attemptedBytes} UTF-8 bytes. Limit: ${rejection.limitBytes} bytes. Cut the long text, then paste it into the composer again so Player One adds it as a pasted-text attachment.`;
+  return `Attempted inline text: ${rejection.attemptedBytes} UTF-8 bytes. Limit: ${rejection.limitBytes} bytes. Cut the long text, then paste it into the composer again so Arc adds it as a pasted-text attachment.`;
 }
 
 export function buildInlineUserTurnRejectionDetails(

@@ -12,7 +12,7 @@ const STORE_REFUSALS: Readonly<Record<string, string>> = {
   fold_source_project_id_invalid:
     "That is not a Fold project or space id this instance can keep: a Fold Community project is kept by its id, and a fold space by its space id.",
   fold_source_project_id_required: "Name the Fold project or space to connect.",
-  fold_source_endpoint_url_invalid: "That is not a Fold address Player One can use. Check the address.",
+  fold_source_endpoint_url_invalid: "That is not a Fold address Arc can use. Check the address.",
   fold_source_endpoint_url_required: "Enter the Fold address.",
   fold_source_identity_conflict: "That Fold project or space is already connected here as another Fold Source.",
   fold_source_id_conflict: "A Fold Source with that id already exists.",
@@ -39,7 +39,7 @@ export function foldSourcesRefusal(error: unknown, fallback: string): FoldSource
   }
   return new FoldSourcesError(
     fallback,
-    "Player One could not save that Fold connection. Try again, and tell the operator if it keeps failing.",
+    "Arc could not save that Fold connection. Try again, and tell the operator if it keeps failing.",
     code ? { cause: code } : undefined,
   );
 }

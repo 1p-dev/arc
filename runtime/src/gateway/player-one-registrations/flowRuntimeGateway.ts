@@ -102,7 +102,7 @@ const RUNTIME_TOOL_DESCRIPTORS = {
   channel_send: {
     name: "channel_send",
     description:
-      "Send a text message through an already configured Player One channel, such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, Line, or email.",
+      "Send a text message through an already configured Arc channel, such as Telegram, Slack, WhatsApp, Discord, Signal, iMessage, Line, or email.",
     parameters: {
       type: "object",
       required: ["channel", "to", "text"],

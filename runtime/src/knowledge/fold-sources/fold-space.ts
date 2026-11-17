@@ -57,7 +57,7 @@ export function foldSpaceProbeError(error: unknown): FoldSourcesError {
   if (!(error instanceof FoldSpacesError)) {
     return new FoldSourcesError(
       "fold_space_unavailable",
-      "Player One could not reach Fold at that address. Check the query address.",
+      "Arc could not reach Fold at that address. Check the query address.",
     );
   }
   const details = { foldCode: error.code, ...(error.detail ? { foldDetail: error.detail } : {}) };
@@ -86,7 +86,7 @@ export function foldSpaceProbeError(error: unknown): FoldSourcesError {
     default:
       return new FoldSourcesError(
         "fold_space_unavailable",
-        "Player One could not open that fold space. Fold answered with an error.",
+        "Arc could not open that fold space. Fold answered with an error.",
         details,
       );
   }

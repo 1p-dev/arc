@@ -135,7 +135,7 @@ type SurfaceDescriptor = {
 export const SIDEKICK_BROWSER_SURFACE = "sidekick-browser";
 
 const SURFACE_DESCRIPTORS: Record<string, SurfaceDescriptor> = {
-  webchat: { label: "webchat (Player One web app, replies render as markdown)", entryWorthy: false },
+  webchat: { label: "webchat (Arc web app, replies render as markdown)", entryWorthy: false },
   voice: { label: "live voice call (replies are spoken aloud)", entryWorthy: false },
   "site-assist": {
     // Registry-only (NOT entry-worthy): the panel is a passive viewer that adds
@@ -145,7 +145,7 @@ const SURFACE_DESCRIPTORS: Record<string, SurfaceDescriptor> = {
     // (observed: 200+ in one session), which the chat UI then reads as endless
     // incoming activity -- a permanently "loading" thread. The standing
     // [Active surfaces: ...] line still reflects the panel via the registry.
-    label: "site-assist panel (operator is browsing the Player One app with this chat alongside)",
+    label: "site-assist panel (operator is browsing the Arc app with this chat alongside)",
     entryWorthy: false,
   },
   "sidekick-desktop": {

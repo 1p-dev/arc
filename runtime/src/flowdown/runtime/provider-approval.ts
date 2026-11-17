@@ -254,7 +254,7 @@ export function rejectChannelAdapterLifecycle(provider: FlowProvider, op: string
     return;
   }
   throw new Error(
-    `flow.providers.${op} is not supported for channel-adapter providers. ${provider.name} is supervised by the Player One channel adapter; manage it via 1p.json (or the operator-channel-config tool).`,
+    `flow.providers.${op} is not supported for channel-adapter providers. ${provider.name} is supervised by the Arc channel adapter; manage it via 1p.json (or the operator-channel-config tool).`,
   );
 }
 

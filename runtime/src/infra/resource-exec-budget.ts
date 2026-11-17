@@ -214,7 +214,7 @@ function admissionConstraintNote(params: {
     return (
       "Measured cgroup memory leaves insufficient protected headroom " +
       `(working set ${mib(params.containerWorkingSetBytes)} MiB of the ${mib(params.containerLimitBytes)} MiB ` +
-      `this instance can use, with ${mib(params.reserveBytes)} MiB kept back for Player One itself).`
+      `this instance can use, with ${mib(params.reserveBytes)} MiB kept back for Arc itself).`
     );
   }
   if (params.constraint === "policy") {
@@ -225,7 +225,7 @@ function admissionConstraintNote(params: {
       "Both measured cgroup memory and active protected-exec reservations consume the budget " +
       `(${mib(params.activeReservedBytes)} MiB reserved of the ${mib(params.aggregatePoolBytes)} MiB pool; ` +
       `working set ${mib(params.containerWorkingSetBytes)} MiB of ${mib(params.containerLimitBytes)} MiB with ` +
-      `${mib(params.reserveBytes)} MiB kept back for Player One itself).`
+      `${mib(params.reserveBytes)} MiB kept back for Arc itself).`
     );
   }
   if (reservationsConstrain) {
@@ -289,7 +289,7 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
       activeReservedBytes: Math.max(0, params.activeReservedBytes),
       constraint,
       reason:
-        `Command not started: ${mib(availableBytes)} MiB remains in Player One's protected exec ` +
+        `Command not started: ${mib(availableBytes)} MiB remains in Arc's protected exec ` +
         `budget, below the ${mib(minimumBytes)} MiB command minimum. ` +
         `${admissionConstraintNote({
           constraint,
@@ -685,7 +685,7 @@ function timedOutExecMemoryAdmission(
     ...admission,
     waitedMs,
     reason:
-      `Player One waited up to ${waitLabel} for active protected-exec reservations to release, ` +
+      `Arc waited up to ${waitLabel} for active protected-exec reservations to release, ` +
       `but capacity did not become available. ${admission.reason} ` +
       "The command was never started. A later resource status can show fewer reservations " +
       "because it reports the current snapshot, not this earlier admission attempt. " +

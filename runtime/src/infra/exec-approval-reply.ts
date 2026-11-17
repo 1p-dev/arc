@@ -273,7 +273,7 @@ export type ExecApprovalUnavailableReplyParams = {
  * 2026-09-16); the agent is told in its own words
  * (`bash-tools.exec-host-shared.ts`).
  */
-export const EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE = "🔐 ⏳ → Player One";
+export const EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE = "🔐 ⏳ → Arc";
 
 export function getExecApprovalApproverDmNoticeText(): string {
   return "Approval required. I sent the allowed approvers DMs.";

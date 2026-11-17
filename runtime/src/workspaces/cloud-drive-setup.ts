@@ -24,8 +24,8 @@ export function googleDriveSetupInstruction(): string {
     "The operator chose Add Google Drive in Workspaces.",
     "The Google Drive tile explained that folder sync uses Drive read/write access, so this click explicitly selected Drive and read/write.",
     "Load the google-workspace skill and its Drive guidance.",
-    "Set up this Player One instance's Google Workspace connection for Google Drive with read/write access.",
-    "Ask whether they are a Google Workspace or Cloud administrator and whether this is for one Player One instance or several, but do not ask them to choose the service or access level again unless they want to change it.",
+    "Set up this Arc instance's Google Workspace connection for Google Drive with read/write access.",
+    "Ask whether they are a Google Workspace or Cloud administrator and whether this is for one Arc instance or several, but do not ask them to choose the service or access level again unless they want to change it.",
     "Check the existing connection first and expand it when possible.",
     "Guide the operator through enabling the Google Drive API and the tenant-owned OAuth flow with direct links and simple directions; ask for a screenshot if Google Cloud is unclear.",
     "Verify the result with a small Drive read, then tell the operator to return to Workspaces and click Add Google Drive again.",
@@ -37,7 +37,7 @@ export function ownAppSetupInstruction(provider: Exclude<OAuthProvider, "gdrive"
   const { label, adapter } = CLOUD_DRIVE_PROVIDERS[provider];
   return [
     `The operator chose Connect to ${label} in Workspaces.`,
-    `${label} folder sync signs in through the operator's own ${label} app, which they create in ${label}'s developer console; Player One holds no ${label} app of its own.`,
+    `${label} folder sync signs in through the operator's own ${label} app, which they create in ${label}'s developer console; Arc holds no ${label} app of its own.`,
     `Load the cloud-drives skill, then load its cloud-drive-app-${provider} child with skills_load, and follow it in this chat.`,
     `Check for an existing ${label} connection first with the connections tool (adapter ${adapter}) and reuse or reconnect it when there is one.`,
     `Otherwise take this instance's exact redirect URI from connections requirements, guide the operator through creating the app one console page at a time, capture the app secret only through the setup form's secure field, start the connection and wait for its connection-status card.`,

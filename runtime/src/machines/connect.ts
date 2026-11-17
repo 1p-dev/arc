@@ -138,7 +138,7 @@ export function connectionFor(machine: MachineRecord, options: { knownHosts?: Ma
     appendRemoteCommand: `Run it with exec after adding your remote command as ONE more argument, quoted for the local shell, for example ${REMOTE_COMMAND_EXAMPLE}. A single quote inside the command is written '\\''.`,
     notes: [
       "The key is written to a private temporary file for that one command and removed after; do not print or copy it.",
-      "ssh ignores the operator's own ssh config and known_hosts here. The first connection records the server's key in Player One's file for this machine; a later change of key makes the command fail, and that is for the operator to look at.",
+      "ssh ignores the operator's own ssh config and known_hosts here. The first connection records the server's key in Arc's file for this machine; a later change of key makes the command fail, and that is for the operator to look at.",
       `Take a seat first and give it back after: lock, kind shared, resource ${machineSeatResource(machine.name)}.`,
     ],
     skill: "machines",

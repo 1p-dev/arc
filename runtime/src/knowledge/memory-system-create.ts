@@ -144,7 +144,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         workspace_path: {
           type: "string",
           description:
-            'Optional. Absolute path to the Player One workspace this memory system should live in. Omit to use the shared, pinned "Memory systems" workspace (the normal case) — only pass this to place the system in a specific workspace.',
+            'Optional. Absolute path to the Arc workspace this memory system should live in. Omit to use the shared, pinned "Memory systems" workspace (the normal case) — only pass this to place the system in a specific workspace.',
         },
         fold_project: {
           type: "string",

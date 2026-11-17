@@ -73,7 +73,7 @@ export const COLUMNS = [
 
 /** What a damaged row says of itself: fixed words, since anything stored in it is not to be trusted. */
 export const DAMAGED_SENTENCE =
-  "This record's name, address or key reference no longer pass the checks (a restore or an edit outside Player One can do that), so it is not used. Remove it and add the machine again.";
+  "This record's name, address or key reference no longer pass the checks (a restore or an edit outside Arc can do that), so it is not used. Remove it and add the machine again.";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

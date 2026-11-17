@@ -143,8 +143,8 @@ export function newModelsMessage(models: readonly NewAutomaticModel[]): string {
   const list = rest > 0 ? `${named.join(", ")} and ${rest} more` : joinAnd(named);
   const one = models.length === 1;
   return (
-    `New ${one ? "model" : "models"} arrived on accounts Player One uses by itself: ${list}. ` +
-    `Player One may now pick ${one ? "it" : "them"} like the account's other models. ` +
+    `New ${one ? "model" : "models"} arrived on accounts Arc uses by itself: ${list}. ` +
+    `Arc may now pick ${one ? "it" : "them"} like the account's other models. ` +
     `To keep ${one ? "it" : "one"} out, switch it off on its kind's page, such as Agent Models for chat.`
   );
 }
@@ -152,7 +152,7 @@ export function newModelsMessage(models: readonly NewAutomaticModel[]): string {
 /** The chat's first message, sent hidden: the operator's press is the question, and nothing is to be changed. */
 export function newModelsPrompt(models: readonly NewAutomaticModel[]): string {
   return [
-    "I pressed Ask about them on the notice about new models on accounts Player One uses by itself.",
+    "I pressed Ask about them on the notice about new models on accounts Arc uses by itself.",
     "For each model below, use the models tool to tell me in one line what it is good for and how it bills, then say in one sentence where I can switch one off if I want to. Change nothing unless I ask.",
     "",
     "Models:",

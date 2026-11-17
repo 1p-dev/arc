@@ -206,7 +206,7 @@ export function routableKeysMessage(keys: readonly KeptOutKey[]): string {
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   return (
     `${list} ${keys.length === 1 ? "bills" : "bill"} per use, and a subscription serves chat, so ` +
-    `${keys.length === 1 ? "it is" : "they are"} now used for chat only when you pick ${keys.length === 1 ? "it" : "them"}: Player One no longer picks ` +
+    `${keys.length === 1 ? "it is" : "they are"} now used for chat only when you pick ${keys.length === 1 ? "it" : "them"}: Arc no longer picks ` +
     `${keys.length === 1 ? "it" : "them"} by itself or falls over to ${keys.length === 1 ? "it" : "them"} ` +
     "when a subscription is at its limit. They still work when you choose them, and everything no subscription serves is unchanged."
   );

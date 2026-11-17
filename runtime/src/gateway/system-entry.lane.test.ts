@@ -348,7 +348,7 @@ describe("appendSystemEntryInSessionLane", () => {
       message: {
         role: "user",
         content:
-          "[system] Attempted inline text: 30721 UTF-8 bytes. Limit: 30720 bytes. Cut the long text, then paste it into the composer again so Player One adds it as a pasted-text attachment.",
+          "[system] Attempted inline text: 30721 UTF-8 bytes. Limit: 30720 bytes. Cut the long text, then paste it into the composer again so Arc adds it as a pasted-text attachment.",
         idempotencyKey: "turn-1:inline-user-turn-rejected",
         playerOneSystem: {
           type: "inline-user-turn-rejected",

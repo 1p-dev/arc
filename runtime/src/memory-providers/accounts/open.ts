@@ -75,7 +75,7 @@ export async function listAccountServerSpaces(accountId: string, address: Accoun
   } catch {
     throw new FoldSourcesError(
       "fold_server_unavailable",
-      "Player One could not list the projects on that Fold Community server. Check its address and key.",
+      "Arc could not list the projects on that Fold Community server. Check its address and key.",
     );
   }
 }

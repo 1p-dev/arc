@@ -65,7 +65,7 @@ export function formatMemoryPressureLine(snapshot: Pick<ResourceSnapshot, "memor
     gateway &&
     positive(gateway.heapLimitBytes) &&
     gateway.heapUsedBytes >= gateway.heapLimitBytes * HEAP_NEAR_CAP_FRACTION
-      ? `; Player One's own heap is ${mib(gateway.heapUsedBytes)} of its ${mib(gateway.heapLimitBytes)} cap, which is the ceiling the process itself dies at`
+      ? `; Arc's own heap is ${mib(gateway.heapUsedBytes)} of its ${mib(gateway.heapLimitBytes)} cap, which is the ceiling the process itself dies at`
       : "";
   return `${mib(memory.workingSetBytes)} of ${mib(limitBytes)}${pct}${cacheNote}${boundNote}${requestNote}${heapNote}`;
 }

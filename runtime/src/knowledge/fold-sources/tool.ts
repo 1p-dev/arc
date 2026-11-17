@@ -63,14 +63,14 @@ export function createFoldSourcesTool(
     name: "fold_sources",
     label: "Fold Sources",
     description:
-      "List and manage explicitly added custom Fold sources for a Player One project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. A Fold endpoint this instance registers opens with the instance's own credential, so credential_ref is only for another server's Fold, and is then a permanent native credential_ref returned by direct secure browser capture. Raw credentials and legacy vault: tokens are rejected. The current chat project is used by default. To connect a Fold Space (hosted Fold), create with backend \"fold-spaces\", endpoint_url set to the space's query address, fold_project_id set to its space id, optional control_url, and a credential_ref holding a personal access token with the fold area; the space is then searched and read as fold:<space id>. A refusal names what Fold Spaces said and why, so report it as given.",
+      "List and manage explicitly added custom Fold sources for a project. Lists exclude discovered catalogue sources and Fold bindings derived from Memory Spaces and Workspaces. An explicit create may register a non-derived catalogue identity as custom; update, delete and project-link mutations reject non-custom or resource-derived sources. A Fold endpoint this instance registers opens with the instance's own credential, so credential_ref is only for another server's Fold, and is then a permanent native credential_ref returned by direct secure browser capture. Raw credentials and legacy vault: tokens are rejected. The current chat project is used by default. To connect a Fold Space (hosted Fold), create with backend \"fold-spaces\", endpoint_url set to the space's query address, fold_project_id set to its space id, optional control_url, and a credential_ref holding a personal access token with the fold area; the space is then searched and read as fold:<space id>. A refusal names what Fold Spaces said and why, so report it as given.",
     parameters: {
       type: "object",
       properties: {
         action: { type: "string", enum: ["list", "create", "update", "delete"] },
         project: {
           type: "string",
-          description: "Player One project id or exact name. Defaults to the current chat project.",
+          description: "Project id or exact name. Defaults to the current chat project.",
         },
         query: {
           type: "string",
@@ -79,7 +79,7 @@ export function createFoldSourcesTool(
         },
         cursor: { type: "string" },
         limit: { type: "integer", minimum: 1, maximum: 100 },
-        id: { type: "string", description: "Player One Fold Source id. Required for update and delete." },
+        id: { type: "string", description: "Fold Source id. Required for update and delete." },
         display_name: { type: "string", description: "Human-readable name. Required for create." },
         backend: {
           type: "string",
@@ -108,12 +108,12 @@ export function createFoldSourcesTool(
         link_to_project: {
           type: "boolean",
           description:
-            "Create/update only. Whether this standalone source applies to the selected Player One project. Defaults true on create.",
+            "Create/update only. Whether this standalone source applies to the selected project. Defaults true on create.",
         },
         confirm: {
           type: "string",
           description:
-            "Delete only. Exact Fold Source id. Deletion removes its Player One project links and saved API key, but never deletes the Fold project.",
+            "Delete only. Exact Fold Source id. Deletion removes its project links and saved API key, but never deletes the Fold project.",
         },
       },
       required: ["action"],

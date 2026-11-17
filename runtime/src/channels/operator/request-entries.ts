@@ -227,7 +227,7 @@ function answerer(request: OperatorRequest): { model: string; ui: string } {
 
 function viaLabel(via: string | undefined): string {
   if (!via || via === "in-app") {
-    return "in the Player One app";
+    return "in the Arc app";
   }
   if (via === MCP_CHANNEL_ID) {
     return "over MCP";

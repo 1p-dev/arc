@@ -50,7 +50,7 @@ export function harnessSystemEntryRefusal(entries: readonly EntryShape[]): strin
 
 /** The tag a notice reaches a harness under, naming the entry's type. */
 export function buildHarnessSystemNoticeMarker(type: string): string {
-  return `[System notice from Player One (${type}). Not the operator, and not your manager.]`;
+  return `[System notice from Arc (${type}). Not the operator, and not your manager.]`;
 }
 
 /** The harness's prompt for one or more typed entries, in order: each under its tag. */

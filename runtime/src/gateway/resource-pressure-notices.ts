@@ -83,7 +83,7 @@ export function writeSafeModeCommandNotices(deps?: {
   let written = 0;
   for (const responsible of status.responsibleCommands) {
     const text =
-      `Player One restarted after severe memory pressure while your command was running: ` +
+      `Arc restarted after severe memory pressure while your command was running: ` +
       `\`${responsible.command}\`. Its ${responsible.processName} process was using about ` +
       `${mib(responsible.rssBytes)}. Do not immediately run the same command again; ` +
       `reduce concurrency, split the work, or use a lighter check.`;

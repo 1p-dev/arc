@@ -444,7 +444,7 @@ export function createMemorySystemRegisterTool() {
         workspace_path: {
           type: "string",
           description:
-            "Absolute path to the Player One workspace this memory belongs to (e.g. <home>/.1p/workspaces/main).",
+            "Absolute path to the Arc workspace this memory belongs to (e.g. <home>/.1p/workspaces/main).",
         },
         system_root: {
           type: "string",
@@ -823,7 +823,7 @@ export function createFoldRelocateTool() {
         new_workspace_path: {
           type: "string",
           description:
-            "Optional. Absolute path to the Player One workspace the system now belongs to (e.g. the shared 'Memory systems' workspace, or an agent's own workspace). Omit to keep the current workspace_path.",
+            "Optional. Absolute path to the Arc workspace the system now belongs to (e.g. the shared 'Memory systems' workspace, or an agent's own workspace). Omit to keep the current workspace_path.",
         },
         reindex: {
           type: "boolean",

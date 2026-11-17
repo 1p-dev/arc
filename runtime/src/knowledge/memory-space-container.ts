@@ -86,7 +86,7 @@ export function planMemorySpaceContainerRepair(row: ContainerRow): MemorySpaceCo
   if (protectedRoots.some((root) => isWithin(container, root))) {
     return {
       repairable: false,
-      reason: `${notInside}, and its folder ${container} also holds Player One's own state, so Player One will not register it by itself.`,
+      reason: `${notInside}, and its folder ${container} also holds Arc's own state, so Arc will not register it by itself.`,
       remediation: `Move the Memory Space into a registered workspace, or register a narrower folder that contains ${row.system_root}, then re-enable Sleep for it.`,
     };
   }
@@ -102,7 +102,7 @@ export function planMemorySpaceContainerRepair(row: ContainerRow): MemorySpaceCo
     repairable: true,
     localPath: container,
     name,
-    description: `Registered by Player One because Memory Space ${spaceLabel(row)} lives here and the folder had no workspace registration.`,
+    description: `Registered by Arc because Memory Space ${spaceLabel(row)} lives here and the folder had no workspace registration.`,
   };
 }
 
@@ -131,7 +131,7 @@ export async function repairMemorySpaceContainer(
   );
   void notifyOperatorOfMemorySpace({
     message:
-      `Player One registered the folder ${plan.localPath} as the workspace "${workspace.name}". ` +
+      `Arc registered the folder ${plan.localPath} as the workspace "${workspace.name}". ` +
       `Memory Space ${spaceLabel(row)} lives there, and without a registration it could not consolidate. ` +
       "Nothing else changed, and it carries on sleeping.",
     urgency: "fyi",
