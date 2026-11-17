@@ -13,18 +13,15 @@ import { harnessWaitOf } from "../../acp/harness-wait.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { harnessProviderOf } from "../../agents/harness-model.js";
-import { buildModelAliasIndex, resolveModelRefFromString } from "../../agents/model-selection.js";
-import { normalizeProviderId } from "../../agents/provider-id.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
-import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionAcpWaiting, SessionEntry } from "../../config/sessions/types.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { findHarnessRule } from "./limit-option.js";
+import { chainEntryProviderReader, harnessPoolProviders } from "./providers.js";
 import { readPoolStanding, type PoolAccount } from "./standing.js";
 import { stickyAccountOf } from "./sticky.js";
 
@@ -90,44 +87,9 @@ export function defaultHarnessPoolViewDeps(
     store: () => ensureAuthProfileStore(resolvePlayerOneCodingAgentDir()),
     findRule: (harness) => findHarnessRule(harness, cfg),
     ruleModels: (rule) => listRefModels(readRoutingTable(), rule.use),
-    providerOfEntry: providerReader(cfg),
+    providerOfEntry: chainEntryProviderReader(cfg),
     ...rest,
   };
-}
-
-/** A chain entry's provider, parsed as the router's compiler parses it: the level off, then bare ids and aliases. */
-function providerReader(cfg: PlayerOneConfig): (entry: string) => string | undefined {
-  let aliasIndex: ReturnType<typeof buildModelAliasIndex> | undefined;
-  return (entry) => {
-    aliasIndex ??= buildModelAliasIndex({ cfg });
-    const parsed = splitTrailingThinkingLevel(entry);
-    const resolved =
-      parsed.invalidThinking === undefined ? resolveModelRefFromString({ raw: parsed.ref, aliasIndex }) : null;
-    return resolved ? normalizeProviderId(resolved.ref.provider) : undefined;
-  };
-}
-
-/**
- * The providers whose pools serve the harness: its rule's models' providers in chain order (a `{ role, provider }`
- * rule names its provider), else the harness's own.
- */
-function poolProviders(harness: string, rule: RoutingRule | undefined, deps: HarnessPoolViewDeps): string[] {
-  const providers: string[] = [];
-  const add = (provider: string | undefined) => {
-    if (provider && !providers.includes(provider)) {
-      providers.push(provider);
-    }
-  };
-  for (const entry of rule ? deps.ruleModels(rule) : []) {
-    add(deps.providerOfEntry(entry));
-  }
-  if (rule && "role" in rule.use && rule.use.provider) {
-    add(normalizeProviderId(rule.use.provider));
-  }
-  if (providers.length === 0) {
-    add(harnessProviderOf(harness));
-  }
-  return providers;
 }
 
 /** Read one part of the view; a part that cannot be read is left empty, and the rest of the page still shows. */
@@ -142,7 +104,7 @@ function readOr<T>(part: string, harness: string, fallback: T, read: () => T): T
 
 export async function readHarnessPoolView(harness: string, deps: HarnessPoolViewDeps): Promise<HarnessPoolView> {
   const rule = readOr("rule", harness, undefined, () => deps.findRule(harness));
-  const providers = poolProviders(harness, rule, deps);
+  const providers = harnessPoolProviders(harness, rule, deps);
   const store = readOr("accounts", harness, undefined, () => deps.store());
   const pools = providers.map((provider) => ({
     provider,

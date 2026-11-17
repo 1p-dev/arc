@@ -171,6 +171,14 @@ export interface AcpRuntime {
    */
   connectsPlayerOneMcp?(input: { agent: string }): boolean;
 
+  /**
+   * Whether the backend can point `agent` at this installation's model endpoint with the endpoint key of the harness
+   * session it runs (`seat-keys/harness-session.ts`), in that harness's own settings. True only for a harness whose
+   * wire the endpoint serves and whose settings the backend knows how to write. Absent or false, the harness keeps its
+   * own login.
+   */
+  routesThroughEndpoint?(input: { agent: string }): boolean;
+
   cancel(input: { handle: AcpRuntimeHandle; reason?: string }): Promise<void>;
 
   close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void>;

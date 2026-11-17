@@ -1,0 +1,78 @@
+/**
+ * The endpoint keys of the harness sessions this gateway runs on its own machine, in memory: which key a session
+ * holds, and where its harness reaches the model endpoint with it (`harness-session.ts` makes and ends them).
+ *
+ * The token lives here and in the environment of the processes the acpx plugin spawns for the session
+ * (`readHarnessSessionEndpointAccess`), and nowhere else: not in a file, a backup, a log or a session record. A
+ * gateway restart forgets every one, and the boot sweep ends their rows (`boot.ts`), since no harness process
+ * outlives the gateway that started it.
+ *
+ * Kept on a global singleton because the acpx plugin reads it through the plugin SDK, which a build may bundle apart
+ * from the gateway's copy of this module, as it does the harness's MCP credential. Light on purpose: the SDK subpath
+ * that exports the reader is loaded by every ACP backend.
+ */
+
+import type { ProtocolProxyId } from "../gateway/protocol-proxy-endpoints.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+
+/** What a harness session's processes are handed: the key, and the base URL of each endpoint surface on this machine. */
+export type HarnessSessionEndpointAccess = {
+  token: string;
+  /** By endpoint id (`PROTOCOL_PROXY_ENDPOINTS`): the base URL a harness speaking that wire is configured with. */
+  endpoints: Partial<Record<ProtocolProxyId, string>>;
+};
+
+export type HeldHarnessSessionKey = {
+  keyId: string;
+  sessionKey: string;
+  harness: string;
+  /** Absent while the key is being made: its row exists before its token does. */
+  access?: HarnessSessionEndpointAccess;
+};
+
+const registry = resolveGlobalSingleton<Map<string, HeldHarnessSessionKey>>(
+  Symbol.for("player-one.seat-keys.harness-session-keys"),
+  () => new Map(),
+);
+
+/** The registry's key for a session: the manager's runtime cache folds case and spaces the same way. */
+function slot(sessionKey: string): string {
+  return sessionKey.trim().toLowerCase();
+}
+
+export function heldHarnessSessionKey(sessionKey: string): HeldHarnessSessionKey | undefined {
+  return registry.get(slot(sessionKey));
+}
+
+export function holdHarnessSessionKey(held: HeldHarnessSessionKey): void {
+  registry.set(slot(held.sessionKey), held);
+}
+
+/** Forgets the session's key, only when it is still the one the caller means. */
+export function releaseHeldHarnessSessionKey(sessionKey: string, keyId: string): void {
+  if (registry.get(slot(sessionKey))?.keyId === keyId) {
+    registry.delete(slot(sessionKey));
+  }
+}
+
+/** Whether this gateway holds key `keyId` for a session: a key it does not hold has no token anywhere. */
+export function holdsHarnessSessionKey(keyId: string): boolean {
+  for (const held of registry.values()) {
+    if (held.keyId === keyId) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Where and with what the session's harness reaches the model endpoint, or undefined when the session goes through
+ * no endpoint key (its harness keeps its own login).
+ */
+export function readHarnessSessionEndpointAccess(sessionKey: string): HarnessSessionEndpointAccess | undefined {
+  return registry.get(slot(sessionKey))?.access;
+}
+
+export function resetHarnessSessionKeysForTests(): void {
+  registry.clear();
+}

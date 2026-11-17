@@ -20,6 +20,7 @@ import type {
   AcpRuntimeStatus,
 } from "../runtime/types.js";
 import { upsertAcpSessionMetaAndKind } from "./harness-chat-kind.js";
+import { DEFAULT_HARNESS_ENDPOINT_DEPS, type HarnessEndpointDeps } from "./harness-endpoint.js";
 import type { AcpIdentityReconcileSummary } from "./identity-reconcile-policy.js";
 
 export type AcpSessionResolution =
@@ -160,6 +161,8 @@ export type AcpSessionManagerDeps = {
   failOverHarnessLogin: (failure: HarnessTurnFailure) => Promise<HarnessLoginFailover | null>;
   /** Whether a session is in an arc: its tree has a division (`sessions/arc-team-store.ts`). */
   isInArc: (sessionKey: string) => Promise<boolean>;
+  /** A harness session's endpoint key and the rule that decides it (`harness-endpoint.ts`). */
+  harnessEndpoint: HarnessEndpointDeps;
 };
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {
@@ -173,6 +176,7 @@ export const DEFAULT_DEPS: AcpSessionManagerDeps = {
     (await import("../../agents/harness-login/failover.js")).failOverHarnessLogin(failure),
   // Loaded on a harness's first prompt only: it reads the session tree, which no later turn needs.
   isInArc: async (sessionKey) => (await import("./arc-tree.runtime.js")).isHarnessInArc(sessionKey),
+  harnessEndpoint: DEFAULT_HARNESS_ENDPOINT_DEPS,
 };
 
 export type { AcpSessionRuntimeOptions, SessionAcpIdentityReconcile, SessionAcpMeta, SessionEntry };

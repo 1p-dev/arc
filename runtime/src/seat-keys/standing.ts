@@ -14,6 +14,8 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { decideSeatKeyStanding, type SeatKeyStanding } from "./decide.js";
 import { seatKeyDeps } from "./deps.js";
 import { endAllSeatKeys, endSeatKey } from "./end.js";
+import { holdsHarnessSessionKey } from "./harness-session-registry.js";
+import { decideHarnessSessionSeatStanding, isHarnessSessionSeat } from "./harness-session-seat.js";
 import { seatKeysAllowed } from "./switch.js";
 import type { SeatKeyRow } from "./types.js";
 
@@ -23,6 +25,17 @@ const log = createSubsystemLogger("seat-keys");
 export function readSeatKeyStanding(seat: SeatKeyRow, now: number): SeatKeyStanding {
   const deps = seatKeyDeps();
   const session = deps.session(seat.sessionKey);
+  if (isHarnessSessionSeat(seat)) {
+    // A harness session's own seat stands on the session and on this gateway holding its token, not on a claim.
+    return decideHarnessSessionSeatStanding({
+      seat,
+      now,
+      held: holdsHarnessSessionKey(seat.keyId),
+      sessionExists: session.exists,
+      haltedAt: session.haltedAt,
+      acpAgent: session.acpAgent,
+    });
+  }
   return decideSeatKeyStanding({
     seat,
     now,

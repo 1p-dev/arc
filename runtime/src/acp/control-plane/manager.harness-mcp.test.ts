@@ -541,3 +541,91 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(sent[0]?.endsWith("\n\n---\n\nfix the test")).toBe(true);
   });
 });
+
+describe("a harness session's endpoint key, as the manager keeps it (`harness-endpoint.ts`)", () => {
+  /** What happened, in order: the key asked for or ended, and the runtime's own steps. */
+  let steps: string[];
+
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ AcpSessionManager } = await import("./manager.js"));
+    hoisted.store.clear();
+    hoisted.store.set(KEY, { spawnedBy: STARTER });
+    hoisted.requireAcpRuntimeBackendMock.mockReset();
+    keyFiles.ensure.mockReset().mockResolvedValue(undefined);
+    keyFiles.release.mockReset().mockResolvedValue(undefined);
+    resetHarnessSessionCredentialsForTests();
+    steps = [];
+  });
+
+  async function routedManager(opts: { planAccount?: boolean; routes?: boolean } = {}) {
+    const { runtime } = createRuntime();
+    const ensureSession = runtime.ensureSession.bind(runtime);
+    runtime.ensureSession = vi.fn(async (input: AcpRuntimeEnsureInput) => {
+      steps.push("runtime-ensure");
+      return await ensureSession(input);
+    });
+    runtime.close = vi.fn(async () => {
+      steps.push("runtime-close");
+    });
+    if (opts.routes !== false) {
+      runtime.routesThroughEndpoint = ({ agent }) => agent === "claude";
+    }
+    const { DEFAULT_DEPS } = await import("./manager.types.js");
+    const harnessEndpoint = {
+      hasPlanAccount: vi.fn(async () => opts.planAccount !== false),
+      ensureKey: vi.fn(async () => {
+        steps.push("key");
+        return true;
+      }),
+      endKey: vi.fn(async (_sessionKey: string, reason: string) => {
+        steps.push(`end:${reason}`);
+      }),
+    };
+    return { manager: new AcpSessionManager({ ...DEFAULT_DEPS, harnessEndpoint }), harnessEndpoint };
+  }
+
+  it("is asked for before the session's runtime starts, and again before every turn", async () => {
+    const { manager, harnessEndpoint } = await routedManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "one");
+    await turn(manager, "two");
+
+    expect(steps.slice(0, 2)).toEqual(["key", "runtime-ensure"]);
+    expect(harnessEndpoint.ensureKey).toHaveBeenCalledTimes(3);
+    expect(harnessEndpoint.ensureKey).toHaveBeenCalledWith({ sessionKey: KEY, harness: "claude" });
+    expect(steps.filter((step) => step.startsWith("end"))).toEqual([]);
+  });
+
+  it("ends when the session closes, after its runtime is closed, which may start the harness once more", async () => {
+    const { manager } = await routedManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "one");
+    await manager.closeSession({ cfg, sessionKey: KEY, reason: "test" });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    const close = steps.indexOf("runtime-close");
+    expect(close).toBeGreaterThan(-1);
+    expect(steps.indexOf("end:released")).toBeGreaterThan(close);
+  });
+
+  it("ends with a one-shot session's turn, which is its whole session", async () => {
+    const { manager } = await routedManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "oneshot" });
+    await turn(manager, "only");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(steps).toContain("end:released");
+  });
+
+  it("is never made for a harness its backend cannot route, or when Arc holds no plan account for it", async () => {
+    for (const opts of [{ routes: false }, { planAccount: false }]) {
+      const { manager, harnessEndpoint } = await routedManager(opts);
+      await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+      await turn(manager, "one");
+
+      expect(harnessEndpoint.ensureKey).not.toHaveBeenCalled();
+      await manager.closeSession({ cfg, sessionKey: KEY, reason: "test" });
+    }
+  });
+});

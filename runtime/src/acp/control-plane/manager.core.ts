@@ -39,6 +39,7 @@ import type {
   AcpRuntimeSessionMode,
   AcpRuntimeStatus,
 } from "../runtime/types.js";
+import { routeHarnessSession } from "./harness-endpoint.js";
 import {
   arcHarnessSkillPath,
   connectHarnessSessionMcp,
@@ -593,8 +594,10 @@ export class AcpSessionManager {
         sessionKey,
       });
       // The credential exists before the runtime does, so every process the
-      // backend starts for the session is handed it.
+      // backend starts for the session is handed it. So does the endpoint key:
+      // a harness reads its endpoint settings as its session starts.
       this.connectPlayerOneMcp({ cfg: input.cfg, sessionKey, agent, runtime });
+      await this.routeHarnessEndpoint({ cfg: input.cfg, sessionKey, agent, runtime });
       let handle: AcpRuntimeHandle;
       try {
         handle = await withAcpRuntimeErrorBoundary({
@@ -611,6 +614,7 @@ export class AcpSessionManager {
         });
       } catch (error) {
         disconnectHarnessSessionMcp(sessionKey);
+        this.endHarnessEndpointKey(sessionKey);
         throw error;
       }
       const effectiveCwd = normalizeText(handle.cwd) ?? requestedCwd;
@@ -661,6 +665,7 @@ export class AcpSessionManager {
         }
       } catch (error) {
         disconnectHarnessSessionMcp(sessionKey);
+        this.endHarnessEndpointKey(sessionKey);
         await runtime
           .close({
             handle,
@@ -1023,6 +1028,7 @@ export class AcpSessionManager {
       const operatorPackages = getOperatorExtensions().packages;
       let carriesOperatorPrompt = false;
       let connectedToPlayerOneMcp = false;
+      let routedThroughEndpoint = false;
       let keyFileNotice: string | undefined;
       let runtime: AcpRuntime | undefined;
       let handle: AcpRuntimeHandle | undefined;
@@ -1060,6 +1066,7 @@ export class AcpSessionManager {
           cwd: resolveAcpSessionCwd(meta),
         });
         connectedToPlayerOneMcp = credentials.connected;
+        routedThroughEndpoint = credentials.routed;
         keyFileNotice = credentials.keyFileNotice;
         const { modelNotice, currentModel } = await this.applyRuntimeControls({
           cfg: input.cfg,
@@ -1253,9 +1260,11 @@ export class AcpSessionManager {
         // The harness's account hit its usage limit: its login moves to the
         // next account and this turn is sent again, or it stops saying no
         // account is left. The same handle serves: each prompt starts the
-        // harness afresh, and it reads the login as it starts.
+        // harness afresh, and it reads the login as it starts. A harness that
+        // goes through Arc's endpoint has no login to move: the endpoint's pool
+        // already moved it, or answered when it is back (`harness-pool/`).
         const loginFailover =
-          activeTurnStarted && loginSwitchResends < ACP_LOGIN_SWITCH_RESENDS_MAX
+          activeTurnStarted && !routedThroughEndpoint && loginSwitchResends < ACP_LOGIN_SWITCH_RESENDS_MAX
             ? await this.deps
                 .failOverHarnessLogin({
                   cfg: input.cfg,
@@ -1349,6 +1358,7 @@ export class AcpSessionManager {
             this.clearCachedRuntimeState(sessionKey);
             // A one-shot session's turn is its whole session.
             this.releaseKeyFiles(sessionKey, "oneshot-complete");
+            this.endHarnessEndpointKey(sessionKey);
           }
         }
       }
@@ -1670,6 +1680,8 @@ export class AcpSessionManager {
           throw acpError;
         }
       }
+      // Its endpoint key goes once the runtime is closed, since closing it may start the harness's process once more.
+      this.endHarnessEndpointKey(sessionKey);
 
       let metaCleared = false;
       if (input.clearMeta) {
@@ -1770,6 +1782,7 @@ export class AcpSessionManager {
     const backend = await this.requireBackend(configuredBackend || undefined, params.sessionKey, params.backendWait);
     const runtime = backend.runtime;
     this.connectPlayerOneMcp({ cfg: params.cfg, sessionKey: params.sessionKey, agent, runtime });
+    await this.routeHarnessEndpoint({ cfg: params.cfg, sessionKey: params.sessionKey, agent, runtime });
     const previousMeta = params.meta;
     const previousIdentity = resolveSessionIdentityFromMeta(previousMeta);
     const persistedResumeSessionId =
@@ -2328,8 +2341,16 @@ export class AcpSessionManager {
     harness: string;
     runtime: AcpRuntime;
     cwd: string | undefined;
-  }): Promise<{ connected: boolean; keyFileNotice: string | undefined }> {
+  }): Promise<{ connected: boolean; routed: boolean; keyFileNotice: string | undefined }> {
     const connected = this.connectPlayerOneMcp({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      agent: params.harness,
+      runtime: params.runtime,
+    });
+    // The session's endpoint key lasts the session, so its account holds across its turns; asked again each turn so
+    // a plan account connected or removed applies now (`harness-endpoint.ts`).
+    const routed = await this.routeHarnessEndpoint({
       cfg: params.cfg,
       sessionKey: params.sessionKey,
       agent: params.harness,
@@ -2343,13 +2364,43 @@ export class AcpSessionManager {
       harness: params.harness,
       cwd: params.cwd,
     });
-    return { connected, keyFileNotice };
+    return { connected, routed, keyFileNotice };
   }
 
   /** The end of a harness session's runtime for good (it closed, was let go for idleness, finished a one-shot turn): its credentials go. */
   private endHarnessSessionCredentials(sessionKey: string, why: string): void {
     disconnectHarnessSessionMcp(sessionKey);
     this.releaseKeyFiles(sessionKey, why);
+    this.endHarnessEndpointKey(sessionKey);
+  }
+
+  /**
+   * Whether the session calls its models through Arc's endpoint, with its endpoint key made when it has none
+   * (`harness-endpoint.ts`). False keeps the harness on its own login. Never throws.
+   */
+  private async routeHarnessEndpoint(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    agent: string;
+    runtime: AcpRuntime;
+  }): Promise<boolean> {
+    try {
+      return await routeHarnessSession({ ...params, deps: this.deps.harnessEndpoint });
+    } catch (error) {
+      log.warn(
+        `evt=harness_endpoint_route_failed session=${params.sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
+  }
+
+  /** The session ended for good: its endpoint key goes, and its token stops working at once. */
+  private endHarnessEndpointKey(sessionKey: string): void {
+    void this.deps.harnessEndpoint.endKey(sessionKey, "released").catch((error: unknown) => {
+      log.warn(
+        `evt=harness_endpoint_key_end_failed session=${sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
   }
 
   /** The session's key files, for the turn about to start; the harness's notice about one it no longer has. */

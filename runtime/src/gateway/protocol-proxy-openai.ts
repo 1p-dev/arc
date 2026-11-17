@@ -19,6 +19,8 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
@@ -954,13 +956,24 @@ export async function handleProtocolProxyResponsesRequest(
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
+    // A harness's key may name its model as the harness knows it, with no provider: it is read in the harness's pool
+    // (`harness-pool/model-id.ts`). Any other key's model is taken exactly as sent.
+    const caller = resolveHarnessCaller(opts.apiKey?.id);
+    if (isObject(body) && typeof body.model === "string") {
+      body.model = qualifyHarnessModel(body.model, caller, opts.cfg);
+    }
     // A session keeps the account that served it while that account is healthy (its reasoning is that account's): a
     // harness's key through its pool's sticky account, any other key through the session pin.
     const requested =
       isObject(body) && typeof body.model === "string" ? parseProtocolProxyModel(body.model) : undefined;
     const session = isObject(body) ? scopedResponsesSession(body, opts.apiKey) : undefined;
     const pool = requested
-      ? openHarnessPool({ apiKeyId: opts.apiKey?.id, provider: requested.provider, cfg: opts.cfg })
+      ? openHarnessPool({
+          apiKeyId: opts.apiKey?.id,
+          provider: requested.provider,
+          cfg: opts.cfg,
+          ...(caller ? { caller } : {}),
+        })
       : undefined;
     const keeps = pool?.caller
       ? pool.walkOptions.preferredProfile

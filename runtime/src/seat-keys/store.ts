@@ -6,6 +6,7 @@
  * makes (`gate.ts`).
  */
 
+import { MACHINE_SEAT_RESOURCE_PREFIX } from "../canon/machine-seat.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
 import { isSeatKeyEndReason, type SeatKeyEndReason, type SeatKeyRow } from "./types.js";
 
@@ -98,19 +99,26 @@ export async function setSeatKeyVaultItem(keyId: string, vaultItemId: string): P
   );
 }
 
-/** How many seat keys are live across the installation. */
+/**
+ * The installation's machine-seat bounds (`SEAT_KEY_LIMITS`) count the keys agents had made for machine seats only: a
+ * harness session's own key (`harness-session-seat.ts`) is bounded by its session, and many harness sessions must not
+ * use up what an agent may make for a server.
+ */
+const MACHINE_SEAT_ONLY = `resource LIKE '${MACHINE_SEAT_RESOURCE_PREFIX}%'`;
+
+/** How many machine-seat keys are live across the installation. */
 export function countLiveSeatKeys(): number {
-  const row = getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM seat_keys WHERE ended_at IS NULL").get() as
-    | { n: number }
-    | undefined;
+  const row = getPlayerOneDb()
+    .prepare(`SELECT COUNT(*) AS n FROM seat_keys WHERE ended_at IS NULL AND ${MACHINE_SEAT_ONLY}`)
+    .get() as { n: number } | undefined;
   return Number(row?.n ?? 0);
 }
 
-/** Keys made across the installation since `since`, ended and failed ones included. */
+/** Machine-seat keys made across the installation since `since`, ended and failed ones included. */
 export function countAllSeatKeysMadeSince(since: number): number {
-  const row = getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM seat_keys WHERE created_at > ?").get(since) as
-    | { n: number }
-    | undefined;
+  const row = getPlayerOneDb()
+    .prepare(`SELECT COUNT(*) AS n FROM seat_keys WHERE created_at > ? AND ${MACHINE_SEAT_ONLY}`)
+    .get(since) as { n: number } | undefined;
   return Number(row?.n ?? 0);
 }
 

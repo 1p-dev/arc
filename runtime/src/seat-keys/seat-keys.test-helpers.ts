@@ -43,6 +43,8 @@ export type SeatKeyWorld = {
   principals: Map<string, SeatAgentStatus>;
   /** Sessions whose row has been deleted. */
   deletedSessions: Set<string>;
+  /** The harness a session's row runs (`acp.agent`), for a harness session's own seat. */
+  acpAgents: Map<string, string>;
   projects: Map<string, string | undefined>;
   vault: Map<string, FakeVaultItem>;
   /** Every value the vault was handed, removed or not. */
@@ -85,6 +87,7 @@ export async function setUpSeatKeyWorld(): Promise<SeatKeyWorld> {
     halts: new Map(),
     principals: new Map(),
     deletedSessions: new Set(),
+    acpAgents: new Map(),
     sessionReadFails: false,
     projects: new Map(),
     vault: new Map(),
@@ -110,6 +113,7 @@ export async function setUpSeatKeyWorld(): Promise<SeatKeyWorld> {
         canonicalKey: sessionKey,
         exists: !w.deletedSessions.has(sessionKey),
         ...(w.halts.has(sessionKey) ? { haltedAt: w.halts.get(sessionKey) } : {}),
+        ...(w.acpAgents.has(sessionKey) ? { acpAgent: w.acpAgents.get(sessionKey) } : {}),
       };
     },
     agentStatus: (agentId) => w.principals.get(agentId) ?? "local",

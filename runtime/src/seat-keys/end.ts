@@ -16,6 +16,7 @@ import type { LockRow } from "../locks/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { seatEndReasonOfClaim } from "./decide.js";
+import { isHarnessSessionSeat } from "./harness-session-seat.js";
 import { endSeatKeyRow, listLiveSeatKeys, listSeatKeysAwaitingVaultRemoval, markSeatKeyVaultRemoved } from "./store.js";
 import type { SeatKeyEndReason, SeatKeyRow } from "./types.js";
 
@@ -108,7 +109,11 @@ export async function endSeatKeysOfSession(sessionKey: string, reason: SeatKeyEn
   return endEach("session", () => listLiveSeatKeys({ sessionKey }), reason);
 }
 
-/** The operator's switch went off: end every seat key. */
+/**
+ * The operator's switch went off: end every key an agent had made for a seat. A harness session's own key is not one
+ * (`harness-session-seat.ts`): the gateway makes it, as it makes the session's MCP credential, and the switch does
+ * not govern it.
+ */
 export async function endAllSeatKeys(reason: SeatKeyEndReason): Promise<number> {
-  return endEach("all", () => listLiveSeatKeys(), reason);
+  return endEach("all", () => listLiveSeatKeys().filter((seat) => !isHarnessSessionSeat(seat)), reason);
 }

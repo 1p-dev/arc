@@ -1,0 +1,4 @@
+// The heavy half of a harness session's endpoint route, loaded on the first harness that routes: it reaches the
+// accounts, the routing table, the key store and the seat listener, which no other session needs.
+export { harnessPoolHasPlanAccount } from "../../gateway/harness-pool/plan-account.js";
+export { endHarnessSessionKey, ensureHarnessSessionKey } from "../../seat-keys/harness-session.js";

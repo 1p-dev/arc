@@ -18,6 +18,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { seatKeyDeps } from "./deps.js";
 import { drainSeatKeyVaultRemovals, endSeatKey, endSeatKeysOfClaim, setSeatKeyVaultRemover } from "./end.js";
 import { setSeatKeyStandingCheck } from "./gate.js";
+import { isHarnessSessionSeat } from "./harness-session-seat.js";
 import { checkSeatKeyStanding, readSeatKeyStanding } from "./standing.js";
 import { listLiveSeatKeys } from "./store.js";
 import { SEAT_KEY_LIMITS, type SeatKeyRow } from "./types.js";
@@ -27,7 +28,9 @@ const log = createSubsystemLogger("seat-keys");
 /** Check one live key and end it if it no longer stands. Never throws. */
 async function sweepOne(seat: SeatKeyRow, now: number, atBoot: boolean): Promise<boolean> {
   try {
-    if (atBoot && seat.vaultItemId === "") {
+    // A machine seat's key with no vault item was left half made. A harness session's key never has one: at boot its
+    // token is gone with the gateway that held it, and the standing check below ends it for that.
+    if (atBoot && seat.vaultItemId === "" && !isHarnessSessionSeat(seat)) {
       return await endSeatKey(seat.keyId, "failed", now);
     }
     const verdict = readSeatKeyStanding(seat, now);

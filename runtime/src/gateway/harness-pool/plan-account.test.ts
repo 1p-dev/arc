@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { harnessPoolHasPlanAccount } from "./plan-account.js";
+
+// Whether Arc holds a plan account for a harness, which decides whether the harness goes through Arc's endpoint
+// (`acp/control-plane/harness-endpoint.ts`): an account of its pool that cannot bill, resting or not. A key that can
+// bill never routes a harness by being connected for chat.
+
+const HOUR = 60 * 60 * 1000;
+const NOW = 1_800_000_000_000;
+
+function store(profiles: Record<string, unknown>, extra: Partial<AuthProfileStore> = {}): AuthProfileStore {
+  return { version: 1, profiles, ...extra } as unknown as AuthProfileStore;
+}
+
+const signIn = {
+  type: "oauth",
+  provider: "anthropic",
+  access: "tok",
+  refresh: "r",
+  expires: NOW + HOUR,
+};
+const apiKey = { type: "api_key", provider: "anthropic", key: "sk-test" }; // secret-scan-ok: a test fixture
+
+function has(s: AuthProfileStore, providers = ["anthropic"]): boolean {
+  return harnessPoolHasPlanAccount({ harness: "claude", store: s, now: NOW, readProviders: () => providers });
+}
+
+describe("a harness's plan account", () => {
+  it("is a sign-in in its pool, resting or not", () => {
+    expect(has(store({ "anthropic:work": signIn }))).toBe(true);
+    expect(
+      has(
+        store(
+          { "anthropic:work": signIn },
+          { usageStats: { "anthropic:work": { usageCooldownUntil: NOW + 3 * HOUR, usageCooldownReason: "5h-limit" } } },
+        ),
+      ),
+    ).toBe(true);
+  });
+
+  it("is never a key that can bill, so a harness with only such keys keeps its own login", () => {
+    expect(has(store({ "anthropic:key": apiKey }))).toBe(false);
+  });
+
+  it("is none for a pool with no accounts, or a provider the harness's pool does not name", () => {
+    expect(has(store({}))).toBe(false);
+    expect(has(store({ "anthropic:work": signIn }), ["openai-codex"])).toBe(false);
+  });
+
+  it("is not an account the operator parked", () => {
+    expect(
+      has(store({ "anthropic:work": signIn }, { operatorDisabled: { "anthropic:work": { at: NOW - HOUR } } } as never)),
+    ).toBe(false);
+  });
+});

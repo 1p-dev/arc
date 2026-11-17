@@ -41,8 +41,17 @@ export type SeatKeySecret = {
 export type SeatKeyDeps = {
   now: () => number;
   loadConfig: () => PlayerOneConfig;
-  /** The session as the pool names it (its canonical key), whether its row exists, and a halt standing on it. */
-  session: (sessionKey: string) => { canonicalKey: string; exists: boolean; haltedAt?: number };
+  /**
+   * The session as the pool names it (its canonical key), whether its row exists, a halt standing on it, and, for a
+   * harness session's own seat, the harness its row runs (`acp.agent`) and its division.
+   */
+  session: (sessionKey: string) => {
+    canonicalKey: string;
+    exists: boolean;
+    haltedAt?: number;
+    acpAgent?: string;
+    arcTeam?: string;
+  };
   /** What the agent is here: its principal, or `unregistered` when no registration names it. */
   agentStatus: (agentId: string) => SeatAgentStatus;
   projectOf: (sessionKey: string) => string | undefined;
@@ -64,11 +73,14 @@ const defaults: SeatKeyDeps = {
     const { canonicalKey, entry, storePath } = loadSessionEntry(sessionKey);
     const key = canonicalKey || sessionKey;
     const haltedAt = entry?.haltedAt;
+    const acpAgent = entry?.acp?.agent;
     return {
       canonicalKey: key,
       // Throws when the store cannot say: the caller refuses and ends nothing (`holder.ts`).
       exists: sessionStillExists(entry, () => getSessionEntryStrict(storePath, key)),
       ...(typeof haltedAt === "number" ? { haltedAt } : {}),
+      ...(typeof acpAgent === "string" ? { acpAgent } : {}),
+      ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),
     };
   },
   agentStatus: (agentId) => seatAgentStatus(loadConfig(), agentId, resolveAgentLocalResourcePrincipal),

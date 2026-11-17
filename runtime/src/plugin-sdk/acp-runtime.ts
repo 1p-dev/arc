@@ -31,3 +31,9 @@ export type { HarnessSessionMcpAccess } from "../mcp-server/harness-session/cred
 // session by the gateway (`vault/harness-key-files.ts`): a backend adds them to
 // the environment of the processes it spawns for the session. Paths, never values.
 export { readHarnessKeyFileEnvironment } from "../vault/harness-key-file-registry.js";
+// Where and with what a harness session's processes reach this installation's
+// model endpoint, when the session goes through it (`seat-keys/harness-session.ts`):
+// a backend reads it for the session it spawns for, and writes it into that
+// harness's own settings (its environment, or its config file). Never a log.
+export { readHarnessSessionEndpointAccess } from "../seat-keys/harness-session-registry.js";
+export type { HarnessSessionEndpointAccess } from "../seat-keys/harness-session-registry.js";

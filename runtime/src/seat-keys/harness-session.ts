@@ -1,0 +1,192 @@
+/**
+ * Making and ending a harness session's endpoint key (`harness-session-seat.ts` says what it is).
+ *
+ * The session manager asks for one before every start of the session's runtime and before every turn
+ * (`acp/control-plane/harness-endpoint.ts`): the session's live key is given again, so the whole session runs on one
+ * key and the endpoint's sticky account (`gateway/harness-pool/sticky.ts`) holds for all of it. A new one is made only
+ * when the session has none, or the one it had stopped standing or is near its backstop. The manager ends it when the
+ * session ends for good: closed, let go when idle, a one-shot turn done. A halt ends it through the halt's own end of
+ * the session's seat keys (`end.ts`), a restart through the boot sweep.
+ *
+ * Where the token goes: the registry (memory) and the environment of the session's harness processes, through the
+ * plugin SDK. The base URL is the seat listener's (`gateway/seat-listener.ts`), plain http on 127.0.0.1, which serves
+ * the model endpoint's paths and seat keys only, whatever the gateway's own bind and TLS. Never throws: a key that
+ * cannot be made is no key, and the harness keeps its own login.
+ */
+
+import { createApiKey, mintApiKeyId, resolveLiveApiKeyById } from "../gateway/api-keys-store.js";
+import { PROTOCOL_PROXY_ENDPOINTS } from "../gateway/protocol-proxy-endpoints.js";
+import { ensureSeatListener, SEAT_LISTENER_HOST } from "../gateway/seat-listener.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import { seatKeyDeps } from "./deps.js";
+import { endSeatKey } from "./end.js";
+import {
+  type HarnessSessionEndpointAccess,
+  type HeldHarnessSessionKey,
+  heldHarnessSessionKey,
+  holdHarnessSessionKey,
+  releaseHeldHarnessSessionKey,
+} from "./harness-session-registry.js";
+import { harnessSessionKeyDueForRenewal, harnessSessionSeatRowFor } from "./harness-session-seat.js";
+import { readSeatKeyStanding } from "./standing.js";
+import { insertSeatKeyRow, readSeatKeyRow } from "./store.js";
+import type { SeatKeyEndReason } from "./types.js";
+
+const log = createSubsystemLogger("seat-keys");
+
+export type HarnessSessionKeyDeps = {
+  /** The seat listener's port, opening it on first use. */
+  listenerPort: () => Promise<number>;
+};
+
+const defaultDeps: HarnessSessionKeyDeps = { listenerPort: ensureSeatListener };
+
+/** One making at a time per session, so two starts at once cannot make it two keys. */
+const making = new Map<string, Promise<HarnessSessionEndpointAccess | undefined>>();
+
+function endpointsAt(origin: string): HarnessSessionEndpointAccess["endpoints"] {
+  return Object.fromEntries(PROTOCOL_PROXY_ENDPOINTS.map((endpoint) => [endpoint.id, `${origin}${endpoint.basePath}`]));
+}
+
+/** Why the key the session holds cannot be given again, or undefined when it can. */
+function whyNotReusable(held: HeldHarnessSessionKey, harness: string, now: number): SeatKeyEndReason | undefined {
+  if (!held.access || held.harness !== harness) {
+    return "failed";
+  }
+  const seat = readSeatKeyRow(held.keyId);
+  if (!seat) {
+    return "failed";
+  }
+  if (seat.endedAt !== undefined) {
+    return seat.endReason ?? "seat-gone";
+  }
+  const standing = readSeatKeyStanding(seat, now);
+  if (!standing.stands) {
+    return standing.reason;
+  }
+  if (!resolveLiveApiKeyById(held.keyId, now)) {
+    return "revoked";
+  }
+  return harnessSessionKeyDueForRenewal(seat, now) ? "lapsed" : undefined;
+}
+
+async function makeKey(params: {
+  sessionKey: string;
+  harness: string;
+  now: number;
+  deps: HarnessSessionKeyDeps;
+}): Promise<HarnessSessionEndpointAccess | undefined> {
+  const { sessionKey, harness, now } = params;
+  // The listener first: with none to serve it, a key would only be a row to clean up.
+  const port = await params.deps.listenerPort();
+  const seatDeps = seatKeyDeps();
+  const session = seatDeps.session(sessionKey);
+  const projectId = seatDeps.projectOf(session.canonicalKey);
+  const keyId = mintApiKeyId();
+  // Held before its row exists, so a sweep that reads the row in between does not take it for a lost one.
+  holdHarnessSessionKey({ keyId, sessionKey, harness });
+  const row = harnessSessionSeatRowFor({
+    keyId,
+    sessionKey: session.canonicalKey,
+    harness,
+    agentId: resolveAgentIdFromSessionKey(session.canonicalKey),
+    ...(session.arcTeam ? { arcTeam: session.arcTeam } : {}),
+    ...(projectId ? { projectId } : {}),
+    now,
+  });
+  try {
+    await insertSeatKeyRow(row);
+  } catch (error) {
+    releaseHeldHarnessSessionKey(sessionKey, keyId);
+    log.warn(`evt=harness-session-key-make-failed session=${sessionKey} harness=${harness} error=${String(error)}`);
+    return undefined;
+  }
+  try {
+    const { token } = createApiKey({
+      id: keyId,
+      name: `Harness key: ${harness}, for ${session.canonicalKey}`,
+      scopes: ["completions"],
+      expiresAt: row.expiresAt,
+      hash: "seat",
+    });
+    const access: HarnessSessionEndpointAccess = {
+      token,
+      endpoints: endpointsAt(`http://${SEAT_LISTENER_HOST}:${port}`),
+    };
+    holdHarnessSessionKey({ keyId, sessionKey, harness, access });
+    log.info(`evt=harness-session-key-made key=${keyId} session=${sessionKey} harness=${harness}`);
+    return access;
+  } catch (error) {
+    releaseHeldHarnessSessionKey(sessionKey, keyId);
+    log.warn(`evt=harness-session-key-make-failed session=${sessionKey} harness=${harness} error=${String(error)}`);
+    await endSeatKey(keyId, "failed").catch(() => false);
+    return undefined;
+  }
+}
+
+async function ensureOnce(params: {
+  sessionKey: string;
+  harness: string;
+  now: number;
+  deps: HarnessSessionKeyDeps;
+}): Promise<HarnessSessionEndpointAccess | undefined> {
+  const held = heldHarnessSessionKey(params.sessionKey);
+  if (held) {
+    const why = whyNotReusable(held, params.harness, params.now);
+    if (!why) {
+      return held.access;
+    }
+    releaseHeldHarnessSessionKey(params.sessionKey, held.keyId);
+    await endSeatKey(held.keyId, why, params.now);
+  }
+  return await makeKey(params);
+}
+
+/**
+ * The session's endpoint key: the one it holds while that still stands, else a new one. Undefined when none can be
+ * made, which the caller reads as "the harness keeps its own login".
+ */
+export async function ensureHarnessSessionKey(params: {
+  sessionKey: string;
+  harness: string;
+  now?: number;
+  deps?: HarnessSessionKeyDeps;
+}): Promise<HarnessSessionEndpointAccess | undefined> {
+  const slot = params.sessionKey.trim().toLowerCase();
+  const inFlight = making.get(slot);
+  if (inFlight) {
+    return await inFlight;
+  }
+  const run = ensureOnce({
+    sessionKey: params.sessionKey,
+    harness: params.harness.trim().toLowerCase(),
+    now: params.now ?? Date.now(),
+    deps: params.deps ?? defaultDeps,
+  })
+    .catch((error: unknown) => {
+      log.warn(`evt=harness-session-key-make-failed session=${params.sessionKey} error=${String(error)}`);
+      return undefined;
+    })
+    .finally(() => {
+      making.delete(slot);
+    });
+  making.set(slot, run);
+  return await run;
+}
+
+/** End the session's endpoint key for good, if it holds one: its token stops resolving at once. Never throws. */
+export async function endHarnessSessionKey(sessionKey: string, reason: SeatKeyEndReason): Promise<void> {
+  const held = heldHarnessSessionKey(sessionKey);
+  if (!held) {
+    return;
+  }
+  // Out of the registry first, so no process spawned from here on is handed it.
+  releaseHeldHarnessSessionKey(sessionKey, held.keyId);
+  try {
+    await endSeatKey(held.keyId, reason);
+  } catch (error) {
+    // The gate refuses it anyway: a key the registry no longer holds does not stand.
+    log.warn(`evt=harness-session-key-end-failed key=${held.keyId} session=${sessionKey} error=${String(error)}`);
+  }
+}
