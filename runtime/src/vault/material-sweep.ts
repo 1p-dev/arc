@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import fsp, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
-import { createSubsystemLogger } from "../logging/subsystem.js";
 import { withTimeout } from "../infra/timeout.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { parseBooleanValue } from "../utils/boolean.js";
 import { parseVaultMaterialDirName, vaultMaterialSweepRoots, type VaultMaterialDirName } from "./material-dirs.js";
