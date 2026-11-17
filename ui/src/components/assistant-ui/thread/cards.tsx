@@ -83,6 +83,7 @@ import {
 } from "@/lib/llm-error-classifier";
 import { readCallStateEvent, readTelephonyCallStart } from "@/lib/telephony-calls";
 import { cn } from "@/lib/utils";
+import { VAULT_BILL_NOTE_LEAD, VAULT_BILL_NOTE_REST } from "@/lib/vaultBillNote";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
@@ -920,6 +921,8 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const reason = text("reason");
   const effect = text("effect") === "deny" ? "deny" : "allow";
   const decision = text("decision");
+  // The runtime sets this on a pending request to use a provider API key.
+  const canBill = system.data?.canBill === true;
   const actions = Array.isArray(system.data?.actions)
     ? (system.data.actions as unknown[]).filter((a): a is string => typeof a === "string")
     : [];
@@ -986,6 +989,12 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const canDecideInline =
     event === "requested" && state === "idle" && effect === "allow" && itemKind !== "browser-site";
   const settled = state === "approved" || state === "denied";
+  const showsBillingNote =
+    canBill &&
+    event === "requested" &&
+    effect === "allow" &&
+    actions.includes("use") &&
+    (state === "idle" || state === "running");
   const who = requester.id || "An agent";
   const grants = actions.length ? actions.join(", ") : "access";
 
@@ -1058,6 +1067,15 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         {subline ? (
           <p className="mt-0.5 text-muted-foreground" data-vault-approval-subline>
             {subline}
+          </p>
+        ) : null}
+        {/* A yes to use a provider key lets the agent's own commands spend on
+            the account, outside the "Needs your OK" check, so a pending card
+            says so. A decided card does not repeat it. */}
+        {showsBillingNote ? (
+          <p className="mt-0.5 text-muted-foreground" data-vault-approval-bills>
+            <span className="font-medium text-foreground">{VAULT_BILL_NOTE_LEAD}</span>{" "}
+            {VAULT_BILL_NOTE_REST}
           </p>
         ) : null}
         {state === "error" ? (

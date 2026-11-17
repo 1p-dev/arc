@@ -152,6 +152,11 @@ export interface VaultAccessRequest {
   itemId: string;
   /** The item's title, on the operator's list; absent when the item is not indexed. */
   itemTitle?: string;
+  /**
+   * Set on a pending request to use a provider API key: approving it lets the
+   * agent's own commands bill the provider account. Absent otherwise.
+   */
+  canBill?: true;
   requester: VaultActorRef;
   target: VaultActorRef;
   effect: "allow" | "deny";

@@ -31,6 +31,7 @@ import {
 } from "@/gateway/vaultApi";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { cn } from "@/lib/utils";
+import { VAULT_BILL_NOTE_LEAD, VAULT_BILL_NOTE_REST } from "@/lib/vaultBillNote";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import {
   VAULT_BUTTON_CLASS,
@@ -440,6 +441,12 @@ export function AccessRequestsPanel({
                   Asks to {vaultActionList(request.actions)}
                   {request.reason ? ` · ${request.reason}` : ""}
                 </p>
+                {request.canBill ? (
+                  <p className="text-xs text-muted-foreground" data-vault-request-bills>
+                    <span className="font-medium text-foreground">{VAULT_BILL_NOTE_LEAD}</span>{" "}
+                    {VAULT_BILL_NOTE_REST}
+                  </p>
+                ) : null}
               </div>
               <div className="flex shrink-0 gap-2">
                 <Button
@@ -542,6 +549,14 @@ export function AccessRequestsPanel({
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reason supplied</h3>
                     <p className="mt-1 break-words text-muted-foreground">{reviewRequest.reason}</p>
                   </section>
+                ) : null}
+                {reviewRequest.canBill ? (
+                  <Notice tone="warning" accent>
+                    <AlertTriangle aria-hidden="true" />
+                    <NoticeText data-vault-review-bills>
+                      <span className="font-medium">{VAULT_BILL_NOTE_LEAD}</span> {VAULT_BILL_NOTE_REST}
+                    </NoticeText>
+                  </Notice>
                 ) : null}
                 {highRisk ? (
                   <Notice tone="warning" accent>

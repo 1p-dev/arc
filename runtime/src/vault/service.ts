@@ -9,6 +9,7 @@ import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
 import { isUserPromptCapturedVaultItem } from "./provenance.js";
+import { accessRequestCanBill, isProviderApiKeyItem } from "./provider-key.js";
 import type { VaultItemReference } from "./references.js";
 import { matchesVaultSearchPattern, normalizeVaultSearchPattern } from "./search-pattern.js";
 import {
@@ -461,6 +462,7 @@ export class VaultService {
       request: params.request,
       itemName: params.item.metadata.title,
       itemKind: params.item.metadata.kind,
+      itemIsProviderKey: isProviderApiKeyItem(params.item.metadata),
       ...(params.decision ? { decision: params.decision } : {}),
     });
     const emitters = this.#approvalEntryEmitters;
@@ -991,7 +993,7 @@ export class VaultService {
   async listAccessRequests(
     context: VaultAuthorizationContext,
     input: { itemId?: string; projectId?: string; status?: VaultAccessRequestStatus } = {},
-  ): Promise<Array<VaultAccessRequest & { itemTitle?: string }>> {
+  ): Promise<Array<VaultAccessRequest & { itemTitle?: string; canBill?: true }>> {
     this.#requireOperator(context, "access_request_list");
     const requests = this.#store.listAccessRequests({
       itemId: input.itemId,
@@ -1000,8 +1002,16 @@ export class VaultService {
     });
     this.#audit(context, "access_request_list", "allowed");
     return requests.map((request) => {
-      const itemTitle = this.#index.get(request.itemId)?.item.metadata.title;
-      return itemTitle ? { ...request, itemTitle } : request;
+      const metadata = this.#index.get(request.itemId)?.item.metadata;
+      // A waiting request to use a provider API key says it can bill, as its
+      // chat card does; a decided one carries no such note.
+      const canBill =
+        request.status === "pending" && metadata && accessRequestCanBill(request, isProviderApiKeyItem(metadata));
+      return {
+        ...request,
+        ...(metadata?.title ? { itemTitle: metadata.title } : {}),
+        ...(canBill ? { canBill: true as const } : {}),
+      };
     });
   }
 

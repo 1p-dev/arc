@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { accessRequestCanBill, isProviderApiKeyItem } from "./provider-key.js";
+import type { VaultItemMetadata } from "./types.js";
+
+type Detectable = Pick<VaultItemMetadata, "kind" | "provenance">;
+
+/** What the Accounts page writes when it adds or links a key (provider-credentials.ts). */
+const connectedKey: Detectable = {
+  kind: "api-key",
+  provenance: {
+    sourceType: "provider-connect",
+    sourceId: "provider-connect:openai:default",
+    provider: "openai",
+    consumers: ["provider:openai"],
+  },
+};
+
+describe("isProviderApiKeyItem", () => {
+  it("recognises a key connected on the Accounts page", () => {
+    expect(isProviderApiKeyItem(connectedKey)).toBe(true);
+  });
+
+  it("recognises an older environment-key import and a bearer token the same way", () => {
+    expect(
+      isProviderApiKeyItem({
+        kind: "api-key",
+        provenance: { sourceType: "process-env", provider: "anthropic", consumers: ["provider:anthropic"] },
+      }),
+    ).toBe(true);
+    expect(
+      isProviderApiKeyItem({
+        kind: "secret-text",
+        provenance: { sourceType: "provider-connect", provider: "zai", consumers: ["agent-x", "provider:zai"] },
+      }),
+    ).toBe(true);
+  });
+
+  it("does not flag a key that has no provider binding, whatever it is called", () => {
+    expect(isProviderApiKeyItem({ kind: "api-key" })).toBe(false);
+    expect(isProviderApiKeyItem({ kind: "api-key", provenance: { sourceType: "manual" } })).toBe(false);
+  });
+
+  it("does not flag a channel, plugin or usage credential that was imported as a key", () => {
+    for (const consumer of ["channel:telegram", "plugin:voice-call", "provider-usage:anthropic"]) {
+      expect(
+        isProviderApiKeyItem({
+          kind: "api-key",
+          provenance: { sourceType: "process-env", provider: "telegram", consumers: [consumer] },
+        }),
+      ).toBe(false);
+    }
+  });
+
+  it("does not flag a bare provider marker", () => {
+    expect(isProviderApiKeyItem({ kind: "api-key", provenance: { sourceType: "x", consumers: ["provider:"] } })).toBe(
+      false,
+    );
+  });
+
+  it("does not flag an OAuth sign-in or a note that carries the provider's marker", () => {
+    expect(isProviderApiKeyItem({ ...connectedKey, kind: "oauth-bundle" })).toBe(false);
+    expect(isProviderApiKeyItem({ ...connectedKey, kind: "secure-note" })).toBe(false);
+    expect(isProviderApiKeyItem({ ...connectedKey, kind: "private-key" })).toBe(false);
+  });
+});
+
+describe("accessRequestCanBill", () => {
+  it("is true for an allow request that includes use on a provider key", () => {
+    expect(accessRequestCanBill({ actions: ["use"], effect: "allow" }, true)).toBe(true);
+    expect(accessRequestCanBill({ actions: ["discover", "use"], effect: "allow" }, true)).toBe(true);
+  });
+
+  it("is false for read or discover alone, even on a provider key", () => {
+    expect(accessRequestCanBill({ actions: ["read"], effect: "allow" }, true)).toBe(false);
+    expect(accessRequestCanBill({ actions: ["discover"], effect: "allow" }, true)).toBe(false);
+  });
+
+  it("is false for a block, and for any item that is not a provider key", () => {
+    expect(accessRequestCanBill({ actions: ["use"], effect: "deny" }, true)).toBe(false);
+    expect(accessRequestCanBill({ actions: ["use"], effect: "allow" }, false)).toBe(false);
+  });
+});

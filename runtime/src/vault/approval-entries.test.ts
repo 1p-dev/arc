@@ -192,6 +192,39 @@ describe("vault approval entry data", () => {
     expect(text).toContain("where the request appears on screen");
   });
 
+  describe("the can-bill note", () => {
+    const build = (overrides: {
+      event?: "requested" | "resolved";
+      actions?: Array<"discover" | "use" | "read">;
+      effect?: "allow" | "deny";
+      itemIsProviderKey?: boolean;
+    }) =>
+      buildVaultApprovalEntryData({
+        event: overrides.event ?? "requested",
+        request: {
+          ...request,
+          actions: overrides.actions ?? ["discover", "use"],
+          effect: overrides.effect ?? "allow",
+        },
+        itemName: "OpenAI API key",
+        itemKind: "api-key",
+        ...(overrides.itemIsProviderKey === undefined ? {} : { itemIsProviderKey: overrides.itemIsProviderKey }),
+        ...(overrides.event === "resolved" ? { decision: "approve" as const } : {}),
+      });
+
+    it("is set on a pending request to use a provider key", () => {
+      expect(build({ itemIsProviderKey: true }).canBill).toBe(true);
+    });
+
+    it("is absent for read, for a block, for a decision and for a non-provider item", () => {
+      expect(build({ itemIsProviderKey: true, actions: ["read"] })).not.toHaveProperty("canBill");
+      expect(build({ itemIsProviderKey: true, effect: "deny" })).not.toHaveProperty("canBill");
+      expect(build({ itemIsProviderKey: true, event: "resolved" })).not.toHaveProperty("canBill");
+      expect(build({ itemIsProviderKey: false })).not.toHaveProperty("canBill");
+      expect(build({})).not.toHaveProperty("canBill");
+    });
+  });
+
   it("carries the decision only on the resolved event", () => {
     expect(
       buildVaultApprovalEntryData({ event: "requested", request, itemName: "k", itemKind: "api-key" }).decision,
@@ -351,6 +384,69 @@ describe("vault approval callback", () => {
       `${VAULT_APPROVAL_ENTRY_TYPE}:${(result as { request: { id: string } }).request.id}`,
     );
     expect(append!.params.idempotencyKey).toContain(":requested");
+  });
+
+  const providerKeyMetadata = (title: string): VaultItemMetadata =>
+    metadata(title, {
+      provenance: {
+        sourceType: "provider-connect",
+        provider: "openai",
+        consumers: ["provider:openai"],
+      },
+    });
+
+  async function sharedProviderKey() {
+    const owner = ownerContext();
+    const item = await service.createItem(owner, {
+      metadata: providerKeyMetadata("openai API key"),
+      material: Buffer.from("secret"),
+    });
+    await service.grantItem(owner, {
+      itemId: item.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      actions: ["discover"],
+    });
+    return item;
+  }
+
+  it("says a request to use a provider key can bill, on the chat card and on the Vault list", async () => {
+    const item = await sharedProviderKey();
+    const pending = await service.requestAccess(agentContext(), {
+      itemId: item.id,
+      actions: ["discover", "use"],
+    });
+    await flush();
+    const requestId = (pending as { request: { id: string } }).request.id;
+
+    const append = recorded.calls.find((entry) => entry.call === "append");
+    expect((append!.params.data as { canBill?: boolean }).canBill).toBe(true);
+    // The model reads the entry text, not the card, so the note is not in it.
+    expect(append!.params.text).not.toMatch(/bill/i);
+
+    const listed = await service.listAccessRequests(operatorContext(), { status: "pending" });
+    expect(listed).toEqual([expect.objectContaining({ id: requestId, canBill: true })]);
+
+    // Decided, the card and the list carry no such note.
+    recorded.calls.length = 0;
+    await service.decideAccessRequest(operatorContext(), requestId, { decision: "approve" });
+    await flush();
+    const deliver = recorded.calls.find((entry) => entry.call === "deliver");
+    expect((deliver!.params.input as { data: Record<string, unknown> }).data).not.toHaveProperty("canBill");
+    const decided = await service.listAccessRequests(operatorContext(), { status: "approved" });
+    expect(decided).toEqual([expect.objectContaining({ id: requestId })]);
+    expect(decided[0]).not.toHaveProperty("canBill");
+  });
+
+  it("says nothing about billing on a request for an item that is not a provider key", async () => {
+    const item = await sharedItem();
+    await service.requestAccess(agentContext(), { itemId: item.id, actions: ["discover", "use"] });
+    await flush();
+
+    const append = recorded.calls.find((entry) => entry.call === "append");
+    expect(append!.params.data).not.toHaveProperty("canBill");
+    const listed = await service.listAccessRequests(operatorContext(), { status: "pending" });
+    expect(listed[0]).not.toHaveProperty("canBill");
   });
 
   it("resumes the requesting chat when the operator approves", async () => {

@@ -180,3 +180,43 @@ describe("item and capability requests on one tab (#753 C)", () => {
     );
   });
 });
+
+describe("the can-bill line on a request to use a provider key", () => {
+  const BILLS = "This key can bill: commands that use it spend on the provider account.";
+  const billingRequest: VaultAccessRequest = {
+    ...itemRequest,
+    id: "item-request-billing",
+    itemId: "item-openai-key",
+    itemTitle: "openai API key",
+    canBill: true,
+  };
+  const row = (id: string): HTMLElement => {
+    const found = document.querySelector<HTMLElement>(`[data-vault-request="${id}"]`);
+    if (!found) throw new Error(`no row for ${id}`);
+    return found;
+  };
+
+  it("shows the line on the row that can bill and on no other row", async () => {
+    mocks.accessRequests.mockReset().mockResolvedValue([billingRequest, itemRequest]);
+    renderTab(null);
+
+    await screen.findByText("openai API key");
+    expect(row(billingRequest.id)).toHaveTextContent(BILLS);
+    expect(row(itemRequest.id)).not.toHaveTextContent("can bill");
+  });
+
+  it("repeats the line in the review where the approval is made", async () => {
+    mocks.accessRequests.mockReset().mockResolvedValue([billingRequest]);
+    mocks.item.mockReset().mockResolvedValue({
+      ref: { source: "vault", provider: "player-one", id: billingRequest.itemId },
+      metadata: { title: "openai API key" },
+    });
+    renderTab(null);
+
+    await screen.findByText("openai API key");
+    fireEvent.click(within(row(billingRequest.id)).getByRole("button", { name: "Review approval" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(BILLS);
+  });
+});

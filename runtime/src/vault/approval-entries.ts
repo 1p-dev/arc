@@ -23,6 +23,7 @@ import type { AccessEffect } from "../access-control/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { SystemSeverity } from "../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { accessRequestCanBill } from "./provider-key.js";
 import type { VaultAccessRequest, VaultActorRef } from "./types.js";
 
 const log = createSubsystemLogger("vault");
@@ -53,6 +54,13 @@ export type VaultApprovalEntryData = {
   reason?: string;
   reviewPath: string;
   expiresAtMs?: number;
+  /**
+   * Set on a pending request that asks to use a provider API key: approving it
+   * lets the agent's own commands bill the provider account, outside the
+   * "Needs your OK" consent guard, so the card says so. Absent on every other
+   * request and on the decision (a decided card carries no such note).
+   */
+  canBill?: true;
 };
 
 function bounded(value: string | undefined, limit: number): string | undefined {
@@ -87,6 +95,8 @@ export function buildVaultApprovalEntryData(params: {
   itemName: string;
   itemKind: string;
   decision?: "approve" | "deny";
+  /** Whether the item is a provider API key (`isProviderApiKeyItem`). */
+  itemIsProviderKey?: boolean;
 }): VaultApprovalEntryData {
   const { request } = params;
   return {
@@ -103,6 +113,9 @@ export function buildVaultApprovalEntryData(params: {
     ...(bounded(request.reason, MAX_REASON) ? { reason: bounded(request.reason, MAX_REASON) } : {}),
     reviewPath: vaultReviewPath(request.id),
     ...(params.event === "requested" ? { expiresAtMs: request.expiresAt } : {}),
+    ...(params.event === "requested" && accessRequestCanBill(request, params.itemIsProviderKey === true)
+      ? { canBill: true as const }
+      : {}),
   };
 }
 

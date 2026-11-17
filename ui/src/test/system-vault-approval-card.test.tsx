@@ -186,4 +186,56 @@ describe("SystemNoticeCard vault approval", () => {
     expect(headline()).toBe("Approved: worker-a can discover, use Billing API key");
     expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
   });
+
+  describe("the can-bill line", () => {
+    const BILLS = "This key can bill: commands that use it spend on the provider account.";
+    const billsLine = (): string =>
+      document.querySelector("[data-vault-approval-bills]")?.textContent ?? "";
+
+    it("says a pending request to use a provider key can bill", () => {
+      renderCard(legacyPending({ requestId: "req-bills", itemName: "openai API key", canBill: true }));
+
+      expect(billsLine()).toBe(BILLS);
+      // The question stays the headline; the line is a note under it.
+      expect(headline()).toBe("worker-a needs approval for call the billing API");
+    });
+
+    it("says nothing for a read request, a non-provider item, or a block", () => {
+      const lines = (): number => document.querySelectorAll("[data-vault-approval-bills]").length;
+      // No `canBill` from the runtime: a read, or a key with no provider.
+      renderCard(legacyPending({ requestId: "req-read", actions: ["read"] }));
+      renderCard(legacyPending({ requestId: "req-plain" }));
+      // Even if an entry carried the flag, the card does not claim it for a
+      // request that does not use the key.
+      renderCard(legacyPending({ requestId: "req-stale-read", actions: ["read"], canBill: true }));
+      renderCard(legacyPending({ requestId: "req-stale-block", effect: "deny", canBill: true }));
+      expect(document.querySelectorAll("[data-vault-approval-request]").length).toBe(4);
+      expect(lines()).toBe(0);
+    });
+
+    it("drops the line once the request is decided", async () => {
+      mocks.decide.mockClear();
+      renderCard(legacyPending({ requestId: "req-bills-decided", canBill: true }));
+      expect(billsLine()).toBe(BILLS);
+
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(mocks.decide).toHaveBeenCalled());
+      await waitFor(() => expect(subline()).toBe("The agent was resumed."));
+      expect(billsLine()).toBe("");
+    });
+
+    it("keeps no line on a decision that arrived from the Vault page", () => {
+      renderCard(
+        legacyPending({
+          requestId: "req-bills-remote",
+          event: "resolved",
+          decision: "approve",
+          expiresAtMs: undefined,
+          canBill: true,
+        }),
+        "info",
+      );
+      expect(billsLine()).toBe("");
+    });
+  });
 });
