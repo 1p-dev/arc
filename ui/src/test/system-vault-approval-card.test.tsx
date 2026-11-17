@@ -224,6 +224,16 @@ describe("SystemNoticeCard vault approval", () => {
       expect(billsLine()).toBe("");
     });
 
+    it("keeps the line while the decision is being sent", async () => {
+      mocks.decide.mockClear();
+      mocks.decide.mockImplementationOnce(() => new Promise(() => {}));
+      renderCard(legacyPending({ requestId: "req-bills-running", canBill: true }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(mocks.decide).toHaveBeenCalled());
+      expect(billsLine()).toBe(BILLS);
+    });
+
     it("keeps no line on a decision that arrived from the Vault page", () => {
       renderCard(
         legacyPending({

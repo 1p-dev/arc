@@ -20,22 +20,32 @@ describe("isProviderApiKeyItem", () => {
     expect(isProviderApiKeyItem(connectedKey)).toBe(true);
   });
 
-  it("recognises an older environment-key import and a bearer token the same way", () => {
+  it("recognises an environment-key import and a config value the importer could not name", () => {
     expect(
       isProviderApiKeyItem({
         kind: "api-key",
         provenance: { sourceType: "process-env", provider: "anthropic", consumers: ["provider:anthropic"] },
       }),
     ).toBe(true);
+    // Config imports file an unnamed value as secret-text (migration/config.ts).
     expect(
       isProviderApiKeyItem({
         kind: "secret-text",
-        provenance: { sourceType: "provider-connect", provider: "zai", consumers: ["agent-x", "provider:zai"] },
+        provenance: { sourceType: "player-one-config", provider: "zai", consumers: ["agent-x", "provider:zai"] },
       }),
     ).toBe(true);
   });
 
-  it("does not flag a key that has no provider binding, whatever it is called", () => {
+  it("does not flag Chutes' OAuth client secret, which only refreshes sign-in tokens", () => {
+    expect(
+      isProviderApiKeyItem({
+        kind: "secret-text",
+        provenance: { sourceType: "process-env", provider: "chutes-oauth-client", consumers: ["provider:chutes"] },
+      }),
+    ).toBe(false);
+  });
+
+  it("does not flag a key that has no provider binding", () => {
     expect(isProviderApiKeyItem({ kind: "api-key" })).toBe(false);
     expect(isProviderApiKeyItem({ kind: "api-key", provenance: { sourceType: "manual" } })).toBe(false);
   });
