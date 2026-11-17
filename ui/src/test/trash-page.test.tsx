@@ -735,10 +735,11 @@ describe("Trash page", () => {
     expect(button).toBeEnabled();
     expect(button.closest("[aria-busy]")).toBeNull();
 
-    // A selection swaps the header to the selection actions, like the
+    // A selection swaps it for the selection actions in the header, like the
     // per-project actions do.
     fireEvent.click(screen.getByRole("checkbox", { name: "Select Alpha chat 0" }));
     expect(screen.queryByRole("button", { name: "Delete everything" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete selection (1)" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(screen.getByRole("button", { name: "Delete everything" })).toBeInTheDocument();
 
@@ -753,6 +754,50 @@ describe("Trash page", () => {
     await screen.findByText("Alpha chat 0");
     expect(screen.queryByRole("button", { name: "Delete everything" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Delete all" }).length).toBeGreaterThan(0);
+  });
+
+  // Frank, 2026-11-17: Delete everything stood at the header's right end, hidden behind the corner's search button
+  // and bell. It stands under the title, at the left; what stays at the right (the selection actions) ends at the
+  // end gutter that clears the corner.
+  it("puts Delete everything under the title and ends the header's right side clear of the corner", async () => {
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [trashedChat(0), trashedChat(1, "project-b")],
+      total: 36,
+      projectCounts,
+    });
+
+    const { container } = renderPage();
+
+    const button = await screen.findByRole("button", { name: "Delete everything" });
+    const title = screen.getByText("Trash", { selector: "span" });
+    const header = container.querySelector<HTMLElement>("[data-page-shell-sticky-header]");
+    expect(header).not.toBeNull();
+    // After the title in the page, and not among the header's own right-hand controls.
+    expect(title.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(header!.contains(button)).toBe(false);
+    expect(button.closest("[aria-live]")).toBeNull();
+    // The danger styling stays.
+    expect(button).toHaveClass("text-destructive");
+    // The header's row ends at the gutter the sticky band widens to clear the corner (index.css).
+    expect(header!.firstElementChild).toHaveClass("pr-[var(--page-gutter-end)]");
+    expect(header!.firstElementChild).toHaveClass("pl-[var(--page-gutter)]");
+  });
+
+  it("keeps Delete everything's row while chats are selected, so choosing one never moves the list", async () => {
+    state.listTrashedChats.mockResolvedValue({
+      sessions: [trashedChat(0)],
+      total: 1,
+      projectCounts,
+    });
+
+    renderPage();
+
+    const row = (await screen.findByRole("button", { name: "Delete everything" })).parentElement!;
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Alpha chat 0" }));
+    expect(row.isConnected).toBe(true);
+    expect(row.children).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.getByRole("button", { name: "Delete everything" }).parentElement).toBe(row);
   });
 
   it("disables Delete everything while Trash is empty", async () => {

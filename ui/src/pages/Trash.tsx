@@ -103,7 +103,7 @@ const TRASH_ASSIST_DEF = defineAssist({
     "Trash follows the project scope selected in the global header, including All projects, and groups deleted " +
     "chats by project. The operator can preview, restore or permanently " +
     "delete one chat, a selection or a complete filtered project group, and under All projects can delete " +
-    "everything in Trash from the header. Restoring or deleting a parent includes " +
+    "everything in Trash with the button under the page title. Restoring or deleting a parent includes " +
     "its linked child chats, and generation conflicts stop the action rather than touching a newer chat.",
   skills: ["ui-trash"],
   panel: {
@@ -639,9 +639,12 @@ export default function Trash() {
     }
   }, [loadFirstPage, runTrashAction, selectionTarget]);
 
+  // The sticky row is the page's first header row, under the status corner at the column's top right: it ends at
+  // --page-gutter-end, which clears the search button and the bell (index.css), and is the corner's own height so
+  // the icons centre on it (B49). It holds the title and, while chats are selected, the selection actions.
   const stickyHeader = (
-    <div className="border-b border-border/50 px-[var(--page-gutter)]">
-      <div className="flex min-h-12 w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
+    <div className="border-b border-border/50 pl-[var(--page-gutter)] pr-[var(--page-gutter-end)]">
+      <div className="flex min-h-[var(--subtab-height)] w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 py-[var(--shell-bell-top)]">
         <div className="min-w-0 text-xs text-muted-foreground" aria-live="polite">
           <span className="mr-2 font-semibold text-destructive">Trash</span>
           <span className="font-medium text-foreground">
@@ -653,82 +656,90 @@ export default function Trash() {
           </span>
           {!data.loading ? <span className="ml-2 tabular-nums">{chatCountLabel(data.total)}</span> : null}
         </div>
-        <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
-          {projectsEnabled && allProjects && selectedChats.length === 0 ? (
+        {selectedChats.length > 0 ? (
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-11 px-2.5 text-xs sm:h-8"
+              disabled={actionInProgress}
+              onClick={() => setSelectionTarget({
+                action: "restore",
+                chats: selectedChats,
+                forceTrashGeneration: false,
+              })}
+            >
+              {selectionBusyAction === "restore"
+                ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                : <RotateCcw className="h-3.5 w-3.5" />}
+              Restore selection ({selectedChats.length})
+            </Button>
             <Button
               type="button"
               size="sm"
               variant="ghost"
               className="h-11 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-8"
-              disabled={actionInProgress || data.loading || data.total === 0}
-              onClick={() => setEverythingTarget({
-                count: data.total,
+              disabled={actionInProgress}
+              onClick={() => setSelectionTarget({
+                action: "purge",
+                chats: selectedChats,
                 forceTrashGeneration: false,
               })}
             >
-              {deletingEverything
+              {selectionBusyAction === "purge"
                 ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 : <Trash2 className="h-3.5 w-3.5" />}
-              Delete everything
+              Delete selection ({selectedChats.length})
             </Button>
-          ) : null}
-          {selectedChats.length > 0 ? (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-11 px-2.5 text-xs sm:h-8"
-                disabled={actionInProgress}
-                onClick={() => setSelectionTarget({
-                  action: "restore",
-                  chats: selectedChats,
-                  forceTrashGeneration: false,
-                })}
-              >
-                {selectionBusyAction === "restore"
-                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  : <RotateCcw className="h-3.5 w-3.5" />}
-                Restore selection ({selectedChats.length})
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-11 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-8"
-                disabled={actionInProgress}
-                onClick={() => setSelectionTarget({
-                  action: "purge",
-                  chats: selectedChats,
-                  forceTrashGeneration: false,
-                })}
-              >
-                {selectionBusyAction === "purge"
-                  ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  : <Trash2 className="h-3.5 w-3.5" />}
-                Delete selection ({selectedChats.length})
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-11 px-2.5 text-xs sm:h-8"
-                disabled={actionInProgress}
-                onClick={clearSelection}
-              >
-                Clear selection
-              </Button>
-            </>
-          ) : null}
-        </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-11 px-2.5 text-xs sm:h-8"
+              disabled={actionInProgress}
+              onClick={clearSelection}
+            >
+              Clear selection
+            </Button>
+          </div>
+        ) : null}
       </div>
     </div>
   );
+
+  // Delete everything stands under the title, at the left where the eye starts (Frank, 2026-11-17: it was at the
+  // right, hidden behind the corner's icons). It scrolls away with the page: it is rarely wanted, and the sticky
+  // row keeps only what a long list needs. Its row keeps its height while chats are selected, so choosing a
+  // chat never moves the list.
+  const deleteEverythingRow = projectsEnabled && allProjects ? (
+    <div className="flex min-h-11 items-center px-[var(--page-gutter)] pt-2 sm:min-h-10">
+      {selectedChats.length === 0 ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="-ml-2.5 h-11 px-2.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:h-8"
+          disabled={actionInProgress || data.loading || data.total === 0}
+          onClick={() => setEverythingTarget({
+            count: data.total,
+            forceTrashGeneration: false,
+          })}
+        >
+          {deletingEverything
+            ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            : <Trash2 className="h-3.5 w-3.5" />}
+          Delete everything
+        </Button>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
     <PageShell
       padding="p-0"
       stickyHeader={stickyHeader}
+      pageHeader={deleteEverythingRow}
       fullBleedHeader
       scrollRef={scrollRef}
     >
