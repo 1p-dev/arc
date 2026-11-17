@@ -68,6 +68,7 @@ describe("the owner-only name set is one across the plugin loader's second graph
       "channel_inbound",
       "webhook",
       "team_chat_display",
+      "memory_accounts",
     ]);
   });
 });

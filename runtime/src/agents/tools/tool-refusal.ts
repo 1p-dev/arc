@@ -158,6 +158,18 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "not_found",
   "unavailable_for_agent",
   "excluded_by_design",
+  // `memory_accounts` (memory-space-providers, section 08): deliberate no's with the remedy in the sentence --
+  // a sandboxed agent, a Vault item not typed for the account, an account's control address the operator keeps,
+  // moving an account up (a card's), and an argument it cannot use.
+  "sandboxed_agent",
+  "key_not_for_this_account",
+  "control_address_kept",
+  "place_up_asks",
+  "member_target_invalid",
+  "member_level_invalid",
+  "memory_space_required",
+  "projects_required",
+  "copy_not_found",
   "unknown_tool",
   "unknown_toolset",
   // A team-chat chain (local or across instances) that reached its hop bound:
@@ -672,6 +684,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
  */
 export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "no_session",
+  // `memory_accounts`: a runtime method failed with no code of its own.
+  "memory_accounts_failed",
   // `machines` seat_key: the key could not be made (a vault write failed or timed out) and nothing was left behind.
   "seat_key_failed",
   // `machines` seat_key: the key is made but the seat listener could not be opened, so there is no command.

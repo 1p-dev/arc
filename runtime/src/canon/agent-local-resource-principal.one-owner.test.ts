@@ -210,6 +210,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/dynamic/reprovision.ts",
   "agents/tools/dynamic/tool-create.ts",
   "agents/tools/flowdown/flowdown-lint.ts",
+  "agents/tools/memory-accounts.ts",
   "agents/tools/onboarding-complete.ts",
   "agents/tools/operator-notes.ts",
   "agents/tools/operator/notify.ts",
