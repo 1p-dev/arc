@@ -103,7 +103,7 @@ export function parseArcStart(
  * `sessions_spawn` helper with no team of its own is not one. No row at all
  * (a caller with nothing above it) reads as one.
  */
-function isMainChat(
+export function isMainChat(
   row: Pick<ArcTeamFields, "arcTeam" | "role" | "reportsTo" | "spawnedBy" | "parentSessionKey"> | undefined,
   inATeam: (() => boolean) | undefined,
 ): boolean {

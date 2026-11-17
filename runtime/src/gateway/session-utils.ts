@@ -1011,6 +1011,12 @@ export interface SessionGroupMember {
   arcTeamsLed?: string[];
   /** The operator's go-ahead for the arc this chat leads (`sessions/arc-approval.ts`); absent when none. */
   arcApprovedAt?: number;
+  /**
+   * Whether this chat is an arc's main chat, only on a top row a team read
+   * judged (`chat-catalog/session-team-arc-main.ts`); absent when the read did
+   * not look, which says nothing either way.
+   */
+  arcMain?: boolean;
   task?: string;
   status?: string;
   startedAt?: number;

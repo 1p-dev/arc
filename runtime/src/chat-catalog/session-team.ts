@@ -8,6 +8,7 @@ import {
 import { sqlParams } from "../player-one-db/orchestration-store.js";
 import { MAX_LINEAGE_DEPTH } from "../sessions/session-lineage.js";
 import { ACTIVE_SESSION_INDEX_WHERE } from "./live-row.js";
+import { arcMainOnChain, readArcMain } from "./session-team-arc-main.js";
 import { getChatCatalogDb as getDb } from "./store.js";
 
 /**
@@ -275,11 +276,23 @@ export function readSessionTeam(params: {
   const childKeysOf = (key: string): string[] => (key === current.key ? activeRows.map((row) => row.key) : []);
   const build = (row: CatalogueRow) => buildTeamRow(row, store, cfg, childKeysOf(row.key));
 
+  // Whether the chat at the top is an arc's main chat (`session-team-arc-main.ts`):
+  // judged in full when the asked-for chat is the top, and proven from the
+  // chain alone when it is below one.
+  const leads = leadRows.map(build);
+  const member = build(current);
+  const top = leads[0];
+  if (!top) {
+    member.arcMain = readArcMain(member, rootKey, totalHelpers > 0);
+  } else if (arcMainOnChain(top, leads[1] ?? member)) {
+    top.arcMain = true;
+  }
+
   return {
     rootKey,
     depthMax: Math.max(current.depth, Number(teamDepth?.depthMax ?? 0)),
-    leads: leadRows.map(build),
-    current: build(current),
+    leads,
+    current: member,
     helpers: {
       active: activeRows.map(build),
       moreCount: Math.max(0, totalHelpers - activeRows.length),
@@ -353,7 +366,14 @@ export function readSessionTeamTree(params: {
     }
   }
 
-  return { rootKey, rows: buildTeamRows(rows), truncated };
+  const built = buildTeamRows(rows);
+  // The top of the tree is judged in full, from the catalogue and not from the
+  // rows, which the limit may have cut.
+  const top = built.find((row) => row.key === rootKey && !row.parentKey);
+  if (top) {
+    top.arcMain = readArcMain(top, rootKey, true);
+  }
+  return { rootKey, rows: built, truncated };
 }
 
 function clampTreeLimit(limit: number | undefined): number {
