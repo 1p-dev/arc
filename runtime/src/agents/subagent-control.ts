@@ -767,6 +767,8 @@ async function haltStoppedBranch(params: {
   includeSelf: boolean;
   /** A kill named the session: it is halted, idle or not, so its position can be taken over by its label. */
   endsSelf?: boolean;
+  /** A kill `alone`: only the session is halted, and the sessions below it carry on. */
+  alone?: boolean;
   /** The session that stopped it; absent for the operator's own kill. */
   stopperKey?: string;
   /** The sessions whose live run this stop ended; a finished session with nothing pending is left. */
@@ -778,6 +780,7 @@ async function haltStoppedBranch(params: {
     sessionKey: params.sessionKey,
     includeSelf: params.includeSelf,
     ...(params.endsSelf ? { endsSelf: true } : {}),
+    ...(params.alone ? { alone: true } : {}),
     stopperKey: params.stopperKey,
     targetManagerKey: resolveManagerKey(params),
     stoppedAtMs: Date.now(),
@@ -929,6 +932,11 @@ export function describeHalt(halted: ReturnType<typeof haltReport>): string {
 const REPLACE_BY_LABEL_NOTE =
   " To replace a killed session, start a new one with the same label (teammate action=start): it takes over its position.";
 
+/** What a kill `alone` says: the sessions below carry on, and come under the replacement. */
+const KILLED_ALONE_NOTE = " The sessions below it carry on and still report to it.";
+const REPLACE_ALONE_NOTE =
+  " To replace it, start a new one with the same label (teammate action=start): it takes over its position, and the sessions below it come under the new one.";
+
 /**
  * What a kill tells a manager about replacing what it stopped: the label is the
  * position, and a session started under it takes the position over from the
@@ -936,8 +944,11 @@ const REPLACE_BY_LABEL_NOTE =
  * `descendants` may take a position over, so a narrowed one is told nothing
  * that its start would then refuse.
  */
-export function describeReplacement(reach: SubagentReach | undefined): string {
-  return reach === "descendants" ? REPLACE_BY_LABEL_NOTE : "";
+export function describeReplacement(reach: SubagentReach | undefined, alone = false): string {
+  if (reach !== "descendants") {
+    return "";
+  }
+  return alone ? REPLACE_ALONE_NOTE : REPLACE_BY_LABEL_NOTE;
 }
 
 /** What a stop says about what it left running below; empty when nothing. */
@@ -1061,6 +1072,12 @@ export async function killControlledSubagentRun(params: {
   cfg: PlayerOneConfig;
   controller: ResolvedSubagentController;
   entry: SubagentRunRecord;
+  /**
+   * Halt the named session only: nothing below it is stopped or halted, so its
+   * reports carry on and come under the session that takes its position over
+   * by its label (`team-chat/position-reports.ts`).
+   */
+  alone?: boolean;
 }): Promise<ControlledKillResult> {
   const ownershipError = ensureControllerOwnsRun({
     controller: params.controller,
@@ -1102,20 +1119,24 @@ export async function killControlledSubagentRun(params: {
   // are halted, and a finished session below with nothing pending is left.
   // The killed session itself is halted, idle or not (`endsSelf`).
   const stoppedRuns = new Set<string>(stopResult.killed ? [params.entry.childSessionKey] : []);
-  const cascade = await stopBranchBelow({
-    cfg: params.cfg,
-    sessionKey: params.entry.childSessionKey,
-    cache: killCache,
-    seen: seenChildSessionKeys,
-    stopped: new Set([params.entry.childSessionKey]),
-    onStopped: (key) => stoppedRuns.add(key),
-  });
+  const alone = params.alone === true;
+  const cascade: BranchStopResult = alone
+    ? { killed: 0, labels: [], failed: [] }
+    : await stopBranchBelow({
+        cfg: params.cfg,
+        sessionKey: params.entry.childSessionKey,
+        cache: killCache,
+        seen: seenChildSessionKeys,
+        stopped: new Set([params.entry.childSessionKey]),
+        onStopped: (key) => stoppedRuns.add(key),
+      });
   const halted = await haltStoppedBranch({
     cfg: params.cfg,
     cache: killCache,
     sessionKey: params.entry.childSessionKey,
     includeSelf: true,
     endsSelf: true,
+    ...(alone ? { alone: true } : {}),
     stopperKey: params.controller.controllerSessionKey,
     stopped: stoppedRuns,
   });
@@ -1127,7 +1148,8 @@ export async function killControlledSubagentRun(params: {
   const harness = Boolean(
     resolveSessionEntryForKey({ cfg: params.cfg, key: params.entry.childSessionKey, cache: killCache }).entry?.acp,
   );
-  const replacement = harness ? "" : describeReplacement(params.controller.reach);
+  const replacement = harness ? "" : describeReplacement(params.controller.reach, alone);
+  const carriesOn = alone ? KILLED_ALONE_NOTE : "";
   if (!stopResult.killed && cascade.killed === 0) {
     const label = resolveSubagentLabel(params.entry);
     // No turn was cut, but the halt ended the session all the same, so its
@@ -1141,7 +1163,7 @@ export async function killControlledSubagentRun(params: {
       cascadeFailed,
       ...report,
       text: ended
-        ? `${label} had no turn running.${skippedText}${replacement}`
+        ? `${label} had no turn running.${skippedText}${carriesOn}${replacement}`
         : `${label} is already finished.${skippedText}`,
     };
   }
@@ -1157,8 +1179,9 @@ export async function killControlledSubagentRun(params: {
     ...report,
     text:
       (stopResult.killed
-        ? `killed ${resolveSubagentLabel(params.entry)}${cascadeText}.${skippedText}`
+        ? `killed ${resolveSubagentLabel(params.entry)}${alone ? " alone" : cascadeText}.${skippedText}`
         : `killed ${cascade.killed} descendant${cascade.killed === 1 ? "" : "s"} of ${resolveSubagentLabel(params.entry)}.${skippedText}`) +
+      carriesOn +
       replacement,
   };
 }

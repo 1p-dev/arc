@@ -190,6 +190,40 @@ describe("a manager's stop halts its branch", () => {
     expect(noticeFor(recorded, UNDER_HARNESS)).toContain('your own manager, "codex"');
   });
 
+  // Skills run B (2026-11-17): a kill alone leaves the reports working for
+  // whoever takes the position over, so it walks nothing below.
+  it("alone, halts and tells only the stopped session, and never lists below it", async () => {
+    const { deps, recorded, quieted } = harness();
+    const listBelow = vi.fn(deps.listBelow);
+    await haltSessionBranch({
+      sessionKey: LEAD,
+      includeSelf: true,
+      endsSelf: true,
+      alone: true,
+      stopperKey: MAIN,
+      targetManagerKey: MAIN,
+      stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
+      deps: { ...deps, listBelow },
+    });
+
+    expect(listBelow).not.toHaveBeenCalled();
+    expect(quieted.map((entry) => entry.sessionKey)).toEqual([LEAD]);
+    expect(recorded.map((notice) => notice.sessionKey)).toEqual([LEAD]);
+    expect(noticeFor(recorded, LEAD)).toMatch(
+      /^"main", your manager, stopped this session alone at .+; the sessions below it carry on\. /,
+    );
+    expect(
+      buildManagerStopNotice({
+        stopper: '"main"',
+        manager: '"lead"',
+        managerIsStopper: false,
+        alone: true,
+        stoppedAtMs: STOPPED_AT,
+      }),
+    ).toContain('"main", above you, stopped this session alone');
+  });
+
   it("says the operator stopped it when no session did", async () => {
     const { deps, recorded, marked } = harness();
     await haltSessionBranch({

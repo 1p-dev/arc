@@ -1573,3 +1573,100 @@ describe("a killed session is ended, so its label can be taken over", () => {
     expect(rowOf(WORKER)?.haltedAt).toBeUndefined();
   });
 });
+
+// Skills run B on mai (2026-11-17): replacing a manager whose workers were to
+// carry on took four calls (move the workers up, kill the manager, start the
+// replacement, move them back), because a kill halted the whole branch. A kill
+// `alone` halts the session it names and nothing below it, so its label's
+// take-over finds it ended and brings its running reports under the new one.
+describe("a kill alone halts only the session it names", () => {
+  const killManagerAlone = () =>
+    killControlledSubagentRun({
+      cfg,
+      controller: resolveSubagentController({ cfg, agentSessionKey: MAIN, reach: "descendants" }),
+      entry: managerRun(),
+      alone: true,
+    });
+
+  function noticeStopper() {
+    const notices: Array<{ sessionKey: string; text: string }> = [];
+    const quieted: string[] = [];
+    const stopper: SessionStopper = {
+      stopRuns: () => [],
+      cancelHarnessTurn: () => false,
+      quiet: async (sessionKey) => {
+        quieted.push(sessionKey);
+        return { wakes: [], queuedInputs: 0 };
+      },
+      recordStop: async (notice) => {
+        notices.push(notice);
+      },
+    };
+    return { stopper, notices, quieted };
+  }
+
+  beforeEach(async () => {
+    await SessionStore.update(String(cfg.session?.store), MANAGER, async () => ({ label: "lead" }));
+  });
+
+  it("cuts and halts the manager, and stops, halts and quiets nothing below it", async () => {
+    const { stopper, notices, quieted } = noticeStopper();
+    const release = registerSessionStopper(stopper);
+    let result: Awaited<ReturnType<typeof killManagerAlone>>;
+    try {
+      result = await killManagerAlone();
+    } finally {
+      release();
+    }
+
+    expect(result).toMatchObject({ status: "ok", cascadeKilled: 0, halted: [{ label: "lead", why: ["running"] }] });
+    expect(aborts.get(MANAGER)).toBe(1);
+    for (const key of [WORKER, HELPER, HELPER_RUN, HARNESS]) {
+      expect(aborts.get(key), key).toBeUndefined();
+      expect(rowOf(key)?.haltedAt, key).toBeUndefined();
+    }
+    expect(getSubagentRunByChildSessionKey(WORKER)?.endedAt).toBeUndefined();
+    expect(rowOf(MANAGER)).toMatchObject({ haltedAt: expect.any(Number), haltedBy: MAIN });
+    expect(quieted).toEqual([MANAGER]);
+    expect(notices.map((notice) => notice.sessionKey)).toEqual([MANAGER]);
+    expect(notices[0]?.text).toContain("stopped this session alone");
+    expect(notices[0]?.text).toContain("the sessions below it carry on");
+    expect(notices[0]?.text).not.toContain("everything below it");
+    expect(result.text).toMatch(/^killed .+ alone\. Halted "lead" \(running\)\./);
+    expect(result.text).toContain("The sessions below it carry on and still report to it.");
+    expect(result.text).toContain("the sessions below it come under the new one");
+  });
+
+  it("halts an idle manager alone, so a start by its label takes it over while its worker runs on", async () => {
+    // The manager finished its turn; its worker is still working.
+    runsTesting.resetActiveEmbeddedRuns();
+    setActiveEmbeddedRun(`sid-${WORKER}`, handleFor(WORKER), WORKER, "main");
+    markSubagentRunTerminated({ runId: `run-${MANAGER}`, childSessionKey: MANAGER, reason: "ended earlier" });
+
+    const result = await killManagerAlone();
+
+    expect(result).toMatchObject({ status: "done", halted: [{ label: "lead", why: ["idle"] }] });
+    expect(aborts.get(WORKER)).toBeUndefined();
+    expect(rowOf(WORKER)?.haltedAt).toBeUndefined();
+    expect(
+      await planLabelTakeover({
+        cfg,
+        label: "lead",
+        newSessionKey: "agent:main:subagent:lead-replacement",
+        callerSessionKey: MAIN,
+        reach: "descendants",
+      }),
+    ).toMatchObject({ kind: "planned", mode: "take-over", holderKey: MANAGER, endedAs: "halted" });
+  });
+
+  it("is refused with target all, and stops nothing", async () => {
+    const result = await createSubagentsTool({ agentSessionKey: MAIN, sandboxed: false, runId: "run-main" }).execute(
+      "call-kill-alone-all",
+      { action: "kill", target: "all", alone: true },
+    );
+
+    expect(result.details).toMatchObject({ status: "error", action: "kill" });
+    expect((result.details as { error: string }).error).toContain("name that session as target");
+    expect(aborts.size).toBe(0);
+  });
+});

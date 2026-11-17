@@ -49,6 +49,12 @@ import type { HaltedWake } from "./session-wakes.js";
  * be over, and the kill's result tells it to replace the session by its label.
  * Left as it was, it read as idle, still holding its position, and the
  * replacement was refused (`team-chat/label-holder.ts`).
+ *
+ * A kill `alone` halts the session it names and walks nothing below it, so the
+ * sessions that report to it carry on and come under whoever takes its
+ * position over by its label (`team-chat/position-reports.ts`). Skills run B
+ * on mai (2026-11-17): replacing a manager whose workers were to carry on took
+ * four calls, because the only halt took the whole branch.
  */
 
 export const BRANCH_HALT_EVENTS = {
@@ -183,6 +189,8 @@ export function buildManagerStopNotice(params: {
   /** The session's own manager; undefined when the halt could not tell. */
   manager?: string;
   managerIsStopper: boolean;
+  /** A kill `alone`: only this session was stopped, and the sessions below it carry on. */
+  alone?: boolean;
   stoppedAtMs: number;
   /** The process ids of the background commands the halt ended for this session. */
   commandsEnded?: readonly string[];
@@ -194,6 +202,16 @@ export function buildManagerStopNotice(params: {
     `A timer or callback that wakes you does not resume you.` +
     describeCommandsEnded(params.commandsEnded) +
     describeLockWaitsLeft(params.lockWaitsLeft);
+  if (params.alone) {
+    // Its reports carry on, and come under whoever takes its position over.
+    const by = params.managerIsStopper ? `${params.stopper}, your manager,` : `${params.stopper}, above you,`;
+    const from = params.managerIsStopper ? params.stopper : (params.manager ?? "your own manager");
+    return (
+      `${by} stopped this session alone at ${at}; the sessions below it carry on. ` +
+      `Do nothing more on the work that was stopped until ${from} tells you to resume; ` +
+      `a message from ${from} resumes you. ${wakes}`
+    );
+  }
   if (params.managerIsStopper) {
     return (
       `${params.stopper}, your manager, stopped this session and everything below it at ${at}. ` +
@@ -346,6 +364,8 @@ export async function haltSessionBranch(params: {
   includeSelf: boolean;
   /** With `includeSelf`: the session is halted whatever it had going, since a kill named it. */
   endsSelf?: boolean;
+  /** With `includeSelf`: only the session itself is halted, and nothing below it is walked. */
+  alone?: boolean;
   /** The session that stopped the branch; undefined for the operator's own kill. */
   stopperKey?: string;
   /** The stopped session's own manager (its spawner), when known. */
@@ -380,7 +400,9 @@ export async function haltSessionBranch(params: {
       sessionKey: params.sessionKey,
       includeSelf: params.includeSelf,
       targetManagerKey: params.targetManagerKey,
-      listBelow: deps.listBelow ?? ((key) => listEverySessionBelow({ sessionKey: key, maxDepth: MAX_SUBTREE_DEPTH })),
+      listBelow: params.alone
+        ? () => []
+        : (deps.listBelow ?? ((key) => listEverySessionBelow({ sessionKey: key, maxDepth: MAX_SUBTREE_DEPTH }))),
       isBelow: (deps.belowCheck ?? ((key) => createSessionAncestryCheck({ ancestorKey: key })))(params.sessionKey),
     });
     managers = branch.managers;
@@ -509,6 +531,7 @@ export async function haltSessionBranch(params: {
           stopper,
           manager: managerKey ? nameOf(managerKey) : undefined,
           managerIsStopper: managerKey !== undefined && managerKey === params.stopperKey,
+          ...(params.alone ? { alone: true } : {}),
           stoppedAtMs: params.stoppedAtMs,
           commandsEnded: reports.get(key)?.ended,
           lockWaitsLeft,

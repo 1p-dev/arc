@@ -41,6 +41,12 @@ const SubagentsToolSchema = Type.Object({
     }),
   ),
   recentMinutes: Type.Optional(Type.Number({ minimum: 1 })),
+  alone: Type.Optional(
+    Type.Boolean({
+      description:
+        "kill: true halts only the target, and the sessions below it carry on, still reporting to it until a session started under its label (teammate action=start) takes its position over and they come under that one. Not with target all.",
+    }),
+  ),
   below: Type.Optional(
     Type.Integer({
       minimum: 1,
@@ -222,6 +228,15 @@ export function createSubagentsTool(opts?: {
 
       if (action === "kill") {
         const target = readStringParam(params, "target", { required: true });
+        const alone = params.alone === true;
+        if (alone && (target === "all" || target === "*")) {
+          return jsonResult({
+            status: "error",
+            action: "kill",
+            target,
+            error: "alone halts one session and leaves those below it: name that session as target, not all.",
+          });
+        }
         if (target === "all" || target === "*") {
           const result = await killAllControlledSubagentRuns({
             cfg,
@@ -270,6 +285,7 @@ export function createSubagentsTool(opts?: {
           cfg,
           controller,
           entry: resolved.entry,
+          ...(alone ? { alone: true } : {}),
         });
         return jsonResult({
           status: result.status,
