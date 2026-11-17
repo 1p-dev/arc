@@ -294,7 +294,7 @@ describe("agent tool allowlists", () => {
      * process-wide model/provider cache -- so they stay main's.
      */
     it("keeps the instance-wide model surface on main alone", () => {
-      expect(TOOLS_MODELS_ROUTING).toEqual(["providers_info", "routing", "oc_flush_model_caches"]);
+      expect(TOOLS_MODELS_ROUTING).toEqual(["providers_info", "routing", "harness_pools", "oc_flush_model_caches"]);
       for (const tool of TOOLS_MODELS_ROUTING) {
         expect(MAIN_EXTRA_TOOLS).toContain(tool);
         expect(COORDINATOR_TOOLS).not.toContain(tool);

@@ -42,6 +42,7 @@ const SEED = [
   "webhook",
   "team_chat_display",
   "memory_accounts",
+  "harness_pools",
 ];
 
 // Two managed agents with no policy (a null allowlist), so the owner-only
