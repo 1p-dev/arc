@@ -1320,6 +1320,45 @@ export function setAgentsMayAskOutsideRouting(on: boolean): boolean {
   return true;
 }
 
+const HARNESS_POOL_SETTING_PREFIX = "harnessPool:";
+const HARNESS_POOLS_SEEDED_SETTING = "harnessPoolsSeededAt";
+
+/**
+ * A coding harness's own list of accounts, its pool, as stored: one routing setting per harness (`harnessPool:<name>`),
+ * beside the harness's rule and in the same store, so a backup and a restore carry both, and the previous image, which
+ * reads only the settings it names, never sees it. The value's shape is `gateway/harness-pool/list.ts`'s; this store
+ * only keeps it. Undefined when the harness has none, or the store cannot be read.
+ */
+export function readHarnessPoolValue(harness: string): unknown {
+  const s = open();
+  return s ? readSetting<unknown>(s, `${HARNESS_POOL_SETTING_PREFIX}${harness}`) : undefined;
+}
+
+/** Store a harness's list (undefined: its list goes, and its pool is its defaults again). Throws when the store cannot be written. */
+export function writeHarnessPoolValue(harness: string, value: unknown): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  writeSetting(s, `${HARNESS_POOL_SETTING_PREFIX}${harness}`, value);
+  bump(s);
+}
+
+/** When the harness pools were first given lists of their own (`gateway/harness-pool/seed.ts`); undefined until then. */
+export function readHarnessPoolsSeededAt(): number | undefined {
+  const s = open();
+  const at = s ? readSetting<unknown>(s, HARNESS_POOLS_SEEDED_SETTING) : undefined;
+  return typeof at === "number" && Number.isFinite(at) ? at : undefined;
+}
+
+export function markHarnessPoolsSeeded(at: number): void {
+  const s = open();
+  if (!s) {
+    throw new Error("routing store unavailable");
+  }
+  writeSetting(s, HARNESS_POOLS_SEEDED_SETTING, at);
+}
+
 /** The operator's blocked chat models, as `provider/model` keys. Empty when the store cannot be read. */
 export function readNotRoutableModelKeys(): Set<string> {
   return new Set(readModelSwitches("chat").blocked);

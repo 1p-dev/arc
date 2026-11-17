@@ -209,12 +209,12 @@ describe("the account walk, on Anthropic's accounts", () => {
   });
 });
 
-describe("a harness session's walk, plan accounts first", () => {
-  // A harness session asks for plan accounts first (`planFirst`): a key that bills by the token is offered only when
-  // no account that cannot bill is left to try, so a session never lands on one while a sign-in can serve it.
+describe("a harness session's walk, over its own list", () => {
+  // A harness session's pool is its harness's own list (`harness-pool/list.ts`): the walk offers those accounts only,
+  // in the list's order, a resting one after the rest, and nothing from outside it, not even the environment's key.
   function mixedStore(over: Partial<AuthProfileStore> = {}): AuthProfileStore {
     return store({
-      // The operator put the key first, for chat.
+      // The operator's order for chat puts the key first.
       order: { anthropic: ["anthropic-key", "anthropic-first", "anthropic-second"] },
       profiles: {
         ...store().profiles,
@@ -224,43 +224,41 @@ describe("a harness session's walk, plan accounts first", () => {
     });
   }
 
-  it("hands out every sign-in before the key that bills, whatever the order", async () => {
+  it("hands out the list's accounts in the list's order, and no other", async () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
     const walk = createAccountWalk({
       provider: "anthropic",
       store: mixedStore(),
       agentDir: "/test/agent",
-      planFirst: true,
+      listed: ["anthropic-second", "anthropic-first"],
     });
 
-    expect(await drain(walk)).toEqual(["anthropic-first", "anthropic-second", "anthropic-key"]);
+    expect(await drain(walk)).toEqual(["anthropic-second", "anthropic-first"]);
   });
 
-  it("offers the key that bills before probing a resting sign-in, once every sign-in rests", async () => {
+  it("offers a resting account of the list after those that can serve", async () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const until = Date.now() + HOUR;
     const resting = mixedStore({
       usageStats: {
-        "anthropic-first": { usageCooldownUntil: until, usageCooldownReason: "5h-limit" },
-        "anthropic-second": { usageCooldownUntil: until, usageCooldownReason: "5h-limit" },
+        "anthropic-second": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "rate-limit-burst" },
       },
     });
-    const walk = createAccountWalk({ provider: "anthropic", store: resting, agentDir: "/test/agent", planFirst: true });
-
-    expect(await walk.next()).toMatchObject({ profileId: "anthropic-key", isProbe: false });
-  });
-
-  it("goes back to a sign-in from the key it was kept on, once a sign-in can serve", async () => {
-    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
     const walk = createAccountWalk({
       provider: "anthropic",
-      store: mixedStore(),
+      store: resting,
       agentDir: "/test/agent",
-      planFirst: true,
-      preferredProfile: "anthropic-key",
+      listed: ["anthropic-second", "anthropic-key"],
     });
 
-    expect((await walk.next())?.profileId).toBe("anthropic-first");
+    expect((await walk.next())?.profileId).toBe("anthropic-key");
+  });
+
+  it("offers nothing for an empty list, the environment's key included", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const walk = createAccountWalk({ provider: "anthropic", store: mixedStore(), agentDir: "/test/agent", listed: [] });
+
+    expect(await walk.next()).toBeUndefined();
+    expect(auth.resolveApiKeyForProvider).not.toHaveBeenCalled();
   });
 
   it("is the plain walk for any other caller: the operator's order, the key first", async () => {

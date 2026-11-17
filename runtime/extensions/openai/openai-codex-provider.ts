@@ -137,6 +137,8 @@ export function buildOpenAICodexProviderPlugin(): ProviderPlugin {
     carriesSignIn: isChatGptSignInConnection,
     // A spent plan window, read for the endpoint that forwards OpenAI's own wire (`account-limit.ts`).
     readAccountLimit: (ctx) => readOpenAIAccountLimit(ctx),
+    // A ChatGPT sign-in is in Codex's own account pool by itself (Frank, 2026-11-17).
+    familyHarnesses: ["codex"],
     normalizeResolvedModel: (ctx) => {
       if (normalizeProviderId(ctx.provider) !== PROVIDER_ID) {
         return undefined;

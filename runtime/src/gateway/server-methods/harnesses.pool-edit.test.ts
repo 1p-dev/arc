@@ -1,0 +1,106 @@
+/**
+ * harnesses.pool.add, .remove and .order: the Admin Harnesses page and the harness_pools tool edit a harness's own list
+ * through them. An account that can bill goes in only with the operator's yes: their own add from the page is it, and
+ * an agent's add (the runtime's own backend client) is refused, since the tool asks on a card instead.
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import type { HarnessPoolEditDeps } from "../harness-pool/edits.js";
+import type { HarnessPoolRecord } from "../harness-pool/list.js";
+import type { GatewayClient } from "./types.js";
+
+const NOW = 1_800_000_000_000;
+const world = vi.hoisted(() => ({ records: new Map<string, unknown>() }));
+
+vi.mock("../../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../config/config.js")>()),
+  loadConfig: () => ({}),
+}));
+vi.mock("../harness-pool/edits.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../harness-pool/edits.js")>();
+  const store = {
+    version: 1,
+    profiles: {
+      "anthropic:work": { type: "oauth", provider: "anthropic", access: "t", refresh: "r", expires: NOW + 3_600_000 },
+      "openai:key": { type: "api_key", provider: "openai", key: "sk-test" }, // secret-scan-ok: a test fixture
+    },
+  } as unknown as AuthProfileStore;
+  const deps: HarnessPoolEditDeps = {
+    store: () => store,
+    now: () => NOW,
+    read: (harness) => world.records.get(harness) as HarnessPoolRecord | undefined,
+    write: (harness, record) => world.records.set(harness, record),
+    familyHarnessesOf: (provider) => (provider === "anthropic" ? ["claude"] : []),
+  };
+  return { ...real, defaultHarnessPoolEditDeps: () => deps };
+});
+
+const { harnessesHandlers } = await import("./harnesses.js");
+
+function client(id: string, displayName: string): GatewayClient {
+  return { connect: { client: { id, displayName, version: "1", platform: "test", mode: "ui" } } } as GatewayClient;
+}
+const operatorUi = client("player-one-control-ui", "Player One");
+// The harness_pools tool connects over the loopback, as the runtime's backend client.
+const agentTool = client("gateway-client", "agent");
+
+async function send(method: string, who: GatewayClient, params: Record<string, unknown>) {
+  const respond = vi.fn();
+  await harnessesHandlers[method]?.({
+    params,
+    respond: respond as never,
+    context: {} as never,
+    client: who,
+    req: { type: "req", id: "1", method },
+    isWebchatConnect: () => false,
+  });
+  return respond.mock.calls[0] as [boolean, Record<string, unknown> | undefined, { message: string }?];
+}
+
+const listed = () => (world.records.get("claude") as HarnessPoolRecord | undefined)?.accounts;
+
+describe("harnesses.pool edits: who may put an account that bills in a harness's list", () => {
+  beforeEach(() => world.records.clear());
+
+  it("refuses an agent's add of an account that can bill, and writes nothing", async () => {
+    const [ok, payload, error] = await send("harnesses.pool.add", agentTool, {
+      harness: "claude",
+      profileId: "openai:key",
+    });
+
+    expect(ok).toBe(false);
+    expect(payload).toMatchObject({ code: "needs_yes", phrase: "pay_per_use" });
+    expect(error?.message).toMatch(/operator's yes/);
+    expect(world.records.has("claude")).toBe(false);
+  });
+
+  it("takes the operator's add from the page as their yes, kept beside the account", async () => {
+    const [ok] = await send("harnesses.pool.add", operatorUi, { harness: "claude", profileId: "openai:key" });
+
+    expect(ok).toBe(true);
+    expect(listed()).toEqual([
+      { profileId: "anthropic:work" },
+      { profileId: "openai:key", yes: { at: NOW, via: "page", phrase: "pay_per_use" } },
+    ]);
+  });
+
+  it("lets an agent add an account that cannot bill, take one out and set the order", async () => {
+    await send("harnesses.pool.add", operatorUi, { harness: "claude", profileId: "openai:key" });
+
+    expect((await send("harnesses.pool.order", agentTool, { harness: "claude", order: ["openai:key"] }))[0]).toBe(true);
+    expect(listed()?.map((entry) => entry.profileId)).toEqual(["openai:key", "anthropic:work"]);
+    expect(
+      (await send("harnesses.pool.remove", agentTool, { harness: "claude", profileId: "anthropic:work" }))[0],
+    ).toBe(true);
+    expect(
+      (await send("harnesses.pool.add", agentTool, { harness: "claude", profileId: "anthropic:work", position: 0 }))[0],
+    ).toBe(true);
+    expect(listed()?.map((entry) => entry.profileId)).toEqual(["anthropic:work", "openai:key"]);
+  });
+
+  it("refuses a name that is not a harness's, and an edit with no account", async () => {
+    expect((await send("harnesses.pool.add", operatorUi, { harness: "Claude Code", profileId: "x" }))[0]).toBe(false);
+    expect((await send("harnesses.pool.remove", operatorUi, { harness: "claude" }))[0]).toBe(false);
+    expect((await send("harnesses.pool.order", operatorUi, { harness: "claude", order: "x" }))[0]).toBe(false);
+  });
+});

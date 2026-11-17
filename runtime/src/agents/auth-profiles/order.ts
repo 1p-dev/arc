@@ -86,6 +86,12 @@ export type AuthProfileOrderParams = {
    * returned whole then, as before.
    */
   use?: AccountUse;
+  /**
+   * The accounts to order, in this order, in place of the provider's stored or configured order: a coding harness's
+   * own list (`gateway/harness-pool/list.ts`). Nothing else joins it. The same eligibility check applies, and a cooling
+   * account goes after those that can serve, as in any explicit order.
+   */
+  listed?: readonly string[];
 };
 
 export function resolveAuthProfileOrder(params: AuthProfileOrderParams): string[] {
@@ -154,7 +160,7 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   clearExpiredCooldowns(store, now);
   const storedOrder = findNormalizedProviderValue(store.order, providerKey);
   const configuredOrder = findNormalizedProviderValue(cfg?.auth?.order, providerKey);
-  const explicitOrder = storedOrder ?? configuredOrder;
+  const explicitOrder = params.listed ? [...params.listed] : (storedOrder ?? configuredOrder);
   const explicitProfiles = cfg?.auth?.profiles
     ? Object.entries(cfg.auth.profiles)
         .filter(([, profile]) => normalizeProviderIdForAuth(profile.provider) === providerAuthKey)
@@ -167,9 +173,11 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   // an ENV fallback. Keep that availability contract even when an operator has
   // an explicit profile list, while preserving their chosen profiles first.
   const hasExplicitProfileSet = Boolean(explicitOrder) || explicitProfiles.length > 0;
-  const baseOrder = hasExplicitProfileSet
-    ? dedupeProfileIds([...(explicitOrder ?? explicitProfiles), ...managedInfrastructureFallbacks])
-    : listProfilesForProvider(store, provider);
+  const baseOrder = params.listed
+    ? dedupeProfileIds([...params.listed])
+    : hasExplicitProfileSet
+      ? dedupeProfileIds([...(explicitOrder ?? explicitProfiles), ...managedInfrastructureFallbacks])
+      : listProfilesForProvider(store, provider);
   if (baseOrder.length === 0) {
     return [];
   }
@@ -188,7 +196,7 @@ function resolveFullAuthProfileOrder(params: AuthProfileOrderParams): string[] {
   // if configured profile ids no longer exist in auth-profiles.json, scan the
   // provider's stored credentials and use any valid entries.
   const allBaseProfilesMissing = baseOrder.every((profileId) => !store.profiles[profileId]);
-  if (filtered.length === 0 && explicitProfiles.length > 0 && allBaseProfilesMissing) {
+  if (!params.listed && filtered.length === 0 && explicitProfiles.length > 0 && allBaseProfilesMissing) {
     const storeProfiles = listProfilesForProvider(store, provider);
     filtered = storeProfiles.filter(isValidProfile);
   }

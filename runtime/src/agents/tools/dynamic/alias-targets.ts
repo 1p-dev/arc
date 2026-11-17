@@ -87,6 +87,7 @@ const NEVER_ALIASABLE: ReadonlySet<string> = new Set([
   "site_admin",
   "providers",
   "memory_accounts",
+  "harness_pools",
   "workspace_delete",
   // hosting = the renamed host_site; both names stay hard-denied.
   "hosting",

@@ -180,6 +180,8 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
     "The model catalogue and model switching: list connected providers' models with grades, get the router's pick for a need, switch this session's model or effort. Instance-wide changes are main only. Switch only when asked.",
   providers:
     "Main and owner only: account cooldowns with their reset times, and clearing one; lists, connects, discovers, reorders and disconnects providers by the ref of any API-key item in the Vault, captured or already there. Never takes a raw key.",
+  harness_pools:
+    "Main only: the accounts each coding harness (Claude Code, Codex) may use, in the order it tries them. Lists them, adds one, takes one out, sets the order; adding an account that can bill asks the operator on a card.",
   routing:
     "The Model Router: reads and simulates which models serve which agents, surfaces and tasks, and sets the default chain, per-agent chains, rules and this chat's route. Writes are instance-wide except set_chat.",
   whoami:

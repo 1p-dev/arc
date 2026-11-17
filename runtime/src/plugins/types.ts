@@ -979,6 +979,13 @@ export type ProviderPlugin = {
    * this provider words in its own way: the runtime's generic reading of a rate limit then applies.
    */
   readAccountLimit?: (ctx: ProviderAccountLimitContext) => ProviderAccountLimit | null | undefined;
+  /**
+   * The coding harnesses of the provider's own family, by the name their routing scope uses (`claude` for Claude
+   * Code, `codex` for Codex). A plan account of this provider (one that cannot bill, such as a sign-in to a
+   * subscription) joins those harnesses' account pools by itself, a later sign-in too, until someone takes it out. An
+   * account that can bill never joins one by itself.
+   */
+  familyHarnesses?: readonly string[];
   onModelSelected?: (ctx: ProviderModelSelectedContext) => Promise<void>;
 };
 

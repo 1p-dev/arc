@@ -28,6 +28,11 @@ const HARNESS_PROVIDER: Record<string, string> = {
   gemini: "google",
 };
 
+/** The harnesses whose own provider is known here (`claude`, `codex`, `gemini`). */
+export function knownHarnesses(): string[] {
+  return Object.keys(HARNESS_PROVIDER);
+}
+
 /** The provider a known harness's own models come from; undefined for a harness only an operator's rule routes. */
 export function harnessProviderOf(harness: string): string | undefined {
   return HARNESS_PROVIDER[harness];

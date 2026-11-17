@@ -1,0 +1,169 @@
+/**
+ * A coding harness's own list of accounts: its pool (Frank, 2026-11-17: "they have to be put there by users - we
+ * should put subs there automatically, for the same family (claude in claude etc), but anything can be put if the user
+ * decides to"). What the list holds and in what order; where each account stands now (resting, parked) is
+ * `standing.ts`.
+ *
+ * - THE FAMILY'S PLAN ACCOUNTS JOIN BY THEMSELVES: an account that cannot bill, of a provider whose plugin names the
+ *   harness as its own family's (`familyHarnesses`: Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's), a
+ *   later sign-in too, until someone takes it out (`out`).
+ * - NOTHING ELSE IS IN IT UNTIL SOMEONE ADDS IT: a key that bills, or another family's account. One that can bill is in
+ *   it with the operator's yes, kept beside it (`yes`: when, from where, how it billed then). One that can bill with no
+ *   yes that still holds (a plan account whose id came to hold a key, or one that bills another way now) is listed as
+ *   needing their OK, and never used.
+ * - THE ORDER IS THE TRY ORDER. An account that joins by itself comes in ahead of the first one that can bill; a
+ *   cooling account is tried last until it is back (the walk's own sorting, `agents/auth-profiles/order.ts`).
+ *
+ * Kept as one routing setting per harness (`list-store.ts`). A harness with no list stored has its defaults; an edit
+ * stores the whole list as it then reads (`edits.ts`), so the order the operator set is the order kept.
+ */
+
+import { listProfilesForProvider } from "../../agents/auth-profiles/profiles.js";
+import { billingPhraseOfStoredProfile } from "../../agents/auth-profiles/routability.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import {
+  findNormalizedProviderValue,
+  normalizeProviderId,
+  normalizeProviderIdForAuth,
+} from "../../agents/provider-id.js";
+import { type BillingPhrase, isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+
+/** The operator's yes to an account that bills being in a harness's pool: when, from where, how it billed then. */
+export type HarnessPoolYes = { at: number; via: "page" | "card"; phrase: BillingPhrase };
+
+export type HarnessPoolEntry = { profileId: string; yes?: HarnessPoolYes };
+
+/** A harness's list as stored: the accounts in try order, and the family's plan accounts someone took out. */
+export type HarnessPoolRecord = { accounts: HarnessPoolEntry[]; out?: string[] };
+
+export type HarnessListedAccount = {
+  profileId: string;
+  /** The account's provider, as its credential names it. */
+  provider: string;
+  /** How it bills now (canon billing phrase), and whether that can add to a bill. */
+  phrase: BillingPhrase;
+  canBill: boolean;
+  /** A plan account of the harness's own family: in the list by itself until someone takes it out. */
+  family: boolean;
+  /** The operator's yes, kept with an account that can bill. */
+  yes?: HarnessPoolYes;
+  /** It can bill and no yes holds for how it bills now: listed, and never used until the operator says yes. */
+  needsOk?: true;
+};
+
+/** The harnesses whose pools a provider's plan accounts join by themselves (its plugin's `familyHarnesses`). */
+export type HarnessFamilyReader = (provider: string) => readonly string[];
+
+function readYes(raw: unknown): HarnessPoolYes | undefined {
+  const yes = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : undefined;
+  if (!yes || typeof yes.at !== "number" || !Number.isFinite(yes.at) || !isBillingPhrase(yes.phrase)) {
+    return undefined;
+  }
+  return yes.via === "page" || yes.via === "card" ? { at: yes.at, via: yes.via, phrase: yes.phrase } : undefined;
+}
+
+/** A stored list, read leniently: an entry that is not one is left out, never the whole list. */
+export function parseHarnessPoolRecord(raw: unknown): HarnessPoolRecord | undefined {
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+  const value = raw as Record<string, unknown>;
+  const accounts: HarnessPoolEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of Array.isArray(value.accounts) ? value.accounts : []) {
+    const entry = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+    const profileId = typeof entry.profileId === "string" ? entry.profileId : "";
+    if (!profileId || seen.has(profileId)) {
+      continue;
+    }
+    seen.add(profileId);
+    const yes = readYes(entry.yes);
+    accounts.push(yes ? { profileId, yes } : { profileId });
+  }
+  const out = Array.isArray(value.out)
+    ? [...new Set(value.out.filter((id): id is string => typeof id === "string" && id.length > 0))]
+    : [];
+  return { accounts, ...(out.length > 0 ? { out } : {}) };
+}
+
+/** A provider's accounts in the operator's order for it (stored, else configured), then the rest as stored. */
+function accountOrder(store: AuthProfileStore, cfg: PlayerOneConfig | undefined, provider: string): string[] {
+  const all = listProfilesForProvider(store, provider);
+  const explicit =
+    findNormalizedProviderValue(store.order, normalizeProviderId(provider)) ??
+    findNormalizedProviderValue(cfg?.auth?.order, normalizeProviderId(provider)) ??
+    [];
+  return [...new Set([...explicit.filter((id) => all.includes(id)), ...all])];
+}
+
+/**
+ * The harness's list as it reads now: the stored entries whose accounts still exist, in their order, with the plan
+ * accounts of its own family that are not in it and that no one took out, ahead of the first entry that can bill.
+ */
+export function harnessPoolList(params: {
+  harness: string;
+  record: HarnessPoolRecord | undefined;
+  store: AuthProfileStore;
+  cfg?: PlayerOneConfig;
+  familyHarnessesOf: HarnessFamilyReader;
+}): HarnessListedAccount[] {
+  const { harness, record, store, cfg } = params;
+  const families = new Map<string, boolean>();
+  const inFamily = (provider: string): boolean => {
+    const key = normalizeProviderIdForAuth(provider);
+    let known = families.get(key);
+    if (known === undefined) {
+      known = params.familyHarnessesOf(key).includes(harness);
+      families.set(key, known);
+    }
+    return known;
+  };
+  const describe = (profileId: string, yes?: HarnessPoolYes): HarnessListedAccount => {
+    const provider = normalizeProviderId(store.profiles[profileId]?.provider ?? "");
+    const phrase = billingPhraseOfStoredProfile(store, profileId);
+    const canBill = phraseCanBill(phrase);
+    return {
+      profileId,
+      provider,
+      phrase,
+      canBill,
+      family: !canBill && inFamily(provider),
+      ...(yes ? { yes } : {}),
+      // A yes is for how the account billed when it was given: billing another way now, it is asked again.
+      ...(canBill && yes?.phrase !== phrase ? { needsOk: true as const } : {}),
+    };
+  };
+  const stored = (record?.accounts ?? [])
+    .filter((entry) => Object.hasOwn(store.profiles, entry.profileId))
+    .map((entry) => describe(entry.profileId, entry.yes));
+  const listed = new Set(stored.map((account) => account.profileId));
+  const out = new Set(record?.out ?? []);
+  const providers = [
+    ...new Set(Object.values(store.profiles).map((cred) => normalizeProviderIdForAuth(cred.provider))),
+  ];
+  const joining = providers
+    .filter((provider) => inFamily(provider))
+    .flatMap((provider) => accountOrder(store, cfg, provider))
+    .filter((id) => !listed.has(id) && !out.has(id))
+    .map((id) => describe(id))
+    .filter((account) => account.family);
+  const firstBilling = stored.findIndex((account) => account.canBill);
+  const at = firstBilling < 0 ? stored.length : firstBilling;
+  return [...stored.slice(0, at), ...joining, ...stored.slice(at)];
+}
+
+/** The accounts of one provider the pool may use, in the list's order: listed, and not waiting for the operator's OK. */
+export function usableListedAccounts(list: readonly HarnessListedAccount[], provider: string): string[] {
+  const key = normalizeProviderIdForAuth(provider);
+  return list
+    .filter((account) => !account.needsOk && normalizeProviderIdForAuth(account.provider) === key)
+    .map((account) => account.profileId);
+}
+
+/** The list as an edit stores it: every account it holds now, in order, each with its yes. */
+export function storedEntries(list: readonly HarnessListedAccount[]): HarnessPoolEntry[] {
+  return list.map((account) =>
+    account.yes ? { profileId: account.profileId, yes: account.yes } : { profileId: account.profileId },
+  );
+}

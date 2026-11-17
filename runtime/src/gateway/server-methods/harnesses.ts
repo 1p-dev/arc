@@ -1,16 +1,24 @@
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { listAcpSessionEntries } from "../../acp/runtime/session-meta.js";
 import { loadConfig } from "../../config/config.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { listLiveSeatKeys } from "../../seat-keys/store.js";
 import { isChatGenerationTrashed } from "../../trash/store.js";
+import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEdit } from "../harness-pool/edits.js";
 import { defaultHarnessPoolViewDeps, readHarnessPoolView } from "../harness-pool/view.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
-import type { GatewayRequestHandlers } from "./types.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
+import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
 
 /**
- * The Admin Harnesses page's read of one harness's pool (`harness-pool/view.ts`): its routing rule, the accounts it may
- * use and where each stands, and its live sessions with the account each is on. READ-scoped: it carries no credential,
- * and changes nothing. The page writes the rule through `routing.set`.
+ * The Admin Harnesses page's read of one harness's pool (`harness-pool/view.ts`): its routing rule, its own list of
+ * accounts and where each stands, what could be added, and its live sessions with the account each is on.
+ * READ-scoped: it carries no credential, and changes nothing. The page writes the rule through `routing.set`.
+ *
+ * And the list's three edits (`harness-pool/edits.ts`), which the page and the `harness_pools` tool call: add an
+ * account (at a place in the list, or the end), take one out, set the order. Anyone with the method may make them,
+ * except that an account that can bill goes in only with the operator's yes: their own add from the page, which is
+ * recorded as their yes, or their Allow on the `harness-pool` card an agent raises (applied in the gateway, not here).
  */
 
 /** A harness's name as the `harness:<name>` scope spells it (`claude`, `codex`, `gemini`, ...). */
@@ -24,7 +32,91 @@ function isTrashed(sessionKey: string, sessionId: string): boolean {
   }
 }
 
+const log = createSubsystemLogger("gateway/harness-pool");
+
+const PROFILE_ID = /^[^\s]{1,200}$/u;
+
+function harnessOf(params: Record<string, unknown>): string | undefined {
+  const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
+  return HARNESS_NAME.test(harness) ? harness : undefined;
+}
+
+function profileOf(params: Record<string, unknown>): string | undefined {
+  const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
+  return PROFILE_ID.test(profileId) ? profileId : undefined;
+}
+
+/** The edit the params name, or the reason they name none. */
+function editOf(method: string, params: Record<string, unknown>): HarnessPoolEdit | string {
+  if (method === "harnesses.pool.order") {
+    const order = Array.isArray(params.order) ? params.order : undefined;
+    return order && order.length <= 200 && order.every((id) => typeof id === "string" && PROFILE_ID.test(id))
+      ? { action: "order", order: order as string[] }
+      : "harnesses.pool.order needs order: the list's account ids in the order to try them";
+  }
+  const profileId = profileOf(params);
+  if (!profileId) {
+    return `${method} needs profileId: an account id`;
+  }
+  if (method === "harnesses.pool.remove") {
+    return { action: "remove", profileId };
+  }
+  const position = params.position;
+  if (position !== undefined && !(typeof position === "number" && Number.isInteger(position) && position >= 0)) {
+    return "harnesses.pool.add's position is a place in the list, from 0";
+  }
+  return { action: "add", profileId, ...(position !== undefined ? { position: position as number } : {}) };
+}
+
+const editHandler =
+  (method: "harnesses.pool.add" | "harnesses.pool.remove" | "harnesses.pool.order"): GatewayRequestHandler =>
+  async ({ params, respond, client }) => {
+    const harness = harnessOf(params);
+    const edit = editOf(method, params);
+    if (!harness || typeof edit === "string") {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          harness ? (edit as string) : `${method} needs a harness name, such as claude or codex`,
+        ),
+      );
+      return;
+    }
+    try {
+      const operator = isOperatorCaller(client);
+      const outcome = editHarnessPool({
+        harness,
+        edit,
+        // The operator's own add is their yes; anyone else's add of an account that can bill is refused here, and an
+        // agent asks on a card instead.
+        ...(operator && edit.action === "add" ? { yes: { via: "page" as const } } : {}),
+        deps: defaultHarnessPoolEditDeps(loadConfig()),
+      });
+      if (!outcome.ok) {
+        respond(
+          false,
+          { code: outcome.code, ...(outcome.phrase ? { phrase: outcome.phrase } : {}) },
+          errorShape(ErrorCodes.INVALID_REQUEST, outcome.message),
+        );
+        return;
+      }
+      if (outcome.changed) {
+        log.info(
+          `evt=harness-pool-edited harness=${harness} action=${edit.action}${edit.action === "order" ? "" : ` profile=${edit.profileId}`} by=${operator ? "operator" : "agent"}`,
+        );
+      }
+      respond(true, { ok: true, harness, changed: outcome.changed, list: outcome.list }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  };
+
 export const harnessesHandlers: GatewayRequestHandlers = {
+  "harnesses.pool.add": editHandler("harnesses.pool.add"),
+  "harnesses.pool.remove": editHandler("harnesses.pool.remove"),
+  "harnesses.pool.order": editHandler("harnesses.pool.order"),
   "harnesses.pool.get": async ({ params, respond }) => {
     const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
     if (!HARNESS_NAME.test(harness)) {

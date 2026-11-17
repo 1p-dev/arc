@@ -64,6 +64,11 @@
  *   as the last step of adding the account does. Instance-wide, and raised
  *   only by the `memory_accounts` tool; its vocabulary and wording are
  *   `permission-requests-memory.ts`.
+ * - `harness-pool`: an account that can bill put into a coding harness's own
+ *   list of accounts, so the harness uses it by itself in the list's order:
+ *   approving adds it with the operator's yes beside it. Instance-wide, and
+ *   raised only by the `harness_pools` tool; its wording is
+ *   `permission-requests-harness-pool.ts`.
  * - `share`: a widening act on a share of this chat's files (planning/
  *   shared-documents D7): make one, add documents, hand its link to a member,
  *   ask to join one, be woken by a member, or widen its settings. Instance-wide
@@ -85,6 +90,12 @@ import {
   isPermissionMode,
   type PermissionMode,
 } from "./exec-permission-modes.js";
+import {
+  describeHarnessPoolChangeAsked,
+  describeHarnessPoolRequestOutcome,
+  normalizeHarnessPoolRequestChange,
+  type HarnessPoolRequestChange,
+} from "./permission-requests-harness-pool.js";
 import {
   describeMemoryChangeAsked,
   describeMemoryRequestOutcome,
@@ -109,6 +120,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "model-allow",
   "account-place",
   "memory",
+  "harness-pool",
   "share",
 ] as const;
 
@@ -304,6 +316,7 @@ export type PermissionRequestChange =
       accountKind?: AccountKind;
     } & AccountPlaceTerms)
   | MemoryRequestChange
+  | HarnessPoolRequestChange
   | ShareRequestChange;
 
 /**
@@ -345,6 +358,7 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
     kind === "model-allow" ||
     kind === "account-place" ||
     kind === "memory" ||
+    kind === "harness-pool" ||
     kind === "share"
   );
 }
@@ -723,6 +737,8 @@ export function normalizePermissionRequestChange(
       return normalizeOutsideRoutingChange(raw);
     case "memory":
       return normalizeMemoryRequestChange(raw);
+    case "harness-pool":
+      return normalizeHarnessPoolRequestChange(raw);
     case "share":
       return normalizeShareRequestChange(raw);
     default:
@@ -796,6 +812,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return `let Player One use the account ${change.label} by itself for ${accountPlaceKindWords(change)}, which ${accountPlaceBillingWords(change)}`;
     case "memory":
       return describeMemoryChangeAsked(change);
+    case "harness-pool":
+      return describeHarnessPoolChangeAsked(change);
     case "share":
       return describeShareChangeAsked(change);
   }
@@ -903,6 +921,9 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "memory") {
     return describeMemoryRequestOutcome(change, status);
+  }
+  if (change.kind === "harness-pool") {
+    return describeHarnessPoolRequestOutcome(change, status);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {

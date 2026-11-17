@@ -55,6 +55,7 @@ import { createFlowdownLintTool } from "../../agents/tools/flowdown/flowdown-lin
 import { createFlowdownPrepareLocalTestsTool } from "../../agents/tools/flowdown/flowdown-prepare-local-tests.js";
 import { createFlowdownScanScriptsTool } from "../../agents/tools/flowdown/flowdown-scan-scripts.js";
 import { createForgePackOpenTool } from "../../agents/tools/forge-pack-open.js";
+import { createHarnessPoolsTool } from "../../agents/tools/harness-pools.js";
 import { createHostSiteTool } from "../../agents/tools/host-site.js";
 import { createJobCancelTool } from "../../agents/tools/jobs/job-cancel.js";
 import { createJobCloseTool } from "../../agents/tools/jobs/job-close.js";
@@ -507,6 +508,8 @@ export function installCoreAgentTools(): void {
     createRoutingTool({ sessionKey: ctx?.sessionKey, operatorDeviceTurn: ctx?.operatorDeviceTurn }),
   );
   api.registerTool((ctx: any) => createProvidersTool(ctx));
+  // A coding harness's own list of accounts, through Admin, Harnesses' own runtime methods.
+  api.registerTool((ctx: any) => createHarnessPoolsTool(ctx));
   // Memory accounts from an agent, through the pages' own runtime methods (memory-space-providers, section 08).
   api.registerTool((ctx: any) => createMemoryAccountsTool(ctx));
 

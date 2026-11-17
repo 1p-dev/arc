@@ -1032,6 +1032,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "providers.setAccountDisabled",
     "providers.clearAccountDisabled",
     "providers.setAccountPlace",
+    // A coding harness's own list of accounts (Admin, Harnesses and the harness_pools tool): which accounts it may
+    // use and in what order, account placement like the above. An account that bills goes in only with the
+    // operator's yes, checked inside the method.
+    "harnesses.pool.add",
+    "harnesses.pool.remove",
+    "harnesses.pool.order",
     "providers.confirmPlaces",
     "providers.redeemPlaceGrant",
     // Accepts a credential (writes the api_key to auth-profiles) + saves the

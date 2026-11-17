@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
 import { harnessPoolHasPlanAccount } from "./plan-account.js";
 
 // Whether Arc holds a plan account for a harness, which decides whether the harness goes through Arc's endpoint
-// (`acp/control-plane/harness-endpoint.ts`): an account of its pool that cannot bill, resting or not. A key that can
-// bill never routes a harness by being connected for chat.
+// (`acp/control-plane/harness-endpoint.ts`): an account of its own list that cannot bill, resting or not. A key that
+// can bill never routes a harness by itself, not even one the operator put in the list.
 
 const HOUR = 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
@@ -22,8 +23,15 @@ const signIn = {
 };
 const apiKey = { type: "api_key", provider: "anthropic", key: "sk-test" }; // secret-scan-ok: a test fixture
 
-function has(s: AuthProfileStore, providers = ["anthropic"]): boolean {
-  return harnessPoolHasPlanAccount({ harness: "claude", store: s, now: NOW, readProviders: () => providers });
+function has(s: AuthProfileStore, providers = ["anthropic"], record?: HarnessPoolRecord): boolean {
+  return harnessPoolHasPlanAccount({
+    harness: "claude",
+    store: s,
+    now: NOW,
+    readProviders: () => providers,
+    readList: (harness, st) =>
+      harnessPoolList({ harness, record, store: st, familyHarnessesOf: (p) => (p === "anthropic" ? ["claude"] : []) }),
+  });
 }
 
 describe("a harness's plan account", () => {
@@ -41,6 +49,19 @@ describe("a harness's plan account", () => {
 
   it("is never a key that can bill, so a harness with only such keys keeps its own login", () => {
     expect(has(store({ "anthropic:key": apiKey }))).toBe(false);
+    // Not even one the operator put in the list with their yes: it serves a session already routed, in its place.
+    const withYes = {
+      accounts: [
+        { profileId: "anthropic:key", yes: { at: NOW, via: "page" as const, phrase: "pay_per_use" as const } },
+      ],
+    };
+    expect(has(store({ "anthropic:key": apiKey }), ["anthropic"], withYes)).toBe(false);
+  });
+
+  it("is not a sign-in someone took out of the harness's list", () => {
+    expect(has(store({ "anthropic:work": signIn }), ["anthropic"], { accounts: [], out: ["anthropic:work"] })).toBe(
+      false,
+    );
   });
 
   it("is none for a pool with no accounts, or a provider the harness's pool does not name", () => {

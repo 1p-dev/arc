@@ -1,0 +1,151 @@
+import { describe, expect, it, vi } from "vitest";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { editHarnessPool, type HarnessPoolEdit, type HarnessPoolEditDeps, type HarnessPoolYesSource } from "./edits.js";
+import type { HarnessPoolRecord } from "./list.js";
+import { applyHarnessPoolRequest } from "./request.js";
+
+// Editing a harness's list: add, take out, set the order, each storing the whole list as it then reads. An account that
+// can bill goes in only with the operator's yes (their add on the page, or their Allow on the card), kept beside it.
+// The routing store is a map here; the list's own rules are the real ones.
+
+vi.mock("../../logging/subsystem.js", () => ({
+  createSubsystemLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn() }),
+}));
+
+const NOW = 1_800_000_000_000;
+const signIn = (name: string) => ({
+  type: "oauth",
+  provider: "anthropic",
+  access: `tok-${name}`,
+  refresh: "r",
+  expires: NOW + 3_600_000,
+});
+const key = (provider: string) => ({ type: "api_key", provider, key: "sk-test" }); // secret-scan-ok: a test fixture
+
+function world(profiles: Record<string, unknown> = {}) {
+  const records = new Map<string, HarnessPoolRecord>();
+  const store = {
+    version: 1,
+    profiles: {
+      "anthropic:work": signIn("work"),
+      "anthropic:home": signIn("home"),
+      "openai:key": key("openai"),
+      ...profiles,
+    },
+    order: { anthropic: ["anthropic:work", "anthropic:home"] },
+  } as unknown as AuthProfileStore;
+  const deps: HarnessPoolEditDeps = {
+    store: () => store,
+    now: () => NOW,
+    read: (harness) => records.get(harness),
+    write: (harness, record) => records.set(harness, structuredClone(record)),
+    familyHarnessesOf: (provider) => (provider === "anthropic" ? ["claude"] : []),
+  };
+  const edit = (change: HarnessPoolEdit, yes?: HarnessPoolYesSource) =>
+    editHarnessPool({ harness: "claude", edit: change, ...(yes ? { yes } : {}), deps });
+  const ids = (outcome: ReturnType<typeof edit>) =>
+    outcome.ok ? outcome.list.map((account) => account.profileId) : outcome.code;
+  return { records, store, deps, edit, ids };
+}
+
+describe("editing a harness's list", () => {
+  it("adds an account that cannot bill where it is asked, and keeps the order seen", () => {
+    const w = world();
+
+    expect(w.ids(w.edit({ action: "add", profileId: "anthropic:home", position: 0 }))).toEqual([
+      "anthropic:home",
+      "anthropic:work",
+    ]);
+    expect(w.records.get("claude")?.accounts.map((entry) => entry.profileId)).toEqual([
+      "anthropic:home",
+      "anthropic:work",
+    ]);
+  });
+
+  it("takes an account out and keeps it out, a plan account of the family included, until it is added again", () => {
+    const w = world();
+
+    expect(w.ids(w.edit({ action: "remove", profileId: "anthropic:work" }))).toEqual(["anthropic:home"]);
+    expect(w.records.get("claude")?.out).toEqual(["anthropic:work"]);
+    expect(w.ids(w.edit({ action: "add", profileId: "anthropic:work" }))).toEqual(["anthropic:home", "anthropic:work"]);
+    expect(w.records.get("claude")?.out).toBeUndefined();
+  });
+
+  it("sets the order from the accounts named, the rest after in their order, and refuses one not in the list", () => {
+    const w = world({ "anthropic:third": signIn("third") });
+
+    expect(w.ids(w.edit({ action: "order", order: ["anthropic:third"] }))).toEqual([
+      "anthropic:third",
+      "anthropic:work",
+      "anthropic:home",
+    ]);
+    expect(w.ids(w.edit({ action: "order", order: ["openai:key"] }))).toBe("invalid");
+  });
+
+  it("changes nothing, and writes nothing, for an edit that changes nothing", () => {
+    const w = world();
+
+    const outcome = w.edit({ action: "remove", profileId: "openai:key" });
+    expect(outcome.ok && outcome.changed).toBe(false);
+    expect(w.records.has("claude")).toBe(false);
+  });
+
+  it("refuses an account that can bill without the operator's yes, and keeps theirs with it when it comes", () => {
+    const w = world();
+
+    const refused = w.edit({ action: "add", profileId: "openai:key" });
+    expect(refused).toMatchObject({ ok: false, code: "needs_yes", phrase: "pay_per_use" });
+    expect(w.records.has("claude")).toBe(false);
+
+    expect(w.ids(w.edit({ action: "add", profileId: "openai:key" }, { via: "page" }))).toEqual([
+      "anthropic:work",
+      "anthropic:home",
+      "openai:key",
+    ]);
+    expect(w.records.get("claude")?.accounts.at(-1)).toEqual({
+      profileId: "openai:key",
+      yes: { at: NOW, via: "page", phrase: "pay_per_use" },
+    });
+    // Moving it later needs no new yes: the one it has still holds.
+    expect(w.ids(w.edit({ action: "add", profileId: "openai:key", position: 0 }))[0]).toBe("openai:key");
+  });
+
+  it("refuses an account that is not there", () => {
+    expect(world().edit({ action: "add", profileId: "anthropic:nobody" })).toMatchObject({
+      ok: false,
+      code: "unknown_account",
+    });
+  });
+});
+
+describe("the operator's Allow on a harness-pool card", () => {
+  const card = {
+    kind: "harness-pool" as const,
+    harness: "claude",
+    harnessLabel: "Claude Code",
+    profileId: "openai:key",
+    provider: "openai",
+    label: "OpenAI",
+    phrase: "pay_per_use" as const,
+  };
+
+  it("adds the account with the card as their yes", () => {
+    const w = world();
+
+    applyHarnessPoolRequest(card, w.deps);
+    expect(w.records.get("claude")?.accounts.at(-1)).toEqual({
+      profileId: "openai:key",
+      yes: { at: NOW, via: "card", phrase: "pay_per_use" },
+    });
+  });
+
+  it("changes nothing for an account that is gone or bills another way than the card said", () => {
+    const w = world();
+
+    expect(() => applyHarnessPoolRequest({ ...card, phrase: "plan_can_cost_extra" }, w.deps)).toThrow(
+      /bills another way/,
+    );
+    expect(() => applyHarnessPoolRequest({ ...card, profileId: "openai:gone" }, w.deps)).toThrow(/no longer connected/);
+    expect(w.records.has("claude")).toBe(false);
+  });
+});

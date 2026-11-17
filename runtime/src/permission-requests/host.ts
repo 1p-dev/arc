@@ -14,7 +14,9 @@
  * over the loopback (agents/tools/model-defaults.ts). A model pin stores one
  * grant that the pin writer spends (agents/model-pin-approval.ts). A memory
  * account's place is written as the last step of adding it writes it
- * (memory-providers/accounts/requests.ts). A share is the sharing
+ * (memory-providers/accounts/requests.ts). An account in a harness's list
+ * is added as the Admin Harnesses page adds it (gateway/harness-pool/edits.ts).
+ * A share is the sharing
  * service's own act under the decision's authority
  * (`sharing/files/share-request-apply.ts`).
  */
@@ -246,6 +248,13 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           // reports its end into the chat that asked.
           const { applyMemoryRequest } = await import("../memory-providers/accounts/requests.js");
           await applyMemoryRequest(change, record.sessionKey ? { sessionKey: record.sessionKey } : {});
+          return;
+        }
+        case "harness-pool": {
+          // Added as the page adds it, with the card as the operator's yes; one that is gone or bills another way
+          // than the card said changes nothing (gateway/harness-pool/edits.ts).
+          const { applyHarnessPoolRequest } = await import("../gateway/harness-pool/request.js");
+          applyHarnessPoolRequest(change);
           return;
         }
         case "share":

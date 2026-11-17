@@ -340,6 +340,16 @@ export function readProviderAccountLimitWithPlugin(params: {
   return resolveProviderRuntimePlugin(params)?.readAccountLimit?.(params.context) ?? undefined;
 }
 
+/** The coding harnesses whose account pools the provider's plan accounts join by themselves (its plugin's `familyHarnesses`). */
+export function readProviderFamilyHarnessesWithPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): readonly string[] {
+  return resolveProviderRuntimePlugin(params)?.familyHarnesses ?? [];
+}
+
 export function resolveProviderBinaryThinking(params: {
   provider: string;
   config?: PlayerOneConfig;

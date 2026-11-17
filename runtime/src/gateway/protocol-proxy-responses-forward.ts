@@ -142,9 +142,10 @@ export async function forwardResponsesToOpenAi(params: {
       attempt: (account) => send(account.apiKey),
     });
   let result = await attempts(walk);
-  if ("none" in result) {
+  if ("none" in result && !pool.walkOptions.listed) {
     // The walk found no account the selector hands out (a credential that is not an account of the store): the one
-    // the model's resolution found serves, as it did before there was a walk, and is read like any other.
+    // the model's resolution found serves, as it did before there was a walk, and is read like any other. Never for a
+    // harness's key: its own list is its whole pool.
     result = await attempts(onlyAccount(walk, resolved));
   }
 

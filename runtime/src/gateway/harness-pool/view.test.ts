@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
+import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
 import { forgetStickyAccountsForTests, rememberStickyAccount } from "./sticky.js";
 import { readHarnessPoolView, type HarnessPoolViewDeps } from "./view.js";
 
@@ -51,6 +52,10 @@ const rule: RoutingRule = {
   onLimit: "wait",
 };
 
+// The harness's list, read by the real rules over a record of the test's own: Anthropic's plan accounts are Claude
+// Code's family.
+let record: HarnessPoolRecord | undefined;
+
 function deps(over: Partial<HarnessPoolViewDeps> = {}): HarnessPoolViewDeps {
   const rows: Array<{ sessionKey: string; entry: SessionEntry; acp: SessionAcpMeta }> = [
     {
@@ -82,12 +87,15 @@ function deps(over: Partial<HarnessPoolViewDeps> = {}): HarnessPoolViewDeps {
     sessions: async () => rows,
     seatKeysOf: (sessionKey) => (sessionKey === "agent:claude:acp:older" ? ["ak_older"] : []),
     hasLiveTurn: (sessionKey) => sessionKey === "agent:claude:acp:older",
+    readList: (harness, s) =>
+      harnessPoolList({ harness, record, store: s, familyHarnessesOf: (p) => (p === "anthropic" ? ["claude"] : []) }),
     ...over,
   };
 }
 
 afterEach(() => {
   forgetStickyAccountsForTests();
+  record = undefined;
 });
 
 describe("a harness's pool as the Admin Harnesses page reads it", () => {
@@ -170,5 +178,53 @@ describe("a harness's pool as the Admin Harnesses page reads it", () => {
 
     const gone = await readHarnessPoolView("claude", deps());
     expect(gone.sessions.find((session) => session.sessionKey === "agent:claude:acp:older")?.accounts).toEqual([]);
+  });
+
+  it("gives the harness's own list in its order with where each stands, and what could be added with how it bills", async () => {
+    const withKey = (): AuthProfileStore =>
+      ({
+        ...store(),
+        profiles: {
+          ...store().profiles,
+          "openai:key": { type: "api_key", provider: "openai", key: "sk-test" }, // secret-scan-ok: a test fixture
+          "anthropic-key": { type: "api_key", provider: "anthropic", key: "sk-test" }, // secret-scan-ok: a test fixture
+        },
+      }) as unknown as AuthProfileStore;
+    record = {
+      accounts: [
+        { profileId: "anthropic-b" },
+        { profileId: "anthropic-a" },
+        // An account that bills with no yes: listed as needing the operator's OK, and never walked.
+        { profileId: "anthropic-key" },
+      ],
+    };
+
+    const view = await readHarnessPoolView("claude", deps({ store: withKey }));
+
+    expect(view.list.map((entry) => [entry.profileId, entry.state, entry.served])).toEqual([
+      ["anthropic-b", "ready", true],
+      ["anthropic-a", "cooling", true],
+      ["anthropic-key", "needs-ok", true],
+    ]);
+    expect(view.list[1]).toMatchObject({
+      family: true,
+      canBill: false,
+      restingUntil: NOW + 3 * HOUR,
+      reason: "5h-limit",
+      label: "work",
+    });
+    expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-b", "anthropic-a"]);
+    expect(view.addable).toEqual([
+      { profileId: "openai:key", provider: "openai", phrase: "pay_per_use", canBill: true, served: false },
+    ]);
+  });
+
+  it("walks no account someone took out of the list", async () => {
+    record = { accounts: [], out: ["anthropic-a"] };
+
+    const view = await readHarnessPoolView("claude", deps());
+
+    expect(view.pools[0]?.accounts.map((account) => account.profileId)).toEqual(["anthropic-b"]);
+    expect(view.addable.map((account) => account.profileId)).toEqual(["anthropic-a"]);
   });
 });

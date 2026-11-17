@@ -1642,6 +1642,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await announceKeptOutKeys();
     });
   }
+  // Each coding harness's own list of accounts, once: its pool as it stood before lists, so what served a harness
+  // still serves it (harness-pool/seed.ts). At once, before a harness's first request; it swallows its own failures.
+  if (!minimalTestGateway) {
+    bootJobs.start("harness-pools:seed", async () => {
+      const { seedHarnessPoolsAtBoot } = await import("./harness-pool/seed.js");
+      seedHarnessPoolsAtBoot();
+    });
+  }
   // The upgrade that keeps every call's answer (voice routing phase 3): once, at once, before a call starts on the new
   // lists, then one bell notice once the bell is up (call-answers-notice.ts). It swallows its own failures.
   if (!minimalTestGateway) {

@@ -29,6 +29,8 @@ const world = vi.hoisted(() => ({
   onLimit: "fallover" as "fallover" | "wait",
   waiting: [] as Array<{ sessionKey: string; until: number }>,
   cleared: [] as string[],
+  /** The harness's stored list (`list.ts`); absent: its defaults, the family's plan accounts. */
+  list: undefined as unknown,
 }));
 
 vi.mock("../protocol-proxy-inference.js", () => ({
@@ -48,6 +50,10 @@ vi.mock("../../logging/subsystem.js", () => ({
   createSubsystemLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn() }),
 }));
 vi.mock("./caller.js", () => ({ resolveHarnessCaller: () => world.caller }));
+vi.mock("../../agents/routing/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/routing/store.js")>()),
+  readHarnessPoolValue: () => world.list,
+}));
 vi.mock("./limit-option.js", () => ({ readHarnessOnLimit: () => world.onLimit }));
 vi.mock("./waiting.js", () => ({
   recordSessionWaiting: async (params: { sessionKey: string; limit: { until: number } }) => {
@@ -59,6 +65,9 @@ vi.mock("./waiting.js", () => ({
 }));
 vi.mock("../../plugins/provider-runtime.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../plugins/provider-runtime.js")>()),
+  // Claude sign-ins are Claude Code's family, as the Anthropic plugin says (pinned in plugins/contracts).
+  readProviderFamilyHarnessesWithPlugin: (params: { provider: string }) =>
+    params.provider === "anthropic" ? ["claude"] : [],
   readProviderAccountLimitWithPlugin: (params: { context: { status: number; headers: Headers; now: number } }) => {
     const window = params.context.headers.get("x-test-limit-window");
     if (params.context.status !== 429 || !window) {
@@ -225,6 +234,7 @@ beforeEach(() => {
   world.onLimit = "fallover";
   world.waiting = [];
   world.cleared = [];
+  world.list = undefined;
 });
 
 afterEach(() => {
@@ -496,5 +506,46 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
     expect(res.statusCode).toBe(429);
     expect(world.waiting).toEqual([]);
+  });
+
+  it("serves only the accounts in the harness's own list, in its order and not the operator's chat order", async () => {
+    world.store = makeStore({ order: { anthropic: ["anthropic-a", "anthropic-b"] } });
+    world.list = { accounts: [{ profileId: "anthropic-b" }], out: ["anthropic-a"] };
+    const upstream = stubUpstream({ "anthropic-b": planLimit(3 * HOUR) });
+
+    const res = await call();
+
+    // The account taken out is never called, though the operator's order puts it first and the listed one is spent.
+    expect(upstream.accounts).toEqual(["anthropic-b"]);
+    expect(res.statusCode).toBe(429);
+  });
+
+  it("calls no account and no key from elsewhere when the list holds none for the provider", async () => {
+    world.list = { accounts: [], out: ["anthropic-a", "anthropic-b"] };
+    const upstream = stubUpstream({});
+
+    const res = await call();
+
+    expect(upstream.accounts).toEqual([]);
+    expect(res.statusCode).not.toBe(200);
+  });
+
+  it("serves a key that bills only once the operator's yes is in the list beside it", async () => {
+    world.store = makeStore({
+      profiles: { "anthropic-key": { type: "api_key", provider: "anthropic", key: "sk-test" } }, // secret-scan-ok: test fixture
+      order: { anthropic: ["anthropic-key"] },
+    } as never);
+    world.list = { accounts: [{ profileId: "anthropic-key" }] };
+    const held = stubUpstream({});
+    await call();
+    expect(held.accounts).toEqual([]);
+
+    world.list = {
+      accounts: [{ profileId: "anthropic-key", yes: { at: Date.now(), via: "card", phrase: "pay_per_use" } }],
+    };
+    const upstream = stubUpstream({});
+    const res = await call();
+    expect(upstream.accounts).toEqual(["anthropic-key"]);
+    expect(res.statusCode).toBe(200);
   });
 });

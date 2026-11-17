@@ -1,0 +1,126 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The harness_pools tool: the Admin Harnesses page's own runtime methods behind it, and an account that can bill put
+ * in a harness's list only through the operator's yes on a card.
+ */
+
+const mocks = vi.hoisted(() => ({ request: vi.fn(), askForAccess: vi.fn() }));
+
+vi.mock("../../gateway/loopback/client.js", () => ({
+  withLoopbackGateway: async (use: (client: { request: typeof mocks.request }) => unknown) =>
+    use({ request: mocks.request }),
+}));
+vi.mock("./permission-request-tool.js", () => ({ askForAccess: mocks.askForAccess }));
+
+const { createHarnessPoolsTool } = await import("./harness-pools.js");
+
+const run = (params: Record<string, unknown>) =>
+  createHarnessPoolsTool({ agentId: "main", sessionKey: "agent:main:main" }).execute("call-1", params);
+
+const VIEW = {
+  harness: "claude",
+  pools: [{ provider: "anthropic" }],
+  list: [
+    {
+      profileId: "anthropic:work",
+      provider: "anthropic",
+      label: "Work",
+      phrase: "in_your_plan",
+      canBill: false,
+      family: true,
+      served: true,
+      state: "ready",
+    },
+  ],
+  addable: [
+    { profileId: "anthropic:home", provider: "anthropic", phrase: "in_your_plan", canBill: false, served: true },
+    {
+      profileId: "openai:key",
+      provider: "openai",
+      label: "OpenAI",
+      phrase: "pay_per_use",
+      canBill: true,
+      served: false,
+    },
+  ],
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.request.mockImplementation(async (method: string) =>
+    method === "harnesses.pool.get" ? VIEW : { changed: true, list: VIEW.list },
+  );
+  mocks.askForAccess.mockResolvedValue({ ok: true, requestId: "req-1", question: "asks", message: "Asked." });
+});
+
+describe("the harness_pools tool", () => {
+  it("lists a harness's accounts with how each bills, and what could be added", async () => {
+    const result = (await run({ action: "list", harness: "claude" })) as Record<string, unknown>;
+
+    expect(mocks.request).toHaveBeenCalledWith("harnesses.pool.get", { harness: "claude" });
+    expect(result.list).toEqual([
+      expect.objectContaining({ profileId: "anthropic:work", bills: "In your plan", state: "ready" }),
+    ]);
+    expect(result.addable).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ profileId: "openai:key", bills: "Pay per use", served: false }),
+      ]),
+    );
+  });
+
+  it("adds an account that cannot bill at once, through the page's own method", async () => {
+    await run({ action: "add", harness: "claude", profileId: "anthropic:home", position: 0 });
+
+    expect(mocks.request).toHaveBeenCalledWith("harnesses.pool.add", {
+      harness: "claude",
+      profileId: "anthropic:home",
+      position: 0,
+    });
+    expect(mocks.askForAccess).not.toHaveBeenCalled();
+  });
+
+  it("asks on a card to add an account that can bill, and adds nothing itself", async () => {
+    const result = (await run({ action: "add", harness: "claude", profileId: "openai:key" })) as Record<
+      string,
+      unknown
+    >;
+
+    expect(mocks.askForAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requesterId: "main",
+        change: {
+          kind: "harness-pool",
+          harness: "claude",
+          harnessLabel: "Claude Code",
+          profileId: "openai:key",
+          provider: "openai",
+          label: "OpenAI",
+          phrase: "pay_per_use",
+        },
+      }),
+    );
+    expect(mocks.request).not.toHaveBeenCalledWith("harnesses.pool.add", expect.anything());
+    expect(result).toMatchObject({ asked: true, pending: true, bills: "Pay per use" });
+    expect(String(result.note)).toMatch(/model chain names one of openai's models/);
+  });
+
+  it("takes an account out and sets the order through the page's own methods", async () => {
+    await run({ action: "remove", harness: "claude", profileId: "anthropic:work" });
+    await run({ action: "order", harness: "claude", order: ["anthropic:home", "anthropic:work"] });
+
+    expect(mocks.request).toHaveBeenCalledWith("harnesses.pool.remove", {
+      harness: "claude",
+      profileId: "anthropic:work",
+    });
+    expect(mocks.request).toHaveBeenCalledWith("harnesses.pool.order", {
+      harness: "claude",
+      order: ["anthropic:home", "anthropic:work"],
+    });
+  });
+
+  it("refuses a harness that is not a routing name, and an account it does not know", async () => {
+    expect(await run({ action: "list", harness: "Claude Code" })).toMatchObject({ status: "error" });
+    expect(await run({ action: "add", harness: "claude", profileId: "nobody" })).toMatchObject({ error: "not_found" });
+  });
+});

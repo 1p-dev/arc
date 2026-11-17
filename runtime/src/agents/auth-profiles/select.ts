@@ -73,6 +73,8 @@ export interface SelectAuthProfileParams {
    * caller that is not a chat turn, which reads every account as before.
    */
   routableFor?: RoutableKind;
+  /** A coding harness's own list: the only accounts to choose among, in its order (`AuthProfileOrderParams.listed`). */
+  listed?: readonly string[];
   now?: number;
 }
 
@@ -98,6 +100,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     exclude,
     allowCooldownProbe = false,
     routableFor,
+    listed,
     now,
   } = params;
   const ts = now ?? Date.now();
@@ -110,6 +113,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     cfg,
     store,
     provider,
+    ...(listed ? { listed } : {}),
     ...(routableFor
       ? { routableFor, ...(preferredProfile && preferredSource === "user" ? { named: [preferredProfile] } : {}) }
       : {}),

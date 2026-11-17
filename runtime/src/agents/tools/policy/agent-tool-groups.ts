@@ -376,7 +376,13 @@ export const TOOLS_OC_GATEWAY_OPS = ["gateway", "oc_gateway", "oc_nodes"];
  * which clamps to the agent's policy -- without this category the skills
  * dead-end with "unavailable_for_agent" (live hit: main on mai, 2026-06-12).
  */
-export const TOOLS_MODELS_ROUTING = ["providers_info", "routing", "oc_flush_model_caches"];
+export const TOOLS_MODELS_ROUTING = [
+  "providers_info",
+  "routing",
+  // A coding harness's own list of accounts (Admin, Harnesses), instance-wide like the routing it sits beside.
+  "harness_pools",
+  "oc_flush_model_caches",
+];
 
 /**
  * Built-in host file + shell tools (the runtime "coding" built-ins from

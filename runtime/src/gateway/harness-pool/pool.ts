@@ -1,8 +1,9 @@
 /**
  * One harness request's view of its pool of accounts.
  *
- * The pool is not stored anywhere: it is the routing system's own placement and cooldown (`standing.ts`), read for the
- * harness the request's key names. What this module adds is only what a harness needs on top of a chat turn's choice:
+ * The pool is the harness's own list of accounts (`list.ts`), with the runtime's own cooldown (`standing.ts`), read
+ * for the harness the request's key names; a seat's key that is not a harness session's reads the routing system's
+ * placement for chat. What this module adds is only what a harness needs on top of a chat turn's choice:
  *
  *  - sticky: the key keeps the account it is on while that account is in the pool and usable (`sticky.ts`);
  *  - at a limit, the option on the rule for scope `harness:<name>` (`limit-option.ts`): `fallover` walks on to the next
@@ -25,6 +26,8 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PoolLimit } from "./answer.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { readHarnessOnLimit } from "./limit-option.js";
+import { readHarnessPoolList } from "./list-store.js";
+import { usableListedAccounts } from "./list.js";
 import type { AccountRest } from "./resting.js";
 import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
 import { forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
@@ -43,8 +46,8 @@ export type PoolWalkOptions = {
    * not: the pool says when it returns instead. A rest the runtime only inferred is probed for any caller.
    */
   probeStatedRest: boolean;
-  /** A harness session's own: accounts that cannot bill first (`protocol-proxy-account-walk.ts`). */
-  planFirst?: boolean;
+  /** A harness session's own list: the only accounts the walk offers, in its order (`protocol-proxy-account-walk.ts`). */
+  listed?: readonly string[];
 };
 
 /** What the endpoint does when a harness's account met a limit and the harness stays on it. */
@@ -109,9 +112,13 @@ export function openHarnessPool(params: {
   const { provider, cfg } = params;
   try {
     const store = params.store ? params.store() : ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+    // A harness session's pool is its harness's own list, read once for the request.
+    const listed = caller.harness
+      ? usableListedAccounts(readHarnessPoolList({ harness: caller.harness, store, ...(cfg ? { cfg } : {}) }), provider)
+      : undefined;
     const standing = (): PoolStanding | undefined => {
       try {
-        return readPoolStanding({ store, provider, cfg, now: Date.now() });
+        return readPoolStanding({ store, provider, cfg, now: Date.now(), ...(listed ? { listed } : {}) });
       } catch (error) {
         log.warn(`evt=harness-pool-standing-unread provider=${provider} error=${String(error)}`);
         return undefined;
@@ -137,9 +144,8 @@ export function openHarnessPool(params: {
         ...(sticky ? { preferredProfile: sticky } : {}),
         ...(waits && sticky ? { restrictTo: sticky } : {}),
         probeStatedRest: false,
-        // A harness session reaches a key that bills only when no plan account can serve it (the pool still lists it,
-        // with "this key can bill").
-        ...(caller.harness ? { planFirst: true } : {}),
+        // Its list is the whole pool, in the order the operator set: a key that bills is in it only with their yes.
+        ...(listed ? { listed } : {}),
       },
       limitMet: (profileId, rest) => {
         if (!waits) {

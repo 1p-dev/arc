@@ -1,7 +1,6 @@
 import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
-import { storedProfileCanBill } from "../agents/auth-profiles/routability.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
@@ -67,11 +66,11 @@ export type AccountWalkPreferences = {
    */
   probeStatedRest?: boolean;
   /**
-   * Accounts that cannot bill come first: one that can is offered only once none that cannot is left to try (each
-   * resting, refused here, or none at all). A harness session's pool asks it, so a harness never reaches a key that
-   * bills by the token while a plan account can serve it, and goes back to a plan account as soon as one can.
+   * A coding harness's own list (`harness-pool/list.ts`): the only accounts the walk offers, in the list's order, a
+   * cooling one after those that can serve. Nothing outside it is offered, the environment's key included, and an
+   * empty list offers nothing.
    */
-  planFirst?: boolean;
+  listed?: readonly string[];
 };
 
 /**
@@ -107,10 +106,8 @@ export function createAccountWalk(
   const tried = new Set<string>(
     keysOnly ? Object.keys(store.profiles).filter((id) => store.profiles[id]?.type !== "api_key") : [],
   );
-  // Plan first: the accounts that can bill wait until no account that cannot is left to offer.
-  let billing: Set<string> | undefined = params.planFirst
-    ? new Set(Object.keys(store.profiles).filter((id) => storedProfileCanBill(store, id)))
-    : undefined;
+  // The order the walk reads: a harness's own list, else chat's (a key kept out of automatic use is not handed out by itself).
+  const orderOf = params.listed ? { listed: params.listed } : { routableFor: "chat" as const };
   let handedOut = 0;
   let probeSpent = false;
   let ladderTried = false;
@@ -120,8 +117,8 @@ export function createAccountWalk(
   let narrowed = false;
   // The walk passed an account over because the caller's pool says so (resting until a stated reset, or held to one
   // account), not because no account exists: the environment ladder below is for the second case only, and would hand
-  // a resting account back.
-  let endedByPool = false;
+  // a resting account back. A harness's list is the whole pool: nothing outside it is offered.
+  let endedByPool = params.listed !== undefined;
 
   const narrow = (): void => {
     if (narrowed) {
@@ -131,7 +128,7 @@ export function createAccountWalk(
     if (params.restrictTo === undefined) {
       return;
     }
-    const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider: params.provider, routableFor: "chat" });
+    const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider: params.provider, ...orderOf });
     // A restriction names an account of this provider's order; one that is not there restricts nothing.
     if (!order.includes(params.restrictTo)) {
       return;
@@ -161,21 +158,13 @@ export function createAccountWalk(
         cfg: params.cfg,
         store,
         provider: params.provider,
-        exclude: held || billing ? new Set([...tried, ...(held ?? []), ...(billing ?? [])]) : tried,
+        exclude: held ? new Set([...tried, ...held]) : tried,
         // A cooled account is worth one best-effort attempt rather than a
         // refusal that reads as "no account connected", which would be a lie.
         allowCooldownProbe: !probeSpent,
         ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
-        // A harness's model follows chat's lists: a key kept out of automatic
-        // use is not handed to it by itself.
-        routableFor: "chat",
+        ...orderOf,
       });
-      // No account that cannot bill can serve now (none is left, or every one left is resting): the ones that can are
-      // offered, before any resting one is probed.
-      if (billing && billing.size > 0 && (!selection.profileId || selection.allInCooldown)) {
-        billing = undefined;
-        continue;
-      }
       if (!selection.profileId) {
         break;
       }
