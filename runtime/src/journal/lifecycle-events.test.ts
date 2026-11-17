@@ -7,6 +7,7 @@ import {
   taskEventOf,
   writeLifecycleTaskEvent,
 } from "./lifecycle-events.js";
+import { JOURNAL_RUNTIME_ROWS } from "./runtime-notes.js";
 import { appendJournalEntry, queryJournal } from "./service.js";
 
 /**
@@ -195,7 +196,7 @@ describe("writing the event", () => {
 
   it("never throws into the run when the journal cannot be written", async () => {
     const deps = arcServiceDeps(memoryJournal().store);
-    deps.store.append = async () => {
+    deps.store.appendRuntime = async () => {
       throw new Error("disk full");
     };
     await expect(
@@ -258,15 +259,77 @@ describe("writing the event", () => {
     ["stopped", "active", true],
     ["failed", "active", true],
     ["blocked", "active", true],
-    [null, "completed", false],
+    ["waiting", "active", false],
+    // An end persisted before its own start, or after the start was pruned, is still written.
+    [null, "completed", true],
+    [null, "waiting", true],
+    [null, "failed", true],
     ["active", "completed", true],
     ["waiting", "completed", true],
     ["completed", "completed", false],
+    ["failed", "completed", false],
+    ["stopped", "completed", false],
+    ["blocked", "completed", false],
     ["active", "waiting", true],
     ["completed", "waiting", false],
     ["completed", "failed", true],
     ["completed", "stopped", true],
   ])("after %s, a %s row is written: %s", (previous, next, written) => {
     expect(startsOrEndsWork(previous as never, next as never)).toBe(written);
+  });
+
+  it("an end persisted before its start is kept, and the late start is then the same piece of work", async () => {
+    const { store } = memoryJournal();
+    const deps = arcServiceDeps(store);
+    await writeLifecycleTaskEvent({ sessionKey: ARC.worker1.sessionKey, entry: placed, event: END() }, deps);
+    await writeLifecycleTaskEvent(
+      { sessionKey: ARC.worker1.sessionKey, entry: placed, event: { data: { phase: "start" } } },
+      deps,
+    );
+    const result = queryJournal({ readerSessionKey: null, raw: { runtime: true }, maxBytes: 100_000 }, deps);
+    expect(result.ok && result.page.entries.map((e) => e.status)).toEqual(["completed"]);
+  });
+
+  it("reads only the session's own runtime rows: an agent's entry and another session's rows do not count", async () => {
+    const { store } = memoryJournal();
+    const deps = arcServiceDeps(store);
+    await appendJournalEntry(
+      {
+        sessionKey: ARC.worker1.sessionKey,
+        raw: { kind: "event", scale: "task", urgency: "routine", status: "active", note: "Started on part 2" },
+        idemKey: null,
+      },
+      deps,
+    );
+    await writeLifecycleTaskEvent(
+      { sessionKey: ARC.worker2.sessionKey, entry: placed, event: { data: { phase: "start" } } },
+      deps,
+    );
+    await writeLifecycleTaskEvent(
+      { sessionKey: ARC.worker1.sessionKey, entry: placed, event: { data: { phase: "start" } } },
+      deps,
+    );
+    const result = queryJournal({ readerSessionKey: null, raw: { runtime: true }, maxBytes: 100_000 }, deps);
+    expect(result.ok && result.page.entries.map((e) => [e.who, e.note, e.runtime])).toEqual([
+      ["worker-one", "Started a task.", true],
+      ["worker-two", "Started a task.", true],
+      ["worker-one", "Started on part 2", false],
+    ]);
+  });
+
+  it("writes each note with the status the schema's marking of older rows expects", () => {
+    const events = [
+      { data: { phase: "start" } },
+      { data: { phase: "error" } },
+      END(),
+      END({ aborted: true, abortReason: "sessions_yield" }),
+      END({ aborted: true, abortReason: "manager_stop" }),
+      END({ aborted: true, abortReason: "request_timeout" }),
+      END({ stopReason: "aborted" }),
+    ];
+    for (const event of events) {
+      const task = taskEventOf(event);
+      expect(JOURNAL_RUNTIME_ROWS).toContainEqual([task?.note, task?.status]);
+    }
   });
 });

@@ -88,7 +88,9 @@ describe("a version 3 journal.db", () => {
 
     expect(db.prepare("PRAGMA user_version").get()).toEqual({ user_version: JOURNAL_DB_SCHEMA_VERSION });
     expect(db.prepare("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
-    expect(db.prepare("SELECT id, status, note, role, teams, arc, project FROM journal_entries").all()).toEqual([
+    expect(
+      db.prepare("SELECT id, status, note, role, teams, arc, project, runtime FROM journal_entries").all(),
+    ).toEqual([
       {
         id: 7,
         status: "waiting",
@@ -97,6 +99,8 @@ describe("a version 3 journal.db", () => {
         teams: '["team-a"]',
         arc: "agent:main:main",
         project: null,
+        // An agent's status, not one of the runtime's rows: it stays the agent's through the rebuild.
+        runtime: 0,
       },
     ]);
     expect(db.prepare("SELECT entry_id, path FROM journal_files").all()).toEqual([{ entry_id: 7, path: "src/a.ts" }]);

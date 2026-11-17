@@ -127,6 +127,8 @@ describe("entries written before projects were stamped", () => {
                (6, 'w1', '${W1}', 'agent:main:main', 'stopped', 'Stopped.', 'status', 'task');
       INSERT INTO journal_entries (at, who, session_key, root_key, status, note, kind, scale, task_id)
         VALUES (7, 'w1', '${W1}', 'agent:main:main', 'active', 'Started a task.', 'event', 'task', 'T-1');
+      INSERT INTO journal_entries (at, who, session_key, root_key, status, note, kind, scale)
+        VALUES (9, 'w1', '${W1}', 'agent:main:main', 'active', 'Finished the task.', 'event', 'task');
     `);
     ensureJournalSchema(open);
     expect(open.prepare("SELECT at, runtime FROM journal_entries ORDER BY at").all()).toEqual([
@@ -135,9 +137,10 @@ describe("entries written before projects were stamped", () => {
       { at: 3, runtime: 0 },
       { at: 4, runtime: 1 },
       { at: 5, runtime: 1 },
-      // A status, and an event about a named task, are an agent's, whatever their words.
+      // A status, an event about a named task, and a note with another status than the runtime gives it are an agent's.
       { at: 6, runtime: 0 },
       { at: 7, runtime: 0 },
+      { at: 9, runtime: 0 },
     ]);
     // Once: an agent's row with those words written after the upgrade stays its own.
     open.exec(`INSERT INTO journal_entries (at, who, session_key, root_key, status, note, kind, scale)

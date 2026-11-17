@@ -131,4 +131,30 @@ describe("a task's current status", () => {
       ["old wait", "waiting", "completed"],
     ]);
   });
+
+  it("is taken at the read's resolution: a summary keeps a task's milestone when its steps came after", async () => {
+    const { deps } = journal();
+    const at = (scale: string, status: string, note: string) =>
+      appendJournalEntry(
+        {
+          sessionKey: ARC.manager.sessionKey,
+          raw: { kind: "status", scale, urgency: "routine", status, note, taskId: "T-9" },
+          idemKey: null,
+        },
+        deps,
+      );
+    await at("milestone", "active", "Leaflet under way");
+    await at("step", "completed", "Part 1 drafted");
+    expect(read(deps, { minScale: "milestone" })).toEqual([["Leaflet under way", "active", null]]);
+    expect(read(deps, {})).toEqual([["Part 1 drafted", "completed", null]]);
+  });
+
+  it("is taken as of a read's until: the past shows where each task stood then", async () => {
+    const { deps } = journal();
+    await write(deps, ARC.worker1, "waiting", "R-1", "Asked");
+    await write(deps, ARC.worker1, "completed", "R-1", "Answered");
+    // The two were written at 1001 and 1002.
+    expect(read(deps, { until: 1_001 })).toEqual([["Asked", "waiting", null]]);
+    expect(read(deps, {})).toEqual([["Answered", "completed", null]]);
+  });
 });

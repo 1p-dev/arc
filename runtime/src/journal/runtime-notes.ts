@@ -13,3 +13,18 @@ export const JOURNAL_RUNTIME_NOTES = {
   timedOut: "Stuck: the run timed out.",
   finished: "Finished the task.",
 } as const;
+
+/**
+ * Each note with the status it is written with, as `taskEventOf` pairs them:
+ * a row the runtime wrote has both. `Stopped.` was written `waiting` before
+ * the journal had a status for a stopped task.
+ */
+export const JOURNAL_RUNTIME_ROWS: ReadonlyArray<readonly [note: string, status: string]> = [
+  [JOURNAL_RUNTIME_NOTES.started, "active"],
+  [JOURNAL_RUNTIME_NOTES.failed, "failed"],
+  [JOURNAL_RUNTIME_NOTES.handedOff, "waiting"],
+  [JOURNAL_RUNTIME_NOTES.stopped, "stopped"],
+  [JOURNAL_RUNTIME_NOTES.stopped, "waiting"],
+  [JOURNAL_RUNTIME_NOTES.timedOut, "blocked"],
+  [JOURNAL_RUNTIME_NOTES.finished, "completed"],
+];

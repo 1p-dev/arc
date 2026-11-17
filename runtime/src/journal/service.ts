@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { resolveProjectIdByIdOrName } from "../projects/store.js";
 import { readJournalBranch, type JournalBranchReader } from "./branch.js";
-import { JOURNAL_ALL_PROJECTS, parseJournalWrite, type JournalWriteFields } from "./fields.js";
+import { JOURNAL_ALL_PROJECTS, parseJournalWrite, type JournalStatus, type JournalWriteFields } from "./fields.js";
 import { identifyJournalSession, type JournalIdentity } from "./identity.js";
 import type { JournalScopeResolved } from "./query-plan.js";
 import { parseJournalRead } from "./read-filters.js";
 import type { JournalPage } from "./read-page.js";
-import { createJournalStore, type JournalStore } from "./store.js";
+import { createJournalStore, type JournalStore, type NewJournalEntry } from "./store.js";
 
 /**
  * The arc journal's two operations, shared by the `journal` tool and the
@@ -111,15 +111,13 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
   return `${callerKey}#${digest}`;
 }
 
-/**
- * Write one entry as `sessionKey`. `raw` is the caller's fields; nothing in it
- * can name the writer. `runtime` marks the runtime's own task row, which only
- * `lifecycle-events.ts` writes: no tool or method can pass it.
- */
-export async function appendJournalEntry(
-  params: { sessionKey: string; raw: Record<string, unknown>; idemKey: string | null; runtime?: boolean },
-  deps: JournalServiceDeps = defaultJournalServiceDeps(),
-): Promise<JournalAppendResult> {
+type WriteParams = { sessionKey: string; raw: Record<string, unknown>; idemKey: string | null };
+
+/** The entry a write makes: the caller's fields, parsed, and the writer from its own row. */
+function entryOf(
+  params: WriteParams,
+  deps: JournalServiceDeps,
+): { ok: true; entry: NewJournalEntry; identity: JournalIdentity } | JournalRefusal {
   const fields = parseJournalWrite(params.raw);
   if (!fields.ok) {
     return { ok: false, code: "invalid_field", field: fields.field, message: fields.message };
@@ -128,7 +126,7 @@ export async function appendJournalEntry(
   if (!identity) {
     return unknownSession(params.sessionKey);
   }
-  const written = await deps.store.append({
+  const entry: NewJournalEntry = {
     at: deps.now(),
     who: identity.who,
     sessionKey: identity.sessionKey,
@@ -146,9 +144,39 @@ export async function appendJournalEntry(
     teams: identity.teams,
     arc: identity.arc,
     project: identity.project,
-    runtime: params.runtime === true,
-  });
-  return { ok: true, ...written, identity };
+    runtime: false,
+  };
+  return { ok: true, entry, identity };
+}
+
+/** Write one entry as `sessionKey`. `raw` is the caller's fields; nothing in it can name the writer. */
+export async function appendJournalEntry(
+  params: WriteParams,
+  deps: JournalServiceDeps = defaultJournalServiceDeps(),
+): Promise<JournalAppendResult> {
+  const made = entryOf(params, deps);
+  if (!made.ok) {
+    return made;
+  }
+  const written = await deps.store.append(made.entry);
+  return { ok: true, ...written, identity: made.identity };
+}
+
+/**
+ * The runtime's own task row for `sessionKey` (`lifecycle-events.ts`, its one
+ * caller: no tool or method writes one), marked as the runtime's and written
+ * only when `onlyAfter` passes the status of the session's last such row,
+ * read under the same lock as the write.
+ */
+export async function appendRuntimeTaskEvent(
+  params: WriteParams & { onlyAfter: (previous: JournalStatus | null) => boolean },
+  deps: JournalServiceDeps = defaultJournalServiceDeps(),
+): Promise<{ ok: true; written: boolean } | JournalRefusal> {
+  const made = entryOf(params, deps);
+  if (!made.ok) {
+    return made;
+  }
+  return { ok: true, written: await deps.store.appendRuntime(made.entry, params.onlyAfter) };
 }
 
 /**

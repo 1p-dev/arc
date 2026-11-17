@@ -741,7 +741,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // ---- team-chat.db (1) ----
   "agents/team-chat/thread-store.ts": { store: "team-chat.db", route: "sync" },
 
-  // ---- journal.db (5) ----
+  // ---- journal.db (6) ----
   // The arc journal (private-repo/1p/plans/arc/): each entry and its file rows in one
   // BEGIN IMMEDIATE on the slot; the background prune one bounded batch (prune-batch.ts), then
   // one bounded incremental_vacuum step, per slot call.
@@ -757,6 +757,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     note: "tags entries that carry no project with their writer's filing, one BEGIN IMMEDIATE per writer, once when journal/database.ts opens the file and finds any (one probe of the project index otherwise); only the gateway opens the file, so no other writer waits on it.",
   },
   "journal/store.ts": { store: "journal.db", route: "slot" },
+  "journal/write-entry.ts": {
+    store: "journal.db",
+    route: "sync",
+    note: "one entry's statements (its insert and file rows, a replay's idem_key hand-over) and the transaction around them, called only from inside journal/store.ts's append and appendRuntime, which run them through runJournalDbWrite.",
+  },
   "player-one-db/journal-schema.ts": {
     store: "journal.db",
     route: "sync",

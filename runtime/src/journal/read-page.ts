@@ -123,7 +123,7 @@ export function readJournalPage(db: DatabaseSync, params: JournalReadParams): Jo
   const scanRows = params.scanRows ?? JOURNAL_SCAN_ROWS;
   const limit = params.filters.limit;
   const plan = planJournalScan(params.filters, params.scope, scanRows);
-  const latestOf = createTaskLatestReader(db);
+  const latestOf = createTaskLatestReader(db, params.filters);
   const latestFor = (row: JournalRow) => (row.task_id === null ? null : latestOf(row.task_id, row.project));
   const matches: JournalRow[] = [];
   const seen = new Set<number>();

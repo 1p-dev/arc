@@ -8,7 +8,7 @@ import type { SessionEntry } from "../config/sessions/types.js";
 import { logWarn } from "../logger.js";
 import type { JournalStatus } from "./fields.js";
 import { JOURNAL_RUNTIME_NOTES as NOTES } from "./runtime-notes.js";
-import { appendJournalEntry, defaultJournalServiceDeps, type JournalServiceDeps } from "./service.js";
+import { appendRuntimeTaskEvent, type JournalServiceDeps } from "./service.js";
 
 /**
  * The journal's system-written task events: when a teammate session's run
@@ -131,19 +131,21 @@ export function isPlacedTeammate(entry: Pick<SessionEntry, "arcTeam" | "role"> |
 
 /**
  * Whether a run's task event starts or ends a piece of work, against the
- * status of the session's last runtime row: a start when the session has
- * none, or its last was cut short (stopped, failed, stuck); a hand-off or a
- * finish only after a start; a stop, a failure or a timeout always. A second
- * turn's start and finish after a finish are the same piece of work.
+ * status of the session's last runtime row (null when it has none): a start
+ * when it has none, or its last was cut short (stopped, failed, stuck); a
+ * hand-off or a finish when it has none or after a start, so an end persisted
+ * before its own start, or after the start was pruned, is still written; a
+ * stop, a failure or a timeout always. A later turn's start and finish after a
+ * finish, and a resumed run after a hand-off, are the same piece of work.
  */
 export function startsOrEndsWork(previous: JournalStatus | null, next: JournalStatus): boolean {
   switch (next) {
     case "active":
       return previous === null || previous === "stopped" || previous === "failed" || previous === "blocked";
     case "waiting":
-      return previous === "active";
+      return previous === null || previous === "active";
     case "completed":
-      return previous === "active" || previous === "waiting";
+      return previous === null || previous === "active" || previous === "waiting";
     default:
       return true;
   }
@@ -167,11 +169,7 @@ export async function writeLifecycleTaskEvent(
     return;
   }
   try {
-    const journal = deps ?? defaultJournalServiceDeps();
-    if (!startsOrEndsWork(journal.store.latestRuntimeStatus(params.sessionKey), taskEvent.status)) {
-      return;
-    }
-    const written = await appendJournalEntry(
+    const written = await appendRuntimeTaskEvent(
       {
         sessionKey: params.sessionKey,
         raw: {
@@ -182,9 +180,9 @@ export async function writeLifecycleTaskEvent(
           note: taskEvent.note,
         },
         idemKey: params.event.runId ? `${params.sessionKey}:${params.event.runId}` : null,
-        runtime: true,
+        onlyAfter: (previous) => startsOrEndsWork(previous, taskEvent.status),
       },
-      journal,
+      deps,
     );
     if (!written.ok) {
       logWarn(`journal: task event not written for a session (${written.code})`);
