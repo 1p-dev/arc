@@ -154,6 +154,8 @@ describe("fold_sources agent tool", () => {
     expect(tool.description).toContain("explicit create may register");
     expect(tool.description).toContain("resource-derived sources");
     expect(tool.description).toContain("permanent native credential_ref");
+    // The key goes to endpoint_url, so the agent is told which keys it may send there.
+    expect(tool.description).toContain("typed for this source in a form card's secret field");
     // A project on this instance's own Fold needs no capture at all, which is
     // the half of the boundary the description now has to carry.
     expect(tool.description).toContain(

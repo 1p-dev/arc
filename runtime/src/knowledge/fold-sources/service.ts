@@ -454,7 +454,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     },
   ): Promise<void> {
     const agentId = context.callerAgentId?.trim();
-    if (!agentId || context.connectingMemoryOf) {
+    if (!agentId) {
       return;
     }
     const { credentialRef, endpointUrl, current } = input;

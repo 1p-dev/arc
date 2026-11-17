@@ -22,6 +22,19 @@ vi.mock("../../knowledge/fold-source-credentials.js", () => ({
   hasFoldSourceCredential: async () => true,
   listFoldSourceCredentialIds: async () => new Set<string>(),
   deleteFoldSourceCredential: async () => true,
+  // The key the operator typed in the agent's form card just now, which the agent-key rule takes.
+  readFoldSourceCredentialItem: async () => ({
+    id: "captured-pat",
+    status: "active",
+    createdAt: Date.now(),
+    metadata: {
+      kind: "api-key",
+      title: "Fold token",
+      tags: [],
+      aliases: [],
+      provenance: { sourceType: "user-prompt", consumers: ["main"] },
+    },
+  }),
 }));
 
 vi.mock("../../knowledge/fold-spaces/client.js", async (importOriginal) => ({

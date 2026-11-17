@@ -124,6 +124,8 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
     const service = createFoldSourcesService(deps);
     const { id, key } = await existingSource();
     const openaiKey = vaultItem("openai-key", { sourceType: "env-import", provider: "openai" }, 90 * 86_400_000);
+    const exposedKey = vaultItem("exposed-key", { sourceType: "user-prompt", consumers: ["main"] });
+    (state.items.get("exposed-key") as { metadata: Record<string, unknown> }).metadata.exposure = "legacy-exposed";
 
     for (const call of [
       // Another service's key, to a host the agent names.
@@ -142,6 +144,12 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       () => service.update({ project: PROJECT, id, endpointUrl: ELSEWHERE }, AGENT),
       // Another key put on the existing source.
       () => service.update({ project: PROJECT, id, credentialRef: openaiKey }, AGENT),
+      // A key exposed before the Vault kept it goes nowhere new, even typed just now.
+      () =>
+        service.create(
+          { project: PROJECT, displayName: "Grab", endpointUrl: ELSEWHERE, foldProjectId: FOLD_PROJECT, credentialRef: exposedKey },
+          AGENT,
+        ),
     ]) {
       const refusal = await call().catch((error: unknown) => error);
       expect(refusal).toMatchObject({ code: "key_not_for_this_address" });
@@ -164,13 +172,23 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       { project: PROJECT, displayName: "Handbook", endpointUrl: OWN, foldProjectId: FOLD_PROJECT, credentialRef: key },
       AGENT,
     );
+    // Pointed at another project on the same server: the key stays where it goes.
+    await service.update({ project: PROJECT, id, foldProjectId: OTHER_FOLD_PROJECT }, AGENT);
+    await service.update({ project: PROJECT, id, foldProjectId: FOLD_PROJECT }, AGENT);
     expect(deps.agentKeyRefusal).not.toHaveBeenCalled();
 
-    // A second project on the same server, with the key that server already has.
+    // A second project on the same server, with the key that server already has, however the address is spelt.
     await service.create(
-      { project: PROJECT, displayName: "Runbooks", endpointUrl: OWN, foldProjectId: OTHER_FOLD_PROJECT, credentialRef: key },
+      {
+        project: PROJECT,
+        displayName: "Runbooks",
+        endpointUrl: "https://FOLD.team.example/",
+        foldProjectId: OTHER_FOLD_PROJECT,
+        credentialRef: key,
+      },
       AGENT,
     );
+    expect(deps.agentKeyRefusal).toHaveBeenCalledTimes(1);
     expect(deps.probeFoldProject).toHaveBeenLastCalledWith(
       expect.objectContaining({ endpointUrl: OWN, foldProjectId: OTHER_FOLD_PROJECT, credentialRef: key }),
     );
