@@ -7,7 +7,7 @@
  * - `page=agents|memories|jobs|workspaces`: which page, at its own route (default `agents`).
  * - `accounts=on`: the Memories page with its memory accounts: this instance's Fold Community, a Fold account and a server the
  *   operator runs, three Memory Spaces with tags and three memories connected from an account, one of them reached twice
- *   (`gallery-memory-spaces.shoot.mjs` shoots it). Without it `memory_accounts.list` is left to the shell.
+ *   (`gallery-memory-spaces.shoot.mjs` shoots it). Without it `memory_accounts.list` answers none.
  * - `project=<id>`: the project the browser had selected. `project-garden` is the shell fixtures' Garden, where
  *   nothing is yet, so each page shows its empty state; without it, the Default Project, where everything is.
  *
@@ -239,8 +239,9 @@ function answer(method: string, p: Record<string, unknown>): unknown {
       return { report: { registered: [], errors: [] } };
     case "memory_systems.trash_list":
       return { entries: [] };
+    // The page reads `memories` off this answer, so without accounts it is the runtime's empty one, not the shell's `{}`.
     case "memory_accounts.list":
-      return WITH_ACCOUNTS ? MEMORY_ACCOUNTS : undefined;
+      return WITH_ACCOUNTS ? MEMORY_ACCOUNTS : { accounts: [], providers: [], memories: [] };
     case "memory_systems.list":
       return { systems: MEMORY_SYSTEMS, running_slugs: [] };
     case "workspace.list":
