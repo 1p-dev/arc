@@ -36,4 +36,3 @@ describe("a harness's model id at the endpoint", () => {
     ).toBe("gpt-6-luna");
   });
 });
-

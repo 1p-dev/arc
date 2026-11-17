@@ -18,8 +18,8 @@
  */
 
 import type { PlayerOneConfig } from "../../config/config.js";
-import { logProxyEventOnce } from "../protocol-proxy-log-events.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { logProxyEventOnce } from "../protocol-proxy-log-events.js";
 import type { HarnessCaller } from "./caller.js";
 import { readHarnessPoolProviders } from "./providers.js";
 

@@ -161,9 +161,7 @@ export async function resolveStrictAnthropicModel(params: {
   if (candidates.length === 0 && main) {
     // The provider the session's model was read from, so a harness never leaves its own pool.
     const own = models.find(
-      (entry) =>
-        entry.model.id === main.id &&
-        entry.model.provider === (main.provider ?? CANONICAL_ANTHROPIC_PROVIDER),
+      (entry) => entry.model.id === main.id && entry.model.provider === (main.provider ?? CANONICAL_ANTHROPIC_PROVIDER),
     );
     if (own) {
       return { resolved: own, upstreamId: own.model.id, rewritten: true };
