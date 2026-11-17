@@ -207,6 +207,21 @@ describe("journal.append and journal.query", () => {
     expect((await call(M.query, {})).result).toMatchObject({ entries: [] });
   });
 
+  it("an append whose note is past its limit is written cut to fit, and answers with a warning", async () => {
+    const call = harness();
+    const written = await call(M.append, {
+      sessionKey: ARC.worker1.sessionKey,
+      kind: "event",
+      scale: "task",
+      urgency: "notable",
+      status: "active",
+      note: "y".repeat(450),
+    });
+    expect(written.result).toMatchObject({ ok: true, warning: expect.stringMatching(/cut to fit/) });
+    const read = await call(M.query, {});
+    expect((read.result?.entries as Array<{ note: string }>)[0]?.note).toHaveLength(300);
+  });
+
   it("query without a session reads everything; with one, its branch; and pages with a cursor", async () => {
     const call = harness();
     for (const who of [ARC.worker1, ARC.worker2, ARC.stranger, ARC.worker1]) {

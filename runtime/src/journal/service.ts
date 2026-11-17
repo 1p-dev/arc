@@ -109,7 +109,8 @@ function duplicateKey(callerKey: string | null, fields: JournalWriteFields): str
         fields.scale,
         fields.urgency,
         fields.status,
-        fields.note,
+        // The whole note: two long notes alike up to their cut are two entries.
+        fields.wholeNote,
         fields.taskId,
         fields.files,
       ]),

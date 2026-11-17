@@ -7,6 +7,7 @@ import { assertToolArguments } from "../agents/tools/tool-arguments.js";
 import { toolErrorResultFromThrown } from "../agents/tools/tool-error-result.js";
 import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { JOURNAL_LIMITS } from "./fields.js";
 import { ARC, arcServiceDeps, memoryJournal } from "./journal.test-helpers.js";
 import { createJournalHandlers } from "./rpc.js";
 
@@ -69,6 +70,7 @@ describe("the journal keeps its content out of the log", () => {
       { action: "write", note: `no status ${MARKER}` },
       { action: "write", status: "active", note: `bad\u0000${MARKER}` },
       { action: "write", status: "active", note: "x".repeat(2_000) + MARKER },
+      { action: "write", status: "active", note: "x".repeat(JOURNAL_LIMITS.noteInputChars) + MARKER },
       { action: "write", status: "active", note: "x", files: [`a\u001b${MARKER}`] },
       { action: "write", status: "active", note: `who ${MARKER}`, who: MARKER },
       { action: "read", text: MARKER, file: `${MARKER}.ts`, who: MARKER, taskId: MARKER },

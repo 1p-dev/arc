@@ -52,8 +52,8 @@ export const JOURNAL_LIMITS = {
   noteChars: 1_000,
   /** An event is one short plaintext line. */
   eventNoteChars: 300,
-  /** The most a write may send as its note before it is trimmed to its limit; past it, refused. */
-  noteInputChars: 20_000,
+  /** The most a write may send as its note, which is then trimmed to its limit; past it, refused. */
+  noteInputChars: 4_000,
   files: 20,
   pathChars: 512,
   taskIdChars: 128,
@@ -77,6 +77,8 @@ export type JournalWriteFields = {
   urgency: JournalUrgency;
   status: JournalStatus;
   note: string;
+  /** The note masked and whole, before any cut: what a replay is told apart by (`service.ts`). */
+  wholeNote: string;
   taskId: string | null;
   files: string[];
   /** What the writer is told when its note was trimmed to fit; null when it fitted. */
@@ -241,16 +243,19 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
   if (typeof raw.note !== "string") {
     return refuse("note", "note must be a string.");
   }
-  const note = raw.note.trim();
-  if (note.length > JOURNAL_LIMITS.noteInputChars) {
+  // Bounded before anything copies it.
+  if (raw.note.length > JOURNAL_LIMITS.noteInputChars) {
     return refuse("note", `note is longer than ${JOURNAL_LIMITS.noteInputChars} characters: a note is a line or two.`);
   }
-  // An event is one plaintext line: no line break or tab either.
-  if (hasJournalControlCharacter(note, kind.value === "event" ? new Set() : NOTE_KEEPS)) {
+  // Masked whole and only then cut, so the cut never leaves a piece of a
+  // secret that the mask would have caught in full.
+  const wholeNote = redactSensitiveText(raw.note.trim());
+  const fitted = fitNote(wholeNote, kind.value);
+  // Checked on what is kept: a stray control character in the part cut away
+  // costs the entry nothing. An event is one plaintext line: no line break or tab either.
+  if (hasJournalControlCharacter(fitted.note, kind.value === "event" ? new Set() : NOTE_KEEPS)) {
     return refuse("note", `note contains a control character${kind.value === "event" ? " or a line break" : ""}.`);
   }
-  // Masked before it is cut, so no part of a secret is kept by the cut.
-  const fitted = fitNote(redactSensitiveText(note), kind.value);
   const taskId = optionalText(raw.taskId, "taskId", JOURNAL_LIMITS.taskIdChars);
   if (!taskId.ok) {
     return taskId;
@@ -267,6 +272,7 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
       urgency: urgency.value,
       status: parsedStatus.value,
       note: fitted.note,
+      wholeNote,
       taskId: taskId.value,
       files: parsedFiles.value,
       warning: fitted.warning,
