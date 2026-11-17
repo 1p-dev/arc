@@ -14,6 +14,7 @@ import {
   type RemoteSpeakerContact,
   type TeamChatRemoteAuthor,
 } from "./remote-author.js";
+import { cleanTagLabel } from "./session-label.js";
 import { buildSystemEntryMessage, normalizeSystemEntryMeta, type SystemEntryAgentMessage } from "./system-entry.js";
 
 // Re-exported so the many readers of a team-chat record keep one import, while
@@ -128,10 +129,22 @@ export type TeamChatRecord = {
    * The team's id is the teams store's (`SessionEntry.team`).
    */
   team?: TeamChatTeamPlace;
+  /**
+   * Where the sender sits (its label, role and division), read by the runtime
+   * from the sender's own row when it sends, never from what the sender writes,
+   * so the receiver learns who is speaking and where. Only for a sender that
+   * has a role or a division, so a message outside an arc is unchanged. It says
+   * where the sender sits and claims nothing about standing: that a session is
+   * the receiver's manager is never read from it.
+   */
+  fromPlace?: TeamChatSenderPlace;
 };
 
 /** A team a chat works in, by id and name, and the chat's role in it. */
 export type TeamChatTeamPlace = { id: string; name: string; role?: string };
+
+/** Where a sender sits in an arc: its position's label, its role and its division's id. */
+export type TeamChatSenderPlace = { label?: string; role?: string; division?: string };
 
 export type TeamChatReplyRoute = {
   deliver: boolean;
@@ -205,6 +218,36 @@ function normalizeTeamChatTeamPlace(value: unknown): TeamChatTeamPlace | undefin
   return role ? { id, name, role } : { id, name };
 }
 
+export function normalizeTeamChatSenderPlace(value: unknown): TeamChatSenderPlace | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  // Each is free text that reaches a model, so each is cleaned as a tag's label is.
+  const clean = (field: unknown) => cleanTagLabel(typeof field === "string" ? field : undefined) || undefined;
+  const label = clean(raw.label);
+  const role = clean(raw.role);
+  const division = clean(raw.division);
+  // A place that says neither a role nor a division says nothing worth a line.
+  return role || division
+    ? { ...(label ? { label } : {}), ...(role ? { role } : {}), ...(division ? { division } : {}) }
+    : undefined;
+}
+
+/**
+ * Who the sender is, as the receiver reads it: `"a-one", a worker in division
+ * div-a`, or `a manager in division div-b`. Undefined when no place is known.
+ */
+export function describeTeamChatSenderPlace(place: TeamChatSenderPlace | undefined): string | undefined {
+  if (!place) {
+    return undefined;
+  }
+  const role = place.role ?? "session";
+  const article = /^[aeiou]/i.test(role) ? "an" : "a";
+  const name = place.label ? `${JSON.stringify(place.label)}, ` : "";
+  return `${name}${article} ${role}${place.division ? ` in division ${place.division}` : ""}`;
+}
+
 export function normalizeTeamChatCausalChain(value: unknown): TeamChatCausalChain | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return undefined;
@@ -265,6 +308,7 @@ export function normalizeTeamChatRecord(value: unknown): TeamChatRecord | undefi
     remoteRecipient: normalizeTeamChatRemoteAuthor(record.remoteRecipient),
     toConversation: readOptionalString(record.toConversation),
     team: normalizeTeamChatTeamPlace(record.team),
+    fromPlace: normalizeTeamChatSenderPlace(record.fromPlace),
   };
 }
 
@@ -426,6 +470,14 @@ export function buildTeamChatModelText(
     `fromSessionKey=${teamChat.fromSessionKey}`,
     teamChat.replyId ? `replyId=${teamChat.replyId}` : undefined,
     teamChat.replyTo?.length ? `replyTo=${teamChat.replyTo.join(",")}` : undefined,
+    // Where the sender sits, as the runtime read it from the sender's own row.
+    ...(teamChat.fromPlace
+      ? [
+          teamChat.fromPlace.label ? `fromLabel=${JSON.stringify(teamChat.fromPlace.label)}` : undefined,
+          teamChat.fromPlace.role ? `fromRole=${JSON.stringify(teamChat.fromPlace.role)}` : undefined,
+          teamChat.fromPlace.division ? `fromDivision=${JSON.stringify(teamChat.fromPlace.division)}` : undefined,
+        ]
+      : []),
   ]
     .filter(Boolean)
     .join(" ");
@@ -585,8 +637,14 @@ export function buildTeamChatInboundSystemContext(
     replyTool === TEAMMATE_SEND_TOOL_NAME
       ? `${TEAMMATE_SEND_TOOL_NAME}(sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, `
       : `teammate(action="send", sessionKey=${JSON.stringify(teamChat.fromSessionKey)}, `;
+  // Who is writing and where they sit, when the runtime knows it (an arc's
+  // sessions): so a worker reading a sibling's or a manager's message knows
+  // which it is. Position only, never standing: whether the sender is the
+  // receiver's own manager is the receiver's to know from its directive.
+  const sender = describeTeamChatSenderPlace(teamChat.fromPlace);
   const route =
     place +
+    (sender ? `The sender is ${sender}. ` : "") +
     `Use ${call}` +
     'message="<reply>") to reply to me when I ask a question, request work, or you have important ' +
     `new information.${correlationNote}`;

@@ -200,6 +200,15 @@ describe("arc skill routes", () => {
   });
 
   describe("arc-common, what every session shares", () => {
+    // Frank, 2026-11-17: any session may message whoever the work needs, and nobody commands upwards.
+    it("lets any session message whoever the work needs, and commands nobody above it", () => {
+      pins(
+        "skill-data/arc-common",
+        "**Message whoever the work needs, when it needs it:** a sibling whose files you are crossing, a session in another division, a manager above yours.",
+        "it is a message, not an order: nobody commands upwards, and only the session you report to directs your work.",
+      );
+    });
+
     // Protocol tests: a manager kept an operator's change for its final report, and the
     // session above read a whole history to check what the operator said.
     it("has a session follow the operator, and say at once, in a line, where and when they spoke", () => {

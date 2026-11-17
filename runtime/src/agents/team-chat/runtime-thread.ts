@@ -40,6 +40,7 @@ import {
   withCarriedInputs,
 } from "./position-takeover.js";
 import { decideTeamChatReplyGuidance } from "./reply-guidance.js";
+import { readSenderPlace } from "./sender-place.js";
 import { resolveAgentChatTarget, type AgentChatRuntimeOptions, type AgentChatToolContext } from "./target.js";
 import {
   enqueueTeamChatPost,
@@ -790,6 +791,7 @@ export async function startTeamChatExchange(params: {
     }
     const replyId = crypto.randomUUID();
     const idempotencyKey = params.idempotencyKey?.trim() || crypto.randomUUID();
+    const senderPlace = readSenderPlace(oriented.senderSessionKey, params.deps.arcTeams.read);
     const incoming: TeamChatRecord = {
       threadId: current.threadId,
       replyGuidance: decideTeamChatReplyGuidance({
@@ -803,6 +805,8 @@ export async function startTeamChatExchange(params: {
       replyTo: params.replyTo,
       fromAgentId: oriented.senderAgentId,
       fromSessionKey: oriented.senderSessionKey,
+      // Where the sender sits, so the receiver knows who is writing and where.
+      ...(senderPlace ? { fromPlace: senderPlace } : {}),
       toAgentId: oriented.recipientAgentId,
       toSessionKey: oriented.recipientSessionKey,
       deliveryMode: "wake",

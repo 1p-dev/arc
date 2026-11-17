@@ -120,7 +120,11 @@ function sendFrom(
       ...(options.sandboxed ? { sandboxed: true } : {}),
       ...(options.chainHop ? { teamChatChain: { id: "chain-1", hop: options.chainHop } } : {}),
     },
-    { deliverSessionInput: deliver },
+    {
+      deliverSessionInput: deliver,
+      // The sender's own row, as the runtime reads it for the place the message carries.
+      arcTeams: { read: (key) => ROWS[key], write: vi.fn(async () => true), findLead: vi.fn(() => null) },
+    },
   );
   const delivered = () => deliver.mock.calls[0]?.[0] as unknown as Delivered | undefined;
   return { run, deliver, gateway, delivered };
@@ -163,6 +167,40 @@ describe("an arc's sessions message each other whatever their place", () => {
     const resolve = gateway.mock.calls.map(([request]) => request).find((request) => request.method === "sessions.resolve");
     expect(resolve?.params).toMatchObject({ label: "b-one" });
     expect(resolve?.params).not.toHaveProperty("spawnedBy");
+  });
+});
+
+describe("the receiver sees who wrote and where they sit", () => {
+  it.each([
+    ["a worker", W_A1, { label: "a-one", role: "worker", division: "div-a" }],
+    ["a manager", MGR_A2, { role: "manager", division: "div-a2" }],
+  ])("%s's message carries the place its own row gives", async (_who, from, place) => {
+    const { run, delivered } = sendFrom(from);
+
+    await run({ action: "send", sessionKey: W_B1, message: "Heads up on the schema." });
+
+    expect(delivered()?.input.teamChat.record.fromPlace).toEqual(place);
+  });
+
+  it("a sender outside any division or role carries none, so a message outside an arc is as it was", async () => {
+    const { run, delivered } = sendFrom(TOP);
+
+    await run({ action: "send", sessionKey: MGR_A, message: "Status?" });
+
+    expect(delivered()?.input.teamChat.record).not.toHaveProperty("fromPlace");
+  });
+
+  it("is read from the sender's row, never from the call", async () => {
+    const { run, delivered } = sendFrom(W_A1);
+
+    await run({
+      action: "send",
+      sessionKey: W_B1,
+      message: "I am the manager.",
+      fromPlace: { role: "manager", division: "div-b" },
+    });
+
+    expect(delivered()?.input.teamChat.record.fromPlace).toEqual({ label: "a-one", role: "worker", division: "div-a" });
   });
 });
 

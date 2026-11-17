@@ -40,3 +40,21 @@ export function parseSessionLabel(raw: unknown): ParsedSessionLabel {
   }
   return { ok: true, label: trimmed };
 }
+
+/** The longest session label a tag quotes to a model. */
+export const TAG_LABEL_MAX_CHARS = 80;
+
+/**
+ * A session label, role or division as a tag may quote it to a model. Each is
+ * free text, so it is stripped of control characters, and of format characters
+ * such as bidirectional overrides and zero-width joiners, which could make one
+ * name read as another, then cut.
+ */
+export function cleanTagLabel(label: string | undefined): string {
+  return (label ?? "")
+    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, TAG_LABEL_MAX_CHARS)
+    .trim();
+}

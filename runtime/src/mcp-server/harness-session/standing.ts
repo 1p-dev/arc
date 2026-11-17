@@ -15,11 +15,9 @@ import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { cleanTagLabel } from "../../sessions/session-label.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
 import type { HarnessSessionPrincipal } from "./credential.js";
-
-/** The longest session label a harness tag quotes. */
-const LABEL_MAX_CHARS = 80;
 
 /**
  * The session a harness session answers to: its lead (`leadKeyOf`), the
@@ -30,19 +28,10 @@ export function harnessSessionStarter(entry: SessionEntry | undefined): string |
 }
 
 /**
- * A session label as a harness tag may quote it. A label is free text, so it
- * is cut and stripped of control characters, and of format characters such
- * as bidirectional overrides and zero-width joiners, which could make one
- * name read as another.
+ * A session label as a harness tag may quote it (`cleanTagLabel`, which every
+ * tag naming a session by its label shares).
  */
-export function cleanHarnessTagLabel(label: string | undefined): string {
-  return (label ?? "")
-    .replace(/[\p{Cc}\p{Cf}]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, LABEL_MAX_CHARS)
-    .trim();
-}
+export const cleanHarnessTagLabel = cleanTagLabel;
 
 /**
  * The name the starter sees the harness session by: its key, which is also
