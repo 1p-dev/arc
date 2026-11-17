@@ -47,6 +47,8 @@ An agent without access submits a metadata-only request through `oc_vault` `acce
 
 Administration is not an agent surface: `oc_vault_manage` is `ownerOnly` and hard-excluded for every agent by `runtime/src/agents/tools/policy/tool-hard-exclusions.ts`, with a second fail-closed gate in `runtime/src/gateway/tools-invoke-http.ts`. See [Tools and tool policy](../runtime/tools.md).
 
+A coding harness is a recipient too: a `harness` principal (Claude Code, Codex), granted discover and use and nothing else, asked for with `access_request` `access: "file"` and delivered as a file for one turn at a time. The card says "a file for Claude Code in project Site" and that the harness can read it. See [Coding harness](coding-harness.md#keys-a-harness-reads-as-files).
+
 ## Secure execution
 
 `createExecTool` (`runtime/src/agents/bash-tools.exec.ts`) recognises four mutually exclusive ways a command can carry Vault authority: literal `vault:{item-id}` references in the top-level command, `exec.vaultBinding` for a destination-scoped HTTP proxy binding, `exec.connectionRef` for a connected account, and `exec.vaultImport` for a credential-generating command.

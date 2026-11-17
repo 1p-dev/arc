@@ -18,6 +18,7 @@ Use the path owned by the consumer. Trusted runtime integrations and connection 
 | Need | Load |
 | --- | --- |
 | Create, search, list, use or import an item; understand references; request or manage durable assignment | `vault-use` |
+| Give a coding harness (Claude Code, Codex) a key it reads from a file | `vault-use` |
 | Connect a provider, OAuth account or named service, or bind a credential into config | `connect-credentials-router`, then the service skill it selects |
 | Use the operator Vault UI for items, pending requests, grants, activity, replacement, deletion or legacy import | `ui-vault` |
 | Move a chat or its work to another project, or understand how project moves affect Vault access | `projects` |

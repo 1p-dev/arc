@@ -70,6 +70,8 @@ Required behavior:
 
 **A harness reports to you with `manager_respond`.** A Claude Code or Codex session you start is connected to Player One's MCP, and its first prompt tells it: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter." Its message arrives in your chat as `[agent "<its session key>" via MCP, not the operator]`, its label first when it has one: the harness's words, never the operator's. Answer with `teammate_send` to that session key; the answer reaches it as its next prompt.
 
+**A harness reads its keys from files.** It has no Vault tool, and you do not hold a key for it. Ask the operator for the key for that harness (`oc_vault` `access_request`, `access: "file"`, `principalType: "harness"`, as `vault-use` says), then name it in the `keys` of the `teammate` start. Its first prompt names the environment variable that holds each file's path; the file exists only while a turn runs. Never ask it to print a key, and never put a key in a message to it.
+
 Example:
 
 User: "spawn a test codex session in thread and tell it to say hi"
