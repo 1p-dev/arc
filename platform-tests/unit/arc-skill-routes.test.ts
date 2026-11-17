@@ -19,7 +19,11 @@ function pins(skill: string, ...sentences: string[]) {
 // 1p/tasks/arc-skills-in-three-tiers.md): ten where seventeen were, from what
 // the simple tests of the protocol showed and what the earlier skills' test
 // arcs taught. arc-coding stays as it was until the coding skills are written.
-const ROUTER = "skills/arc-router";
+// Every Arc skill is a hidden child (Frank, 2026-11-17: Arc is pre-release, off
+// auto-routing): skill-data is left out of the search index, so neither
+// skills_search nor context_search can offer one, and skills_load still loads
+// each by name. arc-router was the one searchable entry until then.
+const ROUTER = "skill-data/arc-router";
 const PROTOCOL = [
   "arc-common",
   "arc-manager",
@@ -44,6 +48,11 @@ const RETIRED: Record<string, string> = {
   "arc-ombudsman": "arc-review",
 };
 const protocolSkills = [ROUTER, ...PROTOCOL.map((name) => `skill-data/${name}`)];
+const arcSkills = [...protocolSkills, "skill-data/arc-coding"];
+
+/** What every Arc skill says first, in its description and at the top of its body. */
+const EXPERIMENTAL = "Experimental, pre-release: not for production use yet.";
+const EXPERIMENTAL_LINE = `**${EXPERIMENTAL}** Arc runs only where the operator asked for one; never suggest an arc, or turn other work into one, on your own.`;
 
 describe("arc skill routes", () => {
   // Test arc 8 (2026-11-12): main searched before loading arc-router.
@@ -51,15 +60,17 @@ describe("arc skill routes", () => {
     pins(
       "skills-agent/main/nano-main-router",
       "your first call is `skills_load` of `arc-router`, by name, with no `context_search` before it",
+      "**The operator asks to set up, start or run an arc:",
+      "this is for the operator's own request only, and you never suggest an arc or reach for one for other work.",
     );
   });
 
   // Test arc of 2026-11-13: work-router sent a long project to Arc without the pre-release warning.
-  it("routes a long project to Arc only when the operator says build me an arc", () => {
+  it("routes a long project to Arc only when the operator asks for an arc, loading the router by name", () => {
     const work = read("skills/work-router");
-    expect(work).toContain("only for an operator who says 'build me an arc'");
-    expect(work).toMatch(/\*\*ARC\*\*: the operator says "build me an arc" → `arc-router`/);
-    expect(work).toContain("Arc is pre-release: only those words lead here");
+    expect(work).toContain("which is experimental, pre-release and not for production use yet, and only for an operator who asks for one ('build me an arc')");
+    expect(work).toMatch(/\*\*ARC\*\*: the operator asks for an arc \("build me an arc"\) → `skills_load` of `arc-router`, by name, since search does not find it/);
+    expect(work).toContain("Arc is experimental, pre-release and not for production use yet: only the operator's own request leads here");
     expect(work).toContain(
       "any other long project, however big, gets a job or helpers (JOB, ORCHESTRATE), and you do not mention Arc",
     );
@@ -71,7 +82,7 @@ describe("arc skill routes", () => {
       const children = readdirSync(path.join(assets, "skill-data"))
         .filter((name) => name.startsWith("arc-"))
         .sort();
-      expect(children).toEqual([...PROTOCOL, "arc-coding"].sort());
+      expect(children).toEqual([...PROTOCOL, "arc-coding", "arc-router"].sort());
       for (const name of Object.keys(RETIRED)) {
         expect(ships(`skill-data/${name}`) || ships(`skills/${name}`), name).toBe(false);
       }
@@ -100,12 +111,48 @@ describe("arc skill routes", () => {
       pins("skill-data/arc-setup", "in its own skill: `arc-coding` for code.");
     });
 
-    it("keeps arc-router pre-release, and every Arc skill loaded by name and never by the model on its own", () => {
+    // Frank, 2026-11-17: "arc should still be considered pre-release - we need a skill entry that says
+    // 'not for production use yet, still an experimental feature' - and remove it from auto-routing".
+    it("says it is experimental first, in its description and at the top of its body", () => {
+      for (const skill of arcSkills) {
+        const text = read(skill);
+        expect(text, skill).toContain(`\ndescription: "${EXPERIMENTAL} `);
+        const body = text.slice(text.indexOf("\n---\n", 4) + 5);
+        const opening = body.split("\n").filter((line) => line.trim() !== "").slice(0, 2);
+        expect(opening[0], skill).toMatch(/^# /);
+        expect(opening[1], skill).toBe(EXPERIMENTAL_LINE);
+      }
+    });
+
+    it("has arc-router loaded only on the operator's request, never for other planning or long work", () => {
       pins(
         ROUTER,
-        '**AGENTS: please do not suggest arcs yet. This is pre-release and should only be used when an operator specifically says "build me an arc".**',
+        "Load it only when the operator asks for an arc ('build me an arc', or to set one up), never for other planning or long work;",
       );
-      for (const skill of protocolSkills) {
+      expect(read(ROUTER)).not.toContain("when a chat should suggest becoming one");
+    });
+
+    it("ships every Arc skill as a hidden child, with the old searchable entry retired, so no search offers one", () => {
+      const listIn = (file: string, name: string) => {
+        const text = readFileSync(path.resolve(assets, "..", file), "utf8");
+        const start = text.indexOf(`const ${name} = [`);
+        expect(start, name).toBeGreaterThan(-1);
+        return text.slice(start, text.indexOf("];", start));
+      };
+      const searchable = [
+        "skills",
+        ...readdirSync(path.join(assets, "skills-agent"), { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((role) => `skills-agent/${role.name}`),
+      ].flatMap((dir) => readdirSync(path.join(assets, dir)).map((name) => `${dir}/${name}`));
+      expect(searchable.filter((rel) => /\/arc-/.test(rel))).toEqual([]);
+      // An installation that had the universal copy prunes it, and the orphan merge never re-indexes it.
+      expect(listIn("scripts/build-skills-index.mjs", "RETIRED_UNIVERSAL")).toContain('"arc-router"');
+      expect(listIn("src/agents/skills/sync.ts", "RETIRED_UNIVERSAL_SKILLS")).toContain('"arc-router"');
+    });
+
+    it("keeps every Arc skill deferred and never invoked by the model on its own", () => {
+      for (const skill of arcSkills) {
         pins(skill, "tier: deferred", "disable-model-invocation: true", '"player-one": { "emoji": ');
       }
     });

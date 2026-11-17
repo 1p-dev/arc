@@ -1,6 +1,6 @@
 ---
 name: arc-setup
-description: "A large, deliberate start of an arc by a setup session apart from it, which interviews the operator, builds the arc, primes each position and ends. Load when the operator asks for an arc to be set up; a chat that grows into an arc needs none of it."
+description: "Experimental, pre-release: not for production use yet. A large, deliberate start of an arc by a setup session apart from it, which interviews the operator, builds the arc, primes each position and ends. Load when the operator asks for an arc to be set up; a chat that grows into an arc needs none of it."
 tier: deferred
 tags: [arc, setup, start, interview, import, division, position, directive, management-chat, standing-word, operator, notification]
 metadata: { "player-one": { "emoji": "🏗️" } }
@@ -8,6 +8,8 @@ disable-model-invocation: true
 ---
 
 # Setting up an arc
+
+**Experimental, pre-release: not for production use yet.** Arc runs only where the operator asked for one; never suggest an arc, or turn other work into one, on your own.
 
 Most arcs grow from a chat (`arc-router`). This is for a large, deliberate start. You are a session apart from the arc you build: you interview the operator, build it, prime each position, and end, leaving the operator a fresh management chat that carries none of the building.
 

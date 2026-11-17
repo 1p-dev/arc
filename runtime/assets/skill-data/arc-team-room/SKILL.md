@@ -1,6 +1,6 @@
 ---
 name: arc-team-room
-description: "Working with teams on other installations: one owner for each division, each division's inbox in the repo, one room that pulls a shared repo for the arc, and the room that carries talk between arcs. Loaded only when an arc is told it has such teams."
+description: "Experimental, pre-release: not for production use yet. Working with teams on other installations: one owner for each division, each division's inbox in the repo, one room that pulls a shared repo for the arc, and the room that carries talk between arcs. Loaded only when an arc is told it has such teams."
 tier: deferred
 tags: [arc, team-room, room, remote, teams, colleagues, installation, inbox, owner, shared-repo, pull, webhook, a2a, sharing]
 metadata: { "player-one": { "emoji": "🚪" } }
@@ -8,6 +8,8 @@ disable-model-invocation: true
 ---
 
 # Teams on other installations
+
+**Experimental, pre-release: not for production use yet.** Arc runs only where the operator asked for one; never suggest an arc, or turn other work into one, on your own.
 
 An arc carries this only once it is told that teams on other installations work with its divisions. Each colleague runs an arc of their own, and what you share is an arc-repo: its divisions, each with one owner (`arc-record`). Nothing else of an arc leaves its machine.
 

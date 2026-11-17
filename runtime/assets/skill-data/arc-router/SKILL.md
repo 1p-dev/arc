@@ -1,6 +1,6 @@
 ---
 name: arc-router
-description: "What an arc is, in a page, and when a chat should suggest becoming one. Load it when asked to plan something with several parts or work that will outlast one session, before handing any of it on, and when setting an arc up; it says why an arc is shaped as it is, how a chat grows into one, and which Arc skill holds the detail of each part."
+description: "Experimental, pre-release: not for production use yet. What an arc is, in a page. Load it only when the operator asks for an arc ('build me an arc', or to set one up), never for other planning or long work; it says why an arc is shaped as it is, how a chat grows into one, and which Arc skill holds the detail of each part."
 tier: deferred
 tags: [arc, arcs, organization, organisation, long-running, project, planning, managers, workers, divisions, start, setup, grow]
 metadata: { "player-one": { "emoji": "🏛️" } }
@@ -9,8 +9,7 @@ disable-model-invocation: true
 
 # Arc
 
-<!-- kept from the present skill until release; the landing lane decides when it and disable-model-invocation go -->
-**AGENTS: please do not suggest arcs yet. This is pre-release and should only be used when an operator specifically says "build me an arc".**
+**Experimental, pre-release: not for production use yet.** Arc runs only where the operator asked for one; never suggest an arc, or turn other work into one, on your own.
 
 **Arc** is the form work takes in Player One, the same at every size. **An arc** is one organization: a management chat with at least one division below it. A plain chat is the form at size one, and an arc can hold other arcs.
 

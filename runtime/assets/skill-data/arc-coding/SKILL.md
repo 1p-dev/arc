@@ -1,7 +1,7 @@
 ---
 name: arc-coding
 parent: arc-manager
-description: "Directing coders in an arc, so that a manager can set a proper directive for one: the two kinds of coder (one of Player One's own agents on the coding profile, and a coding harness such as Claude Code or Codex) and when to choose which, checking Fold before a repository is cloned, what is particular to inspecting a repository before its first coder (the rule for any space is in `arc-manager`), a worktree for each coder, what a coder's brief holds, starting each kind and prompting a harness again, putting coders' work together and having it checked, and what the two company-wide coding files, coding-setup.md and coders.md, hold. Load when your part of the plan is code, before you hand any of it down, and at setup when the arc will code."
+description: "Experimental, pre-release: not for production use yet. Directing coders in an arc, so that a manager can set a proper directive for one: the two kinds of coder (one of Player One's own agents on the coding profile, and a coding harness such as Claude Code or Codex) and when to choose which, checking Fold before a repository is cloned, what is particular to inspecting a repository before its first coder (the rule for any space is in `arc-manager`), a worktree for each coder, what a coder's brief holds, starting each kind and prompting a harness again, putting coders' work together and having it checked, and what the two company-wide coding files, coding-setup.md and coders.md, hold. Load when your part of the plan is code, before you hand any of it down, and at setup when the arc will code."
 tier: deferred
 tags: [arc, coding, coder, code, repository, worktree, git, harness, claude-code, codex, fold, push, merge]
 metadata: { "player-one": { "emoji": "💻" } }
@@ -9,6 +9,8 @@ disable-model-invocation: true
 ---
 
 # Directing coders
+
+**Experimental, pre-release: not for production use yet.** Arc runs only where the operator asked for one; never suggest an arc, or turn other work into one, on your own.
 
 You don't code here, and your coders don't need telling how: one of Player One's agents on the coding profile knows the craft and carries the house rules for it (`coding-best-practices`), and a harness such as Claude Code knows the craft too. What neither can know is which repository, which working copy is its own, how its work will be checked, and what it may do without asking. Telling it that, briefly, is your job. This skill adds to `arc-hand-down`, which has the task, its brief, the start and the check.
 

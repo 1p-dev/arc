@@ -1,6 +1,6 @@
 ---
 name: nano-main-router
-description: "For the main agent only: main's extensions to the work loop. After compaction, re-run `context_search` for what the trimmed turns held, and save with `save_memory`; an arc request loads `arc-router` by name with no search first; agent lifecycle goes to `agent-router`; reaching the operator when away is `communication`; memory pressure is `resource-guard`; match the user's technical level. Always in main's prompt."
+description: "For the main agent only: main's extensions to the work loop. After compaction, re-run `context_search` for what the trimmed turns held, and save with `save_memory`; the operator's own request for an arc loads `arc-router` by name with no search first (Arc is experimental: never suggest one); agent lifecycle goes to `agent-router`; reaching the operator when away is `communication`; memory pressure is `resource-guard`; match the user's technical level. Always in main's prompt."
 metadata:
   player-one:
     emoji: "\U0001F9ED"
@@ -19,7 +19,7 @@ After context compaction trims older messages, re-run `context_search` with a br
 
 ## Arc
 
-**Asked to set up, start or run an arc: your first call is `skills_load` of `arc-router`, by name, with no `context_search` before it.** This is the one exception to the loop's default first call: the router is what a search would find, and a search brings it inline beside unrelated routers.
+**The operator asks to set up, start or run an arc: your first call is `skills_load` of `arc-router`, by name, with no `context_search` before it.** This is the one exception to the loop's default first call, and search would not find the router anyway. Arc is experimental, pre-release and not for production use yet: this is for the operator's own request only, and you never suggest an arc or reach for one for other work.
 
 ## Agent lifecycle
 
