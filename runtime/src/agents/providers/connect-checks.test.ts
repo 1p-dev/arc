@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  credentialCheckFailure,
-  providerConnectionProblem,
-  providerCredentialCheck,
-} from "./connect-checks.js";
+import { credentialCheckFailure, providerConnectionProblem, providerCredentialCheck } from "./connect-checks.js";
 import {
   KimiCredentialValidationError,
   KimiCredentialValidationUnavailableError,

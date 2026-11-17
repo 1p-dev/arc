@@ -587,9 +587,18 @@ describe("provider-runtime", () => {
 
     expect(resolveProviderCarriesSignIn({ provider: "demo", model: MODEL })).toBe(true);
     expect(carriesSignIn).toHaveBeenCalledWith(MODEL);
-    expect(resolveProviderCarriesSignIn({ provider: "demo", model: { ...MODEL, baseUrl: "https://elsewhere.example" } })).toBe(
-      false,
-    );
+    expect(
+      resolveProviderCarriesSignIn({ provider: "demo", model: { ...MODEL, baseUrl: "https://elsewhere.example" } }),
+    ).toBe(false);
     expect(resolveProviderCarriesSignIn({ provider: "plain", model: MODEL })).toBe(false);
+  });
+
+  it("counts only a true answer from the hook, never a truthy one", () => {
+    resolveOwningPluginIdsForProviderMock.mockReturnValue(["demo-plugin"]);
+    resolvePluginProvidersMock.mockReturnValue([
+      { id: "demo", label: "Demo", auth: [], carriesSignIn: () => "yes" as unknown as boolean },
+    ] as ProviderPlugin[]);
+
+    expect(resolveProviderCarriesSignIn({ provider: "demo", model: MODEL })).toBe(false);
   });
 });

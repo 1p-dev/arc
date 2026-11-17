@@ -55,8 +55,10 @@ describe("what a sign-in may be carried to", () => {
     expect(carriesNonApiKeyCredential(vouched, cfg)).toBe(true);
     expect(providers.carriesSignIn).toHaveBeenCalledWith({ provider: "acme", config: cfg, model: vouched });
 
+    const refused = row("acme", "openai-codex-responses", "https://elsewhere.example");
     providers.carriesSignIn.mockReturnValueOnce(false);
-    expect(carriesNonApiKeyCredential(row("acme", "openai-codex-responses", "https://elsewhere.example"))).toBe(false);
+    expect(carriesNonApiKeyCredential(refused)).toBe(false);
+    expect(providers.carriesSignIn).toHaveBeenLastCalledWith({ provider: "acme", config: undefined, model: refused });
   });
 
   it("never asks for a row on any other wire, and carries a key alone there", () => {
