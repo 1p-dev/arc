@@ -43,23 +43,31 @@ export function readSkillWindowRow(agentId: string, sessionKey: string): SkillWi
   }
 }
 
+/**
+ * Keep a skill loaded for the session. `replaces` names it by an older name
+ * the session holds it under (a retired skill whose successor this is), which
+ * gives way to it, so the session holds it once; the skill counts as present
+ * then, since the session held it already.
+ */
 export async function loadSkill(
   agentId: string,
   sessionKey: string,
   skillName: string,
+  replaces: readonly string[] = [],
 ): Promise<"added" | "present" | "no-entry"> {
   if (!agentId || !sessionKey || !skillName) {
     return "no-entry";
   }
   let result: "added" | "present" | "no-entry" = "no-entry";
   await SessionStore.update(storePathForAgent(agentId), sessionKey, async (existing) => {
-    const current = new Set(existing.loadedSkills ?? []);
-    if (current.has(skillName)) {
+    const held = existing.loadedSkills ?? [];
+    const kept = held.filter((name) => name === skillName || !replaces.includes(name));
+    if (held.includes(skillName) && kept.length === held.length) {
       result = "present";
       return null;
     }
-    result = "added";
-    return { loadedSkills: [...(existing.loadedSkills ?? []), skillName], updatedAt: Date.now() };
+    result = held.includes(skillName) || kept.length < held.length ? "present" : "added";
+    return { loadedSkills: kept.includes(skillName) ? kept : [...kept, skillName], updatedAt: Date.now() };
   });
   return result;
 }

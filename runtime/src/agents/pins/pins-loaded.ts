@@ -12,7 +12,7 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { loadedPinId, type PinnedBy, type SessionPin, withoutPin, withPin } from "../../sessions/session-pins.js";
 import { loadSkill, unloadSkill } from "../../sessions/session-skill-state.js";
 import { renderForceLoadedSkill } from "../prompt/skills-sections.js";
-import { currentSkillName } from "../skills/renamed-skills.js";
+import { currentSkillName, skillNameNow } from "../skills/renamed-skills.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
 import { isSkillName } from "../skills/skill-name.js";
 import { discoverWorkspaceSkills } from "../skills/sync.js";
@@ -69,6 +69,19 @@ export async function skillSizes(ctx: PinContext, entry: SessionEntry): Promise<
   );
 }
 
+/**
+ * Each skill the session holds, by the name it is held under, with the name
+ * that answers to it now (`skillNameNow`): a retired name held from before the
+ * rename is its successor, as the prompt gives it.
+ */
+export async function heldSkillNames(ctx: PinContext, entry: SessionEntry): Promise<Map<string, string>> {
+  const context = skillContext(ctx, entry);
+  const resolves = async (name: string) =>
+    Boolean(await resolveSkillWithContext(name, context, { workspaceRescue: discoverWorkspaceSkills }));
+  const held = entry.loadedSkills ?? [];
+  return new Map(await Promise.all(held.map(async (name) => [name, await skillNameNow(name, resolves)] as const)));
+}
+
 /** The skill `requested` means for the target's agent, as `skills_load` resolves it, with its size. */
 export async function resolveSkillPin(
   ctx: PinContext,
@@ -90,12 +103,17 @@ export async function resolveSkillPin(
   };
 }
 
-/** Load a resolved skill as `skills_load` with `persistent` loads it, and record who pinned it. */
+/**
+ * Load a resolved skill as `skills_load` with `persistent` loads it, and
+ * record who pinned it. `replaces` are older names the session holds it under,
+ * which give way to it (`loadSkill`).
+ */
 export async function loadSkillPin(
   ctx: PinContext,
   name: string,
+  replaces: readonly string[] = [],
 ): Promise<{ ok: true; pin: SessionPin; alreadyPinned: boolean } | PinsRefusal> {
-  const loaded = await loadSkill(resolveAgentIdFromSessionKey(ctx.sessionKey), ctx.sessionKey, name);
+  const loaded = await loadSkill(resolveAgentIdFromSessionKey(ctx.sessionKey), ctx.sessionKey, name, replaces);
   if (loaded === "no-entry") {
     return { ok: false, message: "The session has no stored record yet." };
   }

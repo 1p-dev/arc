@@ -14,10 +14,10 @@ import { AGENT_SKILL_ROLES } from "./agent-skill-role.js";
 import {
   currentSkillName,
   GENERATED_SKILLS,
-  heldSkillsNow,
   RENAMED_SKILLS,
   RETIRED_SKILL_CATALOGUES,
   SKILL_CATALOGUE,
+  skillNamesNow,
 } from "./renamed-skills.js";
 
 const bundle = resolvePlayerOneBundledContentDir("");
@@ -54,18 +54,21 @@ describe("the name a skill ships under now", () => {
     expect(currentSkillName("constructor")).toBe("constructor");
   });
 
-  it("gives a held retired name as its successor only when nothing answers to it, and each skill once", async () => {
-    const nothing = async () => false;
-    expect(await heldSkillsNow(["arc-worker", "arc-common", "arc-deep-dive"], nothing)).toEqual(["arc-common"]);
-    expect(await heldSkillsNow(["arc-worker"], async (name) => name === "arc-worker")).toEqual(["arc-worker"]);
+  it("gives a retired name as its successor when nothing answers to it and the successor does, each skill once", async () => {
+    const ships = async (name: string) => name === "arc-common";
+    expect(await skillNamesNow(["arc-worker", "arc-common", "arc-deep-dive"], ships)).toEqual(["arc-common"]);
+    // An operator's own skill under the old name wins.
+    expect(await skillNamesNow(["arc-worker"], async () => true)).toEqual(["arc-worker"]);
+    // With neither answering, the name stays as it was asked, so a miss names it.
+    expect(await skillNamesNow(["arc-worker"], async () => false)).toEqual(["arc-worker"]);
   });
 
   it("looks up only a renamed name, so a turn pays nothing for the rest", async () => {
     const asked: string[] = [];
-    await heldSkillsNow(["nano-loop", "arc-worker", "arc-manager"], async (name) => {
+    await skillNamesNow(["nano-loop", "arc-worker", "arc-manager"], async (name) => {
       asked.push(name);
-      return false;
+      return name === "arc-common";
     });
-    expect(asked).toEqual(["arc-worker"]);
+    expect(asked).toEqual(["arc-worker", "arc-common"]);
   });
 });

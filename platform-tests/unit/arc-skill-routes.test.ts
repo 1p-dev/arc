@@ -94,6 +94,12 @@ describe("arc skill routes", () => {
       }
     });
 
+    // arc-coding is a hidden child, kept until the coding skills are written: only a skill naming it reaches it.
+    it("names arc-coding where the map and setup point to the skill for a kind of work", () => {
+      pins(ROUTER, "The skill for a kind of work sits beside them: for coding, `arc-coding`.");
+      pins("skill-data/arc-setup", "in its own skill: `arc-coding` for code.");
+    });
+
     it("keeps arc-router pre-release, and every Arc skill loaded by name and never by the model on its own", () => {
       pins(
         ROUTER,
@@ -278,11 +284,12 @@ describe("arc skill routes", () => {
 
   describe("arc-reorg, re-shaping", () => {
     // Checked against the move rule (runtime/src/sessions/arc-move.ts) after the founding fix 9c84417004:
-    // a session's own division and the one it leads are the same id.
+    // a session's own division and the one it leads are the same id, and a founding move of a worker is
+    // refused unless it names the manager's role.
     it("moves a running session into the new manager's division, and founds one for any other id", () => {
       pins(
         "skill-data/arc-reorg",
-        "the session by `label` and the manager as `under`, and the session joins `under`'s division. Any other id as `arcDivision` founds a division the moved session leads",
+        "the session by `label` and the manager as `under`, and the session joins `under`'s division. Any other id as `arcDivision`, with `role` set to `manager`, founds a division the moved session leads",
         "the fewest levels are the default, and whoever adds one journals the reason",
       );
     });

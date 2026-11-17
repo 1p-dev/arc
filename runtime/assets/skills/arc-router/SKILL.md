@@ -45,4 +45,4 @@ disable-model-invocation: true
 - `arc-setup`: a large, deliberate start.
 - `arc-team-room`: teams on other installations. Loaded only when an arc has them.
 
-Arc's skills cover organizing only. The skill for a kind of work, such as coding, sits beside them.
+Arc's skills cover organizing only. The skill for a kind of work sits beside them: for coding, `arc-coding`.

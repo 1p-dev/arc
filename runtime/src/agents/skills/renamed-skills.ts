@@ -8,9 +8,11 @@
  * instance: an operator's own skill that happens to carry an old name is left
  * alone.
  *
- * Only one-to-one successors belong here. A skill that was split into several
- * (`agent-core`), folded into another skill's file (`skill-create`) or removed
- * outright (`fact-checker`) has no name to rewrite to, and stays out. The
+ * Only a successor that holds the old skill's part belongs here: a rename, or
+ * a merge into a skill whose name now holds it (the `memory-*` trio, Arc's
+ * division skills). A skill that was split into several (`agent-core`),
+ * folded into another skill's file (`skill-create`) or removed outright
+ * (`fact-checker`) has no name to rewrite to, and stays out. The
  * retired names themselves are pruned from disk by skills-sync from the lists
  * in `runtime/scripts/build-skills-index.mjs` and `sync.ts`; this map only says
  * where each one went. `renamed-skills.test.ts` pins every successor to the
@@ -19,7 +21,7 @@
  * The boot migration runs once per installation, so a name added here later
  * reaches an installation that has run it through the readers alone:
  * `skills_load`, a pin or a `teammate` start's `skills` (`pins-loaded.ts`),
- * and the skills a session already holds (`heldSkillsNow`, read by the prompt
+ * and the skills a session already holds (`skillNamesNow`, read by the prompt
  * each turn).
  */
 
@@ -72,7 +74,7 @@ export const RENAMED_SKILLS: Readonly<Record<string, string>> = {
   healthcheck: "host-hardening", // f09c00d611: renamed, as it audits and hardens the host
   "voice-setup": "voice-router", // voice-routing phase 2: the one voice skill, taught with the voice tool
   // Arc's protocol skills rewritten in three tiers (private-repo 1p/tasks/arc-skills-in-three-tiers.md),
-  // shipped in 4.0.35: eighteen became ten, and each retired name goes to the skill that holds its part now, so
+  // shipped in 4.0.35: seventeen became ten, and each retired name goes to the skill that holds its part now, so
   // a session pinned to one, a start naming one and a load of one keep working. They expire after two releases:
   // remove these ten once 4.0.37 has shipped.
   "arc-overview": "arc-router",
@@ -100,21 +102,27 @@ export function currentSkillName(name: string): string {
 }
 
 /**
- * The skills a session holds (`loadedSkills`), as the prompt should give them:
- * a held name nothing answers to any more becomes the name it ships under now,
- * and a duplicate that makes is dropped, so a session pinned to a retired name
- * and to its successor gets the successor once. Only a renamed name is looked
- * up, so a turn pays nothing for the rest.
+ * The name that answers to `name` now: the name itself while a skill answers
+ * to it (an operator's own skill under an old name wins), else the name it
+ * ships under now when that one answers, else the name as it was, so a miss
+ * names what was asked. Only a renamed name is looked up.
  */
-export async function heldSkillsNow(
+export async function skillNameNow(name: string, resolves: (name: string) => Promise<boolean>): Promise<string> {
+  const current = currentSkillName(name);
+  if (current === name || (await resolves(name))) {
+    return name;
+  }
+  return (await resolves(current)) ? current : name;
+}
+
+/**
+ * Names as the skills that answer to them now (`skillNameNow`), each once: a
+ * load naming a retired name and its successor, or a session holding both,
+ * gets the successor once.
+ */
+export async function skillNamesNow(
   names: readonly string[],
   resolves: (name: string) => Promise<boolean>,
 ): Promise<string[]> {
-  const now = await Promise.all(
-    names.map(async (name) => {
-      const current = currentSkillName(name);
-      return current === name || (await resolves(name)) ? name : current;
-    }),
-  );
-  return [...new Set(now)];
+  return [...new Set(await Promise.all(names.map((name) => skillNameNow(name, resolves))))];
 }

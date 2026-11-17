@@ -41,7 +41,14 @@ import {
   removeDeliveredPin,
   writeDeliveredPins,
 } from "./pins-files.js";
-import { addToolPins, loadSkillPin, removeLoadedPin, resolveSkillPin, skillSizes } from "./pins-loaded.js";
+import {
+  addToolPins,
+  heldSkillNames,
+  loadSkillPin,
+  removeLoadedPin,
+  resolveSkillPin,
+  skillSizes,
+} from "./pins-loaded.js";
 import { readPinTargetEntry } from "./pins-store.js";
 
 const log = createSubsystemLogger("agents/pins");
@@ -212,8 +219,10 @@ async function addCounted(
       skills.push(skill);
     }
   }
-  const held = entry.loadedSkills ?? [];
-  const fresh = [...weighed.fresh, ...skills.filter((skill) => !held.includes(skill.name)).map((skill) => skill.size)];
+  // What the session holds, as the names that answer now: a retired name held is its successor.
+  const held = await heldSkillNames(ctx, entry);
+  const heldNow = new Set(held.values());
+  const fresh = [...weighed.fresh, ...skills.filter((skill) => !heldNow.has(skill.name)).map((skill) => skill.size)];
   // The operator adds through the gateway (the Pinned items tab), and is advised in its own words.
   const advise = atStart ? "start" : "operator" in ctx.pinnedBy ? "operator" : "agent";
   const verdict = fresh.length > 0 ? pinsSizeVerdict([...(await heldSizes(ctx, entry)), ...fresh], advise) : undefined;
@@ -227,7 +236,8 @@ async function addCounted(
   }
   const pins = [...written.added, ...written.existing];
   for (const skill of skills) {
-    const loaded = await loadSkillPin(ctx, skill.name);
+    const replaces = [...held].filter(([name, now]) => now === skill.name && name !== now).map(([name]) => name);
+    const loaded = await loadSkillPin(ctx, skill.name, replaces);
     if (!loaded.ok) {
       return loaded;
     }

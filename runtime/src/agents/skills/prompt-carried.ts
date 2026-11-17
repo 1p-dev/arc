@@ -30,7 +30,7 @@ import { promptCarriedSkills } from "../../search/hydrate/record.js";
 import { readSkillWindowRow } from "../../sessions/session-skill-state.js";
 import { promptCarriesLoadedSkills } from "../prompt-config/config.js";
 import { readPromptConfigFor } from "./prefix-held.js";
-import { heldSkillsNow } from "./renamed-skills.js";
+import { skillNamesNow } from "./renamed-skills.js";
 import { resolveSkillWithContext } from "./resolution.js";
 
 /** The calling agent and its chat, and the workspace its skills resolve in. */
@@ -82,9 +82,9 @@ export function promptCarriedAtStart(ctx: PromptCarriedContext): () => Promise<R
     if (!promptCarriesLoadedSkills(config)) {
       return none;
     }
-    // As the prompt gives them: a retired name held is its successor (`heldSkillsNow`).
+    // As the prompt gives them: a retired name held is its successor (`skillNamesNow`).
     const context = { sessionKey: ctx.sessionKey, workspaceDir: ctx.workspaceDir, agentId: ctx.agentId };
-    const held = await heldSkillsNow(row.loadedSkills ?? [], async (name) =>
+    const held = await skillNamesNow(row.loadedSkills ?? [], async (name) =>
       Boolean(await resolveSkillWithContext(name, context)),
     );
     return new Set(await promptCarriedFor(ctx, row, held));

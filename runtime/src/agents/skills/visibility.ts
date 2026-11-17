@@ -32,7 +32,7 @@ import {
   readScopeVisibility,
   type ProjectSkillScope,
 } from "./project-skill-scope.js";
-import { heldSkillsNow } from "./renamed-skills.js";
+import { skillNamesNow } from "./renamed-skills.js";
 import { catalogSkillMeta, resolveSkillWithContext, type SkillResolutionContext } from "./resolution.js";
 
 // ---------------------------------------------------------------------------
@@ -267,11 +267,10 @@ export async function resolveSkillVisibilityFromInputs(
   // stat-validated file cache, so SKILL.md edits still take effect
   // immediately without paying a full read per turn. A skill the chat already
   // holds in full is not rebuilt (`promptCarriedSkills`). A held name that was
-  // retired since is given as its successor, once (`heldSkillsNow`), before
+  // retired since is given as its successor, once (`skillNamesNow`), before
   // that check, so a chat holding the successor is not sent it again.
-  const keptSkills = await heldSkillsNow(
-    getLoadedSkills(agentId, sessionKey),
-    async (name) => Boolean(await resolveSkillWithContext(name, resolutionContext)),
+  const keptSkills = await skillNamesNow(getLoadedSkills(agentId, sessionKey), async (name) =>
+    Boolean(await resolveSkillWithContext(name, resolutionContext)),
   );
   const loadedSessionSkills =
     keptSkills.length > 0 && inputs.promptCarriedSkills ? await inputs.promptCarriedSkills(keptSkills) : keptSkills;

@@ -45,7 +45,7 @@ import { formatResolvedSkillSource } from "../output.js";
 import { readSkillLinks } from "../pairings/links.js";
 import type { ResolvePrefixHeldSkills } from "../prefix-held.js";
 import { projectSkillScope, readScopeVisibility } from "../project-skill-scope.js";
-import { currentSkillName } from "../renamed-skills.js";
+import { skillNamesNow } from "../renamed-skills.js";
 import {
   describeSkillLookup,
   isSkillName,
@@ -515,20 +515,16 @@ export function createSkillsLoadTool(
    * `legacy-names.ts`) and a skill's own (`voice-setup` to `voice-router`;
    * `RENAMED_SKILLS`, which the boot migration also applies to agents' skill
    * lists). A skill that still exists under the old id (an operator's own
-   * copy) wins, so the old id is read as the new one only on a miss.
+   * copy) wins, so the old id is read as the new one only on a miss. The
+   * names are read so before anything else, so a retired name is held, left
+   * out and loaded as the skill it became, once however many name it.
    */
-  const resolveRequested = async (requested: string, sessionKey: string) => {
-    const hit = await resolveOne(requested, sessionKey);
-    const current = currentSkillName(requested);
-    if (hit || current === requested) {
-      return { name: requested, hit };
+  const namesNow = async (requested: string[], sessionKey: string) => {
+    const names = await skillNamesNow(requested, async (name) => Boolean(await resolveOne(name, sessionKey)));
+    if (names.some((name) => !requested.includes(name))) {
+      logDebug("skills: skills_load named a shipped skill by its pre-rename id; read as the current id");
     }
-    const currentHit = await resolveOne(current, sessionKey);
-    if (!currentHit) {
-      return { name: requested, hit };
-    }
-    logDebug("skills: skills_load named a shipped skill by its pre-rename id; read as the current id");
-    return { name: current, hit: currentHit };
+    return names;
   };
   const lookedIn = (name: string, sessionKey: string) =>
     describeSkillLookup(name, { sessionKey, workspaceDir, agentId, sandbox });
@@ -637,6 +633,7 @@ export function createSkillsLoadTool(
       if (notSkillNames.length > 0) {
         return `skills_load: error | not a skill name: ${notSkillNames.join(", ")}. A skill name is one folder name, such as 'website-builder', never a path.`;
       }
+      names = await namesNow(names, sessionKey);
       // A skill the caller's prefix holds is the base prompt itself (visibility.ts
       // builds each force-loaded skill into every turn), so loading one is a
       // no-op: named in the result, never a miss (operator ruling 2026-09-16,
@@ -672,8 +669,8 @@ export function createSkillsLoadTool(
           : { allowlist: null, policyAvailable: true };
       const toolAllowlist = policy.allowlist;
       const resolved = await Promise.all(
-        names.map(async (requested) => {
-          const { name, hit } = await resolveRequested(requested, sessionKey);
+        names.map(async (name) => {
+          const hit = await resolveOne(name, sessionKey);
           if (!hit) return { name, hit: null as null };
           // The notes home, the jailed-agent limit and the project overlay are
           // skill-body.ts's, the same attachment the hydrated search makes.
