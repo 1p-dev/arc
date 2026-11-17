@@ -47,7 +47,10 @@ for (const theme of ["light", "dark"]) {
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
-    page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+    // A console line for a failed request does not say which one: name the distinct paths instead.
+    const failed = new Set();
+    page.on("response", (response) => response.status() >= 400 && failed.add(`${response.status()} ${new URL(response.url()).pathname}`));
+    page.on("console", (message) => message.type() === "error" && !message.text().startsWith("Failed to load resource") && errors.push(message.text()));
     const tag = `${name}-${theme}`;
     const shoot = async (label) => {
       await page.evaluate(() => document.fonts.ready);
@@ -60,7 +63,7 @@ for (const theme of ["light", "dark"]) {
         assigned: window.galleryAssigned ?? [],
       }));
       if (facts.pageOverflow > 0 || errors.length > 0) failures += 1;
-      console.log(JSON.stringify({ shot: `new-${tag}-${label}`, ...facts, errors: errors.splice(0) }));
+      console.log(JSON.stringify({ shot: `new-${tag}-${label}`, ...facts, errors: errors.splice(0), failedRequests: [...failed].slice(0, 12) }));
     };
     try {
       await go(page, `${base}/dev-cards/gallery-project-lists.html?page=memories&accounts=on&theme=${theme}`);

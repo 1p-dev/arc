@@ -7,7 +7,6 @@
  * kickoff itself (the text and the pinned skills) is on `[data-gallery-kickoff]` as JSON, for a test to read. Nothing here
  * ships.
  */
-/* eslint-disable react-refresh/only-export-components */
 import { useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import type { ThreadMessageLike } from "@assistant-ui/react";

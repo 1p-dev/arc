@@ -30,12 +30,12 @@ async function shoot(target: Locator, name: string): Promise<void> {
   if (dir) await target.screenshot({ path: path.join(dir, `${name}-${process.env.TEAMS_SHOTS_TAG ?? "now"}.png`) });
 }
 
-/** The page open, with every uncaught error it throws collected. */
-async function open(page: Page, url: string): Promise<string[]> {
+/** The page open once `ready` shows, with every uncaught error it throws collected. */
+async function open(page: Page, url: string, ready: (page: Page) => Locator = (p) => p.getByRole("heading", { name: "Memories", level: 1 })): Promise<string[]> {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(url);
-  await expect(page.getByRole("heading", { name: "Memories", level: 1 })).toBeVisible({ timeout: 15_000 });
+  await expect(ready(page)).toBeVisible({ timeout: 15_000 });
   return errors;
 }
 
@@ -62,8 +62,7 @@ for (const [width, tag] of [[1280, "desktop"], [390, "phone"]] as const) {
     });
 
     test("the empty state's New Memory Space does the same, in its own project", async ({ page }) => {
-      const errors = await open(page, GARDEN);
-      await expect(page.getByText("No memories in this project", { exact: true })).toBeVisible();
+      const errors = await open(page, GARDEN, (p) => p.getByText("No memories in this project", { exact: true }));
 
       await page.getByRole("button", { name: "New Memory Space" }).click();
 

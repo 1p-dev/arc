@@ -234,6 +234,11 @@ function answer(method: string, p: Record<string, unknown>): unknown {
       (scope.galleryAssigned ??= []).push({ sessionKey: p.sessionKey, projectId: p.projectId });
       return { ok: true };
     }
+    // Rescan and Trash read these: nothing on disk to reconcile, nothing in the trash.
+    case "memory_systems.scan":
+      return { report: { registered: [], errors: [] } };
+    case "memory_systems.trash_list":
+      return { entries: [] };
     case "memory_accounts.list":
       return WITH_ACCOUNTS ? MEMORY_ACCOUNTS : undefined;
     case "memory_systems.list":
