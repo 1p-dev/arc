@@ -730,6 +730,7 @@ function MemoryCard({
             type="button"
             onClick={() => onTag(category)}
             aria-label={`Show only ${category}`}
+            data-memory-tag-chip
             // A touch screen gets a 44px reach without growing the 18px chip.
             className={cn(
               CHIP_BASE,

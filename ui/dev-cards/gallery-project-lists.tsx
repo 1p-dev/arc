@@ -5,6 +5,9 @@
  *
  * Query parameters:
  * - `page=agents|memories|jobs|workspaces`: which page, at its own route (default `agents`).
+ * - `accounts=on`: the Memories page with its memory accounts: this instance's Fold Community, a Fold account and a server the
+ *   operator runs, three Memory Spaces with tags and three memories connected from an account, one of them reached twice
+ *   (`gallery-memory-spaces.shoot.mjs` shoots it). Without it `memory_accounts.list` is left to the shell.
  * - `project=<id>`: the project the browser had selected. `project-garden` is the shell fixtures' Garden, where
  *   nothing is yet, so each page shows its empty state; without it, the Default Project, where everything is.
  *
@@ -49,6 +52,7 @@ const PAGES: Record<string, { route: string; element: ComponentType }> = {
 };
 
 const params = new URLSearchParams(window.location.search);
+document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 const PAGE = PAGES[params.get("page") ?? "agents"] ?? PAGES.agents;
 const seededProject = params.get("project");
 if (seededProject) {
@@ -96,10 +100,51 @@ function memorySystem(slug: string, title: string, extra: Record<string, unknown
   };
 }
 
-const MEMORY_SYSTEMS = [
-  memorySystem("recipes", "Recipes", {}),
-  memorySystem("scout-notes", "Scout's notes", { space_kind: "agent", owner_agent_id: "scout" }),
-];
+const WITH_ACCOUNTS = params.get("accounts") === "on";
+
+const MEMORY_SYSTEMS = WITH_ACCOUNTS
+  ? [
+      memorySystem("recipes", "Recipes", { categories: ["kitchen"], summary: "What the kitchen has learned: recipes, suppliers and what sold." }),
+      memorySystem("press-kit", "Press kit", { audience: "public", categories: ["kitchen", "media"], summary: "What the press may be told about the bakery." }),
+      memorySystem("scout-notes", "Scout's notes", { space_kind: "agent", owner_agent_id: "scout" }),
+    ]
+  : [
+      memorySystem("recipes", "Recipes", {}),
+      memorySystem("scout-notes", "Scout's notes", { space_kind: "agent", owner_agent_id: "scout" }),
+    ];
+
+const DECLARES = { serves: ["notes", "files"], hitOpens: "file-lines", dateFilter: false, sleep: "provider", sharesWith: ["person", "team", "organisation"], copiesOut: false, copiesIn: true, meters: ["search", "read", "save", "index", "sleep", "storage"] };
+const COMMUNITY_DECLARES = { ...DECLARES, dateFilter: true, sleep: "instance", sharesWith: [], copiesOut: true, copiesIn: false, meters: [] };
+const ACCOUNT_BASE = { place: "automatic", stepOpen: false, connected: 0, runs: "outside", takesSaves: false, savesFromAgents: false };
+const MEMORY_ACCOUNTS = {
+  accounts: [
+    { ...ACCOUNT_BASE, id: "instance:fold-community", provider: "fold-community", providerName: "Fold Community", name: "Fold Community on this instance", own: true, connectsSpaces: false, runs: "instance", bills: "included", takesSaves: true, savesFromAgents: true, selfRun: false, declares: COMMUNITY_DECLARES },
+    { ...ACCOUNT_BASE, id: "instance:chat-index", provider: "instance-index", providerName: "Chat index", name: "This instance's chat index", own: true, connectsSpaces: false, runs: "instance", bills: "included", selfRun: false, declares: { ...COMMUNITY_DECLARES, serves: ["chats"] } },
+    { ...ACCOUNT_BASE, id: "fold-cloud:1", provider: "fold-cloud", providerName: "Fold", name: "Fold", own: false, host: "query.fold.example", connectsSpaces: true, connected: 2, bills: "pay_per_use", takesSaves: true, selfRun: false, declares: DECLARES },
+    { ...ACCOUNT_BASE, id: "fold-community:1", provider: "fold-community", providerName: "Fold Community", name: "Fold Community at fold.example.org", own: false, host: "fold.example.org", connectsSpaces: true, connected: 1, bills: "free", selfRun: true, declares: COMMUNITY_DECLARES },
+  ],
+  providers: [],
+  memories: [
+    {
+      sourceId: "src-launch", ref: "fold:launch-notes", name: "Launch notes", space: "launch-notes", account: { id: "fold-cloud:1", name: "Fold", place: "automatic", stepOpen: false },
+      provider: "fold-cloud", providerName: "Fold", host: "query.fold.example", projectIds: [DEFAULT_PROJECT_ID], everyProject: false, access: "update",
+      runs: "outside", bills: "pay_per_use", takesSaves: true, savesFromAgents: false, declares: DECLARES, selfRun: false,
+      held: { level: "contribute", levelLabel: "Contributor", payer: "you", owner: "Acme Bakery" }, use: "account",
+      doubledBy: [{ sourceId: "src-hand", name: "Launch (by hand)", ref: "fold:launch", manual: true, step: "remove the Fold source Launch (by hand) (fold:launch), from its projects' Fold sources or with fold_sources action=delete id=src-hand confirm=src-hand" }],
+    },
+    {
+      sourceId: "src-brand", ref: "fold:brand-guide", name: "Brand guide", space: "brand-guide", account: { id: "fold-cloud:1", name: "Fold", place: "automatic", stepOpen: false },
+      provider: "fold-cloud", providerName: "Fold", host: "query.fold.example", projectIds: [], everyProject: true, access: "use",
+      runs: "outside", bills: "pay_per_use", takesSaves: true, savesFromAgents: false, declares: DECLARES, selfRun: false,
+      held: { level: "read", levelLabel: "Viewer", owner: "Brand team" }, use: "paid-by-other",
+    },
+    {
+      sourceId: "src-wiki", ref: "fold:team-wiki", name: "Team wiki", space: "team-wiki", account: { id: "fold-community:1", name: "Fold Community at fold.example.org", place: "automatic", stepOpen: false },
+      provider: "fold-community", providerName: "Fold Community", host: "fold.example.org", projectIds: [], everyProject: true, access: "use",
+      runs: "outside", bills: "free", takesSaves: false, savesFromAgents: false, declares: COMMUNITY_DECLARES, selfRun: true, use: "account",
+    },
+  ],
+};
 
 function workspace(id: string, name: string, extra: Record<string, unknown>) {
   return { id, slug: id, name, localPath: `/workspaces/${id}`, isDefault: false, isManual: true, kind: "workspace", createdAt: NOW, updatedAt: NOW, ...extra };
@@ -131,7 +176,7 @@ type Kind = "agent" | "memory" | "workspace" | "job";
 /** The project links: each kind's members of each project. Everything starts in the Default Project. */
 const LINKS: Record<Kind, Map<string, Set<string>>> = {
   agent: new Map([[DEFAULT_PROJECT_ID, new Set(["main", "scout"])]]),
-  memory: new Map([[DEFAULT_PROJECT_ID, new Set(["recipes"])]]),
+  memory: new Map([[DEFAULT_PROJECT_ID, new Set(WITH_ACCOUNTS ? ["recipes", "press-kit"] : ["recipes"])]]),
   workspace: new Map([[DEFAULT_PROJECT_ID, new Set(["handbook"])]]),
   job: new Map([[DEFAULT_PROJECT_ID, new Set(["job-report"])]]),
 };
@@ -179,6 +224,8 @@ function answer(method: string, p: Record<string, unknown>): unknown {
         summary: { total: list.length, updated: list.length, unchanged: 0, failed: 0 },
       };
     }
+    case "memory_accounts.list":
+      return WITH_ACCOUNTS ? MEMORY_ACCOUNTS : undefined;
     case "memory_systems.list":
       return { systems: MEMORY_SYSTEMS, running_slugs: [] };
     case "workspace.list":
