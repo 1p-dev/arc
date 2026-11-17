@@ -145,9 +145,14 @@ export async function forwardResponsesToOpenAi(params: {
   if (upstreamBody.dropped.length > 0) {
     res.setHeader(PROXY_UNSUPPORTED_HEADER, upstreamBody.dropped.join(","));
   }
-  const isEventStream = repliesAsEventStream(upstream.headers.get("content-type"), streaming);
+  const contentType = upstream.headers.get("content-type");
+  const isEventStream = repliesAsEventStream(contentType, streaming);
   if (isEventStream) {
     res.setHeader("Cache-Control", "no-cache");
+    // Named for the caller: a client or proxy that decides by the type, as this route does, reads the stream it is.
+    if (!contentType) {
+      res.setHeader("content-type", "text/event-stream");
+    }
   }
   res.flushHeaders?.();
 
@@ -197,14 +202,14 @@ export async function forwardResponsesToOpenAi(params: {
 
 /**
  * Whether a successful reply is an SSE stream: what the upstream's content type
- * names, and when it names none, what the call asked for. An upstream may stream
- * without naming a type (the ChatGPT backend does), and read as one JSON
- * document such a stream has no usage and no end, so an answered call would be
- * logged as failed with no tokens and its session never pinned to the account.
- * A type that is named is believed, whatever was asked for.
+ * names, and when it names none, what the call asked for (`streaming`, read from
+ * the body that went upstream). An upstream may stream without naming a type, and
+ * read as one JSON document such a stream has no usage and no end, so an answered
+ * call would be logged as failed with no tokens and its session never pinned to
+ * the account. A type that is named is believed, whatever was asked for.
  */
 function repliesAsEventStream(contentType: string | null, streaming: boolean): boolean {
-  return contentType ? contentType.includes("text/event-stream") : streaming;
+  return contentType ? contentType.toLowerCase().includes("text/event-stream") : streaming;
 }
 
 /** The upstream's refusal, cleaned for the caller (`refusalForCaller`) and sent whole. */

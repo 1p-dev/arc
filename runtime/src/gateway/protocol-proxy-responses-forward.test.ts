@@ -232,8 +232,8 @@ function streamed(text: string, size: number, headers: Record<string, string> = 
   );
 }
 
-/** A reply that sends `text` and then breaks, the way a dropped connection does. */
-function brokenAfter(text: string): Response {
+/** A reply that sends `text` and then breaks, the way a dropped connection does. `headers` as for `streamed`. */
+function brokenAfter(text: string, headers: Record<string, string> = SSE_HEADERS): Response {
   let sentOnce = false;
   return new Response(
     new ReadableStream({
@@ -246,7 +246,7 @@ function brokenAfter(text: string): Response {
         controller.error(new Error("socket hang up"));
       },
     }),
-    { status: 200, headers: SSE_HEADERS },
+    { status: 200, headers },
   );
 }
 
@@ -439,7 +439,7 @@ describe("a Responses request to a provider that forwards it", () => {
     const session = `untyped-${Math.random().toString(36).slice(2)}`;
     inference.resolve.mockResolvedValue({ ...makeRow(), profileId: "acct-untyped" });
     const upstream = sse([{ type: "response.created", response: { id: "resp_1" } }, COMPLETED]);
-    // The ChatGPT backend streams this way: the events, and no content-type header at all.
+    // The events, and no content-type header at all.
     reply = () => streamed(upstream, 7, {});
     const request = codexRequest(makeRow().id, { prompt_cache_key: session });
 
@@ -448,6 +448,8 @@ describe("a Responses request to a provider that forwards it", () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.bytes().equals(Buffer.from(upstream, "utf8"))).toBe(true);
+    // The caller is told what it is getting.
+    expect(res.headerMap.get("content-type")).toBe("text/event-stream");
     expect(res.headerMap.get("cache-control")).toBe("no-cache");
     const recorded = usage.event.mock.calls[0]?.[0];
     expect(recorded).toMatchObject({ outcome: "ok", streaming: true });
@@ -728,6 +730,16 @@ describe("a Responses request to a provider that forwards it", () => {
     expect(usage.event).toHaveBeenCalledWith(expect.objectContaining({ outcome: "ok" }));
   });
 
+  it("counts a completed reply with no content type as ok when the caller closes the connection right after it", async () => {
+    reply = () => brokenAfter(sse([{ type: "response.created", response: { id: "resp_1" } }, COMPLETED]), {});
+
+    await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(usage.event).toHaveBeenCalledTimes(1);
+    expect(usage.event.mock.calls[0]?.[0]).toMatchObject({ outcome: "ok", streaming: true });
+    expect(usage.event.mock.calls[0]?.[0].tokens).toMatchObject({ input: 40, output: 20 });
+  });
+
   it("records a failed response and a stream that never completed as errors, one call each", async () => {
     reply = () => streamed(sse([{ type: "response.failed", response: { id: "resp_1", status: "failed" } }]), 64);
     await respond(KEY_A, codexRequest(makeRow().id));
@@ -895,10 +907,13 @@ describe("what a provider's hook cannot do", () => {
       },
     });
 
+    // An upstream that names no type: what went upstream, not what the caller sent, says it is a stream.
+    reply = () => streamed(sse([COMPLETED]), 64, {});
+
     await respond(KEY_A, codexRequest(acmeRow().id, { stream: false }));
 
     expect(sent[0]?.headers.get("accept")).toBe("text/event-stream");
-    expect(usage.event.mock.calls[0]?.[0]).toMatchObject({ streaming: true });
+    expect(usage.event.mock.calls[0]?.[0]).toMatchObject({ streaming: true, outcome: "ok" });
   });
 
   it("break the endpoint when they throw: a hook that cannot answer is no hook, and the request is translated", async () => {
