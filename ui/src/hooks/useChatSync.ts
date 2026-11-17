@@ -24,6 +24,7 @@ import { AUTO_MODEL_PINNED_REASON, readModelInitiatedBy, type ModelInitiatedBy }
 import { readModelChosenBy, type ModelChosenBy } from "@/lib/modelChosenBy";
 import { toast } from "sonner";
 import { REVEAL_DEFAULT_FRAME_MS, nextRevealLength } from "@/lib/stream-reveal";
+import { isStopCommandAnswer } from "@/lib/stop-command-answer";
 import { useGateway } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
 import { subscribeModelCatalogRevision } from "@/gateway/modelCatalogRevision";
@@ -5766,6 +5767,8 @@ export function useChatSync(
       if (
         activity?.state === "queued" &&
         activity.active &&
+        // A compaction is shown by its own card, never as a reply on its way.
+        activity.compacting !== true &&
         !isRunningRef.current &&
         !isOwnCompactRun(compactSendInFlightRef.current, compactRunIdRef.current, activity.activeRunId ?? evt.runId)
       ) {
@@ -6604,6 +6607,14 @@ export function useChatSync(
         `runId=${activeRunIdRef.current ?? "none"}`,
       );
 
+      if (!activeRunIdRef.current && isStopCommandAnswer(res.payload)) {
+        // A stop typed as a message, to a turn the runtime found running: it
+        // stopped that turn and wrote nothing, so this send is done and
+        // nothing is running. Not a failed send to put back.
+        syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id));
+        settleFailedSend();
+        return;
+      }
       if (!activeRunIdRef.current) {
         restoreUnpersistedSend(pending, "invalid response: no runId");
         settleFailedSend();
@@ -6812,6 +6823,7 @@ export function useChatSync(
         }
       }));
       const restore: Array<{ pending: PendingSend; error: unknown }> = [];
+      const stopped = new Set<string>();
       for (const outcome of outcomes) {
         if ("error" in outcome) {
           chatDebug.log(
@@ -6845,6 +6857,12 @@ export function useChatSync(
           continue;
         }
         const runId = (res.payload as { runId?: string } | undefined)?.runId;
+        if (!runId && isStopCommandAnswer(res.payload)) {
+          // A stop typed while the reply runs: the runtime stopped it and wrote
+          // nothing. The send is done; the run's own end follows as events.
+          stopped.add(outcome.pending.id);
+          continue;
+        }
         if (!runId) {
           restore.push({
             pending: outcome.pending,
@@ -6868,6 +6886,9 @@ export function useChatSync(
           },
           `id=${outcome.pending.id}`,
         );
+      }
+      if (stopped.size > 0) {
+        syncPendingSends(pendingSendsRef.current.filter((candidate) => !stopped.has(candidate.id)));
       }
       // restoreUnpersistedSend prepends. Reverse iteration preserves the
       // original FIFO order when more than one request failed.

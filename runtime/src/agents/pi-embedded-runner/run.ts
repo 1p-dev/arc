@@ -483,8 +483,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
   // A run that cannot start at once in a lane says so (queued-runs.ts): its
   // session reads as queued rather than done, and a wait on it says what it is
   // behind. The record goes when the run starts or ends.
-  const queuedIn = (lane: string) => (info: LaneQueuedInfo) =>
-    noteRunQueued({ runId: params.runId, sessionKey: params.sessionKey, sessionId: params.sessionId, lane, info });
+  // A compaction-only run is not a turn: the chat shows compaction its own way,
+  // and it never emits the lifecycle start that would clear the record.
+  const queuedIn = (lane: string) => (info: LaneQueuedInfo) => {
+    if (!params.compactOnly) {
+      noteRunQueued({ runId: params.runId, sessionKey: params.sessionKey, sessionId: params.sessionId, lane, info });
+    }
+  };
   // The session lane is where a turn typed during another turn actually waits
   // (#481). Forward the lane's enqueue-time signal so the surface that sent it
   // can say so; the lane fires this only when the turn cannot start at once.

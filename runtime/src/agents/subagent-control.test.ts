@@ -101,6 +101,24 @@ describe("a controller's steer and message name it as their sender", () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
+  it("says a sent message is waiting for a slot, and behind how many, when the wait ends before it starts", async () => {
+    const queued = { lane: "subagent", queuedAhead: 2, activeCount: 8, queuedAt: 1234 };
+    subagentControlTesting.setDepsForTest({
+      callGateway: (async (opts: { method?: string }) =>
+        opts.method === "agent"
+          ? { runId: "run-next" }
+          : opts.method === "agent.wait"
+            ? { status: "timeout", waitExpired: true, queued }
+            : { messages: [] }) as never,
+    });
+
+    await expect(sendControlledSubagentMessage({ cfg, controller, entry, message: "go on" })).resolves.toEqual({
+      status: "timeout",
+      runId: "run-next",
+      queued,
+    });
+  });
+
   it.each(["steer", "send"] as const)("a %s", async (action) => {
     if (action === "steer") {
       await steerControlledSubagentRun({ cfg, controller, entry, message: "go on" });

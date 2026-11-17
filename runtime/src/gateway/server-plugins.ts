@@ -17,6 +17,7 @@ import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plu
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { moreOutsideOrigin, narrowStatedOrigin, originStamp } from "../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { toSubagentWaitResult } from "./agent-wait-result.js";
 import type { ApiKeyCaller } from "./api-key-caller.js";
 import { abortChatRunById } from "./chat-abort.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
@@ -852,25 +853,11 @@ function createGatewaySubagentRuntime(options?: {
       return { runId };
     },
     async waitForRun(params) {
-      const payload = await dispatchGatewayMethod<{
-        status?: string;
-        error?: string;
-        waitExpired?: boolean;
-      }>("agent.wait", {
+      const payload = await dispatchGatewayMethod<unknown>("agent.wait", {
         runId: params.runId,
         ...(params.timeoutMs != null && { timeoutMs: params.timeoutMs }),
       });
-      const status = payload?.status;
-      if (status !== "ok" && status !== "error" && status !== "timeout") {
-        throw new Error(`Gateway agent.wait returned unexpected status: ${status}`);
-      }
-      return {
-        status,
-        ...(typeof payload?.error === "string" && payload.error && { error: payload.error }),
-        ...(typeof payload?.waitExpired === "boolean" && {
-          waitExpired: payload.waitExpired,
-        }),
-      };
+      return toSubagentWaitResult(payload);
     },
     getSessionMessages,
     getSessionGroup(params) {

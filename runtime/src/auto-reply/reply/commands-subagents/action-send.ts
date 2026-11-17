@@ -62,6 +62,13 @@ export async function handleSubagentsSendAction(
     message,
   });
   if (result.status === "timeout") {
+    // A message that has not started is waiting for a free slot, not running.
+    if (result.queued) {
+      const ahead = result.queued.queuedAhead;
+      return stopWithText(
+        `⏳ Subagent message waiting for a free slot (${ahead} ahead on ${result.queued.lane}, run ${result.runId.slice(0, 8)}).`,
+      );
+    }
     return stopWithText(`⏳ Subagent still running (run ${result.runId.slice(0, 8)}).`);
   }
   if (result.status === "error") {

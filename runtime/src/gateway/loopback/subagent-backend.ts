@@ -1,6 +1,8 @@
 // The two backends behind the flow-runtime and host-site fallback: the
 // in-process runtime one, and the loopback-gateway one used when the caller has
 // no runtime request scope. The client itself lives in ./client.ts.
+import type { SubagentWaitResult } from "../../plugins/runtime/types.js";
+import { toSubagentWaitResult } from "../agent-wait-result.js";
 import { connectGatewayClient } from "./client.js";
 
 type SubagentRunRequest = {
@@ -14,11 +16,7 @@ type SubagentRunRequest = {
 export type SubagentBackend = {
   kind: "plugin-runtime" | "loopback-gateway";
   run: (request: SubagentRunRequest) => Promise<{ runId: string }>;
-  waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<{
-    status: "ok" | "error" | "timeout";
-    error?: string;
-    waitExpired?: boolean;
-  }>;
+  waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<SubagentWaitResult>;
   getSessionMessages: (params: { sessionKey: string; limit?: number }) => Promise<{ messages: unknown[] }>;
   close: () => Promise<void>;
 };
@@ -37,11 +35,7 @@ type PluginApiLike = {
         idempotencyKey?: string;
         agentId?: string;
       }) => Promise<{ runId: string }>;
-      waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<{
-        status: "ok" | "error" | "timeout";
-        error?: string;
-        waitExpired?: boolean;
-      }>;
+      waitForRun: (params: { runId: string; timeoutMs?: number }) => Promise<SubagentWaitResult>;
       getSessionMessages: (params: { sessionKey: string; limit?: number }) => Promise<{ messages: unknown[] }>;
     };
   };
@@ -95,11 +89,7 @@ export async function createLoopbackGatewaySubagentBackend(
     },
     async waitForRun(waitParams) {
       const timeoutMs = waitParams.timeoutMs == null ? null : waitParams.timeoutMs + 5_000;
-      const payload = await client.request<{
-        status?: string;
-        error?: string;
-        waitExpired?: boolean;
-      }>(
+      const payload = await client.request<unknown>(
         "agent.wait",
         {
           runId: waitParams.runId,
@@ -107,14 +97,7 @@ export async function createLoopbackGatewaySubagentBackend(
         },
         { timeoutMs },
       );
-      if (payload?.status !== "ok" && payload?.status !== "error" && payload?.status !== "timeout") {
-        throw new Error(`Gateway agent.wait returned unexpected status: ${payload?.status}`);
-      }
-      return {
-        status: payload.status,
-        ...(typeof payload.error === "string" && payload.error ? { error: payload.error } : {}),
-        ...(typeof payload.waitExpired === "boolean" ? { waitExpired: payload.waitExpired } : {}),
-      };
+      return toSubagentWaitResult(payload);
     },
     async getSessionMessages(sessionParams) {
       const payload = await client.request<{ messages?: unknown[] }>("sessions.get", {

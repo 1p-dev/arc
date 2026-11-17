@@ -28,6 +28,13 @@ const PLAIN_MESSAGE_FIELDS = new Set(["message", "agentId", "sessionKey", "idemp
  * agent's (`agentIsPassthrough`), which `chat.send` does not serve. A retry of
  * a request that went this way is answered from the `agent:` record the
  * handler writes for it, before this is asked.
+ *
+ * The jobs page's prompts take this path too (ui `jobsApi.ts`: a task added
+ * to a run, a task retried), and joining a running coordinator turn is
+ * intended: the job's own task events already reach a running coordinator
+ * that way (session-input's default steer, jobs/orchestrator/coordinator-wake.ts),
+ * and a run's first prompt goes to a new coordinator chat, which has no turn
+ * to join.
  */
 export function agentRequestJoinsRunningTurn(params: {
   request: Record<string, unknown>;

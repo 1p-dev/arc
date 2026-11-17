@@ -1,3 +1,4 @@
+import type { QueuedRunState } from "../../agents/pi-embedded-runner/queued-runs.js";
 import type {
   CancelSessionInputParams,
   CancelSessionInputResult,
@@ -207,6 +208,8 @@ export type SubagentWaitResult = {
   error?: string;
   /** True only when this wait slice expired without a terminal run result. */
   waitExpired?: boolean;
+  /** On a timeout, a run still waiting in a lane to start: where, and behind how many. */
+  queued?: QueuedRunState;
 };
 
 export type SubagentGetSessionMessagesParams = {

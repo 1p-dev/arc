@@ -34,6 +34,7 @@ import {
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { markerForOneHalt } from "./bash-process-halt.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
+import type { QueuedRunState } from "./pi-embedded-runner/queued-runs.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
 import { haltSessionBranch, quoteSessionName, type BranchHaltResult } from "./session-branch-halt.js";
 import { stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
@@ -1433,13 +1434,15 @@ export async function sendControlledSubagentMessage(params: {
   const wait = await subagentControlDeps.callGateway<{
     status?: string;
     error?: string;
+    queued?: QueuedRunState;
   }>({
     method: "agent.wait",
     params: { runId, timeoutMs: waitMs },
     timeoutMs: waitMs + 2_000,
   });
   if (wait?.status === "timeout") {
-    return { status: "timeout" as const, runId };
+    // Still waiting for a slot rather than still working: say which.
+    return { status: "timeout" as const, runId, ...(wait.queued ? { queued: wait.queued } : {}) };
   }
   if (wait?.status === "error") {
     const waitError = typeof wait.error === "string" ? wait.error : "unknown error";

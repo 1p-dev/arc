@@ -15,6 +15,7 @@ import {
   queuePendingChatAbortPersistence,
 } from "../../agents/pi-embedded-runner/chat-abort-persistence.js";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
+import { isSessionRunQueued } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
 import { aliasGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import { sessionModelChosenBy } from "../../agents/routing/chosen-by.js";
@@ -659,10 +660,18 @@ function findActiveChatRunId(context: GatewayRequestContext, sessionKey: string)
   return null;
 }
 
-function resolveQueuedRunPending(sessionKey: string, canonicalKey?: string): boolean {
+function resolveQueuedRunPending(sessionKey: string, canonicalKey?: string, sessionId?: string): boolean {
   const keys = new Set([sessionKey, canonicalKey].filter((key): key is string => Boolean(key)));
-  return [...keys].some(
-    (key) => getQueuedCommandCount(resolveSessionLane(key)) > 0 || hasQueuedSessionInput(getPlayerOneDb(), key),
+  // Behind the session's own turn, waiting on a busy global lane (the run's own
+  // record, queued-runs.ts, by either key or the session id), or not yet taken
+  // from the durable input queue.
+  return (
+    [...keys].some(
+      (key) =>
+        getQueuedCommandCount(resolveSessionLane(key)) > 0 ||
+        isSessionRunQueued({ sessionKey: key }) ||
+        hasQueuedSessionInput(getPlayerOneDb(), key),
+    ) || isSessionRunQueued({ sessionId })
   );
 }
 
@@ -763,7 +772,7 @@ export async function resolveChatActivitySnapshot(sessionKey: string, context: G
   const sessionId = entry?.sessionId;
   const rawMessages = readSessionActivityTailMessages(sessionId, storePath, entry?.sessionFile);
   const activeRunId = findActiveChatRunId(context, sessionKey);
-  const queuedRunPending = resolveQueuedRunPending(sessionKey, canonicalKey);
+  const queuedRunPending = resolveQueuedRunPending(sessionKey, canonicalKey, sessionId);
   // A turn accepted but not yet registered (accept->lifecycle:start spin-up).
   // Peek on the canonical key -- the key the marker is set under -- so it is
   // found regardless of which alias the client queried with. Only consult it
@@ -942,7 +951,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     // Scan chatAbortControllers for active runs on this session so clients
     // know immediately whether the session is mid-run (activity detection).
     const activeRunId = findActiveChatRunId(context, sessionKey);
-    const queuedRunPending = resolveQueuedRunPending(sessionKey, canonicalKey);
+    const queuedRunPending = resolveQueuedRunPending(sessionKey, canonicalKey, entry?.sessionId);
     // A turn accepted but not yet registered (accept->lifecycle:start spin-up).
     // Peeked on the canonical key (the key the marker is set under) and only
     // when no real run is active/queued.

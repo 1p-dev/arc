@@ -338,6 +338,27 @@ describe("loadGatewayPlugins", () => {
     ).resolves.toEqual({ status: "timeout", waitExpired: true });
   });
 
+  test("passes on where a run still waits when agent.wait times out on it", async () => {
+    const queued = { lane: "main", queuedAhead: 3, activeCount: 4, queuedAt: 1234 };
+    handleGatewayRequest.mockImplementationOnce(async (opts: HandleGatewayRequestOptions) => {
+      opts.respond(true, { status: "timeout", waitExpired: true, queued });
+    });
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    const scope = {
+      context: createTestContext("agent-wait-queued"),
+      client: {
+        connect: { scopes: ["operator.admin"] },
+      } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await expect(
+      gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+        runtime.waitForRun({ runId: "run-queued", timeoutMs: 50 }),
+      ),
+    ).resolves.toEqual({ status: "timeout", waitExpired: true, queued });
+  });
+
   test("spawns registry-backed plugin workers with typed context", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     const result = await runtime.spawn({

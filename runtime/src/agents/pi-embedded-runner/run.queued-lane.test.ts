@@ -125,6 +125,27 @@ describe("runEmbeddedPiAgent queued in a lane", () => {
     expect(readQueuedRun(runId)).toBeUndefined();
   });
 
+  it("records no queued wait for a compaction-only run, which is not a turn and never emits a start", async () => {
+    let recordedWhileWaiting: ReturnType<typeof readQueuedRun> | "unset" = "unset";
+    mockedEnqueueCommandInLane.mockImplementation((lane: string, task: () => unknown, opts?: EnqueueOptions) => {
+      if (lane === "global-lane") {
+        opts?.onQueued?.({ queuedAhead: 1, activeCount: 4, current: () => ({ queuedAhead: 1, activeCount: 4 }) });
+        recordedWhileWaiting = readQueuedRun(runId);
+      }
+      return task();
+    });
+    mockedRunEmbeddedAttempt.mockResolvedValue(makeAttemptResult());
+
+    // Whatever the compaction path then does in this harness, the wait is what is pinned.
+    await runEmbeddedPiAgent({
+      ...overflowBaseRunParams,
+      compactOnly: { operationId: "compact-op-1", requestSource: "user" },
+    }).catch(() => undefined);
+
+    expect(recordedWhileWaiting).toBeUndefined();
+    expect(queuedEvents()).toEqual([]);
+  });
+
   it("says nothing when it starts at once", async () => {
     mockedRunEmbeddedAttempt.mockResolvedValue(makeAttemptResult());
 

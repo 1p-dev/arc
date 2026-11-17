@@ -36,6 +36,13 @@ describe("an agent request that joins the session's running turn", () => {
     expect(joins({ ...words, deliver: false, label: undefined })).toBe(true);
   });
 
+  it("takes the jobs page's prompt to a running coordinator, as the job's own task events reach it", () => {
+    const coordinator = "agent:coordinator:subagent:job-j1-r1";
+    expect(joins({ ...words, agentId: "coordinator", sessionKey: coordinator }, { sessionKey: coordinator })).toBe(
+      true,
+    );
+  });
+
   it("leaves a session with no run going to start its own turn", () => {
     expect(joins(words, { runActive: false })).toBe(false);
   });

@@ -21,6 +21,7 @@
  * committed code this fails with passthrough=2, the number that capture saw.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { noteRunQueued, resetQueuedRunsForTest } from "../agents/pi-embedded-runner/queued-runs.js";
 import { loadConfig } from "../config/config.js";
 import { resetAgentRunContextForTest } from "../infra/agent-events.js";
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
@@ -193,5 +194,74 @@ describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
       )
       .map(([, payload]) => (payload as { parentSessionKey?: string }).parentSessionKey);
     expect(a2aStart).toEqual(["agent:main:aa:lead-two"]);
+  });
+
+  // Protocol test 3: a turn that waited 82 s on `main` behind four other runs
+  // read as idle once the 20 s accept marker lapsed.
+  it("shows a turn waiting in a lane as queued, live and in every later frame while it waits", () => {
+    const broadcastToConnIds = vi.fn();
+    const sessionEventSubscribers = createSessionEventSubscriberRegistry();
+    sessionEventSubscribers.subscribe("conn-operator");
+    const handler = createAgentEventHandler({
+      broadcast: vi.fn(),
+      broadcastToConnIds,
+      nodeSendToSession: vi.fn(),
+      agentRunSeq: new Map<string, number>(),
+      chatRunState: createChatRunState(),
+      resolveSessionKeyForRun: () => undefined,
+      clearAgentRunContext: vi.fn(),
+      toolEventRecipients: createToolEventRecipientRegistry(),
+      sessionEventSubscribers,
+    });
+    const frames = () =>
+      broadcastToConnIds.mock.calls
+        .filter(
+          ([event, payload]) =>
+            event === "sessions.changed" && (payload as { sessionKey?: string }).sessionKey === NORMAL_KEY,
+        )
+        .map(
+          ([, payload]) => payload as { phase?: string; status?: string | null; sessionActivity?: { state?: string } },
+        );
+
+    handler({
+      runId: "run-first",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: NORMAL_KEY,
+      data: { phase: "start" },
+    });
+    noteRunQueued({
+      runId: "run-waiting",
+      sessionKey: NORMAL_KEY,
+      lane: "main",
+      info: { queuedAhead: 3, activeCount: 4, current: () => ({ queuedAhead: 3, activeCount: 4 }) },
+    });
+    handler({
+      runId: "run-waiting",
+      seq: 1,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: NORMAL_KEY,
+      data: { phase: "queued", lane: "main", queuedAhead: 3, activeCount: 4 },
+    });
+    handler({
+      runId: "run-first",
+      seq: 2,
+      stream: "lifecycle",
+      ts: Date.now(),
+      sessionKey: NORMAL_KEY,
+      data: { phase: "end" },
+    });
+    try {
+      expect(frames().map((frame) => [frame.phase, frame.status, frame.sessionActivity?.state])).toEqual([
+        ["start", "running", "running"],
+        ["queued", "running", "queued"],
+        // The first turn ended, but the next one is still waiting: not done.
+        ["end", "running", "queued"],
+      ]);
+    } finally {
+      resetQueuedRunsForTest();
+    }
   });
 });

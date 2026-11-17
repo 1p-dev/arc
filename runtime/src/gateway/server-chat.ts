@@ -1,6 +1,7 @@
 import { readAbortReason } from "../agents/abort-reason.js";
 import type { TerminalModelFailurePresentation } from "../agents/model-fallback-failure.js";
 import { resolveSessionLane } from "../agents/pi-embedded-runner/lanes.js";
+import { isSessionRunQueued } from "../agents/pi-embedded-runner/queued-runs.js";
 import { noteRunFallbackEntry, runHasFallbackEntry } from "../agents/pi-embedded-runner/run/fallback-entry-ledger.js";
 import { isOperatorPassthroughSessionKey } from "../agents/policy/system-agents.js";
 import type { RunStarter } from "../agents/session-end-notice.js";
@@ -10,7 +11,12 @@ import { DEFAULT_SENTRY_ACK_MAX_CHARS, stripSentryToken } from "../auto-reply/se
 import { normalizeVerboseLevel } from "../auto-reply/thinking.js";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { loadConfig } from "../config/config.js";
-import { type AgentEventPayload, type AgentRunContext, getAgentRunContext } from "../infra/agent-events.js";
+import {
+  type AgentEventPayload,
+  type AgentRunContext,
+  getAgentRunContext,
+  QUEUED_LIFECYCLE_PHASE,
+} from "../infra/agent-events.js";
 import { resolveSentryVisibility } from "../infra/sentry-visibility.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getQueuedCommandCount } from "../process/command-queue.js";
@@ -641,6 +647,12 @@ export function createAgentEventHandler({
   // chunk of a run that never sends one.
   const agentTextCoalescer = createAgentTextCoalescer();
 
+  // A turn waits for this session: behind its own running turn on the session
+  // lane, or on a busy global lane (a run records that itself, queued-runs.ts),
+  // so a turn waiting on `main` reads as queued rather than idle.
+  const hasQueuedTurn = (sessionKey: string) =>
+    getQueuedCommandCount(resolveSessionLane(sessionKey)) > 0 || isSessionRunQueued({ sessionKey });
+
   // An inbound channel message marks its session the moment it is accepted,
   // before its files are read or its voice note transcribed, and the web chat
   // hears of it here, through the same `sessions.changed` frame and session
@@ -653,7 +665,7 @@ export function createAgentEventHandler({
       return;
     }
     const runningSnapshot = lifecycleSnapshots.get(sessionKey);
-    const queuedRunPending = getQueuedCommandCount(resolveSessionLane(sessionKey)) > 0;
+    const queuedRunPending = hasQueuedTurn(sessionKey);
     const acceptPending = phase === "accepted" ? runId : null;
     const busy = Boolean(runningSnapshot) || queuedRunPending || Boolean(acceptPending);
     // A run already going on the session (its lifecycle snapshot is open)
@@ -696,7 +708,7 @@ export function createAgentEventHandler({
       lifecycleSnapshots.delete(sessionKey);
     }
     const activeRunId = phase === "start" ? evt?.runId : undefined;
-    const queuedRunPending = getQueuedCommandCount(resolveSessionLane(sessionKey)) > 0;
+    const queuedRunPending = hasQueuedTurn(sessionKey);
     // Force null on end/error so an end snapshot can never be re-activated by a
     // still-present accept marker (the marker is also cleared below before the
     // broadcast; this is a second guard against future reordering).
@@ -1355,6 +1367,29 @@ export function createAgentEventHandler({
       // synchronous pass).
       if (sessionKey) {
         clearAcceptPending({ sessionKey, runId: clientRunId });
+      }
+    }
+
+    // A run that cannot start at once says so (queued-runs.ts): the web chat
+    // shows its turn as queued, as it shows an accepted one, rather than idle
+    // while the turn waits. Nothing about the session is persisted for it.
+    if (sessionKey && lifecyclePhase === QUEUED_LIFECYCLE_PHASE && !isInternalPassthroughRun) {
+      const queuedConnIds = sessionEventSubscribers.getAll();
+      if (queuedConnIds.size > 0) {
+        broadcastToConnIds(
+          "sessions.changed",
+          {
+            sessionKey,
+            phase: QUEUED_LIFECYCLE_PHASE,
+            runId: evt.runId,
+            ts: evt.ts,
+            status: "running",
+            queuedRunPending: true,
+            sessionActivity: resolveSessionActivity({ sessionKey, queuedRunPending: true, status: "running" }),
+          },
+          queuedConnIds,
+          { dropIfSlow: true },
+        );
       }
     }
 

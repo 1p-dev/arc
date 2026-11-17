@@ -1677,6 +1677,34 @@ describe("useChatSync", () => {
     expect(stored === null || JSON.parse(stored).pending?.length === 0).toBe(true);
   });
 
+  it("takes a stop typed as a message as a stop, not a failed send to put back", async () => {
+    // Protocol test 4 follow-up: an `agent` message to a running session now
+    // joins its turn, so a typed "stop" stops it; the runtime answers with the
+    // runs it stopped and no run of its own.
+    const gateway = new MockGatewayClient();
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent") {
+        return { ok: true, payload: { ok: true, aborted: true, runIds: ["run-stopped"] } };
+      }
+      return originalRequest(method, params);
+    });
+    const sessionKey = "agent:test:aa:typed-stop";
+    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("stop");
+    });
+
+    expect(result.current.queuedCount).toBe(0);
+    expect(result.current.isQueuePaused).toBe(false);
+    expect(result.current.isRunning).toBe(false);
+    expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
   it("keeps attachments recoverable when an oversized turn is rejected", async () => {
     const gateway = new MockGatewayClient();
     const originalRequest = gateway.request.getMockImplementation()!;
