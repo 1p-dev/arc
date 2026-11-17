@@ -123,9 +123,9 @@ describe("the one removal of everything stored about an agent", () => {
     expect(storedRecordLeftovers("nova")).toEqual(novaBefore);
   });
 
-  it("takes the agent out of its teams, and a member that reported to it reports to nobody", async () => {
+  it("takes the agent out of its teams, and leaves the other members as they were", async () => {
     const made = await createTeam(
-      { name: "Legal", members: [{ agentId: "lead" }, { agentId: "kit", reportsTo: "lead" }] },
+      { name: "Legal", members: [{ agentId: "lead", role: "manager" }, { agentId: "kit" }] },
       {
         now: () => "2026-11-11T12:00:00.000Z",
         agents: () => ({ isRegistered: () => true, jailStatus: () => "not_jailed", profile: () => "worker" }),
@@ -135,12 +135,12 @@ describe("the one removal of everything stored about an agent", () => {
     expect(made.ok).toBe(true);
     const roster = () => {
       const answer = getTeam({ id: "team-legal" });
-      return answer.ok ? answer.team.members.map(({ agentId, reportsTo }) => ({ agentId, reportsTo })) : [];
+      return answer.ok ? answer.team.members.map(({ agentId, role }) => ({ agentId, role })) : [];
     };
-    // THE CONTROL: the chart holds both, one reporting to the other.
+    // THE CONTROL: the team holds both, a manager and a worker.
     expect(roster()).toEqual([
-      { agentId: "lead", reportsTo: null },
-      { agentId: "kit", reportsTo: "lead" },
+      { agentId: "lead", role: "manager" },
+      { agentId: "kit", role: "worker" },
     ]);
 
     const report = await removeAgentRecord("lead", { store: getOrchestrationDb });
@@ -150,7 +150,7 @@ describe("the one removal of everything stored about an agent", () => {
       ok: true,
       note: "removed from 1 team",
     });
-    expect(roster()).toEqual([{ agentId: "kit", reportsTo: null }]);
+    expect(roster()).toEqual([{ agentId: "kit", role: "worker" }]);
     // Another agent's teams are as they were.
     expect(storedRecordLeftovers("nova")).toContain("team_memberships");
   });
