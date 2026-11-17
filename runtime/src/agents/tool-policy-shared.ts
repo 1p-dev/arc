@@ -36,14 +36,24 @@ export function normalizeToolName(name: string) {
 }
 
 /**
- * A policy entry as the name of the tool it means now: another spelling
- * (`TOOL_NAME_ALIASES`) becomes the tool's name, and anything else comes back
- * as written. Unlike `normalizeToolName` it keeps the `oc_` prefix, so the
- * result compares with registered spellings, which is how the group merge and
- * the allowlist reader compare names.
+ * The names a policy entry can mean after a rename: what `TOOL_NAME_ALIASES`
+ * folds to, which no tool registers under an `oc_` prefix.
+ */
+const RENAMED_TOOL_NAMES: ReadonlySet<string> = new Set(Object.values(TOOL_NAME_ALIASES));
+
+/**
+ * A policy entry as the name of the tool it means now. Every spelling the
+ * construction filter folds (`normalizeToolName`) is read as the tool: another
+ * spelling (`judge`), its `oc_` form (`oc_judge`, `oc_host_site`) and the tool's
+ * own name under the prefix (`oc_decide`). Any other entry comes back as
+ * written, `oc_` prefix included, so it compares with registered spellings:
+ * most built-in tools are registered as `oc_*`, which is how the group merge
+ * and the allowlist reader compare names. A deny must never be narrower than
+ * the spelling suggests.
  */
 export function currentToolName(name: string): string {
-  return aliasedToolName(name.trim().toLowerCase()) ?? name;
+  const folded = normalizeToolName(name);
+  return RENAMED_TOOL_NAMES.has(folded) ? folded : name;
 }
 
 /** A policy list with every entry as `currentToolName` spells it, without duplicates, in order. */

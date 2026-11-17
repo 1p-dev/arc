@@ -138,6 +138,93 @@ describe("a retired tool name in a resolved policy is read as the current name",
   });
 });
 
+/**
+ * The construction filter drops the `oc_` prefix before it folds a name, so an
+ * entry spelled `oc_judge` denied `decide` there while the group merge and the
+ * allowlist reader, which keep the prefix to compare with registered `oc_*`
+ * names, read it as a name no tool has (2026-11-17, an edge the review of the
+ * retired-name fix left open). Every spelling the filter folds is the tool in
+ * all three: the former name, the former name under the prefix, and the
+ * current name under the prefix.
+ */
+const SPELLINGS = RENAMES.flatMap(([former, current]): Array<[spelling: string, current: string]> => [
+  [former, current],
+  [`oc_${former}`, current],
+  [`oc_${current}`, current],
+]);
+
+describe("an oc_-prefixed spelling of a renamed tool is the tool", () => {
+  it.each(SPELLINGS)("the group merge reads a deny of %s as a deny of %s", (spelling, current) => {
+    const resolved = resolveTools("coordinator", { deny: [spelling] });
+
+    expect(resolved.deny).toContain(current);
+    expect(resolved.alsoAllow ?? []).not.toContain(current);
+    expect(allowlistOf("pip", resolved)?.has(current)).toBe(false);
+    expect(isToolAllowedByPolicyName(current, { deny: resolved.deny })).toBe(false);
+    // The resolved policy carries the tool's name, not a spelling nothing else reads.
+    if (spelling !== current) {
+      expect(resolved.deny).not.toContain(spelling);
+    }
+  });
+
+  it.each(SPELLINGS)("the group merge reads an alsoAllow of %s as a grant of %s", (spelling, current) => {
+    const resolved = resolveTools("coordinator", { alsoAllow: [spelling] });
+
+    expect(resolved.alsoAllow).toContain(current);
+    if (spelling !== current) {
+      expect(resolved.alsoAllow).not.toContain(spelling);
+    }
+  });
+
+  it.each(SPELLINGS)("a deny of %s beats an alsoAllow of %s in the group merge", (spelling, current) => {
+    const resolved = resolveTools("coordinator", { alsoAllow: [current], deny: [spelling] });
+
+    expect(resolved.alsoAllow ?? []).not.toContain(current);
+    expect(resolved.deny).toContain(current);
+  });
+
+  it.each(SPELLINGS)("the allowlist reader honours a deny of %s against %s", (spelling, current) => {
+    const tools: ResolvedToolConfig = { profile: "minimal", alsoAllow: [current, "read"], deny: [spelling] };
+
+    const allowlist = allowlistOf("pip", tools);
+
+    expect(allowlist?.has(current)).toBe(false);
+    expect(allowlist?.has("read")).toBe(true);
+  });
+
+  it.each(SPELLINGS)("the allowlist reader honours a deny of %s against an allow of %s", (spelling, current) => {
+    const exclusive = allowlistOf("pip", { allow: [current, "read"], deny: [spelling] });
+
+    expect(exclusive?.has(current)).toBe(false);
+    expect(exclusive?.has("read")).toBe(true);
+  });
+
+  it.each(SPELLINGS)("the allowlist reader grants %s as %s, in allow and in alsoAllow", (spelling, current) => {
+    expect(allowlistOf("pip", { allow: [spelling] })?.has(current)).toBe(true);
+    expect(allowlistOf("pip", { profile: "minimal", alsoAllow: [spelling] })?.has(current)).toBe(true);
+  });
+
+  it.each(SPELLINGS)("the construction filter reads %s as %s, so the other two must", (spelling, current) => {
+    expect(isToolAllowedByPolicyName(current, { deny: [spelling] })).toBe(false);
+    expect(isToolAllowedByPolicyName(current, { allow: [spelling] })).toBe(true);
+  });
+
+  it.each(SPELLINGS)("reads %s as %s whatever its case or spacing", (spelling, current) => {
+    expect(currentToolName(`  ${spelling.toUpperCase()} `)).toBe(current);
+  });
+
+  it("leaves an oc_ name that is no rename as written, for the tools registered under the prefix", () => {
+    // Most built-in tools are registered as `oc_*`: stripping the prefix from
+    // every entry would stop a deny of `oc_subagents` matching its tool.
+    for (const name of ["oc_subagents", "oc_gateway", "oc_resource_status", "oc_constructor"]) {
+      expect(currentToolName(name)).toBe(name);
+    }
+    const resolved = resolveTools("worker", { deny: ["oc_subagents"] });
+    expect(resolved.deny).toContain("oc_subagents");
+    expect(resolved.deny).not.toContain("subagents");
+  });
+});
+
 describe("a name that is no spelling of a tool", () => {
   it("is read as written, even when it is a key every object inherits", () => {
     // An own-key lookup: `TOOL_NAME_ALIASES.constructor` is `Object`, which the

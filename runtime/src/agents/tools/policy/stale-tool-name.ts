@@ -60,12 +60,14 @@ export const RENAMED_TOOL_ALIASES: Readonly<Record<string, string>> = {
 
 /**
  * The name a retired spelling's tool answers to now, or undefined for any other
- * name. An own-key lookup: a policy entry is free text, and `constructor` must
- * not read as a rename to `Object`.
+ * name. The `oc_` form of a retired name (`oc_host_site`) is a spelling of the
+ * same tool, as the construction filter reads it. An own-key lookup: a policy
+ * entry is free text, and `constructor` must not read as a rename to `Object`.
  */
 export function renamedToolName(name: string): string | undefined {
   const key = normaliseStaleToolName(name);
-  return Object.hasOwn(RENAMED_TOOL_ALIASES, key) ? RENAMED_TOOL_ALIASES[key] : undefined;
+  const unprefixed = key.startsWith("oc_") ? key.slice(3) : key;
+  return Object.hasOwn(RENAMED_TOOL_ALIASES, unprefixed) ? RENAMED_TOOL_ALIASES[unprefixed] : undefined;
 }
 
 /** What a policy entry is, against the tools this runtime actually has. */

@@ -176,6 +176,20 @@ describe("stale tool name: what kind of name it is", () => {
     expect(renamedToolName(" Judge ")).toBe("decide");
   });
 
+  it("reads the oc_ form of a retired name as the same tool, and removing it never hands a deny back", () => {
+    // The construction filter reads `oc_host_site` as `host_site`, so a deny of
+    // it denies `hosting`; taking it out as dead weight would hand `hosting` back.
+    expect(renamedToolName("oc_host_site")).toBe("hosting");
+    expect(renamedToolName(" OC_Judge ")).toBe("decide");
+    expect(classifyStaleToolName("oc_host_site", registered)).toEqual({ classification: "alias", aliasOf: "hosting" });
+    // An `oc_` name that is no retired name is not one.
+    expect(renamedToolName("oc_gateway")).toBeUndefined();
+    expect(renamedToolName("oc_constructor")).toBeUndefined();
+
+    const { stored } = removeToolNameFromStoredPolicy({ alsoAllow: [], deny: ["oc_host_site"] }, "oc_host_site");
+    expect(stored).toEqual({ alsoAllow: [], deny: ["hosting"] });
+  });
+
   it("keeps every alias pointing at a different name", () => {
     for (const [from, to] of Object.entries(RENAMED_TOOL_ALIASES)) {
       expect(from).not.toBe(to);
