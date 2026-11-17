@@ -109,9 +109,13 @@ describe("chats moved to the Trash", () => {
     const BELOW = "agent:writer:subagent:a2a-below";
     mocks.rows = { [LEAD]: {}, [WORKER]: ROW, [BELOW]: { parentSessionKey: WORKER, label: "below" } };
 
-    await noticeSessionsClosed([WORKER, BELOW]);
+    const told = noticeSessionsClosed([WORKER, BELOW]);
+    // The move frees the label next; the line keeps the one its manager knew.
+    mocks.rows[WORKER] = { ...ROW, label: "w1~9e20741a" };
+    await told;
 
     expect(mocks.append.mock.calls.map(([params]) => params.sessionKey)).toEqual([LEAD]);
+    expect(mocks.append.mock.calls[0]?.[0]?.text).toContain('"w1" (');
     expect(mocks.append.mock.calls[0]?.[0]).toMatchObject({ type: "session-end", data: { outcome: "closed" } });
     expect(mocks.deliver).not.toHaveBeenCalled();
   });

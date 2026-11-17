@@ -255,18 +255,24 @@ export async function noticeHaltedSessionStopped(params: {
 }
 
 /**
- * These chats were moved to the Trash, a subtree at a time, so each session's
- * manager that stays outside it hears the session was closed. A manager moved
- * with it hears nothing: nobody will read it there.
+ * These chats are being moved to the Trash, a subtree at a time, so each
+ * session's manager that stays outside it hears the session was closed. A
+ * manager moved with it hears nothing: nobody will read it there. The rows are
+ * read here, before the move frees their labels, so each line names the
+ * session as its manager knew it (the dev host, 2026-11-17: it read
+ * "se-w3~9e20741a").
  */
-export async function noticeSessionsClosed(sessionKeys: readonly string[]): Promise<void> {
+export function noticeSessionsClosed(sessionKeys: readonly string[]): Promise<void> {
   const moved = new Set(sessionKeys);
   const at = Date.now();
-  for (const sessionKey of sessionKeys) {
+  const closed = sessionKeys.flatMap((sessionKey) => {
     const row = readSafely(() => loadSessionEntry(sessionKey).entry ?? undefined, undefined);
     const lead = row ? leadKeyOf(row) : null;
-    if (row && lead && !moved.has(lead)) {
+    return row && lead && !moved.has(lead) ? [{ sessionKey, row }] : [];
+  });
+  return (async () => {
+    for (const { sessionKey, row } of closed) {
       await noticeGatewaySessionEnd({ sessionKey, outcome: "closed", at, row });
     }
-  }
+  })();
 }

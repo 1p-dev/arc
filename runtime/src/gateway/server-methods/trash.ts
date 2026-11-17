@@ -317,11 +317,12 @@ export const trashHandlers: GatewayRequestHandlers = {
       if (sessionKeys.length > 0) {
         // A chat in the Trash gives its label up, so a new chat can take it,
         // and its locks, so nobody waits behind a chat that will not run.
+        // Each moved chat's manager left outside the Trash hears it was closed,
+        // in a line, read before the labels are freed. Not awaited: the line
+        // queues behind the manager's own run.
+        void noticeSessionsClosed(sessionKeys);
         await freeTrashedChatLabels(sessionKeys);
         await releaseTrashedChatLocks(sessionKeys);
-        // Each moved chat's manager left outside the Trash hears it was closed,
-        // in a line. Not awaited: the line queues behind the manager's own run.
-        void noticeSessionsClosed(sessionKeys);
         emitSessionIndexUpdated("*", {
           action: "trash_bulk",
           trashType: CHAT_TRASH_TYPE,
