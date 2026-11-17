@@ -124,12 +124,12 @@ describe("configureProgramHelp", () => {
 
   it("prints version and exits immediately when version flags are present", () => {
     process.argv = ["node", "1p", "--version"];
-    expectVersionExit({ expectedVersion: "Player One 9.9.9-test (abc1234)" });
+    expectVersionExit({ expectedVersion: "Arc 9.9.9-test (abc1234)" });
   });
 
   it("prints version and exits immediately without commit metadata", () => {
     process.argv = ["node", "1p", "--version"];
     resolveCommitHashMock.mockReturnValue(null);
-    expectVersionExit({ expectedVersion: "Player One 9.9.9-test" });
+    expectVersionExit({ expectedVersion: "Arc 9.9.9-test" });
   });
 });

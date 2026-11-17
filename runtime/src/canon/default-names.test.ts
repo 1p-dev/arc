@@ -1,6 +1,8 @@
 /**
  * The default names (operator ruling, 2026-10-16): the operator is Player One
- * and the main agent is Ready until either is named. The module owns both; the
+ * and the main agent is Ready until either is named. The product is Arc since
+ * 17 Nov 2026, and that rename leaves the operator's default alone until Frank
+ * rules on it. The module owns both names; the
  * copies that cannot import it are pinned here: the seed config a fresh
  * install starts from, the built-in profile its main agent is seeded with, and
  * the first-run playbook the agent follows.
@@ -16,9 +18,10 @@ const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const read = (relative: string) => readFileSync(`${repoRoot}${relative}`, "utf-8");
 
 describe("the default names", () => {
-  it("calls the operator Player One, the product's own name, and the main agent Ready", () => {
+  it("calls the operator Player One whatever the product is called, and the main agent Ready", () => {
+    expect(PRODUCT_NAME).toBe("Arc");
     expect(DEFAULT_OPERATOR_NAME).toBe("Player One");
-    expect(DEFAULT_OPERATOR_NAME).toBe(PRODUCT_NAME);
+    expect(DEFAULT_OPERATOR_NAME).not.toBe(PRODUCT_NAME);
     expect(DEFAULT_MAIN_AGENT_NAME).toBe("Ready");
   });
 
@@ -50,7 +53,7 @@ describe("the copies a fresh install starts from", () => {
   it("has the first-run playbook use both defaults, and never call the agent Player One", () => {
     const bootstrap = read("ops/deploy/templates/BOOTSTRAP.md");
     expect(bootstrap).toContain(`the app shows you as "${DEFAULT_MAIN_AGENT_NAME}" until they give you one`);
-    expect(bootstrap).toContain(`they show as "${DEFAULT_OPERATOR_NAME}", the product's own name`);
+    expect(bootstrap).toContain(`they show as "${DEFAULT_OPERATOR_NAME}", the name every new operator starts with`);
     expect(bootstrap).toContain(`you stay ${DEFAULT_MAIN_AGENT_NAME} and they stay ${DEFAULT_OPERATOR_NAME}`);
     expect(bootstrap).not.toContain("Your name is Player One");
     expect(bootstrap).not.toContain("I'm Player One");

@@ -2,8 +2,8 @@
  * Canon fact: what the product calls the operator and the main agent before
  * either has a name (operator ruling of 2026-10-16).
  *
- * The operator is **Player One** until they give a name: the product's name,
- * because the person at the controls is player one. The main agent is
+ * The operator is **Player One** until they give a name: the person at the
+ * controls is player one (once also the product's name, which is Arc now). The main agent is
  * **Ready** until the operator names it, which is the first thing onboarding
  * asks (`ONBOARDING_OPENING_LINE` in `platform/onboarding-kickoff.ts`).
  *
@@ -19,10 +19,15 @@
  */
 
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
-import { PRODUCT_NAME } from "./product-name.js";
 
-/** The operator's name until they give one: the product's own. */
-export const DEFAULT_OPERATOR_NAME = PRODUCT_NAME;
+/**
+ * The operator's name until they give one. "Player One" is the player at the
+ * controls, a pun that outlives the product's name: the product is Arc
+ * (`PRODUCT_NAME`), and the operator's default stays "Player One" until Frank
+ * rules on it (17 Nov 2026). It is a literal here on purpose, never
+ * `PRODUCT_NAME`, so a change to the product's name cannot rename the person.
+ */
+export const DEFAULT_OPERATOR_NAME = "Player One";
 
 /** The main agent's name until the operator names it. */
 export const DEFAULT_MAIN_AGENT_NAME = "Ready";

@@ -1,8 +1,13 @@
 /**
  * Canon fact: what the product calls itself when it prints its own name.
  *
- * The product is **Player One** (operator rulings of 2026-10-14). No other
- * spelling of it survives where a person reads it. Before this module the name
+ * The product is **Arc** (Frank, 17 Nov 2026: "we need to start the rename to
+ * Arc now (Player One is the platform/team name)"). **Player One** is the
+ * company, the platform and the team, and it stays wherever one of those is
+ * meant: billing, legal, company emails, the platform account and its admin.
+ * "Arc" stands alone in the product; "Arc by Player One" is only for the few
+ * places where the company must show (store listings, About). No other
+ * spelling of the product survives where a person reads it. Before this module the name
  * was a literal in four places that all print the same line -- the root
  * `--version` fast path in `entry.ts`, the Commander `--version` handler in
  * `cli/program/help.ts`, the interactive banner in `cli/banner.ts`, and the
@@ -23,14 +28,15 @@
  *
  * So this is a name with readers, and the readers are pinned beside their own
  * sources. What it is NOT is an identity: the npm package, the CLI command
- * word, the config directory, the systemd unit and the Windows scheduled task
- * each own their own spelling and none of them is this constant. Note the name
- * is two words, which the readers above take: each parses the version by
- * regex, not by position.
+ * word (`1p`), the config directory, the systemd unit and the Windows
+ * scheduled task each own their own spelling and none of them is this
+ * constant. Nor is it the operator's default name, which stays "Player One"
+ * until Frank rules (`default-names.ts`). The readers above each parse the
+ * version by regex, not by position, so the leading word is free.
  */
 
 /** The product's name, as printed to a person. */
-export const PRODUCT_NAME = "Player One";
+export const PRODUCT_NAME = "Arc";
 
 /** The banner's mark, kept beside the name it always precedes (ruling 4: a game controller). */
 export const PRODUCT_EMOJI = "🎮";

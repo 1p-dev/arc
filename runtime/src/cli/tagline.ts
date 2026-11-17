@@ -1,4 +1,6 @@
-const DEFAULT_TAGLINE = "All your chats, one Player One.";
+import { PRODUCT_NAME } from "../canon/product-name.js";
+
+const DEFAULT_TAGLINE = `All your chats, one ${PRODUCT_NAME}.`;
 export type TaglineMode = "random" | "default" | "off";
 
 const HOLIDAY_TAGLINES = {

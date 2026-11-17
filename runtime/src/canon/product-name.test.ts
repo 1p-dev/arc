@@ -1,7 +1,8 @@
 /**
  * Pins for the canon's product name.
  *
- * The operator ruled on 2026-10-14 that the product is Player One. Two things can
+ * Frank ruled on 17 Nov 2026 that the product is Arc and that Player One is the
+ * platform, the company and the team. Two things can
  * quietly undo that: the constant itself, and a printing site that stops
  * importing it and spells the name again. The second is what actually happened
  * before this module existed -- four sites printed the same line from four
@@ -24,15 +25,15 @@ const PRINTING_SITES = [
 ] as const;
 
 describe("the product name", () => {
-  it("is Player One", () => {
-    expect(PRODUCT_NAME).toBe("Player One");
+  it("is Arc, the product, and not Player One, the company", () => {
+    expect(PRODUCT_NAME).toBe("Arc");
     expect(PRODUCT_EMOJI).toBe("🎮");
   });
 
   it("formats the version line with and without a commit", () => {
-    expect(formatProductVersionLine("0.3.182-dev", "abc1234")).toBe("Player One 0.3.182-dev (abc1234)");
-    expect(formatProductVersionLine("0.3.182-dev")).toBe("Player One 0.3.182-dev");
-    expect(formatProductVersionLine("0.3.182-dev", null)).toBe("Player One 0.3.182-dev");
+    expect(formatProductVersionLine("0.3.182-dev", "abc1234")).toBe("Arc 0.3.182-dev (abc1234)");
+    expect(formatProductVersionLine("0.3.182-dev")).toBe("Arc 0.3.182-dev");
+    expect(formatProductVersionLine("0.3.182-dev", null)).toBe("Arc 0.3.182-dev");
   });
 
   it("is the only spelling in every surface that prints it", () => {
@@ -43,7 +44,7 @@ describe("the product name", () => {
     for (const site of PRINTING_SITES) {
       const text = src(site);
       expect(text, site).toMatch(/from "[^"]*canon\/product-name\.js"/);
-      expect(text, site).not.toMatch(/(?<![A-Za-z0-9_$])Player One(?![A-Za-z0-9_$])/);
+      expect(text, site).not.toMatch(/(?<![A-Za-z0-9_$])(?:Arc|Player One)(?![A-Za-z0-9_$])/);
     }
   });
 
