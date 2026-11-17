@@ -209,7 +209,7 @@ func TestPrepareVaultMaterialFilesUsesPrivateExactFilesAndCleansUp(t *testing.T)
 		"item-1": {0, 1, 2, 3},
 		"item-2": []byte("certificate\nvalue\n"),
 	}
-	environment, cleanup, err := prepareVaultMaterialFiles(bindings, materials, []string{"PATH=/bin", "CLIENT_KEY=old"})
+	environment, _, cleanup, err := prepareVaultMaterialFiles(bindings, materials, []string{"PATH=/bin", "CLIENT_KEY=old"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +264,7 @@ func TestPrepareVaultMaterialFilesNamesTheDirectoryAfterItsLauncher(t *testing.T
 	}
 	temporary := t.TempDir()
 	t.Setenv("TMPDIR", temporary)
-	environment, cleanup, err := prepareVaultMaterialFiles(
+	environment, _, cleanup, err := prepareVaultMaterialFiles(
 		[]vaultFileBinding{{environment: "CLIENT_KEY", itemID: "item-1"}},
 		map[string][]byte{"item-1": []byte("value")},
 		nil,

@@ -119,7 +119,7 @@ func runAssistedCommand(ctx context.Context, arguments []string, stdout, stderr 
 	for index := 1; index < len(resolved); index++ {
 		resolved[index] = replaceCommandRefs(resolved[index], materials)
 	}
-	return runMaterialisedCommand(ctx, resolved, os.Environ(), stdout, stderr, commandMaterialPatterns(materials))
+	return runMaterialisedCommand(ctx, resolved, os.Environ(), stdout, stderr, commandMaterialPatterns(materials), nil)
 }
 
 func stripEnvCommandSeparator(arguments []string) []string {
@@ -154,12 +154,18 @@ func runAssistedFileCommand(ctx context.Context, arguments []string, stdout, std
 		return err
 	}
 	defer destroyCommandMaterials(materials)
-	environment, cleanup, err := prepareVaultMaterialFiles(bindings, materials, os.Environ())
+	environment, directoryLock, cleanup, err := prepareVaultMaterialFiles(bindings, materials, os.Environ())
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-	return runMaterialisedCommand(ctx, command, environment, stdout, stderr, commandMaterialPatterns(materials))
+	// The command inherits the lock on the directory, so a launcher that is killed
+	// leaves the lock held for as long as the command runs.
+	var inherited []*os.File
+	if directoryLock != nil {
+		inherited = append(inherited, directoryLock)
+	}
+	return runMaterialisedCommand(ctx, command, environment, stdout, stderr, commandMaterialPatterns(materials), inherited)
 }
 
 func parseVaultFileCommand(arguments []string) ([]vaultFileBinding, []string, error) {
@@ -259,7 +265,11 @@ func destroyCommandMaterials(materials map[string][]byte) {
 	}
 }
 
-func prepareVaultMaterialFiles(bindings []vaultFileBinding, materials map[string][]byte, environment []string) ([]string, func(), error) {
+// prepareVaultMaterialFiles writes the key files into a private directory and returns the
+// environment that names them, the lock on the directory (nil where the filesystem has no
+// flock; the caller hands it to the command so a killed launcher leaves it held) and the
+// cleanup that removes the directory and then lets go of the lock.
+func prepareVaultMaterialFiles(bindings []vaultFileBinding, materials map[string][]byte, environment []string) ([]string, *os.File, func(), error) {
 	// The launcher's pid is part of the name so the gateway's sweep can tell a
 	// directory a killed launcher left behind from one whose launcher is still
 	// running (runtime/src/vault/material-dirs.ts owns the other half).
@@ -268,9 +278,19 @@ func prepareVaultMaterialFiles(bindings []vaultFileBinding, materials map[string
 		if directory != "" {
 			_ = os.RemoveAll(directory)
 		}
-		return nil, nil, errors.New("player-one-vault could not prepare private material files")
+		return nil, nil, nil, errors.New("player-one-vault could not prepare private material files")
 	}
-	cleanup := func() { _ = os.RemoveAll(directory) }
+	// The lock comes before any key is written, so a key never sits in a directory
+	// the sweep could take for free.
+	lock, err := lockMaterialDirectory(directory)
+	if err != nil {
+		_ = os.RemoveAll(directory)
+		return nil, nil, nil, errors.New("player-one-vault could not prepare private material files")
+	}
+	cleanup := func() {
+		_ = os.RemoveAll(directory)
+		_ = lock.Close()
+	}
 	paths := make(map[string]string, len(materials))
 	for index, binding := range bindings {
 		path, found := paths[binding.itemID]
@@ -279,20 +299,20 @@ func prepareVaultMaterialFiles(bindings []vaultFileBinding, materials map[string
 			file, openErr := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if openErr != nil {
 				cleanup()
-				return nil, nil, errors.New("player-one-vault could not prepare private material files")
+				return nil, nil, nil, errors.New("player-one-vault could not prepare private material files")
 			}
 			material := materials[binding.itemID]
 			_, writeErr := file.Write(material)
 			closeErr := file.Close()
 			if writeErr != nil || closeErr != nil {
 				cleanup()
-				return nil, nil, errors.New("player-one-vault could not prepare private material files")
+				return nil, nil, nil, errors.New("player-one-vault could not prepare private material files")
 			}
 			paths[binding.itemID] = path
 		}
 		environment = upsertEnvironment(environment, binding.environment, path)
 	}
-	return environment, cleanup, nil
+	return environment, lock, cleanup, nil
 }
 
 func upsertEnvironment(environment []string, name, value string) []string {

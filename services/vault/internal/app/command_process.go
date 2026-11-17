@@ -17,10 +17,15 @@ func runMaterialisedCommand(
 	arguments, environment []string,
 	stdout, stderr io.Writer,
 	patterns [][]byte,
+	inherited []*os.File,
 ) error {
 	command := exec.Command(arguments[0], arguments[1:]...)
 	command.Args = append([]string(nil), arguments...)
 	command.Env = append([]string(nil), environment...)
+	// Descriptors 3 and up in the command, shared with this process (the same open file
+	// descriptions, so a lock on one outlives this process while the command runs). Set
+	// before the PTY branch, which starts the command the same way.
+	command.ExtraFiles = inherited
 	if canRunCommandWithPTY(stdout, stderr) {
 		return runCommandWithPTY(ctx, command, stdout, patterns)
 	}
