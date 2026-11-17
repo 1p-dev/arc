@@ -96,7 +96,7 @@ for (const theme of ["light", "dark"]) {
 
     // Frame 2: the last step.
     await page.getByRole("button", { name: "Choose what it is used for" }).click();
-    await page.getByRole("dialog").getByText("OpenAI API key is connected").waitFor();
+    await page.getByRole("dialog").getByText(/ is connected$/).waitFor();
     await page.waitForTimeout(400);
     await page.screenshot({ path: path.join(out, `${tag}-4-last-step.png`) });
     await log("4-last-step", '[role="dialog"]');
