@@ -379,8 +379,9 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(resolveHarnessSessionToken(before)).toEqual({ kind: "ended" });
 
     // The handle holds no process and is kept: the next message runs on it, with a new credential.
+    const ensureSession = vi.spyOn(runtime, "ensureSession");
     await turn(manager, "two");
-    expect(runtime.ensureSession).toHaveBeenCalledTimes(1);
+    expect(ensureSession).not.toHaveBeenCalled();
     expect(tokenNow()).toMatch(/^eh_/);
     expect(tokenNow()).not.toBe(before);
   });
@@ -391,7 +392,8 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     let atWork!: () => void;
     const working = new Promise<void>((resolve) => (atWork = resolve));
-    vi.spyOn(runtime, "runTurn").mockImplementationOnce((input) =>
+    const runTurn = vi.spyOn(runtime, "runTurn");
+    runTurn.mockImplementationOnce((input) =>
       (async function* (): AsyncGenerator<AcpRuntimeEvent> {
         atWork();
         yield { type: "text_delta", text: "working" };
@@ -426,14 +428,14 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
 
     expect(manager.endSessionWork(KEY, "trashed")).toEqual({ turnCut: true });
     await Promise.all([running, waiting]);
-    expect(runtime.runTurn).toHaveBeenCalledTimes(1);
+    expect(runTurn).toHaveBeenCalledTimes(1);
     expect(settled).toEqual([
       { failed: false, cancelled: true },
       { failed: false, cancelled: true },
     ]);
 
     await turn(manager, "after");
-    expect(runtime.runTurn).toHaveBeenCalledTimes(2);
+    expect(runTurn).toHaveBeenCalledTimes(2);
   });
 
   it("cuts a turn that was starting when the session's work was ended, before its harness runs", async () => {
