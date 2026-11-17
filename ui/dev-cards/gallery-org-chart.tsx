@@ -16,7 +16,7 @@
  * the press, so the specs can check a press after a pan is still a press and focus comes back to the node.
  */
 /* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
-import { StrictMode, useState } from "react";
+import { StrictMode, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/index.css";
 import { INLINE_HEIGHT_CLASS, OrgChart } from "../src/components/org-chart/OrgChart";
@@ -80,7 +80,14 @@ const TITLE = tree === "arc" ? "Launch the product" : "Platform";
 
 function Gallery() {
   const [opened, setOpened] = useState<OrgChartNode | null>(null);
-  const chart = <OrgChart nodes={NODES} title={TITLE} onOpenNode={setOpened} assistSurface="Org chart gallery" />;
+  // What a caller does with a press: open something over the chart, and give focus back to the node on close (the Teams
+  // page's sheet does the same through its `returnFocus`).
+  const opener = useRef<Element | null>(null);
+  const open = (node: OrgChartNode) => {
+    opener.current = document.activeElement;
+    setOpened(node);
+  };
+  const chart = <OrgChart nodes={NODES} title={TITLE} onOpenNode={open} assistSurface="Org chart gallery" />;
   return (
     <main className="mx-auto max-w-3xl px-4 py-8">
       {view === "inline" ? (
@@ -90,12 +97,19 @@ function Gallery() {
           <p>Research has two people under it; the rest are single roles.</p>
         </div>
       ) : (
-        <div data-section="box" className="h-[28rem] w-[22rem]">
+        // Sized inline: this page is outside the app's Tailwind scan, so an arbitrary class only it uses is never built.
+        <div data-section="box" style={{ height: "28rem", width: "22rem" }}>
           {chart}
         </div>
       )}
       <Dialog open={opened !== null} onOpenChange={(open) => !open && setOpened(null)}>
-        <DialogContent data-gallery-opened={opened?.id ?? ""}>
+        <DialogContent
+          data-gallery-opened={opened?.id ?? ""}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            (opener.current as HTMLElement | null)?.focus();
+          }}
+        >
           <DialogTitle>Opened {opened?.label}</DialogTitle>
           <DialogDescription>A stand-in for what a caller does with a press on a node.</DialogDescription>
         </DialogContent>
