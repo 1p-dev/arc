@@ -18,6 +18,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
+import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 import {
@@ -35,7 +36,7 @@ import {
   scopedResponsesSession,
   summariseResponsesPrompt,
 } from "./protocol-proxy-responses-wire.js";
-import { pinnedProfileFor } from "./protocol-proxy-session-pin.js";
+import { pinKey, pinnedProfileFor } from "./protocol-proxy-session-pin.js";
 import {
   addBase64Image,
   announceDropped,
@@ -951,8 +952,9 @@ export async function handleProtocolProxyResponsesRequest(
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
     // A session keeps the account that served it while that account is healthy (its reasoning is that account's).
+    const requested = isObject(body) && typeof body.model === "string" ? parseProtocolProxyModel(body.model) : undefined;
     const session = isObject(body) ? scopedResponsesSession(body, opts.apiKey) : undefined;
-    resolved = await resolveRequestModel(body, opts.cfg, pinnedProfileFor(session));
+    resolved = await resolveRequestModel(body, opts.cfg, pinnedProfileFor(pinKey(requested?.provider, session)));
     assertRequestOpen(abort.signal);
     if (isObject(body) && forwardsResponsesUntouched(resolved.model, body)) {
       // An OpenAI account's own wire: the request goes upstream as the caller wrote it.

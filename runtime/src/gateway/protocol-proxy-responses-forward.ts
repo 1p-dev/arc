@@ -11,7 +11,7 @@ import {
   upstreamResponsesBody,
   upstreamResponsesHeaders,
 } from "./protocol-proxy-responses-wire.js";
-import { pinProfile } from "./protocol-proxy-session-pin.js";
+import { pinKey, pinProfile } from "./protocol-proxy-session-pin.js";
 import {
   recordProxyCall,
   STREAM_IDLE_TIMEOUT_MS,
@@ -117,7 +117,7 @@ export async function forwardResponsesToOpenAi(params: {
     });
     params.onRecorded();
     if (outcome === "ok") {
-      pinProfile(scopedResponsesSession(body, callingKey), resolved.profileId);
+      pinProfile(pinKey(resolved.model.provider, scopedResponsesSession(body, callingKey)), resolved.profileId);
     }
   };
 
@@ -206,21 +206,19 @@ async function relayRefusal(params: {
       text += decoder.decode(chunk, { stream: true });
     }
   }
-  // A refusal cut at the cap is not a JSON document any more: it is answered generically.
-  const contentType = bytes > MAX_REFUSAL_BYTES ? "" : (upstream.headers.get("content-type") ?? "");
-  const cleaned = refusalForCaller({ status: upstream.status, contentType, text: text + decoder.decode() });
+  // A refusal cut at the cap is not a JSON document any more, so it parses as none and is answered generically.
+  const cleaned = refusalForCaller({ status: upstream.status, text: text + decoder.decode() });
   if (cleaned.status !== upstream.status || cleaned.replaced) {
     log.warn(`responses forward: upstream ${upstream.status} for ${resolved.id}, answered ${cleaned.status}`);
   }
   res.statusCode = cleaned.status;
   for (const [name, value] of upstream.headers.entries()) {
-    if (isRelayedResponseHeader(name) && !(cleaned.replaced && name.toLowerCase() === "content-type")) {
+    if (isRelayedResponseHeader(name)) {
       res.setHeader(name, value);
     }
   }
-  if (cleaned.replaced) {
-    res.setHeader("content-type", "application/json");
-  }
+  // What is sent is JSON, whatever the upstream's own header said.
+  res.setHeader("content-type", "application/json");
   out.write(cleaned.text);
   out.end();
 }

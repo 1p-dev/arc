@@ -85,10 +85,11 @@ export function refuseStatefulResponsesRequest(body: JsonObject): void {
   if (body.store === true) {
     throw new ProtocolRequestError(400, "Stored Responses state is not supported.");
   }
-  if (body.previous_response_id !== undefined) {
+  // A `null` is "none" to the SDKs that send every field.
+  if (body.previous_response_id != null) {
     throw new ProtocolRequestError(400, "previous_response_id is not supported; send the full input history.");
   }
-  if (body.conversation !== undefined) {
+  if (body.conversation != null) {
     throw new ProtocolRequestError(400, "conversation is not supported; send the full input history.");
   }
 }
@@ -146,10 +147,12 @@ export function upstreamResponsesBody(
 /**
  * The request headers a caller names that go upstream with it: the client's
  * own identity (`originator`, `version`, `user-agent`), what it declares about
- * the call (`openai-beta`, Codex's `x-codex-*` turn state and metadata, its
- * subagent and memory-generation markers). A named list, so a header Codex adds
- * later is dropped harmlessly rather than passed on as something the upstream
- * might read as an account or routing instruction. Never an account steer
+ * the call (`openai-beta`, its subagent and memory-generation markers), and
+ * Codex's own `x-codex-*` namespace (turn state, metadata, window and thread
+ * ids), by prefix because it grows with each Codex release. A named list for
+ * the rest, so an OpenAI header added later is dropped harmlessly rather than
+ * passed on as something the upstream might read as an account or routing
+ * instruction. Never an account steer
  * (`openai-organization`, `openai-project`, `chatgpt-account-id`), never an id
  * that must be scoped (`session_id`, `x-client-request-id`: set from the scoped
  * session), never a credential.
@@ -373,33 +376,57 @@ export function summariseResponsesPrompt(body: JsonObject, callingKey: ProxyUsag
   }
 }
 
+/** Cuts the operator's own identifiers out of every string of a parsed refusal, at any depth. */
+function redactIdentifiers(value: unknown): unknown {
+  if (typeof value === "string") {
+    return value
+      .replace(/(?<![A-Za-z0-9])org-[A-Za-z0-9]+/g, "org-[redacted]")
+      .replace(/(?<![A-Za-z0-9])proj_[A-Za-z0-9]+/g, "proj_[redacted]")
+      .replace(/(?<![A-Za-z0-9])sk-[A-Za-z0-9_\-*.]{4,}/g, "sk-[redacted]");
+  }
+  if (Array.isArray(value)) {
+    return value.map(redactIdentifiers);
+  }
+  if (isObject(value)) {
+    return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, redactIdentifiers(inner)]));
+  }
+  return value;
+}
+
 /**
  * An upstream refusal as the caller may read it.
  *
  * Relayed as the upstream wrote it, because a client reads its wording and codes
  * (a context that is too long, a plan's usage limit with its reset time), with
  * two exceptions: the operator's own identifiers in it (an organisation, a
- * project, the tail of a key, which a rate-limit message quotes) are cut out,
- * and an upstream 401 or 403, which is the operator's credential failing and
- * not the caller's, reaches the caller as the generic 502 it always did, so a
- * client does not go and re-authenticate a key that is fine. A reply that is
- * not JSON (a gateway's HTML error page) is replaced by the generic error with
- * the same status.
+ * project, the tail of a key, which a rate-limit message quotes) are cut out of
+ * every string, and an upstream 401 or 403, which is the operator's credential
+ * failing and not the caller's, reaches the caller as the generic 502 it always
+ * did, so a client does not go and re-authenticate a key that is fine. A reply
+ * that is not a JSON object whatever its content type says (a gateway's HTML
+ * error page, a body cut at the cap) is replaced by the generic error with the
+ * same status.
  */
-export function refusalForCaller(params: { status: number; contentType: string; text: string }): {
+export function refusalForCaller(params: { status: number; text: string }): {
   status: number;
   text: string;
   replaced: boolean;
 } {
   const status = params.status === 401 || params.status === 403 ? 502 : params.status;
-  if (status !== params.status || !params.contentType.includes("json")) {
+  const generic = () => {
     const message = status === 429 ? "Upstream provider rate limited the request." : "Upstream inference failed.";
     const type = status === 429 ? "rate_limit_error" : "api_error";
     return { status, text: JSON.stringify({ error: { message, type } }), replaced: true };
+  };
+  if (status !== params.status) {
+    return generic();
   }
-  const text = params.text
-    .replace(/\borg-[A-Za-z0-9]+/g, "org-[redacted]")
-    .replace(/\bproj_[A-Za-z0-9]+/g, "proj_[redacted]")
-    .replace(/\bsk-[A-Za-z0-9_\-*.]{4,}/g, "sk-[redacted]");
-  return { status, text, replaced: false };
+  try {
+    const parsed = JSON.parse(params.text) as unknown;
+    return isObject(parsed)
+      ? { status, text: JSON.stringify(redactIdentifiers(parsed)), replaced: false }
+      : generic();
+  } catch {
+    return generic();
+  }
 }

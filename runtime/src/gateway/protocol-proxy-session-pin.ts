@@ -11,16 +11,22 @@
  * session moves on (its replay may then be refused, which is a failover and not
  * a fault of this module).
  *
- * In memory, bounded in size and age, keyed by the scoped session id
- * (`scopedResponsesSession`), which already names the calling key: one caller's
- * session can never pin another's. A restart forgets every pin, which costs one
+ * In memory, bounded in size and age, keyed by the provider and the scoped
+ * session id (`scopedResponsesSession`), which already names the calling key:
+ * one caller's session can never pin another's, and a session that uses two
+ * providers keeps one account for each. A restart forgets every pin, which costs one
  * possible refusal and nothing else.
  */
 
 const PIN_TTL_MS = 6 * 60 * 60_000;
-const MAX_PINS = 512;
+const MAX_PINS = 1024;
 
 const pins = new Map<string, { profileId: string; at: number }>();
+
+/** The pin's key: the provider and the scoped session, or undefined when there is no session to pin. */
+export function pinKey(provider: string | undefined, session: string | undefined): string | undefined {
+  return provider && session ? `${provider}|${session}` : undefined;
+}
 
 export function pinnedProfileFor(sessionKey: string | undefined, now = Date.now()): string | undefined {
   if (!sessionKey) {

@@ -137,9 +137,11 @@ async function respond(
   apiKey: { id: string; name: string } | undefined,
   body: Record<string, unknown>,
   headers: Record<string, string> = {},
+  prepare?: (res: FakeRes) => void,
 ) {
   const { handleProtocolProxyResponsesRequest } = await import("./protocol-proxy-openai.js");
   const res = makeRes();
+  prepare?.(res);
   await handleProtocolProxyResponsesRequest(makeReq(body, headers), res, { apiKey });
   if (res.writableEnded) {
     await res.settled;
@@ -472,6 +474,55 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
     expect(res.text()).toContain("org-[redacted]");
     expect(res.text()).not.toContain("AbC123");
     expect(res.headerMap.get("retry-after")).toBe("20");
+  });
+
+  it("cuts the operator's identifiers out of every string of a refusal, however they follow an escape", async () => {
+    reply = () =>
+      new Response(
+        JSON.stringify({
+          error: { message: "line one\norg-DeF456 and proj_Xyz9 with key sk-proj-abcd1234wxyz", nested: ["\torg-GhI789"] }, // secret-scan-ok: test fixture
+        }),
+        { status: 400, headers: { "content-type": "application/json" } },
+      );
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.statusCode).toBe(400);
+    for (const leaked of ["DeF456", "Xyz9", "sk-proj-abcd1234wxyz", "GhI789"]) {
+      expect(res.text()).not.toContain(leaked);
+    }
+    expect(res.text()).toContain("org-[redacted]");
+  });
+
+  it("relays a ChatGPT usage-limit refusal to Codex intact, with its plan and reset time", async () => {
+    const refusal = JSON.stringify({
+      error: { type: "usage_limit_reached", message: "The usage limit has been reached", plan_type: "pro", resets_at: 1_900_000_000, resets_in_seconds: 3600 },
+    });
+    reply = () => new Response(refusal, { status: 429, headers: { "content-type": "application/json", "retry-after": "3600" } });
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.statusCode).toBe(429);
+    expect(res.text()).toBe(refusal);
+    expect(res.headerMap.get("retry-after")).toBe("3600");
+  });
+
+  it("takes a null state field as none, as the SDKs that send every field mean it", async () => {
+    const res = await respond(KEY_A, codexRequest(makeRow().id, { previous_response_id: null, conversation: null }));
+
+    expect(res.statusCode).toBe(200);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("counts a call whose caller stops reading as aborted exactly once, and drops the connection", async () => {
+    const res = await respond(KEY_A, codexRequest(makeRow().id), {}, (response) => {
+      // Past the most one response may hold: the writer cuts the caller at its first frame.
+      Object.defineProperty(response, "writableLength", { get: () => 32 * 1024 * 1024 });
+    });
+
+    expect(res.destroyed).toBe(true);
+    expect(usage.event).toHaveBeenCalledTimes(1);
+    expect(usage.event).toHaveBeenCalledWith(expect.objectContaining({ outcome: "aborted" }));
   });
 
   it("relays a plain refusal such as a context that is too long exactly as the upstream wrote it", async () => {
