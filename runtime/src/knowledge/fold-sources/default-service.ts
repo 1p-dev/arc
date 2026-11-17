@@ -227,6 +227,11 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
       return holder ? plainSourceRefusal(holder) : null;
     },
 
+    async agentKeyRefusal(input) {
+      const { foldSourceAgentKeyRefusal } = await import("./agent-key.js");
+      return foldSourceAgentKeyRefusal(input);
+    },
+
     async probeFoldSpace(input) {
       const { withFoldSourceCredential } = await import("../fold-source-credentials.js");
       const { createFoldSpacesClient } = await import("../fold-spaces/client.js");

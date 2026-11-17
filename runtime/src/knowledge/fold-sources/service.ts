@@ -107,6 +107,17 @@ export type FoldSourcesServiceDependencies = {
     backend: FoldSourceBackend;
     foldProjectId: string;
   }): Awaitable<FoldSourcesError | null>;
+  /**
+   * The refusal when an agent may not send this key to this address, or null:
+   * the Vault's agent-key rule (vault/agent-key-destination.ts), the one
+   * memory_accounts keeps. Asked only for an agent's call, and only when the
+   * key would reach an address this source has not sent it to before.
+   */
+  agentKeyRefusal(input: {
+    agentId: string;
+    credentialRef: VaultRef;
+    endpointUrl: string;
+  }): Awaitable<FoldSourcesError | null>;
   /** A Fold Space's status, read with the source's own token. */
   probeFoldSpace(input: {
     sourceId: string;
@@ -424,6 +435,50 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
   }
 
+  /**
+   * An agent never sends a key to an address it did not already go to, unless
+   * the operator just typed it for this in a form card. A source sends its key
+   * to its endpoint (the query address); a Fold Space's control address is
+   * stored but is sent the account's key, never the source's. A key already
+   * going to the endpoint (this source's own, or another source's or account's
+   * there) adds nothing, so legitimate sources work as before. The pages are
+   * the operator's own and are not asked.
+   */
+  async function requireAgentMayUseKey(
+    context: FoldSourcesCallContext,
+    input: {
+      credentialRef: VaultRef | undefined;
+      endpointUrl: string;
+      /** The key and endpoint the stored source already has, when it exists. */
+      current?: { credentialRef?: VaultRef; endpointUrl: string; holdsLegacyKey: () => Awaitable<boolean> };
+    },
+  ): Promise<void> {
+    const agentId = context.callerAgentId?.trim();
+    if (!agentId || context.connectingMemoryOf) {
+      return;
+    }
+    const { credentialRef, endpointUrl, current } = input;
+    const moved = current !== undefined && current.endpointUrl !== endpointUrl;
+    if (!credentialRef) {
+      // An old source's key is kept by its source id and was exposed before the Vault
+      // kept it, so it never goes anywhere new.
+      if (moved && (await current.holdsLegacyKey())) {
+        throw new FoldSourcesError(
+          "key_not_for_this_address",
+          `Refused: this source's key goes only to ${current.endpointUrl}, and moving the source sends it to ${endpointUrl}. Ask the operator for the key for the new address with a secret field in a form card, and update with endpoint_url and the credential_ref it gives within half an hour, or let them change it in Project Knowledge. Nothing was changed.`,
+        );
+      }
+      return;
+    }
+    if (!moved && current && sameCredentialRef(credentialRef, current.credentialRef)) {
+      return;
+    }
+    const refusal = await deps.agentKeyRefusal({ agentId, credentialRef, endpointUrl });
+    if (refusal) {
+      throw refusal;
+    }
+  }
+
   async function requireCustomStandaloneSource(source: ManualFoldSourceRecord): Promise<void> {
     await requireStandaloneSource(source);
     if (!source.custom) {
@@ -526,6 +581,20 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     if (backend === "fold-spaces") {
       requireFoldSpaceCredential(credentialRef);
     }
+    // An existing identity is the same address, so its own key adds nothing.
+    await requireAgentMayUseKey(context, {
+      credentialRef,
+      endpointUrl,
+      ...(existing
+        ? {
+            current: {
+              credentialRef: existing.credentialRef,
+              endpointUrl,
+              holdsLegacyKey: () => deps.hasCredential(existing.id),
+            },
+          }
+        : {}),
+    });
     let grantCreated = false;
     let source: ManualFoldSourceRecord | null = null;
     try {
@@ -621,6 +690,15 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
         throw new FoldSourcesError("source_already_exists", "That Fold project is already connected.");
       }
     }
+    await requireAgentMayUseKey(context, {
+      credentialRef,
+      endpointUrl,
+      current: {
+        credentialRef: current.credentialRef,
+        endpointUrl: current.endpointUrl,
+        holdsLegacyKey: () => deps.hasCredential(id),
+      },
+    });
     let grantCreated = false;
     try {
       if (incomingCredentialRef) {

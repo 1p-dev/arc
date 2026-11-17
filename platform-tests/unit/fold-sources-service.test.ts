@@ -142,6 +142,7 @@ describe("Fold Sources service", () => {
       })),
       probeFoldSpace: vi.fn(async (input) => ({ id: input.space, title: "A space" })),
       refuseSecondWayToSpace: vi.fn(async () => null),
+      agentKeyRefusal: vi.fn(async () => null),
       emitUpdated: vi.fn(async () => undefined),
     };
   });

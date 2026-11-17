@@ -69,6 +69,7 @@ describe("connecting a Fold Space as a Fold Source", () => {
       }),
       probeFoldSpace: vi.fn(async (input) => ({ id: input.space, title: "Docs" })),
       refuseSecondWayToSpace: vi.fn(async () => null),
+      agentKeyRefusal: vi.fn(async () => null),
       emitUpdated: vi.fn(async () => undefined),
     };
   });
