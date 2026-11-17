@@ -84,7 +84,7 @@ function plainType(value: unknown): string | undefined {
 }
 
 const OWN_TYPES_NOTE =
-  "Codex's own tool types (custom, namespace, tool_search, local_shell and the rest) and the call, output and reasoning items they produce are carried only on the Responses route (/responses) to an OpenAI model (an openai/ or openai-codex/ id, which needs stream: true), where they go upstream untouched. For any other model send function tools and messages, or leave them out.";
+  "A client's own tool types (custom, namespace, tool_search, local_shell and the rest) and the call, output and reasoning items they produce are carried only on the Responses route (/responses) to a model whose provider forwards that wire to its upstream untouched, where they go upstream as sent; some of those providers take only a streaming request (stream: true). For any other model send function tools and messages, or leave them out.";
 
 /** The refusal for a tool that is not a function tool, on the route that translates (every family but OpenAI's own). */
 export function nonFunctionToolRefusal(index: number, tool: unknown): string {

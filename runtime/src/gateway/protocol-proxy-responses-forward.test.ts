@@ -813,7 +813,7 @@ describe("a model whose provider has no forward hook", () => {
     expect(res.statusCode).toBe(400);
     const message = (JSON.parse(res.text()) as { error: { message: string } }).error.message;
     expect(message).toContain("`custom` tool");
-    expect(message).toContain("openai-codex/");
+    expect(message).toContain("forwards that wire");
     expect(inference.run).not.toHaveBeenCalled();
     expect(sent).toHaveLength(0);
   });
