@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"testing"
 )
 
@@ -251,5 +253,32 @@ func TestPrepareVaultMaterialFilesUsesPrivateExactFilesAndCleansUp(t *testing.T)
 	cleanup()
 	if _, err := os.Stat(directory); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("material directory remained after cleanup: %v", err)
+	}
+}
+
+// The gateway's sweep (runtime/src/vault/material-dirs.ts) reads the launcher's
+// pid out of this name to decide whether the directory is still in use.
+func TestPrepareVaultMaterialFilesNamesTheDirectoryAfterItsLauncher(t *testing.T) {
+	temporary := t.TempDir()
+	t.Setenv("TMPDIR", temporary)
+	environment, cleanup, err := prepareVaultMaterialFiles(
+		[]vaultFileBinding{{environment: "CLIENT_KEY", itemID: "item-1"}},
+		map[string][]byte{"item-1": []byte("value")},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if len(environment) != 1 {
+		t.Fatalf("environment = %#v", environment)
+	}
+	directory := filepath.Dir(environment[0][len("CLIENT_KEY="):])
+	if filepath.Dir(directory) != temporary {
+		t.Fatalf("material directory %q is not directly under TMPDIR", directory)
+	}
+	pattern := regexp.MustCompile(`^\.player-one-vault-materials-` + strconv.Itoa(os.Getpid()) + `-[0-9]+$`)
+	if !pattern.MatchString(filepath.Base(directory)) {
+		t.Fatalf("material directory name = %q", filepath.Base(directory))
 	}
 }

@@ -43,6 +43,9 @@ const (
 	refCapabilitiesEnv  = "PLAYER_ONE_VAULT_REF_CAPABILITIES"
 	bindingEnv          = "PLAYER_ONE_VAULT_BINDING_ID"
 	maxCommandVaultRefs = 32
+	// The directory a `file` run keeps its key files in is named
+	// <prefix><launcher pid>-<random>, directly under $TMPDIR.
+	vaultMaterialsDirectoryPrefix = ".player-one-vault-materials-"
 )
 
 var vaultCommandRefPattern = regexp.MustCompile(
@@ -257,7 +260,10 @@ func destroyCommandMaterials(materials map[string][]byte) {
 }
 
 func prepareVaultMaterialFiles(bindings []vaultFileBinding, materials map[string][]byte, environment []string) ([]string, func(), error) {
-	directory, err := os.MkdirTemp("", ".player-one-vault-materials-")
+	// The launcher's pid is part of the name so the gateway's sweep can tell a
+	// directory a killed launcher left behind from one whose launcher is still
+	// running (runtime/src/vault/material-dirs.ts owns the other half).
+	directory, err := os.MkdirTemp("", vaultMaterialsDirectoryPrefix+strconv.Itoa(os.Getpid())+"-")
 	if err != nil || os.Chmod(directory, 0o700) != nil {
 		if directory != "" {
 			_ = os.RemoveAll(directory)
