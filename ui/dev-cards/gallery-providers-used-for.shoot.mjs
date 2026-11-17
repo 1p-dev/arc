@@ -77,8 +77,11 @@ for (const theme of ["light", "dark"]) {
     await page.screenshot({ path: path.join(out, `${tag}-1-page.png`), fullPage: true });
     await log("1-page", "[data-gallery-page]");
 
-    // A use that can bill asks once before it is switched on.
-    await page.locator('[data-used-for="openai:default"]').getByRole("switch", { name: /^Chat:/ }).click();
+    // A use that can bill asks once before it is switched on. The panel starts as one line: open it first.
+    const keyPanel = page.locator('[data-used-for="openai:default"]');
+    const keyToggle = keyPanel.locator("button[aria-expanded]").first();
+    if ((await keyToggle.getAttribute("aria-expanded")) !== "true") await keyToggle.click();
+    await keyPanel.getByRole("switch", { name: /^Chat:/ }).click();
     await page.getByRole("alertdialog").waitFor();
     await page.waitForTimeout(300);
     await page.screenshot({ path: path.join(out, `${tag}-2-asks-once.png`) });
