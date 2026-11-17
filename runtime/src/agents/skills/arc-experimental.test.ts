@@ -6,7 +6,8 @@
  * all name theirs.
  *
  * The real Arc SKILL.md files, copied into a temp bundle at the paths they ship
- * from, go through the real boot sync, the real search index and the real
+ * from, go through the real boot sync (its tree walk; the prune and the index
+ * fast path are pinned in sync.test.ts), the real search index and the real
  * `skills_load`. An Arc skill moved back into the searchable library fails here.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";

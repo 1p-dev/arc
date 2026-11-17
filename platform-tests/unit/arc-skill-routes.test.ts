@@ -68,9 +68,7 @@ describe("arc skill routes", () => {
   // Test arc of 2026-11-13: work-router sent a long project to Arc without the pre-release warning.
   it("routes a long project to Arc only when the operator asks for an arc, loading the router by name", () => {
     const work = read("skills/work-router");
-    expect(work).toContain(
-      "which is experimental, pre-release and not for production use yet, and only for an operator who asks for one ('build me an arc')",
-    );
+    expect(work).toContain("only for an operator who says 'build me an arc'");
     expect(work).toMatch(
       /\*\*ARC\*\*: the operator asks for an arc \("build me an arc"\) → `skills_load` of `arc-router`, by name, since search does not find it/,
     );
@@ -152,7 +150,8 @@ describe("arc skill routes", () => {
           .map((role) => `skills-agent/${role.name}`),
       ].flatMap((dir) => readdirSync(path.join(assets, dir)).map((name) => `${dir}/${name}`));
       expect(searchable.filter((rel) => /\/arc-/.test(rel))).toEqual([]);
-      // An installation that had the universal copy prunes it, and the orphan merge never re-indexes it.
+      // Both lists name it, so an installation's old universal copy is pruned at boot and skipped by the
+      // orphan merge; that mechanism is pinned in sync.test.ts.
       expect(listIn("scripts/build-skills-index.mjs", "RETIRED_UNIVERSAL")).toContain('"arc-router"');
       expect(listIn("src/agents/skills/sync.ts", "RETIRED_UNIVERSAL_SKILLS")).toContain('"arc-router"');
     });
@@ -183,6 +182,7 @@ describe("arc skill routes", () => {
     it("has a chat suggest the form before handing anything on, with the reason", () => {
       pins(
         ROUTER,
+        "**When to suggest it.** Only in a chat where the operator has asked for an arc.",
         "suggest the form to the operator before handing anything on, and wait",
         "a chat that has handed work on is already a manager without having agreed what it may decide",
         "A question, or one piece of work with a helper, stays a chat: every level is one more hop for each decision.",

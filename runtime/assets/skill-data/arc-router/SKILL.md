@@ -22,7 +22,7 @@ disable-model-invocation: true
 
 **Why this shape.** Every session starts with nothing in mind and works worse when saturated. So each level settles what it can and sends up a line, a session holds only what its job needs, and whatever must last is in files: sessions are replaced freely, and the record and the positions last.
 
-**When to suggest it.** Asked to plan something with several parts, or work that will outlast one session, suggest the form to the operator before handing anything on, and wait. They may have a view on the shape, and a chat that has handed work on is already a manager without having agreed what it may decide. A question, or one piece of work with a helper, stays a chat: every level is one more hop for each decision.
+**When to suggest it.** Only in a chat where the operator has asked for an arc. Asked there to plan something with several parts, or work that will outlast one session, suggest the form to the operator before handing anything on, and wait. They may have a view on the shape, and a chat that has handed work on is already a manager without having agreed what it may decide. A question, or one piece of work with a helper, stays a chat: every level is one more hop for each decision.
 
 **How a chat grows.** One step at a time, when the work asks for it, and it shrinks the same way.
 
