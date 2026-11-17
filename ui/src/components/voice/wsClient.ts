@@ -485,9 +485,13 @@ export class WebSocketVoiceClient {
     return this._muted;
   }
 
-  sendReconnectNotice(text: string): void {
+  /**
+   * What the call says after a reconnect. `kind` names the notice, so a voice-bot that knows the call's language says
+   * it in that language (voice-bot reconnect_notices.py); `text` is the English, which an older voice-bot says.
+   */
+  sendReconnectNotice(text: string, kind?: "user-speaking" | "bot-speaking"): void {
     if (!text.trim()) return;
-    this.sendClientMessage("reconnect-notice", { text });
+    this.sendClientMessage("reconnect-notice", kind ? { text, kind } : { text });
   }
 
   sendInterruptedTextContext(text: string): void {

@@ -53,6 +53,7 @@ from pipecat.transports.websocket.fastapi import (
 from pipecat.workers.runner import WorkerRunner
 
 from voice_bot.call_updates import register_call, unregister_call
+from voice_bot.reconnect_notices import reconnect_notice
 from voice_bot.chat.player_one import RESUME_PLACEHOLDER, TunnelLLMService, build_llm_service
 from voice_bot.config import AppConfig
 from voice_bot.control.player_one import (
@@ -172,11 +173,14 @@ class NonSpeechFilter(FrameProcessor):
         self,
         interrupted_tracker: "_InterruptedTextTracker",
         on_resume: Callable[[str], None] | None = None,
+        language: str | None = None,
         **kwargs,
     ):
         super().__init__(**kwargs)
         self._interrupted_tracker = interrupted_tracker
         self._on_resume = on_resume
+        # The call's language, which a reconnect notice is said in (reconnect_notices.py).
+        self._language = language
 
     async def process_frame(self, frame, direction: FrameDirection):
         await super().process_frame(frame, direction)
@@ -201,7 +205,10 @@ class NonSpeechFilter(FrameProcessor):
                         if text:
                             self._interrupted_tracker.set(text)
                     elif inner.get("t") == "reconnect-notice":
-                        text = str((inner.get("d") or {}).get("text", "")).strip()
+                        notice = inner.get("d") or {}
+                        text = reconnect_notice(
+                            notice.get("kind"), self._language, str(notice.get("text", "")).strip()
+                        )
                         if text:
                             await self.push_frame(
                                 TTSSpeakFrame(text=text),
@@ -2060,7 +2067,7 @@ async def _run_voice_session_pipeline(
     interrupted_tracker = _InterruptedTextTracker()
     # A call the runtime marked resumes a reply a drop cut off itself (wire.CAPABILITY_VOICE_RESUME).
     resume_heard = llm.set_resume_heard if session.voice_resume and isinstance(llm, TunnelLLMService) else None
-    noise_filter = NonSpeechFilter(interrupted_tracker, on_resume=resume_heard)
+    noise_filter = NonSpeechFilter(interrupted_tracker, on_resume=resume_heard, language=session.stt_language)
     assistant_activity = AssistantTurnActivity()
 
     def _report_admission(decision: AdmissionDecision) -> None:

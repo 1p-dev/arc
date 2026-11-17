@@ -738,12 +738,12 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       if (latestUserTranscriptRef.current) {
         setUserText(latestUserTranscriptRef.current.split(/\s+/).slice(-16).join(" "));
       }
-      client.sendReconnectNotice("Sorry, you were briefly disconnected. Please continue.");
+      client.sendReconnectNotice("Sorry, you were briefly disconnected. Please continue.", "user-speaking");
       return;
     }
 
     if (mode === "bot-speaking") {
-      client.sendReconnectNotice("One moment, we have just reconnected.");
+      client.sendReconnectNotice("One moment, we have just reconnected.", "bot-speaking");
       const interrupted = recentBotWordsRef.current.slice(-12).join(" ").trim();
       if (interrupted) {
         client.sendInterruptedTextContext(interrupted);
