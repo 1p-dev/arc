@@ -166,6 +166,8 @@ describe("BrandingSettingsForm image handling", () => {
       save();
       await waitFor(() => expect(update).toHaveBeenCalledTimes(index + 2));
       expect(sentName(index + 1), JSON.stringify(typed)).toBe("");
+      // An older default folded into Arc shows as Arc in the field, as the site now reads.
+      await waitFor(() => expect(field).toHaveValue("Arc"));
     }
   });
 });

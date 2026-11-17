@@ -218,6 +218,9 @@ export function BrandingSettingsForm({
       if (logoTouched) patch.siteLogoDataUrl = logoDataUrl ?? null;
       if (siteIconTouched) patch.siteIconDataUrl = siteIconDataUrl ?? null;
       await update(patch);
+      // What the site is now called: a default name folded into the product's own
+      // reads back as that, so the field and the preview say so too.
+      setCompanyName(nextName || DEFAULT_SITE_NAME);
       onComplete?.();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Could not save branding.");
