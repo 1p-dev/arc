@@ -106,7 +106,7 @@ export function HarnessModelSection({
             title="Model"
             testId="harness-model-header"
             description={`The first model is what ${name} runs on. Each model's provider adds its accounts to the pool above.${
-              view.rule ? "" : ` Until you choose one, Arc picks ${name}'s model itself.`
+              view.rule ? "" : ` Until you choose one, ${name} runs on its default model.`
             }`}
             actions={addModel}
           />

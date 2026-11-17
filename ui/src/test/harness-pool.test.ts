@@ -43,6 +43,16 @@ describe("withHarnessRule", () => {
     expect(next.rules?.[0]).toMatchObject({ id: "my-claude-rule", onLimit: "fallover" });
   });
 
+  it("adds a new rule under a free id when the usual one is a rule that is switched off, and leaves that one as it is", () => {
+    // The pool reads only enabled rules, so `harnesses.pool.get` says there is none: the page must not write into it.
+    const off = claudeRule({ enabled: false });
+    const next = withHarnessRule({ rules: [off] }, "claude", undefined, { models: ["anthropic/claude-opus-5-5"], onLimit: "wait" });
+    expect(next.rules?.[0]).toEqual(off);
+    expect(next.rules?.[1]).toMatchObject({ id: "harness-claude-2", enabled: true, onLimit: "wait" });
+    const again = withHarnessRule(next, "claude", undefined, { models: ["anthropic/claude-opus-5-5"] });
+    expect(again.rules?.[2].id).toBe("harness-claude-3");
+  });
+
   it("adds a rule for the harness's scope after the others when there is none", () => {
     const other: RoutingRule = { id: "agent-main", when: [{ provider: "agent", value: "main" }], use: { models: ["openai/gpt-5"] } };
     const next = withHarnessRule({ rules: [other] }, "codex", undefined, { models: ["openai-codex/gpt-5-codex"], onLimit: "wait" });
@@ -71,6 +81,10 @@ describe("harnessesInTable", () => {
       ],
     };
     expect(harnessesInTable(table)).toEqual(["claude", "gemini"]);
+    // A name the runtime would refuse is no tab: its link would open another harness.
+    expect(
+      harnessesInTable({ rules: [{ id: "x", when: [{ provider: "scope", value: ["harness:My Tool", "harness:Upper", "harness:ok_2"] }], use: { models: ["x/y"] } }] }),
+    ).toEqual(["ok_2"]);
     expect(harnessesInTable(undefined)).toEqual([]);
   });
 });
@@ -81,5 +95,7 @@ describe("inlineChain", () => {
     expect(inlineChain(null)).toEqual([]);
     expect(inlineChain(claudeRule({ use: { list: "main" } }))).toBeNull();
     expect(inlineChain(claudeRule({ use: { role: "coding" } }))).toBeNull();
+    // An Auto pick has models too, but a chain written back would turn it into a fixed one.
+    expect(inlineChain(claudeRule({ use: { auto: true, models: ["anthropic/claude-opus-5-5"] } }))).toBeNull();
   });
 });

@@ -713,7 +713,12 @@ export async function clearAccountCooldown(
   gw: GatewayClient,
   profileId: string,
 ): Promise<void> {
-  await gw.request("cooldowns.clear", { profileId });
+  const res = await gw.request("cooldowns.clear", { profileId });
+  // The gateway answers a refused request with an error frame rather than rejecting, so a caller that toasts
+  // "cleared" would say so for a clear that was refused.
+  if (res && res.ok === false) {
+    throw new Error((res.error as { message?: string } | undefined)?.message ?? "cooldowns.clear failed");
+  }
 }
 
 // --- Provider account health (providers.health) ----------------------------

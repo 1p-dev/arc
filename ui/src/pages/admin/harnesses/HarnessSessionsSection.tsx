@@ -46,7 +46,7 @@ export function HarnessSessionsSection({ view, now }: { view: HarnessPoolView; n
             </>
           ) : undefined
         }
-        description={`The ${name} sessions your agents have started. Each keeps its account until the account reaches a limit.`}
+        description={`The ${name} sessions your agents have started. Each keeps its account until it has to leave it.`}
       />
       <div className={SECTION_LIST_CLASS}>
         {view.sessions.length === 0 ? (

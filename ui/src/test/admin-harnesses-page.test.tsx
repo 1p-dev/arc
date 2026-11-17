@@ -178,6 +178,35 @@ describe("the pool", () => {
     expect(screen.getAllByRole("button", { name: /^Clear the rest for/ })).toHaveLength(1);
   });
 
+  it("offers Clear rest only for a usage limit's rest: an account paused after failed requests has no reason and no button", async () => {
+    answer(
+      poolView({
+        pools: [
+          { provider: "anthropic", accounts: [{ profileId: "anthropic:flaky", label: "Flaky", canBill: false, restingUntil: NOW + 5 * MIN }] },
+        ],
+      }),
+    );
+    open();
+    const row = (await screen.findByText("Flaky")).closest("li") as HTMLElement;
+    expect(within(row).getByText("Resting 5m")).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: /Clear the rest/ })).toBeNull();
+  });
+
+  it("does not say a rest was cleared when the runtime refused to clear it", async () => {
+    answer(poolView());
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") return { ok: true, payload: poolView() };
+      if (method === "cooldowns.clear") return { ok: false, error: { message: "missing scope: operator.write" } };
+      return { ok: false };
+    });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Clear the rest for Spare key" }));
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith("Couldn't clear Spare key's rest: missing scope: operator.write"),
+    );
+    expect(state.toast.success).not.toHaveBeenCalled();
+  });
+
   it("treats a rest whose time has passed as spent", async () => {
     answer(
       poolView({

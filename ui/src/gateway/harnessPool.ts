@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GatewayClient } from "./client";
 import { useGateway, useGatewayStatus } from "./hooks";
-import type { RoutingRule, RoutingTable } from "./routing";
+import { isAutoPick, type RoutingRule, type RoutingTable } from "./routing";
 import { useVisiblePolling } from "./useVisiblePolling";
 
 /**
@@ -58,6 +58,9 @@ export type HarnessPoolView = {
   now: number;
 };
 
+/** A harness name as the runtime accepts it (`harnesses.pool.get`, the `harness:<name>` scope). */
+export const HARNESS_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
 /** The routing scope a harness's rule names. */
 export function harnessScope(harness: string): string {
   return `harness:${harness}`;
@@ -80,7 +83,8 @@ export function harnessesInTable(table: RoutingTable | null | undefined): string
       if (when.provider !== "scope" || when.op === "matches") continue;
       for (const entry of value) {
         const name = typeof entry === "string" && entry.startsWith("harness:") ? entry.slice("harness:".length) : "";
-        if (name && !names.includes(name)) names.push(name);
+        // A name the runtime would refuse is no tab: its link would open another harness.
+        if (HARNESS_NAME.test(name) && !names.includes(name)) names.push(name);
       }
     }
   }
@@ -93,8 +97,9 @@ export type HarnessRulePatch = { onLimit?: HarnessOnLimit; models?: string[] };
  * The table with the harness's rule changed. The rule is found by its id (`rule.id` from `harnesses.pool.get`) and
  * rebuilt from itself, so what the page does not touch (its conditions, its switch, its role, a limit option set
  * elsewhere) stays as it was: `withAgentRule` rebuilds field by field and would drop `onLimit`. With no such rule, a
- * new one is added after the others (a bare scope context matches only an explicit scope rule, so nothing shadows it).
- * Returns a new table.
+ * new one is added after the others (a bare scope context matches only an explicit scope rule, so nothing shadows it),
+ * under an id no rule has: the pool reads only enabled rules, so a rule of the usual id that is switched off is not
+ * "the harness's rule", and writing into it would save to a rule that stays off. Returns a new table.
  */
 export function withHarnessRule(
   table: RoutingTable,
@@ -103,12 +108,11 @@ export function withHarnessRule(
   patch: HarnessRulePatch,
 ): RoutingTable {
   const rules = [...(table.rules ?? [])];
-  const id = ruleId ?? harnessRuleId(harness);
-  const index = rules.findIndex((rule) => rule.id === id);
+  const index = ruleId === undefined ? -1 : rules.findIndex((rule) => rule.id === ruleId);
   const base: RoutingRule =
     index >= 0
       ? rules[index]
-      : { id, enabled: true, when: [{ provider: "scope", value: harnessScope(harness) }], use: { models: [] } };
+      : { id: freeRuleId(rules, harness), enabled: true, when: [{ provider: "scope", value: harnessScope(harness) }], use: { models: [] } };
   const next: RoutingRule = { ...base };
   if (patch.onLimit) next.onLimit = patch.onLimit;
   if (patch.models) next.use = { models: patch.models };
@@ -117,13 +121,29 @@ export function withHarnessRule(
   return { ...table, rules };
 }
 
-/** The chain a rule names inline, when its `use` is one: the only shape the page edits. */
+/** `harness-<name>`, or the first of `harness-<name>-2`, `-3` ... that no rule has. */
+function freeRuleId(rules: readonly RoutingRule[], harness: string): string {
+  const taken = new Set(rules.map((rule) => rule.id));
+  const base = harnessRuleId(harness);
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
+}
+
+/**
+ * The chain a rule names inline, when its `use` is one: the only shape the page edits. An Auto pick with models also
+ * has a `models` field, but writing a chain back would turn it into a fixed one, so it is read and left to Advanced
+ * Routing like a list, a role or a need.
+ */
 export function inlineChain(rule: RoutingRule | null): string[] | null {
   if (!rule) return [];
-  return "models" in rule.use ? rule.use.models : null;
+  return "models" in rule.use && !isAutoPick(rule.use) ? rule.use.models : null;
 }
 
 type PoolRead = { view: HarnessPoolView | null; error: string | null; skewMs: number };
+/** What the hook holds: a read, and the harness it is a read of. */
+type Held = PoolRead & { harness: string };
 
 // A revisited harness paints from what it last read while the new read is out.
 const LAST_VIEW = new Map<string, HarnessPoolView>();
@@ -151,17 +171,13 @@ export function useHarnessPool(harness: string): PoolRead & { reload: () => Prom
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const connected = status === "connected";
-  const fromCache = (name: string): PoolRead => {
+  const fromCache = (name: string): Held => {
     const view = LAST_VIEW.get(name) ?? null;
-    return { view, error: null, skewMs: view ? view.now - Date.now() : 0 };
+    return { harness: name, view, error: null, skewMs: view ? view.now - Date.now() : 0 };
   };
-  const [read, setRead] = useState<PoolRead>(() => fromCache(harness));
+  const [held, setHeld] = useState<Held>(() => fromCache(harness));
   // A new harness shows its own last answer in the same commit, not a frame of the old one's.
-  const [seededFor, setSeededFor] = useState(harness);
-  if (seededFor !== harness) {
-    setSeededFor(harness);
-    setRead(fromCache(harness));
-  }
+  if (held.harness !== harness) setHeld(fromCache(harness));
   const latest = useRef(0);
 
   const reload = useCallback((): Promise<void> => {
@@ -169,13 +185,16 @@ export function useHarnessPool(harness: string): PoolRead & { reload: () => Prom
     const id = ++latest.current;
     return readPool(gw, harness).then(
       (view) => {
-        if (id !== latest.current) return;
         LAST_VIEW.set(harness, view);
-        setRead({ view, error: null, skewMs: view.now - Date.now() });
+        if (id !== latest.current) return;
+        // An answer that lands after the page has moved on to another harness belongs to the one it asked about.
+        setHeld((before) => (before.harness === harness ? { harness, view, error: null, skewMs: view.now - Date.now() } : before));
       },
       (error) => {
         if (id !== latest.current) return;
-        setRead((before) => ({ ...before, error: error instanceof Error ? error.message : String(error) }));
+        setHeld((before) =>
+          before.harness === harness ? { ...before, error: error instanceof Error ? error.message : String(error) } : before,
+        );
       },
     );
   }, [gw, harness, connected]);
@@ -186,5 +205,6 @@ export function useHarnessPool(harness: string): PoolRead & { reload: () => Prom
   useEffect(() => gw.on("cooldowns.changed", reload), [gw, reload]);
   useVisiblePolling(reload, connected, HARNESS_POOL_POLL_MS);
 
+  const { harness: _of, ...read } = held.harness === harness ? held : fromCache(harness);
   return { ...read, reload };
 }

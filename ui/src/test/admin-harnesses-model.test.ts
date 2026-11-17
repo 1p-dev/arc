@@ -9,6 +9,7 @@ import {
   poolAccountName,
   restChipText,
   restLine,
+  ruleUseLine,
   sessionStanding,
   waitingCount,
 } from "@/pages/admin/harnesses/model";
@@ -99,5 +100,15 @@ describe("what changes by the clock", () => {
     expect(nextDeadline(v, NOW)).toBe(NOW + 10 * MIN);
     expect(nextDeadline(v, NOW + 31 * MIN)).toBeNull();
     expect(waitingCount(v)).toBe(1);
+  });
+});
+
+describe("a rule the page does not edit", () => {
+  it("is said in words, an Auto pick with models as Auto and not as a fixed chain", () => {
+    expect(ruleUseLine({ models: ["a/b"] })).toBeNull();
+    expect(ruleUseLine({ auto: true, models: ["a/b"] })).toBe("chooses its model with Auto pick");
+    expect(ruleUseLine({ list: "main" })).toBe("takes its models from the list “main”");
+    expect(ruleUseLine({ role: "coding" })).toBe("chooses its model by the role “coding”");
+    expect(ruleUseLine({ need: "fast" })).toBe("chooses its model as a fast pick");
   });
 });

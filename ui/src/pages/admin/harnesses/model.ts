@@ -4,11 +4,12 @@ import { formatRelativeInstant, formatTimeUntil } from "@/lib/duration";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { providerDisplayName } from "@/lib/provider-display";
 import { describeCooldownReason } from "@/gateway/jobsApi";
-import type {
-  HarnessOnLimit,
-  HarnessPoolAccount,
-  HarnessPoolSession,
-  HarnessPoolView,
+import {
+  HARNESS_NAME,
+  type HarnessOnLimit,
+  type HarnessPoolAccount,
+  type HarnessPoolSession,
+  type HarnessPoolView,
 } from "@/gateway/harnessPool";
 import type { RoutingListRef } from "@/gateway/routing";
 import { catalogueRouteLabel } from "@/gateway/routing";
@@ -26,9 +27,6 @@ export const DEFAULT_HARNESS = "claude";
 export const ALWAYS_HARNESSES = ["claude", "codex"] as const;
 
 export const HARNESSES_ROUTE = "/admin/harnesses";
-
-/** A harness name the runtime accepts (`harnesses.pool.get`). */
-const HARNESS_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** The harness `/admin/harnesses[/<name>]` names: the default at the bare path. */
 export function harnessFromPath(pathname: string): string {
@@ -182,9 +180,9 @@ export function nextDeadline(view: HarnessPoolView, now: number): number | null 
  * rule of models. The page reads such a rule and leaves its editing to Advanced Routing.
  */
 export function ruleUseLine(use: RoutingListRef): string | null {
+  if ("auto" in use) return "chooses its model with Auto pick";
   if ("models" in use) return null;
   if ("list" in use) return `takes its models from the list “${use.list}”`;
-  if ("auto" in use) return "chooses its model with Auto pick";
   if ("role" in use) return `chooses its model by the role “${use.role}”`;
   return `chooses its model as a ${catalogueRouteLabel(use)?.toLowerCase() ?? "pick by need"}`;
 }
