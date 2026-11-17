@@ -235,7 +235,7 @@ describe("the team's header", () => {
 describe("the team view", () => {
   it("draws the managers above a dividing line and the workers below it, and holds no project action", async () => {
     renderAt();
-    const view = await screen.findByRole("region", { name: "Research team" });
+    const view = await screen.findByRole("group", { name: "Research, managers and workers" });
     const managers = within(view).getByRole("list", { name: "Managers" });
     expect([...managers.querySelectorAll("[data-team-view-member]")].map((el) => el.getAttribute("data-team-view-member"))).toEqual(["lead"]);
     expect(within(view).getByRole("separator", { name: "Workers" })).toBeInTheDocument();
@@ -245,14 +245,15 @@ describe("the team view", () => {
     const panel = view.closest<HTMLElement>("[data-team-view-panel]")!;
     // Its buttons are the members and nothing else: no Full page, no menu.
     expect(within(panel).getAllByRole("button").every((button) => button.hasAttribute("data-team-view-member"))).toBe(true);
-    // The panel carries no heading on screen; a screen reader still hears its name.
-    expect(screen.getByRole("region", { name: "Team view" })).toBe(panel);
+    // The panel is no landmark and carries no heading: the view in it is a named group.
+    expect(panel).toContainElement(view);
     expect(within(panel).queryByRole("heading")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Team view" })).not.toBeInTheDocument();
   });
 
   it("warns on a member whose agent is outside the project on screen, and not on a missing one", async () => {
     renderAt();
-    await screen.findByRole("region", { name: "Research team" });
+    await screen.findByRole("group", { name: "Research, managers and workers" });
     expect(within(viewMemberOf("helper")).getByText("Not in Alpha Project")).toBeInTheDocument();
     expect(within(viewMemberOf("lead")).queryByText(/Not in/)).not.toBeInTheDocument();
     expect(within(viewMemberOf("gone")).queryByText(/Not in/)).not.toBeInTheDocument();
@@ -262,23 +263,31 @@ describe("the team view", () => {
   it("draws a team with no manager as its workers alone, with no line and nothing said", async () => {
     state.team = { ...makeTeam(), members: makeTeam().members.map((m) => ({ ...m, role: "worker" })) };
     renderAt();
-    const view = await screen.findByRole("region", { name: "Research team" });
+    const view = await screen.findByRole("group", { name: "Research, managers and workers" });
     expect(within(view).queryByRole("separator")).not.toBeInTheDocument();
     expect(within(view).queryByRole("list", { name: "Managers" })).not.toBeInTheDocument();
     expect(within(view).getByRole("button", { name: /Worker 3 members/ })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent(/no manager|add a manager/i);
   });
 
-  it("is not there when the team has no members", async () => {
+  it("draws nothing, hidden, when the team has no members, and grows the first one in when it comes", async () => {
     state.team = { ...makeTeam(), members: [] };
     renderAt();
     expect(await screen.findByText("No members yet")).toBeInTheDocument();
-    expect(document.querySelector("[data-team-view-panel]")).toBeNull();
+    // Kept mounted but out of sight, so the first member added is a grow-in and not a first draw.
+    const panel = document.querySelector<HTMLElement>("[data-team-view-panel]")!;
+    expect(panel.closest(".hidden")).not.toBeNull();
+    expect(document.querySelector("[data-team-view]")).toBeNull();
+    state.team = { ...current(), members: [member("lead", { role: "manager", title: "Head", position: 0, inProject: true })] };
+    teamsChanged();
+    await waitFor(() => viewMemberOf("lead"));
+    expect(viewMemberOf("lead").className).toMatch(/animate-in/);
+    expect(panel.closest(".hidden")).toBeNull();
   });
 
   it("redraws a member the team gains, as a change the runtime announces", async () => {
     renderAt();
-    await screen.findByRole("region", { name: "Research team" });
+    await screen.findByRole("group", { name: "Research, managers and workers" });
     state.team = { ...current(), members: [...current().members, member("beta", { role: "manager", position: 3, inProject: true })] };
     teamsChanged();
     await waitFor(() => viewMemberOf("beta"));

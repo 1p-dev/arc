@@ -9,7 +9,7 @@ import type { TeamMember } from "@/gateway/teamsApi";
 import { cn } from "@/lib/utils";
 import { MemberFace } from "./MemberFace";
 import { memberOutsideProject, roleLabel, type MemberAgent } from "./team-members";
-import { WARNING_TEXT } from "./warning-text";
+import { WARNING_TEXT } from "@/components/warning-text";
 
 /** A member's role, or Missing for an agent that no longer exists, as a chip. */
 export function RoleChip({ role, missing }: { role: string; missing: boolean }) {

@@ -1,9 +1,7 @@
 import { NamePopup, NamePopupText } from "@/components/name-popup";
 import { cn } from "@/lib/utils";
+import { WARNING_TEXT } from "@/components/warning-text";
 import type { OrgChartNode } from "./types";
-
-/** The warning tone a node's words wear when it is flagged, as the project notices' (ui-tokens). */
-const WARNING_TEXT = "text-[hsl(var(--tone-warning-fg))]";
 
 /** The face a node wears: its own, its icon, or its name's first letter, in a round box of the size the caller gives. */
 function NodeFace({ node, className }: { node: OrgChartNode; className: string }) {

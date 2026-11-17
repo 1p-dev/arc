@@ -50,8 +50,16 @@ function useFocusAfterRemoval(
   return setRemoved;
 }
 
-/** The sheet's state: open or closing, and the member it was opened on (none to add one). */
-type SheetState = { open: boolean; member: TeamMember | null };
+/**
+ * The sheet's state: open or closing, the member it was opened on (none to add one) and where from, so closing it
+ * gives focus back to the row or the member's tile in the team view that was pressed.
+ */
+type SheetState = { open: boolean; member: TeamMember | null; from: "row" | "view" };
+
+/** A member's tile in the team view, looked for in the section as the rows are. */
+function viewTile(root: HTMLElement | null, agentId: string): HTMLElement | null {
+  return Array.from(root?.querySelectorAll<HTMLElement>("[data-team-view-member]") ?? []).find((tile) => tile.getAttribute("data-team-view-member") === agentId) ?? null;
+}
 
 /**
  * The team's members, on its first tab: the heading with its count and Add
@@ -81,7 +89,7 @@ export function TeamMembers({
   const addRef = useRef<HTMLButtonElement>(null);
   const focusAfterRemoval = useFocusAfterRemoval(rootRef, addRef, team.members);
   const { add, addingIds, dialog } = useAddAgentToProject();
-  const [sheet, setSheet] = useState<SheetState>({ open: false, member: null });
+  const [sheet, setSheet] = useState<SheetState>({ open: false, member: null, from: "row" });
   const [confirming, setConfirming] = useState<TeamMember | null>(null);
 
   const choices = useMemo(() => {
@@ -101,7 +109,7 @@ export function TeamMembers({
     outside: project !== null && memberOutsideProject(member, agent),
   }));
 
-  const openSheet = (member: TeamMember | null) => setSheet({ open: true, member });
+  const openSheet = (member: TeamMember | null, from: SheetState["from"] = "row") => setSheet({ open: true, member, from });
   const removeMember = async (member: TeamMember): Promise<boolean> => {
     const index = team.members.findIndex((m) => m.agentId === member.agentId);
     try {
@@ -155,34 +163,34 @@ export function TeamMembers({
       ) : null}
       {total === 0 ? (
         <EmptyState icon={Users} title="No members yet" description="Add an agent to the team, then say what it is for here." />
-      ) : (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start">
-          <ul aria-label={`Members of ${team.name}`} className={cn(SECTION_LIST_CLASS, "overflow-hidden")}>
-            {rows.map(({ member, agent }) => (
-              <MemberRow
-                key={member.agentId}
-                member={member}
-                agent={agent}
-                project={project}
-                adding={addingIds.has(member.agentId)}
-                anyAdding={addingIds.size > 0}
-                onOpen={() => openSheet(member)}
-                onAddToProject={() => void add([{ id: member.agentId, name: agent.name }])}
-                onRemove={() => setConfirming(member)}
-              />
-            ))}
-          </ul>
-          <section aria-label="Team view" data-team-view-panel className="min-w-0 rounded-xl bg-card p-4 shadow-surface">
-            <TeamView
-              entries={viewEntries}
-              label={`${team.name} team`}
-              projectName={project}
-              scrollClassName="max-h-[36rem]"
-              onOpen={(agentId) => openSheet(team.members.find((member) => member.agentId === agentId) ?? null)}
+      ) : null}
+      {/* Kept mounted with no members, hidden, so the team view is there to grow in the first member added. */}
+      <div className={cn("grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start", total === 0 && "hidden")}>
+        <ul aria-label={`Members of ${team.name}`} className={cn(SECTION_LIST_CLASS, "overflow-hidden")}>
+          {rows.map(({ member, agent }) => (
+            <MemberRow
+              key={member.agentId}
+              member={member}
+              agent={agent}
+              project={project}
+              adding={addingIds.has(member.agentId)}
+              anyAdding={addingIds.size > 0}
+              onOpen={() => openSheet(member)}
+              onAddToProject={() => void add([{ id: member.agentId, name: agent.name }])}
+              onRemove={() => setConfirming(member)}
             />
-          </section>
+          ))}
+        </ul>
+        <div data-team-view-panel className="min-w-0 rounded-xl bg-card p-4 shadow-surface">
+          <TeamView
+            entries={viewEntries}
+            label={`${team.name}, managers and workers`}
+            projectName={project}
+            scrollClassName="max-h-[36rem]"
+            onOpen={(agentId) => openSheet(team.members.find((member) => member.agentId === agentId) ?? null, "view")}
+          />
         </div>
-      )}
+      </div>
       <MemberSheet
         open={sheet.open}
         onOpenChange={(open) => setSheet((current) => ({ ...current, open }))}
@@ -191,7 +199,11 @@ export function TeamMembers({
         roster={roster}
         choices={choices}
         onRemove={removeMember}
-        returnFocus={() => (sheet.member ? rowButton(rootRef.current, sheet.member.agentId) : addRef.current)}
+        returnFocus={() => {
+          if (!sheet.member) return addRef.current;
+          const row = rowButton(rootRef.current, sheet.member.agentId);
+          return sheet.from === "view" ? viewTile(rootRef.current, sheet.member.agentId) ?? row : row;
+        }}
       />
       <RemoveMemberDialog
         open={confirming !== null}

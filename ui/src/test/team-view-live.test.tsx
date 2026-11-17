@@ -114,14 +114,14 @@ beforeEach(() => {
 describe("the live view of one team", () => {
   it("draws the team it is given by id, read with the project on screen", async () => {
     renderIn(<LiveTeamView teamId="t1" />);
-    expect(await screen.findByRole("region", { name: "Research team" })).toBeInTheDocument();
+    expect(await screen.findByRole("group", { name: "Research, managers and workers" })).toBeInTheDocument();
     expect(tile("lead")).toHaveTextContent("Lead AgentHead");
     expect(state.getTeam).toHaveBeenCalledWith(gateway, "t1", "project-a");
   });
 
   it("grows a member in when a teams.changed for the team adds one, and not for another team's change", async () => {
     renderIn(<LiveTeamView teamId="t1" />);
-    await screen.findByRole("region", { name: "Research team" });
+    await screen.findByRole("group", { name: "Research, managers and workers" });
     state.team = makeTeam([member("lead", { role: "manager" }), member("beta", { role: "manager", position: 1 })]);
     const reads = state.getTeam.mock.calls.length;
     teamsChanged(["another-team"]);
@@ -134,9 +134,20 @@ describe("the live view of one team", () => {
     expect(tile("lead")!.className).not.toMatch(/animate-in/);
   });
 
+  it("grows the first member in when the team had none, as the tab or the chat first drew it empty", async () => {
+    state.team = makeTeam([]);
+    renderIn(<LiveTeamView teamId="t1" />);
+    expect(await screen.findByText("No members yet.")).toBeInTheDocument();
+    state.team = makeTeam([member("lead", { role: "manager", title: "Head" })]);
+    teamsChanged(["t1"]);
+    await waitFor(() => expect(tile("lead")).not.toBeNull());
+    expect(tile("lead")!.className).toMatch(/animate-in/);
+    expect(screen.queryByText("No members yet.")).not.toBeInTheDocument();
+  });
+
   it("redraws when a change names no team, which is every team", async () => {
     renderIn(<LiveTeamView teamId="t1" />);
-    await screen.findByRole("region", { name: "Research team" });
+    await screen.findByRole("group", { name: "Research, managers and workers" });
     state.team = makeTeam([member("lead", { role: "manager" }), member("beta", { role: "manager", position: 1 })]);
     teamsChanged([]);
     await waitFor(() => expect(tile("beta")).not.toBeNull());
@@ -146,16 +157,16 @@ describe("the live view of one team", () => {
     state.error = new TeamRefusalError("There is no team t1.", "team_not_found");
     renderIn(<LiveTeamView teamId="t1" />);
     expect(await screen.findByText("This team no longer exists.")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: /team$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /managers and workers$/ })).not.toBeInTheDocument();
   });
 
   it("drops a team it was drawing when a change finds it deleted", async () => {
     renderIn(<LiveTeamView teamId="t1" />);
-    await screen.findByRole("region", { name: "Research team" });
+    await screen.findByRole("group", { name: "Research, managers and workers" });
     state.error = new TeamRefusalError("There is no team t1.", "team_not_found");
     teamsChanged(["t1"]);
     expect(await screen.findByText("This team no longer exists.")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Research team" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Research, managers and workers" })).not.toBeInTheDocument();
   });
 
   it("says when the team has no members yet, so a team just made is not drawn as nothing", async () => {
@@ -167,7 +178,7 @@ describe("the live view of one team", () => {
   it("warns on a member whose agent is outside the project on screen", async () => {
     state.team = makeTeam([member("lead", { role: "manager" }), member("helper", { role: "manager", position: 1, inProject: false })]);
     renderIn(<LiveTeamView teamId="t1" />);
-    await screen.findByRole("region", { name: "Research team" });
+    await screen.findByRole("group", { name: "Research, managers and workers" });
     expect(within(tile("helper")!).getByText("Not in Alpha Project")).toBeInTheDocument();
     expect(within(tile("lead")!).queryByText(/Not in/)).not.toBeInTheDocument();
   });
@@ -187,7 +198,7 @@ describe("a team in a tab beside the chat", () => {
 
   it("grows a member in as the team changes", async () => {
     renderIn(<TeamTabBody teamId="t1" />);
-    await screen.findByRole("region", { name: "Research team" });
+    await screen.findByRole("group", { name: "Research, managers and workers" });
     state.team = makeTeam([member("lead", { role: "manager" }), member("beta", { role: "manager", position: 1 })]);
     teamsChanged(["t1"]);
     await waitFor(() => expect(tile("beta")).not.toBeNull());
@@ -198,7 +209,7 @@ describe("a team in the chat", () => {
   it("is the live view under a line with the team's name and size, and the two ways on", async () => {
     renderIn(<TeamChatSegment teamId="t1" />);
     const segment = document.querySelector<HTMLElement>('[data-team-chat="t1"]')!;
-    expect(await within(segment).findByRole("region", { name: "Research team" })).toBeInTheDocument();
+    expect(await within(segment).findByRole("group", { name: "Research, managers and workers" })).toBeInTheDocument();
     expect(within(segment).getByText("Research")).toBeInTheDocument();
     expect(within(segment).getByText("1 member")).toBeInTheDocument();
     expect(within(segment).getByRole("link", { name: /Team page/ })).toHaveAttribute("href", "/manage/teams/t1");
@@ -222,7 +233,7 @@ describe("a team in the chat", () => {
   it("has no tab to open without a chat to open it in, and keeps the link", async () => {
     state.sessionKey = undefined;
     renderIn(<TeamChatSegment teamId="t1" />);
-    await screen.findByRole("region", { name: "Research team" });
+    await screen.findByRole("group", { name: "Research, managers and workers" });
     expect(screen.queryByRole("button", { name: /Open in a tab/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Team page/ })).toBeInTheDocument();
   });

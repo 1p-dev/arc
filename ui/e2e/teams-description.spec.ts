@@ -2,12 +2,12 @@
  * A team's description and its projects, in a real browser (operator, 2026-11-13). The description is what agents
  * read when they choose who does the work, so it is markdown and stays off the page: the header shows the name, the
  * summary and one muted line, "Member of 1 project. Change", and the description is written in the Edit team sheet
- * as notes for agents, with a preview. In the member sheet, Reports to offers only the team's managers, and reads
- * "Add a manager", greyed out, in a team with none.
+ * as notes for agents, with a preview. The member sheet has a role and a title and no Reports to: a team has no
+ * reporting lines.
  *
  * Gateway-agnostic: the page is the teams gallery (ui/dev-cards/gallery-teams.tsx), the real team page over a fake
  * gateway: Research, led by Lead (a manager), with a description in markdown, and Writers, with no members
- * (`?team=writers`). With TEAMS_SHOTS_DIR set, the header, the Edit team sheet and the member sheet's Reports to are
+ * (`?team=writers`). With TEAMS_SHOTS_DIR set, the header, the Edit team sheet and the member sheet are
  * shot there, named by TEAMS_SHOTS_TAG, each before its first check, so the code before this change is shot too.
  * From ui/:
  *
@@ -83,7 +83,7 @@ test("Edit team writes the description as notes for agents in markdown, with a p
   await shoot(sheet, "edit-team-sheet-preview");
 });
 
-test("Reports to offers the team's managers, and reads Add a manager, greyed out, in a team with none", async ({ page }) => {
+test("the member sheet offers a role and a title, and no Reports to, in a team with managers and in one with none", async ({ page }) => {
   await page.goto(GALLERY);
   const sheet = await openSheet(page, page.locator("[data-team-members]").getByRole("button", { name: "Add member" }), "Add member");
   await sheet.getByRole("button", { name: "Agent Choose an agent" }).click();
@@ -91,15 +91,14 @@ test("Reports to offers the team's managers, and reads Add a manager, greyed out
   const picker = page.locator("[data-radix-popper-content-wrapper]").filter({ has: search });
   await picker.getByText("Atlas", { exact: true }).click();
   await expect(search).toHaveCount(0);
-  await sheet.getByRole("button", { name: "Reports to No one" }).click();
-  await expect(picker.getByText("Lead", { exact: true })).toBeVisible();
-  await shootTop(page, "member-reports-to-managers", 800);
+  await expect(sheet.getByRole("radio", { name: "Worker" })).toBeChecked();
+  await expect(sheet.getByLabel("Title")).toBeVisible();
+  await expect(sheet.getByText(/Reports to/)).toHaveCount(0);
+  await shootTop(page, "member-sheet-no-reports-to", 800);
 
   await page.goto(`${GALLERY}?team=writers`);
   await expect(page.getByRole("heading", { level: 1, name: "Writers" })).toBeVisible();
   const writers = await openSheet(page, page.locator("[data-team-members]").getByRole("button", { name: "Add member" }), "Add member");
-  await shoot(writers, "member-reports-to-none");
-  const reports = writers.getByRole("button", { name: "Reports to Add a manager" });
-  await expect(reports).toBeVisible();
-  await expect(reports).toBeDisabled();
+  await expect(writers.getByText(/Reports to|Add a manager/)).toHaveCount(0);
+  await shoot(writers, "member-sheet-team-without-manager");
 });

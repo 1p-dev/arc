@@ -206,7 +206,7 @@ describe("the Teams list is rows", () => {
     expect(row).toHaveTextContent("3 members");
     expect(row).toHaveTextContent("1 not in Alpha Project · 1 missing");
     expect(screen.queryByRole("button", { name: "Add member" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: /team$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: /managers and workers$/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Add to/)).not.toBeInTheDocument();
   });
 

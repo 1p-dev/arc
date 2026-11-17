@@ -1,4 +1,5 @@
 import { Network, PanelRight } from "lucide-react";
+import { memo } from "react";
 import { Link } from "react-router-dom";
 
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
@@ -53,7 +54,7 @@ function TeamChatHeader({ team, sessionKey }: { team: Team; sessionKey: string |
  */
 export function TeamChatCard({ teamId, sessionKey }: { teamId: string; sessionKey: string | undefined }) {
   return (
-    <div data-team-chat={teamId} className="my-2 flex max-w-full flex-col rounded-2xl bg-card p-3 shadow-surface">
+    <div data-team-chat={teamId} className="my-2 flex max-w-full flex-col rounded-xl bg-card p-3 shadow-surface">
       <LiveTeamView teamId={teamId} header={(team) => <TeamChatHeader team={team} sessionKey={sessionKey} />} scrollClassName="max-h-[22rem]" />
     </div>
   );
@@ -63,7 +64,7 @@ export function TeamChatCard({ teamId, sessionKey }: { teamId: string; sessionKe
  * A team the agent showed with `team_list` (`show: "chat"`), drawn under the call in the chat it was shown in. The agent
  * has its own tool for the same views (`team_list`'s `show`), so nothing here is the UI's alone.
  */
-export function TeamChatSegment({ teamId }: { teamId: string }) {
+export const TeamChatSegment = memo(function TeamChatSegment({ teamId }: { teamId: string }) {
   const { sessionKey } = useChatComposer();
   return <TeamChatCard teamId={teamId} sessionKey={sessionKey || undefined} />;
-}
+});

@@ -1,10 +1,12 @@
 import { AlertTriangle } from "lucide-react";
+import { useRef } from "react";
 
 import { NamePopup, NamePopupText } from "@/components/name-popup";
 import { cn } from "@/lib/utils";
 import { MemberFace } from "@/pages/teams/MemberFace";
 import { roleLabel } from "@/pages/teams/team-members";
-import { WARNING_TEXT } from "@/pages/teams/warning-text";
+import { WARNING_TEXT } from "@/components/warning-text";
+import { useKeepFocus } from "./focus-rescue";
 import type { TeamViewEntry } from "./types";
 import { growthClass, type Phase } from "./use-growth";
 
@@ -34,6 +36,8 @@ export function MemberTile({
   onOpen?: (agentId: string) => void;
 }) {
   const { agent } = entry;
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useKeepFocus(buttonRef, phase === "leaving");
   const missing = agent.kind === "missing";
   const role = roleWords(entry);
   const line = missing ? "Missing" : entry.title || role;
@@ -44,10 +48,11 @@ export function MemberTile({
       content={<NamePopupText name={agent.name} detail={entry.title ? `${entry.title} · ${role}` : role} warning={missing} />}
     >
       <button
+        ref={buttonRef}
         type="button"
         data-team-view-member={entry.agentId}
-        aria-hidden={phase === "leaving" ? true : undefined}
-        tabIndex={phase === "leaving" ? -1 : undefined}
+        // A member on its way out is out of the tab order and the accessibility tree at once.
+        {...(phase === "leaving" ? { inert: "" } : {})}
         className={cn(
           "flex w-[5.5rem] flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-center transition-colors duration-150 hover:bg-accent",
           growthClass(phase),

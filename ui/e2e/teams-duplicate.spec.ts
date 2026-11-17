@@ -2,7 +2,7 @@
  * Duplicate team, in a real browser (private-repo 1p/plans/arc/decisions/2026-nov/general.md, "A division or a
  * team clones in one step"; operator, 2026-11-13: "we should be able to clone a team easily", "so we can make
  * adjustments without changing teams for other divisions"). The copy has the same agents as members, in the same
- * roles, titles and chart, and keeps no link to the original, so a change to the copy leaves the original as it was.
+ * roles and titles, and keeps no link to the original, so a change to the copy leaves the original as it was.
  *
  * Gateway-agnostic: the page is the teams gallery (ui/dev-cards/gallery-teams.tsx), the real Teams pages over a fake
  * gateway whose `teams.duplicate` copies a team with copies of its members and refuses a name a team in its projects

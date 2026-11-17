@@ -47,7 +47,7 @@ async function open(browser, [, width, height, touch], url) {
   const errors = [];
   tab.on("pageerror", (error) => errors.push(String(error)));
   tab.on("console", (message) => message.type() === "error" && errors.push(message.text()));
-  await tab.goto(`${base}/dev-cards/${url}`, { waitUntil: "networkidle" });
+  await tab.goto(`${base}/dev-cards/${url}`, { waitUntil: "load", timeout: 120_000 });
   await tab.evaluate(() => document.fonts.ready);
   await tab.waitForTimeout(500);
   return { context, tab, errors };
@@ -74,6 +74,12 @@ const scrolls = (tab) =>
     return scroller ? scroller.scrollHeight - scroller.clientHeight : null;
   });
 
+// The dev server optimises its dependencies on the first request of each page and reloads once: warm each gallery up.
+for (const url of ["gallery-teams.html?team=solo", "gallery-team-view.html?surface=tab&team=solo", "gallery-org-chart.html"]) {
+  const { context } = await open(desktop, SIZES[0], url);
+  await context.close();
+}
+
 for (const size of SIZES) {
   const [sizeName] = size;
   const browser = size[3] ? phone : desktop;
@@ -82,7 +88,7 @@ for (const size of SIZES) {
     for (const team of TEAMS) {
       const label = `page ${team} ${sizeName} ${theme}`;
       const { context, tab, errors } = await open(browser, size, `gallery-teams.html?team=${team}&theme=${theme}`);
-      await tab.waitForSelector("[data-team-view]");
+      await tab.waitForSelector("[data-team-view]", { timeout: 60_000 });
       await tab.screenshot({ path: path.join(out, `page-${team}-${sizeName}-${theme}.png`), fullPage: true });
       const over = await scrolls(tab);
       measured[label] = { scrollRange: over };
@@ -100,7 +106,7 @@ for (const size of SIZES) {
       for (const surface of ["tab", "chat"]) {
         const label = `${surface} ${team} ${sizeName} ${theme}`;
         const { context, tab, errors } = await open(browser, size, `gallery-team-view.html?surface=${surface}&team=${team}&theme=${theme}&width=${size[3] ? 358 : 720}`);
-        await tab.waitForSelector("[data-team-view]");
+        await tab.waitForSelector("[data-team-view]", { timeout: 60_000 });
         await tab.screenshot({ path: path.join(out, `${surface}-${team}-${sizeName}-${theme}.png`) });
         const over = await scrolls(tab);
         measured[label] = { scrollRange: over };
@@ -130,7 +136,7 @@ for (const size of SIZES) {
 {
   const size = SIZES[0];
   const { context, tab, errors } = await open(desktop, size, "gallery-team-view.html?surface=tab&team=six&theme=light");
-  await tab.waitForSelector("[data-team-view]");
+  await tab.waitForSelector("[data-team-view]", { timeout: 60_000 });
   const count = () => tab.locator("[data-team-view-member]").count();
   const before = await count();
   await tab.evaluate(() => window.__teamsGallery.addMember("six", "gil", "manager", "Head of finance"));
@@ -152,8 +158,8 @@ for (const size of SIZES) {
 {
   const context = await desktop.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const tab = await context.newPage();
-  await tab.goto(`${base}/dev-cards/gallery-team-view.html?surface=tab&team=six&theme=light`, { waitUntil: "networkidle" });
-  await tab.waitForSelector("[data-team-view]");
+  await tab.goto(`${base}/dev-cards/gallery-team-view.html?surface=tab&team=six&theme=light`, { waitUntil: "load", timeout: 120_000 });
+  await tab.waitForSelector("[data-team-view]", { timeout: 60_000 });
   await tab.evaluate(() => window.__teamsGallery.addMember("six", "hal", "manager", "Head of legal"));
   await tab.waitForSelector('[data-team-view-member="hal"]');
   const cls = await tab.evaluate(() => document.querySelector('[data-team-view-member="hal"]')?.className ?? "");

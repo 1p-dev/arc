@@ -1,9 +1,10 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { LabelledDivider } from "@/components/chat-settings/LabelledDivider";
 import { NamePopupGroup } from "@/components/name-popup";
 import { OverlayScrollbar } from "@/components/OverlayScrollbar";
 import { cn } from "@/lib/utils";
+import { FocusRescueProvider } from "./focus-rescue";
 import { MemberTile } from "./MemberTile";
 import { RoleGroupStack } from "./RoleGroupStack";
 import { groupTeam } from "./team-groups";
@@ -13,7 +14,7 @@ import { useGrowth, type Phase } from "./use-growth";
 export type TeamViewProps = {
   /** The members: the view never reads a team, a page or the gateway. */
   entries: readonly TeamViewEntry[];
-  /** The view's name for a screen reader ("Research team"). */
+  /** The view's name for a screen reader ("Research, managers and workers"). */
   label: string;
   /** The project the members are checked against, for the words of a warning; null when they are not. */
   projectName?: string | null;
@@ -39,10 +40,15 @@ export type TeamViewProps = {
  */
 export function TeamView({ entries, label, projectName = null, onOpen, scrollClassName, className }: TeamViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const rescueFocus = useCallback(() => rootRef.current?.focus({ preventScroll: true }), []);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const grown = useGrowth(entries, (entry) => entry.agentId);
   const phases = new Map<string, Phase>(grown.map((g) => [g.key, g.phase]));
   const { managers, groups } = groupTeam(grown.map((g) => g.item));
+  // With no one to draw, the view stays mounted and draws nothing, so the first member added grows in and the last
+  // one removed leaves (a view that mounted with its first member would draw it settled).
+  if (managers.length === 0 && groups.length === 0) return null;
 
   const toggle = (group: string) =>
     setOpened((current) => {
@@ -53,39 +59,42 @@ export function TeamView({ entries, label, projectName = null, onOpen, scrollCla
 
   return (
     <NamePopupGroup>
-      <div className={cn("relative min-h-0 min-w-0", className)}>
-        {/* The scroller paints the surface's own tone, so its text keeps ClearType (ui-performance, "Scrollers"). */}
-        <div ref={scrollRef} className={cn("scrollbar-none overflow-y-auto overscroll-contain bg-card", scrollClassName)}>
-          <section aria-label={label} data-team-view className="flex flex-col gap-3 p-1">
-            {managers.length > 0 ? (
-              <ul aria-label="Managers" className="flex flex-wrap justify-center gap-1">
-                {managers.map((entry) => (
-                  <li key={entry.agentId}>
-                    <MemberTile entry={entry} phase={phases.get(entry.agentId) ?? "settled"} projectName={projectName} onOpen={onOpen} />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {managers.length > 0 && groups.length > 0 ? <LabelledDivider label="Workers" data-team-view-divider="" /> : null}
-            {groups.length > 0 ? (
-              <ul aria-label="Workers" className="flex flex-wrap items-start justify-center gap-1">
-                {groups.map((group) => (
-                  <RoleGroupStack
-                    key={group.label}
-                    group={group}
-                    open={opened.has(group.label)}
-                    onToggle={() => toggle(group.label)}
-                    phases={phases}
-                    projectName={projectName}
-                    onOpenMember={onOpen}
-                  />
-                ))}
-              </ul>
-            ) : null}
-          </section>
+      <FocusRescueProvider value={rescueFocus}>
+        <div className={cn("relative min-h-0 min-w-0", className)}>
+          {/* The scroller paints the surface's own tone, so its text keeps ClearType (ui-performance, "Scrollers"). */}
+          <div ref={scrollRef} className={cn("scrollbar-none overflow-y-auto overscroll-contain bg-card", scrollClassName)}>
+            {/* A group, not a landmark: a chat can hold many of these. Focus is sent here when the member holding it leaves. */}
+            <div ref={rootRef} role="group" aria-label={label} tabIndex={-1} data-team-view className="flex flex-col gap-3 p-1">
+              {managers.length > 0 ? (
+                <ul aria-label="Managers" className="flex flex-wrap justify-center gap-1">
+                  {managers.map((entry) => (
+                    <li key={entry.agentId}>
+                      <MemberTile entry={entry} phase={phases.get(entry.agentId) ?? "settled"} projectName={projectName} onOpen={onOpen} />
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {managers.length > 0 && groups.length > 0 ? <LabelledDivider label="Workers" data-team-view-divider="" /> : null}
+              {groups.length > 0 ? (
+                <ul aria-label="Workers" className="flex flex-wrap items-start justify-center gap-1">
+                  {groups.map((group) => (
+                    <RoleGroupStack
+                      key={group.label}
+                      group={group}
+                      open={opened.has(group.label)}
+                      onToggle={() => toggle(group.label)}
+                      phases={phases}
+                      projectName={projectName}
+                      onOpenMember={onOpen}
+                    />
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          </div>
+          <OverlayScrollbar scrollRef={scrollRef} axis="y" />
         </div>
-        <OverlayScrollbar scrollRef={scrollRef} axis="y" />
-      </div>
+      </FocusRescueProvider>
     </NamePopupGroup>
   );
 }

@@ -61,7 +61,7 @@ function TeamProjectsLine({ team, onChange }: { team: Team; onChange: () => void
  * page): the back button and the menu at the top, the team's name as its first
  * tab and Projects beside it. The first tab is the team: its name, summary and
  * Edit team, with the line of its projects under the summary, then its members
- * with the chart beside them. The team's description is not shown: it is
+ * with the team view beside them. The team's description is not shown: it is
  * markdown written for agents, edited in the Edit team sheet. Once the team is
  * on screen it stays there: a failed refresh or a connection blip never swaps
  * it for an error or a loading state, which would unmount a sheet being typed

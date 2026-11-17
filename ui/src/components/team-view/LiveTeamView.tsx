@@ -41,11 +41,9 @@ export function LiveTeamView({
   return (
     <div data-team-live="ready" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       {header?.(team)}
-      {entries.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No members yet.</p>
-      ) : (
-        <TeamView entries={entries} label={`${team.name} team`} projectName={projectName} scrollClassName={scrollClassName} className={className} />
-      )}
+      {entries.length === 0 ? <p className="text-sm text-muted-foreground">No members yet.</p> : null}
+      {/* Mounted with no members too, drawing nothing, so the first member added grows in. */}
+      <TeamView entries={entries} label={`${team.name}, managers and workers`} projectName={projectName} scrollClassName={scrollClassName} className={className} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -12,6 +13,7 @@ import {
 } from "react";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { WARNING_TEXT } from "@/components/warning-text";
 import { cn } from "@/lib/utils";
 import { keyboardFocusOnly, NAME_POPUP_DELAY_MS } from "./name-popup-intent";
 
@@ -54,6 +56,9 @@ export function NamePopup({
   const shown = useContext(ShownContext);
   const shownOnPress = useRef(false);
   if (!shown) throw new Error("NamePopup needs a NamePopupGroup around it.");
+  const { set } = shown;
+  // A tile that leaves with its popup open takes the popup with it: one that comes back must not open by itself.
+  useEffect(() => () => set((current) => (current === id ? null : current)), [id, set]);
   const open = shown.id === id;
   return (
     <Tooltip
@@ -93,7 +98,7 @@ export function NamePopupText({ name, detail, warning = false }: { name: string;
     <>
       <p className="break-words text-sm font-medium text-foreground">{name}</p>
       {detail ? (
-        <p className={cn("text-xs", warning ? "text-[hsl(var(--tone-warning-fg))]" : "text-muted-foreground")}>{detail}</p>
+        <p className={cn("text-xs", warning ? WARNING_TEXT : "text-muted-foreground")}>{detail}</p>
       ) : null}
     </>
   );

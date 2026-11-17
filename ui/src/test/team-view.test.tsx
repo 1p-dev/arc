@@ -45,7 +45,7 @@ afterEach(() => {
 describe("managers above a dividing line, workers below it", () => {
   it("draws the managers, a line named Workers, and the workers' groups, in that order", () => {
     render(<TeamView entries={[entry("ada", { role: "manager", title: "Lead" }), ...many("worker", 2, 1)]} label="Research team" />);
-    const view = screen.getByRole("region", { name: "Research team" });
+    const view = screen.getByRole("group", { name: "Research team" });
     const order = [...view.querySelectorAll('[aria-label="Managers"], [role="separator"], [aria-label="Workers"]')].map((el) => el.getAttribute("role") ?? el.getAttribute("aria-label"));
     expect(order).toEqual(["Managers", "separator", "Workers"]);
     expect(within(view).getByRole("separator", { name: "Workers" })).toBeInTheDocument();
@@ -91,11 +91,11 @@ describe("the workers are stacked in groups by role", () => {
     expect(screen.queryByRole("list", { name: "Worker members" })).not.toBeInTheDocument();
   });
 
-  it("opens and closes from the keyboard, as a button does", () => {
+  it("is a native button, so Enter and Space press it, and the press toggles it", () => {
     render(<TeamView entries={many("worker", 2)} label="t" />);
     const stack = screen.getByRole("button", { name: /^Worker 2 members/ });
-    // A native button: Enter and Space are its click.
     expect(stack.tagName).toBe("BUTTON");
+    expect(stack).toHaveAttribute("type", "button");
     fireEvent.click(stack);
     expect(stack).toHaveAttribute("aria-expanded", "true");
   });
@@ -202,7 +202,7 @@ describe("a member added while the view is open grows in, and a removed one leav
     expect(tile("bo")!.className).toMatch(/animate-in/);
     expect(tile("bo")!.className).toMatch(/motion-reduce:animate-none/);
     expect(tile("ada")!.className, "the rest does not move").not.toMatch(/animate-in/);
-    wait(ENTER_MS);
+    wait(ENTER_MS + 5);
     expect(tile("bo")!.className, "so reopening a group never plays it again").not.toMatch(/animate-in/);
   });
 
@@ -212,9 +212,8 @@ describe("a member added while the view is open grows in, and a removed one leav
     rerender(<TeamView entries={[both[0]]} label="t" />);
     expect(tile("bo")).not.toBeNull();
     expect(tile("bo")!.className).toMatch(/animate-out/);
-    expect(tile("bo")).toHaveAttribute("aria-hidden", "true");
-    expect(tile("bo")).toHaveAttribute("tabindex", "-1");
-    wait(EXIT_MS);
+    expect(tile("bo"), "inert: out of the tab order and the accessibility tree at once").toHaveAttribute("inert");
+    wait(EXIT_MS + 5);
     expect(tile("bo")).toBeNull();
   });
 
@@ -223,14 +222,12 @@ describe("a member added while the view is open grows in, and a removed one leav
     rerender(<TeamView entries={many("worker", 4)} label="t" />);
     const stack = screen.getByRole("button", { name: /^Worker 4 members/ });
     expect([...stack.querySelectorAll("img")].map((img) => img.getAttribute("src"))).toEqual(["/avatars/worker1.png", "/avatars/worker2.png", "/avatars/worker3.png"]);
-    // Two leave: the count is already the two that stay, and the group of one that follows shows its member.
+    // Two leave: the count is already the two that stay, and the group of one that follows shows its member alone.
     rerender(<TeamView entries={many("worker", 2)} label="t" />);
     expect(screen.getByRole("button", { name: /^Worker 2 members/ })).toBeInTheDocument();
     rerender(<TeamView entries={many("worker", 1)} label="t" />);
     expect(tile("worker0")).not.toBeNull();
-    expect(tile("worker1")!.className).toMatch(/animate-out/);
-    wait(EXIT_MS);
-    expect(tile("worker1")).toBeNull();
+    expect(tile("worker1"), "one that was only a face in the stack goes with it, not as a tile to leave").toBeNull();
     expect(screen.queryByRole("button", { name: /members/ })).not.toBeInTheDocument();
   });
 
@@ -246,5 +243,99 @@ describe("a member added while the view is open grows in, and a removed one leav
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("a press on a touch screen or a mouse, which reads the popup before Radix closes it", () => {
+  it("shows the popup on a press and hides it on the next, as a pointer makes them (detail 1)", () => {
+    render(<TeamView entries={[entry("ada", { role: "manager", title: "Lead" })]} label="t" />);
+    fireEvent.pointerDown(tile("ada")!);
+    fireEvent.click(tile("ada")!, { detail: 1 });
+    wait(1);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Lead · Manager");
+    fireEvent.pointerDown(tile("ada")!);
+    fireEvent.click(tile("ada")!, { detail: 1 });
+    expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
+  });
+
+  it("hides a popup that rest opened when the member is pressed, rather than showing it again", () => {
+    render(<TeamView entries={[entry("ada", { role: "manager", title: "Lead" })]} label="t" />);
+    fireEvent.pointerMove(tile("ada")!);
+    wait(NAME_POPUP_DELAY_MS);
+    wait(1);
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+    fireEvent.pointerDown(tile("ada")!);
+    fireEvent.click(tile("ada")!, { detail: 1 });
+    expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
+  });
+
+  it("does not open by itself for a member that left with its popup open and comes back", () => {
+    const ada = entry("ada", { role: "manager", title: "Lead" });
+    const bo = entry("bo", { role: "manager", position: 1 });
+    const { rerender } = render(<TeamView entries={[ada, bo]} label="t" />);
+    fireEvent.click(tile("bo")!);
+    wait(1);
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+    rerender(<TeamView entries={[ada]} label="t" />);
+    wait(EXIT_MS + 5);
+    expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
+    rerender(<TeamView entries={[ada, bo]} label="t" />);
+    expect(screen.queryAllByRole("tooltip")).toHaveLength(0);
+  });
+});
+
+describe("the first member grows in and the last one leaves, because the view stays mounted", () => {
+  it("draws nothing for a team with no one, and grows the first member in when it comes", () => {
+    const { container, rerender } = render(<TeamView entries={[]} label="t" />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<TeamView entries={[entry("ada", { role: "manager" })]} label="t" />);
+    expect(tile("ada")!.className).toMatch(/animate-in/);
+  });
+
+  it("lets the last member leave before the view is empty", () => {
+    const { container, rerender } = render(<TeamView entries={[entry("ada", { role: "manager" })]} label="t" />);
+    rerender(<TeamView entries={[]} label="t" />);
+    expect(tile("ada")!.className).toMatch(/animate-out/);
+    wait(EXIT_MS + 5);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("ends each member's phase at its own time: a later change does not extend an earlier exit", () => {
+    const [a, b, c] = ["a", "b", "c"].map((id, i) => entry(id, { role: "manager", position: i }));
+    const { rerender } = render(<TeamView entries={[a, b, c]} label="t" />);
+    rerender(<TeamView entries={[a, c]} label="t" />);
+    wait(EXIT_MS - 50);
+    rerender(<TeamView entries={[a]} label="t" />);
+    wait(60);
+    expect(tile("b"), "b's own 150ms have run, whatever came later").toBeNull();
+    expect(tile("c")).not.toBeNull();
+    wait(EXIT_MS);
+    expect(tile("c")).toBeNull();
+  });
+});
+
+describe("keyboard focus stays in the view when the member holding it leaves", () => {
+  it("moves to the view when the focused member is removed", () => {
+    const both = [entry("ada", { role: "manager" }), entry("bo", { role: "manager", position: 1 })];
+    const { rerender } = render(<TeamView entries={both} label="Research" />);
+    tile("bo")!.focus();
+    expect(tile("bo")).toHaveFocus();
+    rerender(<TeamView entries={[both[0]]} label="Research" />);
+    expect(screen.getByRole("group", { name: "Research" })).toHaveFocus();
+  });
+
+  it("moves to the view when the stack holding it stops being one", () => {
+    const { rerender } = render(<TeamView entries={many("worker", 2)} label="Research" />);
+    screen.getByRole("button", { name: /^Worker 2 members/ }).focus();
+    rerender(<TeamView entries={many("worker", 1)} label="Research" />);
+    expect(screen.getByRole("group", { name: "Research" })).toHaveFocus();
+  });
+
+  it("leaves focus where it is when the member that goes does not hold it", () => {
+    const both = [entry("ada", { role: "manager" }), entry("bo", { role: "manager", position: 1 })];
+    const { rerender } = render(<TeamView entries={both} label="Research" />);
+    tile("ada")!.focus();
+    rerender(<TeamView entries={[both[0]]} label="Research" />);
+    expect(tile("ada")).toHaveFocus();
   });
 });

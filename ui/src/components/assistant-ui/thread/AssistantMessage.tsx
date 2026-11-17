@@ -263,7 +263,7 @@ function useMessageSegments(message: MessageState) {
       }
       // A team the agent showed in the chat draws live under its call, once the result says so: a call still running,
       // a list, a team shown in a tab and a refused call draw nothing extra.
-      if (part.toolName === TEAM_LIST_TOOL) {
+      if (part.toolName === TEAM_LIST_TOOL && args.show === "chat") {
         const teamId = readShownTeamId(part.result);
         if (teamId) push({ kind: "team-view", key: `team-view:${key}`, teamId });
       }

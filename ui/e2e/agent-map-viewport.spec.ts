@@ -1,6 +1,6 @@
 /**
  * The chat's agent map (the helpers map, `TeamTreeModal`) in a real browser, after its viewport moved into the shared
- * `PanViewport` that the team chart now uses too (operator, 2026-11-13). The map must look and behave as it did: a
+ * `PanViewport` that the org chart now uses too (operator, 2026-11-13). The map must look and behave as it did: a
  * small team's map fits its dialog with nothing to scroll and the tree in the middle; a team larger than the window
  * caps the dialog and opens on the open chat, centred both ways; a drag on the board pans it; a press on a face is the
  * face's own click. Every test here passed before the move as well: they pin that it changed nothing.

@@ -1,5 +1,5 @@
 /**
- * What the specs of a `PanViewport` surface (the agent map, the team chart) share: where a box's middle is, and a
+ * What the specs of a `PanViewport` surface (the agent map, the org chart) share: where a box's middle is, and a
  * point on the board between the nodes, where a grab starts, since a press on a node is the node's own.
  */
 import type { Locator } from "@playwright/test";

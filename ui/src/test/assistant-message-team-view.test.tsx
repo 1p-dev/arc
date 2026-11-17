@@ -130,7 +130,26 @@ describe("every other team_list call draws as it did", () => {
     expect(captured.teams).toHaveLength(0);
     cleanup();
     testState.threadRunning = false;
-    renderParts([{ type: "text", text: "Tried." }, teamList("call-err", shown(), { isError: true, result: JSON.stringify({ error: "refused" }) })], "reply-error");
+    renderParts([{ type: "text", text: "Tried." }, teamList("call-err", JSON.stringify({ error: "refused" }), { isError: true })], "reply-error");
+    expect(captured.teams).toHaveLength(0);
+  });
+
+  it("draws the rule between messages around a call that showed nothing, as it does around any other call", () => {
+    renderParts(
+      [
+        { type: "text", text: "First." },
+        teamList("call-list", JSON.stringify({ teams: [TEAM] }), { args: {}, messageStart: true }),
+        { type: "text", text: "Second.", messageStart: true },
+      ],
+      "reply-rule",
+    );
+    expect(captured.teams).toHaveLength(0);
+    expect(screen.getAllByRole("separator")).toHaveLength(1);
+  });
+
+  it("does not read the result of a call that did not ask to show a team in the chat", () => {
+    // `show` is in the call's arguments: a call without it is never parsed for a shown team.
+    renderParts([teamList("call-noshow", shown(), { args: { team_id: TEAM.id } })], "reply-noshow");
     expect(captured.teams).toHaveLength(0);
   });
 
