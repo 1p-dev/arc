@@ -12,6 +12,7 @@ import { prependHostRules } from "../../plugins/operator-extensions/first-prompt
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
+import { readHarnessKeyRefs, type HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import { harnessManagerName } from "../harness-manager.js";
 import { requireAcpBackendWhenReady } from "../runtime/backend-startup.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
@@ -999,6 +1000,7 @@ export class AcpSessionManager {
                   withHarnessFirstPromptBrief(input.text, {
                     managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
                     connected: connectedToPlayerOneMcp,
+                    keys: this.harnessKeysOf(input.cfg, sessionKey),
                   }),
                   operatorPackages,
                 )
@@ -2171,6 +2173,11 @@ export class AcpSessionManager {
     const readEntry = (key: string) => this.deps.readSessionEntry({ cfg, sessionKey: key })?.entry;
     const manager = harnessSessionStarter(readEntry(sessionKey));
     return manager ? harnessManagerName(manager, readEntry) : undefined;
+  }
+
+  /** The keys this session was started with (`teammate` start, `keys`): ids and variable names, never values. */
+  private harnessKeysOf(cfg: PlayerOneConfig, sessionKey: string): HarnessKeyRef[] {
+    return readHarnessKeyRefs(this.deps.readSessionEntry({ cfg, sessionKey })?.entry?.harnessKeys);
   }
 
   /** Connects the session to Player One's MCP when it should be; see `connectHarnessSessionMcp`. */

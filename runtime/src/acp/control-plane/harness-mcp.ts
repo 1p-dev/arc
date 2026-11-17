@@ -25,6 +25,7 @@ import {
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
 import { MCP_HTTP_PATH } from "../../mcp-server/path.js";
 import { buildHarnessManagerModelMarker } from "../../sessions/team-chat.js";
+import type { HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import type { AcpRuntime } from "../runtime/types.js";
 
 const log = createSubsystemLogger("mcp");
@@ -112,15 +113,36 @@ export function harnessManagerBrief(managerName: string): string {
 }
 
 /**
- * A session's first task, led by who its manager is when it has one and, when
- * it is connected, by the line that tells it how to report.
+ * The keys a harness was started with, said once on its first prompt: each is
+ * a file, named by the environment variable that holds its path, never by its
+ * value, which the prompt does not have. The path changes every turn, so the
+ * variable is read each time. The harness is told to hand the path to the tool
+ * that needs the key and to put what is inside nowhere, to anyone, its manager
+ * included: a manager that asked to be sent the value would be the one route
+ * the Vault's redaction does not see (`manager_respond`).
+ */
+export function harnessKeysBrief(keys: readonly HarnessKeyRef[]): string {
+  const named = keys.map((key) => `${key.env} (${key.label})`).join(", ");
+  return (
+    `You were started with ${keys.length === 1 ? "a key" : "keys"} you need, kept as ${keys.length === 1 ? "a file" : "files"}. ` +
+    `The environment variable${keys.length === 1 ? "" : "s"} below ${keys.length === 1 ? "holds" : "hold"} the path of each file, and the path changes every turn, so read the variable each time you need it: ${named}. ` +
+    "Give the path to the tool that needs the key. Never print, quote, copy or send what is inside a file, to anyone, in any message, your manager included. " +
+    `A file exists only while a turn of yours runs${keys.length === 1 ? "" : ", and a key you no longer have is said so in that turn's prompt"}.`
+  );
+}
+
+/**
+ * A session's first task, led by who its manager is when it has one, by the
+ * keys it reads as files when it was started with any, and, when it is
+ * connected, by the line that tells it how to report.
  */
 export function withHarnessFirstPromptBrief(
   task: string,
-  params: { managerName: string | undefined; connected: boolean },
+  params: { managerName: string | undefined; connected: boolean; keys?: readonly HarnessKeyRef[] },
 ): string {
   const lead = [
     params.managerName ? harnessManagerBrief(params.managerName) : undefined,
+    params.keys && params.keys.length > 0 ? harnessKeysBrief(params.keys) : undefined,
     params.connected ? MANAGER_RESPOND_BRIEF : undefined,
   ].filter((line): line is string => Boolean(line));
   return lead.length > 0 ? `${lead.join("\n")}\n\n${task}` : task;

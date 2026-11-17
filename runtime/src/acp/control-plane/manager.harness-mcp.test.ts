@@ -17,7 +17,15 @@ import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHand
  */
 
 const hoisted = vi.hoisted(() => ({
-  store: new Map<string, { spawnedBy?: string; label?: string; acp?: SessionAcpMeta }>(),
+  store: new Map<
+    string,
+    {
+      spawnedBy?: string;
+      label?: string;
+      acp?: SessionAcpMeta;
+      harnessKeys?: Array<{ itemId: string; env: string; label: string }>;
+    }
+  >(),
   requireAcpRuntimeBackendMock: vi.fn(),
 }));
 
@@ -208,6 +216,30 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(sent[0]).toContain(
       '[From your manager "Roll 50 test arc", who started you and directs this work. Not the operator.]',
     );
+    expect(sent[1]).toBe("now the docs");
+  });
+
+  it("names the keys a session was started with on its first prompt, by variable and never by value, and once", async () => {
+    hoisted.store.set(KEY, {
+      spawnedBy: STARTER,
+      harnessKeys: [
+        { itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" },
+        { itemId: "item-2", env: "P1_KEY_FILE_DOCS_TOKEN", label: "Docs token" },
+      ],
+    });
+    const { sent } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+    await turn(manager, "now the docs");
+
+    expect(sent[0]).toContain("P1_KEY_FILE_DEPLOY_TOKEN (Deploy token), P1_KEY_FILE_DOCS_TOKEN (Docs token)");
+    expect(sent[0]).toContain("your manager included");
+    // Between who the manager is and how to report, ahead of the task; nothing of the item itself.
+    const text = sent[0] ?? "";
+    expect(text.indexOf("Your manager is")).toBeLessThan(text.indexOf("P1_KEY_FILE_DEPLOY_TOKEN"));
+    expect(text.indexOf("P1_KEY_FILE_DEPLOY_TOKEN")).toBeLessThan(text.indexOf(MANAGER_RESPOND_BRIEF));
+    expect(text).not.toContain("item-1");
     expect(sent[1]).toBe("now the docs");
   });
 
