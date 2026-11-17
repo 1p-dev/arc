@@ -155,6 +155,20 @@ export function isTerminalLifecycleEvent(event: { stream: string; data: Record<s
 }
 
 /**
+ * Set on a run's `end` when its turn was cut short on purpose (a stop, a newer
+ * message, its chat moved to the Trash) or never ran (`commands/agent.ts`, a
+ * coding harness's turn). Such an end is no answer, so a relay that reports
+ * the run to another session says nothing of it: whoever cut it says what
+ * happened (`agents/acp-spawn-parent-stream.ts`).
+ */
+export const CUT_SHORT_LIFECYCLE_FIELD = "cutShort";
+
+/** The run's `end`, for a turn cut short on purpose (`CUT_SHORT_LIFECYCLE_FIELD`). */
+export function isCutShortLifecycleEnd(event: { stream: string; data: Record<string, unknown> }): boolean {
+  return event.stream === "lifecycle" && event.data.phase === "end" && event.data[CUT_SHORT_LIFECYCLE_FIELD] === true;
+}
+
+/**
  * Hold a run's terminal lifecycle error until its user turn is durable. Inner
  * runners can discover failure before the command boundary has finished its
  * transcript recovery; releasing the event afterwards keeps the system error

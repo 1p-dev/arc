@@ -2,7 +2,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../config/sessions/paths.js";
-import { onAgentEvent } from "../infra/agent-events.js";
+import { isCutShortLifecycleEnd, onAgentEvent } from "../infra/agent-events.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 import { noteManagerTold } from "./session-told.js";
 
@@ -415,6 +415,15 @@ export function startAcpSpawnParentStreamRelay(params: {
 
     const phase = toTrimmedString((event.data as { phase?: unknown } | undefined)?.phase);
     logEvent("lifecycle", { phase: phase ?? "unknown", data: event.data });
+    // A turn cut short on purpose is no answer, and saying it completed is
+    // wrong: whoever cut it says what happened (a stop, the Trash's closed
+    // line, the turn that replaced it). Roll 121 on mai: a harness chat moved
+    // to the Trash mid-turn sent its manager the closed line and then an empty
+    // "claude run completed.".
+    if (isCutShortLifecycleEnd(event)) {
+      dispose();
+      return;
+    }
     if (phase === "end") {
       flushPending();
       const startedAt = toFiniteNumber((event.data as { startedAt?: unknown } | undefined)?.startedAt);

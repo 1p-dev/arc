@@ -1,6 +1,6 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { emitAgentEvent } from "../infra/agent-events.js";
+import { CUT_SHORT_LIFECYCLE_FIELD, emitAgentEvent } from "../infra/agent-events.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 
 const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
@@ -380,6 +380,34 @@ describe("startAcpSpawnParentStreamRelay", () => {
     expect(texts[0]).toContain("claude run completed.");
     expect(texts[0]).toContain("the answer");
     relay.dispose();
+  });
+
+  // Roll 121 on mai: a harness chat moved to the Trash mid-turn sent its
+  // manager the closed line and then an empty "claude run completed.".
+  it("says nothing of a turn cut short on purpose, and ends the relay", () => {
+    const onDispose = vi.fn();
+    startAcpSpawnParentStreamRelay({
+      runId: "run-cut",
+      parentSessionKey: "agent:pip:aa:parent-cut",
+      childSessionKey: "agent:claude:acp:child-cut",
+      agentId: "claude",
+      streamProgress: false,
+      onDispose,
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+    });
+
+    emitAgentEvent({ runId: "run-cut", stream: "assistant", data: { delta: "Half an answ" } });
+    emitAgentEvent({
+      runId: "run-cut",
+      stream: "lifecycle",
+      data: { phase: "end", [CUT_SHORT_LIFECYCLE_FIELD]: true },
+    });
+
+    expect(collectedTexts()).toEqual([]);
+    expect(onDispose).toHaveBeenCalledTimes(1);
+    // Ended: a later end of the same run is not told either.
+    emitAgentEvent({ runId: "run-cut", stream: "lifecycle", data: { phase: "end" } });
+    expect(collectedTexts()).toEqual([]);
   });
 
   it("marks an over-long final message as truncated", () => {

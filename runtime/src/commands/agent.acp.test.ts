@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import * as acpManagerModule from "../acp/control-plane/manager.js";
 import { AcpRuntimeError } from "../acp/runtime/errors.js";
+import { startAcpSpawnParentStreamRelay } from "../agents/acp-spawn-parent-stream.js";
 import * as embeddedModule from "../agents/pi-embedded.js";
 import { createSessionInputQueueStore } from "../agents/session-input/store.js";
 import * as guardModule from "../agents/session-tool-result-guard-wrapper.js";
@@ -653,6 +654,67 @@ describe("agentCommand ACP runtime routing", () => {
 
       await agentCommand({ message: "are you there?", sessionKey: "agent:codex:acp:test", deliver: false }, runtime);
       expect(runTurn).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // Roll 121 on mai: a harness chat moved to the Trash mid-turn told its manager
+  // the closed line, and the spawn's relay then told it an empty "claude run
+  // completed." for the cut turn. The relay is real here; its delivery is mocked.
+  describe("the spawn's relay to the harness's manager", () => {
+    const relayed = () => deliverSystemSessionInputMock.mock.calls.map((call) => call[0] as { input: { text: string } });
+    async function runUnderSpawnRelay(turn: () => Promise<void>) {
+      const relay = startAcpSpawnParentStreamRelay({
+        runId: "acp-spawn-run",
+        parentSessionKey: "agent:pip:main",
+        childSessionKey: "agent:codex:acp:test",
+        agentId: "codex",
+        emitStartNotice: false,
+        streamProgress: false,
+      });
+      try {
+        await turn();
+      } finally {
+        relay.dispose();
+      }
+    }
+    const spawnTask = () =>
+      agentCommand(
+        { message: "Run the sleep", sessionKey: "agent:codex:acp:test", runId: "acp-spawn-run", deliver: false },
+        runtime,
+      );
+
+    it("tells nothing of a turn its chat's move to the Trash cut, or a stop", async () => {
+      await withAcpSessionEnv(async () => {
+        // The control plane reports the turn cancelled (`endSessionWork`, `cancelTurnForStop`).
+        mockAcpManager({ cancelled: true, runTurn: async () => {} });
+        await runUnderSpawnRelay(spawnTask);
+        expect(relayed()).toEqual([]);
+      });
+    });
+
+    it("tells nothing of a turn the harness reports cancelled", async () => {
+      await withAcpSessionEnv(async () => {
+        mockAcpManager({
+          runTurn: async (paramsUnknown: unknown) => {
+            const params = paramsUnknown as { onEvent?: (event: Record<string, unknown>) => Promise<void> | void };
+            await params.onEvent?.({ type: "text_delta", text: "Half an answ", stream: "output" });
+            await params.onEvent?.({ type: "done", stopReason: "cancelled" });
+          },
+        });
+        await runUnderSpawnRelay(spawnTask);
+        expect(relayed()).toEqual([]);
+      });
+    });
+
+    it("still tells the manager of a turn that finished, with its answer", async () => {
+      await withAcpSessionEnv(async () => {
+        const runTurn = createRunTurnFromTextDeltas(["Slept and done."]);
+        mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+        await runUnderSpawnRelay(spawnTask);
+        expect(relayed()).toHaveLength(1);
+        expect(relayed()[0]?.input.text).toContain("codex run completed.");
+        expect(relayed()[0]?.input.text).toContain("Slept and done.");
+      });
     });
   });
 

@@ -180,6 +180,7 @@ import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup
 import { appendModelFitRefusalSystemEntry } from "../gateway/system-entry.js";
 import {
   clearAgentRunContext,
+  CUT_SHORT_LIFECYCLE_FIELD,
   deferAgentTerminalError,
   emitAgentEvent,
   registerAgentRunContext,
@@ -1784,12 +1785,18 @@ async function agentCommandInternalAdmitted(
 
       const finalText = turnTranscript.finalText();
 
+      // A turn cut short on purpose (a stop, a newer message, its chat moved
+      // to the Trash), or one that never ran, is no answer: its end says so,
+      // and the spawn's relay, which watches it from another module, does not
+      // tell its manager it completed.
+      const cutShort = turnCancelled || turnSkipped || stopReason === "cancelled";
       emitAgentEvent({
         runId,
         stream: "lifecycle",
         data: {
           phase: "end",
           endedAt: Date.now(),
+          ...(cutShort ? { [CUT_SHORT_LIFECYCLE_FIELD]: true } : {}),
         },
       });
 
