@@ -408,13 +408,13 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
             !VAULT_PRINCIPAL_TYPES.includes(principalType as VaultPrincipalType) ||
             !requestedActions?.length ||
             requestedActions.some((entry) => !VAULT_ACTIONS.includes(entry as VaultAction)) ||
-            (["agent", "project", "integration"].includes(principalType) && !principalId) ||
+            (["agent", "project", "integration", "harness"].includes(principalType) && !principalId) ||
             (principalType === "integration" && requestedActions.some((entry) => entry !== "use"))
           ) {
             return invalidRequest(
               "ref, principalType, principalId or actions",
               `a vault reference, {source:"vault", provider:"player-one", id:"<item-id>"}, principalType one of ${VAULT_PRINCIPAL_TYPES.join(", ")} ` +
-                `(principalId required for agent, project and integration), and actions from ` +
+                `(principalId required for agent, project, harness and integration), and actions from ` +
                 `${VAULT_ACTIONS.join(", ")} (integration grants take "use" only)`,
             );
           }

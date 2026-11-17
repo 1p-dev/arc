@@ -269,7 +269,7 @@ export function createVaultAgentContext(
 
 /**
  * The context a coding harness's key files are delivered under. Only the
- * gateway's delivery of them builds one (`harness-key-files.ts`): no tool or
+ * gateway's delivery of them builds one (`harness-key-delivery.ts`): no tool or
  * command surface ever presents a harness, so a grant to one cannot be reached
  * by an agent's own commands, and a `vault:` reference in an agent's command
  * never resolves through it.

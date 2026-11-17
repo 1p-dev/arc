@@ -264,6 +264,23 @@ describe("lost-update regression: a lifecycle write must not revert a mid-run to
     expect(SessionStore.get(storePath, KEY)).toMatchObject({ arcTeamsLed: ["team-ui"], updatedAt: 4 });
   });
 
+  it("keeps the keys a harness was started with against a run-end snapshot taken before they were written", async () => {
+    // `teammate` start writes them in the spawn (`sessions/harness-keys-store.ts`), before the harness's first turn.
+    const keys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
+    await SessionStore.upsert(storePath, KEY, { sessionId: "harness", updatedAt: 1 } as SessionEntry);
+    const stale = SessionStore.get(storePath, KEY)!;
+    await SessionStore.update(storePath, KEY, async () => ({ harnessKeys: keys, updatedAt: 2 }));
+
+    await SessionStore.mutate(storePath, KEY, (existing) =>
+      mergeSessionEntryPreservingLoadState(existing, { ...stale, updatedAt: 3 } as SessionEntry),
+    );
+    expect(SessionStore.get(storePath, KEY)?.harnessKeys).toEqual(keys);
+
+    // A writer that puts the whole snapshot back in place of the row: the chokepoint keeps them.
+    await SessionStore.mutate(storePath, KEY, () => ({ ...stale, updatedAt: 4 }) as SessionEntry);
+    expect(SessionStore.get(storePath, KEY)).toMatchObject({ harnessKeys: keys, updatedAt: 4 });
+  });
+
   it("keeps the operator's withdrawal of an arc's go-ahead, and their approval, against the arc chat's run-end snapshot", async () => {
     // `arc.approve` writes the top chat's row while that chat may be mid-run (`sessions/arc-approval.ts`).
     await SessionStore.upsert(storePath, KEY, { sessionId: "top", updatedAt: 1, arcApprovedAt: 5 } as SessionEntry);

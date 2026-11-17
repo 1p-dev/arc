@@ -190,7 +190,7 @@ const TeammateToolSchema = Type.Object({
     Type.Array(Type.String({ minLength: 1, maxLength: 220 }), {
       maxItems: 8,
       description:
-        "start with harness only: Vault items it reads as files, each written vault:{id}. Each must be granted to the harness first (oc_vault access_request, access file, principalType harness); you never get the key.",
+        "start with harness only: Vault items it reads as files, each vault:{id}, each granted to the harness first (vault-use says how). You never get the key.",
     }),
   ),
   among: Type.Optional(

@@ -205,14 +205,15 @@ export async function startHarnessTeammate(
           if (harnessKeys.length > 0 && !(await keyDeps.write({ sessionKey, keys: harnessKeys }))) {
             throw new Error("The harness's keys could not be recorded: the session store has no row for it.");
           }
-          if (harnessKeys.length > 0) {
-            await keyDeps.record?.({ keys: harnessKeys, harness, cwd, starterKey });
-          }
         },
       },
     );
     if (spawned.status !== "accepted" || !spawned.childSessionKey) {
       return refuse(spawned.error ?? "The harness could not be started.", spawned.status);
+    }
+    if (harnessKeys.length > 0) {
+      // The durable audit row of the start, once the harness is on its way.
+      await keyDeps.record?.({ keys: harnessKeys, harness, cwd, starterKey }).catch(() => undefined);
     }
     return {
       status: "accepted",

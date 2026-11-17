@@ -106,7 +106,7 @@ export function readHarnessKeyRefs(value: unknown): HarnessKeyRef[] {
           {
             itemId: candidate.itemId,
             env: candidate.env,
-            label: typeof candidate.label === "string" ? candidate.label : "a key",
+            label: (typeof candidate.label === "string" && harnessKeyLabel(candidate.label)) || "a key",
           },
         ]
       : [];

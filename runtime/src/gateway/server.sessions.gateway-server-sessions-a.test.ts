@@ -1761,6 +1761,31 @@ describe("gateway server sessions", () => {
     ws.close();
   });
 
+  // `teammate` start names the keys a harness reads as files; a reset starts its
+  // conversation again, and the worker that holds the position keeps its keys.
+  test("sessions.reset keeps the keys a harness was started with", async () => {
+    await createSessionStoreDir();
+    const harnessKeys = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
+    await writeSessionStore({
+      entries: { main: { sessionId: "sess-keys-main", updatedAt: Date.now(), harnessKeys } },
+    });
+
+    const { ws } = await openClient();
+    const reset = await rpcReq<{ ok: true; entry: { sessionId: string; harnessKeys?: unknown } }>(
+      ws,
+      "sessions.reset",
+      {
+        key: "main",
+      },
+    );
+
+    expect(reset.ok).toBe(true);
+    expect(reset.payload?.entry.harnessKeys).toEqual(harnessKeys);
+    expect(reset.payload?.entry.sessionId).not.toBe("sess-keys-main");
+
+    ws.close();
+  });
+
   test("sessions.reset keeps who the session reports to, so a reset worker stays in its place", async () => {
     await createSessionStoreDir();
     await writeSessionStore({

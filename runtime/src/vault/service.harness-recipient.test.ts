@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createVaultHarnessContext, resolveVaultHarnessId, validateVaultAccessRequestIdentities } from "./access.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
 import { authorizeVaultAction } from "./policy.js";
-import { VaultService } from "./service.js";
+import { VaultAccessDeniedError, VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import { isVaultReadAudit, type VaultAccessRequest, type VaultAuthorizationContext, type VaultGrant } from "./types.js";
 
@@ -143,6 +143,10 @@ describe("a harness recipient in the Vault service", () => {
 
   it("takes a request for a harness, and the approved grant is the harness's alone", async () => {
     const item = await newItem();
+    // Nobody holds anything on it to begin with: its creator's own grants and the project's are removed.
+    for (const existing of store.listGrants(item.id)) {
+      await service.revokeGrant(operatorContext(), existing.id);
+    }
     const requested = await service.requestAccess(mainContext(), {
       itemId: item.id,
       target: harnessTarget,
@@ -168,9 +172,9 @@ describe("a harness recipient in the Vault service", () => {
     });
     expect(store.listGrants(item.id).filter((entry) => entry.principalType === "agent")).toEqual([]);
     const agentClaude = workerContext({ principalId: "claude", agentId: "claude" });
-    await expect(service.checkItemAccess(agentClaude, { itemId: item.id, mode: "use" })).resolves.toMatchObject({
-      allowed: false,
-    });
+    await expect(service.checkItemAccess(agentClaude, { itemId: item.id, mode: "use" })).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
   });
 
   it("leaves a request for a harness to Main or to an agent that may share the item", async () => {

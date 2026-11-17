@@ -1889,6 +1889,7 @@ function changedPluginSessionState(
       "pins",
       "arcTeamsLed",
       "arcApprovedAt",
+      "harnessKeys",
       ...LIVE_ROW_PLACE_FIELDS,
     ] as const
   ).filter((field) => existing[field] === undefined && next[field] !== undefined);
@@ -1918,7 +1919,9 @@ function changedPluginSessionState(
     (existing.hydrated !== undefined && !isDeepStrictEqual(existing.hydrated, next.hydrated)) ||
     (existing.pins !== undefined && !isDeepStrictEqual(existing.pins, next.pins)) ||
     (existing.arcTeamsLed !== undefined && !isDeepStrictEqual(existing.arcTeamsLed, next.arcTeamsLed)) ||
-    (existing.arcApprovedAt !== undefined && existing.arcApprovedAt !== next.arcApprovedAt);
+    (existing.arcApprovedAt !== undefined && existing.arcApprovedAt !== next.arcApprovedAt) ||
+    // The keys a harness was started with, written once in the spawn.
+    (existing.harnessKeys !== undefined && !isDeepStrictEqual(existing.harnessKeys, next.harnessKeys));
   // A session's place, which only a move changes, and through the partial
   // update: a full-value write that differs from a set place is a stale one.
   const placeChanged = LIVE_ROW_PLACE_FIELDS.filter(

@@ -60,7 +60,8 @@ export const resolveHarnessStartKeys: HarnessStartKeys = async ({ keys, harness,
       throw error;
     });
     if (answer?.allowed) {
-      granted.push({ itemId, title: answer.item.title });
+      // The Vault's own id for the item, which a redirect from an older id may differ from.
+      granted.push({ itemId: answer.item.id, title: answer.item.title });
     } else {
       missing.push(itemId);
     }
@@ -69,7 +70,8 @@ export const resolveHarnessStartKeys: HarnessStartKeys = async ({ keys, harness,
     const project = getProject(projectId)?.name ?? projectId;
     return refuse(
       `${missing.join(", ")} ${missing.length === 1 ? "is" : "are"} not granted to the ${harnessId} harness in project ${project}, or does not exist. ` +
-        `The operator grants it with a request you make: oc_vault action=access_request, ref the item's ref, access file, principalType harness, principalId ${harnessId}. Start the harness once it is approved.`,
+        `The operator grants it on a request: oc_vault action=access_request, ref the item's ref, access file, principalType harness, principalId ${harnessId} ` +
+        "(if that is refused because you may not share the item, ask Main to make the request). Start the harness once it is approved.",
     );
   }
   return { ok: true, keys: assignHarnessKeyEnvNames(granted) };
@@ -78,7 +80,7 @@ export const resolveHarnessStartKeys: HarnessStartKeys = async ({ keys, harness,
 /**
  * The durable audit row of each key a harness was started with: which harness,
  * which agent started it, and the folder it works in, the one place that folder
- * is recorded. Written once the session exists, so a start that failed leaves
+ * is recorded. Written once the harness has started, so a start that failed leaves
  * none.
  */
 export type HarnessKeyStartRecord = (params: {

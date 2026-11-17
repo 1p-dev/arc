@@ -161,6 +161,58 @@ describe("oc_vault access_request for a coding harness", () => {
     expect(store.listAccessRequests({ itemId })).toEqual([]);
   });
 
+  it("lets an agent that owns an item share it with a harness, as it may with another agent, and no further", async () => {
+    const service = holder.service as VaultService;
+    const owner: VaultAuthorizationContext = {
+      principalType: "agent",
+      principalId: "worker-a",
+      agentId: "worker-a",
+      projectId,
+      sessionKey: "agent:worker-a:main",
+      runtimeIdentity: "uid:gateway",
+      consumer: "agent-tool",
+      purpose: "own item",
+    };
+    const owned = await service.createItem(owner, {
+      metadata: { kind: "api-key", title: "Own token", tags: [], aliases: [] },
+      material: Buffer.from("owned-material"),
+    });
+    const tool = toolFor("worker-a");
+
+    const shared = await call(tool, {
+      action: "share",
+      ref: { source: "vault", provider: "player-one", id: owned.id },
+      access: "file",
+      principalType: "harness",
+      principalId: "claude",
+    });
+    expect(shared).toMatchObject({
+      ok: true,
+      status: "shared",
+      grant: { principalType: "harness", principalId: "claude", projectId, actions: ["discover", "use"] },
+    });
+
+    // An item the operator controls stays the operator's to share.
+    const operator: VaultAuthorizationContext = {
+      principalType: "operator",
+      principalId: "operator-ui",
+      projectId,
+      consumer: "vault-ui",
+      purpose: "operator",
+      operator: true,
+    };
+    await service.setItemAccessMode(operator, owned.id, "operator-managed");
+    const refused = await call(tool, {
+      action: "share",
+      ref: { source: "vault", provider: "player-one", id: owned.id },
+      access: "file",
+      principalType: "harness",
+      principalId: "codex",
+    });
+    expect(refused.ok).toBe(false);
+    expect(store.listGrants(owned.id).filter((grant) => grant.principalId === "codex")).toEqual([]);
+  });
+
   it("refuses a harness the operator does not allow", async () => {
     const answer = await call(toolFor("main", { allowedAgents: ["codex"] }), {
       action: "access_request",
