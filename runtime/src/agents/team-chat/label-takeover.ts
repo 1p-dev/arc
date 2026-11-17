@@ -7,8 +7,9 @@
  * be filled only once.
  *
  * `teammate` start with `label` takes the label over from its holder when the
- * holder has ended (stopped, failed or timed out, with no live run in it or
- * below it) and the stored links put it below the caller. A holder that has
+ * holder has ended (stopped, failed or timed out, with no live run in it; the
+ * sessions below it may still be running, and come under the new holder) and
+ * the stored links put it below the caller. A holder that has
  * not ended, one not below the caller, or a caller whose reach is narrowed
  * (`agents/subagent-reach.ts`) changes nothing here, and the start is refused
  * exactly as before, by `sessions.create`'s own uniqueness check.
@@ -43,7 +44,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { labelWithSuffix, movedLabel } from "../../sessions/session-label.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
-import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
+import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import { isSessionBeingHalted } from "../session-branch-halt.js";
 import type { SubagentReach } from "../subagent-reach.js";
@@ -89,8 +90,6 @@ export type LabelTakeoverDeps = {
   findHoldersAnywhere: (cfg: PlayerOneConfig, label: string) => Array<{ sessionKey: string }>;
   isBelow: (ancestorKey: string, sessionKey: string) => boolean;
   isRunActive: (sessionId: string) => boolean;
-  /** Whether any session below the holder is running, so its position is still at work. */
-  branchHasLiveRun: (holderKey: string) => boolean;
   updateKeys: typeof updateSessionStoreKeys;
   now: () => number;
   /** Whether a halt is still at work on the session (`session-branch-halt.ts`): its wakes are not on its row yet. */
@@ -105,14 +104,6 @@ const defaultDeps: LabelTakeoverDeps = {
   findHoldersAnywhere: (cfg, label) => findSessionEntriesByLabel(resolveGatewaySessionStoreTargets(cfg), label),
   isBelow: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey }),
   isRunActive: (sessionId) => isEmbeddedPiRunActive(sessionId),
-  branchHasLiveRun: (holderKey) => {
-    for (const page of listEverySessionBelow({ sessionKey: holderKey, maxDepth: MAX_SUBTREE_DEPTH })) {
-      if (page.some((node) => node.state === "running")) {
-        return true;
-      }
-    }
-    return false;
-  },
   updateKeys: (params) => updateSessionStoreKeys(params),
   now: () => Date.now(),
   isBeingHalted: (sessionKey) => isSessionBeingHalted(sessionKey),
@@ -165,9 +156,6 @@ function holderRefusal(label: string, entry: SessionEntry, runActive: boolean): 
 
 export const beingHalted = (label: string) =>
   `label already in use: ${label}. The session holding it is being halted right now; start its replacement again in a moment.`;
-
-export const branchRunning = (label: string) =>
-  `label already in use: ${label}. The session holding it was stopped, but a session below it is still running: stop its branch first (oc_subagents action=kill on ${label}), or choose another label.`;
 
 /**
  * The agent whose session below the caller holds `label`, for a start that
@@ -267,15 +255,17 @@ export async function planLabelTakeover(params: {
   }
   const runActive = Boolean(holder.entry.sessionId && deps.isRunActive(holder.entry.sessionId));
   const refused = holderRefusal(label, holder.entry, runActive);
-  const branchLive = !refused && deps.branchHasLiveRun(holder.sessionKey);
-  if (refused || branchLive) {
+  // A holder that ended with sessions still running below it is replaced like
+  // any other: they come under the new holder (Frank, 2026-11-17;
+  // `position-reports.ts`).
+  if (refused) {
     log.info("label takeover refused: the holder has not ended", {
       evt: "label-takeover-refused",
       caller: callerSessionKey,
       holder: holder.sessionKey,
-      reason: refused ? "live" : "branch-live",
+      reason: "live",
     });
-    return { kind: "refused", message: refused ?? branchRunning(label) };
+    return { kind: "refused", message: refused };
   }
   return {
     kind: "planned",

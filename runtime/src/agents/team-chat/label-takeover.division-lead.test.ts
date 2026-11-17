@@ -111,7 +111,6 @@ const deps = {
   isBelow: (ancestorKey: string, sessionKey: string) =>
     isSessionAncestor({ ancestorKey, sessionKey, read: (key) => links.get(key) }),
   isRunActive: () => false,
-  branchHasLiveRun: () => false,
 };
 
 const row = (key: string) => getSessionEntry(storePathOf("worker"), key);

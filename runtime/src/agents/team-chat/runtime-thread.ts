@@ -625,7 +625,7 @@ async function createTeamChatSession(params: {
     } catch (error) {
       // What moved still moved: the result says so, from what this start knows.
       takenOver = {
-        tookOver: { todos: todosMoved, pins: inherited?.carried ?? 0, timers: 0 },
+        tookOver: { todos: todosMoved, pins: inherited?.carried ?? 0, timers: 0, reports: 0 },
         ...(wakesTaken.length > 0 ? { notMoved: { timers: wakesTaken.length } } : {}),
       };
       log.warn("team chat: a take-over was not settled", {

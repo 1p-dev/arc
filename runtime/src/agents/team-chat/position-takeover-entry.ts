@@ -8,6 +8,7 @@ import { NO_WAKES_TAKEN_OVER, type WakesTakenOver } from "../../gateway/session-
 import type { PinNotCarried } from "../pins/pins-service.js";
 import { type HaltedWake, wakeDueAtMs, wakeText } from "../session-wakes.js";
 import type { PlannedLabelTakeover } from "./label-takeover.js";
+import type { PositionReport, ReportsRepointed } from "./position-reports.js";
 import type { LocksGivenUp, PinsInherited } from "./position-takeover.js";
 
 const MAX_NAMED = 8;
@@ -58,6 +59,7 @@ export function describePositionTakeOver(params: {
   pins: PinsInherited;
   locks?: LocksGivenUp;
   wakes?: WakesTakenOver;
+  reports?: ReportsRepointed;
 }): string {
   const { plan, todos, pins, locks } = params;
   const wakes = params.wakes ?? NO_WAKES_TAKEN_OVER;
@@ -72,6 +74,27 @@ export function describePositionTakeOver(params: {
   ].filter((part): part is string => part !== undefined);
   const nothingElse =
     pins.notCarried.length === 0 && !pins.unreadable && wakes.passed.length === 0 && wakes.failed.length === 0;
+  const reports = params.reports ?? { moved: [], notMoved: [] };
+  const named = (list: readonly PositionReport[]) => {
+    const shown = list
+      .slice(0, MAX_NAMED)
+      .map((report) =>
+        report.label
+          ? `${JSON.stringify(clip(report.label, MAX_NAME_CHARS))} (${report.sessionKey})`
+          : report.sessionKey,
+      );
+    return `${shown.join(", ")}${list.length > MAX_NAMED ? ` and ${list.length - MAX_NAMED} more` : ""}`;
+  };
+  if (reports.moved.length > 0) {
+    lines.push(
+      `${plural(reports.moved.length, "session that reported to it reports", "sessions that reported to it report")} to you now, and each is told so: ${named(reports.moved)}. Message them with teammate action=send; those still running report their results to you.`,
+    );
+  }
+  if (reports.notMoved.length > 0) {
+    lines.push(
+      `${plural(reports.notMoved.length, "session", "sessions")} that reported to it could not be moved under you: ${named(reports.notMoved)}. Move them with teammate action=move.`,
+    );
+  }
   lines.push(
     came.length > 0
       ? `From it you have ${joined(came)}.`

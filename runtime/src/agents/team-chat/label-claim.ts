@@ -21,7 +21,6 @@ import { takeOpenTodos } from "../../sessions/todos.js";
 import type { HaltedWake } from "../session-wakes.js";
 import {
   beingHalted,
-  branchRunning,
   holderHasEnded,
   type LabelTakeoverDeps,
   labelTakeoverDeps,
@@ -30,7 +29,7 @@ import {
 
 const log = createSubsystemLogger("agents/team-chat");
 
-type ClaimOutcome = "moved" | "raced" | "branch-live" | "taken" | "halting" | "store-error";
+type ClaimOutcome = "raced" | "taken" | "halting" | "store-error";
 
 /**
  * The holder's row once the position has passed on: its label moved, and no
@@ -49,10 +48,9 @@ function holderAfterTakeover(holder: SessionEntry, movedTo: string): SessionEntr
  */
 export type LabelClaimed = { ok: true; todos: number; wakes: HaltedWake[] };
 
-const CLAIM_REFUSALS: Record<Exclude<ClaimOutcome, "moved">, (plan: PlannedLabelTakeover) => string> = {
+const CLAIM_REFUSALS: Record<ClaimOutcome, (plan: PlannedLabelTakeover) => string> = {
   raced: (plan) =>
     `label already in use: ${plan.label}. The session holding it started again, or changed, while it was being replaced; it keeps its position. Stop it first, or choose another label.`,
-  "branch-live": (plan) => branchRunning(plan.label),
   halting: (plan) => beingHalted(plan.label),
   taken: (plan) =>
     `label already in use: ${plan.label}. Another session took it, or holds ${plan.movedTo}, while it was being replaced; choose another label.`,
@@ -119,7 +117,7 @@ async function claimInOneStore(
   holderTarget: StoreTarget,
   newTarget: StoreTarget,
   deps: LabelTakeoverDeps,
-): Promise<PassedOn | Exclude<ClaimOutcome, "moved">> {
+): Promise<PassedOn | ClaimOutcome> {
   return await deps.updateKeys({
     storePath: holderTarget.storePath,
     caller: "team-chat:label-takeover",
@@ -171,7 +169,7 @@ async function claimAcrossStores(
   holderTarget: StoreTarget,
   newTarget: StoreTarget,
   deps: LabelTakeoverDeps,
-): Promise<PassedOn | Exclude<ClaimOutcome, "moved">> {
+): Promise<PassedOn | ClaimOutcome> {
   return await serially(() =>
     deps.updateKeys({
       storePath: holderTarget.storePath,
@@ -241,7 +239,7 @@ export async function claimLabelFromHolder(params: {
   const holderTarget = resolveGatewaySessionStoreTarget({ cfg: params.cfg, key: plan.holderKey });
   const newTarget = resolveGatewaySessionStoreTarget({ cfg: params.cfg, key: params.newSessionKey });
   const acrossStores = holderTarget.storePath !== newTarget.storePath;
-  const refuse = (outcome: Exclude<ClaimOutcome, "moved">, error?: unknown) => {
+  const refuse = (outcome: ClaimOutcome, error?: unknown) => {
     log.info("label takeover refused when the label was claimed", {
       evt: "label-takeover-refused",
       holder: plan.holderKey,
@@ -251,11 +249,8 @@ export async function claimLabelFromHolder(params: {
     });
     return { ok: false as const, message: CLAIM_REFUSALS[outcome](plan) };
   };
-  let passed: PassedOn | Exclude<ClaimOutcome, "moved">;
+  let passed: PassedOn | ClaimOutcome;
   try {
-    if (deps.branchHasLiveRun(plan.holderKey)) {
-      return refuse("branch-live");
-    }
     passed = acrossStores
       ? await claimAcrossStores(plan, holderTarget, newTarget, deps)
       : await claimInOneStore(plan, holderTarget, newTarget, deps);

@@ -51,8 +51,6 @@ let stateDir = "";
 let previousStateDir: string | undefined;
 let cfg: PlayerOneConfig;
 let liveRuns: Set<string>;
-/** Whether a session below the holder has a live run. */
-let branchLive: boolean;
 
 function seedWorkerStore(rows: Record<string, Partial<SessionEntry>>): void {
   const dir = path.join(stateDir, "agents", "worker", "sessions");
@@ -89,7 +87,6 @@ beforeEach(() => {
     agents: { list: [{ id: "main", default: true }, { id: "worker" }] },
   } as PlayerOneConfig;
   liveRuns = new Set();
-  branchLive = false;
 });
 
 afterEach(() => {
@@ -107,7 +104,6 @@ function deps(extra: Partial<LabelTakeoverDeps> = {}): Partial<LabelTakeoverDeps
   return {
     isBelow: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey, read: (key) => links.get(key) }),
     isRunActive: (sessionId) => liveRuns.has(sessionId),
-    branchHasLiveRun: () => branchLive,
     ...extra,
   };
 }
@@ -303,15 +299,6 @@ describe("planLabelTakeover: decides before anything is created, and moves nothi
       expect((result as { message: string }).message).toContain("is idle, not stopped");
     });
 
-    it("a stopped holder with a session still running below it keeps its position", async () => {
-      seedWorkerStore({ [OLD_WORKER]: ENDED });
-      branchLive = true;
-      const result = await plan(MANAGER);
-
-      expect(result).toMatchObject({ kind: "refused" });
-      expect((result as { message: string }).message).toContain("a session below it is still running");
-    });
-
     it.each([
       ["a live run", { ...ENDED }, true],
       ["a run still marked running", { ...ENDED, status: "running" as const }, false],
@@ -424,14 +411,18 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
     expect(labelOf(OLD_WORKER)).toBe(LABEL);
   });
 
-  it("refused, moving nothing, when a session below the holder runs again at the claim", async () => {
-    seedWorkerStore({ [OLD_WORKER]: ENDED });
+  // Frank, 2026-11-17: a holder that died with workers still running can be
+  // replaced; they come under the new holder (position-reports.ts).
+  it("passes the position of a stopped holder whose worker below is still running", async () => {
+    seedWorkerStore({
+      [OLD_WORKER]: ENDED,
+      [BELOW_OLD]: { sessionId: "s-below", updatedAt: 1, status: "running", spawnedBy: OLD_WORKER },
+    });
+    liveRuns.add("s-below");
     const takeover = await plannedAndCreated();
-    branchLive = true;
 
-    const result = await claim(takeover);
-    expect((result as { message: string }).message).toContain("a session below it is still running");
-    expect(labelOf(OLD_WORKER)).toBe(LABEL);
+    expect(await claim(takeover)).toMatchObject({ ok: true });
+    expect(labelOf(NEW_WORKER)).toBe(LABEL);
   });
 
   // Review of lane D, finding 8: a read that fails is not a free label.

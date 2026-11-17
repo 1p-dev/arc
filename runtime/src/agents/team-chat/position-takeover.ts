@@ -14,6 +14,10 @@
  * - **Locks** the holder held or waited for are released after the claim and
  *   named, since the new session cannot know how far the work under them got
  *   (`locks/service.ts` `releaseLocksOfSessions`).
+ * - **Reports**, the sessions whose lead was the holder, come under the new
+ *   session through the move lane's writer, each told once
+ *   (`position-reports.ts`); so a holder that died with them still running
+ *   can be replaced.
  * - **Wakes**, where its deadlines are: those its halt removed are taken off
  *   its row by the claim, and after it set again for the new session when
  *   still to come, or listed when their time went by while the position was
@@ -34,6 +38,7 @@ import { type PinNotCarried, pinInherited } from "../pins/pins-service.js";
 import { readPinTargetEntry } from "../pins/pins-store.js";
 import { type HaltedWake, wakeDueAtMs } from "../session-wakes.js";
 import type { PlannedLabelTakeover } from "./label-takeover.js";
+import { type ReportsRepointed, repointPositionReports } from "./position-reports.js";
 import { describePositionTakeOver } from "./position-takeover-entry.js";
 
 const log = createSubsystemLogger("agents/team-chat");
@@ -53,9 +58,9 @@ export type PinsInherited = {
  * that came, and of each that did not, the second only when something did not.
  */
 export type PositionTakeOverReport = {
-  tookOver: { todos: number; pins: number; timers: number };
+  tookOver: { todos: number; pins: number; timers: number; reports: number };
   /** How many did not come, or that the holder's pins could not be read at all. */
-  notMoved?: { pins?: number | "unreadable"; timers?: number };
+  notMoved?: { pins?: number | "unreadable"; timers?: number; reports?: number };
   /** The one-shot wakes whose time went by while the position was empty, which did not fire. */
   timersPassed?: Array<{ name: string; dueAt?: string }>;
   /** The locks the holder held, released; "failed" when the lock store could not give them all up. */
@@ -72,12 +77,14 @@ export type SettleDeps = {
   appendEntry: typeof appendSystemEntryMakingTranscript;
   releaseLocks: (sessionKey: string) => Promise<{ released: string[]; left: string[] }>;
   takeOverWakes: typeof takeOverGatewaySessionWakes;
+  repointReports: typeof repointPositionReports;
 };
 
 const DEFAULT_SETTLE_DEPS: SettleDeps = {
   appendEntry: (params) => appendSystemEntryMakingTranscript(params),
   releaseLocks: (sessionKey) => releaseLocksOfSessions([sessionKey]),
   takeOverWakes: (params) => takeOverGatewaySessionWakes(params),
+  repointReports: (params) => repointPositionReports(params),
 };
 
 /** What became of the holder's locks: those released and those whose queues it left, or that it failed. */
@@ -132,6 +139,17 @@ export async function settlePositionTakeOver(params: {
 }): Promise<PositionTakeOverReport> {
   const { plan, newSessionKey, todos, pins } = params;
   const deps: SettleDeps = { ...DEFAULT_SETTLE_DEPS, ...params.deps };
+  let locks: LocksGivenUp;
+  try {
+    locks = await deps.releaseLocks(plan.holderKey);
+  } catch (error) {
+    locks = "failed";
+    log.warn("the position's last holder kept its locks", {
+      evt: "position-takeover-locks-not-released",
+      holder: plan.holderKey,
+      error: formatErrorMessage(error),
+    });
+  }
   let wakes: WakesTakenOver;
   try {
     wakes = await deps.takeOverWakes({ fromKey: plan.holderKey, toKey: newSessionKey, halted: params.wakes ?? [] });
@@ -144,13 +162,19 @@ export async function settlePositionTakeOver(params: {
       error: formatErrorMessage(error),
     });
   }
-  let locks: LocksGivenUp;
+  // Last before the entry: the reports hear of the new holder once it has
+  // everything else, and the old holder's locks and wakes are already passed.
+  let reports: ReportsRepointed;
   try {
-    locks = await deps.releaseLocks(plan.holderKey);
+    reports = await deps.repointReports({
+      fromKey: plan.holderKey,
+      toKey: newSessionKey,
+      idempotencyKey: `position-taken-over:${newSessionKey}`,
+    });
   } catch (error) {
-    locks = "failed";
-    log.warn("the position's last holder kept its locks", {
-      evt: "position-takeover-locks-not-released",
+    reports = { moved: [], notMoved: [] };
+    log.warn("the position's reports were not moved", {
+      evt: "position-takeover-reports-not-moved",
       holder: plan.holderKey,
       error: formatErrorMessage(error),
     });
@@ -162,9 +186,15 @@ export async function settlePositionTakeOver(params: {
         ? { pins: pins.notCarried.length }
         : {}),
     ...(wakes.failed.length + wakes.stuck.length > 0 ? { timers: wakes.failed.length + wakes.stuck.length } : {}),
+    ...(reports.notMoved.length > 0 ? { reports: reports.notMoved.length } : {}),
   };
   const report: PositionTakeOverReport = {
-    tookOver: { todos, pins: pins.carried, timers: wakes.set.length + wakes.rebound.length },
+    tookOver: {
+      todos,
+      pins: pins.carried,
+      timers: wakes.set.length + wakes.rebound.length,
+      reports: reports.moved.length,
+    },
     ...(Object.keys(notMoved).length > 0 ? { notMoved } : {}),
     ...(wakes.passed.length > 0
       ? {
@@ -182,7 +212,7 @@ export async function settlePositionTakeOver(params: {
     const written = await deps.appendEntry({
       sessionKey: newSessionKey,
       type: "position-taken-over",
-      text: describePositionTakeOver({ plan, todos, pins, locks, wakes }),
+      text: describePositionTakeOver({ plan, todos, pins, locks, wakes, reports }),
       // The wakes that could not be set are the only copy left: kept whole here.
       data: {
         label: plan.label,
@@ -215,6 +245,8 @@ export async function settlePositionTakeOver(params: {
     timers: wakes.set.length + wakes.rebound.length,
     timersPassed: wakes.passed.length,
     timersNotMoved: wakes.failed.length + wakes.stuck.length,
+    reports: reports.moved.length,
+    reportsNotMoved: reports.notMoved.length,
   });
   return report;
 }
