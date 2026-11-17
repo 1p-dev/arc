@@ -42,15 +42,21 @@ const PRIVATE_TLDS = new Set([
  * Whether Google takes this as a web client's redirect address. Its rules: the host is plain
  * `localhost`, a loopback address, or a name that ends in a public top-level domain; any other
  * address, and a name under a network's own or a reserved one such as `.localhost`, is refused.
+ * The address is https, except that plain `localhost` and a loopback address may also be http.
  */
 export function googleTakesRedirect(callbackUrl: string): boolean {
-  let host: string;
+  let url: URL;
   try {
-    host = new URL(callbackUrl).hostname.toLowerCase();
+    url = new URL(callbackUrl);
   } catch {
     return false;
   }
-  if (host === "localhost" || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/u.test(host)) {
+  const host = url.hostname.toLowerCase();
+  const loopback = host === "localhost" || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/u.test(host);
+  if (url.protocol !== "https:" && !(loopback && url.protocol === "http:")) {
+    return false;
+  }
+  if (loopback) {
     return true;
   }
   if (/^[\d.]+$/u.test(host) || host.startsWith("[")) {
@@ -97,7 +103,7 @@ export function googleWorkspaceSetupGuide(requirements: GoogleWorkspaceRequireme
       copy: { label: "Redirect address", value: requirements.callbackUrl },
       tip: googleTakesRedirect(requirements.callbackUrl)
         ? "Paste it under Authorized redirect URIs, not Authorized JavaScript origins."
-        : "Google will refuse this address: it takes only plain localhost or a name that ends in a public domain, such as .com. Give this installation a public address Google takes, such as https://localhost on this computer, then come back and start again.",
+        : "Google will refuse this address: it takes only an https address whose name ends in a public domain, such as .com, or plain localhost on this computer. Give this installation an address like that, then come back and start again.",
     },
   ];
 }

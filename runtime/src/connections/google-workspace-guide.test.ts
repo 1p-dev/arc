@@ -77,4 +77,21 @@ describe("Google Workspace setup guide", () => {
       "Paste it under Authorized redirect URIs, not Authorized JavaScript origins.",
     );
   });
+
+  it("refuses a plain http redirect address unless it is localhost, as Google does", () => {
+    for (const url of [
+      "http://player.example.com/oauth/google-workspace/callback",
+      "http://tenant.1p.dev/oauth/google-workspace/callback",
+      "ftp://player.example.com/oauth/google-workspace/callback",
+    ]) {
+      expect(googleTakesRedirect(url), url).toBe(false);
+    }
+    for (const url of [
+      "http://localhost:18789/oauth/google-workspace/callback",
+      "http://127.0.0.1:18789/oauth/google-workspace/callback",
+      "http://[::1]:18789/oauth/google-workspace/callback",
+    ]) {
+      expect(googleTakesRedirect(url), url).toBe(true);
+    }
+  });
 });
