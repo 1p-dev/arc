@@ -10,6 +10,7 @@
  * - `team=platform`: the team page of Platform, a manager and fifteen workers in three roles. `solo`, `six` and
  *   `fifty` are the team view's other sizes (`gallery-teams-data.ts`). Their agents join the roster only then.
  * - `team=<id>`: the team page of another team, such as `writers`, which has no members and so no manager.
+ * - `theme=dark`.
  * - `project=<id>`: the project the browser had selected (`project-garden` is the shell fixtures' Garden, which has
  *   no teams, so the list shows its empty state). Without it, the Default Project.
  *
@@ -38,6 +39,7 @@ import { createShellGateway } from "./gallery-shell-gateway";
 import { answer, installGrowthHook, seedTeams } from "./gallery-teams-data";
 
 const params = new URLSearchParams(window.location.search);
+document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 seedTeams(params.get("team"));
 const INITIAL_ENTRY = params.get("page") === "teams" ? "/manage/teams" : `/manage/teams/${params.get("team") ?? "research"}`;
 const seededProject = params.get("project");

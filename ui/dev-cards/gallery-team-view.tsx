@@ -42,6 +42,8 @@ const params = new URLSearchParams(window.location.search);
 const surface = params.get("surface") === "chat" ? "chat" : "tab";
 const which = params.get("team") ?? "six";
 const width = Math.max(280, Number(params.get("width") ?? 720) || 720);
+/** A phone shows the tab on its own, as the chat's Preview tab does, not beside the chat. */
+const PHONE = window.innerWidth < 640;
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
 document.body.classList.add("bg-background", "text-foreground");
 seedTeams(which);
@@ -59,7 +61,7 @@ const PROSE = "prose prose-base dark:prose-invert max-w-none text-foreground pro
 
 function Chat() {
   return (
-    <div className="mx-auto px-4 py-10" style={{ width }}>
+    <div className="mx-auto w-full px-4 py-10" style={{ maxWidth: width }}>
       <div data-section="chat" className={PROSE}>
         <p>I have set the team up. Here it is, and it will fill in as I add the rest.</p>
         <TeamChatCard teamId={which} sessionKey="agent:main:gallery" />
@@ -91,7 +93,7 @@ function Tab() {
   );
   return (
     <div data-section="tab" className="relative flex h-screen w-screen bg-background text-foreground" style={{ ["--shell-corner-w" as string]: "44px" }}>
-      <div className="relative flex w-[34%] min-w-0 flex-col border-r border-border bg-background">
+      <div className={PHONE ? "hidden" : "relative flex w-[34%] min-w-0 flex-col border-r border-border bg-background"}>
         <div className="absolute left-3 top-2.5 shell-float flex items-center gap-1 px-1">
           <span className="h-[26px] w-[26px] rounded-full bg-accent" />
           <span className="h-[26px] w-[26px] rounded-full bg-accent" />
