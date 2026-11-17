@@ -46,6 +46,9 @@ for (const theme of ["light", "dark"]) {
     const context = await (touch ? phoneBrowser : browser).newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, colorScheme: theme, deviceScaleFactor: 2 });
     const page = await context.newPage();
     const errors = [];
+    // The dev server has no avatar service: a plain tile stands in, so no shot shows a broken image.
+    await page.route("**/__avatars__/**", (route) =>
+      route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#b8b2a8"/></svg>' }));
     page.on("pageerror", (error) => errors.push(String(error)));
     // A console line for a failed request does not say which one: name the distinct paths instead.
     const failed = new Set();
