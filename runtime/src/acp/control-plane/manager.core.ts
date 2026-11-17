@@ -232,15 +232,24 @@ export class AcpSessionManager {
     now?: number;
   }): Promise<boolean> {
     const waiting = buildHarnessWait({ until: params.until, now: params.now ?? Date.now() });
+    // Whether the mutate wrote, not what the store returns: the store returns the row as it stands for "no change"
+    // too, and `null` from a mutate means "drop the block and persist the row", which would rewrite a row with no
+    // `acp` block and read as recorded.
+    let recorded = false;
     const written = await this.writeSessionMeta({
       cfg: params.cfg,
       sessionKey: params.sessionKey,
       mutate: (current, entry) => {
         const base = current ?? entry?.acp;
-        return entry && base ? { ...base, waiting } : null;
+        if (!entry || !base) {
+          return undefined;
+        }
+        recorded = true;
+        return { ...base, waiting };
       },
     });
-    return written !== null;
+    // A write that failed is logged by `writeSessionMeta` and answers null.
+    return recorded && written !== null;
   }
 
   /**

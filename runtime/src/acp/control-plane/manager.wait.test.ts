@@ -29,8 +29,14 @@ vi.mock("../runtime/session-meta.js", () => ({
     if (next === undefined) {
       return entry ?? null;
     }
+    // As the real store does (`upsertAcpSessionMeta`): `null` drops the block and persists the row, when there is one.
     if (next === null) {
-      return null;
+      if (!entry) {
+        return null;
+      }
+      const { acp: _dropped, ...rest } = entry;
+      hoisted.store.set(params.sessionKey, rest);
+      return rest;
     }
     const nextEntry = { ...entry, acp: next };
     hoisted.store.set(params.sessionKey, nextEntry);
@@ -98,8 +104,13 @@ describe("a harness session that waits for an account to reset", () => {
 
   it("records nothing for a session with no ACP record", async () => {
     const manager = new AcpSessionManager();
+    const plain = {};
+    hoisted.store.set("agent:main:plain", plain);
 
     expect(await manager.recordWait({ cfg, sessionKey: "agent:claude:acp:nobody", until: 5_000 })).toBe(false);
+    // A row with no acp block: nothing recorded, and the row not rewritten (`manager.wait.store.test.ts` on the real store).
+    expect(await manager.recordWait({ cfg, sessionKey: "agent:main:plain", until: 5_000 })).toBe(false);
+    expect(hoisted.store.get("agent:main:plain")).toBe(plain);
   });
 
   it("ends the wait when the next turn starts, so a resumed session is not resumed again", async () => {
