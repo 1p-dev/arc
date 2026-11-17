@@ -499,4 +499,3 @@ describe("isInSameTree reads the stored links, nothing else", () => {
     expect(isInSameTree({ aKey: WORKER, bKey: MANAGER, read })).toBe(false);
   });
 });
-
