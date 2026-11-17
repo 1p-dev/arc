@@ -60,7 +60,7 @@ export function ArcGoAhead({ sessionKey, readOnly = false }: { sessionKey: strin
     >
       <div className="flex items-center justify-between gap-3">
         <h3 id={titleId} className="font-semibold text-foreground">
-          Arc go-ahead
+          Go-ahead for this arc
         </h3>
         <span
           data-arc-go-ahead-state
