@@ -389,7 +389,7 @@ describe("the teams.* gateway methods", () => {
       expect(answer.ok).toBe(false);
       expect(answer.error).toMatchObject({
         code: ErrorCodes.INVALID_REQUEST,
-        message: `invalid ${method} params: ${path}: a team has no reporting lines, so reportsTo is no longer taken.`,
+        message: `invalid ${method} params: ${path}: a team has no reporting lines, so reportsTo is no longer taken`,
       });
       expect(rows()).toEqual(before);
       expect(announced).toEqual([]);
@@ -404,5 +404,13 @@ describe("the teams.* gateway methods", () => {
     expect((await call("teams.member.set", { teamId: id, agentId: "scout", position: "1" })).error).toMatchObject({
       message: expect.stringMatching(/^invalid teams\.member\.set params: \/position: /),
     });
+  });
+
+  it("echo a hostile key cut short, with no line break or bidi control, into the error and its log line", async () => {
+    const id = await legal();
+    const key = `a\nb\u202e${"k".repeat(10_000)}`;
+    const message = (await call("teams.update", { id, [key]: 1 })).error?.message ?? "";
+    expect(message).toMatch(/^invalid teams\.update params: \/a\?b\?k+: unexpected property$/);
+    expect(message.length).toBeLessThan(200);
   });
 });

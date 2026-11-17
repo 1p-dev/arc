@@ -30,8 +30,10 @@
  * cut) keeps what the chat reads to draw it after a reload. The chat draws the
  * team live from `teams.get` and reads nothing else from the answer, so a
  * `chat` answer leaves out the members' descriptions (up to 4,000 characters
- * each, 50 members): that keeps a full team far under both cuts and the
- * history's 128 KiB row cap, past which the whole row is dropped.
+ * each, 50 members), and its details carry only `shown` and the team's id
+ * rather than the answer a second time. The history's 128 KiB row cap counts
+ * the stored row, text and details together, in bytes, and drops a row past
+ * it whole: so trimmed, a full team stays under it in any script.
  */
 
 import { getPanelsService, type PanelsService } from "../../../panels/service.js";
@@ -39,7 +41,7 @@ import { fitPanelTitle } from "../../../panels/state.js";
 import { getTeam, listTeams, mayReadTeam } from "../../../teams/read.js";
 import type { Team } from "../../../teams/types.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../../utils/message-channel.js";
-import { jsonResult, ToolInputError } from "../common.js";
+import { jsonResult, textResult, ToolInputError } from "../common.js";
 import { toolRefusalResult } from "../registry/tool-result.js";
 import { resolveTeamCaller, type TeamToolContext } from "./caller.js";
 import { sandboxedTeamRefusal, teamStoreRefusal, unknownTeamCallerFault } from "./refusals.js";
@@ -68,7 +70,7 @@ const TEAM_LIST_PARAMETERS = {
       type: "string",
       enum: ["chat", "tab"],
       description:
-        "With team_id: show the team to the person as its managers and workers, live, so it grows as you change it. chat: drawn under this call in your reply. tab: in a tab beside the chat (brought forward if it is open), for a team you are building. Web chat only.",
+        "With team_id: show the team to the person as its managers and workers, live, so it grows as you change it. chat: drawn under this call in your reply; this answer leaves out the members' descriptions. tab: in a tab beside the chat (brought forward if it is open), for a team you are building. Web chat only.",
     },
   },
   additionalProperties: false,
@@ -173,8 +175,11 @@ export function createTeamListTool(ctx: TeamToolContext, panels: () => PanelsSer
           return jsonResult({ team: view.team(read.team) });
         }
         const { note, ...where } = await showTeam(read.team, params.show, ctx, panels);
-        const team = view.team(read.team);
-        return jsonResult({ ...where, team: where.shown === "chat" ? withoutMemberDescriptions(team) : team, note });
+        if (where.shown === "chat") {
+          const answer = { ...where, team: withoutMemberDescriptions(view.team(read.team)), note };
+          return textResult(JSON.stringify(answer, null, 2), { shown: "chat", teamId: read.team.id });
+        }
+        return jsonResult({ ...where, team: view.team(read.team), note });
       }
       if (params.mine) {
         if (!caller.agentKey) {

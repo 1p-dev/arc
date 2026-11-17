@@ -36,6 +36,20 @@ const NEVER_IN_TEXT = String.raw`\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u
 const CONTROL_MULTI_LINE = new RegExp(`[${NEVER_IN_TEXT}]`);
 /** A name, role, title or summary is one line, without a tab. */
 const CONTROL_ONE_LINE = new RegExp(`[${NEVER_IN_TEXT}\\t\\n\\r]`);
+/** Every character a one-line field may not hold, to replace in text echoed back. */
+const CONTROL_ONE_LINE_ALL = new RegExp(`[${NEVER_IN_TEXT}\\t\\n\\r]`, "g");
+
+/**
+ * A caller's own text, safe to echo in an error and the log line that carries
+ * it: at most `max` characters, and every character a one-line field may not
+ * hold replaced with `?`.
+ */
+export function echoTeamText(raw: string, max: number): string {
+  return Array.from(raw.slice(0, max * 2))
+    .slice(0, max)
+    .join("")
+    .replace(CONTROL_ONE_LINE_ALL, "?");
+}
 
 export type TextCheck = { ok: true; value: string } | TeamRefusal;
 

@@ -21,11 +21,12 @@ import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js"
 import { getTeam, listTeams } from "./read.js";
 import { TEAMS_RPC_PARAMS as PARAMS, RETIRED_TEAMS_RPC_KEYS } from "./rpc-schema.js";
 import { TEAMS_RPC_METHODS, type TeamsRpcMethod } from "./types.js";
+import { echoTeamText } from "./validate.js";
 import { createTeam, deleteTeam, duplicateTeam, removeTeamMember, setTeamMember, updateTeam } from "./write.js";
 
 type Respond = Parameters<GatewayRequestHandlers[string]>[0]["respond"];
 
-/** The longest path an error echoes: the caller's own keys, cut so a flood of them is not sent back. */
+/** The longest path an error echoes, in characters: the caller's own keys, cut so a flood of them is not sent back. */
 const MAX_ERROR_PATH = 120;
 
 /** What is wrong with a malformed frame: its first fault and where, and for a retired key why it went. */
@@ -34,13 +35,13 @@ function invalidParamsMessage(method: TeamsRpcMethod, schema: TSchema, params: u
   if (!fault) {
     return `invalid ${method} params`;
   }
-  const path = (fault.path || "/").slice(0, MAX_ERROR_PATH);
+  const path = echoTeamText(fault.path || "/", MAX_ERROR_PATH);
   const key = fault.path.slice(fault.path.lastIndexOf("/") + 1);
   const retired = Object.hasOwn(RETIRED_TEAMS_RPC_KEYS, key) ? RETIRED_TEAMS_RPC_KEYS[key] : undefined;
   if (fault.type === ValueErrorType.ObjectAdditionalProperties && retired) {
-    return `invalid ${method} params: ${path}: ${retired}.`;
+    return `invalid ${method} params: ${path}: ${retired}`;
   }
-  return `invalid ${method} params: ${path}: ${fault.message.toLowerCase()}`;
+  return `invalid ${method} params: ${path}: ${fault.message.charAt(0).toLowerCase()}${fault.message.slice(1)}`;
 }
 
 /** Check the params (an error frame when malformed), then answer whatever the body returns. */

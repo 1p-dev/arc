@@ -225,17 +225,20 @@ describe("team_list shows a team to the person", () => {
   });
 
   it("chat: a full team at every limit leads with shown and its id, and reaches a reload whole", async () => {
-    const memberNote = "m".repeat(TEAM_LIMITS.description);
+    // Four-byte characters, the most bytes a limit (counted in characters) allows; every member is outside the
+    // chat's project, so each carries a warning too.
+    const wide = (limit: number) => "\u{1F600}".repeat(limit);
+    const memberNote = `member note ${wide(TEAM_LIMITS.description - 12)}`;
     const made = await createTeam({
-      name: "n".repeat(TEAM_LIMITS.name),
-      summary: "s".repeat(TEAM_LIMITS.summary),
-      description: "d".repeat(TEAM_LIMITS.description),
+      name: wide(TEAM_LIMITS.name),
+      summary: wide(TEAM_LIMITS.summary),
+      description: wide(TEAM_LIMITS.description),
       projectIds: [salesId],
       members: CREW.map((agentId) => ({
         agentId,
-        role: "r".repeat(TEAM_LIMITS.role),
-        title: "t".repeat(TEAM_LIMITS.title),
-        summary: "s".repeat(TEAM_LIMITS.summary),
+        role: wide(TEAM_LIMITS.role),
+        title: wide(TEAM_LIMITS.title),
+        summary: wide(TEAM_LIMITS.summary),
         description: memberNote,
       })),
     });
@@ -251,7 +254,8 @@ describe("team_list shows a team to the person", () => {
     // The chat reads no member's description, so none is sent, and the 50 members fit the history whole.
     const payload = payloadOf(result) as { team: { members: Array<Record<string, unknown>> } };
     expect(payload.team.members).toHaveLength(TEAM_LIMITS.members);
-    expect(text).not.toContain(memberNote.slice(0, 100));
+    expect(text).not.toContain("member note");
+    expect(result.details).toEqual({ shown: "chat", teamId: made.team.id });
     const row = { role: "toolResult", toolCallId: "call-1", toolName: "team_list", content: result.content, details: result.details };
     expect(Buffer.byteLength(JSON.stringify(row))).toBeLessThan(CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES);
     expect(text.length).toBeLessThan(CHAT_HISTORY_TEXT_MAX_CHARS);

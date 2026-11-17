@@ -1112,7 +1112,7 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 | `teams.get` | `operator.read` |  | `teams/rpc.ts` | One team with its members; refused `team_not_in_project` when a named project does not hold it. |
 | `teams.list` | `operator.read` |  | `teams/rpc.ts` | Every team, or with `projectId` one project's, where each member says whether its agent is in that project. |
 | `teams.member.remove` | `operator.write` |  | `teams/rpc.ts` |  |
-| `teams.member.set` | `operator.write` |  | `teams/rpc.ts` | Adds a member or changes the fields given: role, title, notes, reporting line and position. |
+| `teams.member.set` | `operator.write` |  | `teams/rpc.ts` | Adds a member or changes the fields given: role, title, notes and position. |
 | `teams.update` | `operator.write` |  | `teams/rpc.ts` |  |
 
 ## `todo`

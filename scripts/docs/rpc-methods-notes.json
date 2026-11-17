@@ -41,7 +41,7 @@
     "teams.duplicate": "A copy of a team under a new name, with the same members, in the same projects and with no link back; a resent `id` answers the copy already made.",
     "teams.get": "One team with its members; refused `team_not_in_project` when a named project does not hold it.",
     "teams.list": "Every team, or with `projectId` one project's, where each member says whether its agent is in that project.",
-    "teams.member.set": "Adds a member or changes the fields given: role, title, notes, reporting line and position.",
+    "teams.member.set": "Adds a member or changes the fields given: role, title, notes and position.",
     "ui.cards.saveValues": "What the person types into an open card, saved for its agent; the owner chat's only.",
     "voice.bot.call": "The voice service's view of a call, for the Voice Harness page's status panel.",
     "voice.bot.end": "Ends a call on the voice service for the browser; a reconnect does not end the call it is recovering.",
