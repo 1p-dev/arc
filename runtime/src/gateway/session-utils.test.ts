@@ -1615,6 +1615,39 @@ describe("listSessionsFromStore subagent metadata", () => {
     expect(child?.parentSessionKey).toBe("agent:main:main");
   });
 
+  // Protocol test 5b: after a reparent the tree tool showed the getting-there manager under
+  // its new manager while sessions.list still named the top chat as its parent. The row's
+  // parent is the one reader's answer (`leadKeyOf`), and `spawnedBy` stays the history.
+  test("a moved session's parentSessionKey is its new manager, and spawnedBy stays who started it", () => {
+    resetSubagentRegistryForTests({ persist: false });
+    const now = Date.now();
+    const top = "agent:main:main";
+    const firstManager = "agent:main:subagent:first-manager";
+    const moved = "agent:main:subagent:getting-there-manager";
+    const store: Record<string, SessionEntry> = {
+      [top]: { sessionId: "sess-top", updatedAt: now } as SessionEntry,
+      [firstManager]: { sessionId: "sess-first", updatedAt: now - 1_000, spawnedBy: top } as SessionEntry,
+      [moved]: {
+        sessionId: "sess-moved",
+        updatedAt: now - 2_000,
+        spawnedBy: top,
+        reportsTo: firstManager,
+      } as SessionEntry,
+    };
+
+    const result = listSessionsFromStore({ cfg, storePath: "/tmp/sessions.json", store, opts: {} });
+    const row = (key: string) => result.sessions.find((session) => session.key === key);
+
+    expect(row(moved)?.parentSessionKey).toBe(firstManager);
+    expect(row(moved)?.spawnedBy).toBe(top);
+    // The two views of the same session agree: the manager above it lists it, the top chat does not.
+    expect(row(firstManager)?.childSessions).toEqual([moved]);
+    expect(row(top)?.childSessions).toEqual([firstManager]);
+    // A session nobody moved reads its spawner, as before, and the top chat has no parent.
+    expect(row(firstManager)?.parentSessionKey).toBe(top);
+    expect(row(top)?.parentSessionKey).toBeUndefined();
+  });
+
   test("falls back to persisted subagent timing after run archival", () => {
     const now = Date.now();
     const store: Record<string, SessionEntry> = {

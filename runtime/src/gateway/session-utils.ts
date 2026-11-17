@@ -934,7 +934,11 @@ export function buildGatewaySessionRow(params: {
     startedAt: subagentRun ? subagentStartedAt : entry?.startedAt,
     endedAt: subagentRun ? subagentEndedAt : entry?.endedAt,
     runtimeMs: subagentRun ? subagentRuntimeMs : entry?.runtimeMs,
-    parentSessionKey: entry?.parentSessionKey,
+    // Who is above this session NOW, from the one reader of it (`leadKeyOf`): a moved or
+    // reparented session reports to its new manager, while `spawnedBy` above stays as
+    // history, who started it. The stored `parentSessionKey` field is one input to the
+    // lead, so a dashboard child still reads its parent here.
+    parentSessionKey: leadKeyOf(entry) ?? undefined,
     childSessions,
     responseUsage: entry?.responseUsage,
     modelProvider,
