@@ -63,7 +63,7 @@ The `backup_status` tool gives what the fresh check found in the `not_fresh` blo
 | `providerConnections` | Providers they set up themselves |
 | `apiKeys` | API keys they issued |
 | `vaultItems` | Items in the vault |
-| `a2aPairings` | Paired Player One instances |
+| `a2aPairings` | Paired Arc instances |
 | `webhookEndpoints` | Webhooks |
 | `phoneLines` | Phone lines |
 | `hostedSites` | Hosted sites |
