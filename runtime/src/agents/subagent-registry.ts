@@ -526,6 +526,18 @@ function isKilledRunsOwnEnd(entry: SubagentRunRecord): boolean {
   return entry.suppressAnnounceReason === "killed";
 }
 
+/**
+ * A recorded halt wins over a later error from the run it cut. Cutting a run
+ * can make it raise (an abort thrown through a tool call), and its lifecycle
+ * `phase: "error"` can land after the kill, in the retry grace window or past
+ * it. Taken as the run's end it overwrote the halt's `endedReason`, and the run
+ * lists and the sessions list read "failed" for a run its manager had stopped.
+ * A clean completion that raced the kill is not an error and still recovers.
+ */
+function isHaltedRunsLateError(entry: SubagentRunRecord, reason: SubagentLifecycleEndedReason): boolean {
+  return reason === SUBAGENT_ENDED_REASON_ERROR && entry.endedReason === SUBAGENT_ENDED_REASON_KILLED;
+}
+
 async function completeSubagentRun(params: {
   runId: string;
   endedAt?: number;
@@ -537,7 +549,7 @@ async function completeSubagentRun(params: {
 }) {
   clearPendingLifecycleError(params.runId);
   const entry = subagentRuns.get(params.runId);
-  if (!entry) {
+  if (!entry || isHaltedRunsLateError(entry, params.reason)) {
     return;
   }
 

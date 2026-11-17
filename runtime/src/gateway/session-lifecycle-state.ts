@@ -55,10 +55,26 @@ function resolveLifecyclePhase(event: LifecycleEventLike): LifecyclePhase | null
   return phase === "start" || phase === "end" || phase === "error" ? phase : null;
 }
 
-function resolveTerminalStatus(event: LifecycleEventLike): SessionRunStatus {
+/**
+ * Did a halt recorded on the row cut this run: was the run live when `haltedAt`
+ * landed? A run that began after the halt (a callback woke the halted session,
+ * and the halt stayed) is its own, and so is an error from before the halt.
+ */
+function haltCutRun(haltedAt: number | undefined, startedAt: number | undefined, endedAt: number | undefined): boolean {
+  return (
+    typeof haltedAt === "number" &&
+    (startedAt === undefined || startedAt <= haltedAt) &&
+    (endedAt === undefined || endedAt >= haltedAt)
+  );
+}
+
+function resolveTerminalStatus(event: LifecycleEventLike, cutByHalt: boolean): SessionRunStatus {
   const phase = resolveLifecyclePhase(event);
   if (phase === "error") {
-    return "failed";
+    // Cutting a run can make it raise, and its error can land after the halt
+    // has been recorded. A recorded halt wins over a later error from the run
+    // it cut: the row reads as the stop it is, as the abort's own end reads.
+    return cutByHalt ? "killed" : "failed";
   }
 
   // A stop is a stop whatever the model was doing: stopped in the middle of a
@@ -116,6 +132,8 @@ function resolveRuntimeMs(params: {
 export function deriveGatewaySessionLifecycleSnapshot(params: {
   session?: Partial<LifecycleSessionShape> | null;
   event: LifecycleEventLike;
+  /** The halt standing on the session's row (`haltedAt`), if any: an error from the run it cut reads as a stop. */
+  haltedAt?: number;
 }): GatewaySessionLifecycleSnapshot {
   const phase = resolveLifecyclePhase(params.event);
   if (!phase) {
@@ -139,9 +157,10 @@ export function deriveGatewaySessionLifecycleSnapshot(params: {
   const startedAt = resolveLifecycleStartedAt(existing?.startedAt, params.event);
   const endedAt = resolveLifecycleEndedAt(params.event);
   const updatedAt = endedAt ?? existing?.updatedAt;
+  const status = resolveTerminalStatus(params.event, haltCutRun(params.haltedAt, startedAt, endedAt));
   return {
     updatedAt,
-    status: resolveTerminalStatus(params.event),
+    status,
     startedAt,
     endedAt,
     runtimeMs: resolveRuntimeMs({
@@ -149,7 +168,7 @@ export function deriveGatewaySessionLifecycleSnapshot(params: {
       endedAt,
       existingRuntimeMs: existing?.runtimeMs,
     }),
-    abortedLastRun: resolveTerminalStatus(params.event) === "killed",
+    abortedLastRun: status === "killed",
   };
 }
 
@@ -167,6 +186,7 @@ export function derivePersistedSessionLifecyclePatch(params: {
   const snapshot = deriveGatewaySessionLifecycleSnapshot({
     session: params.entry ?? undefined,
     event: params.event,
+    ...(typeof params.entry?.haltedAt === "number" ? { haltedAt: params.entry.haltedAt } : {}),
   });
   return {
     ...snapshot,
@@ -275,6 +295,20 @@ export function resolveRunStarter(
 /** Is a halt standing on this session's row (`haltedAt`), whoever put it there? */
 export function isSessionHalted(sessionKey: string): boolean {
   return typeof loadSessionEntry(sessionKey).entry?.haltedAt === "number";
+}
+
+/**
+ * The halt standing on a session's row, with the start of the run the row last
+ * recorded, for the live reading of an error that may be from the run the halt
+ * cut. Nothing when the row has no halt or cannot be read.
+ */
+export function readSessionHalt(sessionKey: string): { haltedAt: number; startedAt?: number } | undefined {
+  try {
+    const entry = loadSessionEntry(sessionKey).entry;
+    return typeof entry?.haltedAt === "number" ? { haltedAt: entry.haltedAt, startedAt: entry.startedAt } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

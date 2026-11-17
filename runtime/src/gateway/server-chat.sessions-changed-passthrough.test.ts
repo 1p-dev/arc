@@ -53,7 +53,10 @@ vi.mock("./session-utils.js", async (importOriginal) => ({
   loadSessionEntry: (key: string) =>
     key === "agent:general:subagent:a2a-teammate"
       ? { entry: { spawnedBy: "agent:main:aa:lead-two" } }
-      : { entry: undefined },
+      : key === "agent:main:halted-worker"
+        ? // A halt recorded at 900 on the run that began at 800.
+          { entry: { haltedAt: 900, startedAt: 800 } }
+        : { entry: undefined },
 }));
 vi.mock("../infra/sentry-visibility.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../infra/sentry-visibility.js")>()),
@@ -68,6 +71,8 @@ import {
 } from "./server-chat.js";
 
 const NORMAL_KEY = "agent:main:main";
+// The key the `loadSessionEntry` mock above gives a halt.
+const HALTED_KEY = "agent:main:halted-worker";
 const PASSTHROUGH_KEY = "agent:passthrough:openai:probe";
 // The operator's own passthrough chat: the `aa` scope, which only the chat UI
 // mints. It is listed and opened, so its lifecycle is not noise.
@@ -135,6 +140,43 @@ describe("agent-event handler: lifecycle sessions.changed fan-out", () => {
     // Same handler, same drive, same agent; only the scope segment differs. Two
     // frames, start and end, exactly as the ordinary run gets.
     expect(operator, "the operator's own passthrough chat must broadcast its lifecycle").toBe(2);
+  });
+
+  it("reads a late error from the run a halt cut as a stop in its frame, and any other error as failed", () => {
+    const broadcastToConnIds = vi.fn();
+    const sessionEventSubscribers = createSessionEventSubscriberRegistry();
+    sessionEventSubscribers.subscribe("conn-operator");
+    const handler = createAgentEventHandler({
+      broadcast: vi.fn(),
+      broadcastToConnIds,
+      nodeSendToSession: vi.fn(),
+      agentRunSeq: new Map<string, number>(),
+      chatRunState: createChatRunState(),
+      resolveSessionKeyForRun: () => undefined,
+      clearAgentRunContext: vi.fn(),
+      toolEventRecipients: createToolEventRecipientRegistry(),
+      sessionEventSubscribers,
+    });
+    const errorFrameStatus = (runId: string, sessionKey: string) => {
+      handler({
+        runId,
+        seq: 1,
+        stream: "lifecycle",
+        ts: 1_150,
+        sessionKey,
+        data: { phase: "error", endedAt: 1_100 },
+      });
+      const frame = broadcastToConnIds.mock.calls
+        .filter(([event]) => event === "sessions.changed")
+        .map(([, payload]) => payload as { sessionKey?: string; phase?: string; status?: string })
+        .find((candidate) => candidate.sessionKey === sessionKey && candidate.phase === "error");
+      return frame?.status;
+    };
+
+    // The halted row's own run began before the halt and ended after it.
+    expect(errorFrameStatus("run-cut", HALTED_KEY)).toBe("killed");
+    // No halt on the row: a real failure.
+    expect(errorFrameStatus("run-real", NORMAL_KEY)).toBe("failed");
   });
 
   it("a spawned helper's start and end frames name the chat that spawned it", () => {

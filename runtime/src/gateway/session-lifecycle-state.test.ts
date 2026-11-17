@@ -269,6 +269,60 @@ describe("session lifecycle state", () => {
   });
 });
 
+// A halt can make the run it cuts raise, and that error can land after the halt
+// is on the row. The row read "failed" for a run its manager had stopped.
+describe("an error after a halt", () => {
+  // The halt landed at 900, while the run that began at 800 was live.
+  const cut = { updatedAt: 1_000, startedAt: 800, haltedAt: 900, haltedBy: "agent:main:main" };
+  const error = (endedAt: number) => ({ ts: endedAt + 50, data: { phase: "error", endedAt } });
+
+  it("from the run it cut reads as stopped, after the abort's own end and when it is the only end", () => {
+    for (const status of ["killed", "running"] as const) {
+      expect(derivePersistedSessionLifecyclePatch({ entry: { ...cut, status }, event: error(1_100) })).toMatchObject({
+        status: "killed",
+        endedAt: 1_100,
+        abortedLastRun: true,
+      });
+    }
+    // The live broadcast reads it the same way, from the halt the caller found on the row.
+    expect(
+      deriveGatewaySessionLifecycleSnapshot({ session: { startedAt: 800 }, event: error(1_100), haltedAt: 900 }),
+    ).toMatchObject({ status: "killed", abortedLastRun: true });
+  });
+
+  it("with no halt on the row still reads as failed", () => {
+    const { haltedAt: _haltedAt, haltedBy: _haltedBy, ...unhalted } = cut;
+    expect(derivePersistedSessionLifecyclePatch({ entry: unhalted, event: error(1_100) })).toMatchObject({
+      status: "failed",
+      abortedLastRun: false,
+    });
+    expect(deriveGatewaySessionLifecycleSnapshot({ session: { startedAt: 800 }, event: error(1_100) })).toMatchObject({
+      status: "failed",
+    });
+  });
+
+  it("from a run that began after the halt reads as failed: a callback woke the halted session and it really failed", () => {
+    expect(
+      derivePersistedSessionLifecyclePatch({ entry: { ...cut, startedAt: 1_000 }, event: error(1_100) }),
+    ).toMatchObject({ status: "failed" });
+  });
+
+  it("from before the halt reads as failed: the halt did not cause it", () => {
+    expect(derivePersistedSessionLifecyclePatch({ entry: cut, event: error(850) })).toMatchObject({
+      status: "failed",
+    });
+  });
+
+  it("changes nothing for an end: a halt's abort reads as it always did", () => {
+    expect(
+      derivePersistedSessionLifecyclePatch({
+        entry: cut,
+        event: { ts: 1_200, data: { phase: "end", endedAt: 1_100, aborted: true, abortReason: "request_timeout" } },
+      }),
+    ).toMatchObject({ status: "timeout" });
+  });
+});
+
 // Who an input is from, as a halt reads it (arc lane F review, re-check 2).
 describe("the session an input is from", () => {
   const record = (direction: "incoming" | "outgoing") => ({

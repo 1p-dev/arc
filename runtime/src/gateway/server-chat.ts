@@ -41,6 +41,7 @@ import { resolveSessionActivity } from "./session-activity.js";
 import {
   deriveGatewaySessionLifecycleSnapshot,
   persistGatewaySessionLifecycleEvent,
+  readSessionHalt,
   resolveRunStarter,
   resolveTurnSenderSession,
 } from "./session-lifecycle-state.js";
@@ -697,9 +698,13 @@ export function createAgentEventHandler({
   const buildSessionEventSnapshot = (sessionKey: string, evt: AgentEventPayload) => {
     const phase = evt?.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : undefined;
     const previous = lifecycleSnapshots.get(sessionKey);
+    // A halt on the row makes an error from the run it cut read as a stop. Read
+    // only for an error: a run's end says how it was cut itself.
+    const halt = phase === "error" ? readSessionHalt(sessionKey) : undefined;
     const lifecyclePatch = deriveGatewaySessionLifecycleSnapshot({
-      session: previous,
+      session: previous ?? (halt ? { startedAt: halt.startedAt } : undefined),
       event: evt,
+      ...(halt ? { haltedAt: halt.haltedAt } : {}),
     });
     const snapshotSource = { ...previous, ...lifecyclePatch };
     if (phase === "start") {

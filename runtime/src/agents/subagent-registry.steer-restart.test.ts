@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { describeRunStatus } from "../auto-reply/reply/subagents-utils.js";
 
 const noop = () => {};
 let lifecycleHandler:
@@ -632,6 +633,53 @@ describe("subagent registry steer restarts", () => {
     expect(run?.endedReason).toBe("subagent-killed");
     expect(run?.outcome).toEqual({ status: "error", error: "killed" });
     expect(run?.suppressAnnounceReason).toBe("killed");
+  });
+
+  // A halt can make the run it cuts raise. Its lifecycle error landed after the
+  // kill, past the retry grace window, and overwrote the kill's `endedReason`:
+  // the run lists and the sessions list then read "failed" for a stopped run.
+  it("keeps a killed run stopped when its own lifecycle error arrives late, and reads a real failure as failed", async () => {
+    await withPendingAgentWait(async () => {
+      vi.useFakeTimers();
+      try {
+        registerRun({ runId: "run-cut", childSessionKey: "agent:main:subagent:cut", task: "cut work" });
+        registerRun({ runId: "run-real", childSessionKey: "agent:main:subagent:real", task: "real work" });
+
+        expect(mod.markSubagentRunTerminated({ runId: "run-cut", reason: "killed" })).toBe(1);
+        const error = (runId: string) =>
+          lifecycleHandler?.({
+            stream: "lifecycle",
+            runId,
+            data: { phase: "error", error: "aborted", endedAt: 1_000 },
+          });
+        error("run-cut");
+        error("run-real");
+        await vi.advanceTimersByTimeAsync(20_000);
+
+        const runNamed = (runId: string) => {
+          const run = listMainRuns().find((entry) => entry.runId === runId);
+          if (!run) {
+            throw new Error(`no run ${runId}`);
+          }
+          return run;
+        };
+        const cut = runNamed("run-cut");
+        expect(cut.endedReason).toBe("subagent-killed");
+        expect(cut.outcome).toEqual({ status: "error", error: "killed" });
+        expect(describeRunStatus(cut)).toBe("stopped");
+        expect(mod.resolveSubagentSessionStatus(cut)).toBe("killed");
+        expect(
+          announceSpy.mock.calls.some((call) => (call[0] as { childRunId?: string }).childRunId === "run-cut"),
+        ).toBe(false);
+
+        const real = runNamed("run-real");
+        expect(real.endedReason).toBe("subagent-error");
+        expect(describeRunStatus(real)).toBe("failed");
+        expect(mod.resolveSubagentSessionStatus(real)).toBe("failed");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it("retries deferred parent cleanup after a descendant announces", async () => {
