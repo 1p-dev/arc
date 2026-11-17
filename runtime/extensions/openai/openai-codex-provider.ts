@@ -14,6 +14,7 @@ import {
 } from "player-one/plugin-sdk/provider-models";
 import { createOpenAIAttributionHeadersWrapper } from "player-one/plugin-sdk/provider-stream";
 import { fetchCodexUsage } from "player-one/plugin-sdk/provider-usage";
+import { isChatGptSignInConnection } from "./chatgpt-sign-in.js";
 import { buildOpenAICodexProvider } from "./openai-codex-catalog.js";
 import { buildOpenAICodexResponsesForward } from "./responses-forward.js";
 import { isOpenAIApiBaseUrl } from "./shared.js";
@@ -132,6 +133,7 @@ export function buildOpenAICodexProviderPlugin(): ProviderPlugin {
     },
     wrapStreamFn: (ctx) => createOpenAIAttributionHeadersWrapper(ctx.streamFn),
     responsesForward: buildOpenAICodexResponsesForward(),
+    carriesSignIn: isChatGptSignInConnection,
     normalizeResolvedModel: (ctx) => {
       if (normalizeProviderId(ctx.provider) !== PROVIDER_ID) {
         return undefined;

@@ -11,6 +11,8 @@ export const PROXY_LOG_EVENTS = {
   fieldDropped: "llm-endpoint-field-dropped",
   /** A connected sign-in could not be turned into a usable credential. */
   signInUnusable: "llm-endpoint-signin-unusable",
+  /** The row's provider could not say whether its sign-in may be carried, so the row takes a key. */
+  signInHookFailed: "llm-endpoint-signin-hook-failed",
   /** A streaming caller stopped reading, and the stream was cut. */
   streamStalled: "llm-endpoint-stream-stalled",
 } as const;
@@ -31,4 +33,9 @@ const REPEAT_AFTER_MS = 10 * 60_000;
  */
 export function logProxyEventOnce(evt: string, sig: string, fields: Record<string, string>): void {
   getTaggedLogger("llm-endpoint").infoDedup({ evt, sig, ...fields }, undefined, REPEAT_AFTER_MS);
+}
+
+/** An error's class name when it is a plain identifier, else "unknown": never its message, which can quote a token or an account. */
+export function errorClass(error: unknown): string {
+  return error instanceof Error && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(error.name) ? error.name : "unknown";
 }

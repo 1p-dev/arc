@@ -827,6 +827,14 @@ export type ProviderPlugin = {
    */
   responsesForward?: ProviderResponsesForward;
   /**
+   * Whether the LLM endpoint may carry this provider's sign-in (an OAuth or
+   * token credential rather than a key) to this row's upstream
+   * (gateway/protocol-proxy-carried-credentials.ts). The gateway asks it only
+   * for a row on a wire whose adapter can send a sign-in from the credential, so the provider names which of its rows are its sign-in's
+   * own connection (its wire, its origin). Absent or false, the row takes a key.
+   */
+  carriesSignIn?: (model: ProviderRuntimeModel) => boolean;
+  /**
    * Runtime auth exchange hook.
    *
    * Called after Player One resolves the raw configured credential but before the

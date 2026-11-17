@@ -1,63 +1,22 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { OPENAI_CODEX_REGISTRY_PROVIDER } from "../catalog/register-curated-providers.js";
+import type { PlayerOneConfig } from "../config/config.js";
+import { resolveProviderCarriesSignIn } from "../plugins/provider-runtime.js";
+import { errorClass, logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 
 /**
  * Which credential kinds the LLM endpoint may carry to a model's upstream: the
  * one owner of that rule, for every endpoint. The strict Anthropic path, the
  * translating path and the OpenAI one all read it through
  * `protocol-proxy-inference.ts`.
- */
-
-/**
- * The origin (scheme, host and port) a URL names, or undefined when it does not
- * parse or is not one this rule will vouch for.
  *
- * What is refused is what a URL parser reads as a host the string does not
- * show: anything outside printable ASCII (full-width characters and IDN labels
- * that fold into a host), a backslash (which the WHATWG parser the adapter's
- * `fetch` uses reads as a slash) and user information (`user@host`). Nothing
- * legitimate is configured that way. What is accepted is any other spelling
- * that resolves to the same origin: the origin is the parsed one, so an
- * upper-case host, the default port (`:443`), an empty port (`host:`) and a
- * percent-encoded host (`%63hatgpt.com`) all compare equal to the plain form.
- * That is safe because `fetch` resolves them to the same host.
+ * The rule is the wire's and the provider's together, and this file knows no
+ * provider: the wire says whether its built-in adapter can carry a sign-in at
+ * all, and on the Codex wire the row's own provider says whether the row is its
+ * sign-in's connection (`carriesSignIn`, plugins/types.ts).
  */
-function originOf(url: string | undefined): string | undefined {
-  if (!url || !/^[\x21-\x7e]+$/.test(url) || url.includes("\\")) {
-    return undefined;
-  }
-  try {
-    const parsed = new URL(url);
-    if (parsed.username || parsed.password) {
-      return undefined;
-    }
-    return parsed.origin;
-  } catch {
-    return undefined;
-  }
-}
 
-const CHATGPT_SUBSCRIPTION_ORIGIN = originOf(OPENAI_CODEX_REGISTRY_PROVIDER.baseUrl);
-
-/**
- * Whether a row is the ChatGPT subscription's own connection: the `openai-codex`
- * provider, on the Codex wire, at the origin the runtime registers it on
- * (`OPENAI_CODEX_REGISTRY_PROVIDER`). All three, because each closes a different
- * road to the wrong upstream. An `openai-codex` row on the plain Responses wire
- * would hand the sign-in to the per-token API as a bearer token; another
- * provider on the Codex wire is somebody else's endpoint; and the adapter posts
- * to the row's own base URL, so a row a config moved off the ChatGPT backend
- * would send the token to that host. The origin is compared whole, so plain
- * http, a lookalike host and another port are all refused.
- */
-export function isChatGptSubscriptionConnection(model: Pick<Model<Api>, "provider" | "api" | "baseUrl">): boolean {
-  return (
-    model.provider === OPENAI_CODEX_REGISTRY_PROVIDER.id &&
-    model.api === OPENAI_CODEX_REGISTRY_PROVIDER.api &&
-    CHATGPT_SUBSCRIPTION_ORIGIN !== undefined &&
-    originOf(model.baseUrl) === CHATGPT_SUBSCRIPTION_ORIGIN
-  );
-}
+/** pi-ai's Codex client: one process-wide socket cache, shared by every row on the wire. */
+const CODEX_WIRE: Api = "openai-codex-responses";
 
 /**
  * Whether a row speaks the Codex wire. The protections that belong to pi-ai's
@@ -65,7 +24,24 @@ export function isChatGptSubscriptionConnection(model: Pick<Model<Api>, "provide
  * connection: every row on it shares that client.
  */
 export function usesCodexWire(model: Pick<Model<Api>, "api">): boolean {
-  return model.api === OPENAI_CODEX_REGISTRY_PROVIDER.api;
+  return model.api === CODEX_WIRE;
+}
+
+/**
+ * Whether the row's own provider vouches for carrying its sign-in there. A hook
+ * that cannot be resolved or answered is no hook: the row takes a key.
+ */
+function providerCarriesSignIn(model: Model<Api>, cfg: PlayerOneConfig | undefined): boolean {
+  try {
+    return resolveProviderCarriesSignIn({ provider: model.provider, config: cfg, model });
+  } catch (error) {
+    const failure = errorClass(error);
+    logProxyEventOnce(PROXY_LOG_EVENTS.signInHookFailed, `${model.provider}|${failure}`, {
+      provider: model.provider,
+      error: failure,
+    });
+    return false;
+  }
 }
 
 /**
@@ -74,13 +50,13 @@ export function usesCodexWire(model: Pick<Model<Api>, "api">): boolean {
  *
  * Two wires, and not as a preference: on each, a built-in adapter sends the sign-in itself.
  *
- * - `anthropic-messages`: the provider's own adapter shapes the request.
- * - The ChatGPT subscription's own connection (`isChatGptSubscriptionConnection`).
- *   pi-ai's Codex client sends the sign-in as a bearer token, takes the
- *   `chatgpt-account-id` header from the token's own claim, sets its
- *   `originator` and user agent over any header a call carries, and builds the
- *   body the backend requires itself (`store: false`, `stream: true`,
- *   `instructions`), so no proxied request can leave one out.
+ * - `anthropic-messages`, every row: the provider's own adapter shapes the request.
+ * - The Codex wire, on a row its provider vouches for (`carriesSignIn`). pi-ai's
+ *   Codex client sends the sign-in as a bearer token, takes the account header
+ *   from the token's own claim, sets its `originator` and user agent over any
+ *   header a call carries, and builds the body the backend requires itself, so
+ *   no proxied request can leave one out. It posts to the row's own base URL,
+ *   which is why the provider, which knows where it signs in, has to say so.
  *
  * Every other adapter would put an OAuth token in `x-api-key`, or in a bearer
  * header bound for a per-token API, so for those the credential must still be
@@ -88,9 +64,12 @@ export function usesCodexWire(model: Pick<Model<Api>, "api">): boolean {
  *
  * Any connected Anthropic account serves Anthropic models. Widened by the operator on 2026-11-11
  * for one more account kind: a ChatGPT subscription is served to Codex through
- * the endpoint, on the `openai-codex` rows and nowhere else. This is where
- * "any type" lives, once, for every endpoint.
+ * the endpoint, on the `openai-codex` rows and nowhere else (the OpenAI plugin's
+ * `chatgpt-sign-in.ts`). This is where "any type" lives, once, for every endpoint.
  */
-export function carriesNonApiKeyCredential(model: Pick<Model<Api>, "provider" | "api" | "baseUrl">): boolean {
-  return model.api === "anthropic-messages" || isChatGptSubscriptionConnection(model);
+export function carriesNonApiKeyCredential(model: Model<Api>, cfg?: PlayerOneConfig): boolean {
+  if (model.api === "anthropic-messages") {
+    return true;
+  }
+  return usesCodexWire(model) && providerCarriesSignIn(model, cfg);
 }

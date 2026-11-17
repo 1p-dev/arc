@@ -249,6 +249,17 @@ export function resolveProviderResponsesForward(params: {
   return resolveProviderRuntimePlugin(params)?.responsesForward;
 }
 
+/** Whether the row's own provider vouches that the LLM endpoint may carry its sign-in to the row's upstream. */
+export function resolveProviderCarriesSignIn(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  model: ProviderRuntimeModel;
+}): boolean {
+  return resolveProviderRuntimePlugin(params)?.carriesSignIn?.(params.model) === true;
+}
+
 export async function prepareProviderRuntimeAuth(params: {
   provider: string;
   config?: PlayerOneConfig;

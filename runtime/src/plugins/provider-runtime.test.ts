@@ -41,6 +41,7 @@ let resetProviderRuntimeHookCacheForTest: typeof import("./provider-runtime.js")
 let refreshProviderOAuthCredentialWithPlugin: typeof import("./provider-runtime.js").refreshProviderOAuthCredentialWithPlugin;
 let resolveProviderRuntimePlugin: typeof import("./provider-runtime.js").resolveProviderRuntimePlugin;
 let resolveProviderResponsesForward: typeof import("./provider-runtime.js").resolveProviderResponsesForward;
+let resolveProviderCarriesSignIn: typeof import("./provider-runtime.js").resolveProviderCarriesSignIn;
 let runProviderDynamicModel: typeof import("./provider-runtime.js").runProviderDynamicModel;
 let wrapProviderStreamFn: typeof import("./provider-runtime.js").wrapProviderStreamFn;
 
@@ -90,6 +91,7 @@ describe("provider-runtime", () => {
       refreshProviderOAuthCredentialWithPlugin,
       resolveProviderRuntimePlugin,
       resolveProviderResponsesForward,
+      resolveProviderCarriesSignIn,
       runProviderDynamicModel,
       wrapProviderStreamFn,
     } = await import("./provider-runtime.js"));
@@ -573,5 +575,21 @@ describe("provider-runtime", () => {
 
     expect(resolveProviderResponsesForward({ provider: "demo" })).toBe(forward);
     expect(resolveProviderResponsesForward({ provider: "plain" })).toBeUndefined();
+  });
+
+  it("asks the provider that owns the row whether its sign-in may be carried there, and reads no hook as no", () => {
+    const carriesSignIn = vi.fn((model: ProviderRuntimeModel) => model.baseUrl === MODEL.baseUrl);
+    resolveOwningPluginIdsForProviderMock.mockReturnValue(["demo-plugin"]);
+    resolvePluginProvidersMock.mockReturnValue([
+      { id: "demo", label: "Demo", auth: [], carriesSignIn },
+      { id: "plain", label: "Plain", auth: [] },
+    ] as ProviderPlugin[]);
+
+    expect(resolveProviderCarriesSignIn({ provider: "demo", model: MODEL })).toBe(true);
+    expect(carriesSignIn).toHaveBeenCalledWith(MODEL);
+    expect(resolveProviderCarriesSignIn({ provider: "demo", model: { ...MODEL, baseUrl: "https://elsewhere.example" } })).toBe(
+      false,
+    );
+    expect(resolveProviderCarriesSignIn({ provider: "plain", model: MODEL })).toBe(false);
   });
 });

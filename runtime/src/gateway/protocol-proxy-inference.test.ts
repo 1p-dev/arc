@@ -54,6 +54,17 @@ vi.mock("../agents/pi-model-discovery.js", () => ({
   discoverModels: mocks.discoverModels,
 }));
 
+// The row's own provider says whether its sign-in may be carried there
+// (`carriesSignIn`). Here that is the OpenAI plugin's own rule, called without
+// loading the plugin, so the ChatGPT cases below still run the real rule end to end.
+vi.mock("../plugins/provider-runtime.js", async (importOriginal) => {
+  const { isChatGptSignInConnection } = await import("../../extensions/openai/chatgpt-sign-in.js");
+  return {
+    ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
+    resolveProviderCarriesSignIn: ({ model }: { model: Model<Api> }) => isChatGptSignInConnection(model),
+  };
+});
+
 function model(provider: string, id: string, api: Api = "openai-completions"): Model<Api> {
   return {
     provider,

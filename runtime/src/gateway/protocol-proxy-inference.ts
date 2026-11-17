@@ -26,7 +26,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { carriesNonApiKeyCredential, usesCodexWire } from "./protocol-proxy-carried-credentials.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
-import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
+import { errorClass, logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-inference");
 
@@ -75,7 +75,7 @@ async function resolveForwardableAuth(params: {
   /** The account a session already ran on, honoured while it is healthy (the selector's own rule). */
   preferredProfile?: string;
 }): Promise<ResolvedProviderAuth | undefined> {
-  const anyKind = carriesNonApiKeyCredential(params.model);
+  const anyKind = carriesNonApiKeyCredential(params.model, params.cfg);
   const knownMode = resolveModelAuthMode(params.model.provider, params.cfg);
   const refusedMode =
     knownMode === "aws-sdk" || (!anyKind && (knownMode === "oauth" || knownMode === "token" || knownMode === "mixed"));
@@ -119,10 +119,6 @@ async function resolveForwardableAuth(params: {
     }
     return undefined;
   }
-}
-
-function errorClass(error: unknown): string {
-  return error instanceof Error && /^[A-Za-z][A-Za-z0-9]{0,63}$/.test(error.name) ? error.name : "unknown";
 }
 
 async function resolveEligibleModel(params: {
@@ -172,7 +168,7 @@ export async function listProtocolProxyModels(cfg?: PlayerOneConfig): Promise<Pr
   const authByWire = new Map<string, Promise<ResolvedProviderAuth | undefined>>();
   const eligible: ProtocolProxyModel[] = [];
   for (const [id, model] of unique) {
-    const wireKey = `${model.provider}\u0000${carriesNonApiKeyCredential(model) ? "any" : "key"}`;
+    const wireKey = `${model.provider}\u0000${carriesNonApiKeyCredential(model, cfg) ? "any" : "key"}`;
     let pendingAuth = authByWire.get(wireKey);
     if (!pendingAuth) {
       pendingAuth = resolveForwardableAuth({ model, cfg, agentDir });
