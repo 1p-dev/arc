@@ -808,6 +808,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "instance" },
     "The memory accounts the operator added: a Fold Community server or Fold, with its address, the vault reference of its key or token, and its place for Memory. A key reference whose vault item did not travel names nothing on the target, and the account fails to open until the key is added there.",
   ),
+  table(
+    "1p.db",
+    "memory_copies",
+    { owner: "leave" },
+    "The latest copy of each Memory Space to a memory provider: where it stood and the space it was filling there. It belongs to the instance that ran it; the target starts its own copies, and a finished copy's space is already a connected memory, which travels.",
+  ),
   table("1p.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
   table("1p.db", "player_one_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
 

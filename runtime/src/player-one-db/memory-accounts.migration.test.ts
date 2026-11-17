@@ -34,10 +34,9 @@ function insertAccount(db: DatabaseSync, over: Record<string, unknown> = {}): vo
 }
 
 describe("the schema version", () => {
-  it("is a named constant chained after seat keys, never a literal, and is the head of the chain", () => {
+  it("is a named constant chained after seat keys, never a literal", () => {
     const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
     expect(source).toMatch(/const MEMORY_ACCOUNTS_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION \+ 1;/);
-    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_ACCOUNTS_SCHEMA_VERSION;/);
   });
 });
 

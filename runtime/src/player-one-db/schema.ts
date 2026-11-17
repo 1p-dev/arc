@@ -22,6 +22,7 @@ import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
 import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureMachinesSchema } from "./machines-schema.js";
 import { ensureMemoryAccountsSchema } from "./memory-accounts-schema.js";
+import { ensureMemoryCopiesSchema } from "./memory-copies-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureSeatKeysSchema } from "./seat-keys-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
@@ -188,7 +189,14 @@ const SEAT_KEYS_SCHEMA_VERSION = MACHINES_SCHEMA_VERSION + 1;
  * A new table only. Chained after seat keys, never a literal.
  */
 const MEMORY_ACCOUNTS_SCHEMA_VERSION = SEAT_KEYS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_ACCOUNTS_SCHEMA_VERSION;
+/**
+ * Memory copies (private-repo/1p/plans/memory-space-providers/sections/
+ * 07-shared-spaces.md, "Migrating a space to Fold"): the `memory_copies`
+ * table, owned by `ensureMemoryCopiesSchema` in `memory-copies-schema.ts`. A
+ * new table only. Chained after memory accounts, never a literal.
+ */
+const MEMORY_COPIES_SCHEMA_VERSION = MEMORY_ACCOUNTS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_COPIES_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2612,6 +2620,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureMachinesSchema(db);
   ensureSeatKeysSchema(db);
   ensureMemoryAccountsSchema(db);
+  ensureMemoryCopiesSchema(db);
   ensureChatHistoryColumns(db);
   ensureSessionReportRepairColumns(db);
   ensureSessionIndexMetadataColumns(db);

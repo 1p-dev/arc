@@ -158,6 +158,9 @@ describe("method scope resolution", () => {
     ["memory_accounts.connect", ["operator.write"]],
     ["memory_accounts.update_connection", ["operator.write"]],
     ["memory_accounts.disconnect", ["operator.write"]],
+    ["memory_accounts.copy_plan", ["operator.write"]],
+    ["memory_accounts.copy_start", ["operator.write"]],
+    ["memory_accounts.copy_status", ["operator.read"]],
   ])("classifies memory account method %s", (method, expected) => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });

@@ -249,6 +249,9 @@ const ADVERTISED = [
   // Memory accounts and the memories connected from them (memory-space-providers, section 03).
   "memory_accounts.add",
   "memory_accounts.connect",
+  "memory_accounts.copy_plan",
+  "memory_accounts.copy_start",
+  "memory_accounts.copy_status",
   "memory_accounts.disconnect",
   "memory_accounts.list",
   "memory_accounts.remove",

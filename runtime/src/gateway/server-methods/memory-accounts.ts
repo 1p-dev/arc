@@ -1,4 +1,5 @@
 import { foldSourcesRefusal } from "../../knowledge/fold-sources/store-errors.js";
+import { isOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -8,6 +9,13 @@ import type { GatewayRequestHandlers } from "./types.js";
  * reads; the rest write, `spaces` among them because it asks the provider with
  * the account's key. The work is
  * `memory-providers/accounts/`'s; these only carry it.
+ *
+ * `copy_plan`, `copy_start` and `copy_status` are the page's Copy to Fold
+ * (section 07, "Migrating a space to Fold"), over the one copy in
+ * `memory-providers/copy.ts` that the tool's card starts too. The page's
+ * dialog is the operator's yes, so `copy_start` takes only the operator's own
+ * call: an agent reaching it over the loopback is refused, and copies on the
+ * card (`memory_accounts action=copy_to_fold`).
  */
 
 function rpcError(error: unknown): Record<string, unknown> {
@@ -28,6 +36,8 @@ const accounts = () => import("../../memory-providers/accounts/service.js");
 const views = () => import("../../memory-providers/accounts/views.js");
 const connected = () => import("../../memory-providers/accounts/connected.js");
 const memories = () => import("../../memory-providers/accounts/memories.js");
+const copy = () => import("../../memory-providers/copy.js");
+const copyRequest = () => import("../../memory-providers/copy-request.js");
 
 export const memoryAccountsHandlers: GatewayRequestHandlers = {
   "memory_accounts.list": async ({ respond }) => {
@@ -132,6 +142,64 @@ export const memoryAccountsHandlers: GatewayRequestHandlers = {
     try {
       const { disconnectMemory } = await memories();
       respond(true, await disconnectMemory(paramsOf(params).source));
+    } catch (error) {
+      respond(false, rpcError(error));
+    }
+  },
+
+  "memory_accounts.copy_plan": async ({ params, respond }) => {
+    try {
+      const [{ copySpaceAndAccount }, { planCopy, resumeTarget }] = await Promise.all([copyRequest(), copy()]);
+      const { space, account, provider, target } = copySpaceAndAccount(paramsOf(params));
+      const plan = await planCopy(space, account);
+      const resumes = target ? undefined : resumeTarget(space, account.id);
+      respond(true, {
+        plan: {
+          space,
+          title: plan.title,
+          purpose: plan.purpose,
+          account: account.id,
+          to: provider.name,
+          files: plan.files,
+          bytes: plan.bytes,
+          left: plan.left,
+          target: target
+            ? { kind: "existing", space: target }
+            : resumes
+              ? { kind: "resume", space: resumes }
+              : { kind: "new", title: plan.title, purpose: plan.purpose },
+        },
+      });
+    } catch (error) {
+      respond(false, rpcError(error));
+    }
+  },
+
+  "memory_accounts.copy_start": async ({ params, respond, client }) => {
+    if (!isOperatorCaller(client)) {
+      respond(false, {
+        error: "operator_only",
+        message:
+          "Only the operator starts a copy here, from the space's page. An agent asks with memory_accounts action=copy_to_fold, which puts it to the operator on a card.",
+      });
+      return;
+    }
+    try {
+      const [{ copyRequestOf }, { startCopy }] = await Promise.all([copyRequest(), copy()]);
+      const { space, account, target, projects, everyProject } = await copyRequestOf(paramsOf(params));
+      respond(true, {
+        copy: await startCopy({ space, account, ...(target ? { target } : {}), projects, everyProject }),
+      });
+    } catch (error) {
+      respond(false, rpcError(error));
+    }
+  },
+
+  "memory_accounts.copy_status": async ({ params, respond }) => {
+    try {
+      const space = paramsOf(params).space;
+      const { latestCopyOf } = await copy();
+      respond(true, { copy: (typeof space === "string" && space.trim() ? latestCopyOf(space.trim()) : null) ?? null });
     } catch (error) {
       respond(false, rpcError(error));
     }

@@ -144,9 +144,9 @@ export async function applyMemoryRequest(change: MemoryRequestChange): Promise<v
     throw new Error(`Nothing was changed: the memory account ${named} is no longer connected.`);
   }
   if (change.action === "copy") {
-    // Started, not awaited: the operator's Allow returns while the copy runs, and copy_status follows it.
+    // Started and kept, not run to the end: the operator's Allow returns while the copy runs, and copy_status follows it.
     const { startCopy } = await import("../copy.js");
-    startCopy({
+    await startCopy({
       space: change.space,
       account,
       ...(change.target ? { target: change.target } : {}),

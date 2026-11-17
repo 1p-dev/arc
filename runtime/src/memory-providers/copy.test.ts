@@ -1,10 +1,15 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Copying a Memory Space to a provider: stored secrets masked in every file,
  * a stopped copy picked up where it stopped (a file already there with the
  * same bytes is not sent again), the files sent and received compared, and
  * the new space connected with the migration's yes. The original is only read.
+ * A copy a restart cut off reads as interrupted, and starting it again fills
+ * the same space at the provider.
  */
 
 const state = vi.hoisted(() => ({
@@ -58,7 +63,9 @@ vi.mock("./accounts/memories.js", () => ({
   },
 }));
 
-const { runCopy } = await import("./copy.js");
+const { runCopy, startCopy, latestCopyOf } = await import("./copy.js");
+const { saveCopyRecord, readCopyRecord } = await import("./copy-store.js");
+const { setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
 const { createHash } = await import("node:crypto");
 
 const ACCOUNT = {
@@ -84,15 +91,31 @@ function progress() {
     total: 0,
     refused: [],
     left: [],
+    startedAt: 1,
   };
 }
+
+let scratch = "";
 
 beforeEach(() => {
   state.there = new Map();
   state.written = [];
   state.made = 0;
   state.connected = [];
+  scratch = fs.mkdtempSync(path.join(os.tmpdir(), "memory-copy-"));
+  setPlayerOneDbPathForTests(path.join(scratch, "1p.db"));
 });
+
+afterEach(() => {
+  setPlayerOneDbPathForTests(null);
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+/** Waits for a started copy to stop running and for what it kept to say so. */
+async function settled(space: string) {
+  await vi.waitFor(() => expect(readCopyRecord(space)?.state).not.toBe("running"));
+  return latestCopyOf(space);
+}
 
 describe("copying a memory space to a provider", () => {
   it("masks stored secrets, makes the space, compares the counts and connects it with the migration's yes", async () => {
@@ -118,5 +141,28 @@ describe("copying a memory space to a provider", () => {
     expect(state.made).toBe(0);
     expect(state.written.map((file) => file.path)).toEqual(["inbox/venue.md"]);
     expect(run).toMatchObject({ sent: 1, received: 2, total: 2 });
+  });
+
+  it("keeps the space it fills before a file goes, so a restart leaves it read as interrupted", async () => {
+    // What 1p.db holds after a restart cut a copy off: running, with no copy of it live in this process.
+    await saveCopyRecord({ ...progress(), space: "notes", target: "notes-a1", sent: 3, total: 9 });
+    expect(latestCopyOf("notes")).toMatchObject({ state: "interrupted", target: "notes-a1", sent: 3, total: 9 });
+  });
+
+  it("starts an interrupted copy again in the space it was filling, sending only what is not there", async () => {
+    state.there.set("inbox/venue.md", createHash("sha256").update("The venue key is [masked].", "utf8").digest("hex"));
+    await saveCopyRecord({ ...progress(), target: "launches-x1y2", sent: 1, total: 2 });
+    await startCopy({ space: "launches", account: ACCOUNT, projects: [], everyProject: true });
+    expect(await settled("launches")).toMatchObject({ state: "done", target: "launches-x1y2", sent: 1, received: 2 });
+    expect(state.made).toBe(0);
+    expect(state.written.map((file) => file.path)).toEqual(["reference/library/bakers.md"]);
+  });
+
+  it("makes a new space when the last copy finished, and keeps that it finished", async () => {
+    await saveCopyRecord({ ...progress(), space: "events", state: "done", target: "events-old", received: 2 });
+    await startCopy({ space: "events", account: ACCOUNT, projects: [], everyProject: true });
+    expect(await settled("events")).toMatchObject({ state: "done", target: "launches-x1y2" });
+    expect(state.made).toBe(1);
+    expect(readCopyRecord("events")).toMatchObject({ state: "done", target: "launches-x1y2", received: 2 });
   });
 });

@@ -10,12 +10,19 @@
  * counted, not sent again. At the end the files sent and received are
  * compared. The new space is connected here with the migration's yes, since
  * the card was the yes for it (decision 15). The original is never changed.
+ *
+ * A live copy's progress is kept here, and written to 1p.db as it goes
+ * (`copy-store.ts`): after a restart the copy reads as interrupted, and
+ * starting it again fills the same space at the provider, so it picks up
+ * where it stopped.
  */
 
 import { createHash, randomUUID } from "node:crypto";
 import { FoldSourcesError } from "../knowledge/fold-sources/types.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { accountAccess } from "./accounts/open.js";
 import type { StoredMemoryAccount } from "./accounts/store.js";
+import { type CopyRecord, readCopyRecord, saveCopyRecord } from "./copy-store.js";
 import { addableProvider, instanceSpaceProvider } from "./registry.js";
 import type { AddableProvider, CopyFile, CopyInPart, CopyOutPart } from "./types.js";
 
@@ -33,33 +40,47 @@ export type CopyPlan = {
   guidance: { overview?: string; saving?: string };
 };
 
-export type CopyProgress = {
-  id: string;
-  space: string;
-  account: string;
-  state: "running" | "done" | "failed";
-  /** The space at the provider the files go to. */
-  target?: string;
-  sent: number;
-  /** Files the provider holds with the same bytes, counted after the copy. */
-  received: number;
-  total: number;
-  refused: Array<{ path: string; why: string }>;
-  left: Array<{ path: string; why: string }>;
-  /** The connected memory made for the new space. */
-  sourceId?: string;
-  error?: string;
-};
+/**
+ * A copy as it stands. `target` is the space at the provider the files go to,
+ * `received` the files the provider holds with the same bytes (counted after
+ * the copy), and `sourceId` the connected memory made for the new space.
+ * `interrupted`: a restart cut it off; starting it again picks up where it stopped.
+ */
+export type CopyProgress = Omit<CopyRecord, "state"> & { state: CopyRecord["state"] | "interrupted" };
 
-const copies = new Map<string, CopyProgress>();
+const log = createSubsystemLogger("memory-copy");
 
-export function copyProgress(id: string): CopyProgress | undefined {
-  return copies.get(id);
+/** The copies running in this process, by the space's slug. */
+const live = new Map<string, CopyProgress>();
+
+/** Written every this many files, so an interrupted copy's counts are close to where it stopped. */
+const SAVE_EVERY = 25;
+
+/** The latest copy of a space, by its slug: the live one, else what 1p.db kept of the last. */
+export function latestCopyOf(space: string): CopyProgress | undefined {
+  const running = live.get(space);
+  if (running) {
+    return running;
+  }
+  const kept = readCopyRecord(space);
+  if (!kept) {
+    return undefined;
+  }
+  // Kept as running, and no copy of it runs here: the instance restarted while it ran.
+  return kept.state === "running" ? { ...kept, state: "interrupted" } : kept;
 }
 
-/** The latest copy of a space, by its slug. */
-export function latestCopyOf(space: string): CopyProgress | undefined {
-  return [...copies.values()].filter((copy) => copy.space === space).at(-1);
+/** The space at the provider a copy started without one fills: the one the space's last copy to the
+ *  same account was filling, when that copy did not finish, so starting again picks up where it stopped. */
+export function resumeTarget(space: string, account: string): string | undefined {
+  const last = latestCopyOf(space);
+  return last && last.account === account && (last.state === "interrupted" || last.state === "failed")
+    ? last.target
+    : undefined;
+}
+
+function save(progress: CopyProgress): Promise<void> {
+  return saveCopyRecord({ ...progress, state: progress.state === "interrupted" ? "running" : progress.state });
 }
 
 function sha256(text: string): string {
@@ -122,34 +143,45 @@ export type RunCopyInput = {
   everyProject: boolean;
 };
 
-/** Starts a copy and answers at once with its progress, which the copy keeps up to date. */
-export function startCopy(
+/** Starts a copy and answers once it is kept, with its progress, which the copy keeps up to date.
+ *  Without a target, a copy that did not finish is picked up in the space it was filling. */
+export async function startCopy(
   input: RunCopyInput,
   run: (input: RunCopyInput, progress: CopyProgress) => Promise<void> = runCopy,
-) {
-  const running = latestCopyOf(input.space);
-  if (running?.state === "running") {
-    throw new FoldSourcesError(
-      "copy_already_running",
-      `A copy of ${input.space} is already running. Follow it with memory_accounts action=copy_status.`,
-    );
+): Promise<CopyProgress> {
+  if (live.get(input.space)?.state === "running") {
+    throw new FoldSourcesError("copy_already_running", `A copy of ${input.space} is already running.`);
   }
+  const target = input.target ?? resumeTarget(input.space, input.account.id);
   const progress: CopyProgress = {
     id: randomUUID(),
     space: input.space,
     account: input.account.id,
     state: "running",
+    ...(target ? { target } : {}),
     sent: 0,
     received: 0,
     total: 0,
     refused: [],
     left: [],
+    startedAt: Date.now(),
   };
-  copies.set(progress.id, progress);
-  void run(input, progress).catch((error: unknown) => {
-    progress.state = "failed";
-    progress.error = error instanceof Error ? error.message : String(error);
-  });
+  live.set(input.space, progress);
+  try {
+    await save(progress);
+  } catch (error) {
+    live.delete(input.space);
+    throw error;
+  }
+  void run({ ...input, ...(target ? { target } : {}) }, progress)
+    .catch((error: unknown) => {
+      progress.state = "failed";
+      progress.error = error instanceof Error ? error.message : String(error);
+    })
+    .then(() => save(progress))
+    .catch((error: unknown) =>
+      log.warn(`evt=memory_copy_save_failed ${error instanceof Error ? error.message : String(error)}`),
+    );
   return progress;
 }
 
@@ -162,7 +194,10 @@ export async function runCopy(input: RunCopyInput, progress: CopyProgress): Prom
   const target =
     input.target ?? (await into.make(access, { title: plan.title, purpose: plan.purpose, ...plan.guidance }));
   progress.target = target;
+  // Kept before a file goes, so a restart from here on picks up in this space.
+  await save(progress);
   const there = await into.present(access, target);
+  let since = 0;
   for (const file of plan.writes) {
     if (there.get(file.path) === sha256(file.text)) {
       continue;
@@ -172,6 +207,11 @@ export async function runCopy(input: RunCopyInput, progress: CopyProgress): Prom
       progress.refused.push({ path: file.path, why: written.refused });
     } else {
       progress.sent += 1;
+    }
+    since += 1;
+    if (since >= SAVE_EVERY) {
+      since = 0;
+      await save(progress);
     }
   }
   const after = await into.present(access, target);
