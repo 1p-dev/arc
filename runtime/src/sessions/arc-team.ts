@@ -117,12 +117,12 @@ function isMainChat(
 function foundingRefused(team: string, role: string, leadOf: ((team: string) => string | null) | undefined): string {
   const lead = leadOf?.(team);
   if (lead) {
-    return `${team} is led by ${lead}, and the session this one goes under is not in it, so a ${role} cannot join it here. Leave arcDivision out, then move it into ${team} (teammate action=move with arcDivision). No session was created.`;
+    return `${team} is led by ${lead}, and the session this one goes under is not in it, so a ${role} cannot join it here. Leave arcDivision out, then move it into ${team} from a session above ${lead} (teammate action=move with arcDivision). No session was created.`;
   }
   if (lead === null) {
     return `${team} is not a division yet: no session in this arc leads it. A division is founded by the session that will lead it, with role manager, so it cannot be founded with a ${role}. To join a division that exists, name its id. No session was created.`;
   }
-  return `${team} is neither the division of the session this one goes under nor one it leads, so naming it founds a division, which the session started for it leads as its manager: it cannot be founded with a ${role}. Start its manager with role manager, or name a division that exists. No session was created.`;
+  return `${team} is neither the division of the session this one goes under nor one it leads, so naming it founds a division, and a division is led by the session started for it as its manager: it cannot be founded with a ${role}. Start its manager with role manager, or name a division that exists. No session was created.`;
 }
 
 /** What a new session is given: its division, its role, and the division it leads. */

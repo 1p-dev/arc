@@ -196,9 +196,14 @@ function decidePlace(facts: ArcMoveFacts): { ok: true; plan: ArcMovePlan } | Arc
   // founding "a new division".
   const { arcDivision, divisionLead } = facts;
   if (arcDivision && divisionLead && divisionLead !== underKey && under.arcTeam !== arcDivision) {
+    // Its manager is where it can go, if that manager is in the caller's own branch.
+    const reachable = divisionLead === callerKey || facts.isAbove(callerKey, divisionLead);
+    const join = reachable
+      ? `Leave under out to move ${nameOf(sessionKey, session)} into ${arcDivision} under its manager, or leave`
+      : `It is not below you, so only a manager above it can move a session into ${arcDivision}. Leave`;
     return refuse(
       "division_refused",
-      `${arcDivision} is led by ${divisionLead}, and ${nameOf(underKey, under)} is not in it. Leave under out to move ${nameOf(sessionKey, session)} into ${arcDivision} under its manager, or leave arcDivision out to move it under ${nameOf(underKey, under)}. Nothing was moved.`,
+      `${arcDivision} is led by ${divisionLead}, and ${nameOf(underKey, under)} is not in it. ${join} arcDivision out to move it under ${nameOf(underKey, under)}. Nothing was moved.`,
     );
   }
   // Any other session's division and role follow the start rules, as if it

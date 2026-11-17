@@ -102,6 +102,23 @@ describe("decideArcMove", () => {
     expect(decideArcMove(underLead)).toMatchObject({ ok: true, plan: { to: { manager: SUB, division: "div-sub" } } });
   });
 
+  it("says a division led outside the caller's branch is joined only from above it", () => {
+    const decided = decideArcMove(
+      facts({
+        callerKey: MANAGER_A,
+        sessionKey: HELPER,
+        underKey: MANAGER_A,
+        arcDivision: "div-b",
+        divisionLead: MANAGER_B,
+      }),
+    );
+    expect(decided).toMatchObject({ ok: false, status: "division_refused" });
+    expect(!decided.ok && decided.error).toContain(
+      "It is not below you, so only a manager above it can move a session into div-b. Leave arcDivision out",
+    );
+    expect(!decided.ok && decided.error).not.toContain("Leave under out");
+  });
+
   it("moves under the caller when under is the caller, and into a division it names", () => {
     const decided = decideArcMove(
       facts({ callerKey: MANAGER_A, sessionKey: HELPER, underKey: MANAGER_A, underDepth: 1, arcDivision: "div-a" }),

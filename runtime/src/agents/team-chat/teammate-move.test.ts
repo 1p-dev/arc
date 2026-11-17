@@ -245,7 +245,30 @@ describe("teammate action=move", () => {
   // arcDivision set to the division they were already in, led by their manager,
   // and each was refused as founding "a new division".
   describe("a division named with no manager", () => {
+    /** A manager in div-a that does not lead it, under A, with a worker in div-a and an unplaced helper below it. */
+    const C = "agent:main:subagent:member-c";
+    const C_WORKER = "agent:main:subagent:worker-c";
+    const C_HELPER = "agent:main:subagent:helper-c";
+    async function addMemberManager() {
+      const rows: Array<[string, Partial<SessionEntry>]> = [
+        [C, { reportsTo: A, spawnedBy: A, role: "manager", arcTeam: "div-a", label: "c", spawnDepth: 2 }],
+        [C_WORKER, { reportsTo: C, spawnedBy: C, role: "worker", arcTeam: "div-a", label: "w2", spawnDepth: 3 }],
+        [C_HELPER, { reportsTo: C, spawnedBy: C, label: "h2", spawnDepth: 3 }],
+      ];
+      for (const [key, fields] of rows) {
+        await SessionStore.upsert(storePath(), key, {
+          sessionId: `sid-${key}`,
+          updatedAt: 1,
+          rootSessionKey: TOP,
+          ...fields,
+        } as SessionEntry);
+        sessionIndexSetLineage(key, { leadKey: fields.reportsTo ?? null, rootKey: TOP, depth: fields.spawnDepth ?? 0 });
+      }
+    }
+
     it("is where the session already is: it says so and writes and tells nothing", async () => {
+      // A stale stamp a write would have replaced.
+      await SessionStore.update(storePath(), WORKER, async () => ({ spawnDepth: 9 }));
       const result = await move(TOP, { label: "w", arcDivision: "div-a" });
 
       expect(result).toEqual({
@@ -255,8 +278,24 @@ describe("teammate action=move", () => {
         division: "div-a",
         text: '"w" already reports to "a" in div-a, so nothing was moved.',
       });
-      expect(row(WORKER)).toMatchObject({ reportsTo: A, arcTeam: "div-a" });
+      expect(row(WORKER)).toMatchObject({ reportsTo: A, arcTeam: "div-a", spawnDepth: 9 });
       expect(notices).toEqual([]);
+    });
+
+    it("is where the session already is under a manager in it that does not lead it", async () => {
+      await addMemberManager();
+      const result = await move(TOP, { label: "w2", arcDivision: "div-a" });
+
+      expect(result).toMatchObject({ status: "already_there", sessionKey: C_WORKER, manager: C, division: "div-a" });
+      expect(row(C_WORKER)).toMatchObject({ reportsTo: C });
+    });
+
+    it("is joined under the caller when the caller is in it and its lead is above the caller", async () => {
+      await addMemberManager();
+      const result = await move(C, { label: "h2", arcDivision: "div-a" });
+
+      expect(result).toMatchObject({ status: "moved", to: { manager: C, division: "div-a" } });
+      expect(row(C_HELPER)).toMatchObject({ reportsTo: C, arcTeam: "div-a", role: "worker" });
     });
 
     it("that exists elsewhere takes the session in under its manager", async () => {

@@ -1569,7 +1569,7 @@ describe("a killed session is ended, so its label can be taken over", () => {
     const plan = await replaceWorker();
     expect(plan).toMatchObject({ kind: "refused", holderKey: WORKER });
     expect((plan as { message: string }).message).toContain("is idle, not stopped");
-    expect((plan as { message: string }).message).toContain("kill it (oc_subagents action=kill)");
+    expect((plan as { message: string }).message).toContain("kill it (oc_subagents action=kill, with alone: true");
     expect(rowOf(WORKER)?.haltedAt).toBeUndefined();
   });
 });

@@ -7,7 +7,8 @@ import { moveArcSession, runArcMoveSerially, type ArcMoveDone } from "../../sess
 import type { ArcMovePlan } from "../../sessions/arc-move.js";
 import { findArcTeamLeadInTree } from "../../sessions/arc-team-store.js";
 import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
-import { listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
+import { leadKeyOf } from "../../sessions/session-lineage.js";
+import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { recordPassiveSystemEntry } from "../session-input/passive-entry.js";
@@ -154,11 +155,8 @@ export async function runTeammateMove(
   const arcDivision = argument(input.arcDivision);
   const role = argument(input.role);
   return await runArcMoveSerially(async () => {
-    // A division the arc has is where the session goes, under its manager,
-    // when no manager is named (skills run B: the top chat named the writers'
-    // own division and was told it was new). Left out, under is the caller.
     const divisionLead = arcDivision ? findArcTeamLeadInTree({ sessionKey: callerKey, team: arcDivision }) : null;
-    const underKey = namedUnderKey ?? (divisionLead && divisionLead !== sessionKey ? divisionLead : callerKey);
+    const underKey = namedUnderKey ?? defaultUnder({ callerKey, sessionKey, arcDivision, divisionLead });
     const underClosed = closedManager(underKey, options);
     const moved = await moveArcSession({
       callerKey,
@@ -176,6 +174,37 @@ export async function runTeammateMove(
     }
     return await followArcMove(moved.done, idempotencyKey);
   });
+}
+
+/**
+ * Who the session goes under when the move names no manager. A division it is
+ * already in keeps it where it is, so the move answers that it is already
+ * there; another division the arc has takes it in under its manager, when
+ * that manager is the caller or below it (skills run B: the top chat named the
+ * writers' own division and was told it was new). Otherwise the caller, as
+ * before; a manager in a division it does not lead then moves a session into
+ * its own division under itself.
+ */
+function defaultUnder(params: {
+  callerKey: string;
+  sessionKey: string;
+  arcDivision: string | undefined;
+  divisionLead: string | null;
+}): string {
+  const { callerKey, sessionKey, arcDivision, divisionLead } = params;
+  if (!arcDivision) {
+    return callerKey;
+  }
+  const row = loadSessionEntry(sessionKey).entry;
+  const current = row?.arcTeam === arcDivision ? leadKeyOf(row) : null;
+  if (current) {
+    return current;
+  }
+  const reachable =
+    divisionLead !== null &&
+    divisionLead !== sessionKey &&
+    (divisionLead === callerKey || isSessionAncestor({ ancestorKey: callerKey, sessionKey: divisionLead }));
+  return reachable ? divisionLead : callerKey;
 }
 
 /** A move to where the session already is, said as such rather than as a move. */
