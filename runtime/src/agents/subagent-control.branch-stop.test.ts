@@ -1634,7 +1634,21 @@ describe("a kill alone halts only the session it names", () => {
     expect(notices[0]?.text).not.toContain("everything below it");
     expect(result.text).toMatch(/^killed .+ alone\. Halted "lead" \(running\)\./);
     expect(result.text).toContain("The sessions below it carry on and still report to it.");
+    expect(result.text).toContain("Start its replacement now, with the same label");
     expect(result.text).toContain("the sessions below it come under the new one");
+  });
+
+  it("is what the tool's alone does: the worker below keeps its run", async () => {
+    const result = await createSubagentsTool({ agentSessionKey: MAIN, sandboxed: false, runId: "run-main" }).execute(
+      "call-kill-alone",
+      { action: "kill", target: MANAGER, alone: true },
+    );
+
+    expect(result.details).toMatchObject({ status: "ok", action: "kill", cascadeKilled: 0 });
+    expect(aborts.get(MANAGER)).toBe(1);
+    expect(aborts.get(WORKER)).toBeUndefined();
+    expect(rowOf(WORKER)?.haltedAt).toBeUndefined();
+    expect(rowOf(MANAGER)?.haltedAt).toEqual(expect.any(Number));
   });
 
   it("halts an idle manager alone, so a start by its label takes it over while its worker runs on", async () => {

@@ -935,7 +935,7 @@ const REPLACE_BY_LABEL_NOTE =
 /** What a kill `alone` says: the sessions below carry on, and come under the replacement. */
 const KILLED_ALONE_NOTE = " The sessions below it carry on and still report to it.";
 const REPLACE_ALONE_NOTE =
-  " To replace it, start a new one with the same label (teammate action=start): it takes over its position, and the sessions below it come under the new one.";
+  " Start its replacement now, with the same label (teammate action=start): it takes over its position, and the sessions below it come under the new one. Until then, what they send goes to the halted one.";
 
 /**
  * What a kill tells a manager about replacing what it stopped: the label is the

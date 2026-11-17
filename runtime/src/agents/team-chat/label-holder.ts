@@ -59,7 +59,7 @@ export function holderEnding(entry: SessionEntry): HolderEnding {
 }
 
 export const stillRunning = (label: string) =>
-  `label already in use: ${label}. The session holding it is below you and still running: stop it first (oc_subagents action=kill), or choose another label.`;
+  `label already in use: ${label}. The session holding it is below you and still running: stop it first (oc_subagents action=kill), with alone: true if the sessions below it are to carry on and come under the new one, or choose another label.`;
 
 /** Why a holder below keeps its position, in words that name what to do, or undefined when it has ended. */
 export function holderRefusal(label: string, entry: SessionEntry, runActive: boolean): string | undefined {
@@ -72,7 +72,7 @@ export function holderRefusal(label: string, entry: SessionEntry, runActive: boo
   if (runActive || entry.status === "running") {
     return stillRunning(label);
   }
-  return `label already in use: ${label}. The session holding it is below you and is idle, not stopped: it still holds its position and wakes when messaged (teammate action=send). Message it, kill it (oc_subagents action=kill) and start again to replace it, or choose another label.`;
+  return `label already in use: ${label}. The session holding it is below you and is idle, not stopped: it still holds its position and wakes when messaged (teammate action=send). Message it, kill it (oc_subagents action=kill) and start again to replace it, with alone: true on the kill if the sessions below it are to carry on and come under the new one, or choose another label.`;
 }
 
 export const beingHalted = (label: string) =>
