@@ -41,6 +41,7 @@ import {
   type TrashedChat,
 } from "@/lib/chat-trash";
 import { projectTreeRows } from "@/lib/project-tree";
+import { nextSidebarChatSelection, sidebarChatRange } from "@/lib/sidebar-chat-selection";
 import {
   errorMessage,
   showPersistentTrashError,
@@ -494,31 +495,25 @@ export default function Trash() {
   const clickSelection = useCallback((
     event: ReactMouseEvent<HTMLElement>,
     sessionKey: string,
-    selected: boolean,
   ) => {
     if (suppressSelectionClickRef.current === sessionKey) {
       suppressSelectionClickRef.current = null;
       return;
     }
     const anchorKey = selectionAnchorRef.current;
-    if (event.shiftKey && anchorKey) {
-      const anchorIndex = selectionOrder.indexOf(anchorKey);
-      const targetIndex = selectionOrder.indexOf(sessionKey);
-      if (anchorIndex >= 0 && targetIndex >= 0) {
-        const start = Math.min(anchorIndex, targetIndex);
-        const end = Math.max(anchorIndex, targetIndex);
-        const range = selectionOrder.slice(start, end + 1);
-        setSelectedKeys((previous) => {
-          const next = event.ctrlKey || event.metaKey ? new Set(previous) : new Set<string>();
-          for (const key of range) next.add(key);
-          return next;
-        });
-        return;
-      }
+    setSelectedKeys((previous) => nextSidebarChatSelection({
+      selectedKeys: previous,
+      selectionOrder,
+      sessionKey,
+      anchorKey,
+      shiftKey: event.shiftKey,
+    }));
+    // The same rule as the sidebar list: a shift-range adds to the selection and
+    // keeps the anchor, every other click toggles the row and moves it.
+    if (!(event.shiftKey && sidebarChatRange(selectionOrder, anchorKey, sessionKey))) {
+      selectionAnchorRef.current = sessionKey;
     }
-    selectionAnchorRef.current = sessionKey;
-    setChatSelected(sessionKey, !selected);
-  }, [selectionOrder, setChatSelected]);
+  }, [selectionOrder]);
 
   const clearSelection = useCallback(() => {
     selectionAnchorRef.current = null;
@@ -843,7 +838,7 @@ export default function Trash() {
                           onClick={(event) => {
                             const target = event.target as HTMLElement;
                             if (target.closest("button, a")) return;
-                            clickSelection(event, chat.sessionKey, selected);
+                            clickSelection(event, chat.sessionKey);
                           }}
                         >
                           <button
@@ -855,7 +850,7 @@ export default function Trash() {
                             disabled={actionInProgress}
                             onPointerDown={(event) => beginSelectionDrag(event, chat.sessionKey, selected)}
                             onPointerEnter={(event) => continueSelectionDrag(event, chat.sessionKey)}
-                            onClick={(event) => clickSelection(event, chat.sessionKey, selected)}
+                            onClick={(event) => clickSelection(event, chat.sessionKey)}
                           >
                             <span className={`flex h-4 w-4 items-center justify-center rounded-[4px] border transition-colors ${
                               selected

@@ -543,6 +543,33 @@ describe("Trash page", () => {
     expect(third).toHaveAttribute("aria-checked", "false");
   });
 
+  it("a Shift-click adds its range and keeps the rows already chosen, and again from the same anchor adjusts only that range", async () => {
+    state.listTrashedChats.mockResolvedValue({
+      sessions: Array.from({ length: 6 }, (_, index) => trashedChat(index)),
+      total: 6,
+      projectCounts,
+    });
+
+    renderPage();
+
+    const row = (index: number) => screen.getByRole("checkbox", { name: `Select Alpha chat ${index}` });
+    await screen.findByRole("checkbox", { name: "Select Alpha chat 0" });
+    // Chats 0 and 1 are picked one by one, so the anchor is 1; Shift-click 4.
+    fireEvent.click(row(0), { ctrlKey: true });
+    fireEvent.click(row(1), { ctrlKey: true });
+    fireEvent.click(row(4), { shiftKey: true });
+
+    for (const index of [0, 1, 2, 3, 4]) expect(row(index)).toHaveAttribute("aria-checked", "true");
+    expect(row(5)).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("button", { name: "Restore selection (5)" })).toBeInTheDocument();
+
+    // From the same anchor a shorter range drops its own far end, never chat 0.
+    fireEvent.click(row(2), { shiftKey: true });
+    for (const index of [0, 1, 2]) expect(row(index)).toHaveAttribute("aria-checked", "true");
+    for (const index of [3, 4, 5]) expect(row(index)).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("button", { name: "Restore selection (3)" })).toBeInTheDocument();
+  });
+
   it("permanently deletes only the selected rows and their linked chat trees", async () => {
     const first = trashedChat(0);
     const second = trashedChat(1);

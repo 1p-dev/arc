@@ -12,21 +12,22 @@ import {
 import {
   nextSidebarChatSelection,
   retainAvailableSidebarChatSelection,
+  sidebarChatRange,
 } from "@/lib/sidebar-chat-selection";
 
 const order = ["one", "two", "three", "four"];
-const selectionRows = order.map((key) => ({ key, agentId: "main" })) as never;
+const chatKeys = ["A", "B", "C", "D", "E"];
 
-function useSelectionScopeHarness(scopeIdentity: string, startInSelection = true) {
-  const [selectedKeys, setSelectedKeys] = useState(new Set(startInSelection ? ["one"] : []));
+function useSelectionScopeHarness(scopeIdentity: string, startInSelection = true, keys = order) {
+  const [selectedKeys, setSelectedKeys] = useState(new Set(startInSelection ? [keys[0]] : []));
   const [selectionMode, setSelectionMode] = useState(startInSelection);
   const [draggedChatKeys, setDraggedChatKeys] = useState(["one"]);
   const [deleteSelectionOpen, setDeleteSelectionOpen] = useState(true);
   const gestures = useChatSelectionGestures({
-    displayedSessions: selectionRows,
-    displayedSessionsByKey: new Map(order.map((key) => [key, { key, agentId: "main" }])) as never,
+    displayedSessions: keys.map((key) => ({ key, agentId: "main" })) as never,
+    displayedSessionsByKey: new Map(keys.map((key) => [key, { key, agentId: "main" }])) as never,
     activeKeyLookup: new Set(),
-    availableSessionKeys: new Set(order),
+    availableSessionKeys: new Set(keys),
     scopeIdentity,
     selectionMode,
     selectionBusyAction: null,
@@ -44,38 +45,79 @@ function useSelectionScopeHarness(scopeIdentity: string, startInSelection = true
   };
 }
 
+/** One click in selection mode, as the list hands it to `nextSidebarChatSelection`. */
+function click(
+  selectedKeys: Set<string>,
+  sessionKey: string,
+  anchorKey: string | null,
+  shiftKey = false,
+) {
+  return nextSidebarChatSelection({
+    selectedKeys,
+    selectionOrder: chatKeys,
+    sessionKey,
+    anchorKey,
+    shiftKey,
+  });
+}
+
 describe("nextSidebarChatSelection", () => {
-  it("toggles one row without affecting the rest of the selection", () => {
-    expect([...nextSidebarChatSelection({
-      selectedKeys: new Set(["one", "three"]),
-      selectionOrder: order,
-      sessionKey: "three",
-      anchorKey: "one",
-      shiftKey: false,
-      additive: false,
-    })]).toEqual(["one"]);
+  it("a click toggles one row and leaves the rest of the selection alone", () => {
+    expect([...click(new Set(["A", "C"]), "C", "A")]).toEqual(["A"]);
+    expect([...click(new Set(["A"]), "D", "A")]).toEqual(["A", "D"]);
   });
 
-  it("replaces the selection with a contiguous shift range", () => {
-    expect([...nextSidebarChatSelection({
-      selectedKeys: new Set(["four"]),
-      selectionOrder: order,
-      sessionKey: "three",
-      anchorKey: "one",
-      shiftKey: true,
-      additive: false,
-    })]).toEqual(["one", "two", "three"]);
+  it("a Shift-click adds the range from the anchor and keeps every chat already chosen (Frank, 17 Nov)", () => {
+    // A and B picked one by one, so the anchor is B; Shift-click E.
+    expect([...click(new Set(["A", "B"]), "E", "B", true)].sort()).toEqual(["A", "B", "C", "D", "E"]);
+    // A pick outside the range survives too.
+    expect([...click(new Set(["A", "E"]), "C", "B", true)].sort()).toEqual(["A", "B", "C", "E"]);
   });
 
-  it("adds a contiguous range for Ctrl/Cmd plus Shift", () => {
-    expect([...nextSidebarChatSelection({
-      selectedKeys: new Set(["four"]),
-      selectionOrder: order,
-      sessionKey: "three",
-      anchorKey: "one",
-      shiftKey: true,
-      additive: true,
-    })]).toEqual(["four", "one", "two", "three"]);
+  it("a range runs up the list as well as down it, and Ctrl or Cmd with Shift is the same", () => {
+    expect([...click(new Set(["E"]), "B", "D", true)].sort()).toEqual(["B", "C", "D", "E"]);
+  });
+
+  it("Shift-clicking again from the same anchor adjusts only that range and keeps the earlier picks", () => {
+    const first = click(new Set(["A", "B"]), "E", "B", true);
+    expect([...first].sort()).toEqual(["A", "B", "C", "D", "E"]);
+
+    // The anchor is still B: a shorter range drops C..E's far end, not A.
+    const shorter = click(first, "C", "B", true);
+    expect([...shorter].sort()).toEqual(["A", "B", "C"]);
+
+    // And across the anchor the other way, with the earlier picks still there.
+    const across = click(shorter, "A", "B", true);
+    expect([...across].sort()).toEqual(["A", "B"]);
+    expect([...click(across, "D", "B", true)].sort()).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("a pick made between two Shift-clicks becomes part of what the next range keeps", () => {
+    const ranged = click(new Set(["A", "B"]), "D", "B", true);
+    // Ctrl-click A off: the anchor moves to A and the old range is forgotten.
+    const toggled = click(ranged, "A", "B");
+    expect([...toggled].sort()).toEqual(["B", "C", "D"]);
+    expect([...click(toggled, "B", "A", true)].sort()).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("a Shift-click with no usable anchor is an ordinary toggle", () => {
+    expect([...click(new Set(["A"]), "D", null, true)]).toEqual(["A", "D"]);
+    expect([...click(new Set(["A"]), "D", "gone", true)]).toEqual(["A", "D"]);
+    expect([...click(new Set(["A", "D"]), "D", null, true)]).toEqual(["A"]);
+  });
+});
+
+describe("sidebarChatRange", () => {
+  it("lists the rows between the anchor and the target, ends included, in display order", () => {
+    expect(sidebarChatRange(chatKeys, "B", "D")).toEqual(["B", "C", "D"]);
+    expect(sidebarChatRange(chatKeys, "D", "B")).toEqual(["B", "C", "D"]);
+    expect(sidebarChatRange(chatKeys, "C", "C")).toEqual(["C"]);
+  });
+
+  it("is null when there is no anchor or an end is not in the order", () => {
+    expect(sidebarChatRange(chatKeys, null, "B")).toBeNull();
+    expect(sidebarChatRange(chatKeys, "gone", "B")).toBeNull();
+    expect(sidebarChatRange(chatKeys, "B", "gone")).toBeNull();
   });
 });
 
@@ -132,6 +174,64 @@ describe("sidebar selection scope", () => {
       } as never, "two");
     });
     expect(result.current.selectedKeys.size).toBe(0);
+  });
+});
+
+/** A click as a row hands it to `clickSelection`. */
+function rowClick(modifiers: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } = {}) {
+  return { shiftKey: false, ctrlKey: false, metaKey: false, ...modifiers } as never;
+}
+
+describe("clicks in selection mode, through the list's gestures", () => {
+  function setup() {
+    return renderHook(() => useSelectionScopeHarness("scope", false, chatKeys));
+  }
+  const picked = (result: { current: { selectedKeys: Set<string> } }) => [...result.current.selectedKeys].sort();
+
+  it("Ctrl-click A and B, then Shift-click E: A, B, C, D and E are all selected", () => {
+    const { result } = setup();
+
+    act(() => result.current.clickSelection(rowClick({ ctrlKey: true }), "A"));
+    act(() => result.current.clickSelection(rowClick({ ctrlKey: true }), "B"));
+    act(() => result.current.clickSelection(rowClick({ shiftKey: true }), "E"));
+
+    expect(picked(result)).toEqual(["A", "B", "C", "D", "E"]);
+    // The anchor stays on B, where the range started.
+    expect(result.current.selectionAnchorRef.current).toBe("B");
+  });
+
+  it("Shift-clicking again from the same anchor adjusts only that range", () => {
+    const { result } = setup();
+    act(() => result.current.clickSelection(rowClick({ metaKey: true }), "A"));
+    act(() => result.current.clickSelection(rowClick({ metaKey: true }), "B"));
+    act(() => result.current.clickSelection(rowClick({ shiftKey: true }), "E"));
+
+    act(() => result.current.clickSelection(rowClick({ shiftKey: true }), "C"));
+    expect(picked(result)).toEqual(["A", "B", "C"]);
+    expect(result.current.selectionAnchorRef.current).toBe("B");
+  });
+
+  it("a click toggles only that chat and moves the anchor; Ctrl or Cmd does the same", () => {
+    const { result } = setup();
+    act(() => result.current.clickSelection(rowClick(), "A"));
+    act(() => result.current.clickSelection(rowClick(), "C"));
+    expect(picked(result)).toEqual(["A", "C"]);
+    expect(result.current.selectionAnchorRef.current).toBe("C");
+
+    act(() => result.current.clickSelection(rowClick({ ctrlKey: true }), "A"));
+    expect(picked(result)).toEqual(["C"]);
+    expect(result.current.selectionAnchorRef.current).toBe("A");
+
+    // The next range starts from the chat last toggled, not from the old range.
+    act(() => result.current.clickSelection(rowClick({ shiftKey: true }), "B"));
+    expect(picked(result)).toEqual(["A", "B", "C"]);
+  });
+
+  it("a Shift-click with no anchor toggles the chat and makes it the anchor", () => {
+    const { result } = setup();
+    act(() => result.current.clickSelection(rowClick({ shiftKey: true }), "C"));
+    expect(picked(result)).toEqual(["C"]);
+    expect(result.current.selectionAnchorRef.current).toBe("C");
   });
 });
 

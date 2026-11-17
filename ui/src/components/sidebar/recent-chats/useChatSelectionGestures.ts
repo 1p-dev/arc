@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { isEngramSession } from "@/lib/agent-detail-policy";
-import { nextSidebarChatSelection, retainAvailableSidebarChatSelection } from "@/lib/sidebar-chat-selection";
+import { nextSidebarChatSelection, retainAvailableSidebarChatSelection, sidebarChatRange } from "@/lib/sidebar-chat-selection";
 import type { TaggedSessionRow } from "@/monitors/hooks";
 import type { SidebarSelectionBusyAction } from "./SidebarChatSelectionControls";
 
 /**
- * The pointer gestures of selection mode: click, shift-range, ctrl-additive,
- * and press-and-drag across rows; and the three ways into it (private-repo/1p/plans/ui-shell/
+ * The pointer gestures of selection mode: click and ctrl-click (toggle one row),
+ * shift-click (add the range from the anchor, keeping what is chosen), and
+ * press-and-drag across rows; and the three ways into it (private-repo/1p/plans/ui-shell/
  * B40), now that the row's leading glyph that used to start it is gone: Select
  * in the row's menu (session-rows), Ctrl or Cmd click on a row
  * (`startsSelectionByClick`), and a long press on touch (`beginSelectionLongPress`).
@@ -185,15 +186,19 @@ export function useChatSelectionGestures({
       suppressSelectionClickRef.current = null;
       return;
     }
+    const anchorKey = selectionAnchorRef.current;
     setSelectedKeys((previous) => nextSidebarChatSelection({
       selectedKeys: previous,
       selectionOrder,
       sessionKey,
-      anchorKey: selectionAnchorRef.current,
+      anchorKey,
       shiftKey: event.shiftKey,
-      additive: event.ctrlKey || event.metaKey,
     }));
-    selectionAnchorRef.current = sessionKey;
+    // A shift-range adds to the selection and leaves the anchor where it was, so
+    // the next Shift-click adjusts that range; every other click moves it.
+    if (!(event.shiftKey && sidebarChatRange(selectionOrder, anchorKey, sessionKey))) {
+      selectionAnchorRef.current = sessionKey;
+    }
   }, [selectionBusyAction, selectionOrder, setSelectedKeys]);
 
   // The long press (B40). Radix's context-menu trigger starts its own 700 ms
