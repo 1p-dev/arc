@@ -116,16 +116,17 @@ describe("a harness session that waits for an account to reset", () => {
 
   it("keeps the wait through the cut turn's own last writes, so the lane that records it need not write last", async () => {
     const manager = new AcpSessionManager();
-    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     // The limit is met while the turn runs: the wait is recorded, then the
     // turn fails, and its failure and the bookkeeping after it write the row.
+    // Set before the session starts: the manager keeps the runtime it started with.
     hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
       id: "acpx",
       runtime: runtimeWith(async function* () {
         await manager.recordWait({ cfg, sessionKey: KEY, until: 5_000, now: 1_000 });
-        yield { type: "error" as const, message: "every account is resting" };
+        yield { type: "error" as const, message: "the harness stopped" };
       }),
     });
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
 
     await expect(
       manager.runTurn({ cfg, sessionKey: KEY, text: "work", mode: "prompt", requestId: "r-cut" }),
