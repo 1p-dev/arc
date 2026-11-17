@@ -17,6 +17,7 @@ import type {
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js";
+import type { ProviderResponsesForward } from "../plugins/types.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
@@ -959,10 +960,20 @@ export async function handleProtocolProxyResponsesRequest(
     resolved = await resolveRequestModel(body, opts.cfg, pinnedProfileFor(pinKey(requested?.provider, session)));
     assertRequestOpen(abort.signal);
     // A provider whose upstream speaks this wire itself says so, and the request goes upstream as the caller wrote it.
-    const forward = isObject(body)
-      ? resolveProviderResponsesForward({ provider: resolved.model.provider, config: opts.cfg })
-      : undefined;
-    if (isObject(body) && forward?.forwards({ model: resolved.model, body })) {
+    // A hook that cannot be resolved or answered is no hook: the request is translated, as it was before there were any.
+    let forward: ProviderResponsesForward | undefined;
+    try {
+      forward = isObject(body)
+        ? resolveProviderResponsesForward({ provider: resolved.model.provider, config: opts.cfg })
+        : undefined;
+      if (isObject(body) && forward && !forward.forwards({ model: resolved.model, body: Object.freeze({ ...body }) })) {
+        forward = undefined;
+      }
+    } catch (error) {
+      log.warn(`responses forward hook failed for ${resolved.id}: ${error instanceof Error ? error.name : "unknown"}`);
+      forward = undefined;
+    }
+    if (isObject(body) && forward) {
       refuseStatefulResponsesRequest(body);
       streaming = body.stream === true;
       prompt = summariseResponsesPrompt(body, opts.apiKey);

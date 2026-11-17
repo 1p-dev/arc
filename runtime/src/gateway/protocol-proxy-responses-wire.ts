@@ -50,8 +50,9 @@ export function refuseStatefulResponsesRequest(body: JsonObject): void {
 }
 
 /**
- * The body that goes upstream: the caller's, with only what the route owns
- * changed, then what the provider's upstream requires (`prepareBody`).
+ * The body that goes upstream: the caller's, with what the provider's upstream
+ * requires (`prepareBody`) and then, last, what the route owns, so no hook can
+ * undo it.
  *
  * - `model` becomes the id the upstream knows (the caller sent `provider/id`).
  * - `prompt_cache_key` is the session scoped to the calling key
@@ -60,15 +61,19 @@ export function refuseStatefulResponsesRequest(body: JsonObject): void {
  * - `reasoning.effort` is left out for a row whose catalogue says it takes
  *   none, as every other request to such a row is (reasoning-effort-contract.ts).
  *
- * Everything else, the tools above all, is the caller's own JSON.
+ * Everything else, the tools above all, is the caller's own JSON. `streaming`
+ * is read from what goes upstream, because that is what the reply will be.
  */
 export function upstreamResponsesBody(
   body: JsonObject,
   model: Model<Api>,
   callingKey: ProxyUsageKey | undefined,
   forward: ProviderResponsesForward,
-): { json: string; cacheKey: string | undefined; dropped: string[] } {
-  const edited: JsonObject = { ...body, model: model.id, store: false };
+): { json: string; cacheKey: string | undefined; dropped: string[]; streaming: boolean } {
+  const edited: JsonObject = { ...body };
+  const dropped = forward.prepareBody?.({ model, body: edited })?.dropped ?? [];
+  edited.model = model.id;
+  edited.store = false;
   const cacheKey = scopedResponsesSession(body, callingKey);
   if (cacheKey) {
     edited.prompt_cache_key = cacheKey;
@@ -78,9 +83,24 @@ export function upstreamResponsesBody(
   if (takesNoReasoningEffort(model)) {
     stripReasoningEffort(edited);
   }
-  const dropped = forward.prepareBody?.({ model, body: edited })?.dropped ?? [];
-  return { json: JSON.stringify(edited), cacheKey, dropped };
+  return { json: JSON.stringify(edited), cacheKey, dropped, streaming: edited.stream === true };
 }
+
+/** What a caller sends that is its own credential or the framing of its own connection: never handed to a provider's hook. */
+const NEVER_FORWARDED_HEADERS = new Set([
+  "authorization",
+  "x-api-key",
+  "cookie",
+  "proxy-authorization",
+  "host",
+  "connection",
+  "keep-alive",
+  "te",
+  "upgrade",
+  "transfer-encoding",
+  "content-length",
+  "content-encoding",
+]);
 
 /**
  * The headers of a forwarded call: the type and what the row itself carries,
@@ -105,7 +125,11 @@ export function upstreamResponsesHeaders(params: {
   }
   const callerHeaders: Record<string, string | string[] | undefined> = {};
   for (const [name, value] of Object.entries(params.req.headers)) {
-    callerHeaders[name.toLowerCase()] = value;
+    const lower = name.toLowerCase();
+    // The caller's credentials and its connection's own framing are never handed to a provider.
+    if (!NEVER_FORWARDED_HEADERS.has(lower)) {
+      callerHeaders[lower] = value;
+    }
   }
   const own = params.forward.requestHeaders?.({
     model: params.model,
@@ -128,9 +152,21 @@ export function upstreamResponsesHeaders(params: {
  * this endpoint streams on itself.
  */
 const RELAYED_HEADERS = new Set(["content-type", "retry-after", "request-id", "x-request-id"]);
+/** Whatever a provider says: a cookie, or the framing of a body this endpoint streams on itself. */
+const NEVER_RELAYED_HEADERS = new Set([
+  "set-cookie",
+  "content-length",
+  "content-encoding",
+  "transfer-encoding",
+  "connection",
+  "keep-alive",
+]);
 
 export function isRelayedResponseHeader(name: string, forward: ProviderResponsesForward): boolean {
   const lower = name.toLowerCase();
+  if (NEVER_RELAYED_HEADERS.has(lower)) {
+    return false;
+  }
   return RELAYED_HEADERS.has(lower) || forward.relaysReplyHeader?.(lower) === true;
 }
 

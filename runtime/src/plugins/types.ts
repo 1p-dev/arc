@@ -509,13 +509,16 @@ export type ProviderWrapStreamFnContext = ProviderPrepareExtraParamsContext & {
  */
 export type ProviderResponsesForwardContext = {
   model: ProviderRuntimeModel;
-  /** The caller's request body, as parsed. Not to be edited. */
+  /** The caller's request body: a frozen shallow copy (nested objects are the caller's own). Read it, do not edit it. */
   body: Readonly<Record<string, unknown>>;
 };
 
 export type ProviderResponsesBodyContext = {
   model: ProviderRuntimeModel;
-  /** The copy that goes upstream, already carrying the route's own edits. Edit it in place. */
+  /**
+   * The copy that goes upstream (shallow: nested objects are the caller's own). Edit it in place. The gateway then
+   * sets `model`, `store: false` and the scoped `prompt_cache_key` over whatever is here, and reads `stream` from it.
+   */
   body: Record<string, unknown>;
 };
 
@@ -533,15 +536,26 @@ export type ProviderResponsesHeadersContext = {
 export type ProviderResponsesForward = {
   /** Whether this provider's upstream takes this request as it is. False sends it through the translating route. */
   forwards: (ctx: ProviderResponsesForwardContext) => boolean;
-  /** The upstream URL for the row. */
+  /** The upstream URL for the row. The gateway refuses a URL whose origin is not the row's `baseUrl` origin: the credential goes there and nowhere else. */
   upstreamUrl: (model: ProviderRuntimeModel) => string;
   /** Edits the outgoing body for what the upstream requires. Returns the names of anything it left out, for the response header. */
   prepareBody?: (ctx: ProviderResponsesBodyContext) => { dropped?: string[] } | undefined;
-  /** The provider's headers for the call. May throw when the call cannot be made (a credential that names no account). */
+  /**
+   * The provider's headers for the call. May throw when the call cannot be made (a credential that names no
+   * account). The caller's own credentials and connection framing (`authorization`, `x-api-key`, `cookie`,
+   * `proxy-authorization`, `host`, `content-length`...) are not in `callerHeaders`.
+   */
   requestHeaders?: (ctx: ProviderResponsesHeadersContext) => Record<string, string>;
-  /** Whether a reply header goes back to the caller, beyond the type, retry and request id the gateway always relays. */
+  /**
+   * Whether a reply header goes back to the caller, beyond the type, retry and request id the gateway always
+   * relays. A cookie and the framing of the body (`set-cookie`, `content-length`, `content-encoding`,
+   * `transfer-encoding`) never do, whatever this says.
+   */
   relaysReplyHeader?: (name: string) => boolean;
-  /** Cuts what is the operator's own (an organisation, a project, a key) out of one string of an error body. */
+  /**
+   * Cuts what is the operator's own (an organisation, a project, a key) out of one string of an error body.
+   * Absent, an error is relayed as the upstream wrote it: a provider whose errors quote such things must give one.
+   */
   redactRefusalText?: (text: string) => string;
 };
 

@@ -75,14 +75,14 @@ export async function forwardResponsesToOpenAi(params: {
   onRecorded: () => void;
 }): Promise<void> {
   const { req, res, body, resolved, forward, callingKey, abort, out } = params;
-  const streaming = body.stream === true;
+  const upstreamBody = upstreamResponsesBody(body, resolved.model, callingKey, forward);
+  const streaming = upstreamBody.streaming;
   if (streaming) {
     // A streaming call ends on silence: each chunk below restarts this window.
     // Steady output is bounded by the total ceiling instead.
     abort.arm(STREAM_IDLE_TIMEOUT_MS);
     abort.capTotal(STREAM_TOTAL_TIMEOUT_MS);
   }
-  const upstreamBody = upstreamResponsesBody(body, resolved.model, callingKey, forward);
   let headers: Record<string, string>;
   try {
     headers = upstreamResponsesHeaders({
@@ -97,9 +97,15 @@ export async function forwardResponsesToOpenAi(params: {
     log.warn(`responses forward not sent for ${resolved.id}: ${(error as Error).message}`);
     throw error;
   }
-  // `redirect: "error"`: the credential goes to the one URL the row names and
-  // is never re-sent wherever a reply points.
-  const upstream = await fetch(forward.upstreamUrl(resolved.model), {
+  // The credential goes to the row's own origin and nowhere else, whatever a
+  // provider's hook says, and `redirect: "error"` keeps it from being re-sent
+  // wherever a reply points.
+  const url = forward.upstreamUrl(resolved.model);
+  if (new URL(url).origin !== new URL(resolved.model.baseUrl).origin) {
+    log.warn(`responses forward not sent for ${resolved.id}: the upstream URL leaves the row's origin`);
+    throw new Error("the upstream URL leaves the row's origin");
+  }
+  const upstream = await fetch(url, {
     method: "POST",
     headers,
     body: upstreamBody.json,

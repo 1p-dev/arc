@@ -39,6 +39,7 @@ let prepareProviderRuntimeAuth: typeof import("./provider-runtime.js").preparePr
 let resetProviderRuntimeHookCacheForTest: typeof import("./provider-runtime.js").resetProviderRuntimeHookCacheForTest;
 let refreshProviderOAuthCredentialWithPlugin: typeof import("./provider-runtime.js").refreshProviderOAuthCredentialWithPlugin;
 let resolveProviderRuntimePlugin: typeof import("./provider-runtime.js").resolveProviderRuntimePlugin;
+let resolveProviderResponsesForward: typeof import("./provider-runtime.js").resolveProviderResponsesForward;
 let runProviderDynamicModel: typeof import("./provider-runtime.js").runProviderDynamicModel;
 let wrapProviderStreamFn: typeof import("./provider-runtime.js").wrapProviderStreamFn;
 
@@ -86,6 +87,7 @@ describe("provider-runtime", () => {
       resetProviderRuntimeHookCacheForTest,
       refreshProviderOAuthCredentialWithPlugin,
       resolveProviderRuntimePlugin,
+      resolveProviderResponsesForward,
       runProviderDynamicModel,
       wrapProviderStreamFn,
     } = await import("./provider-runtime.js"));
@@ -544,5 +546,17 @@ describe("provider-runtime", () => {
     ).toBeUndefined();
     await expect(augmentModelCatalogWithProviderPlugins({ env, context: { env, entries: [] } })).resolves.toEqual([]);
     expect(resolvePluginProvidersMock).not.toHaveBeenCalled();
+  });
+
+  it("gives the endpoint the Responses forward of the provider that owns the model, and nothing for one that gives none", () => {
+    const forward = { forwards: () => true, upstreamUrl: () => "https://api.example.com/v1/responses" };
+    resolveOwningPluginIdsForProviderMock.mockReturnValue(["demo-plugin"]);
+    resolvePluginProvidersMock.mockReturnValue([
+      { id: "demo", label: "Demo", auth: [], responsesForward: forward },
+      { id: "plain", label: "Plain", auth: [] },
+    ] as ProviderPlugin[]);
+
+    expect(resolveProviderResponsesForward({ provider: "demo" })).toBe(forward);
+    expect(resolveProviderResponsesForward({ provider: "plain" })).toBeUndefined();
   });
 });

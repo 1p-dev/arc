@@ -143,9 +143,16 @@ export function buildOpenAICodexResponsesForward(): ProviderResponsesForward {
         throw new Error("the ChatGPT sign-in names no account");
       }
       const caller = callerHeadersForUpstream(ctx.callerHeaders);
-      // Unioned, as the Anthropic route unions its betas: the backend's own beta stays on whatever the client declared.
+      // What the row itself is configured to send (its own headers are laid down first by the gateway, and these
+      // come after), so a configured identity or beta is kept unless the client names its own.
+      const row = Object.fromEntries(Object.entries(ctx.model.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+      // Unioned, as the Anthropic route unions its betas: the backend's own beta stays on whatever the client or the row declared.
       const beta = [
-        ...new Set(["responses=experimental", ...(caller["openai-beta"] ?? "").split(",").map((part) => part.trim())]),
+        ...new Set([
+          "responses=experimental",
+          ...(row["openai-beta"] ?? "").split(","),
+          ...(caller["openai-beta"] ?? "").split(","),
+        ].map((part) => part.trim())),
       ]
         .filter(Boolean)
         .join(",");
@@ -154,8 +161,8 @@ export function buildOpenAICodexResponsesForward(): ProviderResponsesForward {
         ...sessionHeaders(ctx.sessionId),
         "chatgpt-account-id": accountId,
         "openai-beta": beta,
-        originator: caller.originator ?? CHATGPT_DEFAULT_ORIGINATOR,
-        "user-agent": caller["user-agent"] ?? CHATGPT_DEFAULT_ORIGINATOR,
+        originator: caller.originator ?? row.originator ?? CHATGPT_DEFAULT_ORIGINATOR,
+        "user-agent": caller["user-agent"] ?? row["user-agent"] ?? CHATGPT_DEFAULT_ORIGINATOR,
       };
     },
     relaysReplyHeader: relaysOpenAIReplyHeader,

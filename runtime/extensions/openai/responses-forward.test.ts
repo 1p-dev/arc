@@ -1,5 +1,7 @@
 import type { ProviderRuntimeModel } from "player-one/plugin-sdk/plugin-entry";
 import { describe, expect, it } from "vitest";
+import { buildOpenAICodexProviderPlugin } from "./openai-codex-provider.js";
+import { buildOpenAIProvider } from "./openai-provider.js";
 import {
   buildOpenAICodexResponsesForward,
   buildOpenAIResponsesForward,
@@ -56,6 +58,13 @@ const CLIENT_HEADERS = {
   "x-openai-subagent": "collab_spawn",
   cookie: "session=secret", // secret-scan-ok: test fixture
 };
+
+describe("the OpenAI provider plugins", () => {
+  it("each give the endpoint their forward, which is how the gateway finds it", () => {
+    expect(buildOpenAIProvider().responsesForward).toBeDefined();
+    expect(buildOpenAICodexProviderPlugin().responsesForward).toBeDefined();
+  });
+});
 
 describe("the OpenAI API's forward", () => {
   const forward = buildOpenAIResponsesForward();
@@ -204,6 +213,34 @@ describe("the ChatGPT backend's forward", () => {
       expect(headers).not.toHaveProperty(name);
     }
     expect(headers?.["chatgpt-account-id"]).not.toBe("acct-someone-else");
+  });
+
+  it("treats an empty instructions string as none", () => {
+    const body: Record<string, unknown> = { instructions: "", input: [] };
+
+    forward.prepareBody?.({ model: CHATGPT_ROW, body });
+
+    expect(body.instructions).toBe("You are a helpful assistant.");
+  });
+
+  it("keeps what the row is configured to send unless the client names its own", () => {
+    const row = {
+      ...CHATGPT_ROW,
+      headers: { Originator: "operator-tool", "OpenAI-Beta": "row-beta=1", "User-Agent": "operator-tool/1" },
+    } as ProviderRuntimeModel;
+    const headers = forward.requestHeaders?.({
+      model: row,
+      credential: chatGptToken("acct-operator"), // secret-scan-ok: a fake JWT
+      streaming: true,
+      sessionId: undefined,
+      callerHeaders: { originator: "codex_exec" },
+    });
+
+    expect(headers).toMatchObject({
+      originator: "codex_exec",
+      "user-agent": "operator-tool/1",
+      "openai-beta": "responses=experimental,row-beta=1",
+    });
   });
 
   it("gives a client that names no identity the one the endpoint has always sent", () => {

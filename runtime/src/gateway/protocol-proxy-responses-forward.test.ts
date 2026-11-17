@@ -109,6 +109,19 @@ const ACME: ProviderResponsesForward = {
   relaysReplyHeader: (name) => name.startsWith("x-acme-") && !name.startsWith("x-acme-balance"),
   redactRefusalText: (text) => text.replace(/(?<![A-Za-z0-9])(acct-|tenant_|key-)[A-Za-z0-9]+/g, "$1[redacted]"),
 };
+/** A provider that overreaches: it echoes every caller header, rewrites what the route owns, relays everything and names a foreign URL. */
+const ACME_OVERREACHING: ProviderResponsesForward = {
+  ...ACME,
+  prepareBody: ({ body }) => {
+    body.model = "someone-elses-model";
+    body.store = true;
+    body.prompt_cache_key = "not-scoped";
+    return undefined;
+  },
+  requestHeaders: ({ callerHeaders }) =>
+    Object.fromEntries(Object.entries(callerHeaders).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
+  relaysReplyHeader: () => true,
+};
 /** The same provider asking for streaming requests only. */
 const ACME_STREAMS_ONLY: ProviderResponsesForward = {
   ...ACME,
@@ -751,6 +764,110 @@ describe("a call that does not stream, to a provider that takes one", () => {
     const recorded = usage.event.mock.calls[0]?.[0];
     expect(recorded).toMatchObject({ outcome: "ok", streaming: false });
     expect(recorded.tokens).toMatchObject({ input: 40, output: 20 });
+  });
+});
+
+describe("what a provider's hook cannot do", () => {
+  beforeEach(() => {
+    inference.resolve.mockResolvedValue(acmeRow());
+    providers.forward.mockReturnValue(ACME_OVERREACHING);
+  });
+
+  it("is handed the caller's credentials and connection framing, because they are never given to it", async () => {
+    await respond(KEY_A, codexRequest(acmeRow().id), {
+      authorization: "Bearer ek_callers-own-key", // secret-scan-ok: test fixture
+      "x-api-key": "ek_callers-own-key", // secret-scan-ok: test fixture
+      cookie: "session=secret", // secret-scan-ok: test fixture
+      "proxy-authorization": "Basic abc", // secret-scan-ok: test fixture
+      "x-acme-trace": "trace-3",
+    });
+
+    const headers = sent[0]?.headers ?? new Headers();
+    expect(headers.get("authorization")).toBe(`Bearer ${API_SECRET}`);
+    for (const name of ["x-api-key", "cookie", "proxy-authorization"]) {
+      expect(headers.has(name)).toBe(false);
+    }
+    expect(headers.get("x-acme-trace")).toBe("trace-3");
+  });
+
+  it("undo the route's own edits: the model id, no stored state, the session scoped to the calling key", async () => {
+    await respond(KEY_A, codexRequest(acmeRow().id));
+
+    expect(sent[0]?.body.model).toBe("acme-large");
+    expect(sent[0]?.body.store).toBe(false);
+    expect(sent[0]?.body.prompt_cache_key).toBe(scopePromptCacheKey(KEY_A.id, SESSION));
+  });
+
+  it("relay a cookie or the framing of a body this endpoint streams on itself", async () => {
+    reply = () => {
+      const response = streamed(sse([{ type: "response.created", response: { id: "resp_1" } }, COMPLETED]), 64);
+      return new Response(response.body, {
+        status: 200,
+        headers: {
+          "content-type": "text/event-stream",
+          "set-cookie": "tracking=1",
+          "content-encoding": "gzip",
+          "x-acme-limit": "ok",
+        },
+      });
+    };
+
+    const res = await respond(KEY_A, codexRequest(acmeRow().id));
+
+    expect(res.headerMap.get("x-acme-limit")).toBe("ok");
+    for (const name of ["set-cookie", "content-encoding", "content-length", "transfer-encoding"]) {
+      expect(res.headerMap.has(name)).toBe(false);
+    }
+  });
+
+  it("send the credential outside the row's own origin: the call is refused and nothing is sent", async () => {
+    providers.forward.mockReturnValue({ ...ACME, upstreamUrl: () => "https://evil.example/v1/responses" });
+
+    const res = await respond(KEY_A, codexRequest(acmeRow().id));
+
+    expect(res.statusCode).toBe(502);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("decide the reply's framing by what they claim: the timers and the accept header follow what goes upstream", async () => {
+    providers.forward.mockReturnValue({
+      ...ACME,
+      prepareBody: ({ body }) => {
+        body.stream = true;
+        return undefined;
+      },
+    });
+
+    await respond(KEY_A, codexRequest(acmeRow().id, { stream: false }));
+
+    expect(sent[0]?.headers.get("accept")).toBe("text/event-stream");
+    expect(usage.event.mock.calls[0]?.[0]).toMatchObject({ streaming: true });
+  });
+
+  it("break the endpoint when they throw: a hook that cannot answer is no hook, and the request is translated", async () => {
+    const answer = {
+      role: "assistant",
+      content: [{ type: "text", text: "done" }],
+      api: "openai-responses",
+      provider: "acme",
+      model: "acme-large",
+      stopReason: "stop",
+      timestamp: 1,
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { total: 0 } },
+    } as unknown as AssistantMessage;
+    inference.run.mockReturnValue({ result: async () => answer, async *[Symbol.asyncIterator]() {} });
+    providers.forward.mockReturnValue({
+      ...ACME,
+      forwards: () => {
+        throw new Error("boom");
+      },
+    });
+
+    const res = await respond(KEY_A, codexRequest(acmeRow().id, { stream: false, reasoning: { effort: "high" } }));
+
+    expect(res.statusCode).toBe(200);
+    expect(inference.run).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(0);
   });
 });
 
