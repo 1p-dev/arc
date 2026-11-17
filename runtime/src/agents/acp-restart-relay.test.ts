@@ -3,6 +3,11 @@ import { emitAgentEvent } from "../infra/agent-events.js";
 import { startHarnessRestartRelay } from "./acp-restart-relay.js";
 import { startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 
+const delivered = vi.hoisted(() => ({
+  deliver: vi.fn(async (_params: unknown) => ({ deliveryId: "d-9", status: "queued" as const })),
+}));
+vi.mock("./session-input/system-delivery.js", () => ({ deliverSystemSessionInput: delivered.deliver }));
+
 /**
  * Roll 55 on mai: a gateway restart cut a harness's turn, its resume failed,
  * and its manager was never told: the relay that would have told it died with
@@ -79,6 +84,24 @@ describe("a harness turn resumed after a gateway restart", () => {
       systemEntries: [{ type: "gateway-restart" }],
     });
     expect(relay).toBeDefined();
+    relay?.dispose();
+  });
+
+  it("does not say a restart cut the turn when it was the heartbeat that resumed it", () => {
+    const entry = { sessionId: "s-1", updatedAt: 1, spawnedBy: MANAGER, label: "lc-harness-55b" };
+    const relay = startHarnessRestartRelay({
+      runId: "r-heartbeat",
+      sessionKey: HARNESS,
+      entry,
+      agentId: "claude",
+      systemEntries: [{ type: "gateway-restart", data: { resumedBy: "reset" } }],
+    });
+
+    emitAgentEvent({ runId: "r-heartbeat", stream: "lifecycle", data: { phase: "error", error: "the account failed" } });
+
+    expect(relay).toBeDefined();
+    const text = (delivered.deliver.mock.calls.at(-1)?.[0] as { input: { text: string } }).input.text;
+    expect(text).toBe("lc-harness-55b run failed: the account failed");
     relay?.dispose();
   });
 });

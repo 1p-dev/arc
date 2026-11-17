@@ -391,6 +391,22 @@ describe("a turn the installation took away", () => {
     expect(screen.getByText(/the agent is aware of the situation/)).toBeInTheDocument();
   });
 
+  // The coding harness heartbeat sends a session on again with the restart's
+  // entry. The card must not say the runtime restarted when it did not.
+  it("says a coding session nothing had resumed was resumed, and not that the runtime restarted", () => {
+    interruption({ interruptedAt: 1, resumedBy: "orphan" });
+
+    expect(screen.getByText(/cut off and nothing had resumed it/)).toBeInTheDocument();
+    expect(screen.queryByText(/The runtime restarted/)).not.toBeInTheDocument();
+  });
+
+  it("says a coding session that waited for an account limit was resumed at the reset", () => {
+    interruption({ interruptedAt: 1, resumedBy: "reset" });
+
+    expect(screen.getByText(/waited for an account limit to reset/)).toBeInTheDocument();
+    expect(screen.queryByText(/The runtime restarted/)).not.toBeInTheDocument();
+  });
+
   // #776: when recovery stopped resuming, nothing is running and the agent has
   // not seen the notice yet, so "the agent is aware" would be untrue.
   it("says automatic resumption stopped and that a message continues", () => {

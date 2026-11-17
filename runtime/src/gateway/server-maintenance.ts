@@ -16,6 +16,7 @@ import { productionChatMeaningDeps } from "../search/chat-meaning/deps.js";
 import { sweepStaleVaultMaterialDirs, VAULT_MATERIAL_SWEEP_INTERVAL_MS } from "../vault/material-sweep.js";
 import { abortChatRunById, type ChatAbortControllerEntry } from "./chat-abort.js";
 import { runOrphanIndexSweep } from "./chat-history-index.js";
+import { harnessHeartbeatJob } from "./harness-heartbeat.js";
 import { type MaintenanceJob, type MaintenanceScheduler, startMaintenanceScheduler } from "./maintenance-scheduler.js";
 import type { ChatRunEntry } from "./server-chat.js";
 import {
@@ -380,6 +381,11 @@ export function startGatewayMaintenanceTimers(params: {
     intervalMs: CHAT_MEANING_BACKFILL_INTERVAL_MS,
     run: () => runScheduledChatMeaningRound(productionChatMeaningDeps),
   });
+
+  // A coding harness that died without anyone knowing, or waited for an account
+  // limit to reset, is found and sent on again once (`gateway/harness-heartbeat.ts`).
+  // The first run is a full interval after boot, so boot recovery comes first.
+  jobs.push(harnessHeartbeatJob());
 
   const mediaCleanupTtlMs = params.mediaCleanupTtlMs;
   // The media directory is the gateway's in this process, with or without a

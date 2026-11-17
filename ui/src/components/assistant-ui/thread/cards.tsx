@@ -1244,6 +1244,14 @@ const GATEWAY_INTERRUPTION_NOTICE_TEXT = {
   // offers the retry itself.
   resumeFailed:
     "The runtime restarted mid-response, and resuming this response failed. The conversation and the work so far are kept.",
+  // The coding harness heartbeat (runtime gateway/harness-heartbeat.ts) sent a
+  // coding session on again. It is the restart's entry, but a restart is not
+  // what happened: nothing had been running for the session, or it waited for
+  // an account limit to reset.
+  resumedOrphan:
+    "This coding session was cut off and nothing had resumed it, so it was resumed now. The agent knows what happened.",
+  resumedReset:
+    "This coding session waited for an account limit to reset, and was resumed now that it has. The agent knows what happened.",
 } as const;
 
 /** Pre-#546 entries and the boot-recovery path carry no `interruptedBy`, and
@@ -1255,6 +1263,8 @@ const GATEWAY_RESTART_NOTICE_TEXT =
 function gatewayInterruptionText(data: Record<string, unknown> | undefined): string {
   if (data?.recoveryStopped === true) return GATEWAY_INTERRUPTION_NOTICE_TEXT.recoveryStopped;
   if (data?.resumeExpired === true) return GATEWAY_INTERRUPTION_NOTICE_TEXT.resumeExpired;
+  if (data?.resumedBy === "orphan") return GATEWAY_INTERRUPTION_NOTICE_TEXT.resumedOrphan;
+  if (data?.resumedBy === "reset") return GATEWAY_INTERRUPTION_NOTICE_TEXT.resumedReset;
   const interruptedBy = data?.interruptedBy;
   // "restart" is reserved and not emitted yet -- only the abort path sets
   // "stop" today. Kept because the distinction is the point of the field, and

@@ -14,6 +14,11 @@ import { type AcpSpawnParentRelayHandle, startAcpSpawnParentStreamRelay } from "
  * manager was never told its harness had failed). The resumed turn gets the
  * same relay, saying the turn is a restart's resume. Returns undefined when
  * the turn is no restart's resume, or the harness has no manager.
+ *
+ * The heartbeat's resume (`gateway/harness-heartbeat.ts`) is the same entry
+ * and gets the same relay, but is not said to follow a restart: it may follow a
+ * reset the harness waited for, and the relay's line would then say what did
+ * not happen.
  */
 export function startHarnessRestartRelay(params: {
   runId: string;
@@ -21,9 +26,10 @@ export function startHarnessRestartRelay(params: {
   /** The harness session's own row: its starter, and its label to name it by. */
   entry: SessionEntry | undefined;
   agentId: string;
-  systemEntries: ReadonlyArray<Pick<InputSystemEntry, "type">>;
+  systemEntries: ReadonlyArray<Pick<InputSystemEntry, "type" | "data">>;
 }): AcpSpawnParentRelayHandle | undefined {
-  if (!params.systemEntries.some((entry) => entry.type === "gateway-restart")) {
+  const restart = params.systemEntries.find((entry) => entry.type === "gateway-restart");
+  if (!restart) {
     return undefined;
   }
   const managerKey = harnessSessionStarter(params.entry);
@@ -38,6 +44,6 @@ export function startHarnessRestartRelay(params: {
     agentId: params.entry?.label?.trim() || params.agentId,
     emitStartNotice: false,
     streamProgress: false,
-    afterGatewayRestart: true,
+    afterGatewayRestart: restart.data?.resumedBy === undefined,
   });
 }

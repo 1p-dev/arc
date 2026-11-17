@@ -27,6 +27,20 @@ const runChatMeaningRoundMock = vi.fn(async () => {});
 const maintainRoutingStoreAsyncMock = vi.fn(async () => {});
 const sweepStaleVaultMaterialDirsMock = vi.fn(async () => defaultVaultSweepResult());
 const resolveAgentSessionDirsMock = vi.fn(async (): Promise<string[]> => []);
+const runHarnessHeartbeatMock = vi.fn(async () => {});
+
+// The coding harness heartbeat's body reads the session store and the queue; its
+// own test (`harness-heartbeat.test.ts`) pins the real job. Here it is a job that
+// does nothing, so the scheduler's rules are what these tests see.
+vi.mock("./harness-heartbeat.js", () => ({
+  harnessHeartbeatJob: () => ({
+    name: "harness-heartbeat",
+    label: "Coding harness check",
+    description: "Finds a coding harness that died without anyone knowing, and sends it on again.",
+    intervalMs: 15 * 60_000,
+    run: runHarnessHeartbeatMock,
+  }),
+}));
 
 vi.mock("../infra/managed-temp.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../infra/managed-temp.js")>();
@@ -377,6 +391,7 @@ describe("startGatewayMaintenanceTimers", () => {
       ["usage-retention-prune", true],
       ["chat-index-orphan-sweep", true],
       ["chat-meaning-backfill", true],
+      ["harness-heartbeat", true],
       ["media-cleanup", true],
     ]);
     // Every row has the operator's name for it and a sentence on what it does.
@@ -390,7 +405,7 @@ describe("startGatewayMaintenanceTimers", () => {
       sinceStart: { runs: 1, failures: 0 },
       lastRun: { result: "ok" },
     });
-    expect(listed.summary).toMatchObject({ tasks: 9, running: 0, paused: 0, sinceStart: { runs: 5 } });
+    expect(listed.summary).toMatchObject({ tasks: 10, running: 0, paused: 0, sinceStart: { runs: 5 } });
 
     const refused = await call("maintenance.tasks.pause", { name: "gateway-health-refresh" });
     expect(refused.error).toMatchObject({ code: "INVALID_REQUEST", details: { reason: "not_pausable" } });
