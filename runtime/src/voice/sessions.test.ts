@@ -168,6 +168,7 @@ describe("voice session registration", () => {
       realtimeVoice: "marin",
       realtimeInstructions: "You are Ada.",
       realtimeOpening: "Hi, I'm Fast Chat. I can check things with Ada.",
+      realtimeCues: ["Hi, I'm Fast Chat. I can check things with Ada.", "I'm listening."],
       realtimeContext: { messages: [{ role: "user", text: "What's on today?" }] },
     });
     try {
@@ -179,7 +180,15 @@ describe("voice session registration", () => {
         realtimeVoice: "marin",
         realtimeInstructions: "You are Ada.",
         realtimeOpening: "Hi, I'm Fast Chat. I can check things with Ada.",
+        realtimeCues: ["Hi, I'm Fast Chat. I can check things with Ada.", "I'm listening."],
         realtimeContext: { messages: [{ role: "user", text: "What's on today?" }] },
+      });
+      // The browser's reconnect says nothing (voice.session.start), and the voice-bot's own start after it keeps that.
+      expect(startVoiceSession({ sessionKey, callId, realtimeCues: [] }).realtimeCues).toEqual([]);
+      const reasserted = startVoiceSession({ sessionKey, callId, sttProvider: "openai", ttsProvider: "openai" });
+      expect(reasserted).toMatchObject({
+        realtimeCues: [],
+        realtimeOpening: "Hi, I'm Fast Chat. I can check things with Ada.",
       });
       // The browser never sees the instructions, which carry the operator's notes, or the chat it was given.
       expect(browserVoiceSession(again)).not.toHaveProperty("realtimeInstructions");

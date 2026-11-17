@@ -406,6 +406,55 @@ class StartupGreetingTests(unittest.IsolatedAsyncioTestCase):
             ["Hi, I'm Fast Chat. I can check things with your agent.", "I'm listening."],
         )
 
+    async def test_a_fast_voice_call_says_the_runtime_s_cues_in_the_call_s_language(self):
+        task = Mock()
+        task.queue_frame = AsyncMock()
+
+        await bot_module._queue_startup_greeting(
+            task,
+            make_session(
+                realtime_mode=True,
+                stt_language="fr",
+                # What a runtime from before the cues reads is still sent: the cues win over it.
+                realtime_opening="Hi, I'm Fast Chat. I can check things with Mai.",
+                realtime_cues=["Bonjour, je suis Fast Chat. Je peux vérifier des choses avec Mai.", "Je vous écoute."],
+            ),
+        )
+
+        frames = [call.args[0] for call in task.queue_frame.await_args_list]
+        self.assertEqual(
+            [frame.text for frame in frames],
+            ["Bonjour, je suis Fast Chat. Je peux vérifier des choses avec Mai.", "Je vous écoute."],
+        )
+        self.assertTrue(all(frame.append_to_context is False for frame in frames))
+
+    async def test_a_reconnect_of_a_fast_voice_call_says_neither_line(self):
+        # The runtime gives a reconnect of the live call no cues (ARC, 2026-11-17): the caller heard them already.
+        task = Mock()
+        task.queue_frame = AsyncMock()
+
+        await bot_module._queue_startup_greeting(
+            task,
+            make_session(
+                realtime_mode=True,
+                realtime_opening="Hi, I'm Fast Chat. I can check things with Mai.",
+                realtime_cues=[],
+            ),
+        )
+
+        task.queue_frame.assert_not_awaited()
+
+    async def test_a_chained_call_keeps_its_own_cues_whatever_fast_voice_cues_it_carries(self):
+        task = Mock()
+        task.queue_frame = AsyncMock()
+
+        await bot_module._queue_startup_greeting(task, make_session(realtime_cues=[]))
+
+        self.assertEqual(
+            [call.args[0].text for call in task.queue_frame.await_args_list],
+            ["Just a moment, connecting.", "Listening, go ahead!"],
+        )
+
     async def test_existing_chat_uses_the_same_connection_sequence(self):
         task = Mock()
         task.queue_frame = AsyncMock()

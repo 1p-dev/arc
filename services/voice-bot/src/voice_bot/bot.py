@@ -234,17 +234,27 @@ STARTUP_CUES = (
 )
 
 # A Fast voice call's whole opening, in Frank's words (2026-11-16): "Hi, I'm
-# fast chat, I can check things with mai - i'm listening". The gateway sends the
-# first line with the agent's name (fastVoiceOpening in realtime-mode.ts) and
-# tells the model the caller heard it, so the model does not introduce itself
-# again. A gateway that predates it sends none, and the agent goes unnamed.
+# fast chat, I can check things with mai - i'm listening". The runtime sends
+# both lines in the call's language (realtime_cues, fastVoiceCues in
+# fast-voice-opening.ts) and tells the model the caller heard them, so the
+# model does not introduce itself again. A runtime that predates the cues sends
+# the first line alone, in English (realtime_opening), and one older still sends
+# none, so the agent goes unnamed.
 FAST_VOICE_DEFAULT_OPENING = "Hi, I'm Fast Chat. I can check things with your agent."
 FAST_VOICE_LISTENING_CUE = "I'm listening."
 
 
 def startup_cues(session: SessionDescriptor) -> tuple[str, ...]:
-    """The connection cues a call speaks: a Fast voice call's are its opening, then "I'm listening"."""
+    """The connection cues a call speaks.
+
+    A Fast voice call says the runtime's cues: its opening and "I'm listening" in
+    the call's language on a new call, and nothing on a reconnect of the call,
+    whose caller heard them when it first connected. A runtime that predates the
+    cues gets its opening, then "I'm listening", on every connection.
+    """
     if session.realtime_mode:
+        if session.realtime_cues is not None:
+            return tuple(session.realtime_cues)
         return (session.realtime_opening or FAST_VOICE_DEFAULT_OPENING, FAST_VOICE_LISTENING_CUE)
     return STARTUP_CUES
 
@@ -255,8 +265,9 @@ async def _queue_startup_greeting(
 ) -> None:
     # These are local connection-status cues spoken by the configured TTS
     # voice. They never enter the agent context or the chat transcript.
-    logger.info("queuing startup cues (resumed=%s)", session.resumed)
-    for text in startup_cues(session):
+    cues = startup_cues(session)
+    logger.info("queuing %d startup cues (resumed=%s)", len(cues), session.resumed)
+    for text in cues:
         await task.queue_frame(
             TTSSpeakFrame(text=text, append_to_context=False),
         )

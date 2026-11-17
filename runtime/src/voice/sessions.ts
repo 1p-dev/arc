@@ -106,8 +106,16 @@ export type VoiceSessionRecord = {
   realtimeInstructions?: string;
   /** The tools a Fast voice call's model may call (`fast-voice-tools.ts`). Tunnel-only, like the instructions. */
   realtimeTools?: FastVoiceTool[];
-  /** What the voice bot says while a Fast voice call connects (`fastVoiceOpening`). */
+  /**
+   * The opening in English (`fastVoiceOpening`), for a voice bot that predates `realtimeCues`: it says it, then "I'm
+   * listening", on every connection of the call. It goes once the shared voice bot reads `realtimeCues`.
+   */
   realtimeOpening?: string;
+  /**
+   * What the voice bot says while a Fast voice call connects, in order (`fastVoiceCues`): the opening and "I'm
+   * listening" in the call's language on a new call, and nothing once the browser has reconnected it (voice.session.start).
+   */
+  realtimeCues?: string[];
   /** The recent part of the call's chat (`realtime-context.ts`). Tunnel-only: it carries the chat's text. */
   realtimeContext?: RealtimeVoiceContext;
   /**
@@ -149,6 +157,7 @@ export type VoiceSessionStartInput = {
   realtimeInstructions?: string;
   realtimeTools?: FastVoiceTool[];
   realtimeOpening?: string;
+  realtimeCues?: string[];
   realtimeContext?: RealtimeVoiceContext;
   voiceResume?: boolean;
   turnEndSilenceMs?: number;
@@ -478,6 +487,7 @@ function realtimeFields(
   | "realtimeInstructions"
   | "realtimeTools"
   | "realtimeOpening"
+  | "realtimeCues"
   | "realtimeContext"
   | "languageReport"
 > {
@@ -490,6 +500,8 @@ function realtimeFields(
   const realtimeInstructions = cleanString(input.realtimeInstructions) ?? existing?.realtimeInstructions;
   const realtimeTools = Array.isArray(input.realtimeTools) ? input.realtimeTools : existing?.realtimeTools;
   const realtimeOpening = cleanString(input.realtimeOpening) ?? existing?.realtimeOpening;
+  // An empty list is a start's own answer (a reconnect says nothing), so it replaces the call's; none keeps it.
+  const realtimeCues = Array.isArray(input.realtimeCues) ? input.realtimeCues : existing?.realtimeCues;
   const realtimeContext =
     input.realtimeContext && Array.isArray(input.realtimeContext.messages)
       ? input.realtimeContext
@@ -502,6 +514,7 @@ function realtimeFields(
     ...(realtimeInstructions === undefined ? {} : { realtimeInstructions }),
     ...(realtimeTools === undefined ? {} : { realtimeTools }),
     ...(realtimeOpening === undefined ? {} : { realtimeOpening }),
+    ...(realtimeCues === undefined ? {} : { realtimeCues }),
     ...(realtimeContext === undefined ? {} : { realtimeContext }),
     // The gateway's tools decide it, never a peer's start: control.start drops the voice-bot's tools.
     ...(realtimeTools?.some((tool) => tool.name === FAST_VOICE_SET_LANGUAGE) ? { languageReport: true } : {}),

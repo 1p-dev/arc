@@ -33,6 +33,7 @@ import { redactSensitiveText } from "../logging/redact.js";
 import { renderHostRuleBlocks } from "../plugins/operator-extensions/host-rules.js";
 import { getOperatorExtensions } from "../plugins/operator-extensions/state.js";
 import type { AgentVoiceConfig } from "./config.js";
+import { FAST_VOICE_ASSISTANT_NAME, fastVoiceCues, fastVoiceOpening } from "./fast-voice-opening.js";
 import {
   FAST_VOICE_END_CALL_TOOL,
   FAST_VOICE_SET_LANGUAGE_TOOL,
@@ -59,8 +60,16 @@ export type RealtimeVoiceSession = {
   instructions: string;
   /** What the model may call, in no provider's format: the voice bot runs each over the tunnel. Empty for a voice bot that cannot. */
   tools: FastVoiceTool[];
-  /** What the voice bot says while the call connects, before "I'm listening" (`fastVoiceOpening`); only to a voice bot that speaks it. */
+  /**
+   * The opening in English, which a voice bot that predates `cues` says on every connection of the call, then "I'm
+   * listening"; only to a voice bot that speaks the opening. It goes once the shared voice bot reads `cues`.
+   */
   opening?: string;
+  /**
+   * What the voice bot says while a new call connects, in order and in the call's language: the opening, then "I'm
+   * listening" (`fastVoiceCues`); only to a voice bot that speaks the opening.
+   */
+  cues?: string[];
   /** The recent part of the call's chat, which the voice bot replays as the conversation's earlier turns. */
   context?: RealtimeVoiceContext;
 };
@@ -134,27 +143,6 @@ export const FAST_VOICE_FRAME_WITH_TOOLS = [
 /** The last line of a fast-voice session's instructions with tools. */
 export const FAST_VOICE_CLOSING_WITH_TOOLS =
   "Remember: you are Fast Chat, not the full agent. When you already know the answer, just give it. Use look_up for a quick stored fact, and ask_agent for anything to be done and for anything about the past that is not in the recent part of this chat you were given; never claim it is done before the agent's answer says so.";
-
-/**
- * What the Fast voice calls itself: Fast Chat, a quick voice that checks
- * things with the agent, never the agent (Frank, 2026-11-16, of the opening:
- * "Hi, I'm fast chat, I can check things with mai - i'm listening"; before
- * that "it's a voice assistant for me and MAI").
- */
-export const FAST_VOICE_ASSISTANT_NAME = "Fast Chat";
-
-/**
- * What the voice bot says while a Fast voice call connects, in place of
- * "Just a moment, connecting.", before its "I'm listening" (`startup_cues` in
- * the voice bot's `bot.py`). The whole of the call's opening: the model is
- * told the caller heard it and does not introduce itself again.
- */
-export function fastVoiceOpening(agentName: string, withTools = true): string {
-  // Without tools it cannot check anything with the agent, only take notes for it.
-  return withTools
-    ? `Hi, I'm ${FAST_VOICE_ASSISTANT_NAME}. I can check things with ${agentName}.`
-    : `Hi, I'm ${FAST_VOICE_ASSISTANT_NAME}. I can take notes for ${agentName}.`;
-}
 
 /**
  * How the call opens, for the model: when the voice bot speaks the opening
@@ -398,6 +386,8 @@ export async function buildRealtimeVoiceInstructions(params: {
   context?: RealtimeVoiceContext;
   /** Whether the voice bot speaks the opening (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_CONTEXT`); else the model says it. */
   openingSpoken?: boolean;
+  /** The call's language, which the opening the voice is told of is in (`fastVoiceOpening`). */
+  callLanguage?: string;
   /** Whether the call's tools include end_call (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL`). */
   endCall?: boolean;
   /** Whether the voice bot tells the caller the agent's updates (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE`). */
@@ -448,7 +438,7 @@ export async function buildRealtimeVoiceInstructions(params: {
     ...(hostRules ? [hostRules] : []),
     fastVoiceIdentity(agentName, withTools),
     openingSection({
-      opening: fastVoiceOpening(agentName, withTools),
+      opening: fastVoiceOpening(agentName, withTools, params.callLanguage),
       spokenByVoiceBot: params.openingSpoken === true,
       withTools,
     }),
@@ -507,6 +497,8 @@ export async function resolveRealtimeVoiceSession(params: {
   updatesSupported?: boolean;
   /** Whether the connected voice bot runs set_language itself (`VOICE_TUNNEL_CAPABILITY_FAST_VOICE_LANGUAGE`). */
   languageSupported?: boolean;
+  /** The call's language (its `sttLanguage`), which its opening is said in; English when it has none. */
+  callLanguage?: string;
   /** Reads the recent part of the call's chat; called only for a Fast voice call whose voice bot replays it. */
   readRecentChat?: () => Promise<{ messages: unknown[]; summary?: string }>;
   /** What the connected voice bot announced: which providers' realtime models it runs. Absent, OpenAI's alone. */
@@ -530,6 +522,8 @@ export async function resolveRealtimeVoiceSession(params: {
   const recentChat =
     contextSupported && params.readRecentChat ? await params.readRecentChat().catch(() => undefined) : undefined;
   const context = recentChat ? buildRealtimeVoiceContext(recentChat) : undefined;
+  // Only a voice bot that speaks the opening is given it.
+  const agentName = contextSupported ? resolveAgentName(loadConfig(), params.agentId) : undefined;
   return {
     provider: choice.provider,
     model: choice.model,
@@ -542,6 +536,7 @@ export async function resolveRealtimeVoiceSession(params: {
       withTools,
       context,
       openingSpoken: contextSupported,
+      callLanguage: params.callLanguage,
       endCall,
       updates: withTools && params.updatesSupported === true,
       language,
@@ -553,8 +548,12 @@ export async function resolveRealtimeVoiceSession(params: {
           ...(language ? [FAST_VOICE_SET_LANGUAGE_TOOL] : []),
         ]
       : [],
-    ...(contextSupported
-      ? { opening: fastVoiceOpening(resolveAgentName(loadConfig(), params.agentId), withTools) }
+    // The cues in the call's language; the opening in English for a voice bot that predates them.
+    ...(agentName !== undefined
+      ? {
+          opening: fastVoiceOpening(agentName, withTools),
+          cues: fastVoiceCues(agentName, withTools, params.callLanguage),
+        }
       : {}),
     ...(context ? { context } : {}),
   };

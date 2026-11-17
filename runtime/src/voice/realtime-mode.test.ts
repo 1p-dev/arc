@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 import { installFixtureCatalogue, realCatalogue } from "../../test/helpers/models.js";
 import { OPENAI_REALTIME_DEFAULT_VOICE } from "../canon/voice-speech-models.js";
+import { FAST_VOICE_ASSISTANT_NAME, fastVoiceOpening } from "./fast-voice-opening.js";
 import { FAST_VOICE_TOOLS } from "./fast-voice-tool-specs.js";
 import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
@@ -44,14 +45,12 @@ const {
   FAST_VOICE_CLOSING,
   FAST_VOICE_CLOSING_WITH_TOOLS,
   FAST_VOICE_FRAME,
-  FAST_VOICE_ASSISTANT_NAME,
   FAST_VOICE_END_CALL_LINE,
   FAST_VOICE_FRAME_WITH_TOOLS,
   FAST_VOICE_LANGUAGE_LINE,
   fastVoiceAnswering,
   fastVoiceHandling,
   fastVoiceIdentity,
-  fastVoiceOpening,
   openingSection,
   recentChatSection,
   REALTIME_INSTRUCTIONS_MAX_CHARS,
@@ -159,6 +158,8 @@ describe("which calls run on OpenAI Realtime", () => {
     });
     expect(readRecentChat).toHaveBeenCalledOnce();
     expect(realtime?.opening).toBe("Hi, I'm Fast Chat. I can check things with Ada.");
+    // A call with no language of its own says both lines in English, as before.
+    expect(realtime?.cues).toEqual(["Hi, I'm Fast Chat. I can check things with Ada.", "I'm listening."]);
     expect(realtime?.context).toEqual({
       messages: [
         { role: "user", text: "What's on today?" },
@@ -182,6 +183,40 @@ describe("which calls run on OpenAI Realtime", () => {
     });
     expect(unread?.context).toBeUndefined();
     expect(unread?.instructions).not.toContain("## This chat so far");
+  });
+
+  it("opens a call in its language, tells the voice it said that, and keeps the English opening for an older voice-bot (ARC, 2026-11-17)", async () => {
+    const french = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      toolsSupported: true,
+      contextSupported: true,
+      callLanguage: "fr-FR",
+    });
+    expect(french?.cues).toEqual([
+      "Bonjour, je suis Fast Chat. Je peux vérifier des choses avec Ada.",
+      "Je vous écoute.",
+    ]);
+    expect(french?.instructions).toContain(
+      `When the call connected, the caller heard you say: "Bonjour, je suis Fast Chat. Je peux vérifier des choses avec Ada."`,
+    );
+    // A voice-bot that predates the cues says this one, then its own "I'm listening.", as it did.
+    expect(french?.opening).toBe("Hi, I'm Fast Chat. I can check things with Ada.");
+
+    // A language with no words of its own opens in English.
+    const japanese = await resolveRealtimeVoiceSession({
+      agentId: "ada",
+      agentVoice: { realtimeMode: true },
+      connectedProviders: openai,
+      toolsSupported: true,
+      contextSupported: true,
+      callLanguage: "ja",
+    });
+    expect(japanese?.cues).toEqual(["Hi, I'm Fast Chat. I can check things with Ada.", "I'm listening."]);
+    expect(japanese?.instructions).toContain(
+      `When the call connected, the caller heard you say: "Hi, I'm Fast Chat. I can check things with Ada."`,
+    );
   });
 
   it("offers end_call only to a voice-bot that runs it, and tells the voice it can hang up itself (Frank, 2026-11-16)", async () => {
@@ -281,6 +316,7 @@ describe("which calls run on OpenAI Realtime", () => {
     });
     expect(readRecentChat).not.toHaveBeenCalled();
     expect(realtime?.opening).toBeUndefined();
+    expect(realtime?.cues).toBeUndefined();
     expect(realtime?.context).toBeUndefined();
     expect(realtime?.instructions).toContain(
       `In your first reply, before anything else, say: "Hi, I'm Fast Chat. I can check things with Ada."`,

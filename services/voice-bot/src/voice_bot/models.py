@@ -90,6 +90,20 @@ CONTEXT_MESSAGE_MAX_CHARS = 4_000
 CONTEXT_MAX_CHARS = 12_000
 CONTEXT_SUMMARY_MAX_CHARS = 3_000
 OPENING_MAX_CHARS = 200
+# A call's connection cues are its opening and "I'm listening"; the ceiling leaves room and no more.
+CUES_MAX = 4
+
+
+def realtime_cues_from_payload(raw: Any) -> list[str] | None:
+    """The connection cues the runtime gave a Fast voice call, each clipped as the opening is.
+
+    An empty list is the runtime's own answer, for a reconnect of the call: it says nothing. None (a runtime that
+    predates the cues sends none) leaves the call to its opening and "I'm listening", as before.
+    """
+    if not isinstance(raw, list):
+        return None
+    cues = [cue.strip()[:OPENING_MAX_CHARS] for cue in raw if isinstance(cue, str) and cue.strip()]
+    return cues[:CUES_MAX]
 
 
 def realtime_context_from_payload(raw: Any) -> RealtimeContext | None:
@@ -164,7 +178,12 @@ class SessionDescriptor(BaseModel):
     realtime_tools: list[VoiceTool] = []
     # What the call says while it connects ("Hi, I'm Fast Chat. I can check
     # things with Mai."), from the gateway; None from a gateway that predates it.
+    # A call given realtime_cues says those instead.
     realtime_opening: str | None = None
+    # All the call says while it connects, in order and in the call's language,
+    # from the runtime: its opening and "I'm listening" on a new call, nothing
+    # on a reconnect of the call. None from a runtime that predates them.
+    realtime_cues: list[str] | None = None
     # The recent part of the call's chat, replayed as the conversation's
     # earlier turns (FastVoiceRealtimeLLMService). None for a new chat.
     realtime_context: RealtimeContext | None = None
@@ -313,6 +332,7 @@ class SessionDescriptor(BaseModel):
                 if _pick(data, "realtime_opening", "realtimeOpening")
                 else None
             ),
+            realtime_cues=realtime_cues_from_payload(_pick(data, "realtime_cues", "realtimeCues")),
             realtime_context=realtime_context_from_payload(_pick(data, "realtime_context", "realtimeContext")),
             voice_resume=_pick(data, "voice_resume", "voiceResume") is True,
             language_report=_pick(data, "language_report", "languageReport") is True,

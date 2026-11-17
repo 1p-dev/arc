@@ -411,6 +411,15 @@ export const voiceHandlers: GatewayRequestHandlers = {
       const requestedSessionKey = readVoiceParam(params, "sessionKey", "session_key") as string | undefined;
       const preexistingCall = requestedSessionKey ? getVoiceSession({ sessionKey: requestedSessionKey }) : undefined;
       const agentVoice = getAgentVoiceConfig(requestAgentId, stateDir);
+      // Helper: use request value, fall back to agent config, then undefined.
+      const withDefault = (requestVal: string | undefined, configVal: string | undefined) =>
+        requestVal || configVal || undefined;
+      // The call's language: its transcription's, its instructions' and its opening's. A reconnect of a call
+      // set_language switched keeps that language over this one (buildRecord, call-language.ts).
+      const sttLanguage = withDefault(
+        voiceLanguageTag(readVoiceParam(params, "sttLanguage", "stt_language")),
+        voiceLanguageTag(agentVoice?.sttLanguage),
+      );
       // The voice providers whose connection can serve voice now.
       const connected = connectedVoiceProviders();
       // Fast voice: the agent's own switch, while OpenAI is connected. The
@@ -426,6 +435,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         endCallSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_END_CALL),
         updatesSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_UPDATE),
         languageSupported: connectedVoiceBotSupports(VOICE_TUNNEL_CAPABILITY_FAST_VOICE_LANGUAGE),
+        callLanguage: sttLanguage,
         // Which providers' realtime models the voice bot runs (OpenAI's, and xAI's when it announces realtime-xai-v1).
         supports: connectedVoiceBotSupports,
         // A call started in a chat that has turns is given its recent part.
@@ -436,9 +446,10 @@ export const voiceHandlers: GatewayRequestHandlers = {
             }
           : {}),
       });
-      // Helper: use request value, fall back to agent config, then undefined.
-      const withDefault = (requestVal: string | undefined, configVal: string | undefined) =>
-        requestVal || configVal || undefined;
+      // What the voice bot says while the call connects. A reconnect of the live call says nothing: its caller heard
+      // the opening when the call first connected (ARC, 2026-11-17). A voice bot that predates the cues says
+      // `realtimeOpening` on every connection, as before.
+      const realtimeCues = preexistingCall ? (preexistingCall.realtimeCues ? [] : undefined) : realtime?.cues;
 
       // What the call listens, speaks and converses with, the models and the voice, and the account use of each
       // direction: the voice resolver's answer (voice/resolver/call.ts). A reconnect stays on the providers its call
@@ -549,11 +560,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         transport: readVoiceParam(params, "transport") as string | undefined,
         sttProvider: resolvedSttProvider,
         sttModel,
-        // A reconnect of a call set_language switched keeps that language over these (buildRecord, call-language.ts).
-        sttLanguage: withDefault(
-          voiceLanguageTag(readVoiceParam(params, "sttLanguage", "stt_language")),
-          voiceLanguageTag(agentVoice?.sttLanguage),
-        ),
+        sttLanguage,
         sttCredentialId: stt?.profileId,
         ttsProvider: resolvedTtsProvider,
         ttsModel,
@@ -586,6 +593,9 @@ export const voiceHandlers: GatewayRequestHandlers = {
               ...(realtime.context ? { realtimeContext: realtime.context } : {}),
             }
           : {}),
+        // Apart from the realtime fields: a reconnect of a Fast voice call says nothing even when this start resolved
+        // no realtime session, since the record keeps the mode the call started with.
+        ...(realtimeCues ? { realtimeCues } : {}),
         metadata:
           params?.metadata && typeof params.metadata === "object" && !Array.isArray(params.metadata)
             ? (params.metadata as Record<string, unknown>)
