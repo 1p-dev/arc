@@ -5,6 +5,7 @@ import { shouldLogSubsystemToConsole } from "../logging/console.js";
 import { getDefaultRedactPatterns, redactSensitiveText } from "../logging/redact.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
+import { resolveGatewayErrorShape, type GatewayRefusalShape } from "./protocol/schema/error-codes.js";
 import { DEFAULT_WS_SLOW_MS, getGatewayWsLogStyle } from "./ws-logging.js";
 
 const LOG_VALUE_LIMIT = 240;
@@ -83,6 +84,16 @@ function logWsInfoLine(params: {
 
 export function shouldLogWs(): boolean {
   return shouldLogSubsystemToConsole("gateway/ws");
+}
+
+/**
+ * The code a failed response's trace line names: the frame's own error code,
+ * or for a handler that refused on purpose, the code in its payload
+ * (`{ error: <code>, message: <sentence> }`, the common shape). Only the code:
+ * a payload's sentence can hold what the request carried.
+ */
+export function wsResponseErrorCode(ok: boolean, error: GatewayRefusalShape | undefined, payload: unknown): string | undefined {
+  return ok ? undefined : resolveGatewayErrorShape(error, payload).code;
 }
 
 export function shortId(value: string): string {

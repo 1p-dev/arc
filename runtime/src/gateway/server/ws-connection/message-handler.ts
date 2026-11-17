@@ -79,7 +79,7 @@ import { handleGatewayRequest } from "../../server-methods.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../../server-methods/types.js";
 import { formatError } from "../../server-utils.js";
 import { announceSidekickConnectionChange } from "../../sidekick-mode-entry.js";
-import { formatForLog, logWs } from "../../ws-log.js";
+import { formatForLog, logWs, wsResponseErrorCode } from "../../ws-log.js";
 import { truncateCloseReason } from "../close-reason.js";
 import {
   buildGatewaySnapshot,
@@ -1335,7 +1335,7 @@ export function attachGatewayWsMessageHandler(params: {
           id: req.id,
           ok,
           method: req.method,
-          errorCode: error?.code,
+          errorCode: wsResponseErrorCode(ok, error, payload),
           errorMessage: error?.message,
           ...logMeta,
         });

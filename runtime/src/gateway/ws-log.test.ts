@@ -1,5 +1,29 @@
 import { describe, expect, test } from "vitest";
-import { formatForLog, shortId, summarizeAgentEventForWsLog } from "./ws-log.js";
+import { formatForLog, shortId, summarizeAgentEventForWsLog, wsResponseErrorCode } from "./ws-log.js";
+
+// A handler that refuses on purpose answers `{ error: <code>, message }` in the
+// payload, and the trace line named no code for it: mai's four refused
+// memory_accounts.add calls (17 Nov 2026) read only `res ✗ memory_accounts.add 13437ms`.
+describe("the code a failed response's trace line names", () => {
+  test("names a deliberate refusal's code from its payload, and never its sentence", () => {
+    const code = wsResponseErrorCode(false, undefined, { error: "fold_spaces_no_answer", message: "Fold answered 502." });
+    expect(code).toBe("fold_spaces_no_answer");
+  });
+
+  test("names the frame's own code where the dispatcher set one", () => {
+    expect(wsResponseErrorCode(false, { code: "INVALID_REQUEST", message: "No session" }, undefined)).toBe(
+      "INVALID_REQUEST",
+    );
+  });
+
+  test("reads a bare sentence in the payload's error as no code", () => {
+    expect(wsResponseErrorCode(false, undefined, { error: "missing agentId" })).toBeUndefined();
+  });
+
+  test("names nothing for a response that worked", () => {
+    expect(wsResponseErrorCode(true, undefined, { error: "x", message: "y" })).toBeUndefined();
+  });
+});
 
 describe("gateway ws log helpers", () => {
   test.each([

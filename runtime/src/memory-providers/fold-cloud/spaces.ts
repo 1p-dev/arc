@@ -12,11 +12,11 @@
  * pays" needs Fold to list the caller's role in each space's organisation.
  */
 
-import { foldSpaceProbeError } from "../../knowledge/fold-sources/fold-space.js";
 import { createFoldSpacesClient } from "../../knowledge/fold-spaces/client.js";
 import type { FoldSpacesListedSpace } from "../../knowledge/fold-spaces/wire.js";
 import { isSpaceLevel, type AccountSpace } from "../space-facts.js";
 import type { SpacesPart } from "../types.js";
+import { foldListRefusal } from "./list-refusal.js";
 
 export function accountSpaceOf(space: FoldSpacesListedSpace): AccountSpace {
   return {
@@ -35,6 +35,7 @@ export const foldCloudSpaces: SpacesPart = {
   noun: { one: "space", many: "spaces" },
   reportsHeld: true,
   async list(account) {
+    const started = Date.now();
     try {
       const spaces = await account.key((credential) =>
         createFoldSpacesClient({
@@ -44,7 +45,7 @@ export const foldCloudSpaces: SpacesPart = {
       );
       return spaces.map(accountSpaceOf);
     } catch (error) {
-      throw foldSpaceProbeError(error);
+      throw foldListRefusal(error, account.url, Date.now() - started);
     }
   },
 };

@@ -60,6 +60,7 @@ export function foldControl(account: AccountAccess, fetchImpl: typeof fetch = fe
               status: response.status,
               code: refusal?.error ?? "internal",
               detail: refusal?.detail ?? "",
+              foldAnswered: refusal !== null,
               ...(Number.isFinite(retryAfter) && retryAfter >= 0 && response.headers.get("retry-after")
                 ? { retryAfterMs: retryAfter * 1000 }
                 : {}),

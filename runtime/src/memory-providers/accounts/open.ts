@@ -6,6 +6,7 @@
  * spaces part; this module hands it the account and the key.
  */
 
+import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import type { VaultRef } from "../../vault/types.js";
 import { addableProvider } from "../registry.js";
@@ -38,6 +39,14 @@ export function accountAccess(accountId: string, address: AccountAddress): Accou
   };
 }
 
+/**
+ * The longest a listing is waited for. The page gives one request 30 s
+ * (`ui/src/gateway/requestError.ts`) and then deletes the key it captured, so
+ * the answer must come before that: a listing that came back later could keep
+ * an account whose key the page has already deleted.
+ */
+export const ACCOUNT_LISTING_DEADLINE_MS = 25_000;
+
 /** Every space the account's key can reach. A refusal says what the
  *  provider answered and what to do about it. */
 export async function listAccountServerSpaces(accountId: string, address: AccountAddress): Promise<AccountSpace[]> {
@@ -45,5 +54,20 @@ export async function listAccountServerSpaces(accountId: string, address: Accoun
   if (!provider) {
     throw new FoldSourcesError("memory_provider_not_addable", "That memory provider is not added as an account.");
   }
-  return provider.spaces.list(accountAccess(accountId, address));
+  try {
+    // The listing takes no signal: at the deadline the wait ends, and a late answer is dropped unread.
+    return await withTimeout(() => provider.spaces.list(accountAccess(accountId, address)), {
+      timeoutMs: ACCOUNT_LISTING_DEADLINE_MS,
+      label: `listing ${provider.name}'s ${provider.spaces.noun.many}`,
+    });
+  } catch (error) {
+    if (TimeoutError.is(error)) {
+      throw new FoldSourcesError(
+        "memory_account_listing_timed_out",
+        `${provider.name} did not list the ${provider.spaces.noun.many} this account reaches within ${ACCOUNT_LISTING_DEADLINE_MS / 1000} s, so nothing changed. Try again in a minute.`,
+        { elapsedMs: error.timeoutMs },
+      );
+    }
+    throw error;
+  }
 }

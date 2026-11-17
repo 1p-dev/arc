@@ -69,8 +69,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function unreadable(what: string): Error {
-  return new Error(`Fold Spaces answered ${what} in a shape this build does not read`);
+/** An answer that is not the shape Fold gives: often a sign the address is not Fold's query part at all. */
+export class FoldSpacesShapeError extends Error {
+  override readonly name = "FoldSpacesShapeError";
+}
+
+function unreadable(what: string): FoldSpacesShapeError {
+  return new FoldSpacesShapeError(`Fold Spaces answered ${what} in a shape this build does not read`);
 }
 
 function parseHit(value: unknown, depth: number): FoldSpacesHit | null {

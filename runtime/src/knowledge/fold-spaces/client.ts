@@ -49,14 +49,19 @@ export class FoldSpacesError extends Error {
   readonly code: string;
   readonly detail: string;
   readonly retryAfterMs: number | undefined;
+  /** Whether the body was Fold's own refusal. False when something in front of
+   *  Fold answered for it (a gateway's 502 for a function that ran out of time,
+   *  a web page), and for a refusal this client made itself. */
+  readonly foldAnswered: boolean;
 
-  constructor(params: { status: number; code: string; detail: string; retryAfterMs?: number }) {
+  constructor(params: { status: number; code: string; detail: string; retryAfterMs?: number; foldAnswered?: boolean }) {
     super(`Fold Spaces answered ${params.code} (${params.status})${params.detail ? `: ${params.detail}` : ""}`);
     this.name = "FoldSpacesError";
     this.status = params.status;
     this.code = params.code;
     this.detail = params.detail;
     this.retryAfterMs = params.retryAfterMs;
+    this.foldAnswered = params.foldAnswered ?? false;
   }
 }
 
@@ -136,6 +141,7 @@ export function createFoldSpacesClient(options: FoldSpacesClientOptions): FoldSp
         code: refusal?.error ?? "internal",
         detail: refusal?.detail ?? "",
         retryAfterMs: retryAfterMs(response),
+        foldAnswered: refusal !== null,
       });
     }
     return answer;

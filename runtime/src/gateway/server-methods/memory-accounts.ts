@@ -1,5 +1,6 @@
 import { foldSourcesRefusal } from "../../knowledge/fold-sources/store-errors.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
+import { MEMORY_ACCOUNTS_FAULT_CODE, withRefusalLog } from "./memory-accounts-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -16,11 +17,13 @@ import type { GatewayRequestHandlers } from "./types.js";
  * dialog is the operator's yes, so `copy_start` takes only the operator's own
  * call: an agent reaching it over the loopback is refused, and copies on the
  * card (`memory_accounts action=copy_to_fold`).
+ *
+ * Every refusal is logged once with its code (`memory-accounts-log.ts`).
  */
 
 function rpcError(error: unknown): Record<string, unknown> {
   // A page never shows a code: a store refusal comes back as its sentence (`store-errors.ts`).
-  const refusal = foldSourcesRefusal(error, "memory_accounts_failed");
+  const refusal = foldSourcesRefusal(error, MEMORY_ACCOUNTS_FAULT_CODE);
   return {
     error: refusal.code,
     message: refusal.message,
@@ -39,7 +42,7 @@ const memories = () => import("../../memory-providers/accounts/memories.js");
 const copy = () => import("../../memory-providers/copy.js");
 const copyRequest = () => import("../../memory-providers/copy-request.js");
 
-export const memoryAccountsHandlers: GatewayRequestHandlers = {
+const handlers: GatewayRequestHandlers = {
   "memory_accounts.list": async ({ respond }) => {
     try {
       const [{ listMemoryAccounts, listMemoryProviderChoices }, { listConnectedMemories }] = await Promise.all([
@@ -205,3 +208,5 @@ export const memoryAccountsHandlers: GatewayRequestHandlers = {
     }
   },
 };
+
+export const memoryAccountsHandlers: GatewayRequestHandlers = withRefusalLog(handlers);

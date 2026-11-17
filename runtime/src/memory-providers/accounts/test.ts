@@ -23,6 +23,7 @@ const FAILURES: Readonly<Record<string, AccountTestFailure>> = {
   fold_space_busy: "rate_limit",
   fold_space_unavailable: "unreachable",
   fold_server_unavailable: "unreachable",
+  memory_account_listing_timed_out: "timeout",
 };
 
 /**
