@@ -11,6 +11,7 @@ import { harnessSessionStarter } from "../../mcp-server/harness-session/standing
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { everyLiveHarnessKeyFile, liveHarnessKeyFiles } from "../../vault/harness-key-file-registry.js";
 import { ensureHarnessKeyFiles, releaseHarnessKeyFiles } from "../../vault/harness-key-files.js";
@@ -216,8 +217,8 @@ export class AcpSessionManager {
    * or its agent was removed (`gateway/chat-work-end.ts`). It ends as a stop
    * ends it: the running turn is cut, which the backend answers by ending every
    * process the turn started, and the key files go, with the Player One MCP
-   * credential, because nothing else would let them go where idle eviction is
-   * off (roll 118 on mai). A turn waiting behind it, or starting, does not run
+   * credential and the endpoint key, because nothing else would let them go
+   * where idle eviction is off (roll 118 on mai). A turn waiting behind it, or starting, does not run
    * (`runTurn`). The runtime handle is kept, as between any two turns: it holds
    * no process, and a chat restored from the Trash resumes the harness's session
    * the normal way with its next message, which writes the key files and mints
@@ -233,6 +234,7 @@ export class AcpSessionManager {
     }
     this.workEndsBySession.set(actorKey, this.workEndCount(actorKey) + 1);
     this.endHarnessSessionCredentials(sessionKey, why);
+    this.endHarnessEndpointKey(sessionKey, "session-gone");
     const turnCut = activeTurn !== undefined && !activeTurn.abortController.signal.aborted;
     if (activeTurn && turnCut) {
       if (activeTurn.cancelState) {
@@ -245,6 +247,7 @@ export class AcpSessionManager {
     void this.actorQueue
       .run(actorKey, async () => {
         this.endHarnessSessionCredentials(sessionKey, why);
+        this.endHarnessEndpointKey(sessionKey, "session-gone");
       })
       .catch((error: unknown) => {
         log.warn(`evt=acp-session-end-failed session=${sessionKey} why=${why} error=${String(error)}`);
@@ -2489,9 +2492,9 @@ export class AcpSessionManager {
     }
   }
 
-  /** The session ended for good: its endpoint key goes, and its token stops working at once. */
-  private endHarnessEndpointKey(sessionKey: string): void {
-    void this.deps.harnessEndpoint.endKey(sessionKey, "released").catch((error: unknown) => {
+  /** The session ended for good, or its chat (`endSessionWork`): its endpoint key goes, its token stops at once. */
+  private endHarnessEndpointKey(sessionKey: string, reason: SeatKeyEndReason = "released"): void {
+    void this.deps.harnessEndpoint.endKey(sessionKey, reason).catch((error: unknown) => {
       log.warn(
         `evt=harness-endpoint-key-end-failed session=${sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
       );
