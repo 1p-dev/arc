@@ -335,7 +335,7 @@ describe("instruction hierarchy ordering and headings", () => {
     expect(projectAt).toBeGreaterThan(siteAt);
     expect(agentAt).toBeGreaterThan(projectAt);
 
-    expect(prompt).toContain("Applies to every agent on this Player One site.");
+    expect(prompt).toContain("Applies to every agent on this Arc site.");
     expect(prompt).toContain('Applies to every agent and chat in the project "Alpha".');
     expect(prompt).toContain("Applies to you alone.");
     expect(prompt).toContain("Site rule: answer in British English.");

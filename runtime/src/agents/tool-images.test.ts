@@ -163,7 +163,7 @@ describe("tool images held to the model's limits", () => {
     const down = String(Number((893 / (meta.height ?? 1)).toFixed(3)));
     expect(out[1]).toEqual({
       type: "text",
-      text: `Player One shrank this image to fit this model: you see 1512 x ${meta.height} px, from 1669 x 893, so 1 px here is 1.104 px of the original across and ${down} down. Any size or point stated for the original scales by that.`,
+      text: `Arc shrank this image to fit this model: you see 1512 x ${meta.height} px, from 1669 x 893, so 1 px here is 1.104 px of the original across and ${down} down. Any size or point stated for the original scales by that.`,
     });
   });
 
@@ -182,7 +182,7 @@ describe("tool images held to the model's limits", () => {
 
     expect(out[1]).toEqual({
       type: "text",
-      text: "Player One shrank this image to fit this model: you see 150 x 200 px, from 300 x 400, so 1 px here is 2 px of the original across and 2 down. Any size or point stated for the original scales by that.",
+      text: "Arc shrank this image to fit this model: you see 150 x 200 px, from 300 x 400, so 1 px here is 2 px of the original across and 2 down. Any size or point stated for the original scales by that.",
     });
   });
 });

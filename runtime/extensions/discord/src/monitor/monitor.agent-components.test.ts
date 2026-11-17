@@ -111,7 +111,7 @@ describe("agent components", () => {
     // The pairing reply no longer prints a CLI approve command (458edbffa):
     // approval happens in Player One, so the reply just hands over the code.
     expect(code).toMatch(/^[A-Z2-9]{8}$/);
-    expect(pairingText).toContain("Give this code to the Player One owner");
+    expect(pairingText).toContain("Give this code to the Arc owner");
     expect(pairingText).not.toContain("1p pairing approve");
     expect(peekSystemEvents(defaultDmSessionKey)).toEqual([]);
     expect(readAllowFromStoreMock).toHaveBeenCalledWith("discord", "default");

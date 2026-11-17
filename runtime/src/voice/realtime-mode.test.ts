@@ -727,13 +727,13 @@ describe("the host rules on a Fast voice call", () => {
 });
 
 describe("the fixed Fast voice frame", () => {
-  it("says the call is audio only, is not the Player One agent, and is a simpler model", () => {
+  it("says the call is audio only, is not the Arc agent, and is a simpler model", () => {
     expect(FAST_VOICE_FRAME).toContain("audio-only conversation");
     expect(FAST_VOICE_FRAME).toContain("no tools, no camera or screen, no files, and nothing you can look up or do");
-    expect(FAST_VOICE_FRAME).toContain("Fast voice is not part of the Player One agent system");
+    expect(FAST_VOICE_FRAME).toContain("Fast voice is not part of the Arc agent system");
     expect(FAST_VOICE_FRAME).toContain("only for conversation and for gathering notes");
     expect(FAST_VOICE_FRAME).toContain("the normal chat or the normal voice mode");
-    expect(FAST_VOICE_FRAME).toContain("This conversation is saved in Player One");
+    expect(FAST_VOICE_FRAME).toContain("This conversation is saved in Arc");
     expect(FAST_VOICE_FRAME).toContain("tell me now, and your agent can take it from there after the call");
     expect(FAST_VOICE_FRAME).toContain("can make basic mistakes");
     expect(FAST_VOICE_FRAME).toContain("does not apply on this call");
@@ -761,7 +761,7 @@ describe("the fixed Fast voice frame", () => {
   });
 
   it("with tools, names the two tools, sends work to the agent, and claims nothing before the agent's answer", () => {
-    expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain("you are not the full Player One agent");
+    expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain("you are not the full Arc agent");
     expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain("look_up searches the agent's notes for a quick stored fact");
     expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain("ask_agent hands a request to the full agent");
     expect(FAST_VOICE_FRAME_WITH_TOOLS).toContain(

@@ -2838,9 +2838,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                         hookCtx,
                       );
                     } catch (hookError) {
-                      log.warn(
-                        `before_compaction hook failed during local Arc compaction: ${String(hookError)}`,
-                      );
+                      log.warn(`before_compaction hook failed during local Arc compaction: ${String(hookError)}`);
                     }
                   }
                   let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;

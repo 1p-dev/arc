@@ -855,10 +855,10 @@ describe("exec approvals", () => {
       const { pending, followup } = await raiseAllowlistApproval("(echo BOOT; echo done)", "allow-always");
 
       expect(pending).toContain(
-        "Always allow cannot be kept for this command: Player One cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...'). The same command would ask again.",
+        "Always allow cannot be kept for this command: Arc cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...'). The same command would ask again.",
       );
       expect(followup.text).toContain(
-        "The operator chose Always allow, but it could not be kept for this command: Player One cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...'). It ran once, and the same command will ask again.",
+        "The operator chose Always allow, but it could not be kept for this command: Arc cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...'). It ran once, and the same command will ask again.",
       );
     },
   );
@@ -1628,9 +1628,9 @@ describe("exec approvals", () => {
     });
 
     const text = expectApprovalUnavailableText(result);
-    // The agent is told the question waits in Player One; nothing asks anyone to
+    // The agent is told the question waits in Arc; nothing asks anyone to
     // turn an approval client on (agents never change permissions).
-    expect(text).toContain("waiting for the operator in Player One");
+    expect(text).toContain("waiting for the operator in Arc");
     expect(text).not.toMatch(/enable|not enabled/i);
   });
 
@@ -1668,7 +1668,7 @@ describe("exec approvals", () => {
     });
 
     const text = expectApprovalUnavailableText(result);
-    expect(text).toContain("waiting for the operator in Player One");
+    expect(text).toContain("waiting for the operator in Arc");
     expect(text).not.toMatch(/enable|not enabled/i);
   });
 

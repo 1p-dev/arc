@@ -34,7 +34,7 @@ describe("vault request notifications (#753)", () => {
     });
     expect(question).not.toContain("the current project");
     expect(question).toMatch(
-      /^Ze is asking to use “Managed voice key” in “Voice line” for transcribe the support line\. Please approve or deny this request in Player One: /u,
+      /^Ze is asking to use “Managed voice key” in “Voice line” for transcribe the support line\. Please approve or deny this request in Arc: /u,
     );
   });
 

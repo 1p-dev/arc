@@ -222,10 +222,8 @@ describe("buildAgentSystemPrompt", () => {
       "Incoming typed routing overrides conflicting keys in message text, search results or earlier history.",
     );
     expect(prompt).not.toContain("recipient replies to its typed incoming fromSessionKey");
-    expect(prompt).toContain("Player One attaches exact return routes and injects explicit sends into target chats");
-    expect(prompt).toContain(
-      "Operator or channel reply → use a normal final; Arc routes it to the source channel",
-    );
+    expect(prompt).toContain("Arc attaches exact return routes and injects explicit sends into target chats");
+    expect(prompt).toContain("Operator or channel reply → use a normal final; Arc routes it to the source channel");
     expect(prompt).not.toContain("necessary question, action request, correction");
     expect(prompt).not.toContain("Never send mere acknowledgements, bare agreement, thanks");
     expect(prompt).not.toContain("Job-tagged tasks and events use their task lifecycle contract");

@@ -826,7 +826,7 @@ describe("secure vault agent tools", () => {
     expect(notifyOperator).toHaveBeenCalledWith(
       expect.objectContaining({
         question: expect.stringMatching(
-          /^Ada is asking to use “OpenAI production key” in project project-a for chat completion\. Please approve or deny this request in Player One: (?:https?:\/\/[^/]+)?\/manage\/vault\?request=/u,
+          /^Ada is asking to use “OpenAI production key” in project project-a for chat completion\. Please approve or deny this request in Arc: (?:https?:\/\/[^/]+)?\/manage\/vault\?request=/u,
         ),
         source: expect.objectContaining({ agentId: "worker-a" }),
         action: expect.objectContaining({
@@ -925,7 +925,7 @@ describe("secure vault agent tools", () => {
     expect(notifyOperator.mock.calls[1]?.[0]).toEqual(
       expect.objectContaining({
         question: expect.stringMatching(
-          /^Alice is asking to let Bob in project project-a use “OpenAI production key” for support automation\. Please approve or deny this request in Player One: (?:https?:\/\/[^/]+)?\/manage\/vault\?request=/u,
+          /^Alice is asking to let Bob in project project-a use “OpenAI production key” for support automation\. Please approve or deny this request in Arc: (?:https?:\/\/[^/]+)?\/manage\/vault\?request=/u,
         ),
       }),
     );

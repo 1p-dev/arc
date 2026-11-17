@@ -513,7 +513,7 @@ describe("createTelegramBot", () => {
         expect(code, testCase.name).toBeDefined();
         // The pairing reply no longer prints a CLI approve command (458edbffa):
         // approval happens in Player One, so the reply just hands over the code.
-        expect(pairingText, testCase.name).toContain("Give this code to the Player One owner");
+        expect(pairingText, testCase.name).toContain("Give this code to the Arc owner");
         expect(pairingText, testCase.name).not.toContain("1p pairing approve");
         expect(pairingText, testCase.name).not.toContain("<code>");
       }

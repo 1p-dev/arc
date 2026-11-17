@@ -27,10 +27,10 @@ describe("the capture's line", () => {
     expect(captureScaleNote(WINDOW_CAPTURE, { width: 1669, height: 893 })).toBe(WINDOW_CAPTURE.note);
   });
 
-  it("is written for the image shown when Player One shrank it, offering capture for a window", () => {
+  it("is written for the image shown when Arc shrank it, offering capture for a window", () => {
     const line = captureScaleNote(WINDOW_CAPTURE, { width: 1200, height: 642 });
     expect(line).toBe(
-      "Image 1200 x 642 of window 921452 (the whole window, 1669 x 893 px); 1 image px = 1.391 window px across and 1.391 down. Player One shrank Sidekick's 1669 x 893 image to fit this model. To act on a point in this image pass capture: \"cap-17\" with the image's x and y (Player One scales them back to Sidekick's image); otherwise window x = 0 + image x × 1.391 and window y = 0 + image y × 1.391.",
+      "Image 1200 x 642 of window 921452 (the whole window, 1669 x 893 px); 1 image px = 1.391 window px across and 1.391 down. Arc shrank Sidekick's 1669 x 893 image to fit this model. To act on a point in this image pass capture: \"cap-17\" with the image's x and y (Arc scales them back to Sidekick's image); otherwise window x = 0 + image x × 1.391 and window y = 0 + image y × 1.391.",
     );
   });
 

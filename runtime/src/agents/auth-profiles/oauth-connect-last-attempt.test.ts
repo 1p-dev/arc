@@ -50,7 +50,7 @@ describe("each row's last sign-in attempt", () => {
       at: at(15 * MINUTE),
       status: "failed",
       code: "session_restarted",
-      summary: "Player One restarted between starting the sign-in and pasting the code",
+      summary: "Arc restarted between starting the sign-in and pasting the code",
     });
   });
 

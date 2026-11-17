@@ -224,9 +224,7 @@ export function captureScaleNote(payload: ScreenCapturePayload, shown: ImageSize
   const covers = whole
     ? `the whole ${noun}, ${target.width} x ${target.height} px`
     : `${noun} pixels ${region.x},${region.y} to ${region.x + region.width},${region.y + region.height} of ${target.width} x ${target.height}`;
-  const shrunk = shrank
-    ? ` Arc shrank Sidekick's ${payload.width} x ${payload.height} image to fit this model.`
-    : "";
+  const shrunk = shrank ? ` Arc shrank Sidekick's ${payload.width} x ${payload.height} image to fit this model.` : "";
   const formula = `${noun} x = ${region.x} + image x × ${round3(across)} and ${noun} y = ${region.y} + image y × ${round3(down)}`;
   // Points in a capture are for window captures only: a display's line gives the formula and no capture to act by.
   const act =

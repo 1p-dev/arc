@@ -443,8 +443,7 @@ export function createMemorySystemRegisterTool() {
         },
         workspace_path: {
           type: "string",
-          description:
-            "Absolute path to the Arc workspace this memory belongs to (e.g. <home>/.1p/workspaces/main).",
+          description: "Absolute path to the Arc workspace this memory belongs to (e.g. <home>/.1p/workspaces/main).",
         },
         system_root: {
           type: "string",

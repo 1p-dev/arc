@@ -116,8 +116,8 @@ describe.skipIf(process.platform === "win32")("the agent-confirm hard stops", ()
     ["a hard stop inside sh -c", () => "sh -c 'rm -rf ~'", "home folder"],
     ["a hard stop after a cd", () => `cd ${root} && rm -rf home`, "home folder"],
     ["a hard stop through a literal variable", () => `D=${home}; rm -rf $D`, "home folder"],
-    ["Player One's own installation", () => `rm -rf ${install}`, "own installation"],
-    ["Player One's installed packages", () => `rm -rf ${install}/node_modules`, "installed packages"],
+    ["Arc's own installation", () => `rm -rf ${install}`, "own installation"],
+    ["Arc's installed packages", () => `rm -rf ${install}/node_modules`, "installed packages"],
     ["the installed packages through a pattern", () => `rm -rf ${install}/node_*`, "installed packages"],
   ];
 
