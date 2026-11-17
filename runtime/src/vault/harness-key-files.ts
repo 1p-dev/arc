@@ -19,7 +19,7 @@ import type { HarnessKeyRef } from "./harness-key-refs.js";
 import { parseVaultMaterialDirName } from "./material-dirs.js";
 import { getVaultService } from "./runtime.js";
 import { VaultAccessDeniedError } from "./service.js";
-import type { VaultAuthorizationContext } from "./types.js";
+import type { VaultActorRef, VaultAuthorizationContext } from "./types.js";
 
 /**
  * The key files of a coding-harness session, which last as long as the session
@@ -31,11 +31,12 @@ import type { VaultAuthorizationContext } from "./types.js";
  * turn of the session writes one file for each, through the Vault's own
  * launcher (`harness-key-file-holder.ts`), and every process the acpx plugin
  * starts for the session is handed the paths in environment variables
- * (`readHarnessKeyFileEnvironment`). A harness organises itself and can leave
- * agents running after a turn ends, so the files do not go with the turn: they
- * go when the session closes, is stopped or is halted (`releaseHarnessKeyFiles`,
- * called where the manager lets the runtime go), when the operator withdraws
- * the key, or when the launcher ends. A gateway restart or crash ends the
+ * (`readHarnessKeyFileEnvironment`). The files do not go with the turn: a
+ * session keeps them across its turns (Frank, 2026-11-17), and they go when the
+ * session closes, is stopped or is halted (`releaseHarnessKeyFiles`, called
+ * where the manager lets the runtime go), when the key is withdrawn (by the
+ * operator, or by an agent that may share the item), or when the launcher
+ * ends. A gateway restart or crash ends the
  * launchers with it, and what a killed one leaves is the sweep's
  * (`vault/material-sweep.ts`), which never removes a directory whose launcher
  * is running.
@@ -204,6 +205,37 @@ function watchFile(file: LiveHarnessKeyFile, deps: Deps): boolean {
   return true;
 }
 
+type WithoutFile = { key: HarnessKeyRef; revokedBy: VaultActorRef | undefined };
+
+/**
+ * Who took a key away, as the harness reads it. On mai (2026-11-17) the agent
+ * that made the item revoked the harness's grant and the harness was told "the
+ * operator has withdrawn it", so the line names whoever did: the operator, or
+ * the agent by its id, the Vault's own name for it (it holds no config to find
+ * a display name in). A key that went another way, its item removed, disabled
+ * or expired, names nobody.
+ */
+function whoWithdrew(revokedBy: VaultActorRef | undefined): string {
+  if (revokedBy?.principalType === "operator") {
+    return "the operator has withdrawn it";
+  }
+  if (revokedBy?.principalType === "agent" && revokedBy.principalId) {
+    return `the agent ${revokedBy.principalId} has withdrawn it`;
+  }
+  return "it is no longer granted to you";
+}
+
+/** The line about keys with no file at this turn, which goes after the message, or undefined when every key has one. */
+function keyFileNotice(withoutFile: readonly WithoutFile[]): string | undefined {
+  if (withoutFile.length === 0) {
+    return undefined;
+  }
+  const each = withoutFile
+    .map(({ key, revokedBy }) => `${key.env} (${key.label}): ${whoWithdrew(revokedBy)}`)
+    .join("; for ");
+  return `Arc: there is no file now for ${each}. Ask your manager if you still need ${withoutFile.length === 1 ? "it" : "them"}.`;
+}
+
 /**
  * The session's key files as they should be for the turn about to start:
  * written for each key still granted that has none, kept as they are for the
@@ -224,14 +256,16 @@ export async function ensureHarnessKeyFiles(
     const context = contextOf(input.sessionKey, input.harness, runtimeIdentity, deps);
     const service = await (deps.getService ?? getVaultService)();
     const broker = deps.broker ?? getVaultBrokerControl();
-    const withoutFile: HarnessKeyRef[] = [];
+    const withoutFile: WithoutFile[] = [];
+    const noFile = (key: HarnessKeyRef) =>
+      withoutFile.push({ key, revokedBy: service.harnessGrantRevokedBy(context, key.itemId) });
     for (const key of keys) {
       const live = liveHarnessKeyFiles(input.sessionKey)?.get(key.env);
       if (!(await service.harnessHoldsUse(context, key.itemId))) {
         if (live) {
           await stopFile(live, "withdrawn");
         }
-        withoutFile.push(key);
+        noFile(key);
         continue;
       }
       if (live && stillThere(live)) {
@@ -249,7 +283,7 @@ export async function ensureHarnessKeyFiles(
       } catch (error) {
         if (error instanceof VaultAccessDeniedError) {
           // The grant went between the check and the open.
-          withoutFile.push(key);
+          noFile(key);
           continue;
         }
         throw new Error(
@@ -261,12 +295,7 @@ export async function ensureHarnessKeyFiles(
     const environment = Object.fromEntries(
       [...(liveHarnessKeyFiles(input.sessionKey)?.values() ?? [])].map((file) => [file.env, file.path]),
     );
-    const notice =
-      withoutFile.length > 0
-        ? `Player One: there is no file now for ${withoutFile
-            .map((key) => `${key.env} (${key.label})`)
-            .join(", ")}: the operator has withdrawn it. Ask your manager if you still need it.`
-        : undefined;
+    const notice = keyFileNotice(withoutFile);
     return { environment, ...(notice ? { notice } : {}) };
   });
 }

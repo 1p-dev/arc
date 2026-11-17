@@ -2307,6 +2307,34 @@ export class VaultService {
   }
 
   /**
+   * Who took a harness's file away, for the line that tells the harness it has
+   * none now: whoever revoked the newest grant the harness was given on the
+   * item in its project, the operator or an agent that may share the item.
+   * Undefined when that grant was not revoked or there was none, as for an item
+   * removed, disabled or expired, or a block written over the grant: nobody is
+   * named for those. Grants are paired with their revoke by id, so two events
+   * in one millisecond cannot swap. No audit row, as for `harnessHoldsUse`.
+   */
+  harnessGrantRevokedBy(context: VaultAuthorizationContext, itemId: string): VaultActorRef | undefined {
+    if (context.principalType !== "harness") {
+      return undefined;
+    }
+    const aimed = this.#store
+      .listAccessEvents({ itemId })
+      .filter(
+        (event) =>
+          event.target?.principalType === "harness" &&
+          event.target.principalId === context.principalId &&
+          event.target.projectId === context.projectId,
+      );
+    const newestGrant = aimed.find((event) => event.type === "grant-created" && event.effect !== "deny");
+    if (!newestGrant?.grantId) {
+      return undefined;
+    }
+    return aimed.find((event) => event.type === "grant-revoked" && event.grantId === newestGrant.grantId)?.actor;
+  }
+
+  /**
    * One audit row for a key a coding harness is handed as a file, with the
    * folder it works in: the last part of the path, the one place the folder is
    * recorded (it is not on the grant or the card, since one grant covers every

@@ -214,10 +214,71 @@ describe("a harness session's key files", () => {
 
     expect(Object.keys(next?.environment ?? {})).toEqual(["P1_KEY_FILE_DEPLOY_TOKEN"]);
     expect(next?.environment.P1_KEY_FILE_DEPLOY_TOKEN).toBe(first?.environment.P1_KEY_FILE_DEPLOY_TOKEN);
-    expect(next?.notice).toContain("P1_KEY_FILE_DOCS_TOKEN (Docs token)");
-    expect(next?.notice).not.toContain("P1_KEY_FILE_DEPLOY_TOKEN");
+    expect(next?.notice).toBe(
+      "Arc: there is no file now for P1_KEY_FILE_DOCS_TOKEN (Docs token): the operator has withdrawn it. Ask your manager if you still need it.",
+    );
     await gone(first?.environment.P1_KEY_FILE_DOCS_TOKEN);
     expect(exists(first?.environment.P1_KEY_FILE_DEPLOY_TOKEN)).toBe(true);
+  });
+
+  // Live on mai (2026-11-17): the agent that made the item revoked the harness's grant, and the harness was told the
+  // operator had. The line names whoever withdrew it, and nobody when the key went another way.
+  it("names who withdrew a key: the agent that did, by its id, and nobody for a key whose item is gone", async () => {
+    const pip: VaultAuthorizationContext = {
+      principalType: "agent",
+      principalId: "pip",
+      agentId: "pip",
+      projectId: "project-a",
+      sessionKey: "agent:pip:harness-keys",
+      runtimeIdentity: "uid:22001",
+      consumer: "oc_vault",
+      purpose: "share a key with a harness",
+    };
+    const pipsItem = await service.createItem(pip, {
+      metadata: { kind: "api-key", title: "Pip token", tags: [], aliases: [] },
+      material: Buffer.from(MATERIAL),
+    });
+    keys = [{ itemId: pipsItem.id, env: "P1_KEY_FILE_PIP_TOKEN", label: "Pip token" }, keys[0]];
+    const pipsGrant = await service.grantItem(pip, {
+      itemId: pipsItem.id,
+      principalType: "harness",
+      principalId: "claude",
+      projectId: "project-a",
+      actions: ["discover", "use"],
+    });
+    await grant(itemIds[0]);
+    expect((await ensureHarnessKeyFiles(input, deps()))?.notice).toBeUndefined();
+
+    await service.revokeGrant(pip, pipsGrant.id);
+    await service.deleteItem(operator, itemIds[0], { force: true });
+    const next = await ensureHarnessKeyFiles(input, deps());
+
+    expect(next?.environment).toEqual({});
+    expect(next?.notice).toBe(
+      "Arc: there is no file now for P1_KEY_FILE_PIP_TOKEN (Pip token): the agent pip has withdrawn it; " +
+        "for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token): it is no longer granted to you. Ask your manager if you still need them.",
+    );
+    expect(next?.notice).not.toContain("operator");
+  });
+
+  // The grant the operator revoked earlier is not the one the harness lost: it was given the key again since.
+  it("names nobody once the harness is given the key again and only a block is written over it", async () => {
+    keys = [keys[0]];
+    const first = await grant(itemIds[0]);
+    await service.revokeGrant(operator, first.id);
+    await grant(itemIds[0]);
+    await service.grantItem(operator, {
+      itemId: itemIds[0],
+      principalType: "harness",
+      principalId: "claude",
+      projectId: "project-a",
+      effect: "deny",
+      actions: ["use"],
+    });
+
+    expect((await ensureHarnessKeyFiles(input, deps()))?.notice).toBe(
+      "Arc: there is no file now for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token): it is no longer granted to you. Ask your manager if you still need it.",
+    );
   });
 
   it("removes a withdrawn key's file while the session sits idle, and touches the rest so an age-based sweep leaves them", async () => {
