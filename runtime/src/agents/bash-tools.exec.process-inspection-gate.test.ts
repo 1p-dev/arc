@@ -24,6 +24,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// Not about the exec memory guard: commands are admitted as on a host with
+// memory to spare, so a loaded runner cannot refuse them (test/helpers/exec-admission.ts).
+vi.mock("../infra/resource-exec-budget.js", async (importOriginal) =>
+  (await import("../../test/helpers/exec-admission.js")).admitEveryExec(importOriginal),
+);
+
 const { registerAgentExecProcessInspectionHandler } = await import("../vault/agent-exec-use.js");
 type InspectionHandler = Parameters<typeof registerAgentExecProcessInspectionHandler>[0];
 const { PROCESS_INSPECTION_REFUSAL } = await import("./bash-tools.exec-host-gateway.js");

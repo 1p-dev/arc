@@ -5,6 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfigCache } from "../config/config.js";
 import { buildSystemRunPreparePayload } from "../test-utils/system-run-prepare-payload.js";
 
+// Not about the exec memory guard: commands are admitted as on a host with
+// memory to spare, so a loaded runner cannot refuse them (test/helpers/exec-admission.ts).
+vi.mock("../infra/resource-exec-budget.js", async (importOriginal) =>
+  (await import("../../test/helpers/exec-admission.js")).admitEveryExec(importOriginal),
+);
+
 vi.mock("./tools/gateway.js", () => ({
   callGatewayTool: vi.fn(),
   readGatewayCallOptions: vi.fn(() => ({})),

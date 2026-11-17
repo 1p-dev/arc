@@ -12,6 +12,12 @@ const workspaceResolvers = vi.hoisted(() => ({
   ): { workspaceDir: string; workspaceId: string; workspaceName: string } | null => null,
 }));
 
+// Not about the exec memory guard: commands are admitted as on a host with
+// memory to spare, so a loaded runner cannot refuse them (test/helpers/exec-admission.ts).
+vi.mock("../infra/resource-exec-budget.js", async (importOriginal) =>
+  (await import("../../test/helpers/exec-admission.js")).admitEveryExec(importOriginal),
+);
+
 // The resolver reads the session's project and the project's default workspace
 // from the stores; this suite is about the write notice, so it doubles the
 // resolver rather than seeding two databases for each case.

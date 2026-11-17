@@ -1,10 +1,16 @@
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyPathPrepend, findPathKey } from "../infra/path-prepend.js";
 import { captureEnv } from "../test-utils/env.js";
 import { resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { createExecTool, createProcessTool } from "./bash-tools.js";
 import { resolveShellFromPath, sanitizeBinaryOutput } from "./shell-utils.js";
+
+// Not about the exec memory guard: commands are admitted as on a host with
+// memory to spare, so a loaded runner cannot refuse them (test/helpers/exec-admission.ts).
+vi.mock("../infra/resource-exec-budget.js", async (importOriginal) =>
+  (await import("../../test/helpers/exec-admission.js")).admitEveryExec(importOriginal),
+);
 
 const isWin = process.platform === "win32";
 const defaultShell = isWin

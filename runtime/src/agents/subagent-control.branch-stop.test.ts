@@ -71,6 +71,12 @@ import { buildSubagentTreeView, renderSubagentTreeView } from "./tools/subagents
 // background-command halt).
 const configState = vi.hoisted(() => ({ cfg: undefined as unknown }));
 
+// Not about the exec memory guard: commands are admitted as on a host with
+// memory to spare, so a loaded runner cannot refuse them (test/helpers/exec-admission.ts).
+vi.mock("../infra/resource-exec-budget.js", async (importOriginal) =>
+  (await import("../../test/helpers/exec-admission.js")).admitEveryExec(importOriginal),
+);
+
 vi.mock("../config/config.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: () => configState.cfg ?? { session: { mainKey: "main", scope: "per-sender" } },

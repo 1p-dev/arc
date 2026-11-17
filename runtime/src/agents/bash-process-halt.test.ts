@@ -47,12 +47,11 @@ vi.mock("./session-input/system-delivery.js", () => ({
 // reads the host's available memory and refuses a command that does not fit,
 // with status "failed" and before anything starts. A loaded CI host does that:
 // the v4.0.34 battery's runtime-agents 2/3 lost five tests to it, 5 ms each.
-// Admission is stood in for, so the commands run unguarded, as they do on a
-// machine with no cgroup.
-vi.mock("../infra/resource-exec-budget.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../infra/resource-exec-budget.js")>()),
-  reserveExecMemoryBudgetWithWait: vi.fn(async () => ({ allowed: true as const, budget: null })),
-}));
+// Admission is stood in for (test/helpers/exec-admission.ts), so the commands
+// run unguarded, as they do on a machine with no cgroup.
+vi.mock("../infra/resource-exec-budget.js", async (importOriginal) =>
+  (await import("../../test/helpers/exec-admission.js")).admitEveryExec(importOriginal),
+);
 
 /**
  * A manager's halt ends the background commands of the sessions it halts

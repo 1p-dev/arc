@@ -18,11 +18,16 @@ import { scaleTestTimeout } from "../../../../test/helpers/timeout-scale.js";
  * install's own registrations, called with the context a run hands them, over
  * the real worker ledger, task board and session store.
  *
- * One stand-in: the tools phase, which decides which tools a turn is offered.
- * It is not what stops a worker, and with it the scripted worker would first
+ * Two stand-ins. The tools phase, which decides which tools a turn is offered:
+ * it is not what stops a worker, and with it the scripted worker would first
  * have to load `exec`; without it the run offers every tool it built, as the
- * other harness tests' runs do.
+ * other harness tests' runs do. And exec's memory admission, so a loaded
+ * runner cannot refuse the sleep before it starts (test/helpers/exec-admission.ts).
  */
+
+vi.mock("../../../infra/resource-exec-budget.js", async (importOriginal) =>
+  (await import("../../../../test/helpers/exec-admission.js")).admitEveryExec(importOriginal),
+);
 
 vi.mock("../../prompt/tools-phase.js", () => ({ buildToolsPhaseResult: async () => ({}) }));
 
