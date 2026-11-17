@@ -38,6 +38,8 @@ vi.mock("./protocol-proxy-anthropic-credentials.js", async (importOriginal) => {
       return {
         next: async () => (index < accounts.list.length ? { isProbe: false, ...accounts.list[index++] } : undefined),
         attempts: () => index,
+        store: { version: 1, profiles: {} },
+        agentDir: "/test/agent",
       };
     },
   };

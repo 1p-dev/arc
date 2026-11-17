@@ -1,0 +1,81 @@
+/**
+ * Who is calling the model endpoint, when the caller is a coding harness.
+ *
+ * Every request carries the key it was issued, and the key names its session: the endpoint
+ * resolves it here, per request, to the session, the harness that session runs, its place
+ * in the arc and its project (Frank, 2026-11-17: "the endpoint [should] tell which harness is
+ * running ... that way we can route for those harnesses exactly"). Nothing the harness sends
+ * is read, so nothing it sends can name another harness's routing; a request whose key is not
+ * a seat key resolves to nothing and the endpoint serves it as it always did.
+ *
+ * Fails open: a read that cannot be made resolves to no harness, and the request is served by
+ * the plain walk. A routing refinement never turns a request away.
+ */
+
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readSeatKeyRow } from "../../seat-keys/store.js";
+import type { SeatKeyRow } from "../../seat-keys/types.js";
+import { loadSessionEntry } from "../session-utils.lookup.js";
+
+const log = createSubsystemLogger("gateway/harness-pool");
+
+export type HarnessCaller = {
+  keyId: string;
+  /** The session the key was issued to. */
+  sessionKey: string;
+  /**
+   * The harness that session runs (`acp.agent`: `claude`, `codex`, ...), as the `harness:<name>` routing scope names
+   * it. Absent when the key's holder is not a harness session itself, for instance an agent that started a harness on
+   * a server with the seat's key: its pool is then the default one.
+   */
+  harness?: string;
+  /** Where the session sits in the arc. */
+  position?: { arcTeam?: string; role?: string; label?: string };
+  projectId?: string;
+  /** The session's row says it is waiting for an account to come back (`acp.limitWait`). */
+  waitingUntil?: number;
+};
+
+export type HarnessCallerDeps = {
+  seatOf: (keyId: string) => SeatKeyRow | undefined;
+  entryOf: (sessionKey: string) => SessionEntry | undefined;
+};
+
+const defaultDeps: HarnessCallerDeps = {
+  seatOf: readSeatKeyRow,
+  entryOf: (sessionKey) => loadSessionEntry(sessionKey).entry,
+};
+
+export function resolveHarnessCaller(
+  keyId: string | undefined,
+  deps: HarnessCallerDeps = defaultDeps,
+): HarnessCaller | undefined {
+  if (!keyId) {
+    return undefined;
+  }
+  try {
+    const seat = deps.seatOf(keyId);
+    if (!seat) {
+      return undefined;
+    }
+    const entry = deps.entryOf(seat.sessionKey);
+    const harness = entry?.acp?.agent?.trim().toLowerCase();
+    const position = {
+      ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),
+      ...(entry?.role ? { role: entry.role } : {}),
+      ...(entry?.label ? { label: entry.label } : {}),
+    };
+    return {
+      keyId,
+      sessionKey: seat.sessionKey,
+      ...(harness ? { harness } : {}),
+      ...(Object.keys(position).length > 0 ? { position } : {}),
+      ...(seat.projectId ? { projectId: seat.projectId } : {}),
+      ...(typeof entry?.acp?.limitWait?.until === "number" ? { waitingUntil: entry.acp.limitWait.until } : {}),
+    };
+  } catch (error) {
+    log.warn(`evt=harness-caller-unresolved key=${keyId} error=${String(error)}`);
+    return undefined;
+  }
+}

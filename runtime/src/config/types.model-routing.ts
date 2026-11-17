@@ -86,6 +86,23 @@ export type RoutingList = {
   models: string[];
 };
 
+/**
+ * What a coding harness's routing does when the account it is on reaches its usage limit (the rule on scope
+ * `harness:<name>`, read per request by the model endpoint through the harness's own key): `fallover` moves to the
+ * next account of the provider, and `wait` stays on the account and answers the limit with its reset, so the session
+ * waits for it. Providers differ ("for anthropic we might have 'fallback or wait on 5hr limit'", Frank, 2026-11-17),
+ * hence an option on each harness's rule and not one switch. With `fallover`, a pool whose every account is resting
+ * waits as `wait` does.
+ */
+export const ROUTING_ON_LIMIT = ["fallover", "wait"] as const;
+export type RoutingOnLimit = (typeof ROUTING_ON_LIMIT)[number];
+/** Frank: a harness "tries to stick to one account, but when it ends, it routes to the next". */
+export const DEFAULT_ON_LIMIT: RoutingOnLimit = "fallover";
+
+export function isRoutingOnLimit(value: unknown): value is RoutingOnLimit {
+  return typeof value === "string" && (ROUTING_ON_LIMIT as readonly string[]).includes(value);
+}
+
 export type RoutingRule = {
   /** Stable id (referenced by events, UI, prune operations). */
   id: string;
@@ -96,6 +113,8 @@ export type RoutingRule = {
   /** Role this route serves (validated against the role registry); inferred from predicates when absent. */
   role?: string;
   use: RoutingListRef;
+  /** On a rule for scope `harness:<name>`: what the harness does at an account's limit. Absent reads as `fallover`. */
+  onLimit?: RoutingOnLimit;
 };
 
 /** The longest operator note for Auto the routing table keeps. */

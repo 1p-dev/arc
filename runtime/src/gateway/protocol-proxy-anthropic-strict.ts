@@ -7,6 +7,11 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
+import { poolLimitAnswer, type PoolLimit } from "./harness-pool/answer.js";
+import { readAnthropicLimit } from "./harness-pool/limit-signal.js";
+import { openHarnessPool } from "./harness-pool/pool.js";
+import { restAccountAtLimit } from "./harness-pool/resting.js";
+import { readPoolStanding } from "./harness-pool/standing.js";
 import { sendJson } from "./http-common.js";
 import {
   ANTHROPIC_OAUTH_BETAS,
@@ -325,6 +330,22 @@ type ForwardRoute = "messages" | "count_tokens";
 /** An upstream refusal, read whole so it could be classified. */
 type UpstreamRefusal = { status: number; headers: Headers; body: string };
 
+type AttemptResult = { response?: Response; refusal?: UpstreamRefusal };
+
+/**
+ * The answer to a harness whose pool has no account to serve it until one returns (or, on a harness that waits at a
+ * limit, whose account is resting): a clean 429 with the reset in `Retry-After`, relayed like any refusal
+ * (`harness-pool/answer.ts`).
+ */
+function limitRefusal(limit: PoolLimit): UpstreamRefusal {
+  const answer = poolLimitAnswer(limit, Date.now());
+  return {
+    status: answer.status,
+    headers: new Headers({ "content-type": "application/json", "retry-after": String(answer.retryAfterSeconds) }),
+    body: JSON.stringify(anthropicErrorBody(answer.status, answer.message)),
+  };
+}
+
 /**
  * The bytes one account's attempt carries.
  *
@@ -374,13 +395,30 @@ async function attemptAccounts(params: {
   edited: Record<string, unknown>;
   rewritten: boolean;
   cfg?: PlayerOneConfig;
-}): Promise<{ response?: Response; refusal?: UpstreamRefusal }> {
-  const walk = createAnthropicAccountWalk({ provider: params.model.provider, cfg: params.cfg });
+  apiKey?: ProxyUsageKey;
+}): Promise<AttemptResult> {
+  const provider = params.model.provider;
+  // A harness's key names its pool: the account it keeps, what it does at a limit, the session that waits. Any other
+  // key gets the plain walk (`harness-pool/pool.ts`).
+  const pool = openHarnessPool({ apiKeyId: params.apiKey?.id, provider, cfg: params.cfg });
+  const walk = createAnthropicAccountWalk({ provider, cfg: params.cfg, ...pool.walkOptions });
   let refusal: UpstreamRefusal | undefined;
+  let lastWasLimit = false;
+  const answerLimit = async (limit: PoolLimit | undefined): Promise<UpstreamRefusal | undefined> => {
+    if (!limit) {
+      return refusal;
+    }
+    await pool.announce(limit, Date.now());
+    return limitRefusal(limit);
+  };
   for (;;) {
     const account: AnthropicAccountAttempt | undefined = await walk.next();
     if (!account) {
-      return { refusal };
+      const standing = pool.caller
+        ? readPoolStanding({ store: walk.store, provider, cfg: params.cfg, now: Date.now() })
+        : undefined;
+      const limit = standing ? pool.limitAtEnd(standing, refusal === undefined || lastWasLimit) : undefined;
+      return { refusal: await answerLimit(limit) };
     }
     const response = await fetch(params.url, {
       method: "POST",
@@ -396,11 +434,30 @@ async function attemptAccounts(params: {
     });
     params.scope.touch();
     if (response.ok) {
+      await pool.served(account.profileId);
       return { response };
     }
     // An error reply is a small JSON document, never a stream, so reading it
     // whole costs nothing and is the only way to classify it.
     refusal = { status: response.status, headers: response.headers, body: await response.text() };
+    // A limit met here rests the account for every caller, so the next request does not pay for it again.
+    const stated = readAnthropicLimit(refusal, Date.now());
+    lastWasLimit = stated.kind !== "none";
+    const rest = account.profileId
+      ? await restAccountAtLimit({
+          limit: stated,
+          provider,
+          profileId: account.profileId,
+          store: walk.store,
+          agentDir: walk.agentDir,
+          cfg: params.cfg,
+          now: Date.now(),
+        })
+      : undefined;
+    const stayHere = account.profileId && rest ? pool.limitMet(account.profileId, rest) : undefined;
+    if (stayHere) {
+      return { refusal: await answerLimit(stayHere) };
+    }
     if (!shouldTryNextAccount(response.status, refusal.body)) {
       return { refusal };
     }
@@ -457,6 +514,7 @@ async function forwardToUpstream(
       edited,
       rewritten: target.rewritten,
       cfg: opts.cfg,
+      apiKey: opts.apiKey, // secret-scan-ok: the caller key's id and name, not its secret
     });
     if (!upstream && !refusal) {
       throw new ProtocolRequestError(503, "No Anthropic account on this instance could serve this request.");

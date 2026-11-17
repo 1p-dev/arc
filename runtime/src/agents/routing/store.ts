@@ -6,7 +6,13 @@ import { normalizeLegacyModelRef, normalizeLegacyProviderId } from "../../canon/
 import type { ModelSwitch } from "../../canon/model-routability.js";
 import { isRoutingKind, type RoutingKind } from "../../canon/routing-kinds.js";
 import { resolveStateDir } from "../../config/paths.js";
-import type { ModelRoutingConfig, RoutingList, RoutingListRef, RoutingRule } from "../../config/types.model-routing.js";
+import {
+  isRoutingOnLimit,
+  type ModelRoutingConfig,
+  type RoutingList,
+  type RoutingListRef,
+  type RoutingRule,
+} from "../../config/types.model-routing.js";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { copyStoreBeforeMigration, readSettingsSchema } from "../../player-one-db/store-pre-migration-copy.js";
@@ -278,6 +284,8 @@ function migrate(db: DatabaseSync): void {
     );
   `);
   addColumnIfMissing(db, "routing_model_switches", "off_from", "TEXT");
+  // A rule's limit option (`onLimit`, harness scopes): added after the table; the previous image ignores it.
+  addColumnIfMissing(db, "routing_rules", "on_limit", "TEXT");
   // Any switch but "off" clears off_from, whichever build writes it: the previous image after a rollback updates the
   // switch without knowing the column, and a value kept from an earlier off must never stand for a later one.
   db.exec(`
@@ -590,13 +598,14 @@ export function readRoutingTable(): ModelRoutingConfig {
   }
   const rules: RoutingRule[] = [];
   for (const row of s.db
-    .prepare(`SELECT id, enabled, when_json, role, use_json FROM routing_rules ORDER BY position, id`)
+    .prepare(`SELECT id, enabled, when_json, role, use_json, on_limit FROM routing_rules ORDER BY position, id`)
     .all() as Array<{
     id: string;
     enabled: number;
     when_json: string;
     role: string | null;
     use_json: string;
+    on_limit: string | null;
   }>) {
     const when = parseJson<RoutingRule["when"]>(row.when_json);
     const use = parseJson<RoutingRule["use"]>(row.use_json);
@@ -609,6 +618,7 @@ export function readRoutingTable(): ModelRoutingConfig {
       when,
       role: row.role ?? undefined,
       use,
+      ...(isRoutingOnLimit(row.on_limit) ? { onLimit: row.on_limit } : {}),
     });
   }
   return {
@@ -648,8 +658,8 @@ export function writeRoutingTable(table: ModelRoutingConfig): void {
       insertList.run(id, list.label ?? null, JSON.stringify(list.models), listPos++);
     }
     const insertRule = tx.prepare(
-      `INSERT INTO routing_rules (id, position, enabled, when_json, role, use_json)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO routing_rules (id, position, enabled, when_json, role, use_json, on_limit)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     let rulePos = 0;
     for (const rule of table.rules ?? []) {
@@ -660,6 +670,7 @@ export function writeRoutingTable(table: ModelRoutingConfig): void {
         JSON.stringify(rule.when),
         rule.role ?? null,
         JSON.stringify(rule.use),
+        rule.onLimit ?? null,
       );
     }
     writeSetting(s, "default", table.default);

@@ -35,7 +35,7 @@ import {
 import { compareServingProviders, normaliseProviderForOrder } from "../../canon/provider-preference.js";
 import { isModelNeed, type RankedModelNeed } from "../../catalog/curated-models.js";
 import { loadConfig } from "../../config/config.js";
-import { AUTO_NOTE_MAX_CHARS } from "../../config/types.model-routing.js";
+import { AUTO_NOTE_MAX_CHARS, isRoutingOnLimit, ROUTING_ON_LIMIT } from "../../config/types.model-routing.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
@@ -969,6 +969,12 @@ export function createRoutingTool(registrationCtx?: {
           description:
             "set_rule only: 0-based position in the rules table (first match wins). Omit to keep an existing rule's position / append a new one.",
         },
+        onLimit: {
+          type: "string",
+          enum: [...ROUTING_ON_LIMIT],
+          description:
+            "set_rule only, on a rule for scope harness:<name>: what that coding harness does when the account it is on reaches its usage limit. 'fallover' (the default) moves to the next account of the provider; 'wait' stays on the account and waits for its reset. Omit to keep an existing rule's choice.",
+        },
         surface: { type: "string", description: "simulate only." },
         taskKind: { type: "string", description: "simulate only (job/flow/run)." },
         jobId: { type: "string", description: "simulate only." },
@@ -1237,11 +1243,13 @@ export function createRoutingTool(registrationCtx?: {
               const table = await getTable();
               const rules = [...(table.rules ?? [])];
               const idx = rules.findIndex((rule) => rule.id === ruleId);
+              const onLimit = isRoutingOnLimit(params.onLimit) ? params.onLimit : rules[idx]?.onLimit;
               const rule: RoutingRule = {
                 id: ruleId,
                 when,
                 role: typeof params.role === "string" && params.role ? params.role : undefined,
                 use: "auto" in target ? target : "need" in target ? { need: target.need } : { models },
+                ...(onLimit ? { onLimit } : {}),
               };
               if (idx >= 0) {
                 rules[idx] = rule;

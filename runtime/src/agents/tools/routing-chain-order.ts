@@ -13,6 +13,7 @@
 
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import type { RankedModelNeed } from "../../catalog/curated-models.js";
+import type { RoutingOnLimit } from "../../config/types.model-routing.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 
 export type ListRef =
@@ -28,6 +29,8 @@ export interface RoutingRule {
   when: Array<{ provider: string; op?: string; value: string | string[] }>;
   role?: string;
   use: ListRef;
+  /** A harness rule's choice at an account's limit (`RoutingOnLimit`): kept through every rewrite of the rule. */
+  onLimit?: RoutingOnLimit;
 }
 
 export interface RoutingTable {

@@ -39,6 +39,8 @@ export type RoutingRule = {
   when: RoutingPredicate[];
   role?: string;
   use: RoutingListRef;
+  /** A harness rule's choice at an account's limit (runtime `RoutingOnLimit`): `fallover` (default) or `wait`. */
+  onLimit?: "fallover" | "wait";
 };
 
 export type RoutingTable = {
