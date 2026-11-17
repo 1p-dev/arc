@@ -23,7 +23,7 @@ describe("a session waiting for an account", () => {
     const given = { given: true } as never;
     await recordSessionWaiting({
       sessionKey: SESSION,
-      limit: { provider: "anthropic", until: 5_000, reason: "5h-limit" },
+      limit: { provider: "anthropic", scope: "pool", until: 5_000, reason: "5h-limit" },
       now: 1_000,
       cfg: given,
     });
@@ -41,7 +41,11 @@ describe("a session waiting for an account", () => {
     manager.clearWait.mockRejectedValue(new Error("store locked"));
     const { recordSessionWaiting, clearSessionWaiting } = await import("./waiting.js");
     await expect(
-      recordSessionWaiting({ sessionKey: SESSION, limit: { provider: "anthropic", until: 5_000 }, now: 1_000 }),
+      recordSessionWaiting({
+        sessionKey: SESSION,
+        limit: { provider: "anthropic", scope: "pool", until: 5_000 },
+        now: 1_000,
+      }),
     ).resolves.toBeUndefined();
     await expect(clearSessionWaiting({ sessionKey: SESSION, until: 5_000 })).resolves.toBeUndefined();
   });
