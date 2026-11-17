@@ -226,7 +226,7 @@ describe("a Memory Space whose folder lost its workspace registration", () => {
     ).rejects.toMatchObject({
       engramFailure: {
         code: "memory_workspace_not_registered",
-        reason: expect.stringContaining("also holds Player One's own state"),
+        reason: expect.stringContaining("also holds Arc's own state"),
       },
     });
     expect(ensureNamedWorkspaceForLocalPath).not.toHaveBeenCalled();

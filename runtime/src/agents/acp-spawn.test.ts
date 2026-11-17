@@ -445,7 +445,7 @@ describe("spawnAcpDirect", () => {
 
   it("names a model the harness CLI does not offer in the accepted note (old tracker #852)", async () => {
     const notice =
-      "Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer cli-wanted-model; used its own default, cli-default-model.";
+      "Arc's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer cli-wanted-model; used its own default, cli-default-model.";
     chooseSessionHarnessModelSpy.mockResolvedValueOnce({
       requested: "cli-wanted-model",
       outcome: "agent-default",

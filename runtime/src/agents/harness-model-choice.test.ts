@@ -195,7 +195,7 @@ describe("chooseHarnessModel", () => {
         agentSource: bundled,
       });
       expect(choice.notice).toBe(
-        `Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top().id} yet; used its own default, ${supersededTop()}.`,
+        `Arc's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top().id} yet; used its own default, ${supersededTop()}.`,
       );
       expect(choice.notice).not.toMatch(/[Uu]pdate/);
     });
@@ -208,7 +208,7 @@ describe("chooseHarnessModel", () => {
         agentSource: bundled,
       });
       expect(choice.notice).toBe(
-        `Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top().id}; used its own default.`,
+        `Arc's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top().id}; used its own default.`,
       );
     });
 
@@ -243,7 +243,7 @@ describe("chooseHarnessModel", () => {
         agentSource: bundled,
       });
       expect(choice.notice).toBe(
-        `Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${low().id} yet, the model pinned for it; used its own default.`,
+        `Arc's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${low().id} yet, the model pinned for it; used its own default.`,
       );
     });
 
@@ -256,7 +256,7 @@ describe("chooseHarnessModel", () => {
       });
       expect(choice.model).toBe(mid().id);
       expect(choice.notice).toBe(
-        `Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top().id} yet; used ${mid().id}.`,
+        `Arc's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top().id} yet; used ${mid().id}.`,
       );
     });
   });

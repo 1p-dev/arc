@@ -225,14 +225,14 @@ describe("the notice is worded by how the backend launches the agent (old tracke
     return result;
   }
 
-  it("names Player One's bundled adapter when the backend runs one", async () => {
+  it("names Arc's bundled adapter when the backend runs one", async () => {
     const top = fixtureModel("l17-top");
     route.next = { model: top.ref, source: "catalogue" };
     const describeAgent = vi.fn(async () => ({ kind: "bundled" as const, package: "@player-one-fixture/l17-adapter" }));
     const result = await applyWith(describeAgent, ["some-cli-only-model"]);
     expect(describeAgent).toHaveBeenCalledWith({ agent: "codex", cwd: "/workspace/l17" });
     expect(result.modelNotice).toBe(
-      `Player One's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top.id}; used its own default.`,
+      `Arc's bundled codex adapter (@player-one-fixture/l17-adapter) doesn't offer ${top.id}; used its own default.`,
     );
   });
 
