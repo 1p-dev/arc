@@ -125,6 +125,72 @@ describe("runEmbeddedPiAgent queued in a lane", () => {
     expect(readQueuedRun(runId)).toBeUndefined();
   });
 
+  // Every way a queued run can end without ever starting leaves nothing saying
+  // it still waits: a queued record that stayed would keep its session reading
+  // `queued` (the tree, a wait, a take-over by label) for as long as the gateway
+  // ran. The one place that clears it is where the run's lane promise settles.
+  describe("is not left queued when it ends without starting", () => {
+    const queueOnGlobalLane = () =>
+      mockedEnqueueCommandInLane.mockImplementation((lane: string, task: () => unknown, opts?: EnqueueOptions) => {
+        if (lane === "global-lane") {
+          opts?.onQueued?.({ queuedAhead: 1, activeCount: 4, current: () => ({ queuedAhead: 1, activeCount: 4 }) });
+        }
+        return task();
+      });
+
+    const expectNothingWaiting = () => {
+      expect(queuedEvents()).toHaveLength(1);
+      expect(readQueuedRun(runId)).toBeUndefined();
+      expect(isSessionRunQueued({ sessionKey })).toBe(false);
+    };
+
+    it("when the session lane refuses it while it waits there", async () => {
+      mockedEnqueueCommandInLane.mockImplementation((lane: string, _task: () => unknown, opts?: EnqueueOptions) => {
+        if (lane === "session-lane") {
+          opts?.onQueued?.({ queuedAhead: 0, activeCount: 1, current: () => ({ queuedAhead: 0, activeCount: 1 }) });
+          return Promise.reject(new Error("lane cleared"));
+        }
+        return Promise.reject(new Error("the global lane was never reached"));
+      });
+
+      await expect(runEmbeddedPiAgent(overflowBaseRunParams)).rejects.toThrow("lane cleared");
+
+      expect(mockedRunEmbeddedAttempt).not.toHaveBeenCalled();
+      expectNothingWaiting();
+    });
+
+    it("when it is withdrawn while it waits on the global lane", async () => {
+      queueOnGlobalLane();
+
+      await expect(
+        runEmbeddedPiAgent({ ...overflowBaseRunParams, withdrawSignal: AbortSignal.abort() }),
+      ).rejects.toMatchObject({ name: "CommandLaneWithdrawnError" });
+
+      expect(mockedRunEmbeddedAttempt).not.toHaveBeenCalled();
+      expectNothingWaiting();
+    });
+
+    it("when the attempt fails before it emits a start", async () => {
+      queueOnGlobalLane();
+      mockedRunEmbeddedAttempt.mockRejectedValue(new Error("no model"));
+
+      await runEmbeddedPiAgent(overflowBaseRunParams).catch(() => undefined);
+
+      expect(mockedRunEmbeddedAttempt).toHaveBeenCalled();
+      expectNothingWaiting();
+    });
+
+    it("when it is aborted while it waits", async () => {
+      queueOnGlobalLane();
+      mockedRunEmbeddedAttempt.mockResolvedValue(makeAttemptResult({ aborted: true }));
+
+      await runEmbeddedPiAgent({ ...overflowBaseRunParams, abortSignal: AbortSignal.abort() }).catch(() => undefined);
+
+      expect(mockedRunEmbeddedAttempt).toHaveBeenCalled();
+      expectNothingWaiting();
+    });
+  });
+
   it("records no queued wait for a compaction-only run, which is not a turn and never emits a start", async () => {
     let recordedWhileWaiting: ReturnType<typeof readQueuedRun> | "unset" = "unset";
     mockedEnqueueCommandInLane.mockImplementation((lane: string, task: () => unknown, opts?: EnqueueOptions) => {

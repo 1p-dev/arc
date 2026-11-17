@@ -5,6 +5,7 @@ import {
   clearActiveEmbeddedRun,
   isEmbeddedPiRunActive,
   setActiveEmbeddedRun,
+  steerCustomEmbeddedPiMessage,
 } from "../agents/pi-embedded-runner/runs.js";
 import { startStuckReplyEvents } from "../gateway/stuck-reply-events.js";
 import { emitAgentEvent, resetAgentEventsForTest } from "../infra/agent-events.js";
@@ -21,6 +22,7 @@ import {
 import {
   DEFAULT_STUCK_SESSION_WARN_MS,
   getStuckTurnNotice,
+  logMessageQueued,
   logSessionStateChange,
   noteDiagnosticSessionProgress,
   resetDiagnosticStateForTest,
@@ -281,5 +283,103 @@ describe("stuck-turn notice (#778)", () => {
 
     expect(getStuckTurnNotice(sessionKey)).toBeNull();
     expect(noticesOf("chat.reply.stuck.cleared")[0]).toMatchObject({ payload: { reason: "ended" } });
+  });
+});
+
+describe("the heartbeat's queued count (mai, 2026-11-17: queued=7 with nothing waiting)", () => {
+  // `queued` is the sum of every session's queue depth. A steer into a live run
+  // adds one, and a run that ended used to take only one off however many steers
+  // it had taken, so a manager that three workers wrote to mid-turn left two
+  // behind for good: a state with depth is never pruned.
+  const handle = () =>
+    ({
+      queueMessage: vi.fn(async () => {}),
+      steerCustom: vi.fn((message: unknown) => message as object),
+      isStreaming: () => true,
+      isCompacting: () => false,
+      abort: vi.fn(),
+    }) as unknown as Parameters<typeof setActiveEmbeddedRun>[1];
+
+  const steer = (sessionId: string, times: number) => {
+    for (let index = 0; index < times; index += 1) {
+      expect(steerCustomEmbeddedPiMessage(sessionId, { customType: "note", content: `m${index}` })).not.toBeNull();
+    }
+  };
+
+  const heartbeatQueued = (): number | undefined => {
+    let queued: number | undefined;
+    const unsubscribe = onDiagnosticEvent((event) => {
+      if (event.type === "diagnostic.heartbeat") {
+        queued = event.queued;
+      }
+    });
+    try {
+      vi.advanceTimersByTime(31_000);
+    } finally {
+      unsubscribe();
+    }
+    return queued;
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetDiagnosticStateForTest();
+    resetDiagnosticEventsForTest();
+    embeddedRunsTesting.resetActiveEmbeddedRuns();
+    startDiagnosticHeartbeat({ diagnostics: { enabled: false } });
+  });
+
+  afterEach(() => {
+    embeddedRunsTesting.resetActiveEmbeddedRuns();
+    resetDiagnosticEventsForTest();
+    resetDiagnosticStateForTest();
+    vi.useRealTimers();
+  });
+
+  it("counts what is steered into live runs, and none of it once the runs have ended", () => {
+    const manager = handle();
+    const writer = handle();
+    setActiveEmbeddedRun("manager", manager, "agent:general:subagent:manager", "general");
+    setActiveEmbeddedRun("writer", writer, "agent:general:subagent:writer", "general");
+
+    steer("manager", 3);
+    steer("writer", 2);
+    expect(heartbeatQueued()).toBe(5);
+
+    clearActiveEmbeddedRun("writer", writer, "agent:general:subagent:writer");
+    expect(heartbeatQueued()).toBe(3);
+
+    clearActiveEmbeddedRun("manager", manager, "agent:general:subagent:manager");
+    expect(heartbeatQueued()).toBe(0);
+  });
+
+  it("keeps a run's steered messages when only a dispatch on its session finishes", () => {
+    const run = handle();
+    const sessionKey = "agent:main:web:busy";
+    setActiveEmbeddedRun("busy", run, sessionKey, "main");
+    steer("busy", 2);
+
+    // A later message dispatched to the session finishes its own part (it joined
+    // the run's queue) while the run is still going: it releases its one, not the run's.
+    logMessageQueued({ sessionKey, source: "dispatch" });
+    logSessionStateChange({ sessionKey, state: "idle", reason: "message_completed" });
+    expect(heartbeatQueued()).toBe(2);
+
+    clearActiveEmbeddedRun("busy", run, sessionKey);
+    expect(heartbeatQueued()).toBe(0);
+  });
+
+  it("lets a session whose run ended go after its idle time, however many it had taken in", () => {
+    const run = handle();
+    setActiveEmbeddedRun("gone", run, "agent:general:subagent:gone", "general");
+    steer("gone", 4);
+    clearActiveEmbeddedRun("gone", run, "agent:general:subagent:gone");
+    expect(getDiagnosticSessionStateCountForTest()).toBe(1);
+
+    vi.advanceTimersByTime(31 * 60 * 1000);
+    getDiagnosticSessionState({ sessionId: "fresh" });
+
+    expect(getDiagnosticSessionStateCountForTest()).toBe(1);
+    expect(diagnosticSessionStates.has("agent:general:subagent:gone")).toBe(false);
   });
 });

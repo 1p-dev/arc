@@ -204,6 +204,8 @@ export function logSessionStateChange(
   params: SessionRef & {
     state: SessionStateValue;
     reason?: string;
+    /** The session's live run ended: what was steered into it went with it. */
+    runEnded?: boolean;
   },
 ) {
   const state = getDiagnosticSessionState(params);
@@ -214,7 +216,12 @@ export function logSessionStateChange(
   // A new attempt starting is progress; the run ending takes the notice with it.
   clearStuckNotice(state, params.state === "processing" ? "progress" : "ended", state.lastActivity);
   if (params.state === "idle") {
-    state.queueDepth = Math.max(0, state.queueDepth - 1);
+    // Each steer into a live run adds one, and a run that ends has taken what
+    // was steered into it or handed it back to its own queue: one step down per
+    // run end left the rest counted forever (a state with depth is never
+    // pruned), and the heartbeat's `queued` read 7 on mai with nothing waiting.
+    // Anything else going idle (a dispatch finishing) releases only its own.
+    state.queueDepth = params.runEnded ? 0 : Math.max(0, state.queueDepth - 1);
   }
   if (!isProbeSession && diag.isEnabled("debug")) {
     diag.debug(
