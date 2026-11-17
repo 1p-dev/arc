@@ -233,7 +233,8 @@ function defaultUnder(params: {
     coManagers: () => listArcCoManagersInTree({ sessionKey: callerKey, team: arcDivision }),
     isEnded: hasArcSessionEnded,
     // Not the moved session, nor one below it (a loop), and within the caller's own branch.
-    canTake: (key) => key !== sessionKey && reaches(key) && !isSessionAncestor({ ancestorKey: sessionKey, sessionKey: key }),
+    canTake: (key) =>
+      key !== sessionKey && reaches(key) && !isSessionAncestor({ ancestorKey: sessionKey, sessionKey: key }),
   });
   return chosen.ok ? { underKey: chosen.key } : { error: chosen.error };
 }
@@ -365,7 +366,10 @@ export async function runTeammateReparent(
     );
     if (!isMoveDone(result)) {
       const why = "error" in result ? result.error : "";
-      return { status: result.status, error: `${division} moved only in part: ${nameOf(sessionKey)} did not move. ${why}`.trim() };
+      return {
+        status: result.status,
+        error: `${division} moved only in part: ${nameOf(sessionKey)} did not move. ${why}`.trim(),
+      };
     }
     if (result.status === "moved") {
       alsoMoved.push(sessionKey);

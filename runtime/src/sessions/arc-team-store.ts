@@ -76,7 +76,10 @@ export function findArcTeamLeadInTree(params: { sessionKey: string; team: string
  */
 export function listArcCoManagersInTree(params: { sessionKey: string; team: string }): string[] {
   const found: string[] = [];
-  for (const page of listEverySessionBelow({ sessionKey: arcRootKeyOf(params.sessionKey), maxDepth: MAX_SUBTREE_DEPTH })) {
+  for (const page of listEverySessionBelow({
+    sessionKey: arcRootKeyOf(params.sessionKey),
+    maxDepth: MAX_SUBTREE_DEPTH,
+  })) {
     for (const node of page) {
       if (node.division === params.team && node.role === MANAGER_ROLE && !node.divisionsLed?.includes(params.team)) {
         found.push(node.key);

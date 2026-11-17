@@ -183,7 +183,15 @@ describe("arc.move", () => {
     const addCoManager = () =>
       seed(
         CO,
-        { role: "manager", arcTeam: "div-a", spawnedBy: TOP, reportsTo: TOP, spawnDepth: 1, rootSessionKey: TOP, label: "co" },
+        {
+          role: "manager",
+          arcTeam: "div-a",
+          spawnedBy: TOP,
+          reportsTo: TOP,
+          spawnDepth: 1,
+          rootSessionKey: TOP,
+          label: "co",
+        },
         TOP,
         1,
       );

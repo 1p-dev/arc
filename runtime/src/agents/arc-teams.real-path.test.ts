@@ -303,8 +303,9 @@ describe("a division with several managers, through the registered tools and the
     const below = await start(firstKey, { arcDivision: "team-below-5e7a90d3", role: "manager", label: "arc1-below" });
     const belowKey = String(below.sessionKey);
     const createdSessions = () =>
-      (callGatewayMock.mock.calls as Array<[{ method?: string }]>).filter(([request]) => request?.method === "sessions.create")
-        .length;
+      (callGatewayMock.mock.calls as Array<[{ method?: string }]>).filter(
+        ([request]) => request?.method === "sessions.create",
+      ).length;
     const created = createdSessions();
 
     for (const from of [besideKey, belowKey]) {

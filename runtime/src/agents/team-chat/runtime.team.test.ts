@@ -195,7 +195,9 @@ describe("teammate action=start puts the new session in a team", () => {
 
     expect(result.details).toMatchObject({
       status: "error",
-      error: expect.stringContaining("team-docs is already a division in this tree, led by agent:main:subagent:docs-lead"),
+      error: expect.stringContaining(
+        "team-docs is already a division in this tree, led by agent:main:subagent:docs-lead",
+      ),
     });
     const error = (result.details as { error: string }).error;
     // Not an id to mint again for someone who meant to add a manager: the two ways forward.

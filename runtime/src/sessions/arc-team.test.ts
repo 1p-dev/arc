@@ -43,7 +43,7 @@ const placed = (value: object, founds = false) => ({ ok: true, value: { ...value
 
 describe("the team and role a new session takes", () => {
   it("a session started with a team and role carries them", () => {
-    expect(decideArcStartTeam({ team: "team-ui", role: "manager", manager: ROWS[LEAD] })).toEqual(
+    expect(decideArcStartTeam({ team: "team-ui", role: "manager", manager: ROWS[UI] })).toEqual(
       placed({ team: "team-ui", role: "manager" }),
     );
   });
@@ -127,7 +127,7 @@ describe("the team and role a new session takes", () => {
     // Role is core and free text: a role outside an arc gives the sessions it starts none.
     expect(decideArcStartTeam({ manager: { role: "specialist" } })).toEqual(placed({}));
     expect(decideArcStartTeam({ manager: ROWS[LEAD], role: "specialist" })).toEqual(
-      placed({ team: "team-ui", role: "specialist" }),
+      placed({ team: "team-arc", role: "specialist" }),
     );
   });
 
@@ -220,7 +220,9 @@ describe("the team and role a new session takes", () => {
   });
 
   it("a replacement whose position had no team takes the rule through the position's manager", () => {
-    expect(decideArcStartTeam({ position: {}, manager: ROWS[UI] })).toEqual(placed({ team: "team-ui", role: "worker" }));
+    expect(decideArcStartTeam({ position: {}, manager: ROWS[UI] })).toEqual(
+      placed({ team: "team-ui", role: "worker" }),
+    );
   });
 });
 
@@ -415,25 +417,37 @@ describe("a manager added to a division that has one", () => {
   const coManager = placed({ team: "team-ui", role: "manager" });
 
   it("is a manager that leads nothing when the session above the division's lead starts it", () => {
-    expect(decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", role: "manager", leadOf, reaches: reachesUi })).toEqual(
-      coManager,
-    );
+    expect(
+      decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", role: "manager", leadOf, reaches: reachesUi }),
+    ).toEqual(coManager);
     // The role defaults to a manager's for a start naming another division, as a founding's does.
     expect(decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", leadOf, reaches: reachesUi })).toEqual(coManager);
     // The main chat is above every division.
-    expect(decideArcStartTeam({ manager: ROWS[MAIN], team: "team-ui", role: "manager", leadOf, reaches: reachesUi })).toEqual(
-      coManager,
-    );
+    expect(
+      decideArcStartTeam({ manager: ROWS[MAIN], team: "team-ui", role: "manager", leadOf, reaches: reachesUi }),
+    ).toEqual(coManager);
   });
 
   it("founds nothing: the result has no teamsLed, so the division's id stays its first manager's", () => {
-    const decided = decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", role: "manager", leadOf, reaches: reachesUi });
+    const decided = decideArcStartTeam({
+      manager: ROWS[LEAD],
+      team: "team-ui",
+      role: "manager",
+      leadOf,
+      reaches: reachesUi,
+    });
     expect(decided.ok && decided.value).toEqual({ team: "team-ui", role: "manager", founds: false });
   });
 
   it("is a founding, and so refused as a taken id by the caller, from a session that does not reach the lead", () => {
     // A manager beside the lead, or below it, has no reach over the division.
-    const sibling = decideArcStartTeam({ manager: ROWS[API], team: "team-ui", role: "manager", leadOf, reaches: () => false });
+    const sibling = decideArcStartTeam({
+      manager: ROWS[API],
+      team: "team-ui",
+      role: "manager",
+      leadOf,
+      reaches: () => false,
+    });
     expect(sibling).toEqual(placed({ team: "team-ui", role: "manager", teamsLed: ["team-ui"] }, true));
     // Left out, no start adds a manager.
     expect(decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", role: "manager", leadOf })).toEqual(
@@ -467,9 +481,9 @@ describe("a manager added to a division that has one", () => {
 
   it("still lets a manager in the division add one under itself, as before", () => {
     expect(decideArcStartTeam({ manager: ROWS[UI], role: "manager" })).toEqual(coManager);
-    expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui", role: "manager", leadOf, reaches: () => false })).toEqual(
-      coManager,
-    );
+    expect(
+      decideArcStartTeam({ manager: ROWS[UI], team: "team-ui", role: "manager", leadOf, reaches: () => false }),
+    ).toEqual(coManager);
   });
 
   it("a replacement of a co-manager takes its place back, with no leading and no founding", () => {

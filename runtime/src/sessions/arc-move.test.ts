@@ -226,7 +226,9 @@ describe("decideArcMove", () => {
       // B and A are siblings: B has no reach over div-a.
       const decided = toDivisionA({ underKey: MANAGER_B, underDepth: 1 });
       expect(decided).toMatchObject({ ok: false, status: "division_refused" });
-      expect(!decided.ok && decided.error).toMatch(/^div-a is led by agent:main:subagent:manager-a, and "b" is not in it\. /);
+      expect(!decided.ok && decided.error).toMatch(
+        /^div-a is led by agent:main:subagent:manager-a, and "b" is not in it\. /,
+      );
     });
 
     it("is refused under a manager below the division's lead", () => {
