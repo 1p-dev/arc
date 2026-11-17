@@ -1,3 +1,4 @@
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import type { VaultActorRef } from "@/gateway/vaultApi";
 
 /**
@@ -111,6 +112,8 @@ export function vaultParty(actor: VaultActorRef, directory: VaultPrincipalDirect
       return { name: "All trusted agents", scope: scopeLine(undefined, projectName), exactId, project };
     case "integration":
       return { name: vaultIntegrationName(actor.principalId, names), scope: scopeLine(undefined, projectName), exactId, project };
+    case "harness":
+      return { name: acpHarnessDisplayName(actor.principalId), scope: scopeLine("Coding harness", projectName), exactId, project };
     case "agent": {
       const agent = directory.agents.find((candidate) => candidate.id === actor.principalId);
       return {

@@ -31,7 +31,14 @@ export function vaultPrincipalMatches(
         principal.principalId === (context.agentId ?? context.principalId)
       );
     case "project":
-      return Boolean(principal.principalId) && principal.principalId === context.projectId;
+      // A project's grant is for the project's agents. A harness gets only a
+      // grant of its own: the operator said yes to this key for Claude Code,
+      // and a project-wide share was never that.
+      return (
+        context.principalType !== "harness" &&
+        Boolean(principal.principalId) &&
+        principal.principalId === context.projectId
+      );
     case "trusted-agents":
       return context.principalType === "agent" && context.sandboxed !== true && context.passthrough !== true;
     case "integration":
@@ -39,6 +46,12 @@ export function vaultPrincipalMatches(
         context.principalType === "integration" &&
         Boolean(principal.principalId) &&
         (principal.principalId === context.principalId || principal.principalId === context.consumer)
+      );
+    case "harness":
+      return (
+        context.principalType === "harness" &&
+        Boolean(principal.principalId) &&
+        principal.principalId === context.principalId
       );
   }
 }
@@ -64,6 +77,11 @@ export function authorizeVaultAction(
   // Integration principals are server-side consumers. They can use material but
   // cannot turn their grant into a discovery or model-readable surface.
   if (context.principalType === "integration" && action !== "use") {
+    return false;
+  }
+  // A harness is handed a file and nothing else: it cannot read a note, manage,
+  // share or delete. `discover` is the first step of a use request.
+  if (context.principalType === "harness" && action !== "use" && action !== "discover") {
     return false;
   }
 

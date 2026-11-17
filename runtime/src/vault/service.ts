@@ -239,6 +239,9 @@ function normalizedText(value: string): string {
   return normalizeVaultSearchText(value);
 }
 
+/** What a grant to a harness may carry: the file is a use, and discover is a use request's first step. */
+const HARNESS_GRANT_ACTIONS: ReadonlySet<VaultAction> = new Set<VaultAction>(["discover", "use"]);
+
 function actorFromContext(context: VaultAuthorizationContext): VaultActorRef {
   return {
     principalType: context.principalType === "agent" ? "agent" : context.principalType,
@@ -257,7 +260,7 @@ function concreteAccessRequestActor(actor: VaultActorRef, role: "requester" | "t
     if (actor.principalType !== "agent" || !principalId) {
       throw new Error("vault_access_request_requester_invalid");
     }
-  } else if (actor.principalType === "agent") {
+  } else if (actor.principalType === "agent" || actor.principalType === "harness") {
     if (!principalId) {
       throw new Error("vault_access_request_target_invalid");
     }
@@ -768,12 +771,17 @@ export class VaultService {
       if (!item.projectId || context.projectId !== item.projectId) {
         this.#deny(context, "grant", item.id, "cross_project_operator_required");
       }
-      if (!(["agent", "project", "trusted-agents"] as VaultPrincipalType[]).includes(input.principalType)) {
+      if (!(["agent", "project", "trusted-agents", "harness"] as VaultPrincipalType[]).includes(input.principalType)) {
         this.#deny(context, "grant", item.id, "principal_operator_required");
       }
     }
     const effect = input.effect ?? "allow";
     const actions = [...new Set(input.actions)];
+    if (input.principalType === "harness" && !actions.every((action) => HARNESS_GRANT_ACTIONS.has(action))) {
+      throw new Error(
+        "A harness is granted discover and use only: it is handed a file, and reads, manages and shares nothing",
+      );
+    }
     if (
       effect === "allow" &&
       isModelReadableVaultItem(item.metadata) &&
@@ -792,7 +800,12 @@ export class VaultService {
     let projectId = globalScope ? undefined : input.projectId?.trim() || undefined;
     if (input.principalType === "project") {
       projectId = input.principalId?.trim() || projectId;
-    } else if (!operator || input.principalType === "agent" || input.principalType === "main-agent") {
+    } else if (
+      !operator ||
+      input.principalType === "agent" ||
+      input.principalType === "main-agent" ||
+      input.principalType === "harness"
+    ) {
       if (!globalScope) {
         projectId ??= item.projectId;
       }
@@ -800,7 +813,11 @@ export class VaultService {
     if (!operator && projectId !== item.projectId) {
       this.#deny(context, "grant", item.id, "cross_project_operator_required");
     }
-    if (!operator && input.principalType === "agent" && (!input.principalId?.trim() || !projectId)) {
+    if (
+      !operator &&
+      (input.principalType === "agent" || input.principalType === "harness") &&
+      (!input.principalId?.trim() || !projectId)
+    ) {
       this.#deny(context, "grant", item.id, "principal_required");
     }
     const existing = grants.find(
@@ -907,7 +924,7 @@ export class VaultService {
           },
       "target",
     );
-    if (!(["agent", "project", "trusted-agents"] as VaultPrincipalType[]).includes(target.principalType)) {
+    if (!(["agent", "project", "trusted-agents", "harness"] as VaultPrincipalType[]).includes(target.principalType)) {
       this.#deny(context, "access_request", item.id, "principal_operator_required");
     }
     const grants = this.#store.listGrants(item.id);
@@ -926,6 +943,11 @@ export class VaultService {
     }
     if (input.actions.length === 0) {
       throw new Error("Vault access request requires an action");
+    }
+    if (target.principalType === "harness" && !input.actions.every((action) => HARNESS_GRANT_ACTIONS.has(action))) {
+      throw new Error(
+        "A harness is granted discover and use only: it is handed a file, and reads, manages and shares nothing",
+      );
     }
     if (input.actions.includes("read") && !isModelReadableVaultItem(item.metadata)) {
       throw new Error("Only secure-note items that were not captured through user_prompt may receive a read grant");
@@ -1246,7 +1268,9 @@ export class VaultService {
     const policy = normalizeVaultUsePolicy(input.policy);
     const limits = normalizeVaultUseLimits(input.limits);
     const timeouts = normalizeVaultUseTimeouts(input);
-    const principalType = "agent" as const;
+    // A harness's use binding is its own, so an agent that shares the harness's
+    // name never matches it (`vaultPrincipalMatches`).
+    const principalType = context.principalType === "harness" ? ("harness" as const) : ("agent" as const);
     const principalId = context.agentId ?? context.principalId;
     const candidate = this.#store.listUseBindings({ itemId: item.id, activeOnly: true }).find(
       (binding) =>

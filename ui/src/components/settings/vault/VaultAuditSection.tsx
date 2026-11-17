@@ -63,7 +63,7 @@ function actionWords(action: string): string {
   return ACTION_WORDS[action] ?? (codeWords(action) || "Recorded");
 }
 
-const PRINCIPAL_TYPES = new Set<string>(["operator", "main-agent", "agent", "project", "trusted-agents", "integration"]);
+const PRINCIPAL_TYPES = new Set<string>(["operator", "main-agent", "agent", "project", "trusted-agents", "integration", "harness"]);
 
 /** A row of the redacted use audit: what was done to which item, by whom and through what, when, and how it went. */
 function VaultAuditRow({

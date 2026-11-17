@@ -2,6 +2,7 @@ import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resou
 import { resolveActiveProjectId } from "../agents/skills/resolution.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { resolveProjectIdByIdOrName } from "../projects/store.js";
+import { isValidAgentId } from "../routing/session-key.js";
 import type { VaultAccessRequest, VaultAuthorizationContext } from "./types.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
@@ -10,6 +11,8 @@ type AgentConfig = {
   agents?: {
     list?: Array<{ id?: string; name?: string; default?: boolean }>;
   };
+  /** The coding harnesses the operator allows; empty or absent allows every one. */
+  acp?: { allowedAgents?: string[] };
 };
 
 export type VaultProjectIdResolver = (value: string) => string | undefined;
@@ -24,6 +27,7 @@ export type VaultAccessRequestIdentityValidation =
         | "requester_project_not_found"
         | "target_invalid"
         | "target_agent_not_found"
+        | "target_harness_not_found"
         | "target_project_not_found"
         | "target_project_mismatch";
     };
@@ -79,6 +83,26 @@ export function resolveVaultProjectId(
 ): string | undefined {
   const normalized = nonEmptyString(value);
   return normalized ? resolver(normalized) : undefined;
+}
+
+/**
+ * A coding harness as a grant names it: the lower-case id its session keys
+ * carry (`agent:claude:acp:...`). Undefined when the text is not a safe id, or
+ * when the operator limited the harnesses (`acp.allowedAgents`) and this is not
+ * one of them. It is not checked against the agents an operator configured:
+ * a harness is never an agent, and an agent named `claude` is a different
+ * recipient with its own grants.
+ */
+export function resolveVaultHarnessId(config: AgentConfig | undefined, value: string): string | undefined {
+  const normalized = nonEmptyString(value);
+  if (!normalized || !isValidAgentId(normalized)) {
+    return undefined;
+  }
+  const id = normalized.toLowerCase();
+  const allowed = (config?.acp?.allowedAgents ?? [])
+    .map((entry) => nonEmptyString(entry)?.toLowerCase())
+    .filter((entry): entry is string => Boolean(entry));
+  return allowed.length === 0 || allowed.includes(id) ? id : undefined;
 }
 
 /** Resolve an exact configured agent ID or one unambiguous exact display name. */
@@ -144,6 +168,14 @@ export function validateVaultAccessRequestIdentities(
     return isConfiguredVaultAgentId(config, target.principalId)
       ? { ok: true }
       : { ok: false, reason: "target_agent_not_found" };
+  }
+  if (target.principalType === "harness") {
+    if (!target.principalId) {
+      return { ok: false, reason: "target_invalid" };
+    }
+    return resolveVaultHarnessId(config, target.principalId) === target.principalId
+      ? { ok: true }
+      : { ok: false, reason: "target_harness_not_found" };
   }
   if (target.principalType === "project") {
     if (!target.principalId) {
@@ -230,6 +262,34 @@ export function createVaultAgentContext(
     consumer: input.consumer,
     purpose: input.purpose,
     mainAgent: agentId === resolveDefaultAgentId(context.config),
+    sandboxed: false,
+    passthrough: false,
+  };
+}
+
+/**
+ * The context a coding harness's key files are delivered under. Only the
+ * gateway's delivery of them builds one (`harness-key-files.ts`): no tool or
+ * command surface ever presents a harness, so a grant to one cannot be reached
+ * by an agent's own commands, and a `vault:` reference in an agent's command
+ * never resolves through it.
+ */
+export function createVaultHarnessContext(input: {
+  harnessId: string;
+  sessionKey: string;
+  projectId?: string;
+  runtimeIdentity?: string;
+  consumer: string;
+  purpose: string;
+}): VaultAuthorizationContext {
+  return {
+    principalType: "harness",
+    principalId: input.harnessId,
+    projectId: input.projectId,
+    sessionKey: input.sessionKey,
+    runtimeIdentity: input.runtimeIdentity,
+    consumer: input.consumer,
+    purpose: input.purpose,
     sandboxed: false,
     passthrough: false,
   };

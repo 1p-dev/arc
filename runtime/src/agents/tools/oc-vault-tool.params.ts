@@ -80,6 +80,10 @@ export function requestedAccess(value: unknown):
       actions: ["discover", "use", "manage", "share", "delete"],
     };
   }
+  // A harness's file is a use of the item, and the one thing a harness is granted.
+  if (value === "file") {
+    return { effect: "allow", actions: ["discover", "use"] };
+  }
   if (value === "block") {
     return {
       effect: "deny",

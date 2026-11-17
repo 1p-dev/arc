@@ -17,7 +17,22 @@ export type VaultItemExposure = "secure-only" | "legacy-exposed";
 export type VaultItemStatus = "active" | "disabled" | "deleted";
 export type VaultAccessMode = "owner-managed" | "operator-managed";
 export type VaultAction = "discover" | "use" | "read" | "manage" | "share" | "delete";
-export type VaultPrincipalType = "operator" | "main-agent" | "agent" | "project" | "trusted-agents" | "integration";
+export type VaultPrincipalType =
+  | "operator"
+  | "main-agent"
+  | "agent"
+  | "project"
+  | "trusted-agents"
+  | "integration"
+  /**
+   * A coding harness (Claude Code, Codex) as a recipient in its own right: the
+   * grant's id is the harness id, such as `claude`, and its project is the one
+   * the harness works in. It is never an agent, so an agent an operator named
+   * `claude` does not share its grants, and no agent tool can present it. Only
+   * the gateway's own delivery of a harness's key files does
+   * (`harness-key-files.ts`).
+   */
+  | "harness";
 
 /**
  * What a grant is about. Vault's original and still commonest resource is one
@@ -135,7 +150,7 @@ export interface VaultStoredItem {
 }
 
 export interface VaultAuthorizationContext {
-  principalType: "operator" | "agent" | "integration";
+  principalType: "operator" | "agent" | "integration" | "harness";
   principalId: string;
   agentId?: string;
   projectId?: string;

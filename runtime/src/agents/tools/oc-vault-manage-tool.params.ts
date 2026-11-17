@@ -56,6 +56,7 @@ export const VAULT_PRINCIPAL_TYPES = [
   "project",
   "trusted-agents",
   "integration",
+  "harness",
 ] as const;
 
 export const VAULT_REF_SCHEMA = {

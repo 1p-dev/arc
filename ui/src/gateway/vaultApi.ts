@@ -20,7 +20,8 @@ export type VaultPrincipalType =
   | "agent"
   | "project"
   | "trusted-agents"
-  | "integration";
+  | "integration"
+  | "harness";
 
 export interface VaultActorRef {
   principalType: VaultPrincipalType;

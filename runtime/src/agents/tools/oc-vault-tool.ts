@@ -4,6 +4,7 @@ import {
   createVaultAgentContext,
   isVaultAgentSurfaceAllowed,
   resolveConfiguredVaultAgentId,
+  resolveVaultHarnessId,
   resolveVaultProjectId,
   type VaultProjectIdResolver,
   type VaultToolContext,
@@ -220,16 +221,21 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
         },
         access: {
           type: "string",
-          enum: ["use", "read", "owner", "block"],
+          enum: ["use", "read", "owner", "block", "file"],
           description:
-            "use permits player-one-vault commands, read exposes secure-note text, owner permits local sharing, and block explicitly denies all item access.",
+            "use permits player-one-vault commands, read exposes secure-note text, owner permits local sharing, block explicitly denies all item access, and file (with principalType harness only) lets a coding harness read the key from a file that exists for one of its turns at a time.",
         },
         principalType: {
           type: "string",
-          enum: ["agent", "project"],
-          description: "Recipient. Omit for the requesting agent itself.",
+          enum: ["agent", "project", "harness"],
+          description:
+            "Recipient. Omit for the requesting agent itself. harness is a coding harness such as claude or codex, never an agent: name it in principalId and give it access file.",
         },
-        principalId: { type: "string", maxLength: 200 },
+        principalId: {
+          type: "string",
+          maxLength: 200,
+          description: "The recipient agent, or for a harness its id such as claude or codex.",
+        },
         projectId: {
           type: "string",
           maxLength: 200,
@@ -543,7 +549,9 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           if (!ref || !access) {
             return errorResult("invalid_request", {
               reason: !ref ? "missing_ref" : "unknown_access",
-              message: !ref ? "pass the item's native ref" : "access must be one of: use, read, owner, block",
+              message: !ref
+                ? "pass the item's native ref"
+                : "access must be one of: use, read, owner, block, file (a harness only)",
             });
           }
           const authorization = createVaultAgentContext(context, {
@@ -551,10 +559,19 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             purpose: text(raw.reason) ?? (raw.action === "share" ? "share vault access" : "request vault access"),
           });
           const principalType = (text(raw.principalType) ?? "agent") as VaultPrincipalType;
-          if (principalType !== "agent" && principalType !== "project") {
+          if (principalType !== "agent" && principalType !== "project" && principalType !== "harness") {
             return errorResult("invalid_request", {
               reason: "unsupported_principal_type",
-              message: "principalType must be agent or project",
+              message: "principalType must be agent, project or harness",
+            });
+          }
+          // A harness reads a key from a file and an agent runs commands with it:
+          // the two asks do not mix, so each says what it is for.
+          if ((principalType === "harness") !== (raw.access === "file")) {
+            return errorResult("invalid_request", {
+              reason: "file_access_is_for_a_harness",
+              message:
+                "access file is for a coding harness: principalType harness, principalId the harness (claude, codex), and nothing else. A harness takes access file only.",
             });
           }
           const requestedProject = text(raw.projectId) ?? authorization.projectId;
@@ -567,25 +584,44 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
               message: "Choose an existing project by its exact name or ID.",
             });
           }
+          // A harness has no default: it is named, since the asker is not it.
           const requestedPrincipal =
             text(raw.principalId) ??
-            (principalType === "project" ? requestedProject : (text(context.agentId) ?? authorization.principalId));
+            (principalType === "project"
+              ? requestedProject
+              : principalType === "harness"
+                ? undefined
+                : (text(context.agentId) ?? authorization.principalId));
           const principalId =
             principalType === "project"
               ? requestedPrincipal
                 ? resolveVaultProjectId(requestedPrincipal, dependencies.resolveProjectId)
                 : undefined
-              : requestedPrincipal
-                ? resolveConfiguredVaultAgentId(context.config, requestedPrincipal)
-                : undefined;
+              : principalType === "harness"
+                ? requestedPrincipal
+                  ? resolveVaultHarnessId(context.config, requestedPrincipal)
+                  : undefined
+                : requestedPrincipal
+                  ? resolveConfiguredVaultAgentId(context.config, requestedPrincipal)
+                  : undefined;
           if (!principalId) {
-            return errorResult("invalid_request", {
-              reason: principalType === "project" ? "recipient_project_not_found" : "recipient_agent_not_found",
-              message:
-                principalType === "project"
-                  ? "Choose an existing project by its exact name or ID."
-                  : "Choose an existing agent by its exact name or ID.",
-            });
+            const missing =
+              principalType === "project"
+                ? {
+                    reason: "recipient_project_not_found",
+                    message: "Choose an existing project by its exact name or ID.",
+                  }
+                : principalType === "harness"
+                  ? {
+                      reason: "recipient_harness_not_found",
+                      message:
+                        "Name the coding harness as principalId, by its id, such as claude or codex. It must be one the operator allows.",
+                    }
+                  : {
+                      reason: "recipient_agent_not_found",
+                      message: "Choose an existing agent by its exact name or ID.",
+                    };
+            return errorResult("invalid_request", missing);
           }
           if (principalType === "project" && principalId !== projectId) {
             return errorResult("invalid_request", {

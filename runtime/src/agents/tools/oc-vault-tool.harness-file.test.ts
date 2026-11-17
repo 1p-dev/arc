@@ -1,0 +1,186 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
+import { VaultService } from "../../vault/service.js";
+import { VaultStore } from "../../vault/store.js";
+import type { VaultAuthorizationContext } from "../../vault/types.js";
+
+const holder = vi.hoisted(() => ({ service: undefined as unknown }));
+vi.mock("../../vault/runtime.js", () => ({
+  getVaultService: async () => holder.service,
+}));
+
+import { createOcVaultTool } from "./oc-vault-tool.js";
+
+/**
+ * The agent's door to a harness's key file: `oc_vault access_request` with a
+ * harness recipient and `access: "file"`. The two words go together, the
+ * harness is named and never defaulted to the asker, and the request lands
+ * for the operator like any other.
+ */
+
+const projectId = "project-a";
+const config = { agents: { list: [{ id: "main", default: true }, { id: "worker-a" }] } };
+const notifications: unknown[] = [];
+
+function toolFor(agentId: string, acp?: { allowedAgents: string[] }) {
+  const tool = createOcVaultTool(
+    {
+      agentId,
+      sessionKey: `agent:${agentId}:main`,
+      workspaceDir: "/tmp/workspace",
+      projectId,
+      config: { ...config, ...(acp ? { acp } : {}) },
+    },
+    {
+      resolveProjectId: (value) => (value === projectId || value === "Site" ? projectId : undefined),
+      notifyOperator: async (input) => {
+        notifications.push(input);
+        return { requestId: `notice-${notifications.length}`, deduplicated: false };
+      },
+    },
+  );
+  if (!tool) {
+    throw new Error("the vault tool is not available to this agent");
+  }
+  return tool;
+}
+
+async function call(tool: ReturnType<typeof toolFor>, raw: Record<string, unknown>) {
+  const result = await tool.execute("call-1", raw);
+  const text = (result.content as Array<{ type: string; text?: string }>).find((part) => part.type === "text")?.text;
+  return JSON.parse(text ?? "{}") as Record<string, unknown>;
+}
+
+describe("oc_vault access_request for a coding harness", () => {
+  let root: string;
+  let store: VaultStore;
+  let itemId: string;
+  const main: VaultAuthorizationContext = {
+    principalType: "agent",
+    principalId: "main",
+    agentId: "main",
+    projectId,
+    sessionKey: "agent:main:main",
+    runtimeIdentity: "uid:gateway",
+    consumer: "agent-tool",
+    purpose: "vault management",
+    mainAgent: true,
+  };
+
+  beforeEach(async () => {
+    notifications.length = 0;
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "oc-vault-harness-file-"));
+    store = new VaultStore({
+      dbPath: path.join(root, "vault.db"),
+      keyProvider: new StaticVaultKeyProvider({
+        activeKeyId: "test-key",
+        keys: { "test-key": Buffer.alloc(32, 9) },
+        protection: "memory",
+      }),
+    });
+    const service = new VaultService({ store });
+    await service.initialize();
+    holder.service = service;
+    itemId = (
+      await service.createItem(main, {
+        metadata: { kind: "api-key", title: "Deploy token", tags: [], aliases: [] },
+        material: Buffer.from("tool-test-secret"),
+      })
+    ).id;
+  });
+
+  afterEach(() => {
+    store.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const ref = () => ({ source: "vault", provider: "player-one", id: itemId });
+
+  it("lets Main ask for a file for a harness, and tells the operator who can read it", async () => {
+    const answer = await call(toolFor("main"), {
+      action: "access_request",
+      ref: ref(),
+      access: "file",
+      principalType: "harness",
+      principalId: "claude",
+      reason: "the release step publishes with it",
+    });
+    expect(answer).toMatchObject({
+      ok: true,
+      status: "pending_operator_approval",
+      request: {
+        target: { principalType: "harness", principalId: "claude", projectId },
+        actions: ["discover", "use"],
+        requester: { principalType: "agent", principalId: "main" },
+      },
+    });
+    const question = (notifications[0] as { question: string }).question;
+    expect(question).toContain("the claude harness");
+    expect(question).toContain("a file of");
+    expect(question).toContain("anything it runs can read");
+    expect(JSON.stringify(answer)).not.toContain("tool-test-secret");
+  });
+
+  it("names the harness and never takes the asker for it", async () => {
+    const answer = await call(toolFor("main"), {
+      action: "access_request",
+      ref: ref(),
+      access: "file",
+      principalType: "harness",
+    });
+    expect(answer).toMatchObject({ ok: false, reason: "recipient_harness_not_found" });
+    expect(store.listAccessRequests({ itemId })).toEqual([]);
+  });
+
+  it("keeps file for a harness and a harness for file", async () => {
+    const tool = toolFor("main");
+    await expect(
+      call(tool, {
+        action: "access_request",
+        ref: ref(),
+        access: "use",
+        principalType: "harness",
+        principalId: "claude",
+      }),
+    ).resolves.toMatchObject({ ok: false, reason: "file_access_is_for_a_harness" });
+    await expect(
+      call(tool, { action: "access_request", ref: ref(), access: "file", principalId: "worker-a" }),
+    ).resolves.toMatchObject({ ok: false, reason: "file_access_is_for_a_harness" });
+    await expect(
+      call(tool, {
+        action: "access_request",
+        ref: ref(),
+        access: "file",
+        principalType: "project",
+        principalId: projectId,
+      }),
+    ).resolves.toMatchObject({ ok: false, reason: "file_access_is_for_a_harness" });
+    expect(store.listAccessRequests({ itemId })).toEqual([]);
+  });
+
+  it("refuses a harness the operator does not allow", async () => {
+    const answer = await call(toolFor("main", { allowedAgents: ["codex"] }), {
+      action: "access_request",
+      ref: ref(),
+      access: "file",
+      principalType: "harness",
+      principalId: "claude",
+    });
+    expect(answer).toMatchObject({ ok: false, reason: "recipient_harness_not_found" });
+  });
+
+  it("leaves another agent's ask for a harness to the item's sharers, as for any other recipient", async () => {
+    const answer = await call(toolFor("worker-a"), {
+      action: "access_request",
+      ref: ref(),
+      access: "file",
+      principalType: "harness",
+      principalId: "claude",
+    });
+    expect(answer.ok).toBe(false);
+    expect(store.listAccessRequests({ itemId })).toEqual([]);
+  });
+});

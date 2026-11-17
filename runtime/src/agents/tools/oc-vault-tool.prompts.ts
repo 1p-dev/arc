@@ -136,10 +136,15 @@ export function accessRequestQuestion(input: {
   const target =
     input.target.principalType === "project"
       ? `everyone${project}`
-      : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")}${project}`;
+      : input.target.principalType === "harness"
+        ? `the ${input.target.principalId ?? "coding"} harness${project}`
+        : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")}${project}`;
   const item = itemDisplayName(input.item, input.itemId);
   let request: string;
-  if (input.effect === "deny") {
+  if (input.target.principalType === "harness" && input.effect === "allow") {
+    // The operator reads who can read the file: the harness and what it runs.
+    request = `give ${target} a file of ${item}, which it and anything it runs can read`;
+  } else if (input.effect === "deny") {
     request = `block ${target} from ${item}`;
   } else if (input.actions.includes("manage") || input.actions.includes("share")) {
     request = `give ${target} owner access to ${item}`;

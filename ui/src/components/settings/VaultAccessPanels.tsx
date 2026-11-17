@@ -30,6 +30,7 @@ import {
   type VaultRef,
 } from "@/gateway/vaultApi";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import { cn } from "@/lib/utils";
 import { VAULT_BILL_NOTE_LEAD, VAULT_BILL_NOTE_REST } from "@/lib/vaultBillNote";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
@@ -85,6 +86,7 @@ const PRINCIPAL_TYPE_LABELS: Record<VaultActorRef["principalType"], string> = {
   project: "Project",
   "trusted-agents": "Trusted agents",
   integration: "Integration",
+  harness: "Coding harness",
 };
 
 /** Resolve a Vault actor without replacing its authoritative type and ID. */
@@ -179,7 +181,9 @@ export function resolveVaultPrincipal(
         ? "Main agent"
         : actor.principalType === "operator"
           ? "Player One operator"
-          : (actor.principalId ?? "Integration");
+          : actor.principalType === "harness"
+            ? acpHarnessDisplayName(actor.principalId)
+            : (actor.principalId ?? "Integration");
   return { typeLabel, displayName, exactId, scopeLabel, status: scopeStatus, warnings };
 }
 

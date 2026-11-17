@@ -868,6 +868,7 @@ const VAULT_PRINCIPAL_TYPES = new Set<VaultPrincipalType>([
   "project",
   "trusted-agents",
   "integration",
+  "harness",
 ]);
 
 function normalizeActor(actor: VaultActorRef, fallbackProjectId?: string): VaultActorRef {

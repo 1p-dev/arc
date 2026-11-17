@@ -256,6 +256,7 @@ const PRINCIPAL_TYPES = new Set<VaultPrincipalType>([
   "project",
   "trusted-agents",
   "integration",
+  "harness",
 ]);
 const ACTIONS = new Set<VaultAction>(["discover", "use", "read", "manage", "share", "delete"]);
 const KINDS = new Set<string>(VAULT_ITEM_KINDS);
