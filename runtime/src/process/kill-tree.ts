@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import { listUnixProcessTreePids } from "./unix-process-tree.js";
 
 const DEFAULT_GRACE_MS = 3000;
@@ -120,4 +121,109 @@ function killProcessTreeWindows(pid: number, graceMs: number): void {
     }
     runTaskkill(["/F", "/T", "/PID", String(pid)]);
   }, graceMs).unref(); // Don't block event loop exit
+}
+
+const END_POLL_MS = 50;
+/** How long the processes still there after SIGKILL get to go before the end gives up waiting. */
+const END_KILL_WAIT_MS = 2000;
+
+/**
+ * End a process and every process under it, and resolve once they are gone:
+ * SIGTERM to the whole tree, then SIGKILL to whatever is left after the grace.
+ * The tree is captured before the first signal, so a child its parent's death
+ * re-parents is still ended, and a process in a group or session of its own
+ * (the shell a coding CLI starts for each command) is reached by its pid.
+ * Resolves with the pids it found running, none when the root had gone; it
+ * never throws.
+ */
+export async function endProcessTree(pid: number, opts?: { graceMs?: number }): Promise<number[]> {
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) {
+    return [];
+  }
+  const graceMs = normalizeGraceMs(opts?.graceMs);
+  if (process.platform === "win32") {
+    return await endProcessTreeWindows(pid, graceMs);
+  }
+  const captured = [pid, ...listUnixProcessTreePids(pid)].filter(isRunningProcess);
+  if (captured.length === 0) {
+    return [];
+  }
+  const signalTree = (pids: readonly number[], signal: NodeJS.Signals) => {
+    signalUnixTarget(-pid, signal);
+    for (const targetPid of pids) {
+      signalUnixTarget(targetPid, signal);
+    }
+  };
+  signalTree(captured, "SIGTERM");
+  if (await waitUntilGone(captured, graceMs)) {
+    return captured;
+  }
+  // What is left, with anything it started during the grace.
+  const survivors = new Set(captured.filter(isRunningProcess));
+  for (const survivor of [...survivors]) {
+    for (const descendant of listUnixProcessTreePids(survivor)) {
+      survivors.add(descendant);
+    }
+  }
+  signalTree([...survivors], "SIGKILL");
+  await waitUntilGone([...survivors], END_KILL_WAIT_MS);
+  return captured;
+}
+
+/**
+ * Whether a process is running: a zombie has ended and only waits for its
+ * parent to read its exit, so it counts as gone (Linux reads its state).
+ */
+function isRunningProcess(pid: number): boolean {
+  if (process.platform === "linux") {
+    try {
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      // The state follows the command name, which is in parentheses and may hold any character.
+      const state = stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3);
+      return state !== "Z" && state !== "X";
+    } catch {
+      return false;
+    }
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+async function waitUntilGone(pids: readonly number[], timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (pids.some(isRunningProcess)) {
+    if (Date.now() >= deadline) {
+      return false;
+    }
+    await new Promise((resolve) => setTimeout(resolve, END_POLL_MS));
+  }
+  return true;
+}
+
+async function endProcessTreeWindows(pid: number, graceMs: number): Promise<number[]> {
+  if (!isRunningProcess(pid)) {
+    return [];
+  }
+  await runTaskkillToEnd(["/T", "/PID", String(pid)]);
+  if (!(await waitUntilGone([pid], graceMs))) {
+    await runTaskkillToEnd(["/F", "/T", "/PID", String(pid)]);
+    await waitUntilGone([pid], END_KILL_WAIT_MS);
+  }
+  return [pid];
+}
+
+async function runTaskkillToEnd(args: string[]): Promise<void> {
+  await new Promise<void>((resolve) => {
+    try {
+      const child = spawn("taskkill", args, { stdio: "ignore", windowsHide: true });
+      child.once("error", () => resolve());
+      child.once("close", () => resolve());
+    } catch {
+      resolve();
+    }
+  });
 }

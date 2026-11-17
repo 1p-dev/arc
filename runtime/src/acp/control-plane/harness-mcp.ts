@@ -167,7 +167,7 @@ export function harnessKeysBrief(keys: readonly HarnessKeyRef[]): string {
     `You were started with ${one ? "a key" : "keys"} you need, kept as ${one ? "a file" : "files"}. ` +
     `The environment variable${one ? "" : "s"} below ${one ? "holds" : "hold"} the path of each file: ${named}. ` +
     `${one ? "The file stays" : "The files stay"} for your whole session, across your turns, and ${one ? "goes" : "a file goes"} when your session is closed or ${one ? "the" : "its"} key is withdrawn. ` +
-    `A stop, a halt, a long idle or a restart removes ${one ? "it" : "them"} until your next turn, which has ${one ? "it again at a new path, so read the path from the variable" : "them again at new paths, so read each path from its variable"} each time; ` +
+    `A stop, a halt, a turn that fails, a long idle or a restart removes ${one ? "it" : "them"} until your next turn, which has ${one ? "it again at a new path, so read the path from the variable" : "them again at new paths, so read each path from its variable"} each time; ` +
     "a turn that has no file for a key says so in its prompt. " +
     "Give the path to the tool that needs the key. Never print, quote, copy or send what is inside a file, to anyone, in any message, your manager included."
   );

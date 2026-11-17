@@ -1220,6 +1220,8 @@ export class AcpSessionManager {
           if (activeTurn) {
             await this.cleanupTimedOutTurn({ sessionKey, activeTurn, mode: sessionMode });
           }
+          // Given up, its harness is ended by the backend, and its key files go with it.
+          this.releaseKeyFiles(sessionKey, "let-go");
         }
         if (streamError && !stopped.letGo) {
           throw streamError;
@@ -1285,6 +1287,12 @@ export class AcpSessionManager {
         });
         if (retryFreshHandle) {
           continue;
+        }
+        // A turn that failed, timed out included, ended its harness: the backend
+        // ends whatever the turn left running, and the key files go with it.
+        // The next turn writes them again, as after a stop.
+        if (activeTurnStarted) {
+          this.releaseKeyFiles(sessionKey, "turn-failed");
         }
         this.recordTurnCompletion({
           startedAt: turnStartedAt,
@@ -1496,8 +1504,9 @@ export class AcpSessionManager {
    * itself when the turn's signal aborts (acpx's runTurn), within that turn,
    * so no second cancel can land on the next prompt. The cancelled turn ends
    * as a cancelled turn, and the new prompt waits for it on the session's
-   * actor queue, as any next turn does; a harness that ignores the cancel is
-   * ended by the turn's timeout. A steer is not a new prompt; a caller already
+   * actor queue, as any next turn does; a harness that ignores the cancel has
+   * its processes ended by the backend (acpx: `turn-processes.ts`), or the
+   * turn is let go. A steer is not a new prompt; a caller already
    * aborted cancels nothing; and a one-shot session's running task is left to
    * finish, since a one-shot session does not resume, so a cancel would lose
    * its context rather than keep it.

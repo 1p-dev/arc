@@ -286,7 +286,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
 
   // Live on mai (2026-11-17): a keyed harness's first prompt said a command left running in the background ends with
   // the turn and, two sentences later, that an agent left running keeps the file. A file lasts the session, across its
-  // turns, goes on a close or a withdrawal, and is away from a stop, a halt, a long idle or a restart until the next turn,
+  // turns, goes on a close or a withdrawal, and is away from a stop, a halt, a failed turn, a long idle or a restart until the next turn,
   // at a new path; the prompt says that and nothing about what outlives a turn. Pinned as written, so a change fails here.
   it("tells a keyed harness its file lasts the session across its turns and when it goes, and nothing its turn line contradicts", async () => {
     const one = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
@@ -304,14 +304,14 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
       "You were started with a key you need, kept as a file. " +
         "The environment variable below holds the path of each file: P1_KEY_FILE_DEPLOY_TOKEN (Deploy token). " +
         "The file stays for your whole session, across your turns, and goes when your session is closed or the key is withdrawn. " +
-        "A stop, a halt, a long idle or a restart removes it until your next turn, which has it again at a new path, so read the path from the variable each time; " +
+        "A stop, a halt, a turn that fails, a long idle or a restart removes it until your next turn, which has it again at a new path, so read the path from the variable each time; " +
         "a turn that has no file for a key says so in its prompt. " +
         "Give the path to the tool that needs the key. Never print, quote, copy or send what is inside a file, to anyone, in any message, your manager included.",
     );
     const two = [...one, { itemId: "item-2", env: "P1_KEY_FILE_DOCS_TOKEN", label: "Docs token" }];
     expect(harnessKeysBrief(two)).toContain(
       "The files stay for your whole session, across your turns, and a file goes when your session is closed or its key is withdrawn. " +
-        "A stop, a halt, a long idle or a restart removes them until your next turn, which has them again at new paths, so read each path from its variable each time; ",
+        "A stop, a halt, a turn that fails, a long idle or a restart removes them until your next turn, which has them again at new paths, so read each path from its variable each time; ",
     );
   });
 
@@ -361,6 +361,29 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     keyFiles.release.mockClear();
     await manager.closeSession({ cfg, sessionKey: KEY, reason: "test" });
     expect(keyFiles.release).toHaveBeenCalledWith(KEY, "closed");
+  });
+
+  // Roll 116 on mai: a killed acpx prompt child failed the turn while the harness worked on. The backend now ends
+  // what such a turn left, and the session's key-file launchers go with the harness, as after a stop.
+  it("takes the key files with a turn that fails, whose harness the backend ended, and not before the turn ran", async () => {
+    const { runtime } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    vi.mocked(runtime.runTurn).mockImplementationOnce(() =>
+      (async function* (): AsyncGenerator<AcpRuntimeEvent> {
+        yield { type: "text_delta", text: "halfway" };
+        yield { type: "error", message: "acpx was ended by signal SIGKILL" };
+      })(),
+    );
+
+    await expect(turn(manager, "fix the test")).rejects.toThrow(/ended by signal SIGKILL/u);
+    expect(keyFiles.release).toHaveBeenCalledWith(KEY, "turn-failed");
+
+    // A turn that never ran (its key file could not be prepared) has no harness to end.
+    keyFiles.release.mockClear();
+    keyFiles.ensure.mockRejectedValueOnce(new Error("A key file for this session could not be prepared (x)."));
+    await expect(turn(manager, "again")).rejects.toThrow(/could not be prepared/u);
+    expect(keyFiles.release).not.toHaveBeenCalled();
   });
 
   it("keeps the key files when only the runtime's handle is replaced: the same session keeps the same files", async () => {
