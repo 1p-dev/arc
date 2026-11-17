@@ -60,6 +60,8 @@ Memory accounts are the **Memory** group at the bottom of the Accounts page (`/a
 - **Used automatically:** its memories are searched in every search of the projects they are connected to, and offered for saves.
 - **Only when you pick it:** a search or a save reaches them only when it names them. A paying account starts here. This is the operator's choice about money: do not move it up for them, and say what it would count in searches when they ask.
 
+The account's switch is the main control. Two spaces are used by themselves on an account still only when picked, and a connected memory's `use` says which holds: `migrated`, a space the operator migrated to Fold, whose card was its yes; and `paid-by-other`, a space someone else pays for, which cannot add to the operator's bill (Fold does not yet say this for a space shared with the operator, so such a space still waits for the switch). `account` means the account's switch; `when-picked` means it waits for a call to name it.
+
 Removing an account disconnects its memories here. Nothing at the provider is deleted, and the key stays in the Vault. **Test** on an account lists what its key reaches, or the provider's refusal ("Fold refused the token ..."): the first thing to try when a connected memory stops answering.
 
 ## Connected memories

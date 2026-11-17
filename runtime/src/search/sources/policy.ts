@@ -15,7 +15,7 @@ import {
   type ContextSourceResourceSnapshot,
 } from "../../context-sources/service.js";
 import { memoryBindingOwnedByCaller } from "../../knowledge/context-source-resolver.js";
-import { memoryConnectionOf } from "../../memory-providers/accounts/connection.js";
+import { memoryConnectionOf, memoryUse } from "../../memory-providers/accounts/connection.js";
 import { memoryAccountPlaces } from "../../memory-providers/accounts/store.js";
 import { foldRootLocations, formatError } from "../context-search-format.js";
 import { foldSourceSlug } from "../context-search-providers.js";
@@ -261,9 +261,10 @@ export function withoutUnpicked(
   const waitingForPick: string[] = [];
   const picked = new Set<string>();
   for (const source of sources) {
-    const account = memoryConnectionOf(source.config)?.account;
-    // Fails closed: a memory whose account cannot be read is used only when picked.
-    if (!account || places.get(account) === "automatic") {
+    const connection = memoryConnectionOf(source.config);
+    // The account's switch, a migrated space's card or another payer (decision 15); a memory
+    // whose account cannot be read is used only when picked.
+    if (!connection || memoryUse(connection, places.get(connection.account)) !== "when-picked") {
       kept.push(source);
     } else if (pinned.has(source.id)) {
       kept.push(source);

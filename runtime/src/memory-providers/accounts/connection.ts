@@ -28,7 +28,33 @@ export type MemoryConnection = {
   /** What the account held on the space when it was connected: the level and
    *  who pays. Absent where the provider says neither. */
   held?: SpaceHeld;
+  /** The operator said yes to this space itself: a space they migrated to
+   *  the provider on a card, which is that space's yes (decision 15). */
+  yes?: "migrated";
 };
+
+/**
+ * Why a connected memory is searched and offered for saves by itself, or that
+ * it waits for a call to name it (memory-space-providers, decision 15): the
+ * account's switch is the main control; a space the operator migrated was
+ * approved on its card; a space someone else pays for cannot add to the
+ * operator's bill. A memory whose account cannot be read waits, so nothing
+ * bills by surprise.
+ */
+export type MemoryUse = "account" | "migrated" | "paid-by-other" | "when-picked";
+
+export function memoryUse(connection: MemoryConnection, accountPlace: string | undefined): MemoryUse {
+  if (accountPlace === undefined) {
+    return "when-picked";
+  }
+  if (accountPlace === "automatic") {
+    return "account";
+  }
+  if (connection.yes === "migrated") {
+    return "migrated";
+  }
+  return connection.held?.payer === "other" ? "paid-by-other" : "when-picked";
+}
 
 export function isMemoryConnectionAccess(value: unknown): value is MemoryConnectionAccess {
   return typeof value === "string" && (MEMORY_CONNECTION_ACCESS as readonly string[]).includes(value);
@@ -44,7 +70,7 @@ export function memoryConnectionOf(config: unknown): MemoryConnection | null {
   if (!memory || typeof memory !== "object") {
     return null;
   }
-  const { account, everyProject, access, held } = memory as Record<string, unknown>;
+  const { account, everyProject, access, held, yes } = memory as Record<string, unknown>;
   if (typeof account !== "string" || !account) {
     return null;
   }
@@ -55,5 +81,6 @@ export function memoryConnectionOf(config: unknown): MemoryConnection | null {
     // A connection that cannot say otherwise only reads.
     access: isMemoryConnectionAccess(access) ? access : "use",
     ...(spaceHeld ? { held: spaceHeld } : {}),
+    ...(yes === "migrated" ? { yes } : {}),
   };
 }

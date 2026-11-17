@@ -8,6 +8,7 @@
  * Memories page.
  */
 
+import { listSources } from "../../context-sources/service.js";
 import {
   findFoldSourceByIdentity,
   listFoldSourceProjectLinks,
@@ -74,15 +75,6 @@ function cleanConnection(
     throw new FoldSourcesError("projects_required", "Connect it to at least one project, or to every project.");
   }
   return { account: account.id, everyProject, access, ...(held ? { held } : {}) };
-}
-
-/** What a view shows of what is held, as the connection keeps it: the label is the view's own. */
-function heldWithoutLabel(held: ConnectedMemoryView["held"]): SpaceHeld | undefined {
-  if (!held) {
-    return undefined;
-  }
-  const { levelLabel: _label, ...kept } = held;
-  return kept;
 }
 
 /** What the account holds on the space now, from its provider's listing. A
@@ -201,6 +193,7 @@ export async function updateMemoryConnection(input: {
 }): Promise<ConnectedMemoryView> {
   const current = requireConnectedMemory(input.source);
   const account = requireStoredMemoryAccount(current.account.id);
+  const stored = memoryConnectionOf(listSources().find((source) => source.id === current.sourceId)?.config);
   const projects = input.projects === undefined ? current.projectIds : cleanProjects(input.projects);
   requireKnownProjects(projects);
   const connection = cleanConnection(
@@ -210,9 +203,10 @@ export async function updateMemoryConnection(input: {
       access: input.access === undefined ? current.access : input.access,
     },
     projects,
-    heldWithoutLabel(current.held),
+    stored?.held,
   );
-  setFoldSourceMemoryConnection(current.sourceId, connection);
+  // What the connection already says beyond its place and access stays: a migrated space's yes.
+  setFoldSourceMemoryConnection(current.sourceId, stored?.yes ? { ...connection, yes: stored.yes } : connection);
   await linkProjects(current.sourceId, projects);
   return requireConnectedMemory(current.sourceId);
 }

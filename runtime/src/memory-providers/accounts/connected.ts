@@ -17,7 +17,7 @@ import {
   type MemoryProviderDeclares,
   type MemoryProviderId,
 } from "../types.js";
-import { memoryConnectionOf, type MemoryConnection } from "./connection.js";
+import { memoryConnectionOf, memoryUse, type MemoryConnection, type MemoryUse } from "./connection.js";
 import type { MemoryAccountPlace } from "./store.js";
 import { stepThatRemoves, twinsOf, type SpaceTwin } from "./twins.js";
 import { requireStoredMemoryAccount } from "./views.js";
@@ -52,6 +52,9 @@ export type ConnectedMemoryView = MemoryAccountFacts & {
   projectIds: string[];
   everyProject: boolean;
   access: MemoryConnection["access"];
+  /** Why it is searched and offered for saves by itself, or that it waits for a pick
+   *  (decision 15): the account's switch, the operator's migration card, or another payer. */
+  use: MemoryUse;
 };
 
 function viewOf(
@@ -107,6 +110,7 @@ function viewOf(
     projectIds: listFoldSourceProjectLinks(source.id).map((link) => link.projectId),
     everyProject: connection.everyProject,
     access: connection.access,
+    use: memoryUse(connection, account.place),
   };
 }
 
@@ -130,9 +134,9 @@ export function requireConnectedMemory(sourceId: unknown): ConnectedMemoryView {
 
 /**
  * The connected memories a save from this agent in this project may go to:
- * connected as "Use and update" to the project or to every project, on an
- * account used automatically (one set to "only when you pick it" is not
- * offered), kept by a provider that declares how it takes saves, and never
+ * connected as "Use and update" to the project or to every project, used by
+ * itself (`use`: its account's switch, a migrated space's card or another
+ * payer; one waiting for a pick is not offered), kept by a provider that declares how it takes saves, and never
  * for a sandboxed agent. `save_memory`'s route orders them with the Memory
  * Spaces and names each one's system once.
  */
@@ -150,7 +154,7 @@ export async function connectedSaveMemories(
   return listConnectedMemories().flatMap((memory): RouteMemory[] => {
     const save = memoryProvider(memory.provider).save;
     const reaches = memory.everyProject || memory.projectIds.includes(projectId);
-    if (!save || !memory.takesSaves || memory.access !== "update" || memory.account.place !== "automatic" || !reaches) {
+    if (!save || !memory.takesSaves || memory.access !== "update" || memory.use === "when-picked" || !reaches) {
       return [];
     }
     return [

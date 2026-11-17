@@ -2,13 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { ContextSource } from "../../context-sources/service.js";
 import { withoutUnpicked } from "./policy.js";
 
-function source(id: string, account?: string): ContextSource {
+function source(id: string, account?: string, extra: Record<string, unknown> = {}): ContextSource {
   return {
     id,
     type: "fold",
     name: id,
     description: null,
-    config: account ? { slug: id, memory: { account, everyProject: false, access: "use" } } : { slug: id },
+    config: account ? { slug: id, memory: { account, everyProject: false, access: "use", ...extra } } : { slug: id },
     createdAt: "",
     updatedAt: "",
   };
@@ -49,5 +49,28 @@ describe("a memory on an account set to only when you pick it", () => {
       throw new Error("no account should be read");
     });
     expect(result.kept).toHaveLength(2);
+  });
+});
+
+describe("the yes a space needs before it is used by itself (decision 15)", () => {
+  it("is the migration's card for a space the operator migrated, on an account still only when picked", () => {
+    const result = withoutUnpicked([source("moved", "fold-cloud:paying", { yes: "migrated" })], undefined, places);
+    expect(result.kept.map((entry) => entry.id)).toEqual(["moved"]);
+    expect(result.waitingForPick).toEqual([]);
+  });
+
+  it("is none for a space someone else pays for", () => {
+    const shared = source("shared", "fold-cloud:paying", { held: { level: "contribute", payer: "other" } });
+    expect(withoutUnpicked([shared], undefined, places).kept.map((entry) => entry.id)).toEqual(["shared"]);
+  });
+
+  it("is still the account's switch for a space the operator's own organisation pays for", () => {
+    const own = source("own-space", "fold-cloud:paying", { held: { level: "admin", payer: "you" } });
+    expect(withoutUnpicked([own], undefined, places).waitingForPick).toEqual(["own-space"]);
+  });
+
+  it("does not stand in for an account that cannot be read", () => {
+    const lost = source("lost-moved", "fold-cloud:gone", { yes: "migrated" });
+    expect(withoutUnpicked([lost], undefined, places).waitingForPick).toEqual(["lost-moved"]);
   });
 });
