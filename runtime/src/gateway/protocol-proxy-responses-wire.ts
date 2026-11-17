@@ -423,9 +423,7 @@ export function refusalForCaller(params: { status: number; text: string }): {
   }
   try {
     const parsed = JSON.parse(params.text) as unknown;
-    return isObject(parsed)
-      ? { status, text: JSON.stringify(redactIdentifiers(parsed)), replaced: false }
-      : generic();
+    return isObject(parsed) ? { status, text: JSON.stringify(redactIdentifiers(parsed)), replaced: false } : generic();
   } catch {
     return generic();
   }

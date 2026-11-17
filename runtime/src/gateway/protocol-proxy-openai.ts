@@ -952,7 +952,8 @@ export async function handleProtocolProxyResponsesRequest(
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
     // A session keeps the account that served it while that account is healthy (its reasoning is that account's).
-    const requested = isObject(body) && typeof body.model === "string" ? parseProtocolProxyModel(body.model) : undefined;
+    const requested =
+      isObject(body) && typeof body.model === "string" ? parseProtocolProxyModel(body.model) : undefined;
     const session = isObject(body) ? scopedResponsesSession(body, opts.apiKey) : undefined;
     resolved = await resolveRequestModel(body, opts.cfg, pinnedProfileFor(pinKey(requested?.provider, session)));
     assertRequestOpen(abort.signal);

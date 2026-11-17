@@ -480,7 +480,10 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
     reply = () =>
       new Response(
         JSON.stringify({
-          error: { message: "line one\norg-DeF456 and proj_Xyz9 with key sk-proj-abcd1234wxyz", nested: ["\torg-GhI789"] }, // secret-scan-ok: test fixture
+          error: {
+            message: "line one\norg-DeF456 and proj_Xyz9 with key sk-proj-abcd1234wxyz",
+            nested: ["\torg-GhI789"],
+          }, // secret-scan-ok: test fixture
         }),
         { status: 400, headers: { "content-type": "application/json" } },
       );
@@ -496,9 +499,16 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
 
   it("relays a ChatGPT usage-limit refusal to Codex intact, with its plan and reset time", async () => {
     const refusal = JSON.stringify({
-      error: { type: "usage_limit_reached", message: "The usage limit has been reached", plan_type: "pro", resets_at: 1_900_000_000, resets_in_seconds: 3600 },
+      error: {
+        type: "usage_limit_reached",
+        message: "The usage limit has been reached",
+        plan_type: "pro",
+        resets_at: 1_900_000_000,
+        resets_in_seconds: 3600,
+      },
     });
-    reply = () => new Response(refusal, { status: 429, headers: { "content-type": "application/json", "retry-after": "3600" } });
+    reply = () =>
+      new Response(refusal, { status: 429, headers: { "content-type": "application/json", "retry-after": "3600" } });
 
     const res = await respond(KEY_A, codexRequest(makeRow().id));
 
