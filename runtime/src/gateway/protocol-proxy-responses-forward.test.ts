@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chatGptToken, CODEX_URL, resolvedCodexRow } from "../../test/helpers/codex-network.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
-import { forwardsResponsesUntouched } from "./protocol-proxy-responses-forward.js";
 import { scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
+import { forwardsResponsesUntouched } from "./protocol-proxy-responses-forward.js";
 
 /**
  * Codex's own Responses wire through the endpoint, to an OpenAI account.
@@ -232,7 +232,11 @@ const TOOLS: Array<[string, Record<string, unknown>]> = [
       type: "custom",
       name: "apply_patch",
       description: "Edit files",
-      format: { type: "grammar", syntax: "lark", definition: "start: begin_patch hunk+ end_patch\nbegin_patch: \"*** Begin Patch\"" },
+      format: {
+        type: "grammar",
+        syntax: "lark",
+        definition: 'start: begin_patch hunk+ end_patch\nbegin_patch: "*** Begin Patch"',
+      },
     },
   ],
   [
@@ -244,7 +248,10 @@ const TOOLS: Array<[string, Record<string, unknown>]> = [
       tools: [{ type: "function", name: "read", description: "", parameters: { type: "object", properties: {} } }],
     },
   ],
-  ["tool_search", { type: "tool_search", execution: "client", description: "Find tools", parameters: { type: "object" } }],
+  [
+    "tool_search",
+    { type: "tool_search", execution: "client", description: "Find tools", parameters: { type: "object" } },
+  ],
   ["local_shell", { type: "local_shell" }],
   ["web_search", { type: "web_search", external_web_access: true }],
   ["image_generation", { type: "image_generation", output_format: "png" }],
@@ -314,11 +321,17 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
         input: "*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch",
       },
       { type: "custom_tool_call_output", call_id: "call_patch", output: "Success. Updated the files." },
-      { type: "local_shell_call", id: "lsh_1", call_id: "call_sh", status: "completed", action: { type: "exec", command: ["ls"] } },
+      {
+        type: "local_shell_call",
+        id: "lsh_1",
+        call_id: "call_sh",
+        status: "completed",
+        action: { type: "exec", command: ["ls"] },
+      },
       { type: "local_shell_call_output", id: "lsh_1", output: "a.txt", status: "completed" },
       { type: "tool_search_call", call_id: "call_ts", arguments: { query: "files" } },
       { type: "tool_search_output", call_id: "call_ts", tools: [{ type: "function", name: "read" }] },
-      { type: "function_call", call_id: "call_fn", name: "spawn_agent", arguments: "{\"task\":\"review\"}" },
+      { type: "function_call", call_id: "call_fn", name: "spawn_agent", arguments: '{"task":"review"}' },
       { type: "function_call_output", call_id: "call_fn", output: "done" },
       { type: "message", role: "assistant", content: [{ type: "output_text", text: "patched" }] },
     ];
@@ -352,17 +365,16 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
     expect(res.headerMap.get("content-type")).toBe("text/event-stream");
     expect(res.bytes().equals(Buffer.from(upstream, "utf8"))).toBe(true);
     expect(res.text()).toContain("response.custom_tool_call_input.done");
-    expect(usage.event).toHaveBeenCalledWith(
-      expect.objectContaining({
-        outcome: "ok",
-        streaming: true,
-        tokens: expect.objectContaining({ input: 40, cacheRead: 60, output: 20 }), // secret-scan-ok: token counts, not a credential
-      }),
-    );
+    const recorded = usage.event.mock.calls[0]?.[0];
+    expect(recorded).toMatchObject({ outcome: "ok", streaming: true });
+    // 100 prompt tokens of which 60 were read from the cache: 40 new ones.
+    expect(recorded.tokens).toMatchObject({ input: 40, cacheRead: 60, output: 20 });
   });
 
   it("answers with the upstream's own refusal, status, limit headers and body, and records it as an error", async () => {
-    const refusal = JSON.stringify({ error: { type: "usage_limit_reached", plan_type: "pro", resets_at: 1_900_000_000 } });
+    const refusal = JSON.stringify({
+      error: { type: "usage_limit_reached", plan_type: "pro", resets_at: 1_900_000_000 },
+    });
     reply = () =>
       new Response(refusal, {
         status: 429,
@@ -445,7 +457,10 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
     reply = () =>
       new Response(
         JSON.stringify({
-          error: { code: "rate_limit_exceeded", message: "Rate limit reached for the model in organization org-AbC123 on tokens per min (TPM)." },
+          error: {
+            code: "rate_limit_exceeded",
+            message: "Rate limit reached for the model in organization org-AbC123 on tokens per min (TPM).",
+          },
         }),
         { status: 429, headers: { "content-type": "application/json", "retry-after": "20" } },
       );
@@ -460,7 +475,9 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
   });
 
   it("relays a plain refusal such as a context that is too long exactly as the upstream wrote it", async () => {
-    const refusal = JSON.stringify({ error: { code: "context_length_exceeded", message: "Your input exceeds the context window of this model." } });
+    const refusal = JSON.stringify({
+      error: { code: "context_length_exceeded", message: "Your input exceeds the context window of this model." },
+    });
     reply = () => new Response(refusal, { status: 400, headers: { "content-type": "application/json" } });
 
     const res = await respond(KEY_A, codexRequest(makeRow().id));
@@ -469,22 +486,32 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
     expect(res.text()).toBe(refusal);
   });
 
-  it.each([401, 403])("answers 502, not %s, when the upstream refuses the operator's credential, and never quotes the key", async (status) => {
-    reply = () =>
-      new Response(JSON.stringify({ error: { message: "Incorrect API key provided: sk-proj-abcd1234wxyz.", code: "invalid_api_key" } }), { // secret-scan-ok: test fixture
-        status,
-        headers: { "content-type": "application/json" },
-      });
+  it.each([401, 403])(
+    "answers 502, not %s, when the upstream refuses the operator's credential, and never quotes the key",
+    async (status) => {
+      reply = () =>
+        new Response(
+          JSON.stringify({
+            error: { message: "Incorrect API key provided: sk-proj-abcd1234wxyz.", code: "invalid_api_key" },
+          }),
+          {
+            // secret-scan-ok: test fixture
+            status,
+            headers: { "content-type": "application/json" },
+          },
+        );
 
-    const res = await respond(KEY_A, codexRequest(makeRow().id));
+      const res = await respond(KEY_A, codexRequest(makeRow().id));
 
-    expect(res.statusCode).toBe(502);
-    expect(res.text()).not.toContain("sk-");
-    expect(res.text()).toContain("Upstream inference failed.");
-  });
+      expect(res.statusCode).toBe(502);
+      expect(res.text()).not.toContain("sk-");
+      expect(res.text()).toContain("Upstream inference failed.");
+    },
+  );
 
   it("answers a gateway's HTML error page with the generic error and the same status", async () => {
-    reply = () => new Response("<html>bad gateway from the edge</html>", { status: 502, headers: { "content-type": "text/html" } });
+    reply = () =>
+      new Response("<html>bad gateway from the edge</html>", { status: 502, headers: { "content-type": "text/html" } });
 
     const res = await respond(KEY_A, codexRequest(makeRow().id));
 
@@ -619,7 +646,9 @@ describe("what only the ChatGPT backend needs", () => {
       { "openai-beta": "responses_websockets=2026-02-06" },
     );
 
-    expect(sent[0]?.body.input).toEqual([{ type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] }]);
+    expect(sent[0]?.body.input).toEqual([
+      { type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] },
+    ]);
     expect(sent[0]?.body).not.toHaveProperty("max_output_tokens");
     expect(res.headerMap.get(PROXY_UNSUPPORTED_HEADER)).toBe("max-output-tokens");
     expect(sent[0]?.headers.get("openai-beta")).toBe("responses=experimental,responses_websockets=2026-02-06");
@@ -646,9 +675,9 @@ describe("a call to the OpenAI API that does not stream", () => {
     expect(res.statusCode).toBe(200);
     expect(res.text()).toBe(answer);
     expect(sent[0]?.headers.get("accept")).toBe("application/json");
-    expect(usage.event).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: "ok", streaming: false, tokens: expect.objectContaining({ input: 40, output: 20 }) }), // secret-scan-ok: token counts
-    );
+    const recorded = usage.event.mock.calls[0]?.[0];
+    expect(recorded).toMatchObject({ outcome: "ok", streaming: false });
+    expect(recorded.tokens).toMatchObject({ input: 40, output: 20 });
   });
 });
 
@@ -664,8 +693,12 @@ describe("which rows are forwarded", () => {
   });
 
   it("translates every other provider, even on the same wire", () => {
-    expect(forwardsResponsesUntouched(row("xai", "openai-responses", "https://api.x.ai/v1"), { stream: true })).toBe(false);
-    expect(forwardsResponsesUntouched(row("openai", "openai-completions", "https://api.openai.com/v1"), {})).toBe(false);
+    expect(forwardsResponsesUntouched(row("xai", "openai-responses", "https://api.x.ai/v1"), { stream: true })).toBe(
+      false,
+    );
+    expect(forwardsResponsesUntouched(row("openai", "openai-completions", "https://api.openai.com/v1"), {})).toBe(
+      false,
+    );
     expect(forwardsResponsesUntouched(anthropicRow().model, { stream: true })).toBe(false);
     // The ChatGPT sign-in is carried to the ChatGPT backend and nowhere else.
     expect(
@@ -714,7 +747,9 @@ describe("a model that is not OpenAI's", () => {
   it("refuses a call item of Codex's own kind, naming it", async () => {
     const res = await respond(
       KEY_A,
-      codexRequest(anthropicRow().id, { input: [{ type: "custom_tool_call", call_id: "c", name: "apply_patch", input: "" }] }),
+      codexRequest(anthropicRow().id, {
+        input: [{ type: "custom_tool_call", call_id: "c", name: "apply_patch", input: "" }],
+      }),
     );
 
     expect(res.statusCode).toBe(400);

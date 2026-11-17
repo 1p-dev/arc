@@ -6,12 +6,7 @@ import { OPENAI_REGISTRY_PROVIDER } from "../catalog/register-curated-providers.
 import { isChatGptSubscriptionConnection } from "./protocol-proxy-carried-credentials.js";
 import { parsePromptCacheKey, scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
 import { isObject, type JsonObject, ProtocolRequestError, type ProxyUsageKey } from "./protocol-proxy-shared.js";
-import {
-  emptyPromptSummary,
-  summarisePrompt,
-  type PromptPart,
-  type PromptSummary,
-} from "./usage-db/prompt-summary.js";
+import { emptyPromptSummary, summarisePrompt, type PromptPart, type PromptSummary } from "./usage-db/prompt-summary.js";
 
 /**
  * The wire half of the Responses forward (protocol-proxy-responses-forward.ts):
@@ -370,9 +365,9 @@ function* promptParts(body: JsonObject): Generator<PromptPart> {
   }
 }
 
-export function summariseResponsesPrompt(body: JsonObject, apiKey: ProxyUsageKey | undefined): PromptSummary { // secret-scan-ok: the key's identity record, not a credential
+export function summariseResponsesPrompt(body: JsonObject, callingKey: ProxyUsageKey | undefined): PromptSummary {
   try {
-    return summarisePrompt(promptParts(body), { preview: apiKey?.storePreview !== false });
+    return summarisePrompt(promptParts(body), { preview: callingKey?.storePreview !== false });
   } catch {
     return emptyPromptSummary();
   }
