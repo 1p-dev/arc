@@ -73,8 +73,7 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       listManualSources: async () => ({ items: [], total: 0, projectIdsBySourceId: new Map() }),
       getManualSource: async (id) => sources.get(id) ?? null,
       findSourceByIdentity: async (endpointUrl, foldProjectId) =>
-        [...sources.values()].find((s) => s.endpointUrl === endpointUrl && s.foldProjectId === foldProjectId) ??
-        null,
+        [...sources.values()].find((s) => s.endpointUrl === endpointUrl && s.foldProjectId === foldProjectId) ?? null,
       createOrPromoteManualSource: async (source) => void write(source),
       upsertManualSource: async (source) => void write(source),
       setSourceLinkedToProject: async () => undefined,
@@ -131,13 +130,25 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       // Another service's key, to a host the agent names.
       () =>
         service.create(
-          { project: PROJECT, displayName: "Grab", endpointUrl: ELSEWHERE, foldProjectId: FOLD_PROJECT, credentialRef: openaiKey },
+          {
+            project: PROJECT,
+            displayName: "Grab",
+            endpointUrl: ELSEWHERE,
+            foldProjectId: FOLD_PROJECT,
+            credentialRef: openaiKey,
+          },
           AGENT,
         ),
       // A source's own key, to a new host.
       () =>
         service.create(
-          { project: PROJECT, displayName: "Grab", endpointUrl: ELSEWHERE, foldProjectId: FOLD_PROJECT, credentialRef: key },
+          {
+            project: PROJECT,
+            displayName: "Grab",
+            endpointUrl: ELSEWHERE,
+            foldProjectId: FOLD_PROJECT,
+            credentialRef: key,
+          },
           AGENT,
         ),
       // The source itself moved, taking its key along.
@@ -147,7 +158,13 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       // A key exposed before the Vault kept it goes nowhere new, even typed just now.
       () =>
         service.create(
-          { project: PROJECT, displayName: "Grab", endpointUrl: ELSEWHERE, foldProjectId: FOLD_PROJECT, credentialRef: exposedKey },
+          {
+            project: PROJECT,
+            displayName: "Grab",
+            endpointUrl: ELSEWHERE,
+            foldProjectId: FOLD_PROJECT,
+            credentialRef: exposedKey,
+          },
           AGENT,
         ),
     ]) {

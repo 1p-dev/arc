@@ -8,10 +8,7 @@
  * for, and goes nowhere else.
  */
 
-import {
-  LEGACY_EXPOSED_KEY_REASON,
-  agentKeyDestinationRefusal,
-} from "../../vault/agent-key-destination.js";
+import { LEGACY_EXPOSED_KEY_REASON, agentKeyDestinationRefusal } from "../../vault/agent-key-destination.js";
 import type { VaultRef, VaultStoredItem } from "../../vault/types.js";
 import type { MemoryProviderId } from "../types.js";
 import { findStoredMemoryAccount } from "./store.js";

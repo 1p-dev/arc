@@ -15,8 +15,9 @@ const stub = vi.hoisted(() => ({
   // What the old path read: the token var's value, for any address asked.
   byTokenVar: vi.fn(async () => ({ token: "instance-token" })), // secret-scan-ok: test stand-in
   // The registered endpoint's credential, for its own address only.
-  forUrl: vi.fn(async (url: string | null | undefined) =>
-    url === "https://fold.instance.example" ? { token: "instance-token" } : null, // secret-scan-ok: test stand-in
+  forUrl: vi.fn(
+    async (url: string | null | undefined) =>
+      url === "https://fold.instance.example" ? { token: "instance-token" } : null, // secret-scan-ok: test stand-in
   ),
 }));
 vi.mock("../knowledge/fold-endpoint-credentials.js", async (importOriginal) => ({
