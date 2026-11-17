@@ -36,7 +36,7 @@ const SETTINGS_ASSIST = defineAssist({
     "the active page. Most settings map to runtime config or dedicated tools.",
   panel: {
     autoOpen: true,
-    intro: "Player One can help you with admin, just ask here.",
+    intro: "Arc can help you with admin, just ask here.",
     placeholder: "Ask about admin…",
   },
 });

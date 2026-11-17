@@ -149,7 +149,7 @@ describe("classifyLLMError — overloaded", () => {
   it("classifies the runtime's transient-throttle copy as overloaded (provider-side)", () => {
     // The runtime rewrites Anthropic's bare "Rate limited" throttle to this copy;
     // the UI must read it as an overload (provider busy), not the user's limit, so
-    // the "Player One is working" reassurance and a calm retry treatment apply.
+    // the "Arc is working" reassurance and a calm retry treatment apply.
     const msg =
       "⚠️ The provider is temporarily limiting requests (not your usage limit). Please try again in a moment.";
     const cat = classifyLLMError(msg);

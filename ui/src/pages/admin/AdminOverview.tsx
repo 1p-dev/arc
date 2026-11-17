@@ -27,7 +27,7 @@ const OVERVIEW_ASSIST = defineAssist({
   skills: ["ui-admin"],
   panel: {
     autoOpen: true,
-    intro: "Player One can help you with admin, just ask here.",
+    intro: "Arc can help you with admin, just ask here.",
     placeholder: "Ask about admin...",
     title: "Admin",
   },

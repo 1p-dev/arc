@@ -117,13 +117,13 @@ export function defineAssist(def: SiteAssistDefinition): SiteAssistDefinition {
  */
 export const GENERIC_ASSIST_DEFINITION: SiteAssistDefinition = defineAssist({
   id: "generic",
-  title: "Player One",
+  title: "Arc",
   coverage: {
     level: "generic",
     notes: "This page has no dedicated assist coverage yet.",
   },
   summary:
-    "The operator is viewing a page of the Player One web UI that has no dedicated assistant coverage yet. " +
+    "The operator is viewing a page of the Arc web UI that has no dedicated assistant coverage yet. " +
     "Help with general platform questions, point them at the right page or setting, and use your tools " +
     "to look up anything page-specific they ask about.",
   panel: {

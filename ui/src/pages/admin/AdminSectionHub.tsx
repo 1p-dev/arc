@@ -41,7 +41,7 @@ function hubAssist(section: NavNode, common: readonly NavNode[], rest: readonly 
     skills: ["ui-admin"],
     panel: {
       autoOpen: true,
-      intro: "Player One can help you with admin, just ask here.",
+      intro: "Arc can help you with admin, just ask here.",
       placeholder: `Ask about ${section.label}...`,
       title: section.label,
     },

@@ -107,12 +107,12 @@ import {
 } from "./parsing";
 import { formatClockTime } from "./utils";
 
-/** The name the router's cards carry, given by the operator: "Call it 'Player One
- *  Routing'". One constant, so the fallback, refusal and terminal cards cannot
+/** The name the router's cards carry, given by the operator ("Call it 'Player One
+ *  Routing'", now Arc Routing since the product became Arc). One constant, so the fallback, refusal and terminal cards cannot
  *  drift into three names for one family -- and so a card can never be titled
  *  by whatever string a provider happened to return. Exported for the tests,
  *  which assert this value rather than a literal. */
-export const ROUTING_CARD_TITLE = "Player One Routing";
+export const ROUTING_CARD_TITLE = "Arc Routing";
 
 /** Renders a parsed subagent-context message as a structured card. */
 export const SubagentContextCard = ({ data }: { data: ParsedSubagentContext }) => {

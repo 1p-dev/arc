@@ -133,7 +133,7 @@ function GreeterBody() {
   const intro =
     autoOpenDefinition?.panel?.intro ??
     activeDefinition.panel?.greeting ??
-    "Player One can help you with this page, just ask here.";
+    "Arc can help you with this page, just ask here.";
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
