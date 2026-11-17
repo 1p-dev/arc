@@ -72,7 +72,7 @@ Removing an account disconnects its memories here. Nothing at the provider is de
 
 ## Connected memories
 
-A connected memory shows on the Memories page under **From your memory accounts**, with a card saying where it is kept, the level this instance holds, who pays and what leaves the instance. It is a Fold source underneath, so it also appears among the project's Fold sources, and is changed where it was connected, not with `fold_sources`.
+A connected memory shows on the Memories page in the one list with the instance's own Memory Spaces, labelled with its kind ("Fold", "Fold Community"), and opens a card saying where it is kept, the level this instance holds, who pays, why it is used and what leaves the instance. It is a Fold source underneath, so it also appears among the project's Fold sources, and is changed where it was connected, not with `fold_sources`.
 
 ## Searching
 

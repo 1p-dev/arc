@@ -6,12 +6,13 @@ import { ProviderLogo } from "@/components/ProviderLogo";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { MemoryAccountForm } from "@/components/memory-providers/MemoryAccountForm";
 import { MemoryLastStep } from "@/components/memory-providers/MemoryLastStep";
+import { MemorySpacesStep } from "@/components/memory-providers/MemorySpacesStep";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
 import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/ProviderSetupScreen";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useGateway } from "@/gateway/hooks";
-import type { MemoryAccount } from "@/gateway/memoryAccountsApi";
+import type { AccountSpace, MemoryAccount } from "@/gateway/memoryAccountsApi";
 import { useSurface } from "@/hooks/use-surface";
 import { accountDisplayName } from "@/lib/accountName";
 import { providerDisplayName } from "@/lib/provider-display";
@@ -197,6 +198,7 @@ export function AddAccountDialog({ open, opensOn, onClose, onConnected, onAdded,
 
 type Step =
   | { step: "choose" }
+  | { step: "memory-spaces"; account: MemoryAccount; spaces: AccountSpace[] }
   | { step: "connect"; providerId: string; profileId?: string; notice?: string; fromChooser: boolean }
   | { step: "used-for"; profileId: string; accountName: string }
   | { step: "memory-used-for"; account: MemoryAccount };
@@ -284,6 +286,25 @@ function AddAccountSteps({
     );
   }
 
+  if (step.step === "memory-spaces") {
+    return (
+      <div
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        data-add-account-step="memory-spaces"
+        data-assist-surface="Add an account › Its spaces"
+      >
+        <MemorySpacesStep
+          key={step.account.id}
+          account={step.account}
+          spaces={step.spaces}
+          close={<CloseButton disabled={busy} />}
+          onBusyChange={onBusyChange}
+          onNext={() => setStep({ step: "memory-used-for", account: step.account })}
+        />
+      </div>
+    );
+  }
+
   if (step.step === "memory-used-for") {
     return (
       <div
@@ -350,10 +371,11 @@ function AddAccountSteps({
           <MemoryAccountForm
             provider={choice.memory}
             onBusyChange={onBusyChange}
-            onAdded={(account) => {
-              // The runtime proved the address and the key before keeping the account; its last step comes next.
+            onAdded={(account, spaces) => {
+              // The runtime proved the address and the key before keeping the account. The spaces the key reaches
+              // come next, to connect before the last step; an account that reaches none goes straight to it.
               if (onConnected(undefined, undefined) === "closed") return;
-              setStep({ step: "memory-used-for", account });
+              setStep(spaces.length > 0 ? { step: "memory-spaces", account, spaces } : { step: "memory-used-for", account });
             }}
           />
         ) : (

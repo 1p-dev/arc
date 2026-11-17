@@ -15,7 +15,8 @@ import {
   type MemoryAccess,
   type MemoryAccount,
 } from "@/gateway/memoryAccountsApi";
-import { MEMORY_ACCESS_WORDS, memoryAccessLine } from "@/lib/memory-providers";
+import { billingCanCost } from "@/lib/billingPhrase";
+import { AccessChoices, SpaceDescription } from "./space-choice";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -34,7 +35,7 @@ export function ConnectMemorySheet({
   onConnected,
 }: {
   /** The account to connect a memory from; null closes the sheet. */
-  account: Pick<MemoryAccount, "id" | "name" | "takesSaves" | "savesFromAgents" | "providerName"> | null;
+  account: Pick<MemoryAccount, "id" | "name" | "takesSaves" | "savesFromAgents" | "providerName"> & { bills?: MemoryAccount["bills"] } | null;
   /** A connected memory to edit rather than a new one. */
   memory?: ConnectedMemory | null;
   onClose: () => void;
@@ -68,7 +69,7 @@ function ConnectMemoryForm({
   memory,
   onDone,
 }: {
-  account: Pick<MemoryAccount, "id" | "name" | "takesSaves" | "savesFromAgents" | "providerName">;
+  account: Pick<MemoryAccount, "id" | "name" | "takesSaves" | "savesFromAgents" | "providerName"> & { bills?: MemoryAccount["bills"] };
   memory: ConnectedMemory | null;
   onDone: (memory: ConnectedMemory) => void;
 }) {
@@ -83,6 +84,7 @@ function ConnectMemoryForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ids = { spaces: useId(), scope: useId(), access: useId() };
+  const billable = billingCanCost(account.bills);
 
   // The spaces are read once per account: a client object that changes identity between renders must not read them in a loop.
   const gatewayRef = useRef(gateway);
@@ -164,15 +166,7 @@ function ConnectMemoryForm({
                   )}
                 >
                   <RadioGroupItem value={entry.id} className="mt-0.5" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium text-foreground">{entry.title}</span>
-                    {entry.summary ? (
-                      <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{entry.summary}</span>
-                    ) : null}
-                    <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                      {[entry.owner, entry.access ? `you can ${entry.access}` : null, entry.id].filter(Boolean).join(" · ")}
-                    </span>
-                  </span>
+                  <SpaceDescription space={entry} billable={billable} />
                 </Label>
               ))}
             </RadioGroup>
@@ -197,31 +191,12 @@ function ConnectMemoryForm({
         <legend id={ids.access} className="text-sm font-medium text-foreground">
           Agents may
         </legend>
-        <RadioGroup value={access} onValueChange={(value) => setAccess(value as MemoryAccess)} className="space-y-1.5">
-          {(["use", "update"] as const).map((level) => {
-            const unavailable = level === "update" && !account.takesSaves;
-            return (
-              <Label
-                key={level}
-                className={cn(
-                  "flex min-h-11 items-start gap-3 rounded-xl border border-border p-3 font-normal",
-                  unavailable ? "cursor-not-allowed opacity-60" : "cursor-pointer",
-                  access === level && "border-primary/50 bg-primary/5",
-                )}
-              >
-                <RadioGroupItem value={level} disabled={unavailable} className="mt-0.5" />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium text-foreground">{MEMORY_ACCESS_WORDS[level]}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {unavailable
-                      ? `${account.providerName} on a server you run is searched and read, not saved to.`
-                      : memoryAccessLine(level, account)}
-                  </span>
-                </span>
-              </Label>
-            );
-          })}
-        </RadioGroup>
+        <AccessChoices
+          value={access}
+          onChange={setAccess}
+          account={account}
+          level={spaces?.find((entry) => entry.id === space)?.level ?? memory?.held?.level}
+        />
       </fieldset>
 
       {error ? (
@@ -243,7 +218,7 @@ function ConnectMemoryForm({
  * scrolls, the chosen ones first, so an instance with two hundred projects
  * is one word away from the one it wants.
  */
-function ProjectChoices({
+export function ProjectChoices({
   projects,
   chosen,
   onChange,

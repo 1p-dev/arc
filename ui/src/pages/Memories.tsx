@@ -85,7 +85,22 @@ import { EMPTY_STATE_BUTTON_SIZE, ProjectScopedEmptyState } from "@/components/P
 import { memorySpacesKind } from "@/components/projects/add-existing-kinds";
 import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
-import { ConnectedMemories } from "@/components/memory-providers/ConnectedMemories";
+import { ConnectedMemoryCard } from "@/components/memory-providers/ConnectedMemoryCard";
+import { ConnectedMemoryManager } from "@/components/memory-providers/ConnectedMemories";
+import { MemorySpaceFilters } from "@/components/memory-providers/MemorySpaceFilters";
+import { SpaceKindChip } from "@/components/memory-providers/SpaceKindChip";
+import { useMemoryAccounts } from "@/gateway/memoryAccountsApi";
+import {
+  ALL,
+  filterEntries,
+  instanceKind,
+  kindOptions,
+  kindTotal,
+  memoryInProject,
+  spaceEntries,
+  tagOptions,
+  type Audience,
+} from "@/lib/memory-spaces-list";
 import {
   deleteMemorySystem,
   getGlobalMemoryAccess,
@@ -120,11 +135,12 @@ const MEMORIES_ASSIST_DEF = defineAssist({
       "individual entries or Spaces are done on the page.",
   },
   summary:
-    "The Memories page lists agent-owned and shared Memory Spaces in the selected project, with audience filters, " +
-    "search, creation, rescan and recoverable trash. Open a Space for its contracts, files, Fold search indexing, " +
-    "access, sleep settings and project connections. Under them, the memories connected from a memory account " +
-    "(Fold, or a Fold Community server) with where each is kept, and Add a memory provider. The page updates live " +
-    "as memories and Spaces change.",
+    "The Memories page is one list of every memory space in the selected project: this instance's own Memory Spaces " +
+    "(agent-owned and shared) and the memories connected from a memory account, each labelled with the kind it is kept " +
+    "as, with audience, kind and tag filters, search, creation, rescan and recoverable trash. Open a Memory Space for " +
+    "its contracts, files, Fold search indexing, access, sleep settings and project connections; open a connected " +
+    "memory for where it is kept, the level held, who pays, why it is used and its projects. Under the list, Connect " +
+    "a memory from an account and Add a memory provider. The page updates live as memories and Spaces change.",
   skills: ["ui-memories"],
   panel: {
     title: "Memories",
@@ -335,7 +351,9 @@ export default function Memories() {
   const foldApi = useFoldApi();
   const { resetChat } = useSession();
   const systems = useMemorySystemList();
+  const accounts = useMemoryAccounts();
   const {
+    projects,
     enabled: projectsEnabled,
     ready: projectScopeReady,
     allProjects,
@@ -363,7 +381,7 @@ export default function Memories() {
     [agentProjectLinks, concreteProjectScope, projectLinks, resourceScopeReady, scopeProjectId, systems],
   );
   const { loading } = useMemorySystemsMonitor();
-  const scopedLoading = loading || !resourceScopeReady;
+  const scopedLoading = loading || !resourceScopeReady || accounts.isLoading;
   // Selected system is driven by the URL (/manage/memories/:slug) so an agent
   // can deep-link an operator straight to their memory system.
   const { slug: routeSlug, tab: routeTab } = useParams<{ slug: string; tab: string }>();
@@ -374,7 +392,10 @@ export default function Memories() {
   const [trashOpen, setTrashOpen] = useState(false);
   const [rescanning, setRescanning] = useState(false);
   const { query: search } = useHeaderSearch();
-  const [filter, setFilter] = useState<"all" | "internal" | "public">("all");
+  const [filter, setFilter] = useState<Audience>("all");
+  const [kind, setKind] = useState(ALL);
+  const [tag, setTag] = useState(ALL);
+  const [openedMemory, setOpenedMemory] = useState<string | null>(null);
 
   useEffect(() => {
     if (!routeSlug || !routeTab || isMemoryDetailTab(routeTab)) return;
@@ -410,19 +431,30 @@ export default function Memories() {
   // Hooks MUST run on every render — keep them above the early returns
   // below or React unmounts the tree and the page goes blank when the
   // operator drills into a memory.
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return projectSystems.filter((s) => {
-      if (filter !== "all" && s.audience !== filter) return false;
-      if (!q) return true;
-      return (
-        s.slug.toLowerCase().includes(q) ||
-        (s.title ?? "").toLowerCase().includes(q) ||
-        (s.summary ?? "").toLowerCase().includes(q) ||
-        (s.purpose ?? "").toLowerCase().includes(q)
-      );
-    });
-  }, [filter, projectSystems, search]);
+  // One list: this instance's Memory Spaces and the memories connected from an account, each with its kind.
+  const entries = useMemo(
+    () =>
+      spaceEntries(
+        projectSystems,
+        (accounts.data?.memories ?? []).filter((memory) => !concreteProjectScope || memoryInProject(memory, scopeProjectId)),
+        instanceKind(accounts.data?.accounts),
+      ),
+    [accounts.data, concreteProjectScope, projectSystems, scopeProjectId],
+  );
+  const kinds = useMemo(() => [...new Set(entries.map((entry) => entry.kind))], [entries]);
+  const tagsPresent = useMemo(() => new Set(entries.flatMap((entry) => (entry.type === "instance" ? entry.system.categories ?? [] : []))), [entries]);
+  // A chosen kind or tag that nothing carries any more (the last one disconnected) no longer filters.
+  const filters = {
+    audience: filter,
+    kind: kinds.includes(kind) ? kind : ALL,
+    tag: tagsPresent.has(tag) ? tag : ALL,
+    query: search,
+  };
+  const filtered = useMemo(() => filterEntries(entries, filters), [entries, filters.audience, filters.kind, filters.tag, filters.query]); // eslint-disable-line react-hooks/exhaustive-deps -- filters is rebuilt each render from these four
+  const projectName = useMemo(() => {
+    const names = new Map(projects.map((project) => [project.id, project.name]));
+    return (id: string) => names.get(id) ?? id;
+  }, [projects]);
 
   async function openCreateChat() {
     // Reset to a fresh main chat. Until the create-skill ships with a proper
@@ -490,9 +522,9 @@ export default function Memories() {
   // A project with no Memory Spaces: the empty state's row has a New Memory Space of its own, so the toolbar's New
   // goes while it shows, at every width, and a phone is not shown two. In All projects the row asks for a project
   // instead, and the toolbar's New stays.
-  const projectEmpty = projectSystems.length === 0 && !scopedLoading && projectsEnabled;
+  const projectEmpty = entries.length === 0 && !scopedLoading && projectsEnabled;
   const emptyHasNew = projectEmpty && !allProjects;
-  const totalCount = projectSystems.length;
+  const totalCount = entries.length;
   const internalCount = projectSystems.filter((s) => s.audience === "internal").length;
   const publicCount = projectSystems.filter((s) => s.audience === "public").length;
 
@@ -533,7 +565,7 @@ export default function Memories() {
             one on its own, and the tiles stay equal and left-aligned at every
             width instead of squeezing to a sliver. */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-2 sm:gap-3">
-          <StatTile label="TOTAL MEMORIES" value={totalCount} hint="across all audiences" />
+          <StatTile label="TOTAL MEMORIES" value={totalCount} hint="every kind of space" />
           <StatTile label="INTERNAL" value={internalCount} hint="private to this installation" />
           <StatTile label="PUBLIC" value={publicCount} hint="visible to bots & customers" />
         </div>
@@ -541,7 +573,7 @@ export default function Memories() {
         {/* Filter pills + Trash / New — kept on a single line on mobile by
             tightening padding + button labels (icon-only Trash on mobile). */}
         <div className="flex items-center justify-between gap-2 sm:gap-3 flex-nowrap">
-          <Tabs value={filter} onValueChange={(v) => setFilter(v as "all" | "internal" | "public")}>
+          <Tabs value={filter} onValueChange={(v) => setFilter(v as Audience)}>
             <TabsList className="h-8 sm:h-10 p-0.5 sm:p-1">
               <TabsTrigger value="all" className="px-2 sm:px-3 py-1 text-xs sm:text-sm">All</TabsTrigger>
               <TabsTrigger value="internal" className="px-2 sm:px-3 py-1 text-xs sm:text-sm">Internal</TabsTrigger>
@@ -583,8 +615,17 @@ export default function Memories() {
             )}
           />
         )}
-        {projectSystems.length === 0 && !scopedLoading && !projectsEnabled && <EmptyState />}
-        {projectSystems.length > 0 && filtered.length === 0 && (
+        <MemorySpaceFilters
+          kinds={kindOptions(entries, filters)}
+          allCount={kindTotal(entries, filters)}
+          kind={filters.kind}
+          onKind={setKind}
+          tags={tagOptions(entries, filters)}
+          tag={filters.tag}
+          onTag={setTag}
+        />
+        {entries.length === 0 && !scopedLoading && !projectsEnabled && <EmptyState />}
+        {entries.length > 0 && filtered.length === 0 && (
           <div className="rounded-2xl border border-dashed border-border bg-card/40 px-6 py-10 text-center">
             <p className="text-sm font-medium">No memories match this filter</p>
             <p className="text-xs text-muted-foreground mt-1">Try a different tab or clear the search.</p>
@@ -594,19 +635,34 @@ export default function Memories() {
         {/* Card grid (Figma: 4 columns on xl, responsive down) */}
         {filtered.length > 0 && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {filtered.map((s) => (
-              <MemoryCard
-                key={s.slug}
-                system={s}
-                fold={foldSnapshots.get(s.slug)}
-                onClick={() => navigate(`/manage/memories/${encodeURIComponent(s.slug)}`)}
-              />
-            ))}
+            {filtered.map((entry) =>
+              entry.type === "instance" ? (
+                <MemoryCard
+                  key={entry.key}
+                  system={entry.system}
+                  kind={entry.kind}
+                  fold={foldSnapshots.get(entry.system.slug)}
+                  onTag={setTag}
+                  onClick={() => navigate(`/manage/memories/${encodeURIComponent(entry.system.slug)}`)}
+                />
+              ) : (
+                <ConnectedMemoryCard
+                  key={entry.key}
+                  memory={entry.memory}
+                  projectName={projectName}
+                  onOpen={() => setOpenedMemory(entry.memory.sourceId)}
+                />
+              ),
+            )}
           </div>
         )}
 
-        {/* Memories kept by a provider (Fold, a Fold Community server) and connected from a memory account. */}
-        <ConnectedMemories search={search} />
+        {/* Adding a memory from an account, and the card a connected memory's entry opens. */}
+        <ConnectedMemoryManager
+          opened={accounts.data?.memories.find((memory) => memory.sourceId === openedMemory) ?? null}
+          onCloseOpened={() => setOpenedMemory(null)}
+          projectName={projectName}
+        />
       </div>
       {addExisting.sheet}
     </PageShell>
@@ -625,11 +681,17 @@ function StatTile({ label, value, hint }: { label: string; value: number; hint: 
 
 function MemoryCard({
   system,
+  kind,
   fold,
+  onTag,
   onClick,
 }: {
   system: MemorySystemRow;
+  /** The kind it is kept as, from the provider that keeps this instance's spaces. */
+  kind: string;
   fold?: { item: FoldRuntimeItem; health?: FoldRuntimeHealth };
+  /** A tag chip chosen: the page filters by it. */
+  onTag: (tag: string) => void;
   onClick: () => void;
 }) {
   const presentation = foldBindingPresentation(
@@ -661,7 +723,21 @@ function MemoryCard({
           {system.summary ?? system.purpose ?? "No description"}
         </p>
       </button>
-      <div className="mt-3 border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
+      <div className="mb-3 mt-2 flex flex-wrap items-center gap-1.5">
+        <SpaceKindChip kind={kind} />
+        {(system.categories ?? []).slice(0, 3).map((category) => (
+          <button
+            key={category}
+            type="button"
+            onClick={() => onTag(category)}
+            title={`Show only ${category}`}
+            className="inline-flex h-[18px] max-w-full items-center truncate rounded-[5px] px-1.5 text-[11px] font-medium text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))] hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {category}
+          </button>
+        ))}
+      </div>
+      <div className="border-t border-border/50 pt-2 text-[11px] text-muted-foreground">
         <div>Updated {formatDate(system.updated_at)}</div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link

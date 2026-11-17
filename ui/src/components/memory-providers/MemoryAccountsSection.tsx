@@ -159,7 +159,7 @@ function MemoryAccountRow({
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3">
         <p className="min-w-0 flex-1 basis-56 text-xs text-muted-foreground">
           {account.own ? (
-            account.provider === "instance-index" ? (
+            account.declares.serves.includes("chats") ? (
               <>
                 Your agents find chats by keyword, and by meaning when that is switched on.{" "}
                 <Link to="/admin/search" className="text-primary hover:underline">

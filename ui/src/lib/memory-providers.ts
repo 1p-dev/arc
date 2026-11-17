@@ -7,9 +7,9 @@
  * same thing about the same memory.
  */
 
-import type { MemoryAccess, MemoryAccountPlace } from "@/gateway/memoryAccountsApi";
+import type { MemoryAccess, MemoryAccountPlace, MemorySpacePayer, MemoryUse } from "@/gateway/memoryAccountsApi";
 
-type Where = { runs: "instance" | "outside"; providerName: string; host?: string; own?: boolean; provider?: string };
+type Where = { runs: "instance" | "outside"; providerName: string; host?: string; own?: boolean; selfRun?: boolean };
 
 /** Whether agents save to an account's memories: now, later (the provider takes saves, Player One cannot write them yet), or never. */
 type Saves = { takesSaves: boolean; savesFromAgents: boolean };
@@ -65,15 +65,34 @@ export function memoryAccessLine(access: MemoryAccess, facts: Saves): string {
 /** Where a memory is kept: "Kept at Fold, outside this instance." */
 export function memoryKeptAt(where: Where): string {
   if (where.runs === "instance") return "Kept on this instance.";
-  if (where.provider === "fold-community" && where.host) return `Kept on your Fold Community server at ${where.host}.`;
+  if (where.selfRun && where.host) return `Kept on your ${where.providerName} server at ${where.host}.`;
   return `Kept at ${where.providerName}, outside this instance.`;
 }
 
 /** What leaves the instance for a memory kept outside it, in one line; nothing for one kept on it. */
 export function memoryLeavesLine(where: Where & Saves): string | null {
   if (where.runs === "instance") return null;
-  const to = where.provider === "fold-community" && where.host ? where.host : where.providerName;
+  const to = where.selfRun && where.host ? where.host : where.providerName;
   return memorySaves(where) === "now"
     ? `Searches in its projects send their text to ${to}, and saves send their notes.`
     : `Searches in its projects send their text to ${to}.`;
+}
+
+/** Why a connected memory is used by itself, or that it waits for a pick. */
+export const MEMORY_USE_WORDS: Readonly<Record<MemoryUse, string>> = {
+  account: "Used automatically",
+  migrated: "Used automatically: you moved it here",
+  "paid-by-other": "Used automatically: someone else pays",
+  "when-picked": "Only when you pick it",
+};
+
+/** Who pays for a space. Fold says only that the operator's own organisation does, never whose a direct or team grant is, so anything else is the owner's, without claiming it is not the operator's. */
+export function memoryPayerLine(payer: MemorySpacePayer | undefined): string {
+  return payer === "you" ? "Your organisation pays" : "Paid by the space's owner";
+}
+
+/** A second way in to a space, with the one step the runtime gave that removes it. */
+export function memoryTwinLine(twin: { name: string; ref: string; step: string }): string {
+  const step = twin.step.charAt(0).toUpperCase() + twin.step.slice(1);
+  return `Also reached here as ${twin.name} (${twin.ref}). ${/[.!?]$/.test(step) ? step : `${step}.`}`;
 }

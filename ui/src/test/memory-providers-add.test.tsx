@@ -213,7 +213,7 @@ describe("connecting a memory from an account", () => {
 
 describe("what the pages say about where a memory is kept", () => {
   it("names the provider outside the instance and what leaves for it, saves only where agents can make them", () => {
-    const fold = { runs: "outside" as const, providerName: "Fold", provider: "fold-cloud", takesSaves: true, savesFromAgents: false };
+    const fold = { runs: "outside" as const, providerName: "Fold", selfRun: false, takesSaves: true, savesFromAgents: false };
     expect(memoryKeptAt(fold)).toBe("Kept at Fold, outside this instance.");
     expect(memoryLeavesLine(fold)).toBe("Searches in its projects send their text to Fold.");
     expect(memoryLeavesLine({ ...fold, savesFromAgents: true })).toBe(
@@ -222,7 +222,7 @@ describe("what the pages say about where a memory is kept", () => {
     const server = {
       runs: "outside" as const,
       providerName: "Fold Community",
-      provider: "fold-community",
+      selfRun: true,
       host: "fold.example.org",
       takesSaves: false,
       savesFromAgents: false,

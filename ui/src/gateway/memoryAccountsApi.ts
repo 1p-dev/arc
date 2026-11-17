@@ -20,6 +20,36 @@ export type AddedMemoryProviderId = Exclude<MemoryProviderId, "instance-index">;
 export type MemoryAccountPlace = "automatic" | "when-picked";
 export type MemoryAccess = "use" | "update";
 
+/** What a provider can do at all (the runtime's `declares`), read by a page that offers an action only where the part is there. */
+export type MemoryProviderDeclares = {
+  serves: ReadonlyArray<"notes" | "chats" | "files">;
+  hitOpens: "file-lines" | "whole-item" | "chat-message";
+  dateFilter: boolean;
+  sleep: "instance" | "provider" | "none";
+  sharesWith: readonly string[];
+  copiesOut: boolean;
+  copiesIn: boolean;
+  meters: readonly string[];
+};
+
+/** A level an account holds on a space, weakest first; `lib/memory-space-level.ts` words them. */
+export type MemorySpaceLevel = "read" | "contribute" | "edit" | "admin";
+/** Who pays for what is done in a space: the operator's own organisation, or someone else. */
+export type MemorySpacePayer = "you" | "other";
+/** Why a connected memory is used by itself, or that it waits for a pick. */
+export type MemoryUse = "account" | "migrated" | "paid-by-other" | "when-picked";
+
+/** Another source here that reaches the same space. */
+export type SpaceTwin = {
+  sourceId: string;
+  name: string;
+  ref: string;
+  /** Added by hand or by an agent, rather than found on an endpoint this instance runs. */
+  manual: boolean;
+  /** The memory account it was connected from, when it is a connected memory. */
+  account?: { id: string; name: string };
+};
+
 type AccountFacts = {
   runs: "instance" | "outside";
   bills: BillingPhrase;
@@ -40,6 +70,9 @@ export type MemoryAccount = AccountFacts & {
   stepOpen: boolean;
   connected: number;
   connectsSpaces: boolean;
+  declares: MemoryProviderDeclares;
+  /** The server is one the operator runs. */
+  selfRun: boolean;
 };
 
 export type MemoryProviderChoice = AccountFacts & {
@@ -47,6 +80,8 @@ export type MemoryProviderChoice = AccountFacts & {
   name: string;
   description: string;
   connect: "address-and-key" | "token";
+  selfRun: boolean;
+  declares: MemoryProviderDeclares;
 };
 
 export type ConnectedMemory = AccountFacts & {
@@ -61,9 +96,26 @@ export type ConnectedMemory = AccountFacts & {
   projectIds: string[];
   everyProject: boolean;
   access: MemoryAccess;
+  declares: MemoryProviderDeclares;
+  selfRun: boolean;
+  /** What the account held on the space when it was connected. Absent where the provider says neither. */
+  held?: { level?: MemorySpaceLevel; levelLabel?: string; payer?: MemorySpacePayer; owner?: string };
+  use: MemoryUse;
+  /** Other sources here that reach the same space, each with the one step that removes it. */
+  doubledBy?: Array<SpaceTwin & { step: string }>;
 };
 
-export type AccountSpace = { id: string; title: string; summary: string; access?: string; owner?: string };
+export type AccountSpace = {
+  id: string;
+  title: string;
+  summary: string;
+  access?: string;
+  owner?: string;
+  level?: MemorySpaceLevel;
+  payer?: MemorySpacePayer;
+  /** The sources here that reach it already: absent when none does. */
+  connectedHere?: SpaceTwin[];
+};
 
 export type MemoryAccountsAnswer = {
   accounts: MemoryAccount[];

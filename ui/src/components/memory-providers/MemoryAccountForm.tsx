@@ -8,6 +8,7 @@ import { useGateway } from "@/gateway/hooks";
 import {
   memoryAccountsApi,
   useRefreshMemoryAccounts,
+  type AccountSpace,
   type MemoryAccount,
   type MemoryProviderChoice,
 } from "@/gateway/memoryAccountsApi";
@@ -31,7 +32,8 @@ export function MemoryAccountForm({
 }: {
   provider: MemoryProviderChoice;
   onBusyChange?: (busy: boolean) => void;
-  onAdded: (account: MemoryAccount) => void;
+  /** The account, and the spaces its key reaches, from the answer that kept it. */
+  onAdded: (account: MemoryAccount, spaces: AccountSpace[]) => void;
 }) {
   const gateway = useGateway();
   const vault = useMemo(() => createVaultApi(gateway), [gateway]);
@@ -82,7 +84,7 @@ export function MemoryAccountForm({
           )
         ).item.ref;
       }
-      const { account } = await memoryAccountsApi.add(gateway, {
+      const { account, spaces } = await memoryAccountsApi.add(gateway, {
         provider: provider.id,
         url: url.trim(),
         ...(captured ? { credentialRef: captured } : {}),
@@ -90,7 +92,7 @@ export function MemoryAccountForm({
       });
       setKey("");
       refreshAccounts();
-      onAdded(account);
+      onAdded(account, spaces ?? []);
     } catch (err) {
       if (captured) await vault.delete(captured).catch(() => {});
       setError(err instanceof Error ? err.message : String(err));
@@ -100,7 +102,7 @@ export function MemoryAccountForm({
     }
   };
 
-  const leaves = memoryLeavesLine({ ...provider, providerName: provider.name, provider: provider.id });
+  const leaves = memoryLeavesLine({ ...provider, providerName: provider.name });
   return (
     <div className={STEP_COLUMNS} data-memory-connect={provider.id}>
       <form className="min-w-0 space-y-5" onSubmit={(event) => void submit(event)} noValidate>
@@ -172,7 +174,7 @@ export function MemoryAccountForm({
           <p className="text-xs text-muted-foreground">{BILLING_MEANINGS[provider.bills]}</p>
         </div>
         <div className="space-y-1 text-xs text-muted-foreground">
-          <p>{memoryKeptAt({ ...provider, providerName: provider.name, provider: provider.id })}</p>
+          <p>{memoryKeptAt({ ...provider, providerName: provider.name })}</p>
           {leaves ? <p>{leaves}</p> : null}
           {memorySaves(provider) === "never" ? <p>Its projects are searched and read; agents do not save to them.</p> : null}
           {memorySaves(provider) === "later" ? <p>Its spaces are searched and read; saving to them from Player One is still to come.</p> : null}
