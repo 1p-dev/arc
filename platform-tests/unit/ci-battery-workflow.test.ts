@@ -1587,14 +1587,33 @@ describe("the summary table cannot report a lane it never heard from", () => {
   });
 });
 
-describe("the tag trigger honours the no-test escape hatch", () => {
+describe("the battery never runs on a tag, a push, a pull request or a schedule", () => {
+  // OPERATOR RULING (2026-11-17): release batteries run on our own machines, never on a tag. A pushed tag
+  // used to start the whole battery, light lanes included. It is dispatched by hand now, so its
+  // `on:` block holds workflow_dispatch and nothing else.
+  it("has workflow_dispatch as its only trigger", () => {
+    const lines = readFileSync(WORKFLOW, "utf8").split("\n");
+    const start = lines.findIndex((l) => l === "on:");
+    expect(start).toBeGreaterThan(-1);
+    const end = lines.findIndex((l, i) => i > start && /^\S/.test(l) && !l.startsWith("#"));
+    expect(end).toBeGreaterThan(start);
+    const triggers = lines
+      .slice(start + 1, end)
+      .filter((l) => /^ {2}\S/.test(l) && !l.trimStart().startsWith("#"))
+      .map((l) => l.trim());
+    expect(triggers).toEqual(["workflow_dispatch:"]);
+  });
+});
+
+describe("the no-test escape hatch stays wired, as a second guard", () => {
   it("skips every job when a pushed tag says no-test", () => {
     const yaml = readFileSync(WORKFLOW, "utf8");
     // OPERATOR RULING (2026-08-31, recorded in checks.yml): tests never gate
     // releases and a tag carrying 'no-test' must never trigger test gating.
-    // This workflow is the first thing test-shaped to run on a tag, so the
-    // hatch is wired here. Every other job `needs: lanes`, so gating that one
-    // job gates the battery.
+    // Nothing runs this workflow on a tag now (the test above), so the hatch
+    // cannot fire; it stays so a tag trigger added back on purpose still honours
+    // it. Every other job `needs: lanes`, so gating that one job gates the
+    // battery.
     expect(yaml).toContain("!contains(github.ref_name, 'no-test')");
     for (const job of ["lane:", "boot_matrix:", "summary:"]) {
       expect(yaml).toContain(job);
