@@ -1,6 +1,9 @@
+import type { CronJob, CronJobCreate } from "../cron/types.js";
+
 /**
  * The pending wakes a session set for itself, which a manager's stop removes
- * so the stop holds (`session-branch-halt.ts`).
+ * so the stop holds (`session-branch-halt.ts`), and which a session that takes
+ * its position over has again (`team-chat/position-takeover.ts`).
  *
  * A halted manager's own `timer` fired ten minutes after the halt, read its
  * stopped worker as stalled, replaced it and finished the cancelled work (arc
@@ -46,4 +49,105 @@ export function sessionWakeIds(jobs: readonly ScheduledJobLike[], sessionKey: st
     }
   }
   return ids;
+}
+
+/**
+ * A wake a halt removed, kept on the halted session's row
+ * (`SessionEntry.haltedWakes`) so that a session taking its position over can
+ * have it again (Frank, 2026-11-17: in test 3 of the Arc protocol a halt
+ * removed the wake a manager had set for its deadline, and nothing told its
+ * replacement a deadline existed). The job as it can be added again, bound to
+ * no session, with only the callbacks it had left, and when it was next due.
+ */
+export type HaltedWake = {
+  dueAtMs?: number;
+  job: Omit<CronJobCreate, "sessionKey" | "createdBy" | "state">;
+};
+
+/** A removed wake as the halted session's row keeps it. */
+export function haltedWakeOf(job: CronJob): HaltedWake {
+  const { id: _id, createdAtMs: _c, updatedAtMs: _u, state, sessionKey: _k, createdBy: _b, ...kept } = job;
+  // A repeating timer keeps only the callbacks it had left.
+  const payload =
+    kept.payload.kind === "sessionInput"
+      ? { ...kept.payload, maxRuns: Math.max(1, kept.payload.maxRuns - (state.completedRuns ?? 0)) }
+      : kept.payload;
+  return {
+    ...(typeof state.nextRunAtMs === "number" ? { dueAtMs: state.nextRunAtMs } : {}),
+    job: { ...kept, payload },
+  };
+}
+
+/** What a wake says when it fires: a timer's message to the agent, or a task's. */
+export function wakeText(wake: Pick<HaltedWake, "job">): string {
+  const payload = wake.job.payload;
+  return payload.kind === "sessionInput"
+    ? payload.systemMessage
+    : payload.kind === "agentTurn"
+      ? payload.message
+      : payload.text;
+}
+
+/**
+ * When a wake is due: a one-shot at its own time, which a scheduler's retry
+ * backoff does not move, and anything else when the scheduler had it next.
+ */
+export function wakeDueAtMs(wake: HaltedWake): number | undefined {
+  if (wake.job.schedule.kind === "at") {
+    const at = Date.parse(wake.job.schedule.at);
+    return Number.isFinite(at) ? at : wake.dueAtMs;
+  }
+  return wake.dueAtMs;
+}
+
+/** A session, as a take-over names the old holder and the one that took its position over. */
+export type WakeOwner = { sessionKey: string; agentId: string };
+
+/**
+ * Bound to `to` in place of `from`: the job's owner always, and its target and
+ * agent only where they named the old holder. A wake a manager set to reach
+ * another session keeps reaching that session, as the agent it named.
+ */
+function boundTo<T extends { sessionTarget: CronJob["sessionTarget"]; agentId?: string }>(
+  job: T,
+  from: WakeOwner,
+  to: WakeOwner,
+): T & { sessionKey: string } {
+  const namedOld = job.sessionTarget.toLowerCase() === `session:${from.sessionKey}`.toLowerCase();
+  return {
+    ...job,
+    ...(job.agentId !== undefined && job.agentId === from.agentId ? { agentId: to.agentId } : {}),
+    sessionKey: to.sessionKey,
+    sessionTarget: namedOld ? `session:${to.sessionKey}` : job.sessionTarget,
+  };
+}
+
+/**
+ * A removed wake, for the session that took its position over: the job to add
+ * again, or `passed` for a one-shot whose time went by while the position was
+ * empty, which is told rather than fired late.
+ */
+export function wakeAgainFor(
+  wake: HaltedWake,
+  owners: { from: WakeOwner; to: WakeOwner },
+  nowMs: number,
+): { kind: "set"; job: CronJobCreate } | { kind: "passed" } {
+  const due = wakeDueAtMs(wake);
+  if (wake.job.schedule.kind === "at" && (due === undefined || due <= nowMs)) {
+    return { kind: "passed" };
+  }
+  return { kind: "set", job: boundTo(wake.job, owners.from, owners.to) };
+}
+
+/** The patch that moves a live wake of an ended session to the session that took its position over. */
+export function rebindPatch(
+  job: Pick<CronJob, "sessionTarget" | "agentId">,
+  owners: { from: WakeOwner; to: WakeOwner },
+): Pick<CronJob, "sessionKey" | "sessionTarget"> & { agentId?: string } {
+  const bound = boundTo({ sessionTarget: job.sessionTarget, agentId: job.agentId }, owners.from, owners.to);
+  return {
+    sessionKey: bound.sessionKey,
+    sessionTarget: bound.sessionTarget,
+    ...(bound.agentId !== undefined ? { agentId: bound.agentId } : {}),
+  };
 }

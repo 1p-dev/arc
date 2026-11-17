@@ -184,6 +184,9 @@ describe("session lifecycle state", () => {
       });
       const patch = derivePersistedSessionLifecyclePatch({ entry: halted, event: start, turnFrom: MANAGER });
       expect(Object.hasOwn(patch, "haltedAt")).toBe(true);
+      // The wakes the halt removed go with it: a resumed session sets its own again.
+      expect(Object.hasOwn(patch, "haltedWakes")).toBe(true);
+      expect(patch.haltedWakes).toBeUndefined();
     });
 
     // A manager that halted its own branch is its direct children's own

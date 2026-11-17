@@ -266,6 +266,7 @@ import { registerSessionStopper } from "./session-run-stop.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { attachPlayerOneTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
+import { removeSessionWakes, takeOverSessionWakes } from "./session-wake-jobs.js";
 import { runSettingsSwapCheck, SETTINGS_SWAP_CHECK_DELAY_MS } from "./settings-swap-notice.js";
 import { ensureGatewayStartupAuth, mergeGatewayAuthConfig, mergeGatewayTailscaleConfig } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
@@ -2048,15 +2049,15 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       if (haltCronList?.haltedAtMs !== haltedAtMs) {
         haltCronList = { haltedAtMs, jobs: cron.list({ includeDisabled: true }) };
       }
-      const wakes = sessionWakeIds(await haltCronList.jobs, sessionKey);
-      for (const id of wakes) {
-        await cron.remove(id);
-      }
+      // Each removed wake is kept, so a session that takes this one's position over has it again.
+      const { wakes, removed } = await removeSessionWakes(cron, await haltCronList.jobs, sessionKey);
       const queued = dropQueuedSessionInputsForSession(getPlayerOneDb(), sessionKey, { queuedBefore: haltedAtMs });
-      return { wakes, queuedInputs: queued.dropped };
+      return { wakes, removed, queuedInputs: queued.dropped };
     },
     // The same wakes, left in place. Read per call: no halt shares its list.
     wakesOf: async (sessionKey) => sessionWakeIds(await cron.list(), sessionKey),
+    takeOverWakes: async ({ fromKey, toKey, halted }) =>
+      await takeOverSessionWakes(cron, { fromKey, toKey, halted, nowMs: Date.now() }),
     recordStop: async (notice) => {
       // Queued on the session's lane, behind its stopped run, so it is in the
       // transcript before the session's next model call; written only when no

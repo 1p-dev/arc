@@ -14,18 +14,27 @@
  * - **Locks** the holder held or waited for are released after the claim and
  *   named, since the new session cannot know how far the work under them got
  *   (`locks/service.ts` `releaseLocksOfSessions`).
+ * - **Wakes**, where its deadlines are: those its halt removed are taken off
+ *   its row by the claim, and after it set again for the new session when
+ *   still to come, or listed when their time went by while the position was
+ *   empty; those of a holder that ended without a halt are moved to it
+ *   (`gateway/session-wake-jobs.ts`).
  *
  * Everything after the claim is best effort: the label has passed by then, and
  * undoing a start that holds its position would leave the position empty.
  */
 import type { PlayerOneConfig } from "../../config/config.js";
+import { takeOverGatewaySessionWakes } from "../../gateway/session-run-stop.js";
+import { NO_WAKES_TAKEN_OVER, type WakesTakenOver } from "../../gateway/session-wake-jobs.js";
 import { appendSystemEntryMakingTranscript } from "../../gateway/system-entry.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { releaseLocksOfSessions } from "../../locks/service.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { type PinNotCarried, pinInherited } from "../pins/pins-service.js";
 import { readPinTargetEntry } from "../pins/pins-store.js";
+import { type HaltedWake, wakeDueAtMs } from "../session-wakes.js";
 import type { PlannedLabelTakeover } from "./label-takeover.js";
+import { describePositionTakeOver } from "./position-takeover-entry.js";
 
 const log = createSubsystemLogger("agents/team-chat");
 
@@ -44,27 +53,35 @@ export type PinsInherited = {
  * that came, and of each that did not, the second only when something did not.
  */
 export type PositionTakeOverReport = {
-  tookOver: { todos: number; pins: number };
+  tookOver: { todos: number; pins: number; timers: number };
   /** How many did not come, or that the holder's pins could not be read at all. */
-  notMoved?: { pins?: number | "unreadable" };
+  notMoved?: { pins?: number | "unreadable"; timers?: number };
+  /** The one-shot wakes whose time went by while the position was empty, which did not fire. */
+  timersPassed?: Array<{ name: string; dueAt?: string }>;
   /** The locks the holder held, released; "failed" when the lock store could not give them all up. */
   locksReleased?: string[] | "failed";
   /** The locks it was queued for, whose queues it left: no work began under them. */
   lockWaitsLeft?: string[];
 };
 
+/** At most this many passed wakes are listed in the result; the entry names them too. */
+const MAX_PASSED_LISTED = 20;
+
 /** What the take-over's last part does outside the session store, for tests to stand in for. */
 export type SettleDeps = {
   appendEntry: typeof appendSystemEntryMakingTranscript;
   releaseLocks: (sessionKey: string) => Promise<{ released: string[]; left: string[] }>;
+  takeOverWakes: typeof takeOverGatewaySessionWakes;
 };
 
 const DEFAULT_SETTLE_DEPS: SettleDeps = {
   appendEntry: (params) => appendSystemEntryMakingTranscript(params),
   releaseLocks: (sessionKey) => releaseLocksOfSessions([sessionKey]),
+  takeOverWakes: (params) => takeOverGatewaySessionWakes(params),
 };
 
-type LocksGivenUp = { released: string[]; left: string[] } | "failed";
+/** What became of the holder's locks: those released and those whose queues it left, or that it failed. */
+export type LocksGivenUp = { released: string[]; left: string[] } | "failed";
 
 /** Copy the holder's pins to the new session, the start's own already in place. Never throws. */
 export async function inheritPositionPins(params: {
@@ -99,80 +116,6 @@ export async function inheritPositionPins(params: {
   }
 }
 
-const MAX_NAMED = 8;
-const MAX_NAME_CHARS = 80;
-const MAX_REASON_CHARS = 160;
-
-const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 3)}...` : text);
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
-/** A pin as the entry names it: a file by its path, a skill or tool by its name, a text by its first words. */
-function pinName(pin: PinNotCarried): string {
-  const value = clip(pin.value.replace(/\s+/g, " ").trim(), MAX_NAME_CHARS);
-  return pin.kind === "text" ? `a text ("${value}")` : pin.kind === "file" ? value : `${pin.kind} ${value}`;
-}
-
-/** The entry that tells the new session what it took over, in the words it is read in. */
-export function describePositionTakeOver(params: {
-  plan: PlannedLabelTakeover;
-  todos: number;
-  pins: PinsInherited;
-  locks?: LocksGivenUp;
-}): string {
-  const { plan, todos, pins, locks } = params;
-  const lines = [
-    `You have taken over the position ${JSON.stringify(plan.label)}. Its last holder, ${plan.holderKey}, ${plan.endedAs === "halted" ? "was halted" : plan.endedAs === "stopped" ? "was stopped" : plan.endedAs}; it is labelled ${JSON.stringify(plan.movedTo)} now, and its place in the tree is yours.`,
-  ];
-  const came = [
-    todos > 0 ? `${plural(todos, "open todo item", "open todo items")} (todo action=view lists them)` : undefined,
-    pins.carried > 0 ? plural(pins.carried, "pin", "pins") : undefined,
-  ].filter((part): part is string => part !== undefined);
-  const nothingElse = pins.notCarried.length === 0 && !pins.unreadable;
-  lines.push(
-    came.length > 0
-      ? `From it you have ${came.join(" and ")}.`
-      : nothingElse
-        ? "It had no open todo items or pins to pass on."
-        : "It had no open todo items to pass on.",
-  );
-  if (pins.unreadable) {
-    lines.push("Its pins could not be read, so none came with it; pin what you need.");
-  }
-  if (pins.notCarried.length > 0) {
-    const named = pins.notCarried
-      .slice(0, MAX_NAMED)
-      .map((pin) => `${pinName(pin)}: ${clip(pin.reason, MAX_REASON_CHARS)}`);
-    const more = pins.notCarried.length > MAX_NAMED ? `; and ${pins.notCarried.length - MAX_NAMED} more` : "";
-    lines.push(`${pins.notCarried.length} of its pins did not come with it: ${named.join("; ")}${more}.`);
-  }
-  if (pins.warning) {
-    lines.push(pins.warning);
-  }
-  const names = (resources: readonly string[]) => {
-    const named = resources.slice(0, MAX_NAMED).map((resource) => clip(resource, MAX_NAME_CHARS));
-    return `${named.join(", ")}${resources.length > MAX_NAMED ? ` and ${resources.length - MAX_NAMED} more` : ""}`;
-  };
-  if (locks === "failed") {
-    lines.push(
-      "Its locks could not all be released, so some may stay held until they time out; lock action=status shows them.",
-    );
-  } else if (locks) {
-    if (locks.released.length > 0) {
-      lines.push(
-        `Its locks were released, since you cannot know how far the work under them got: ${names(locks.released)}. Claim again what you need.`,
-      );
-    }
-    if (locks.left.length > 0) {
-      lines.push(`It was queued for ${names(locks.left)}, and those queues were left.`);
-    }
-  }
-  lines.push(`Its finished todo items and its history stay with it, under its own key, ${plan.holderKey}.`);
-  return lines.join(" ");
-}
-
 /**
  * After the claim: tell the new session what it took over, and say the same to
  * the start's result. The entry is written before the start's first message is
@@ -183,10 +126,24 @@ export async function settlePositionTakeOver(params: {
   newSessionKey: string;
   todos: number;
   pins: PinsInherited;
+  /** The wakes the holder's halt removed, taken off its row by the claim. */
+  wakes?: HaltedWake[];
   deps?: Partial<SettleDeps>;
 }): Promise<PositionTakeOverReport> {
   const { plan, newSessionKey, todos, pins } = params;
   const deps: SettleDeps = { ...DEFAULT_SETTLE_DEPS, ...params.deps };
+  let wakes: WakesTakenOver;
+  try {
+    wakes = await deps.takeOverWakes({ fromKey: plan.holderKey, toKey: newSessionKey, halted: params.wakes ?? [] });
+  } catch (error) {
+    // Those taken off the holder's row are named, for the new session to set itself.
+    wakes = { ...NO_WAKES_TAKEN_OVER, failed: [...(params.wakes ?? [])], liveUnread: true };
+    log.warn("the position's wakes were not passed on", {
+      evt: "position-takeover-wakes-not-passed",
+      holder: plan.holderKey,
+      error: formatErrorMessage(error),
+    });
+  }
   let locks: LocksGivenUp;
   try {
     locks = await deps.releaseLocks(plan.holderKey);
@@ -198,14 +155,25 @@ export async function settlePositionTakeOver(params: {
       error: formatErrorMessage(error),
     });
   }
-  const notMoved = pins.unreadable
-    ? { pins: "unreadable" as const }
-    : pins.notCarried.length > 0
-      ? { pins: pins.notCarried.length }
-      : undefined;
+  const notMoved = {
+    ...(pins.unreadable
+      ? { pins: "unreadable" as const }
+      : pins.notCarried.length > 0
+        ? { pins: pins.notCarried.length }
+        : {}),
+    ...(wakes.failed.length + wakes.stuck.length > 0 ? { timers: wakes.failed.length + wakes.stuck.length } : {}),
+  };
   const report: PositionTakeOverReport = {
-    tookOver: { todos, pins: pins.carried },
-    ...(notMoved ? { notMoved } : {}),
+    tookOver: { todos, pins: pins.carried, timers: wakes.set.length + wakes.rebound.length },
+    ...(Object.keys(notMoved).length > 0 ? { notMoved } : {}),
+    ...(wakes.passed.length > 0
+      ? {
+          timersPassed: wakes.passed.slice(0, MAX_PASSED_LISTED).map((wake) => {
+            const due = wakeDueAtMs(wake);
+            return { name: wake.job.name, ...(due !== undefined ? { dueAt: new Date(due).toISOString() } : {}) };
+          }),
+        }
+      : {}),
     ...(locks === "failed" ? { locksReleased: "failed" as const } : {}),
     ...(locks !== "failed" && locks.released.length > 0 ? { locksReleased: locks.released } : {}),
     ...(locks !== "failed" && locks.left.length > 0 ? { lockWaitsLeft: locks.left } : {}),
@@ -214,8 +182,15 @@ export async function settlePositionTakeOver(params: {
     const written = await deps.appendEntry({
       sessionKey: newSessionKey,
       type: "position-taken-over",
-      text: describePositionTakeOver({ plan, todos, pins, locks }),
-      data: { label: plan.label, holder: plan.holderKey, movedTo: plan.movedTo, ...report },
+      text: describePositionTakeOver({ plan, todos, pins, locks, wakes }),
+      // The wakes that could not be set are the only copy left: kept whole here.
+      data: {
+        label: plan.label,
+        holder: plan.holderKey,
+        movedTo: plan.movedTo,
+        ...report,
+        ...(wakes.failed.length > 0 ? { timersNotSet: wakes.failed } : {}),
+      },
       idempotencyKey: `position-taken-over:${newSessionKey}`,
     });
     if (!written.ok) {
@@ -237,6 +212,9 @@ export async function settlePositionTakeOver(params: {
     pinsNotCarried: pins.notCarried.length,
     locksReleased: locks === "failed" ? "failed" : locks.released.length,
     lockWaitsLeft: locks === "failed" ? 0 : locks.left.length,
+    timers: wakes.set.length + wakes.rebound.length,
+    timersPassed: wakes.passed.length,
+    timersNotMoved: wakes.failed.length + wakes.stuck.length,
   });
   return report;
 }

@@ -6,7 +6,9 @@ import {
   MAX_SUBTREE_DEPTH,
   type SessionTreeNode,
 } from "../sessions/session-subtree.js";
+import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { pendingReasons, type PendingReason } from "./session-pending-work.js";
+import type { HaltedWake } from "./session-wakes.js";
 
 /**
  * A manager's stop holds: after the runs are stopped, every session in the
@@ -50,6 +52,8 @@ export const BRANCH_HALT_EVENTS = {
 export type SessionQuieted = {
   /** The scheduled wakes removed. */
   wakes: string[];
+  /** The same wakes, each as it can be set again for a session that takes this one's position over. */
+  removed?: HaltedWake[];
   /** The inputs queued before the halt that were dropped. */
   queuedInputs: number;
 };
@@ -60,7 +64,7 @@ export type BranchHaltDeps = {
    * key of the stopper ("operator" for the operator's own kill). The tree,
    * a manager's recovery check and the label takeover read it.
    */
-  markHalted: (sessionKey: string, halt: { haltedAt: number; haltedBy: string }) => Promise<void>;
+  markHalted: (sessionKey: string, halt: { haltedAt: number; haltedBy: string; wakes?: HaltedWake[] }) => Promise<void>;
   /** Remove the session's own wakes and drop its inputs queued before `haltedAtMs`. */
   quiet: (sessionKey: string, haltedAtMs: number) => Promise<SessionQuieted>;
   /**
@@ -293,6 +297,32 @@ function sessionsReached(
   return reached;
 }
 
+/**
+ * The sessions a halt is still at work on, counted, since two halts can
+ * overlap: between removing a session's wakes and writing them on its row the
+ * session already reads as ended, and a take-over by label then would find no
+ * record and the halt would write it onto the old row after the position had
+ * passed (review of the take-over's wakes, finding 4). The take-over refuses
+ * until the halt is done (`team-chat/label-takeover.ts`).
+ */
+const beingHalted = resolveGlobalMap<string, number>(Symbol.for("player-one.sessionsBeingHalted"));
+
+function markBeingHalted(sessionKeys: readonly string[], by: 1 | -1): void {
+  for (const key of sessionKeys.map((sessionKey) => sessionKey.toLowerCase())) {
+    const count = (beingHalted.get(key) ?? 0) + by;
+    if (count > 0) {
+      beingHalted.set(key, count);
+    } else {
+      beingHalted.delete(key);
+    }
+  }
+}
+
+/** Is a halt still at work on this session? */
+export function isSessionBeingHalted(sessionKey: string): boolean {
+  return (beingHalted.get(sessionKey.toLowerCase()) ?? 0) > 0;
+}
+
 export async function haltSessionBranch(params: {
   /** The session the manager stopped. */
   sessionKey: string;
@@ -347,151 +377,161 @@ export async function haltSessionBranch(params: {
     reached = new Set(params.stopped);
     result.failed.push(params.sessionKey);
   }
-  const nameOf = (key: string) => quoteSessionName(deps.nameOf(key) ?? key);
-  const stopper = params.stopperKey ? nameOf(params.stopperKey) : "The operator";
-  const halt = { haltedAt: params.stoppedAtMs, haltedBy: params.stopperKey ?? "operator" };
-  // Three passes. Every session's commands are marked first, in one pass with
-  // no await, so an exit during the halt wakes nothing (review of the
-  // background-command halt, finding 4). Then every session is quieted and
-  // marked halted before any command is waited on, so a timer due during that
-  // wait is already gone (re-check, N2). Then the commands are ended, and the
-  // notices, which name them, are written last.
-  const none = { ended: [] as string[], notEnded: [] as string[] };
-  const commandsFailed = (key: string, error: unknown) => {
-    log.warn(
-      { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
-      "could not end this session's background commands; the rest of the halt goes on",
-    );
-    return none;
-  };
-  const commandsOf = new Map<string, ReturnType<BranchHaltDeps["markBackgroundCommands"]>>();
-  for (const key of managers.keys()) {
-    try {
-      commandsOf.set(key, deps.markBackgroundCommands(key, halt));
-    } catch (error) {
-      commandsFailed(key, error);
+  // A take-over waits until the halt is done with these sessions, so the wakes
+  // it removes are on each row before the position can pass on.
+  const halting = [...managers.keys()];
+  markBeingHalted(halting, 1);
+  try {
+    const nameOf = (key: string) => quoteSessionName(deps.nameOf(key) ?? key);
+    const stopper = params.stopperKey ? nameOf(params.stopperKey) : "The operator";
+    const halt = { haltedAt: params.stoppedAtMs, haltedBy: params.stopperKey ?? "operator" };
+    // Three passes. Every session's commands are marked first, in one pass with
+    // no await, so an exit during the halt wakes nothing (review of the
+    // background-command halt, finding 4). Then every session is quieted and
+    // marked halted before any command is waited on, so a timer due during that
+    // wait is already gone (re-check, N2). Then the commands are ended, and the
+    // notices, which name them, are written last.
+    const none = { ended: [] as string[], notEnded: [] as string[] };
+    const commandsFailed = (key: string, error: unknown) => {
+      log.warn(
+        { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+        "could not end this session's background commands; the rest of the halt goes on",
+      );
+      return none;
+    };
+    const commandsOf = new Map<string, ReturnType<BranchHaltDeps["markBackgroundCommands"]>>();
+    for (const key of managers.keys()) {
+      try {
+        commandsOf.set(key, deps.markBackgroundCommands(key, halt));
+      } catch (error) {
+        commandsFailed(key, error);
+      }
     }
-  }
-  const toNotify: Array<{
-    key: string;
-    managerKey: string | undefined;
-    lockWaitsLeft: string[];
-    marked: Omit<HaltedSession, "sessionKey">;
-  }> = [];
-  for (const [key, managerKey] of managers) {
-    // A turn of the event loop per session: a quiet with nothing to remove
-    // settles without yielding, and a kill-all walks every session below
-    // (re-check 2 of the background-command halt).
-    await new Promise((resolve) => setImmediate(resolve));
-    // One session that cannot be halted must not leave the rest awake.
-    try {
-      const quieted = await deps.quiet(key, params.stoppedAtMs);
-      result.wakesRemoved += quieted.wakes.length;
-      result.queuedInputsDropped += quieted.queuedInputs;
-      // A queued lock claim is pending work too: its grant would wake the
-      // session. A lock store that cannot be read does not stop the halt.
-      const lockWaitsLeft = await deps.leaveLockQueues(key).catch((error: unknown) => {
+    const toNotify: Array<{
+      key: string;
+      managerKey: string | undefined;
+      lockWaitsLeft: string[];
+      marked: Omit<HaltedSession, "sessionKey">;
+    }> = [];
+    for (const [key, managerKey] of managers) {
+      // A turn of the event loop per session: a quiet with nothing to remove
+      // settles without yielding, and a kill-all walks every session below
+      // (re-check 2 of the background-command halt).
+      await new Promise((resolve) => setImmediate(resolve));
+      // One session that cannot be halted must not leave the rest awake.
+      try {
+        const quieted = await deps.quiet(key, params.stoppedAtMs);
+        result.wakesRemoved += quieted.wakes.length;
+        result.queuedInputsDropped += quieted.queuedInputs;
+        // A queued lock claim is pending work too: its grant would wake the
+        // session. A lock store that cannot be read does not stop the halt.
+        const lockWaitsLeft = await deps.leaveLockQueues(key).catch((error: unknown) => {
+          log.warn(
+            { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+            "could not take this session out of its lock queues; the rest of the halt goes on",
+          );
+          return [] as string[];
+        });
+        result.lockWaitsLeft += lockWaitsLeft.length;
+        const why = pendingReasons({
+          running: params.stopped.has(key),
+          runBelow: reached.has(key),
+          wakes: quieted.wakes.length,
+          commands: commandsOf.get(key)?.marked ?? 0,
+          queuedInputs: quieted.queuedInputs,
+          lockWaits: lockWaitsLeft.length,
+        });
+        if (why.length === 0) {
+          // Finished before the stop, with nothing pending: it keeps its status.
+          result.left.push(key);
+          continue;
+        }
+        // The wakes it removed are kept beside the halt, so a session that takes
+        // this one's position over has them again (`team-chat/position-takeover.ts`).
+        await deps.markHalted(key, { ...halt, ...(quieted.removed?.length ? { wakes: quieted.removed } : {}) });
+        // Exits it is still owed go only now that it is halted; a session the
+        // halt leaves keeps them (re-check 2).
+        commandsOf.get(key)?.dropOwedExits();
+        const label = deps.nameOf(key);
+        toNotify.push({
+          key,
+          managerKey,
+          lockWaitsLeft,
+          marked: { ...(label ? { label } : {}), why, wakesRemoved: quieted.wakes.length },
+        });
+      } catch (error) {
         log.warn(
           { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
-          "could not take this session out of its lock queues; the rest of the halt goes on",
+          "could not halt this session; the rest of the branch goes on",
         );
-        return [] as string[];
-      });
-      result.lockWaitsLeft += lockWaitsLeft.length;
-      const why = pendingReasons({
-        running: params.stopped.has(key),
-        runBelow: reached.has(key),
-        wakes: quieted.wakes.length,
-        commands: commandsOf.get(key)?.marked ?? 0,
-        queuedInputs: quieted.queuedInputs,
-        lockWaits: lockWaitsLeft.length,
-      });
-      if (why.length === 0) {
-        // Finished before the stop, with nothing pending: it keeps its status.
-        result.left.push(key);
-        continue;
+        result.failed.push(key);
       }
-      await deps.markHalted(key, halt);
-      // Exits it is still owed go only now that it is halted; a session the
-      // halt leaves keeps them (re-check 2).
-      commandsOf.get(key)?.dropOwedExits();
-      const label = deps.nameOf(key);
-      toNotify.push({
-        key,
-        managerKey,
-        lockWaitsLeft,
-        marked: { ...(label ? { label } : {}), why, wakesRemoved: quieted.wakes.length },
-      });
-    } catch (error) {
-      log.warn(
-        { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
-        "could not halt this session; the rest of the branch goes on",
-      );
-      result.failed.push(key);
     }
-  }
-  const reports = new Map(
-    await Promise.all(
-      [...commandsOf].map(
-        async ([key, commands]) =>
-          [key, await commands.end().catch((error: unknown) => commandsFailed(key, error))] as const,
+    const reports = new Map(
+      await Promise.all(
+        [...commandsOf].map(
+          async ([key, commands]) =>
+            [key, await commands.end().catch((error: unknown) => commandsFailed(key, error))] as const,
+        ),
       ),
-    ),
-  );
-  for (const report of reports.values()) {
-    result.commandsEnded += report.ended.length;
-    result.commandsNotEnded.push(...report.notEnded);
-  }
-  for (const { key, managerKey, lockWaitsLeft, marked } of toNotify) {
-    try {
-      const text = buildManagerStopNotice({
-        stopper,
-        manager: managerKey ? nameOf(managerKey) : undefined,
-        managerIsStopper: managerKey !== undefined && managerKey === params.stopperKey,
-        stoppedAtMs: params.stoppedAtMs,
-        commandsEnded: reports.get(key)?.ended,
-        lockWaitsLeft,
-      });
-      await deps.recordStop({ sessionKey: key, text, idempotencyKey: `manager-stop:${key}:${params.stoppedAtMs}` });
-      // Running or idle: the halt knows who stopped it, which its run's end does not.
-      if (params.includeSelf && key === params.sessionKey && deps.tellManager) {
-        await deps
-          .tellManager({
-            sessionKey: key,
-            ...(params.stopperKey ? { stopperKey: params.stopperKey } : {}),
-            stoppedAtMs: params.stoppedAtMs,
-          })
-          .catch((error: unknown) => {
-            log.warn(
-              { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, error: String(error) },
-              "could not tell the stopped session's manager; the halt stands",
-            );
-          });
-      }
-      result.halted.push(key);
-      result.haltedSessions.push({ sessionKey: key, ...marked });
-    } catch (error) {
-      log.warn(
-        { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
-        "could not tell this session it was halted; the rest of the branch goes on",
-      );
-      result.failed.push(key);
+    );
+    for (const report of reports.values()) {
+      result.commandsEnded += report.ended.length;
+      result.commandsNotEnded.push(...report.notEnded);
     }
+    for (const { key, managerKey, lockWaitsLeft, marked } of toNotify) {
+      try {
+        const text = buildManagerStopNotice({
+          stopper,
+          manager: managerKey ? nameOf(managerKey) : undefined,
+          managerIsStopper: managerKey !== undefined && managerKey === params.stopperKey,
+          stoppedAtMs: params.stoppedAtMs,
+          commandsEnded: reports.get(key)?.ended,
+          lockWaitsLeft,
+        });
+        await deps.recordStop({ sessionKey: key, text, idempotencyKey: `manager-stop:${key}:${params.stoppedAtMs}` });
+        // Running or idle: the halt knows who stopped it, which its run's end does not.
+        if (params.includeSelf && key === params.sessionKey && deps.tellManager) {
+          await deps
+            .tellManager({
+              sessionKey: key,
+              ...(params.stopperKey ? { stopperKey: params.stopperKey } : {}),
+              stoppedAtMs: params.stoppedAtMs,
+            })
+            .catch((error: unknown) => {
+              log.warn(
+                { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, error: String(error) },
+                "could not tell the stopped session's manager; the halt stands",
+              );
+            });
+        }
+        result.halted.push(key);
+        result.haltedSessions.push({ sessionKey: key, ...marked });
+      } catch (error) {
+        log.warn(
+          { evt: BRANCH_HALT_EVENTS.sessionFailed, session: key, root: params.sessionKey, error: String(error) },
+          "could not tell this session it was halted; the rest of the branch goes on",
+        );
+        result.failed.push(key);
+      }
+    }
+    log.info(
+      {
+        evt: BRANCH_HALT_EVENTS.halted,
+        root: params.sessionKey,
+        sessions: result.halted.length,
+        left: result.left.length,
+        wakes: result.wakesRemoved,
+        queued: result.queuedInputsDropped,
+        lockWaits: result.lockWaitsLeft,
+        commands: result.commandsEnded,
+        commandsNotEnded: result.commandsNotEnded.length,
+        failed: result.failed.length,
+      },
+      "a manager's stop halted its branch",
+    );
+    return result;
+  } finally {
+    markBeingHalted(halting, -1);
   }
-  log.info(
-    {
-      evt: BRANCH_HALT_EVENTS.halted,
-      root: params.sessionKey,
-      sessions: result.halted.length,
-      left: result.left.length,
-      wakes: result.wakesRemoved,
-      queued: result.queuedInputsDropped,
-      lockWaits: result.lockWaitsLeft,
-      commands: result.commandsEnded,
-      commandsNotEnded: result.commandsNotEnded.length,
-      failed: result.failed.length,
-    },
-    "a manager's stop halted its branch",
-  );
-  return result;
 }

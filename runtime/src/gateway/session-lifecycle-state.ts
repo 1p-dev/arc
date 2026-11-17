@@ -32,7 +32,15 @@ type LifecycleSessionShape = Pick<
 
 type PersistedLifecycleSessionShape = Pick<
   SessionEntry,
-  "updatedAt" | "status" | "startedAt" | "endedAt" | "runtimeMs" | "abortedLastRun" | "haltedAt" | "haltedBy"
+  | "updatedAt"
+  | "status"
+  | "startedAt"
+  | "endedAt"
+  | "runtimeMs"
+  | "abortedLastRun"
+  | "haltedAt"
+  | "haltedBy"
+  | "haltedWakes"
 >;
 
 export type GatewaySessionLifecycleSnapshot = Partial<LifecycleSessionShape>;
@@ -168,7 +176,7 @@ export function derivePersistedSessionLifecyclePatch(params: {
       ...(params.turnFrom ? { from: { sessionKey: params.turnFrom } } : {}),
       senderHalted: params.senderHalted === true,
     })
-      ? { haltedAt: undefined, haltedBy: undefined }
+      ? { haltedAt: undefined, haltedBy: undefined, haltedWakes: undefined }
       : {}),
   };
 }
@@ -287,7 +295,7 @@ export async function liftSessionHalt(params: { sessionKey: string; from: HaltLi
     sessionKey: loaded.canonicalKey,
     update: async (entry) => {
       lifted = liftsHalt({ entry, from: params.from, senderHalted });
-      return lifted ? { haltedAt: undefined, haltedBy: undefined } : null;
+      return lifted ? { haltedAt: undefined, haltedBy: undefined, haltedWakes: undefined } : null;
     },
   });
   return lifted;

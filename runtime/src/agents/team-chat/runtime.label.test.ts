@@ -152,23 +152,25 @@ describe("teammate action=start replacing a session in its position", () => {
       operations.push("claim");
       return params.claimFails
         ? { ok: false as const, message: "label already in use: release-notes-writer. Another session took it" }
-        : { ok: true as const, todos: 2 };
+        : { ok: true as const, todos: 2, wakes: [{ dueAtMs: 9, job: { name: "Timer: the deadline" } }] };
     });
     const inheritPins = vi.fn(async (_params: Record<string, unknown>) => {
       operations.push("inheritPins");
       return { carried: 3, notCarried: [{ kind: "file" as const, value: "arc/GONE.md", reason: "missing" }] };
     });
-    const settle = vi.fn(async (args: { todos: number; pins: { carried: number; notCarried: unknown[] } }) => {
-      operations.push("settle");
-      if (params.settleFails) {
-        throw new Error("lock store is locked");
-      }
-      return {
-        tookOver: { todos: args.todos, pins: args.pins.carried },
-        notMoved: { pins: args.pins.notCarried.length },
-        locksReleased: ["deploy-mai"],
-      };
-    });
+    const settle = vi.fn(
+      async (args: { todos: number; pins: { carried: number; notCarried: unknown[] }; wakes: unknown[] }) => {
+        operations.push("settle");
+        if (params.settleFails) {
+          throw new Error("lock store is locked");
+        }
+        return {
+          tookOver: { todos: args.todos, pins: args.pins.carried, timers: args.wakes.length },
+          notMoved: { pins: args.pins.notCarried.length },
+          locksReleased: ["deploy-mai"],
+        };
+      },
+    );
     const deliverSessionInput = vi.fn(async (_params: DeliverSessionInputParams) => ({
       deliveryId: "delivery-1",
       status: "queued" as const,
@@ -259,7 +261,7 @@ describe("teammate action=start replacing a session in its position", () => {
     expect(result.details).toMatchObject({
       status: "accepted",
       replaced: { sessionKey: "agent:worker:subagent:a2a-old", label: "release-notes-writer~s-old" },
-      tookOver: { todos: 2, pins: 3 },
+      tookOver: { todos: 2, pins: 3, timers: 1 },
       notMoved: { pins: 1 },
       locksReleased: ["deploy-mai"],
     });
@@ -270,6 +272,7 @@ describe("teammate action=start replacing a session in its position", () => {
       plan: planned,
       todos: 2,
       pins: { carried: 3 },
+      wakes: [{ dueAtMs: 9, job: { name: "Timer: the deadline" } }],
       newSessionKey: expect.stringMatching(/^agent:worker:subagent:a2a-/),
     });
   });
@@ -279,7 +282,11 @@ describe("teammate action=start replacing a session in its position", () => {
     const { execute, operations } = takeoverHarness({ plan: planned, settleFails: true });
     const result = await execute(start({ label: "release-notes-writer" }));
 
-    expect(result.details).toMatchObject({ status: "accepted", tookOver: { todos: 2, pins: 3 } });
+    expect(result.details).toMatchObject({
+      status: "accepted",
+      tookOver: { todos: 2, pins: 3, timers: 0 },
+      notMoved: { timers: 1 },
+    });
     expect(operations).not.toContain("sessions.delete");
     expect(operations).toContain("deliver");
   });

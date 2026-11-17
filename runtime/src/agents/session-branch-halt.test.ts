@@ -4,6 +4,7 @@ import type { SessionTreeNode } from "../sessions/session-subtree.js";
 import {
   buildManagerStopNotice,
   haltSessionBranch,
+  isSessionBeingHalted,
   quoteSessionName,
   type BranchHaltDeps,
 } from "./session-branch-halt.js";
@@ -27,7 +28,7 @@ const quietLog = (): TaggedLogger => ({ info: vi.fn(), warn: vi.fn() }) as unkno
 function harness(overrides: Partial<BranchHaltDeps> = {}) {
   const quieted: Array<{ sessionKey: string; haltedAtMs: number }> = [];
   const recorded: Array<{ sessionKey: string; text: string; idempotencyKey: string }> = [];
-  const marked: Array<{ sessionKey: string; haltedAt: number; haltedBy: string }> = [];
+  const marked: Array<{ sessionKey: string; haltedAt: number; haltedBy: string; wakes?: unknown[] }> = [];
   const commandsEndedFor: Array<{ sessionKey: string; haltedAt: number; haltedBy: string }> = [];
   const deps: BranchHaltDeps = {
     markHalted: async (sessionKey, halt) => {
@@ -92,6 +93,75 @@ describe("a manager's stop halts its branch", () => {
     expect(result.queuedInputsDropped).toBe(5);
     expect(recorded.map((entry) => entry.sessionKey)).toEqual([LEAD, WORKER, DONE, HARNESS, UNDER_HARNESS]);
     expect(recorded[0]?.idempotencyKey).toBe(`manager-stop:${LEAD}:${STOPPED_AT}`);
+  });
+
+  // Frank, 2026-11-17: the wakes a halt removes are kept beside the halt, so a
+  // session that takes the halted one's position over has them again.
+  it("keeps the wakes it removed on the halted session's row, and none on a session that had none", async () => {
+    const deadline = {
+      dueAtMs: STOPPED_AT + 600_000,
+      job: {
+        name: "Timer: the deadline",
+        enabled: true,
+        schedule: { kind: "at" as const, at: new Date(STOPPED_AT + 600_000).toISOString() },
+        sessionTarget: `session:${LEAD}` as const,
+        wakeMode: "now" as const,
+        payload: { kind: "sessionInput" as const, systemMessage: "Report.", uiMessage: "Report", maxRuns: 1 },
+      },
+    };
+    const { deps, marked } = harness({
+      quiet: async (sessionKey) =>
+        sessionKey === LEAD
+          ? { wakes: ["deadline"], removed: [deadline], queuedInputs: 0 }
+          : { wakes: [], queuedInputs: 1 },
+    });
+    await haltSessionBranch({
+      sessionKey: LEAD,
+      includeSelf: true,
+      stopperKey: MAIN,
+      targetManagerKey: MAIN,
+      stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
+      deps,
+    });
+
+    expect(marked.find((row) => row.sessionKey === LEAD)).toEqual({
+      sessionKey: LEAD,
+      haltedAt: STOPPED_AT,
+      haltedBy: MAIN,
+      wakes: [deadline],
+    });
+    expect(marked.find((row) => row.sessionKey === WORKER)).not.toHaveProperty("wakes");
+  });
+
+  // Review of the take-over's wakes, finding 4: a take-over waits until the
+  // halt has written each session's removed wakes on its row.
+  it("marks the sessions it is at work on until it is done, a failure included", async () => {
+    const during: boolean[] = [];
+    const { deps } = harness({
+      quiet: async (sessionKey) => {
+        during.push(isSessionBeingHalted(sessionKey), isSessionBeingHalted(LEAD));
+        return { wakes: [`timer-of-${sessionKey}`], queuedInputs: 0 };
+      },
+      markHalted: async (sessionKey) => {
+        if (sessionKey === WORKER) {
+          throw new Error("store is locked");
+        }
+      },
+    });
+    await haltSessionBranch({
+      sessionKey: LEAD,
+      includeSelf: true,
+      stopperKey: MAIN,
+      targetManagerKey: MAIN,
+      stoppedAtMs: STOPPED_AT,
+      stopped: new Set([LEAD]),
+      deps,
+    });
+
+    expect(during.length).toBeGreaterThan(0);
+    expect(during.every(Boolean)).toBe(true);
+    expect([LEAD, WORKER, DONE, HARNESS].map(isSessionBeingHalted)).toEqual([false, false, false, false]);
   });
 
   // Arc lane F review, finding 2: below the first level the stopper is not the

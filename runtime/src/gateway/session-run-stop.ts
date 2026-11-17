@@ -1,6 +1,8 @@
 import type { AbortReason } from "../agents/abort-reason.js";
 import type { SessionQuieted } from "../agents/session-branch-halt.js";
+import type { HaltedWake } from "../agents/session-wakes.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import type { WakesTakenOver } from "./session-wake-jobs.js";
 
 /**
  * What a manager's stop does to a session that only the gateway can do, from
@@ -46,6 +48,18 @@ export type SessionStopper = {
    * nothing while one is set (`agents/session-end-notice.ts`).
    */
   wakesOf?: (sessionKey: string) => Promise<string[]>;
+  /**
+   * What the halt took, given back to the session that takes the halted
+   * one's position over (`agents/team-chat/position-takeover.ts`): the wakes
+   * its halt removed, set again, and the live wakes of one that ended without
+   * a halt, moved (`session-wake-jobs.ts`). The gateway always gives it;
+   * the stand-ins tests register for a halt need not.
+   */
+  takeOverWakes?: (params: {
+    fromKey: string;
+    toKey: string;
+    halted: readonly HaltedWake[];
+  }) => Promise<WakesTakenOver>;
 };
 
 const state = resolveGlobalSingleton<{ stopper?: SessionStopper }>(Symbol.for("player-one.sessionRunStop"), () => ({}));
@@ -87,6 +101,28 @@ export async function quietGatewaySession(sessionKey: string, haltedAtMs: number
 /** The wakes this session set, untouched; none when no gateway is up. */
 export async function gatewaySessionWakes(sessionKey: string): Promise<string[]> {
   return (await state.stopper?.wakesOf?.(sessionKey)) ?? [];
+}
+
+/**
+ * Give the session that took a position over its last holder's wakes. With no
+ * gateway up nothing can be scheduled, so every wake its halt removed is
+ * handed back as not passed on, for the new session to set itself.
+ */
+export async function takeOverGatewaySessionWakes(params: {
+  fromKey: string;
+  toKey: string;
+  halted: readonly HaltedWake[];
+}): Promise<WakesTakenOver> {
+  return (
+    (await state.stopper?.takeOverWakes?.(params)) ?? {
+      set: [],
+      rebound: [],
+      passed: [],
+      failed: [...params.halted],
+      stuck: [],
+      liveUnread: true,
+    }
+  );
 }
 
 /** Queue the manager's stop notice for this session; nothing when no gateway is up. */

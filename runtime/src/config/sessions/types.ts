@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { Skill } from "@earendil-works/pi-coding-agent/core/skills";
+import type { HaltedWake } from "../../agents/session-wakes.js";
 import type { ChatType } from "../../channels/chat-type.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
 import type { TeamChatDisplayMode } from "../../infra/team-chat-display.js";
@@ -541,6 +542,14 @@ export type SessionEntry = {
    * (`merge-load-state.ts`).
    */
   lastReportedAt?: number;
+  /**
+   * The wakes that halt removed, each as it can be set again
+   * (`agents/session-wakes.ts`), so a session that takes this one's position
+   * over has them again: the take-over takes them off this row in the claim's
+   * own write. Cleared with the halt when the halt is lifted, since a resumed
+   * session sets its own wakes again.
+   */
+  haltedWakes?: HaltedWake[];
   /**
    * Arc's team: the id of the team this session is a member of, a short slug
    * the manager that leads that team made (`sessions/arc-team.ts`). Written by

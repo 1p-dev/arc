@@ -18,11 +18,13 @@ import type { PlannedLabelTakeover } from "./label-takeover.js";
 
 const append = vi.fn();
 const releaseLocks = vi.fn();
+const takeOverWakes = vi.fn();
 
-const { describePositionTakeOver, settlePositionTakeOver } = await import("./position-takeover.js");
+const { settlePositionTakeOver } = await import("./position-takeover.js");
+const { describePositionTakeOver } = await import("./position-takeover-entry.js");
 
 const settle = (params: Omit<Parameters<typeof settlePositionTakeOver>[0], "deps">) =>
-  settlePositionTakeOver({ ...params, deps: { appendEntry: append, releaseLocks } });
+  settlePositionTakeOver({ ...params, deps: { appendEntry: append, releaseLocks, takeOverWakes } });
 
 const PLAN: PlannedLabelTakeover = {
   kind: "planned",
@@ -43,6 +45,8 @@ beforeEach(() => {
   append.mockResolvedValue({ ok: true });
   releaseLocks.mockReset();
   releaseLocks.mockResolvedValue({ released: [], left: [] });
+  takeOverWakes.mockReset();
+  takeOverWakes.mockResolvedValue({ set: [], rebound: [], passed: [], failed: [], stuck: [] });
 });
 
 describe("describePositionTakeOver: what the new session is told", () => {
@@ -79,7 +83,7 @@ describe("describePositionTakeOver: what the new session is told", () => {
   it("says plainly when there was nothing to pass on", () => {
     const text = describePositionTakeOver({ plan: PLAN, todos: 0, pins: { carried: 0, notCarried: [] } });
 
-    expect(text).toContain("It had no open todo items or pins to pass on.");
+    expect(text).toContain("It had no open todo items, pins or timers to pass on.");
   });
 
   it("says when the holder's pins could not be read", () => {
@@ -102,7 +106,7 @@ describe("settlePositionTakeOver: the old holder's locks", () => {
 
     expect(releaseLocks).toHaveBeenCalledWith(PLAN.holderKey);
     expect(report).toEqual({
-      tookOver: { todos: 0, pins: 0 },
+      tookOver: { todos: 0, pins: 0, timers: 0 },
       locksReleased: ["deploy-mai", "test-runner"],
       lockWaitsLeft: ["release-train"],
     });
@@ -137,7 +141,7 @@ describe("settlePositionTakeOver: the old holder's locks", () => {
     releaseLocks.mockRejectedValue(new Error("database is locked"));
     const report = await settle({ plan: PLAN, newSessionKey: NEW, todos: 1, pins: { carried: 0, notCarried: [] } });
 
-    expect(report).toEqual({ tookOver: { todos: 1, pins: 0 }, locksReleased: "failed" });
+    expect(report).toEqual({ tookOver: { todos: 1, pins: 0, timers: 0 }, locksReleased: "failed" });
     expect(String(append.mock.calls[0]?.[0]?.text)).toContain("Its locks could not all be released");
   });
 
@@ -197,6 +201,100 @@ describe("settlePositionTakeOver: the old holder's locks", () => {
   });
 });
 
+// Frank, 2026-11-17: in test 3 a halt removed the wake a manager had set for
+// its deadline, and nothing told its replacement a deadline existed.
+describe("settlePositionTakeOver: the old holder's wakes", () => {
+  const wake = (name: string, dueAtMs: number, text: string) => ({
+    dueAtMs,
+    job: {
+      name,
+      enabled: true,
+      schedule: { kind: "at" as const, at: new Date(dueAtMs).toISOString() },
+      sessionTarget: `session:${PLAN.holderKey}` as const,
+      wakeMode: "now" as const,
+      payload: { kind: "sessionInput" as const, systemMessage: text, uiMessage: name, maxRuns: 1 },
+    },
+  });
+  const DUE = Date.UTC(2026, 11, 1, 9, 0, 0);
+  const deadline = wake("Timer: the deadline", DUE, "The release notes are due: report to the lead.");
+  const missed = wake("Timer: the stand-up", DUE - 86_400_000, "Write the stand-up note.");
+  const lost = wake("Timer: the review", DUE + 3_600_000, "Check the review.");
+  const live = wake("Timer: the follow-up", DUE + 7_200_000, "Follow the worker up.");
+  const stuck = wake("Timer: the reminder", DUE + 10_800_000, "Remind the lead.");
+
+  it("hands the halt's wakes on, counts those set and moved, lists those passed, and names those that could not be set", async () => {
+    takeOverWakes.mockResolvedValue({
+      set: [deadline],
+      rebound: [live],
+      passed: [missed],
+      failed: [lost],
+      stuck: [stuck],
+    });
+    const report = await settle({
+      plan: PLAN,
+      newSessionKey: NEW,
+      todos: 0,
+      pins: { carried: 0, notCarried: [] },
+      wakes: [deadline, missed, lost],
+    });
+
+    expect(takeOverWakes).toHaveBeenCalledWith({
+      fromKey: PLAN.holderKey,
+      toKey: NEW,
+      halted: [deadline, missed, lost],
+    });
+    expect(report).toEqual({
+      tookOver: { todos: 0, pins: 0, timers: 2 },
+      notMoved: { timers: 2 },
+      timersPassed: [{ name: "Timer: the stand-up", dueAt: new Date(DUE - 86_400_000).toISOString() }],
+    });
+    const text = String(append.mock.calls[0]?.[0]?.text);
+    expect(text).toContain("From it you have 2 timers it had set, now set for you.");
+    expect(text).toContain(
+      `1 of its timers came due while the position was empty and did not fire: due ${new Date(DUE - 86_400_000).toISOString()}: "Write the stand-up note."`,
+    );
+    expect(text).toContain(
+      `1 of its timers could not be set for you; set them again yourself (timer, or oc_cron for a task): due ${new Date(DUE + 3_600_000).toISOString()}: "Check the review."`,
+    );
+    expect(text).toContain(
+      `1 of its timers could not be moved and are still set for it, so they wake it, not you: due ${new Date(DUE + 10_800_000).toISOString()}: "Remind the lead."`,
+    );
+    // The wakes not set are the only copy left: kept whole in the entry's data.
+    expect(append.mock.calls[0]?.[0]?.data).toMatchObject({ timersNotSet: [lost] });
+  });
+
+  it("tells a repeating timer's cadence and the callbacks it had left", async () => {
+    const polling = {
+      ...deadline,
+      job: {
+        ...deadline.job,
+        schedule: { kind: "every" as const, everyMs: 300_000 },
+        payload: { ...deadline.job.payload, maxRuns: 4 },
+      },
+    };
+    takeOverWakes.mockResolvedValue({ set: [], rebound: [], passed: [], failed: [polling], stuck: [] });
+    await settle({ plan: PLAN, newSessionKey: NEW, todos: 0, pins: { carried: 0, notCarried: [] }, wakes: [polling] });
+
+    expect(String(append.mock.calls[0]?.[0]?.text)).toContain(", every 300 s, 4 callbacks left: ");
+  });
+
+  it("names every wake the halt removed when the scheduler cannot be reached, for the new session to set itself", async () => {
+    takeOverWakes.mockRejectedValue(new Error("cron store is locked"));
+    const report = await settle({
+      plan: PLAN,
+      newSessionKey: NEW,
+      todos: 0,
+      pins: { carried: 0, notCarried: [] },
+      wakes: [deadline],
+    });
+
+    expect(report).toEqual({ tookOver: { todos: 0, pins: 0, timers: 0 }, notMoved: { timers: 1 } });
+    const text = String(append.mock.calls[0]?.[0]?.text);
+    expect(text).toContain("The release notes are due: report to the lead.");
+    expect(text).toContain("Its own timers could not be read");
+  });
+});
+
 describe("settlePositionTakeOver: the result's counts, and the entry", () => {
   it("counts what came and what did not, and writes one entry for the new session", async () => {
     const report = await settle({
@@ -206,7 +304,7 @@ describe("settlePositionTakeOver: the result's counts, and the entry", () => {
       pins: { carried: 1, notCarried: [{ kind: "skill", value: "gone", reason: "No skill named gone." }] },
     });
 
-    expect(report).toEqual({ tookOver: { todos: 2, pins: 1 }, notMoved: { pins: 1 } });
+    expect(report).toEqual({ tookOver: { todos: 2, pins: 1, timers: 0 }, notMoved: { pins: 1 } });
     expect(append).toHaveBeenCalledTimes(1);
     expect(append.mock.calls[0]?.[0]).toMatchObject({
       sessionKey: NEW,
@@ -224,7 +322,7 @@ describe("settlePositionTakeOver: the result's counts, and the entry", () => {
       pins: { carried: 0, notCarried: [], unreadable: true },
     });
 
-    expect(report).toEqual({ tookOver: { todos: 1, pins: 0 }, notMoved: { pins: "unreadable" } });
+    expect(report).toEqual({ tookOver: { todos: 1, pins: 0, timers: 0 }, notMoved: { pins: "unreadable" } });
   });
 
   it("passes on the 64 KB warning when the copies took the pins past it", () => {
@@ -245,7 +343,7 @@ describe("settlePositionTakeOver: the result's counts, and the entry", () => {
       pins: { carried: 0, notCarried: [] },
     });
 
-    expect(report).toEqual({ tookOver: { todos: 0, pins: 0 } });
+    expect(report).toEqual({ tookOver: { todos: 0, pins: 0, timers: 0 } });
   });
 
   // The label has passed by then: a start undone now would leave the position empty.
@@ -256,6 +354,6 @@ describe("settlePositionTakeOver: the result's counts, and the entry", () => {
     arrange();
     await expect(
       settle({ plan: PLAN, newSessionKey: NEW, todos: 1, pins: { carried: 0, notCarried: [] } }),
-    ).resolves.toEqual({ tookOver: { todos: 1, pins: 0 } });
+    ).resolves.toEqual({ tookOver: { todos: 1, pins: 0, timers: 0 } });
   });
 });

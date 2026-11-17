@@ -741,6 +741,9 @@ async function haltStoppedBranch(params: {
         await SessionStore.update(storePath, key, async (current) => {
           current.haltedAt = halt.haltedAt;
           current.haltedBy = halt.haltedBy;
+          if (halt.wakes?.length) {
+            current.haltedWakes = [...(current.haltedWakes ?? []), ...halt.wakes];
+          }
           return current;
         });
       },

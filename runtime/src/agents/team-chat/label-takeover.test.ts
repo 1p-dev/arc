@@ -327,6 +327,16 @@ describe("planLabelTakeover: decides before anything is created, and moves nothi
     });
   });
 
+  // Review of the take-over's wakes, finding 4: until the halt has written the
+  // wakes it removed on the holder's row, the position does not pass.
+  it("a holder a halt is still at work on keeps its position, and the starter is told to try again", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const result = await plan(MANAGER, { isBeingHalted: (key) => key === OLD_WORKER });
+
+    expect(result).toMatchObject({ kind: "refused" });
+    expect((result as { message: string }).message).toContain("is being halted right now");
+  });
+
   // Review of lane D, finding 8.
   it("a store that cannot be read never reads as a free label: the start fails", async () => {
     seedWorkerStore({ [OLD_WORKER]: ENDED });
@@ -346,7 +356,7 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
     seedWorkerStore({ [OLD_WORKER]: ENDED });
     const takeover = await plannedAndCreated();
 
-    expect(await claim(takeover)).toEqual({ ok: true, todos: 0 });
+    expect(await claim(takeover)).toEqual({ ok: true, todos: 0, wakes: [] });
     expect(labelOf(OLD_WORKER)).toBe("release-writer~s-old");
     expect(labelOf(NEW_WORKER)).toBe(LABEL);
   });
@@ -394,6 +404,15 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
     expect(holderBefore).toBe(LABEL);
     expect(labelOf(OLD_WORKER)).toBe(holderLabel);
     expect(labelOf(NEW_WORKER)).not.toBe(LABEL);
+  });
+
+  it("refused, moving nothing, when a halt reaches the holder between the plan and the claim", async () => {
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, todos: { revision: 1, updatedAt: 1, items: [] } } });
+    const takeover = await plannedAndCreated();
+    const result = await claim(takeover, { isBeingHalted: (key) => key === OLD_WORKER });
+
+    expect((result as { message: string }).message).toContain("is being halted right now");
+    expect(labelOf(OLD_WORKER)).toBe(LABEL);
   });
 
   it("refused, moving nothing, when the holder's run is live again at the claim", async () => {
@@ -451,7 +470,7 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
       seedWorkerStore({ [OLD_WORKER]: { ...ENDED, todos: TODOS } });
       const takeover = await plannedAndCreated();
 
-      expect(await claim(takeover, { now: () => 50 })).toEqual({ ok: true, todos: 2 });
+      expect(await claim(takeover, { now: () => 50 })).toEqual({ ok: true, todos: 2, wakes: [] });
       expect(todosOf(NEW_WORKER)).toEqual({
         revision: 1,
         updatedAt: 50,
@@ -497,7 +516,7 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
         claimLabelFromHolder({ cfg, plan: second, newSessionKey: SECOND, deps: deps() }),
       ]);
 
-      expect(results.filter((result) => result.ok)).toEqual([{ ok: true, todos: 2 }]);
+      expect(results.filter((result) => result.ok)).toEqual([{ ok: true, todos: 2, wakes: [] }]);
       const winner = results[0]?.ok ? NEW_WORKER : SECOND;
       const loser = winner === NEW_WORKER ? SECOND : NEW_WORKER;
       expect(labelOf(winner)).toBe(LABEL);
@@ -505,6 +524,29 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
       expect(todosOf(loser)).toBeUndefined();
       expect(todosOf(OLD_WORKER)?.items.map((item) => item.id)).toEqual(["t2"]);
     });
+  });
+
+  // Frank, 2026-11-17: a halt keeps the wakes it removed on the row; the
+  // claim takes them off it, so they are set again for one new session only.
+  it("takes the wakes the holder's halt removed off its row, for the new session, once", async () => {
+    const wake = {
+      dueAtMs: 99,
+      job: {
+        name: "Timer: the deadline",
+        enabled: true,
+        schedule: { kind: "at" as const, at: "2026-11-17T10:00:00.000Z" },
+        sessionTarget: `session:${OLD_WORKER}` as const,
+        wakeMode: "now" as const,
+        payload: { kind: "sessionInput" as const, systemMessage: "Report.", uiMessage: "Report", maxRuns: 1 },
+      },
+    };
+    seedWorkerStore({ [OLD_WORKER]: { ...ENDED, haltedAt: 5, haltedBy: MANAGER, haltedWakes: [wake] } });
+    const takeover = await plannedAndCreated();
+
+    expect(await claim(takeover)).toEqual({ ok: true, todos: 0, wakes: [wake] });
+    expect(getSessionEntry(storePath(), OLD_WORKER)?.haltedWakes).toBeUndefined();
+    expect(getSessionEntry(storePath(), OLD_WORKER)?.haltedAt).toBe(5);
+    expect(await claim(takeover)).toMatchObject({ ok: false });
   });
 
   it("only labels are written: the label lookup still finds exactly the new session", async () => {

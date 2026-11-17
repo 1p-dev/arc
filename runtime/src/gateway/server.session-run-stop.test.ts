@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { __testing as sessionRunStop, quietGatewaySession } from "./session-run-stop.js";
+import { __testing as sessionRunStop, quietGatewaySession, takeOverGatewaySessionWakes } from "./session-run-stop.js";
 import { getFreePort, installGatewayTestHooks, startGatewayServer } from "./test-helpers.js";
 
 installGatewayTestHooks();
@@ -18,8 +18,18 @@ describe("the gateway's stop for a session's runs", () => {
       // The halt quiets a session through the gateway's own scheduler and queue (arc lane F).
       await expect(quietGatewaySession("agent:main:subagent:nothing-scheduled", Date.now())).resolves.toEqual({
         wakes: [],
+        removed: [],
         queuedInputs: 0,
       });
+      // A take-over gives the halt's wakes back through the same scheduler: with
+      // nothing to pass on, nothing is unread or left behind.
+      await expect(
+        takeOverGatewaySessionWakes({
+          fromKey: "agent:main:subagent:nothing-scheduled",
+          toKey: "agent:main:subagent:its-replacement",
+          halted: [],
+        }),
+      ).resolves.toEqual({ set: [], rebound: [], passed: [], failed: [], stuck: [] });
     } finally {
       await server.close({ reason: "session run stop test complete" });
     }

@@ -343,6 +343,39 @@ describe("stopping a session by its key, as worker_cancel does", () => {
     }
   });
 
+  // Frank, 2026-11-17: the wakes a halt removes are kept on the halted row, so
+  // a session that takes the position over has them again.
+  it("keeps on the halted row the wakes the halt removed", async () => {
+    const deadline = {
+      dueAtMs: 9,
+      job: {
+        name: "Timer: the deadline",
+        enabled: true,
+        schedule: { kind: "at" as const, at: "2026-12-01T09:00:00.000Z" },
+        sessionTarget: `session:${WORKER}` as const,
+        wakeMode: "now" as const,
+        payload: { kind: "sessionInput" as const, systemMessage: "Report.", uiMessage: "Report", maxRuns: 1 },
+      },
+    };
+    const release = registerSessionStopper({
+      stopRuns: () => [],
+      cancelHarnessTurn: () => false,
+      quiet: async (sessionKey) =>
+        sessionKey === WORKER
+          ? { wakes: ["deadline"], removed: [deadline], queuedInputs: 0 }
+          : { wakes: [], queuedInputs: 0 },
+      recordStop: async () => {},
+    });
+    try {
+      await stopSessionByKey({ cfg, sessionKey: WORKER, stopperKey: MANAGER });
+
+      expect(rowOf(WORKER)).toMatchObject({ haltedBy: MANAGER, haltedWakes: [deadline] });
+      expect(rowOf(HELPER)?.haltedWakes).toBeUndefined();
+    } finally {
+      release();
+    }
+  });
+
   it("cuts a turn a later message started, after the worker's registry run had ended", async () => {
     const worker = getSubagentRunByChildSessionKey(WORKER);
     if (!worker) {

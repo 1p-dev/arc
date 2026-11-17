@@ -20,6 +20,7 @@ import type { PlacementAnswer, PlacementRequest, TeamRef } from "../../teams/pla
 import type { Team } from "../../teams/types.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
+import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
 import type {
@@ -462,6 +463,7 @@ async function createTeamChatSession(params: {
   let pins: HandOverNotes | undefined;
   let inherited: PinsInherited | undefined;
   let todosMoved = 0;
+  let wakesTaken: HaltedWake[] = [];
   try {
     await params.deps.callGateway({
       method: "sessions.create",
@@ -588,6 +590,7 @@ async function createTeamChatSession(params: {
         throw new Error(claimed.message);
       }
       todosMoved = claimed.todos;
+      wakesTaken = claimed.wakes;
     }
   } catch (error) {
     if (created) {
@@ -621,10 +624,14 @@ async function createTeamChatSession(params: {
         newSessionKey: params.oriented.recipientSessionKey,
         todos: todosMoved,
         pins: inherited ?? { carried: 0, notCarried: [] },
+        wakes: wakesTaken,
       });
     } catch (error) {
       // What moved still moved: the result says so, from what this start knows.
-      takenOver = { tookOver: { todos: todosMoved, pins: inherited?.carried ?? 0 } };
+      takenOver = {
+        tookOver: { todos: todosMoved, pins: inherited?.carried ?? 0, timers: 0 },
+        ...(wakesTaken.length > 0 ? { notMoved: { timers: wakesTaken.length } } : {}),
+      };
       log.warn("team chat: a take-over was not settled", {
         evt: "position-takeover-not-settled",
         newSession: params.oriented.recipientSessionKey,
