@@ -1,104 +1,66 @@
 import { describe, expect, it } from "vitest";
-import {
-  copyChoiceOf,
-  copyCountsLine,
-  copyDefaultProjects,
-  copyIntoNotes,
-  copyIntoReason,
-  copyPartial,
-  copyPercent,
-  copyStatusLine,
-  copyTargetFor,
-  filesCount,
-} from "@/lib/memory-copy";
-import type { CopyProgress } from "@/gateway/memoryAccountsApi";
+import type { CopyProgress, MemoryAccountsAnswer } from "@/gateway/memoryAccountsApi";
+import { copyPartial, copyPillText, copyProviderName, copyStatusLine, copyTone, filesCount } from "@/lib/memory-copy";
 
-/** The words and rules of the Copy dialog that are not worth a render: what a provider counts, where Start sends the files, how far it got. */
+/**
+ * What a Memory Space's page says about its latest copy (memory-space-providers, section 07): the provider the Copy to
+ * button is named for, read from what the runtime says takes a copy, and the status pill's words, counting the files a
+ * copy that picked up found already there.
+ */
 
-const copy = (state: CopyProgress["state"], extra: Partial<CopyProgress> = {}): CopyProgress => ({
-  id: "c", space: "recipes", account: "a", state, sent: 3, received: 0, total: 12, refused: [], left: [], startedAt: 1, ...extra,
-});
+const TAKES = { serves: ["notes"], hitOpens: "file-lines", dateFilter: false, sleep: "provider", sharesWith: [], copiesOut: false, copiesIn: true, meters: [] } as const;
+const GIVES = { ...TAKES, copiesOut: true, copiesIn: false };
 
-describe("what the provider counts", () => {
-  it("says it in quantities and the provider's own units, from the meters it declares", () => {
-    expect(copyCountsLine("Fold", ["search", "read", "index", "storage"], 12)).toBe(
-      "Fold counts the indexing of 12 files now, and searches, reads and storage afterwards, in its own units.",
-    );
-    expect(copyCountsLine("Fold", ["index"], 1)).toBe("Fold counts the indexing of 1 file, in its own units.");
-    expect(copyCountsLine("Fold", ["search", "save"], 5)).toBe("Fold counts searches and saves on its bill, in its own units.");
-  });
+function answer(over: Partial<MemoryAccountsAnswer>): MemoryAccountsAnswer {
+  return { accounts: [], providers: [], memories: [], ...over } as MemoryAccountsAnswer;
+}
 
-  it("says nothing for a provider that counts nothing, and passes a meter it has no word for through", () => {
-    expect(copyCountsLine("Fold Community", [], 12)).toBeNull();
-    expect(copyCountsLine("Fold", ["tokens"], 2)).toBe("Fold counts tokens on its bill, in its own units.");
+function copy(over: Partial<CopyProgress>): CopyProgress {
+  return { id: "c-1", space: "recipes", account: "acct-1", state: "running", sent: 0, skipped: 0, received: 0, total: 12, refused: [], left: [], startedAt: 1, ...over };
+}
+
+describe("the provider Copy to is named for", () => {
+  it("is an added account's that takes a copy, else one the runtime offers, and none when nothing takes one", () => {
+    const own = { id: "own", own: true, providerName: "Fold Community", declares: GIVES };
+    const fold = { id: "acct-1", own: false, providerName: "Fold", declares: TAKES };
+    expect(copyProviderName(answer({ accounts: [own, fold] as never }))).toBe("Fold");
+    expect(copyProviderName(answer({ accounts: [own] as never, providers: [{ id: "fold-cloud", name: "Fold", declares: TAKES }] as never }))).toBe("Fold");
+    expect(copyProviderName(answer({ accounts: [own] as never, providers: [{ id: "x", name: "Other", declares: GIVES }] as never }))).toBeUndefined();
+    expect(copyProviderName(undefined)).toBeUndefined();
   });
 });
 
-describe("where Start sends the files", () => {
-  const resume = { target: { kind: "resume", space: "recipes-fold" } } as const;
-  const fresh = { target: { kind: "new", title: "Recipes", purpose: "" } } as const;
-
-  it("passes the plan's space to pick up in, the chosen space for an existing one, and nothing for a new space", () => {
-    expect(copyTargetFor("resume", resume, "")).toBe("recipes-fold");
-    expect(copyTargetFor("existing", fresh, "launch-notes")).toBe("launch-notes");
-    expect(copyTargetFor("new", resume, "launch-notes")).toBeUndefined();
-    expect(copyTargetFor("existing", fresh, "")).toBeUndefined();
+describe("the status pill's words", () => {
+  it("counts what a running copy has dealt with, the files already there among them", () => {
+    const picking = copy({ sent: 3, skipped: 5, refused: [{ path: "inbox/keys.md", why: "Fold found what looks like a credential in the file and did not keep it." }] });
+    expect(copyPillText(picking, "Fold")).toBe("Copying to Fold: 9 of 12");
+    expect(copyStatusLine(picking, "Fold")).toBe("3 of 12 files sent to Fold, 5 already there, 1 refused.");
+    expect(copyTone(picking)).toBe("info");
+    expect(copyPillText(copy({ total: 0 }), "Fold")).toBe("Copying to Fold");
   });
 
-  it("opens on picking up when the plan offers it, else on a new space", () => {
-    expect(copyChoiceOf(resume)).toBe("resume");
-    expect(copyChoiceOf(fresh)).toBe("new");
-    expect(copyChoiceOf({ target: { kind: "existing", space: "x" } })).toBe("existing");
-  });
-});
-
-describe("the new space's projects and the spaces it may fill", () => {
-  it("starts as the original's projects, keeping only those that exist, and none while they are unread", () => {
-    expect(copyDefaultProjects(["p-1", "gone", "p-2"], [{ id: "p-1" }, { id: "p-2" }])).toEqual(["p-1", "p-2"]);
-    expect(copyDefaultProjects(null, [{ id: "p-1" }])).toEqual([]);
+  it("says done, and warns when the provider holds fewer files than there were", () => {
+    const done = copy({ state: "done", sent: 12, received: 12 });
+    expect(copyPillText(done, "Fold")).toBe("Copied to Fold");
+    expect(copyTone(done)).toBe("success");
+    const partial = copy({ state: "done", sent: 12, received: 10 });
+    expect(copyPartial(partial)).toBe(true);
+    expect(copyPillText(partial, "Fold")).toBe("Copied to Fold, some files missing");
+    expect(copyTone(partial)).toBe("warning");
   });
 
-  it("refuses a space held below Contributor, with the level in words", () => {
-    expect(copyIntoReason("read")).toBe("You hold the Viewer level on it, and adding files needs Contributor or above.");
-    expect(copyIntoReason("contribute")).toBeNull();
-    expect(copyIntoReason(undefined)).toBeNull();
-  });
-});
-
-describe("what stands in the way of copying into a space", () => {
-  const refusal = "That space is already reached here by Handbook (fold:handbook).";
-  it("is the runtime's sentence for a space another source or account reaches, a note for one this account connects, nothing for a free one", () => {
-    expect(copyIntoNotes({ level: "contribute", connectedHere: [{ sourceId: "s", name: "Handbook", ref: "fold:handbook", manual: true, refusal }] }, "acct")).toEqual({ reason: refusal, note: null });
-    expect(
-      copyIntoNotes({ level: "admin", connectedHere: [{ sourceId: "s", name: "Mine", ref: "fold:mine", manual: false, account: { id: "acct", name: "Fold" }, refusal: "unused" }] }, "acct"),
-    ).toEqual({ reason: null, note: "Already connected here as Mine. The copy sets where it is used to the projects chosen under Used in." });
-    expect(copyIntoNotes({ level: "contribute" }, "acct")).toEqual({ reason: null, note: null });
-    // A level too low is said first.
-    expect(copyIntoNotes({ level: "read" }, "acct").reason).toContain("Viewer");
-  });
-});
-
-describe("how far a copy has got", () => {
-  it("counts refused files with the sent ones, and calls a done copy partial when fewer arrived than were sent", () => {
-    expect(copyPercent({ sent: 4, total: 10, refused: [{}, {}] })).toBe(60);
-    expect(copyPartial({ state: "done", received: 9, total: 10 })).toBe(true);
-    expect(copyPartial({ state: "done", received: 10, total: 10 })).toBe(false);
-    expect(copyPartial({ state: "failed", received: 0, total: 10 })).toBe(false);
+  it("says a copy stopped or was interrupted, and that main picks it up from Copy to", () => {
+    const failed = copy({ state: "failed", sent: 7, error: "Fold refused the token." });
+    expect(copyPillText(failed, "Fold")).toBe("Copy to Fold stopped");
+    expect(copyStatusLine(failed, "Fold")).toBe("Fold refused the token. 7 of 12 files were sent. Ask main to pick it up: Copy to Fold opens a chat.");
+    const cut = copy({ state: "interrupted", sent: 7, skipped: 2 });
+    expect(copyPillText(cut, "Fold")).toBe("Copy to Fold interrupted");
+    expect(copyStatusLine(cut, "Fold")).toContain("after 7 of 12 files, 2 already there");
+    expect(copyTone(cut)).toBe("warning");
   });
 
-  it("reads the share sent, held at 100, and 0 until the runtime has counted the files", () => {
-    expect(copyPercent({ sent: 6, total: 12 })).toBe(50);
-    expect(copyPercent({ sent: 14, total: 12 })).toBe(100);
-    expect(copyPercent({ sent: 0, total: 0 })).toBe(0);
-  });
-
-  it("says each ending in the brief's words", () => {
-    expect(copyStatusLine(copy("interrupted"), "Fold")).toBe("Interrupted. Start again to pick up where it stopped.");
-    expect(copyStatusLine(copy("running"), "Fold")).toBe("3 of 12 files sent to Fold.");
-    expect(copyStatusLine(copy("running", { total: 0, sent: 0 }), "Fold")).toBe("Getting the files ready.");
-    expect(copyStatusLine(copy("done", { received: 12 }), "Fold")).toBe("All 12 files are at Fold, with the same bytes.");
-    expect(copyStatusLine(copy("done", { received: 10 }), "Fold")).toBe("Fold holds 10 of 12 files with the same bytes.");
-    expect(copyStatusLine(copy("failed"), "Fold")).toBe("3 of 12 files were sent before it stopped.");
+  it("counts one file and many", () => {
     expect(filesCount(1)).toBe("1 file");
+    expect(filesCount(1200)).toBe(`${(1200).toLocaleString()} files`);
   });
 });

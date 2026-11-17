@@ -1,8 +1,10 @@
 /**
- * Screenshots of the Copy to Fold action (`gallery-memory-copy.html`): the Memory Space's page with the action in its header,
- * and the dialog as the plan, running, done, failed and interrupted, and the plan that picks up where a copy stopped, light and
- * dark, at a desktop width and at 390 px on a touch device. Each shot logs what a person would notice: sideways scroll, page
- * errors, whether the dialog's body scrolls and touch targets under 44 px on the phone. Run vite from `ui/` on a free port, then:
+ * Screenshots of Copy to Fold on a Memory Space's page (`gallery-memory-copy.html`): the page's header with the Copy to
+ * button and the pill saying how the latest copy stands (none, running, done, done with files missing, failed,
+ * interrupted), and where the button lands (a chat with main, given the request and the memory-migration skill), light
+ * and dark, at a desktop width and at 390 px on a touch device. Each shot logs what a person would notice: sideways
+ * scroll, page errors, the pill's words and touch targets under 44 px on the phone. Run vite from `ui/` on a free port,
+ * then:
  *
  *   node dev-cards/gallery-memory-copy.shoot.mjs http://127.0.0.1:3434 /path/to/out
  *
@@ -32,7 +34,7 @@ let failures = 0;
 
 async function measure(page, touch) {
   return page.evaluate((touch) => {
-    const roots = [...document.querySelectorAll("[data-copy-dialog], [data-copy-action]")];
+    const roots = [...document.querySelectorAll("[data-copy-action]")];
     const small = [];
     if (touch) {
       for (const el of roots.flatMap((root) => [root, ...root.querySelectorAll('button, a[href], input, [role="radio"], [role="checkbox"]')])) {
@@ -49,11 +51,9 @@ async function measure(page, touch) {
         if (h < 43.5) small.push(`${el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 40)}: ${Math.round(box.width)}x${Math.round(h)}`);
       }
     }
-    const body = document.querySelector("[data-copy-step] > .overflow-y-auto");
     return {
       pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
-      step: document.querySelector("[data-copy-step]")?.getAttribute("data-copy-step") ?? null,
-      bodyScrolls: body ? body.scrollHeight - body.clientHeight : null,
+      pill: document.querySelector("[data-copy-status]")?.textContent ?? null,
       small,
     };
   }, touch);
@@ -82,13 +82,10 @@ for (const theme of ["light", "dark"]) {
     page.on("pageerror", (error) => errors.push(String(error)));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     const tag = `copy-${name}-${theme}`;
-    const shoot = async (label, tall = 0) => {
-      // A phone's sheet is as tall as the window under the top row, so a whole step is the window made tall enough for it.
-      if (tall && touch) await page.setViewportSize({ width, height: tall });
+    const shoot = async (label) => {
       await settle(page);
       await page.screenshot({ path: path.join(out, `${tag}-${label}.png`) });
       const facts = await measure(page, touch);
-      if (tall && touch) await page.setViewportSize({ width, height });
       if (facts.pageOverflow > 0 || facts.small.length > 0 || errors.length > 0) failures += 1;
       console.log(JSON.stringify({ shot: `${tag}-${label}`, ...facts, errors: errors.splice(0) }));
     };
@@ -97,35 +94,14 @@ for (const theme of ["light", "dark"]) {
       await page.locator("[data-copy-action]").waitFor();
     };
     try {
-      await open("plan");
-      await shoot("page-action");
-
-      await page.locator("[data-copy-action]").click();
-      await page.locator("[data-copy-plan]").waitFor();
-      await shoot("plan", 1400);
-      // The plan can be taller than the dialog: the lower half too.
-      const scrolls = await page.evaluate(() => {
-        const body = document.querySelector("[data-copy-step] > .overflow-y-auto");
-        if (!body || body.scrollHeight <= body.clientHeight + 4) return false;
-        body.scrollTop = body.scrollHeight;
-        return true;
-      });
-      if (scrolls) await shoot("plan-lower");
-      await page.getByRole("radio", { name: /A space you already have/ }).click();
-      await page.locator("[data-copy-existing]").waitFor();
-      await shoot("plan-existing", 1800);
-
-      for (const state of ["running", "done", "failed", "interrupted"]) {
+      for (const state of ["none", "running", "done", "partial", "failed", "interrupted"]) {
         await open(state);
-        await page.locator("[data-copy-action]").click();
-        await page.locator(`[data-copy-step="${state}"]`).waitFor();
-        await shoot(state, 1000);
-        if (state === "interrupted") {
-          await page.getByRole("button", { name: "Start again" }).click();
-          await page.locator("[data-copy-plan]").waitFor();
-          await shoot("plan-resume", 1450);
-        }
+        if (state !== "none") await page.locator("[data-copy-status]").waitFor();
+        await shoot(`page-${state}`);
       }
+      await page.locator("[data-copy-action]").click();
+      await page.locator("[data-opened-chat]").waitFor();
+      await shoot("opened-chat");
     } catch (error) {
       failures += 1;
       console.log(JSON.stringify({ shot: `${tag}-failed`, error: String(error), errors }));

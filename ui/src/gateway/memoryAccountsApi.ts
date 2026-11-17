@@ -120,37 +120,13 @@ export type AccountSpace = {
 /** A file a copy leaves behind or that the provider refused, with the reason in the runtime's words. */
 export type CopyNote = { path: string; why: string };
 
-/**
- * Where a copy's files go. `new`: a space made for them, named from the Memory Space's Readme. `resume`: the space a copy
- * that did not finish was filling. `existing`: one of the account's spaces the caller named, echoed back.
- */
-export type CopyTarget =
-  | { kind: "new"; title: string; purpose: string }
-  | { kind: "resume"; space: string }
-  | { kind: "existing"; space: string };
-
-/** What a copy would do, before anything leaves (`memory_accounts.copy_plan`): nothing is sent or made. */
-export type CopyPlan = {
-  /** The Memory Space's slug and its name. */
-  space: string;
-  title: string;
-  purpose: string;
-  /** The memory account the files go to, and the provider's name. */
-  account: string;
-  to: string;
-  /** What leaves the instance: the files, and their size in bytes. */
-  files: number;
-  bytes: number;
-  /** What stays behind, with why. */
-  left: CopyNote[];
-  /** What Start fills when no `target` is passed. */
-  target: CopyTarget;
-};
-
 /** `interrupted`: the instance restarted while the copy ran; starting again picks up where it stopped. */
 export type CopyState = "running" | "done" | "failed" | "interrupted";
 
-/** A copy as it stands (`memory_accounts.copy_status`, and `copy_start`'s answer). */
+/**
+ * A copy as it stands (`memory_accounts.copy_status`). The page only reads it: a copy is started by main, on the
+ * operator's card in the chat Copy to opens (the `memory_accounts` tool's `copy_start`).
+ */
 export type CopyProgress = {
   id: string;
   space: string;
@@ -159,6 +135,8 @@ export type CopyProgress = {
   /** The space at the provider the files go to, once it is known. */
   target?: string;
   sent: number;
+  /** Files already there with the same bytes, which a copy that picks up does not send again. */
+  skipped: number;
   /** Files the provider holds with the same bytes, counted after the copy. */
   received: number;
   total: number;
@@ -168,6 +146,8 @@ export type CopyProgress = {
   sourceId?: string;
   error?: string;
   startedAt: number;
+  /** The chat whose card started it, which its end is reported to. */
+  reportTo?: string;
 };
 
 export type MemoryAccountsAnswer = {
@@ -218,17 +198,6 @@ export const memoryAccountsApi = {
   ) => call<{ memory: ConnectedMemory }>(gateway, "memory_accounts.update_connection", request),
   disconnect: (gateway: GatewayClient, source: string) =>
     call<{ disconnected: string }>(gateway, "memory_accounts.disconnect", { source }),
-  /** What copying a Memory Space to an account would do. Sends nothing and makes nothing. */
-  copyPlan: (gateway: GatewayClient, request: { space: string; account: string; target?: string }) =>
-    call<{ plan: CopyPlan }>(gateway, "memory_accounts.copy_plan", request),
-  /**
-   * Starts the copy: the operator's yes, so only the operator's own call is taken. It fills exactly the `target` it is
-   * given (the plan's, for `resume` or `existing`) and makes a new space when there is none.
-   */
-  copyStart: (
-    gateway: GatewayClient,
-    request: { space: string; account: string; target?: string; projects: string[]; everyProject: boolean },
-  ) => call<{ copy: CopyProgress }>(gateway, "memory_accounts.copy_start", request),
   /** The latest copy of a Memory Space, null when it was never copied. */
   copyStatus: (gateway: GatewayClient, space: string) =>
     call<{ copy: CopyProgress | null }>(gateway, "memory_accounts.copy_status", { space }),

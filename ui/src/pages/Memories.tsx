@@ -88,6 +88,7 @@ import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { ConnectedMemoryCard } from "@/components/memory-providers/ConnectedMemoryCard";
 import { ConnectedMemoryManager } from "@/components/memory-providers/ConnectedMemories";
 import { CopySpaceAction } from "@/components/memory-providers/copy/CopySpaceAction";
+import { CopySpaceStatus } from "@/components/memory-providers/copy/CopySpaceStatus";
 import { MemorySpaceFilters } from "@/components/memory-providers/MemorySpaceFilters";
 import { CHIP_BASE, CHIP_OUTLINE } from "@/components/chat/model-picker/pickerStyles";
 import { SpaceKindChip } from "@/components/memory-providers/SpaceKindChip";
@@ -2289,6 +2290,7 @@ function MemoryDetailContent({
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 mt-3 text-xs">
                 <SystemLocationPill detail={detail} />
                 <FoldBindingPill detail={detail} />
+                <CopySpaceStatus slug={detail.slug} />
                 {detail.categories.length > 0 && (
                   <span className="inline-flex items-start gap-1.5 px-2.5 py-1 rounded-full bg-muted max-w-full">
                     <span className="font-semibold text-foreground/80 shrink-0">Categories:</span>

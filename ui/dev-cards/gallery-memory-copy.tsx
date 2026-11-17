@@ -1,22 +1,22 @@
 /**
- * The Copy to Fold action on a Memory Space's page: the real Memories page at one space's route, over a fake gateway,
- * with the action's dialog opened by its own button. Nothing here ships; it sits outside the app's entry graph and is
- * served by `vite` from `ui/` at `/dev-cards/gallery-memory-copy.html`; `gallery-memory-copy.shoot.mjs` shoots it.
+ * Copy to Fold on a Memory Space's page: the real Memories page at one space's route, over a fake gateway, with the
+ * Copy to button in its header and the pill saying how the space's latest copy stands. The button opens a chat with
+ * main (the gallery's other route shows what that chat was given). Nothing here ships; it sits outside the app's entry
+ * graph and is served by `vite` from `ui/` at `/dev-cards/gallery-memory-copy.html`; `gallery-memory-copy.shoot.mjs`
+ * shoots it.
  *
  * Query parameters:
- * - `copy=plan|running|done|failed|interrupted`: what `memory_accounts.copy_status` says about the space's latest copy.
- *   `plan` (the default) says it was never copied, so the dialog opens on the plan; the others open on that state.
- *   A copy that failed or was interrupted offers its target again: Start again opens the plan with "Pick up where it stopped".
+ * - `copy=none|running|done|partial|failed|interrupted`: what `memory_accounts.copy_status` says about the space's latest
+ *   copy. `none` (the default) says it was never copied, so no pill shows.
  * - `advance=1`: a running copy moves on by itself, two files at each read, and ends done, so the polling can be watched.
  * - `theme=dark`: the app's dark theme class.
  *
- * The space is Recipes (twelve files, two of them left behind); the Fold account takes copies and a Fold Community server
- * the operator runs does not; the original is used in the Default Project and in Garden.
+ * The space is Recipes (twelve files); the Fold account takes copies and the instance's own Fold Community does not.
  */
 /* eslint-disable react-refresh/only-export-components -- a page entry: it renders and exports nothing */
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import "../src/index.css";
 import { TooltipProvider } from "../src/components/ui/tooltip";
@@ -38,7 +38,7 @@ import { createShellGateway } from "./gallery-shell-gateway";
 
 const params = new URLSearchParams(window.location.search);
 document.documentElement.classList.toggle("dark", params.get("theme") === "dark");
-const SCENARIO = params.get("copy") ?? "plan";
+const SCENARIO = params.get("copy") ?? "none";
 const ADVANCE = params.get("advance") === "1";
 const NOW = "2026-11-12T09:00:00.000Z";
 const GARDEN = "project-garden";
@@ -93,62 +93,36 @@ const ACCOUNTS = {
   memories: SCENARIO === "done" ? [NEW_MEMORY] : [],
 };
 
-const FOLD_SPACES = [
-  { id: "launch-notes", title: "Launch notes", summary: "What the team decided about the autumn launch, and why.", owner: "Acme Bakery", level: "contribute", payer: "you" },
-  { id: "press", title: "Press kit", summary: "Read-only copies of what the press may be told.", owner: "Comms", level: "read", payer: "other" },
-  {
-    id: "recipes-old", title: "Recipes (older)", summary: "", owner: "Acme Bakery", level: "admin", payer: "you",
-    connectedHere: [{ sourceId: "s-old", name: "Recipes (older)", ref: "fold:recipes-old", manual: false, account: { ...FOLD_ACCOUNT }, refusal: "unused: it is connected from this account" }],
-  },
-  {
-    id: "handbook", title: "Handbook", summary: "How we run the shop.", owner: "Acme Bakery", level: "contribute", payer: "you",
-    connectedHere: [{ sourceId: "s-hand", name: "Shop handbook", ref: "fold:handbook", manual: true, refusal: "That space is already reached here by Shop handbook (fold:handbook). A space is connected once. To connect it from the account, first remove the Fold source Shop handbook (fold:handbook), from its projects' Fold sources." }],
-  },
-];
-
 const LEFT = [
   { path: "engram/.cache/index.json", why: "A cache the provider rebuilds itself." },
   { path: "memory/private/keys.md", why: "Holds stored secrets, which never leave the instance." },
 ];
 
-function copyOf(state: CopyState): CopyProgress {
-  const base = { id: "copy-1", space: "recipes", account: FOLD_ACCOUNT.id, target: "recipes", sent: 12, received: 12, total: 12, refused: [], left: LEFT, startedAt: Date.parse(NOW) };
+function copyOf(state: CopyState | "partial"): CopyProgress {
+  const base = { id: "copy-1", space: "recipes", account: FOLD_ACCOUNT.id, target: "recipes", sent: 12, skipped: 0, received: 12, total: 12, refused: [], left: LEFT, startedAt: Date.parse(NOW) };
   switch (state) {
     case "running":
-      return { ...base, state, sent: 7, received: 0 };
+      return { ...base, state, sent: 3, skipped: 4, received: 0 };
     case "done":
       return { ...base, state, sourceId: "src-copy" };
+    case "partial":
+      return { ...base, state: "done", sent: 11, received: 11, sourceId: "src-copy", refused: [{ path: "inbox/dairy.md", why: "The file is larger than Fold takes." }] };
     case "failed":
-      return { ...base, state, sent: 7, received: 0, error: "Fold refused the key: the token no longer has access to the organisation.", refused: [{ path: "memory/suppliers/dairy.md", why: "The file is larger than the space takes." }] };
+      return { ...base, state, sent: 7, received: 0, error: "Fold refused the key: the token no longer has access to the organisation." };
     case "interrupted":
       return { ...base, state, sent: 7, received: 0 };
   }
 }
 
-let latest: CopyProgress | null = ["running", "done", "failed", "interrupted"].includes(SCENARIO) ? copyOf(SCENARIO as CopyState) : null;
-const RESUMABLE = latest?.state === "failed" || latest?.state === "interrupted";
+let latest: CopyProgress | null = ["running", "done", "partial", "failed", "interrupted"].includes(SCENARIO) ? copyOf(SCENARIO as CopyState | "partial") : null;
 
-function plan(target?: string) {
-  return {
-    space: "recipes", title: "Recipes", purpose: "What the kitchen has learned", account: FOLD_ACCOUNT.id, to: "Fold", files: 12, bytes: 48_900, left: LEFT,
-    target: target ? { kind: "existing", space: target } : RESUMABLE ? { kind: "resume", space: "recipes" } : { kind: "new", title: "Recipes", purpose: "What the kitchen has learned" },
-  };
-}
-
-function answer(method: string, p: Record<string, unknown>): unknown {
+function answer(method: string): unknown {
   switch (method) {
     case "memory_accounts.list":
       return ACCOUNTS;
-    case "memory_accounts.spaces":
-      return { spaces: FOLD_SPACES };
-    case "memory_accounts.copy_plan":
-      return { plan: plan(typeof p.target === "string" ? p.target : undefined) };
-    case "memory_accounts.copy_start":
-      latest = { ...copyOf("running"), sent: 0, target: typeof p.target === "string" ? p.target : "recipes" };
-      return { copy: latest };
     case "memory_accounts.copy_status":
       if (ADVANCE && latest?.state === "running") {
-        latest = latest.sent + 2 >= latest.total ? copyOf("done") : { ...latest, sent: latest.sent + 2 };
+        latest = latest.sent + latest.skipped + 2 >= latest.total ? copyOf("done") : { ...latest, sent: latest.sent + 2 };
       }
       return { copy: latest };
     case "memory_systems.list":
@@ -169,11 +143,21 @@ function answer(method: string, p: Record<string, unknown>): unknown {
 const gateway = createShellGateway({ chats: false });
 const shellRequest = gateway.request.bind(gateway) as GatewayClient["request"];
 gateway.request = (async (method: string, p: Record<string, unknown> = {}): Promise<ResponseFrame> => {
-  const own = answer(method, p);
+  const own = answer(method);
   return own === undefined ? shellRequest(method, p) : { type: "res", id: method, ok: true, payload: own };
 }) as GatewayClient["request"];
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+/** Where Copy to lands: the chat with main, here only what it was given. */
+function OpenedChat() {
+  const location = useLocation();
+  return (
+    <pre data-opened-chat className="m-8 whitespace-pre-wrap text-sm">
+      {JSON.stringify({ path: location.pathname, state: location.state }, null, 2)}
+    </pre>
+  );
+}
 
 function Page() {
   useEffect(() => {
@@ -184,6 +168,7 @@ function Page() {
     <div className="min-h-screen bg-background text-foreground">
       <Routes>
         <Route path="/manage/memories/:slug" element={<Memories />} />
+        <Route path="*" element={<OpenedChat />} />
       </Routes>
     </div>
   );

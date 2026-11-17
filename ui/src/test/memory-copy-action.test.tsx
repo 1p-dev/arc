@@ -1,39 +1,37 @@
 /** @vitest-environment jsdom */
 
+import fs from "node:fs";
+import path from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CopySpaceAction } from "@/components/memory-providers/copy/CopySpaceAction";
+import { MIGRATE_MEMORY_SPACE_SKILL, migrateMemorySpacePrompt } from "@/hooks/useMigrateMemorySpace";
 
 /**
- * The Copy action in an instance Memory Space's header (memory-space-providers, section 09): it is there when an
- * added account's provider declares that it takes a copy, offers to add one first when none is added and the
- * runtime lists a provider that takes a copy, comes back to the copy once the account is in, and is not shown at
- * all when nothing takes a copy. The Add an account dialog is stood in for: it has its own tests.
+ * Copy to <provider> in an instance Memory Space's header (memory-space-providers, sections 07 and 09). Moving a space
+ * is agent driven (Frank, 17 Nov 2026): the button opens a chat with main, in the project the page shows, that has
+ * already asked to copy this space there, with the memory-migration skill pinned. It is named for the provider the
+ * runtime says takes a copy, opens the chat even before an account is added (main offers to add one), and is not
+ * shown when nothing takes a copy. The page sends no copy call of its own.
  */
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), added: { onAdded: (() => {}) as () => void, opensOn: null as unknown } }));
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  assignInitial: vi.fn(),
+  project: { enabled: true, ready: true, allProjects: false, scopeProjectId: "p-garden" as string | undefined, projects: [], setSelectedProjectId: vi.fn() },
+}));
 
 vi.mock("@/gateway/hooks", () => {
   const gateway = { request: mocks.request, on: () => () => {}, onStatus: () => () => {} };
   return { useGateway: () => gateway, useGatewayStatus: () => ({ status: "connected" }) };
 });
-vi.mock("@/gateway/useVisiblePolling", () => ({ useVisiblePolling: () => {} }));
-vi.mock("@/contexts/ProjectContext", () => {
-  const value = { enabled: true, ready: true, allProjects: false, scopeProjectId: "p-1", projects: [{ id: "p-1", name: "Launches" }] };
-  return { useProject: () => value };
-});
-vi.mock("@/components/add-account/AddAccountDialog", async () => {
-  const { createElement } = await import("react");
-  return {
-    AddAccountDialog: ({ open, opensOn, onClose, onAdded }: { open: boolean; opensOn: unknown; onClose: () => void; onAdded: () => void }) => {
-      mocks.added.opensOn = opensOn;
-      mocks.added.onAdded = onAdded;
-      return open ? createElement("div", { "data-testid": "add-account" }, createElement("button", { type: "button", onClick: onClose }, "close adding")) : null;
-    },
-  };
-});
+vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => mocks.project }));
+vi.mock("@/monitors/projects", () => ({
+  DEFAULT_PROJECT_ID: "default",
+  assignInitialSessionProject: (...args: unknown[]) => mocks.assignInitial(...args),
+}));
 
 const TAKES = { serves: ["notes"], hitOpens: "file-lines", dateFilter: false, sleep: "provider", sharesWith: [], copiesOut: false, copiesIn: true, meters: [] };
 const GIVES = { ...TAKES, copiesOut: true, copiesIn: false };
@@ -44,72 +42,67 @@ const CHOICE = { id: "fold-cloud", name: "Fold", declares: TAKES };
 let answer: { accounts: unknown[]; providers: unknown[]; memories: unknown[] };
 
 beforeEach(() => {
-  answer = { accounts: [OWN], providers: [CHOICE], memories: [] };
+  answer = { accounts: [OWN, FOLD], providers: [CHOICE], memories: [] };
+  mocks.project.scopeProjectId = "p-garden";
+  mocks.assignInitial.mockReset().mockResolvedValue(undefined);
   mocks.request.mockReset();
-  mocks.request.mockImplementation(async (method: string) => {
-    switch (method) {
-      case "memory_accounts.list":
-        return { ok: true, payload: answer };
-      case "memory_accounts.copy_status":
-        return { ok: true, payload: { copy: null } };
-      case "memory_accounts.copy_plan":
-        return { ok: true, payload: { plan: { space: "recipes", title: "Recipes", purpose: "", account: "acct-1", to: "Fold", files: 3, bytes: 900, left: [], target: { kind: "new", title: "Recipes", purpose: "" } } } };
-      case "context_connections.entity_projects":
-        return { ok: true, payload: { projectIds: ["p-1"], lockedProjectIds: [], membershipMutable: true, owner: null } };
-      default:
-        return { ok: false, error: { message: `unexpected ${method}` } };
-    }
-  });
+  mocks.request.mockImplementation(async (method: string) =>
+    method === "memory_accounts.list" ? { ok: true, payload: answer } : { ok: false, error: { message: `unexpected ${method}` } },
+  );
 });
 afterEach(() => cleanup());
 
-function renderAction() {
+/** Where the router ends up, with the state the chat was given. */
+function Where() {
+  const location = useLocation();
+  return <output data-testid="where">{JSON.stringify({ path: location.pathname, state: location.state })}</output>;
+}
+
+function renderAction(name = "Recipes") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <CopySpaceAction slug="recipes" name="Recipes" />
+      <MemoryRouter initialEntries={["/manage/memories/recipes"]}>
+        <Routes>
+          <Route path="/manage/memories/:slug" element={<CopySpaceAction slug="recipes" name={name} />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return client;
 }
 
+const landed = () =>
+  JSON.parse(screen.getByTestId("where").textContent ?? "{}") as { path: string; state: { kickoff: { text: string; skills: string[] } } };
+
 describe("Copy to a provider, in a Memory Space's header", () => {
-  it("is named for the provider the runtime says takes a copy, and opens the plan when an account does", async () => {
-    answer = { accounts: [OWN, FOLD], providers: [CHOICE], memories: [] };
+  it("opens a chat with main that asks to copy this space there, with the memory-migration skill pinned", async () => {
     renderAction();
     fireEvent.click(await screen.findByRole("button", { name: "Copy to Fold" }));
-    await screen.findByText("Copy Recipes to Fold");
+    await waitFor(() => expect(screen.getByTestId("where")).toBeInTheDocument());
+    expect(landed().path).toMatch(/^\/chat\/agent\/main\/aa\/[0-9a-f-]{36}$/);
+    expect(landed().state.kickoff).toEqual({
+      text: "I'd like to copy the Memory Space “Recipes” (recipes) to Fold.",
+      skills: [MIGRATE_MEMORY_SPACE_SKILL],
+    });
+    // The page asks nothing of the copy itself: main plans it and raises the card.
+    expect(mocks.request.mock.calls.some(([method]) => String(method).startsWith("memory_accounts.copy_"))).toBe(false);
   });
 
-  it("offers to add an account first when none takes a copy, on the Memory group", async () => {
+  it("puts that chat in the project the page shows", async () => {
     renderAction();
     fireEvent.click(await screen.findByRole("button", { name: "Copy to Fold" }));
-    await screen.findByTestId("add-account");
-    expect(mocks.added.opensOn).toEqual({ step: "choose", group: "memory" });
-    // Nothing was planned or sent: the copy waits for the account.
-    expect(mocks.request.mock.calls.some(([name]) => String(name).startsWith("memory_accounts.copy_"))).toBe(false);
+    await waitFor(() => expect(screen.getByTestId("where")).toBeInTheDocument());
+    expect(mocks.assignInitial).toHaveBeenCalledTimes(1);
+    expect(mocks.assignInitial.mock.calls[0]?.[2]).toBe("p-garden");
   });
 
-  it("comes back to the copy once an account that takes one has been added", async () => {
+  it("opens the chat before any account takes a copy, when the runtime offers a provider that does", async () => {
+    answer = { accounts: [OWN], providers: [CHOICE], memories: [] };
     renderAction();
     fireEvent.click(await screen.findByRole("button", { name: "Copy to Fold" }));
-    await screen.findByTestId("add-account");
-    // The operator adds Fold in the dialog; closing it announces the add.
-    answer = { accounts: [OWN, FOLD], providers: [CHOICE], memories: [] };
-    fireEvent.click(screen.getByRole("button", { name: "close adding" }));
-    mocks.added.onAdded();
-    await screen.findByText("Copy Recipes to Fold");
-  });
-
-  it("does not open the copy when the account added takes none", async () => {
-    renderAction();
-    fireEvent.click(await screen.findByRole("button", { name: "Copy to Fold" }));
-    await screen.findByTestId("add-account");
-    mocks.added.onAdded();
-    await waitFor(() => expect(mocks.request.mock.calls.filter(([name]) => name === "memory_accounts.list").length).toBeGreaterThan(1));
-    expect(screen.queryByText("Copy Recipes to Fold")).toBeNull();
+    await waitFor(() => expect(screen.getByTestId("where")).toBeInTheDocument());
+    expect(landed().state.kickoff.skills).toEqual([MIGRATE_MEMORY_SPACE_SKILL]);
   });
 
   it("is not shown when nothing takes a copy", async () => {
@@ -118,5 +111,14 @@ describe("Copy to a provider, in a Memory Space's header", () => {
     await waitFor(() => expect(mocks.request).toHaveBeenCalledWith("memory_accounts.list", {}));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(document.querySelector("[data-copy-action]")).toBeNull();
+  });
+
+  it("names a space whose name is its slug once", () => {
+    expect(migrateMemorySpacePrompt({ slug: "recipes", name: "recipes" }, "Fold")).toBe("I'd like to copy the Memory Space “recipes” to Fold.");
+  });
+
+  it("pins a skill the runtime ships", () => {
+    const skill = path.resolve(__dirname, "../../../runtime/assets/skill-data", MIGRATE_MEMORY_SPACE_SKILL, "SKILL.md");
+    expect(fs.readFileSync(skill, "utf8")).toMatch(new RegExp(`^---\\nname: ${MIGRATE_MEMORY_SPACE_SKILL}\\n`));
   });
 });
