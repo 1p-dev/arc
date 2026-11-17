@@ -59,7 +59,14 @@ describe("whether a harness session goes through Arc's endpoint", () => {
     const d = deps({ plan: false });
 
     expect(
-      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d, starting: START }),
+      await routeHarnessSession({
+        cfg,
+        sessionKey: SESSION,
+        agent: "claude",
+        runtime: routing,
+        deps: d,
+        starting: START,
+      }),
     ).toBe(false);
     expect(d.ensureKey).not.toHaveBeenCalled();
   });
@@ -83,7 +90,9 @@ describe("whether a harness session goes through Arc's endpoint", () => {
   it("keeps a session that started routed on the endpoint at every later start and turn, whatever the accounts say", async () => {
     const d = deps({ plan: false, wasRouted: true });
 
-    expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(true);
+    expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(
+      true,
+    );
     expect(d.hasPlanAccount).not.toHaveBeenCalled();
     expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude" });
   });
@@ -91,7 +100,9 @@ describe("whether a harness session goes through Arc's endpoint", () => {
   it("keeps a session that started on its own login there, a plan account connected since included", async () => {
     const d = deps({ plan: true, wasRouted: false });
 
-    expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(false);
+    expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(
+      false,
+    );
     expect(d.ensureKey).not.toHaveBeenCalled();
   });
 
@@ -99,7 +110,14 @@ describe("whether a harness session goes through Arc's endpoint", () => {
     for (const backend of [runtime(), runtime((agent) => agent === "codex")]) {
       const d = deps({ wasRouted: true });
       expect(
-        await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: backend, deps: d, starting: START }),
+        await routeHarnessSession({
+          cfg,
+          sessionKey: SESSION,
+          agent: "claude",
+          runtime: backend,
+          deps: d,
+          starting: START,
+        }),
       ).toBe(false);
       expect(d.hasPlanAccount).not.toHaveBeenCalled();
       expect(d.endKey).toHaveBeenCalledWith(SESSION, "released");
@@ -110,7 +128,14 @@ describe("whether a harness session goes through Arc's endpoint", () => {
     const d = deps({ ensured: false });
 
     expect(
-      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d, starting: START }),
+      await routeHarnessSession({
+        cfg,
+        sessionKey: SESSION,
+        agent: "claude",
+        runtime: routing,
+        deps: d,
+        starting: START,
+      }),
     ).toBe(false);
   });
 

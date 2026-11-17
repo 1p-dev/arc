@@ -226,7 +226,12 @@ describe("a harness session's walk, plan accounts first", () => {
 
   it("hands out every sign-in before the key that bills, whatever the order", async () => {
     const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const walk = createAccountWalk({ provider: "anthropic", store: mixedStore(), agentDir: "/test/agent", planFirst: true });
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      store: mixedStore(),
+      agentDir: "/test/agent",
+      planFirst: true,
+    });
 
     expect(await drain(walk)).toEqual(["anthropic-first", "anthropic-second", "anthropic-key"]);
   });

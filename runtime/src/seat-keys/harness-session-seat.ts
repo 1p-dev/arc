@@ -14,7 +14,6 @@
 import { HARNESS_SCOPE_PREFIX, harnessRoutingScope } from "../agents/harness-scope.js";
 import type { SeatKeyEndReason, SeatKeyRow } from "./types.js";
 
-
 /** The claim id a harness session's seat is recorded under: one live key per session (the live-claim index). */
 const HARNESS_SESSION_CLAIM_PREFIX = "harness-session:";
 

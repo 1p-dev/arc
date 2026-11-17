@@ -37,7 +37,11 @@ export function chainEntryProviderReader(cfg: PlayerOneConfig | undefined): (ent
  * The providers whose pools serve the harness: its rule's models' providers in chain order (a `{ role, provider }`
  * rule names its provider), else the harness's own.
  */
-export function harnessPoolProviders(harness: string, rule: RoutingRule | undefined, reads: PoolProviderReads): string[] {
+export function harnessPoolProviders(
+  harness: string,
+  rule: RoutingRule | undefined,
+  reads: PoolProviderReads,
+): string[] {
   const providers: string[] = [];
   const add = (provider: string | undefined) => {
     if (provider && !providers.includes(provider)) {

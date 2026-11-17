@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveApiKeyByToken } from "../gateway/api-keys-store.js";
 import { sweepSeatKeys } from "./boot.js";
 import { endAllSeatKeys } from "./end.js";
-import { endHarnessSessionKey, ensureHarnessSessionKey, harnessSessionWasRouted } from "./harness-session.js";
 import { resetHarnessSessionKeysForTests } from "./harness-session-registry.js";
 import { HARNESS_SESSION_KEY_LIMITS } from "./harness-session-seat.js";
+import { endHarnessSessionKey, ensureHarnessSessionKey, harnessSessionWasRouted } from "./harness-session.js";
 import {
   advance,
   PROJECT,

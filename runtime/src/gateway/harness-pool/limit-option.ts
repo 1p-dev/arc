@@ -8,8 +8,8 @@
  * default.
  */
 
-import { resolveRoute } from "../../agents/routing/router.js";
 import { harnessRoutingScope } from "../../agents/harness-scope.js";
+import { resolveRoute } from "../../agents/routing/router.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";

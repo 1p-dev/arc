@@ -21,9 +21,9 @@ describe("a harness's model id at the endpoint", () => {
   it("leaves every other caller's bare id as sent, for the endpoint to refuse as it always has", () => {
     expect(qualifyHarnessModel("gpt-6-luna", undefined, undefined, pools)).toBe("gpt-6-luna");
     // A seat held by an agent, not a harness session: no harness, no pool to read it in.
-    expect(qualifyHarnessModel("gpt-6-luna", { keyId: "ak_seat", sessionKey: "agent:main:main" }, undefined, pools)).toBe(
-      "gpt-6-luna",
-    );
+    expect(
+      qualifyHarnessModel("gpt-6-luna", { keyId: "ak_seat", sessionKey: "agent:main:main" }, undefined, pools),
+    ).toBe("gpt-6-luna");
   });
 
   it("leaves the id as sent when the harness's pool names no provider, or cannot be read", () => {
