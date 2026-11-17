@@ -34,6 +34,13 @@ vi.mock("../agents/team-chat/harness-reply.js", () => ({
   deliverHarnessTeamChatReply: deliverHarnessTeamChatReplyMock,
 }));
 
+// Which chats are in the Trash, by key (`trash/store.ts`); none unless a test puts one there.
+const trashedChats = vi.hoisted(() => new Set<string>());
+vi.mock("../trash/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../trash/store.js")>()),
+  isChatGenerationTrashed: (sessionKey: string) => trashedChats.has(sessionKey),
+}));
+
 const loadConfigSpy = vi.spyOn(configModule, "loadConfig");
 const runEmbeddedPiAgentSpy = vi.spyOn(embeddedModule, "runEmbeddedPiAgent");
 const getAcpSessionManagerSpy = vi.spyOn(acpManagerModule, "getAcpSessionManager");
@@ -618,6 +625,34 @@ describe("agentCommand ACP runtime routing", () => {
         runtime,
       );
       expect(runTurn).not.toHaveBeenCalled();
+    });
+  });
+
+  // Roll 118 on mai: a harness moved to the Trash was ended there, and a turn that reached it afterwards, sent just
+  // before the move or delivered from the input queue later, would have started it again.
+  it("takes no turn in a chat in the Trash, a message or a notice, and a restored one takes its next message", async () => {
+    await withAcpSessionEnv(async () => {
+      const runTurn = createRunTurnFromTextDeltas(["back"]);
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+      trashedChats.add("agent:codex:acp:test");
+      try {
+        await agentCommand({ message: "are you there?", sessionKey: "agent:codex:acp:test", deliver: false }, runtime);
+        await agentCommand(
+          {
+            message: "You now hold the lock.",
+            sessionKey: "agent:codex:acp:test",
+            inputSystemEntry: { type: "lock", text: "You now hold the lock.", idempotencyKey: "lock:claim-9:granted" },
+            deliver: false,
+          },
+          runtime,
+        );
+        expect(runTurn).not.toHaveBeenCalled();
+      } finally {
+        trashedChats.clear();
+      }
+
+      await agentCommand({ message: "are you there?", sessionKey: "agent:codex:acp:test", deliver: false }, runtime);
+      expect(runTurn).toHaveBeenCalledTimes(1);
     });
   });
 

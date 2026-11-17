@@ -403,10 +403,24 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     const onTurnSettled = (outcome: { failed: boolean; cancelled: boolean }) => {
       settled.push(outcome);
     };
-    const running = manager.runTurn({ cfg, sessionKey: KEY, text: "long", mode: "prompt", requestId: "r-long", onTurnSettled });
+    const running = manager.runTurn({
+      cfg,
+      sessionKey: KEY,
+      text: "long",
+      mode: "prompt",
+      requestId: "r-long",
+      onTurnSettled,
+    });
     await working;
     // A notice waits behind a running turn rather than cutting it.
-    const waiting = manager.runTurn({ cfg, sessionKey: KEY, text: "notice", mode: "steer", requestId: "r-notice", onTurnSettled });
+    const waiting = manager.runTurn({
+      cfg,
+      sessionKey: KEY,
+      text: "notice",
+      mode: "steer",
+      requestId: "r-notice",
+      onTurnSettled,
+    });
     // It takes its place in the session's queue a tick after the call.
     await new Promise((resolve) => setImmediate(resolve));
 
@@ -460,9 +474,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(abortedAtStart).toEqual([true]);
     expect(outcome).toEqual({ failed: false, cancelled: true });
     // What the starting turn set up goes once it has let the session go.
-    await vi.waitFor(() =>
-      expect(keyFiles.release.mock.calls.filter(([, why]) => why === "trashed")).toHaveLength(2),
-    );
+    await vi.waitFor(() => expect(keyFiles.release.mock.calls.filter(([, why]) => why === "trashed")).toHaveLength(2));
   });
 
   // Roll 116 on mai: a killed acpx prompt child failed the turn while the harness worked on. The backend now ends

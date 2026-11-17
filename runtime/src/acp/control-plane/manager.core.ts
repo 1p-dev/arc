@@ -1044,15 +1044,16 @@ export class AcpSessionManager {
     if (!sessionKey) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP session key is required.");
     }
+    // A turn queued, or starting, when the session's work is ended does not run
+    // (`endSessionWork`); one sent after, such as a restored chat's next message,
+    // does. Read before anything this call waits for.
+    const actorKey = normalizeActorKey(sessionKey);
+    const workEnds = this.workEndCount(actorKey);
+    const stillWanted = () => this.workEndCount(actorKey) === workEnds;
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
     if (input.mode === "prompt" && !input.signal?.aborted) {
       this.cancelTurnForNewPrompt(input.cfg, sessionKey);
     }
-    // A turn queued, or starting, when the session's work is ended does not run
-    // (`endSessionWork`); one sent after, such as a restored chat's next message, does.
-    const actorKey = normalizeActorKey(sessionKey);
-    const workEnds = this.workEndCount(actorKey);
-    const stillWanted = () => this.workEndCount(actorKey) === workEnds;
     await this.withSessionActor(
       sessionKey,
       async () => {

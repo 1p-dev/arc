@@ -202,6 +202,7 @@ import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
+import { isChatGenerationTrashed } from "../trash/store.js";
 import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
 import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
 import { isTelephonyRoutingScope } from "../voice/telephony/routing-scope.js";
@@ -1521,24 +1522,42 @@ async function agentCommandInternalAdmitted(
       // here too: it was queued for a session that was cut off, and a turn
       // that ran since, its manager's message or boot's own resume, means it
       // no longer is. Run then, it would be a second resume on top of the first.
-      let noticeSkipped = false;
+      //
+      // A chat in the Trash takes no turn at all, a message or a notice: its
+      // harness was ended with the move (`gateway/chat-work-end.ts`), and a turn
+      // that reached the session after it, sent just before or delivered from
+      // the input queue later, would start it again in a chat nobody sees. A
+      // restored chat is out of the Trash, so its next message runs.
+      let turnSkipped = false;
+      const inTrash = () => {
+        try {
+          return isChatGenerationTrashed(sessionKey, sessionId);
+        } catch {
+          return false;
+        }
+      };
       const resumeStillDue = (resumeOf: HarnessResumeOf) => {
         // The row as it is now, not as this command first read it.
         const now = acpManager.resolveSession({ cfg, sessionKey });
         return harnessResumeStillDue(resumeOf, now.kind === "ready" ? now.meta : undefined);
       };
-      const skipNotice = () => {
+      const skipTurn = () => {
         const resumeOf = systemEntries?.map((entry) => harnessResumeOf(entry.data)).find(Boolean);
-        const reason = isSessionHalted(sessionKey)
-          ? "halted"
-          : resumeOf && !resumeStillDue(resumeOf)
-            ? "overtaken"
-            : undefined;
-        noticeSkipped = reason !== undefined;
+        const reason = inTrash()
+          ? "trashed"
+          : !systemEntries
+            ? undefined
+            : isSessionHalted(sessionKey)
+              ? "halted"
+              : resumeOf && !resumeStillDue(resumeOf)
+                ? "overtaken"
+                : undefined;
+        turnSkipped = reason !== undefined;
         if (reason) {
-          log.info(`evt=harness-notice-skipped reason=${reason} session=${sessionKey}`);
+          const evt = systemEntries ? "harness-notice-skipped" : "harness-turn-skipped";
+          log.info(`evt=${evt} reason=${reason} session=${sessionKey}`);
         }
-        return noticeSkipped;
+        return turnSkipped;
       };
       const startedAt = Date.now();
       registerAgentRunContext(runId, {
@@ -1659,7 +1678,7 @@ async function agentCommandInternalAdmitted(
           mode: systemEntries ? "steer" : "prompt",
           requestId: runId,
           signal: opts.abortSignal,
-          ...(systemEntries ? { skipTurn: skipNotice } : {}),
+          skipTurn,
           onEvent: (event) => {
             if (event.type === "done") {
               stopReason = event.stopReason;
@@ -1686,7 +1705,7 @@ async function agentCommandInternalAdmitted(
         // The harness itself reported a cancelled turn. A skipped notice took
         // no turn: its manager halted the harness and needs no word of the
         // resume, or another turn got there first and has its own relay.
-        if (stopReason === "cancelled" || noticeSkipped) {
+        if (stopReason === "cancelled" || turnSkipped) {
           teammateReply?.dispose();
           restartRelay?.dispose();
         }
@@ -1696,7 +1715,7 @@ async function agentCommandInternalAdmitted(
         if (
           stopReason !== "cancelled" &&
           !turnCancelled &&
-          !noticeSkipped &&
+          !turnSkipped &&
           opts.abortSignal?.aborted !== true &&
           !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
           !turnTranscript.hasOutput()
