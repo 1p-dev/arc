@@ -1,6 +1,6 @@
 ---
 name: shakedown
-description: "Developer shakedown of a running Player One build: scripted probes across every subsystem plus unannounced natural-language scenarios, ending in one verdict (OK, OK with abnormalities, FAIL) and a report. Main agent as driver, on a dev instance the operator names; never on a customer instance."
+description: "Developer shakedown of a running Arc build: scripted probes across every subsystem plus unannounced natural-language scenarios, ending in one verdict (OK, OK with abnormalities, FAIL) and a report. Main agent as driver, on a dev instance the operator names; never on a customer instance."
 metadata:
   player-one:
     emoji: "🧨"
@@ -12,7 +12,7 @@ disable-model-invocation: true
 
 # Shakedown
 
-A shakedown cruise runs the new ship hard to see what rattles loose. This does the same to a running Player One instance: it fans probe agents across the big subsystems, gives them real work, then interrupts and contradicts them and watches what breaks.
+A shakedown cruise runs the new ship hard to see what rattles loose. This does the same to a running Arc instance: it fans probe agents across the big subsystems, gives them real work, then interrupts and contradicts them and watches what breaks.
 
 You are the **driver**: the instance's `main` agent, in a chat of the testing project. You inventory the instance, run the lanes your policy alone can reach, delegate the rest to probe helpers in waves, tabulate the verdicts, and write the report. `coordinator` is a job-specific agent; it is exercised only through the job in the Jobs lane and never drives a test or hosts a probe chat (operator ruling, 2026-09-13).
 

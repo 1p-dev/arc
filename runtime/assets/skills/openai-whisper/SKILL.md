@@ -1,6 +1,6 @@
 ---
 name: openai-whisper
-description: "Transcribing audio to text locally with the Whisper CLI: no API key, nothing sent to the cloud. For a recording the user wants transcribed offline; a voice note or an audio attachment is transcribed by Player One itself, on a provider connected on the Accounts page."
+description: "Transcribing audio to text locally with the Whisper CLI: no API key, nothing sent to the cloud. For a recording the user wants transcribed offline; a voice note or an audio attachment is transcribed by Arc itself, on a provider connected on the Accounts page."
 tier: deferred
 tags: [whisper, transcription, stt, speech, audio, offline, local]
 homepage: https://openai.com/research/whisper

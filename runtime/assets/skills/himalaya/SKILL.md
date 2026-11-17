@@ -36,7 +36,7 @@ Himalaya is a CLI email client that lets you manage emails from the terminal usi
 ## Prerequisites
 
 1. Himalaya CLI installed (`himalaya --version` to verify)
-2. A credential-free local backend, or a reviewed Player One broker adapter
+2. A credential-free local backend, or a reviewed Arc broker adapter
 
 ## Configuration Setup
 

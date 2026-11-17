@@ -225,7 +225,7 @@ describe("the ui-cards skill", () => {
   });
 
   it("states every limit as the canon's LIMITS, and no other number on that line", () => {
-    const line = lineStarting(section("Player One's rules"), "- **Limits**:");
+    const line = lineStarting(section("Arc's rules"), "- **Limits**:");
     const phrases: Array<[RegExp, keyof typeof LIMITS]> = [
       [/(\d+) components/, "maxComponents"],
       [/(\d+) levels deep/, "maxDepth"],
@@ -259,7 +259,7 @@ describe("the ui-cards skill", () => {
   });
 
   it("states the id, action-name, reserved, link, media and vault rules as the canon has them", () => {
-    const rules = section("Player One's rules");
+    const rules = section("Arc's rules");
 
     const idChars = Number(lineStarting(rules, "- **Ids**:").match(/at most (\d+) characters/)![1]);
     expect(ID_PATTERN.test(`a${"b".repeat(idChars - 1)}`)).toBe(true);
@@ -471,7 +471,7 @@ describe("the ui-cards skill", () => {
     for (const lead of ["- **Head**:", "- **Strip**:", "- **One thing**"]) {
       lineStarting(building, lead);
     }
-    lineStarting(section("Player One's rules"), "- **Unknown values**");
+    lineStarting(section("Arc's rules"), "- **Unknown values**");
 
     // The second example is the shape the Strip line names, so the words and the card cannot part.
     type Component = Record<string, unknown> & { id: string; component: string };

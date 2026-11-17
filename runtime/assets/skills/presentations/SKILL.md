@@ -24,6 +24,6 @@ Load the child skills that match the request.
 
 Local PowerPoint output must remain editable unless the operator explicitly asks for a flattened rendition. A PDF export is a companion, not a replacement for the `.pptx`.
 
-A customer-supplied deck, template, logo, palette, type system, or reference image is the design authority. Player One branding may be used only when the customer chooses it as a reference or template. Do not impose a Player One house style.
+A customer-supplied deck, template, logo, palette, type system, or reference image is the design authority. Arc branding may be used only when the customer chooses it as a reference or template. Do not impose an Arc house style.
 
 Before delivery, load `presentation-qa` and inspect rendered slides. A valid ZIP package can still contain clipped text, missing fonts, broken charts, or unreadable layouts.

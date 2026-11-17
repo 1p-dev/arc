@@ -14,11 +14,11 @@ disable-model-invocation: true
 
 # Servers over SSH
 
-A server in `machines` is reached with one command `machines get` gives you: ssh on Player One's own settings, with the private key handed to it from the vault, so you never see the key. Everything you run there goes through that command or, for a harness, the one `machines seat_key` gives. Run both with `exec`.
+A server in `machines` is reached with one command `machines get` gives you: ssh on Arc's own settings, with the private key handed to it from the vault, so you never see the key. Everything you run there goes through that command or, for a harness, the one `machines seat_key` gives. Run both with `exec`.
 
 ## Adding a server with the operator
 
-Ask the operator, in one short message, for the server's address (a host name or IP address, and the port when it is not 22) and the account to use. Suggest an account of its own for Player One's work rather than their personal one: it keeps what agents do there apart, and they can delete it when the work is done.
+Ask the operator, in one short message, for the server's address (a host name or IP address, and the port when it is not 22) and the account to use. Suggest an account of its own for Arc's work rather than their personal one: it keeps what agents do there apart, and they can delete it when the work is done.
 
 The key: a key pair made for this (`ssh-keygen -t ed25519`), whose public half goes in that account's `~/.ssh/authorized_keys`. Ask for the private half in a `form` card with a `secret` field (`vault-use`; the long form, since a key is several lines). The card's answer carries only the vault reference. *Why: a key typed into chat stays in the transcript for good.* If one is pasted into chat anyway, do not repeat it: tell the operator to make a new pair and remove that public key from the server.
 
@@ -26,7 +26,7 @@ Then `machines add` with `name` (a short slug), `host`, `port` if not 22, `user`
 
 ## The first connection
 
-Run something harmless first, with `machines get`'s command and `'uname -a'` as the remote command. The first contact records the server's host key in Player One's own file for this machine (the folder is the command's third quoted argument, the file its fourth); every later connection is checked against it.
+Run something harmless first, with `machines get`'s command and `'uname -a'` as the remote command. The first contact records the server's host key in Arc's own file for this machine (the folder is the command's third quoted argument, the file its fourth); every later connection is checked against it.
 
 - To let the operator confirm it is their server, show them the recorded fingerprint, `ssh-keygen -l -f <that folder>/<that file>`, and ask them to compare it with the one the server shows (`ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub` there).
 - `Permission denied (publickey)`: the public key is not in that account's `authorized_keys`, or the key in the vault is a different one. Ask the operator.

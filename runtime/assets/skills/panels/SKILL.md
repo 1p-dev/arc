@@ -53,7 +53,7 @@ While any tab is open, the context ends with the current state:
 - t3 "Site picker" (url): "/__files__/<id>/", is now at "/__files__/<id>/compare.html"
 ```
 
-A tab says where the person is inside it when that differs from what it opened with: the file open in a Files tab (or the folder it lists), and the page a site on Player One's own address moved on to. Another site's location and a PDF's page are not visible to Player One, and a scroll position is kept for the person but never told.
+A tab says where the person is inside it when that differs from what it opened with: the file open in a Files tab (or the folder it lists), and the page a site on Arc's own address moved on to. Another site's location and a PDF's page are not visible to Arc, and a scroll position is kept for the person but never told.
 
 When the person opens, closes or switches tabs, or moves inside one, a silent entry records it, without starting a turn:
 

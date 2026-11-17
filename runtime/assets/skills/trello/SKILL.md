@@ -13,7 +13,7 @@ metadata:
 
 # Trello Skill
 
-Manage Trello boards, lists, and cards directly from Player One.
+Manage Trello boards, lists, and cards directly from Arc.
 
 ## Secure setup
 

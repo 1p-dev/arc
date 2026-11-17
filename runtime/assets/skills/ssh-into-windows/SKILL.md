@@ -1,6 +1,6 @@
 ---
 name: ssh-into-windows
-description: "Connecting Player One to a Windows machine over OpenSSH with public-key authentication and running PowerShell or Windows diagnostics: sshd setup, authorized_keys and ACLs, copying scripts, launching an app in the logged-in session. A computer already paired through Sidekick is `sidekick-router`."
+description: "Connecting Arc to a Windows machine over OpenSSH with public-key authentication and running PowerShell or Windows diagnostics: sshd setup, authorized_keys and ACLs, copying scripts, launching an app in the logged-in session. A computer already paired through Sidekick is `sidekick-router`."
 tags: [desktop]
 metadata:
   {"player-one": {"emoji": "🪟"}}
@@ -12,7 +12,7 @@ Use Windows OpenSSH Server over a LAN, VPN or Tailscale connection. Once the tar
 
 ## Security
 
-- Player One must authenticate with a public key. Keep the private key on Player One and install only its public key on Windows.
+- Arc must authenticate with a public key. Keep the private key on Arc and install only its public key on Windows.
 - Never request a Windows password or private SSH key in chat. Use secret collection only when a secret is unavoidable.
 - Keep SSH and WinRM on trusted private networks. Never expose them directly to the public internet.
 - Do not weaken firewall rules, key-file permissions or SSH authentication to make a connection work.
@@ -32,7 +32,7 @@ Set-Service -Name sshd -StartupType Automatic
 Get-Service sshd
 ```
 
-Verify that Windows Firewall permits inbound TCP/22. Reuse the installer-created `OpenSSH-Server-In-TCP` rule when present. If a rule must be created, scope it to the intended private profile, subnet or Player One source address where practical. Do not disable the firewall.
+Verify that Windows Firewall permits inbound TCP/22. Reuse the installer-created `OpenSSH-Server-In-TCP` rule when present. If a rule must be created, scope it to the intended private profile, subnet or Arc source address where practical. Do not disable the firewall.
 
 ## Install the public key
 

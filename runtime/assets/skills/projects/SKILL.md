@@ -1,6 +1,6 @@
 ---
 name: projects
-description: "Understanding and managing Player One Projects: what one contains, when a separate domain (home, work, a hobby, a business or a group of them) is worth a project of its own, which project a chat, agent or job belongs to, switching this chat's project or moving chats (with their helpers) to another, putting an agent, job, flow, scheduled task, contact list or team in a project, creating, renaming, nesting as a sub-project or deleting one (setup-project, delete-project), its default workspace, project skills, and Project Knowledge connections for shared memory and workspaces. For any agent; the instance-wide audit is `organize-projects`."
+description: "Understanding and managing Projects: what one contains, when a separate domain (home, work, a hobby, a business or a group of them) is worth a project of its own, which project a chat, agent or job belongs to, switching this chat's project or moving chats (with their helpers) to another, putting an agent, job, flow, scheduled task, contact list or team in a project, creating, renaming, nesting as a sub-project or deleting one (setup-project, delete-project), its default workspace, project skills, and Project Knowledge connections for shared memory and workspaces. For any agent; the instance-wide audit is `organize-projects`."
 metadata:
   player-one:
     emoji: "📁"
@@ -9,7 +9,7 @@ metadata:
 
 # Projects
 
-A Project is Player One's context boundary for one initiative. It groups chats, skills and durable entities so lists, search, Activity, the Dashboard, Automations and skill resolution show the relevant work instead of the whole instance.
+A Project is Arc's context boundary for one initiative. It groups chats, skills and durable entities so lists, search, Activity, the Dashboard, Automations and skill resolution show the relevant work instead of the whole instance.
 
 Projects are the normal context and shared-resource access scope. Agent ownership, explicit Global links, legacy compatibility and sandbox/operator policy still add their own boundaries.
 

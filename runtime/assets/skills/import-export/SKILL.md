@@ -1,6 +1,6 @@
 ---
 name: import-export
-description: "Bringing chats into Player One for the operator: conversations exported from ChatGPT, Claude or any other assistant (conversations.json, an export zip), or a backup archive the Backups page exported and the operator dropped into a workspace. Grouping the chats into projects with the operator, writing conversation files, staging, planning, the confirm card and the apply. Triggers: import my ChatGPT history, import Claude chats, bring my old conversations in, conversations.json, export zip, import this backup, import_conversations, import_archive, import_plan, import_apply, import-export toolset."
+description: "Bringing chats into Arc for the operator: conversations exported from ChatGPT, Claude or any other assistant (conversations.json, an export zip), or a backup archive the Backups page exported and the operator dropped into a workspace. Grouping the chats into projects with the operator, writing conversation files, staging, planning, the confirm card and the apply. Triggers: import my ChatGPT history, import Claude chats, bring my old conversations in, conversations.json, export zip, import this backup, import_conversations, import_archive, import_plan, import_apply, import-export toolset."
 tier: deferred
 tags: [import, export, chatgpt, claude, openai, anthropic, conversations, history, migrate, migration, backup, archive, chats, projects]
 metadata:
@@ -28,7 +28,7 @@ The goal: each of the operator's old conversations becomes a chat here, in the p
 
 ### The conversation file
 
-One JSON file per conversation, in Player One's format:
+One JSON file per conversation, in Arc's format:
 
 ```json
 {

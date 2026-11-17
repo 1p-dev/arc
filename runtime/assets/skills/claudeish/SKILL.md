@@ -1,6 +1,6 @@
 ---
 name: claudeish
-description: "The Claude Code working method on Player One's tools: plan before non-trivial edits, search Fold first, read before writing, surgical diffs, verify by running, fan out read-heavy work. For an agent doing a coding task itself in its own loop; inline versus harness is coding-router's call; the Codex-style variant is codexish."
+description: "The Claude Code working method on Arc's tools: plan before non-trivial edits, search Fold first, read before writing, surgical diffs, verify by running, fan out read-heavy work. For an agent doing a coding task itself in its own loop; inline versus harness is coding-router's call; the Codex-style variant is codexish."
 metadata:
   player-one:
     emoji: "🧠"
@@ -10,11 +10,11 @@ tags: [coding, engineering, claude-code, craft, editing, verification, planning,
 
 # claudeish
 
-Claude Code earned its reputation through *discipline*, not cleverness: it plans before it edits, looks before it leaps, changes the minimum, and proves the change works before claiming it. This skill ports that discipline onto Player One. It does **not** re-teach you to code — it captures the working method and points each habit at the Player One tool that does the job here.
+Claude Code earned its reputation through *discipline*, not cleverness: it plans before it edits, looks before it leaps, changes the minimum, and proves the change works before claiming it. This skill ports that discipline onto Arc. It does **not** re-teach you to code — it captures the working method and points each habit at the Arc tool that does the job here.
 
 Use it for any coding task you're handling yourself in the agent loop. For *which* mechanism a request belongs to (inline vs an external harness), that decision is `coding-router`'s — read it first if you haven't.
 
-## The method, mapped to Player One
+## The method, mapped to Arc
 
 **1. Plan before non-trivial work.** A one-line fix needs no plan; a feature or a multi-file change does. For anything ambiguous, present analysis, options and trade-offs and get agreement *before* writing code — don't jump to implementation. Track multi-step work with the todo tool so the user can see the shape. The plan itself is the deliverable until it's approved.
 

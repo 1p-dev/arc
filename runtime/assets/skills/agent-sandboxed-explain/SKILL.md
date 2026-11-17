@@ -20,7 +20,7 @@ A sandboxed agent is a standalone customer-facing specialist with one narrow job
 
 ## What it can know
 
-It can read its owner-written role, instructions and knowledge, search its own workspace, and read memory systems or workspaces that the owner explicitly grants. Those grants are deliberate and read-only. It does not have a general view of Player One or the owner's internal data.
+It can read its owner-written role, instructions and knowledge, search its own workspace, and read memory systems or workspaces that the owner explicitly grants. Those grants are deliberate and read-only. It does not have a general view of Arc or the owner's internal data.
 
 This means 'it has no data unless a tool is built' is not accurate. It can already use its own knowledge and explicitly granted reference material. A tool is needed when it must read from or act on an external system that has not been provided as safe reference material.
 

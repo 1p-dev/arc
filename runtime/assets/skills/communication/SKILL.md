@@ -29,7 +29,7 @@ inbound messages.** Examples that are NOT this skill's job:
 
 Those are flow-shaped requests with a channel-message (or webhook)
 trigger. Telegram / Slack / WhatsApp / email channel adapters
-**already exist** at the Player One channel layer; inbound messages
+**already exist** at the Arc channel layer; inbound messages
 already flow through `message_received` into the EventDispatcher as
 `channel.message:<channel>` events. The build chat just needs to
 author a `FLOW.md` and dispatch a compile job — no provider setup
@@ -89,7 +89,7 @@ Agent / flow / cron / webhook
            ├─────────────► In-app bell (always mirrored)
            ├─────────────► Telegram  (if configured)
            ├─────────────► Slack     (if configured)
-           └─────────────► ...any Player One channel plugin
+           └─────────────► ...any Arc channel plugin
 
 Operator replies from any channel ────────► inbound_claim hook
                                               │ observes Reply metadata or
@@ -246,9 +246,9 @@ The capability is satisfied iff the operator has at least one channel configured
 
 ## Connecting individual channels
 
-The operator-channel layer uses Player One's existing channel plugins. Load `config-channels` before setting up a channel or writing runtime `channels.*` config; it carries the shared credential and inbound-policy rules. Then load any specialist connect skill and follow it alongside those shared rules. Channel credentials do not go through `operator_channel_config`; once the account is credentialled, point `operator_channel_config` at it.
+The operator-channel layer uses Arc's existing channel plugins. Load `config-channels` before setting up a channel or writing runtime `channels.*` config; it carries the shared credential and inbound-policy rules. Then load any specialist connect skill and follow it alongside those shared rules. Channel credentials do not go through `operator_channel_config`; once the account is credentialled, point `operator_channel_config` at it.
 
-Supported channels on the current Player One build (others exist in the codebase but the runtime doesn't expose a send function to plugins):
+Supported channels on the current Arc build (others exist in the codebase but the runtime doesn't expose a send function to plugins):
 
 | Channel | Channel-plugin setup | Target to save in operator config |
 |---------|---------------------|-----------------------------------|

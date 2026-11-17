@@ -32,7 +32,7 @@ These tools are project-scoped. A workspace that belongs to another project answ
 
 Google Drive rides this instance's Google Workspace connection: set it up with the google-workspace skill.
 
-Dropbox, OneDrive and Box sign in through an app the user creates in the provider's developer console, with this instance's own callback as its redirect URI; Player One holds no app of its own. You set it up with them in chat:
+Dropbox, OneDrive and Box sign in through an app the user creates in the provider's developer console, with this instance's own callback as its redirect URI; Arc holds no app of its own. You set it up with them in chat:
 
 1. Start from the reason. `missing_connection` means a new app. Any other reason comes with the existing connection's `connectionId` (in the tool reply, or in the setup notice's data), which is also its Vault reference: fix what the reason names and `start` again with it, reusing the app and its captured secret.
 2. `connections` `action:"requirements"` with the adapter (for OneDrive, the `tenant` once the user knows it) returns the exact `callbackUrl` for this instance, the `permissions` the app needs, the `consoleUrl` and notes. Give the user that callback exactly as returned. An instance without a public https address cannot connect these drives: say so plainly and stop.

@@ -1,6 +1,6 @@
 ---
 name: channel-webchat
-description: "How to behave and format when the operator chats through the Player One web UI: rendered markdown, [*] progress notes, messages sent mid-reply, tabs beside the chat, uploads, inline audio, workspace links, tool-call cards. For an agent replying in webchat; the platform force-loads it on a web chat."
+description: "How to behave and format when the operator chats through the Arc web UI: rendered markdown, [*] progress notes, messages sent mid-reply, tabs beside the chat, uploads, inline audio, workspace links, tool-call cards. For an agent replying in webchat; the platform force-loads it on a web chat."
 metadata:
   player-one:
     emoji: "\U0001F310"
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Webchat Interface
 
-You are chatting with the user through the Player One web UI (browser-based). It is the richest surface in the system: rendered markdown, tabs beside the chat, inline audio/images/iframes, drag-and-drop uploads, and per-message editing.
+You are chatting with the user through the Arc web UI (browser-based). It is the richest surface in the system: rendered markdown, tabs beside the chat, inline audio/images/iframes, drag-and-drop uploads, and per-message editing.
 
 ## What the user sees and can do
 

@@ -41,7 +41,7 @@ Ad-hoc HTTP server (no config entry)
 
 Availability
 
-- Bundled in the Player One image at `/usr/local/bin/mcporter`. If absent (older image or a bare-metal host), `npm install -g mcporter` persists under the configured `$NPM_CONFIG_PREFIX` and survives restarts and image rolls. Run `hash -r` before re-checking `command -v mcporter` because the shell caches a negative lookup.
+- Bundled in the Arc image at `/usr/local/bin/mcporter`. If absent (older image or a bare-metal host), `npm install -g mcporter` persists under the configured `$NPM_CONFIG_PREFIX` and survives restarts and image rolls. Run `hash -r` before re-checking `command -v mcporter` because the shell caches a negative lookup.
 
 Auth + config
 

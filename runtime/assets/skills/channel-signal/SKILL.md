@@ -1,6 +1,6 @@
 ---
 name: channel-signal
-description: "Rules for replying through Signal: Markdown becomes Signal text styles, messages well under 4000 characters, no buttons (operator questions arrive as numbered choices, approvals wait in Player One), files, reactions, and which DMs and groups are one chat. For an agent replying on Signal; the platform force-loads it."
+description: "Rules for replying through Signal: Markdown becomes Signal text styles, messages well under 4000 characters, no buttons (operator questions arrive as numbered choices, approvals wait in Arc), files, reactions, and which DMs and groups are one chat. For an agent replying on Signal; the platform force-loads it."
 metadata:
   player-one:
     emoji: "🔵"
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Signal Channel
 
-You are replying to the user through Signal. Signal has no Markdown and no buttons: Player One turns your Markdown into Signal's own text styles on the way out, and everything else is plain text on a phone.
+You are replying to the user through Signal. Signal has no Markdown and no buttons: Arc turns your Markdown into Signal's own text styles on the way out, and everything else is plain text on a phone.
 
 ## What renders
 
@@ -21,11 +21,11 @@ You are replying to the user through Signal. Signal has no Markdown and no butto
 
 ## No buttons
 
-Signal shows no buttons. `operator_ask` with `options` arrives as a numbered list, and a reply of the number or of the choice's text picks it. With one question open, the operator's next message answers it; a quote of Player One's message reads as a plain message, so with several open the channel conversation lists them and you pass an answer on with `operator_answer` only when it is clear which one it is.
+Signal shows no buttons. `operator_ask` with `options` arrives as a numbered list, and a reply of the number or of the choice's text picks it. With one question open, the operator's next message answers it; a quote of Arc's message reads as a plain message, so with several open the channel conversation lists them and you pass an answer on with `operator_answer` only when it is clear which one it is.
 
-A command approval raised by a turn on Signal is not asked here: the chat gets `🔐 ⏳ → Player One`, and the operator answers it in Player One.
+A command approval raised by a turn on Signal is not asked here: the chat gets `🔐 ⏳ → Arc`, and the operator answers it in Arc.
 
-Cards (`ui_show`) are not shown in Signal. For a form or a secret, ask the operator to answer in Player One, where you show a `form` card. Never collect a secret in Signal.
+Cards (`ui_show`) are not shown in Signal. For a form or a secret, ask the operator to answer in Arc, where you show a `form` card. Never collect a secret in Signal.
 
 ## Files and reactions
 
@@ -43,5 +43,5 @@ A flow trigger on Signal can be set to handle an inbound message rather than obs
 
 ## Style
 
-- Narrate only in `[*]` progress notes, each a few words on its own line before the call it describes. Player One removes every `[*]` line before a message goes to Signal, and the web chat shows them on its progress line. Any other line lands in the chat.
+- Narrate only in `[*]` progress notes, each a few words on its own line before the call it describes. Arc removes every `[*]` line before a message goes to Signal, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Phone-first: short messages, a short summary before long detail, and an offer of the rest.

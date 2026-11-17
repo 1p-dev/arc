@@ -1,6 +1,6 @@
 ---
 name: organize-projects
-description: "An instance-wide audit and tidy-up of every Player One Project: find misfiled or unassigned agents, chats, jobs, flows, scheduled tasks, contact lists, workspaces, shared memory and Fold-backed context, repair project defaults, then move or reconnect them after one confirmation. For 'organize or clean up my projects', all-Projects health checks, an upgrade migration review and bulk moves of existing chats into the right projects; inspecting or moving things in a single project is `projects`."
+description: "An instance-wide audit and tidy-up of every Project: find misfiled or unassigned agents, chats, jobs, flows, scheduled tasks, contact lists, workspaces, shared memory and Fold-backed context, repair project defaults, then move or reconnect them after one confirmation. For 'organize or clean up my projects', all-Projects health checks, an upgrade migration review and bulk moves of existing chats into the right projects; inspecting or moving things in a single project is `projects`."
 tier: deferred
 tags: [projects, organisation, migration, workspaces, memory, fold, automations]
 ---

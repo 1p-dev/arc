@@ -1,6 +1,6 @@
 ---
 name: obsidian
-description: "Adding, searching and editing notes in the operator's Obsidian vaults (plain Markdown folders) with obsidian-cli. For any agent when the operator names Obsidian or their vault; Notion is `notion`, and Player One's own memory is `memory-router`."
+description: "Adding, searching and editing notes in the operator's Obsidian vaults (plain Markdown folders) with obsidian-cli. For any agent when the operator names Obsidian or their vault; Notion is `notion`, and Arc's own memory is `memory-router`."
 tier: deferred
 tags: [obsidian, notes, markdown, vault, knowledge, pkm]
 homepage: https://help.obsidian.md

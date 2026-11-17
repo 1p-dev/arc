@@ -410,7 +410,7 @@ either way.
 
 ### `[Internal task completion event]` is a HINT — verify before reacting
 
-Player One fires `[Internal task completion event] status: completed
+Arc fires `[Internal task completion event] status: completed
 successfully` to you on EVERY child run-end, including intermediate
 ones that aren't real task completion (model finished a turn with no
 follow-up tool call, turn-budget end mid-thinking). **Never react to this

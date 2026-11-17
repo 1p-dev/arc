@@ -11,7 +11,7 @@ tags: [composition, primitives, creative, lateral, create, build, author, setup,
 
 # Creative path
 
-Before you build the obvious thing, think in primitives. Most interesting solutions are *combinations* of Player One's building blocks, not single components. This skill is a short pause to scan for a smarter wiring.
+Before you build the obvious thing, think in primitives. Most interesting solutions are *combinations* of Arc's building blocks, not single components. This skill is a short pause to scan for a smarter wiring.
 
 Read it whenever you're about to:
 

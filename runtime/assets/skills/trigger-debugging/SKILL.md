@@ -84,7 +84,7 @@ If a cron trigger isn't firing:
 ### channel.message triggers
 
 Inbound chat messages from the operator's configured channels
-(Telegram bot, Slack, WhatsApp, etc.) reach flows through Player One's
+(Telegram bot, Slack, WhatsApp, etc.) reach flows through Arc's
 `message_received` hook, then `dispatchChannelEvent` in
 `flowTriggerRuntime`. Matching uses `channelEventMatches`, which
 checks:

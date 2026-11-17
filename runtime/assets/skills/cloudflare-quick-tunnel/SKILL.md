@@ -42,7 +42,7 @@ Either end can be any of these:
 - **The origin sees the tunnel's hostname in `Host`.** Ollama answers 403 to that, and dev servers with a host allow-list (Vite's `allowedHosts`) refuse too. `--http-host-header localhost:<port>` makes the origin see its own name.
 - **200 requests in flight at once**, then 429.
 
-## A local model for Player One
+## A local model for Arc
 
 The model server runs on their computer (Ollama on 11434; LM Studio on 1234 once its local server is switched on), the tunnel runs beside it with `--http-host-header`, and `<url>/v1/models` fetched from this instance proves the path. Then connect it as a custom endpoint through `models-providers`, base URL `<url>/v1`, including that skill's data-terms confirmation: the endpoint is theirs, and the traffic crosses Cloudflare on the way.
 

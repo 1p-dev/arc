@@ -26,13 +26,13 @@ role lacks this surface — tell the operator, do not self-grant.
   **plan**, org.
 - **`providers_info`** — every provider and the account behind each (subscription
   vs API key). The `providers` tool's `used_for` says, for one account, what
-  each kind it serves bills and whether Player One uses it by itself: a use
+  each kind it serves bills and whether Arc uses it by itself: a use
   that bills per use and is used automatically is where unattended spend can
   come from.
 - **`models`** (action `list`) — compact rows carry how each model bills, in
   the pages' five phrases: `bill:plan` (In your plan: plan quota, and
   `cloud-ollama` is a *paid* plan, not free), `bill:included` (provided with
-  Player One), `bill:free` (a keyless or local provider), `bill:per-use` (Pay
+  Arc), `bill:free` (a keyless or local provider), `bill:per-use` (Pay
   per use: per-token dollars on an API key) and `bill:plan+extra` (Plan, can
   cost extra: the plan is drawing on paid extra usage). Only the last two add
   to a bill. They also carry the `P C S rc` grades, where C is the list price
@@ -40,7 +40,7 @@ role lacks this surface — tell the operator, do not self-grant.
   rc the cost against the provider's other models. A `bill:plan` row costs
   nothing per token whatever its C; it spends plan quota, and its rc says how
   fast. A row flagged `not-routable:account` or `not-routable:blocked` is used
-  only when picked, so Player One never spends on it by itself: spend there
+  only when picked, so Arc never spends on it by itself: spend there
   comes from the operator's own pick, or an agent's pin or one call that the
   operator said yes to first.
   `current` = what you are on. Action `pick` with `need: "cheap"` shows the

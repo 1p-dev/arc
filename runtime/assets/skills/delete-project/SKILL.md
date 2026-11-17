@@ -1,7 +1,7 @@
 ---
 name: delete-project
 tags: [project, delete, remove, retire, decommission, merge, clean-up, migrate, unlink, admin]
-description: "Safe procedure for decommissioning a Player One Project: inventory its chats and resources, give each one outcome in a numbered proposal, get explicit confirmation, then execute in batches. Applies when the operator asks to delete, remove, merge, retire or clean up a project, including moving its chats, sub-projects, skills and other resources elsewhere first. Any agent can prepare the plan; executing needs project-admin-set."
+description: "Safe procedure for decommissioning a Project: inventory its chats and resources, give each one outcome in a numbered proposal, get explicit confirmation, then execute in batches. Applies when the operator asks to delete, remove, merge, retire or clean up a project, including moving its chats, sub-projects, skills and other resources elsewhere first. Any agent can prepare the plan; executing needs project-admin-set."
 ---
 
 # Delete a project
@@ -39,4 +39,4 @@ A project with sub-projects cannot be deleted: `project_admin` refuses with `pro
 
 Deleting the container moves any remaining chats and true membership orphans to Default Project. Project-owned skill content blocks container deletion until it has been moved, trashed or permanently deleted. Treat the membership fallback as a safety net, not as the migration plan.
 
-Direct standalone Fold connections disappear with the Project container; the registered Fold source itself remains available for other Projects. Memory Space and Workspace sources follow their resource memberships. Do not delete a shared Fold project merely because one Player One Project stopped using it.
+Direct standalone Fold connections disappear with the Project container; the registered Fold source itself remains available for other Projects. Memory Space and Workspace sources follow their resource memberships. Do not delete a shared Fold project merely because one Project stopped using it.

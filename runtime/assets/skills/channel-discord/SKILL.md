@@ -25,7 +25,7 @@ Send buttons with `oc_message`: `interactive` buttons, or Discord's own `compone
 
 A press on one of your buttons reaches this conversation as a message carrying the button's value (its label, when it has none), marked as a press rather than words the user wrote, so make each value meaningful to the agent that reads it. A button takes one press within 30 minutes of the send; `reusable: true` on the components lets it be pressed again in that time, and `allowedUsers` limits who may press it.
 
-Cards (`ui_show`) are not shown in Discord yet. For anything a button cannot carry, such as several fields or a secret, ask the operator to answer in Player One, where you show a `form` card. Never collect a secret in Discord.
+Cards (`ui_show`) are not shown in Discord yet. For anything a button cannot carry, such as several fields or a secret, ask the operator to answer in Arc, where you show a `form` card. Never collect a secret in Discord.
 
 ## Operator questions and approvals
 
@@ -39,7 +39,7 @@ Send a file or image with `oc_message` and its media field. With components, the
 
 ## Which conversation is which chat
 
-- A person's direct messages with the bot are one chat. What Player One sends that person as `user:<id>` (as operator alerts do) is filed in the same chat. A bare numeric id is read as a channel, so name a person as `user:<id>`.
+- A person's direct messages with the bot are one chat. What Arc sends that person as `user:<id>` (as operator alerts do) is filed in the same chat. A bare numeric id is read as a channel, so name a person as `user:<id>`.
 - A server channel is one chat, and a thread in it is a chat of its own.
 - Keep a reply in the thread it answers unless the user asks for the channel.
 
@@ -49,5 +49,5 @@ A flow trigger on Discord can be set to handle an inbound message rather than ob
 
 ## Style
 
-- Narrate only in `[*]` progress notes, each a few words on its own line before the call it describes. Player One removes every `[*]` line before a message goes to Discord, and the web chat shows them on its progress line. Any other line lands in the chat.
+- Narrate only in `[*]` progress notes, each a few words on its own line before the call it describes. Arc removes every `[*]` line before a message goes to Discord, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Be brief, and use a thread for long detail rather than several messages in a busy channel.

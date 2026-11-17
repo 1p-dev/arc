@@ -1,6 +1,6 @@
 ---
 name: fold-api
-description: "Router for a Fold instance over its HTTP API, for what context_search cannot do: save, update or delete a Fold memory; list, create, relocate, remove or sync a Fold project and inspect its indexing jobs; read an exact file slice; check health, indexed counts or token usage; pause, resume or reindex; 401, 403 and 404 auth errors; empty search or indexing faults; Player One's workspace binding to Fold (fold-tools). For an ordinary where-is-X lookup the context_search tool is the first stop, not this."
+description: "Router for a Fold instance over its HTTP API, for what context_search cannot do: save, update or delete a Fold memory; list, create, relocate, remove or sync a Fold project and inspect its indexing jobs; read an exact file slice; check health, indexed counts or token usage; pause, resume or reindex; 401, 403 and 404 auth errors; empty search or indexing faults; Arc's workspace binding to Fold (fold-tools). For an ordinary where-is-X lookup the context_search tool is the first stop, not this."
 metadata:
   player-one:
     emoji: "🪺"
@@ -18,13 +18,13 @@ These are the skills for driving Fold **directly over its HTTP API**. Protected 
 
 ## First, decide: the context_search tool or the HTTP API?
 
-On Player One, the `context_search` tool is the normal first stop for "where is X?" or "how does Y work?". Reach for these API skills when you need something it does not provide:
+On Arc, the `context_search` tool is the normal first stop for "where is X?" or "how does Y work?". Reach for these API skills when you need something it does not provide:
 
 - writing a memory with the `fold-api-write` skill;
 - inspecting project records or terminal jobs with the `fold-api-projects` skill;
 - reading an exact file slice with the `fold-api-search` skill;
 - checking health or usage, pausing, resuming or indexing with the `fold-api-runtime` skill;
-- managing a Player One workspace binding with the `fold-tools` skill;
+- managing an Arc workspace binding with the `fold-tools` skill;
 - diagnosing a fault with the `fold-api-troubleshooting` skill.
 
 For how the `context_search` tool works and which Fold items feed it, see the `player-one-context-search` skill and the `context-sources` skill.
@@ -39,7 +39,7 @@ For how the `context_search` tool works and which Fold items feed it, see the `p
 | Check health, indexed counts or token usage; pause, resume or index | the `fold-api-runtime` skill |
 | Verify authentication or understand 401, 403 and 404 | the `fold-api-auth` skill |
 | Diagnose an empty search, unavailable service or indexing fault | the `fold-api-troubleshooting` skill |
-| Use Player One's `fold.*` runtime methods or manage workspace attachment state | the `fold-tools` skill |
+| Use Arc's `fold.*` runtime methods or manage workspace attachment state | the `fold-tools` skill |
 
 If a request straddles two (e.g. "search is empty because the project never indexed"), load both. They're short.
 
@@ -51,7 +51,7 @@ These skills need two non-secret values and one vault item:
 2. **A Fold vault reference** -- find the item with `oc_vault` and use its `vault:{item-id}` command form. An existing grant works immediately; otherwise request access with `oc_vault`.
 3. **`$PROJECT`** -- the project slug (preferred, e.g. `fold-example`) or UUID. Almost every route is scoped: `/projects/$PROJECT/...`. If you don't know it, list projects (`fold-api-projects`).
 
-### Where the values come from on Player One
+### Where the values come from on Arc
 
 Read the Fold URL from the configured integration metadata or `fold-tools`. Search vault metadata for the existing Fold item. Never inspect runtime ENV, `1p.json` or a process environment for the bearer value.
 

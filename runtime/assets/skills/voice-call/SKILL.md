@@ -22,7 +22,7 @@ This skill covers the bundled `voice-call` extension, which is a different thing
 
 ## Where it works
 
-The extension serves its own inbound HTTP port on the machine running Player One, and the telephony provider has to reach that port directly. That is possible when the operator runs Player One on their own machine and has already made it reachable. On a hosted instance it cannot be made to work, so route the request to `phone-lines` rather than asking anyone to open a port, run a tunnel or point DNS.
+The extension serves its own inbound HTTP port on the machine running Arc, and the telephony provider has to reach that port directly. That is possible when the operator runs Arc on their own machine and has already made it reachable. On a hosted instance it cannot be made to work, so route the request to `phone-lines` rather than asking anyone to open a port, run a tunnel or point DNS.
 
 Telnyx here places outbound calls. Twilio and Plivo handle both directions. `provider: "mock"` runs the flow with no network, for development.
 
@@ -31,7 +31,7 @@ Telnyx here places outbound calls. Twilio and Plivo handle both directions. `pro
 Config lives under `plugins.entries.voice-call.config`: `provider`, `fromNumber`, and the provider's own credentials (`twilio.accountSid` / `authToken`, `telnyx.apiKey` / `connectionId`, `plivo.authId` / `authToken`).
 
 ```bash
-1p voicecall call --to "+15555550123" --message "Hello from Player One"
+1p voicecall call --to "+15555550123" --message "Hello from Arc"
 1p voicecall status --call-id <id>
 ```
 

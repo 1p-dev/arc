@@ -21,7 +21,7 @@ The Python server's Unreal host and port are **hardcoded to `127.0.0.1:55557`** 
 
 - The Python server **must run on the same host as the editor**. Same machine, loopback only.
 - **Unreal must already be open** with the plugin enabled before any tool call. A "connection refused" almost always means the editor is closed, the plugin is disabled, or you wired the server on a host with no Unreal.
-- So this belongs on a **host that runs Unreal** — a local or self-hosted Player One instance on a workstation, not a stock cloud tenant pod (no GPU/display, no editor). If the editor is on a different machine, you must forward `55557` to loopback on the server's host yourself; nothing in the server does it for you.
+- So this belongs on a **host that runs Unreal** — a local or self-hosted Arc instance on a workstation, not a stock cloud tenant pod (no GPU/display, no editor). If the editor is on a different machine, you must forward `55557` to loopback on the server's host yourself; nothing in the server does it for you.
 
 ## Prerequisites on that host
 

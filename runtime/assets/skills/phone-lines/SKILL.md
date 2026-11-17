@@ -16,7 +16,7 @@ metadata:
 
 # Phone lines
 
-A phone line lets an agent take telephone calls and place them. The telephone network, the speech and the number belong to a provider; Player One supplies the brain and the transcript.
+A phone line lets an agent take telephone calls and place them. The telephone network, the speech and the number belong to a provider; Arc supplies the brain and the transcript.
 
 ## The contract
 
@@ -87,7 +87,7 @@ Verified against docs.vapi.ai on 2026-09-03. Server-side calls go to `https://ap
 
 **1. Register the line first.** `phone_line register` gives you the model URL, the webhook URL and the two vault references the next three steps use. Every Vapi request below runs as `player-one-vault env VAPI_KEY='vault:{provider-key-item}' LINE_KEY='vault:{line-key-item}' sh -c 'curl ...'`, with the values expanded only inside the quoted child.
 
-**2. Create the assistant with Player One as its custom LLM.**
+**2. Create the assistant with Arc as its custom LLM.**
 
 ```json
 {
@@ -156,4 +156,4 @@ Run `phone_line prepare` first and carry the call token it returns on the outbou
 
 ## What this is not
 
-Player One never carries audio. The provider does speech to text before the turn and text to speech after it, so an agent on a phone call only ever sees and writes text. Streaming media (Vapi realtime, Twilio media streams) is out of scope, and anything needing raw audio in or out cannot be built this way.
+Arc never carries audio. The provider does speech to text before the turn and text to speech after it, so an agent on a phone call only ever sees and writes text. Streaming media (Vapi realtime, Twilio media streams) is out of scope, and anything needing raw audio in or out cannot be built this way.
