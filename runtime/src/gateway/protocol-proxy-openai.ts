@@ -16,9 +16,9 @@ import type {
 } from "@earendil-works/pi-ai";
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { harnessSessionModelOfKey } from "../seat-keys/harness-session-registry.js";
 import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
+import { harnessSessionModelOfKey } from "../seat-keys/harness-session-registry.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
 import { harnessModelMappedLine, qualifyHarnessModel } from "./harness-pool/model-id.js";
@@ -988,7 +988,13 @@ export async function handleProtocolProxyResponsesRequest(
         const main = caller?.harness && opts.apiKey?.id ? harnessSessionModelOfKey(opts.apiKey.id) : undefined;
         const own = main ? qualifyHarnessModel(main, caller, opts.cfg) : undefined;
         const asked = isObject(request) ? String(request.model) : "";
-        if (!(error instanceof ProtocolRequestError) || error.status !== 404 || !own || own === asked || !isObject(request)) {
+        if (
+          !(error instanceof ProtocolRequestError) ||
+          error.status !== 404 ||
+          !own ||
+          own === asked ||
+          !isObject(request)
+        ) {
           throw error;
         }
         request.model = own;

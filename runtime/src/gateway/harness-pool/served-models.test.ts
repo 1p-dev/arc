@@ -36,9 +36,10 @@ describe("the models a routed harness may name", () => {
     route.model = "anthropic/claude-opus-5-5";
     const list = listed("anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5");
 
-    expect((await readHarnessEndpointModels({ harness: "claude", listServed: list, pinned: "anthropic/claude-sonnet-5-5" })).main).toBe(
-      "claude-sonnet-5-5",
-    );
+    expect(
+      (await readHarnessEndpointModels({ harness: "claude", listServed: list, pinned: "anthropic/claude-sonnet-5-5" }))
+        .main,
+    ).toBe("claude-sonnet-5-5");
     expect((await readHarnessEndpointModels({ harness: "claude", listServed: list, pinned: "sonnet" })).main).toBe(
       "claude-sonnet-5-5",
     );

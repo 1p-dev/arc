@@ -1150,7 +1150,9 @@ export class AcpSessionManager {
           harness: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
           runtime,
           cwd: resolveAcpSessionCwd(meta),
-          ...(resolveRuntimeOptionsFromMeta(meta).model ? { pinnedModel: resolveRuntimeOptionsFromMeta(meta).model } : {}),
+          ...(resolveRuntimeOptionsFromMeta(meta).model
+            ? { pinnedModel: resolveRuntimeOptionsFromMeta(meta).model }
+            : {}),
         });
         connectedToPlayerOneMcp = credentials.connected;
         routedThroughEndpoint = credentials.routed;

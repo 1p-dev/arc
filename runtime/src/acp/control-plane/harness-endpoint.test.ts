@@ -136,7 +136,10 @@ describe("whether a harness session goes through Arc's endpoint", () => {
   });
 
   it("keeps a routed session routed when the endpoint's models cannot be read, its key let go or not", async () => {
-    const d = { ...deps({ wasRouted: true }), servedModels: vi.fn(async () => Promise.reject(new Error("no model source"))) };
+    const d = {
+      ...deps({ wasRouted: true }),
+      servedModels: vi.fn(async () => Promise.reject(new Error("no model source"))),
+    };
 
     expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(
       true,
