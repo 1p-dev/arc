@@ -623,6 +623,64 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
+  describe("the heartbeat's resume, asked again when its turn takes the session", () => {
+    const TURN_BEGAN = Date.UTC(2026, 10, 17, 11, 0);
+    const resume = {
+      type: "gateway-restart" as const,
+      text: "Your last turn was cut off. Carry on from where you stopped.",
+      idempotencyKey: `harness-heartbeat:orphan:agent:codex:acp:test:${TURN_BEGAN}`,
+      data: { interruptedAt: TURN_BEGAN, resumedBy: "orphan", resumeOf: { kind: "orphan", since: TURN_BEGAN } },
+    };
+    /** The row as the command first reads it, and as it is when the turn takes the session. */
+    const rowThen = (state: "idle" | "running", lastActivityAt: number) => ({
+      kind: "ready" as const,
+      sessionKey: "agent:codex:acp:test",
+      meta: {
+        backend: "acpx",
+        agent: "codex",
+        runtimeSessionName: "agent:codex:acp:test",
+        mode: "oneshot" as const,
+        state,
+        lastActivityAt,
+      },
+    });
+
+    it("is not run when another turn ran first: the session is no longer cut off", async () => {
+      await withAcpSessionEnv(async () => {
+        const runTurn = vi.fn(async (_params: unknown) => {});
+        const rows = [rowThen("running", TURN_BEGAN), rowThen("idle", TURN_BEGAN + 60_000)];
+        mockAcpManager({
+          runTurn: (input: unknown) => runTurn(input),
+          resolveSession: () => rows.shift() ?? rowThen("idle", TURN_BEGAN + 60_000),
+        });
+
+        await agentCommand(
+          { message: resume.text, sessionKey: "agent:codex:acp:test", inputSystemEntry: resume, deliver: false },
+          runtime,
+        );
+
+        expect(runTurn).not.toHaveBeenCalled();
+      });
+    });
+
+    it("is run when the row is still as the heartbeat found it", async () => {
+      await withAcpSessionEnv(async () => {
+        const runTurn = createRunTurnFromTextDeltas(["Carrying on."]);
+        mockAcpManager({
+          runTurn: (input: unknown) => runTurn(input),
+          resolveSession: () => rowThen("running", TURN_BEGAN),
+        });
+
+        await agentCommand(
+          { message: resume.text, sessionKey: "agent:codex:acp:test", inputSystemEntry: resume, deliver: false },
+          runtime,
+        );
+
+        expect(runTurn).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
   it("still refuses a live voice start in an ACP session", async () => {
     await withAcpSessionEnv(async () => {
       const runTurn = vi.fn(async (_params: unknown) => {});

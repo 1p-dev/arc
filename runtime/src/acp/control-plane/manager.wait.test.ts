@@ -114,6 +114,84 @@ describe("a harness session that waits for an account to reset", () => {
     expect(hoisted.store.get(KEY)?.acp?.state).toBe("idle");
   });
 
+  it("keeps the wait through the cut turn's own last writes, so the lane that records it need not write last", async () => {
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    // The limit is met while the turn runs: the wait is recorded, then the
+    // turn fails, and its failure and the bookkeeping after it write the row.
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: runtimeWith(async function* () {
+        await manager.recordWait({ cfg, sessionKey: KEY, until: 5_000, now: 1_000 });
+        throw new Error("every account is resting");
+      }),
+    });
+
+    await expect(
+      manager.runTurn({ cfg, sessionKey: KEY, text: "work", mode: "prompt", requestId: "r-cut" }),
+    ).rejects.toThrow();
+
+    const acp = hoisted.store.get(KEY)?.acp;
+    expect(acp?.state).toBe("error");
+    expect(harnessWaitOf(KEY, acp)).toMatchObject({ until: 5_000, since: 1_000 });
+  });
+
+  it("keeps the wait through a handle's re-ensure and an identity reconcile, which are no turn", async () => {
+    const first = new AcpSessionManager();
+    await first.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await first.recordWait({ cfg, sessionKey: KEY, until: 5_000, now: 1_000 });
+    // Another manager holds no handle for it: its status read ensures one under
+    // a new name and learns the session's ids, and both rewrite the row.
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: {
+        ...runtimeWith(async function* () {
+          yield { type: "done" as const };
+        }),
+        ensureSession: async (input: { sessionKey: string }) => ({
+          sessionKey: input.sessionKey,
+          backend: "acpx",
+          runtimeSessionName: `${input.sessionKey}:runtime-2`,
+        }),
+        getStatus: async () => ({
+          summary: "status=alive",
+          backendSessionId: "backend-2",
+          agentSessionId: "agent-2",
+          details: { status: "alive" },
+        }),
+      },
+    });
+
+    await new AcpSessionManager().getSessionStatus({ cfg, sessionKey: KEY });
+
+    const acp = hoisted.store.get(KEY)?.acp;
+    expect(acp?.runtimeSessionName).toBe(`${KEY}:runtime-2`);
+    expect(acp?.identity?.agentSessionId).toBe("agent-2");
+    expect(harnessWaitOf(KEY, acp)).toMatchObject({ until: 5_000, since: 1_000 });
+  });
+
+  it("keeps the wait through a runtime options write, which is no turn", async () => {
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await manager.recordWait({ cfg, sessionKey: KEY, until: 5_000, now: 1_000 });
+
+    await manager.updateSessionRuntimeOptions({ cfg, sessionKey: KEY, patch: { timeoutSeconds: 90 } });
+
+    const acp = hoisted.store.get(KEY)?.acp;
+    expect(acp?.runtimeOptions?.timeoutSeconds).toBe(90);
+    expect(harnessWaitOf(KEY, acp)).toMatchObject({ until: 5_000, since: 1_000 });
+  });
+
+  it("ends the wait on a cancel: whoever stopped the session does not want it sent on at the reset", async () => {
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await manager.recordWait({ cfg, sessionKey: KEY, until: 5_000, now: 1_000 });
+
+    await manager.cancelSession({ cfg, sessionKey: KEY, reason: "stop" });
+
+    expect(hoisted.store.get(KEY)?.acp?.waiting).toBeUndefined();
+  });
+
   it("ignores a record that is not whole", () => {
     expect(harnessWaitOf(KEY, undefined)).toBeUndefined();
     expect(harnessWaitOf(KEY, {})).toBeUndefined();

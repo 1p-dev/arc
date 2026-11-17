@@ -16,12 +16,11 @@ import {
   inputFromHarnessManager,
   teamChatFromHarnessManager,
 } from "../acp/harness-manager.js";
-import { harnessResumeOf, harnessResumeStillDue } from "../acp/harness-heartbeat.js";
+import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
 import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
 import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../acp/policy.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
-import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
   assertEngramEmbeddedRuntime,
@@ -1523,11 +1522,16 @@ async function agentCommandInternalAdmitted(
       // that ran since, its manager's message or boot's own resume, means it
       // no longer is. Run then, it would be a second resume on top of the first.
       let noticeSkipped = false;
+      const resumeStillDue = (resumeOf: HarnessResumeOf) => {
+        // The row as it is now, not as this command first read it.
+        const now = acpManager.resolveSession({ cfg, sessionKey });
+        return harnessResumeStillDue(resumeOf, now.kind === "ready" ? now.meta : undefined);
+      };
       const skipNotice = () => {
         const resumeOf = systemEntries?.map((entry) => harnessResumeOf(entry.data)).find(Boolean);
         const reason = isSessionHalted(sessionKey)
           ? "halted"
-          : resumeOf && !harnessResumeStillDue(resumeOf, readAcpSessionEntry({ sessionKey, cfg })?.acp)
+          : resumeOf && !resumeStillDue(resumeOf)
             ? "overtaken"
             : undefined;
         noticeSkipped = reason !== undefined;

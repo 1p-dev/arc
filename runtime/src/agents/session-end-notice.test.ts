@@ -364,6 +364,26 @@ describe("the heartbeat resumes a session", () => {
     expect(written).toHaveLength(2);
   });
 
+  it("tells a resume that started no turn as a death that wakes the manager: it was told the session carries on", async () => {
+    const { woken, end } = setup();
+
+    await end({ outcome: "died", died: "not-resumed", runId: undefined });
+
+    expect(woken).toHaveLength(1);
+    expect(woken[0]?.text).toContain("its run was cut off, and it could not be resumed.");
+  });
+
+  it("tells a session found cut off more than a day late in a line that wakes nobody", async () => {
+    const { woken, written, end } = setup();
+
+    await end({ outcome: "died", died: "too-old", runId: undefined });
+
+    expect(woken).toEqual([]);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ wake: false, data: { outcome: "died" } });
+    expect(written[0]?.text).toContain("its run was cut off more than a day ago, which is too long ago to resume it.");
+  });
+
   it("tells nobody when the session's manager is halted", async () => {
     const { written, end } = setup({ rows: { [LEAD]: { spawnedBy: ABOVE, haltedAt: AT - 5 } } });
 

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { decideHarnessBeat, HARNESS_QUIET_MS, type HarnessBeatFacts } from "./harness-heartbeat.js";
+import {
+  decideHarnessBeat,
+  HARNESS_QUIET_MS,
+  harnessResumeOf,
+  harnessResumeStillDue,
+  type HarnessBeatFacts,
+} from "./harness-heartbeat.js";
 
 /**
  * The heartbeat's table, one row per case. `now` is a quarter past noon; the
@@ -9,6 +15,7 @@ import { decideHarnessBeat, HARNESS_QUIET_MS, type HarnessBeatFacts } from "./ha
 const NOW = Date.UTC(2026, 10, 17, 12, 15);
 const STARTED = Date.UTC(2026, 10, 17, 10, 0);
 const TURN_BEGAN = Date.UTC(2026, 10, 17, 11, 0);
+const DAY = 24 * 3_600_000;
 
 function facts(over: Partial<HarnessBeatFacts> = {}): HarnessBeatFacts {
   return {
@@ -17,8 +24,9 @@ function facts(over: Partial<HarnessBeatFacts> = {}): HarnessBeatFacts {
     stateSince: TURN_BEGAN,
     liveTurn: false,
     queuedInput: false,
-    errorSettled: false,
+    endSettled: false,
     processStartedAt: STARTED,
+    resumeMaxAgeMs: DAY,
     ...over,
   };
 }
@@ -45,6 +53,70 @@ describe("a running session with nothing running for it", () => {
       action: "leave",
       why: "alive",
     });
+  });
+});
+
+describe("an orphan the heartbeat does not resume", () => {
+  it("is told, not resumed, when it was cut off more than a day ago: the first beat must not set every old row working", () => {
+    expect(decideHarnessBeat(facts({ state: "running", stateSince: NOW - DAY - 1 }))).toEqual({
+      action: "tell-expired",
+      since: NOW - DAY - 1,
+    });
+  });
+
+  it("is still resumed at a day exactly, and when an old turn showed a sign of life within the day", () => {
+    expect(decideHarnessBeat(facts({ state: "running", stateSince: NOW - DAY }))).toMatchObject({
+      action: "resume-orphan",
+    });
+    expect(
+      decideHarnessBeat(facts({ state: "running", stateSince: NOW - 3 * DAY, signalAt: NOW - 3_600_000 })),
+    ).toEqual({ action: "resume-orphan", since: NOW - 3 * DAY });
+  });
+
+  it("is left when the end notice settled its end in this process: boot recovery gave it up, or its manager was told", () => {
+    for (const stateSince of [TURN_BEGAN, NOW - 3 * DAY]) {
+      expect(decideHarnessBeat(facts({ state: "running", stateSince, endSettled: true }))).toEqual({
+        action: "leave",
+        why: "end-settled",
+      });
+    }
+  });
+});
+
+describe("a resume whose turn takes the session", () => {
+  const orphan = { kind: "orphan", since: TURN_BEGAN } as const;
+  const reset = { kind: "reset", until: NOW - 60_000, since: TURN_BEGAN } as const;
+  const wait = { until: reset.until, since: reset.since, reason: "all-accounts-resting" } as const;
+
+  it("is still due while the row is as the heartbeat found it", () => {
+    expect(harnessResumeStillDue(orphan, { state: "running", lastActivityAt: TURN_BEGAN })).toBe(true);
+    expect(harnessResumeStillDue(reset, { state: "error", lastActivityAt: NOW, waiting: wait })).toBe(true);
+  });
+
+  it("is not due once another turn ran for an orphan: the state moved on, or it is running from a later moment", () => {
+    expect(harnessResumeStillDue(orphan, { state: "idle", lastActivityAt: TURN_BEGAN })).toBe(false);
+    expect(harnessResumeStillDue(orphan, { state: "error", lastActivityAt: NOW })).toBe(false);
+    expect(harnessResumeStillDue(orphan, { state: "running", lastActivityAt: TURN_BEGAN + 1 })).toBe(false);
+    expect(harnessResumeStillDue(orphan, undefined)).toBe(false);
+  });
+
+  it("is not due once the wait it was for has ended, or the session waits for another reset", () => {
+    expect(harnessResumeStillDue(reset, { state: "idle", lastActivityAt: NOW })).toBe(false);
+    expect(
+      harnessResumeStillDue(reset, {
+        state: "error",
+        lastActivityAt: NOW,
+        waiting: { ...wait, until: NOW + 3_600_000, since: NOW },
+      }),
+    ).toBe(false);
+  });
+
+  it("reads what it was for from the entry's data, and nothing from any other entry", () => {
+    expect(harnessResumeOf({ resumedBy: "orphan", resumeOf: orphan })).toEqual(orphan);
+    expect(harnessResumeOf({ resumeOf: reset })).toEqual(reset);
+    expect(harnessResumeOf({ interruptedAt: 1 })).toBeUndefined();
+    expect(harnessResumeOf({ resumeOf: { kind: "reset", since: 1 } })).toBeUndefined();
+    expect(harnessResumeOf(undefined)).toBeUndefined();
   });
 });
 
@@ -121,9 +193,9 @@ describe("a session in error", () => {
   });
 
   it("is left as the end notice decided when it already settled this failure, told or skipped", () => {
-    expect(decideHarnessBeat(facts({ state: "error", stateSince: NOW - 600_000, errorSettled: true }))).toEqual({
+    expect(decideHarnessBeat(facts({ state: "error", stateSince: NOW - 600_000, endSettled: true }))).toEqual({
       action: "leave",
-      why: "error-settled",
+      why: "end-settled",
     });
   });
 

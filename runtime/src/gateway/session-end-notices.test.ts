@@ -27,7 +27,12 @@ vi.mock("../agents/subagent-registry.js", () => ({
 vi.mock("../agents/session-input/system-delivery.runtime.js", () => ({ deliverSystemSessionInput: mocks.deliver }));
 vi.mock("./system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.append }));
 
-import { noteManagerTold, resetSessionToldForTest } from "../agents/session-told.js";
+import {
+  endSettledSince,
+  managerToldSince,
+  noteManagerTold,
+  resetSessionToldForTest,
+} from "../agents/session-told.js";
 import {
   gatewaySessionEndDeps,
   isTeammateSession,
@@ -240,6 +245,29 @@ describe("a coding harness's run that ends without a resume", () => {
     );
 
     expect(mocks.deliver).not.toHaveBeenCalled();
+  });
+
+  it("is told as died after the heartbeat resumed it: a resume is no end, and marks nothing told or settled", async () => {
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS, outcome: "resumed", resumed: "orphan", at: 150, row: HARNESS_ROW },
+      deps(),
+    );
+    expect(mocks.append).toHaveBeenCalledTimes(1);
+    expect(managerToldSince(HARNESS, 0)).toBe(false);
+    expect(endSettledSince(HARNESS, 0)).toBe(false);
+
+    // The resumed turn fails. The row's `startedAt` is older than the resume's line.
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS, outcome: "died", died: "run-failed", at: 200, runId: nextRun(), row: HARNESS_ROW },
+      deps(),
+    );
+
+    expect(mocks.deliver).toHaveBeenCalledTimes(1);
+    expect(mocks.deliver.mock.calls[0]?.[0]).toMatchObject({
+      sessionKey: LEAD,
+      input: { type: "session-end", data: { sessionKey: HARNESS, outcome: "died" } },
+    });
+    expect(endSettledSince(HARNESS, 0)).toBe(true);
   });
 
   it("tells it nothing when it has no manager: the operator's own chat shows its failure", async () => {

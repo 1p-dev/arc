@@ -216,13 +216,15 @@ async function tellNotResumed(
 async function resume(deps: HarnessHeartbeatDeps, session: HarnessBeatSession, of: HarnessResumeOf): Promise<BeatDone> {
   const { sessionKey, row } = session;
   const input = buildHarnessResumeInput({ sessionKey, of });
+  // When it was cut off, for its line: the orphaned turn's start, or the reset a wait ended at.
+  const at = of.kind === "reset" ? of.until : of.since;
   let status: Awaited<ReturnType<HarnessHeartbeatDeps["resume"]>>;
   try {
     status = await deps.resume(sessionKey, input);
   } catch (error) {
     if (error instanceof SessionInputTargetNotFoundError) {
       // Its chat or its agent is gone: nothing to send on, now or on the next beat.
-      return await tellNotResumed(deps, session, { died: "not-resumed", at: of.since, why: "chat-gone" });
+      return await tellNotResumed(deps, session, { died: "not-resumed", at, why: "chat-gone" });
     }
     throw error;
   }
@@ -232,13 +234,7 @@ async function resume(deps: HarnessHeartbeatDeps, session: HarnessBeatSession, o
       { evt: HARNESS_HEARTBEAT_EVENTS.resumed, session: sessionKey, kind: of.kind },
       "sent a coding harness on again",
     );
-    void deps.tell({
-      sessionKey,
-      outcome: "resumed",
-      resumed: of.kind,
-      at: of.kind === "reset" ? of.until : of.since,
-      row,
-    });
+    void deps.tell({ sessionKey, outcome: "resumed", resumed: of.kind, at, row });
     return of.kind === "reset" ? "resumed-reset" : "resumed-orphan";
   }
   // The queue holds the receipt of this key across restarts: anything but
@@ -253,7 +249,7 @@ async function resume(deps: HarnessHeartbeatDeps, session: HarnessBeatSession, o
     deps.consumedBefore.set(sessionKey, input.idempotencyKey);
     return null;
   }
-  return await tellNotResumed(deps, session, { died: "not-resumed", at: of.since, why: "never-started" });
+  return await tellNotResumed(deps, session, { died: "not-resumed", at, why: "never-started" });
 }
 
 function newest(...times: Array<number | null | undefined>): number | undefined {
