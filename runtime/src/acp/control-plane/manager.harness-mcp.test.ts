@@ -1,4 +1,7 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
 import {
   readHarnessSessionMcpAccess,
@@ -24,6 +27,8 @@ const hoisted = vi.hoisted(() => ({
       label?: string;
       acp?: SessionAcpMeta;
       harnessKeys?: Array<{ itemId: string; env: string; label: string }>;
+      arcTeam?: string;
+      role?: string;
     }
   >(),
   requireAcpRuntimeBackendMock: vi.fn(),
@@ -72,6 +77,9 @@ vi.mock("../runtime/registry.js", async (importOriginal) => ({
 let AcpSessionManager: typeof import("./manager.js").AcpSessionManager;
 let MANAGER_RESPOND_BRIEF: string;
 let harnessManagerBrief: (managerName: string) => string;
+let harnessManagerIdentityBrief: (managerName: string) => string;
+let arcHarnessBrief: (skillPath: string) => string;
+let arcHarnessSkillPath: () => string;
 
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 const KEY = "agent:claude:acp:55555555-5555-4555-8555-555555555555";
@@ -126,7 +134,8 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
   beforeEach(async () => {
     vi.resetModules();
     ({ AcpSessionManager } = await import("./manager.js"));
-    ({ MANAGER_RESPOND_BRIEF, harnessManagerBrief } = await import("./harness-mcp.js"));
+    ({ MANAGER_RESPOND_BRIEF, harnessManagerBrief, harnessManagerIdentityBrief, arcHarnessBrief, arcHarnessSkillPath } =
+      await import("./harness-mcp.js"));
     hoisted.store.clear();
     hoisted.store.set(KEY, { spawnedBy: STARTER });
     hoisted.requireAcpRuntimeBackendMock.mockReset();
@@ -328,6 +337,69 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     await turn(manager, "first");
 
     expect(keyFiles.release).toHaveBeenCalledWith(KEY, "oneshot-complete");
+  });
+
+  // The arc's basics are one skill (`arc-harness`), so a harness started in a division of an arc is told who its
+  // manager is and where to read it, and not again how to report or that a turn is its whole run.
+  it("tells a harness in an arc who its manager is and where to read the arc's basics, in few lines, and once", async () => {
+    hoisted.store.set(STARTER, { label: "Roll 50 test arc" });
+    hoisted.store.set(KEY, { spawnedBy: STARTER, arcTeam: "leaflet-3f9a1c2e77b0", role: "worker" });
+    const { sent } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+    await turn(manager, "now the docs");
+
+    const skillPath = arcHarnessSkillPath();
+    expect(
+      sent[0]?.endsWith(
+        `\n\n---\n\n${harnessManagerIdentityBrief("Roll 50 test arc")}\n${arcHarnessBrief(skillPath)}\n\nfix the test`,
+      ),
+    ).toBe(true);
+    // The tag is still named, since a harness must know its manager's words when they come.
+    expect(sent[0]).toContain(
+      '[From your manager "Roll 50 test arc", who started you and directs this work. Not the operator.]',
+    );
+    // What `arc-harness` says is not said again here.
+    expect(sent[0]).not.toContain("manager_respond");
+    expect(sent[0]).not.toContain("Your process ends with each turn");
+    // Shorter than what a harness outside an arc is told, though it names a path.
+    const first = sent[0] ?? "";
+    const lead = first.slice(first.indexOf("Your manager is"), first.indexOf("fix the test"));
+    expect(lead.length).toBeLessThan(harnessManagerBrief("Roll 50 test arc").length + MANAGER_RESPOND_BRIEF.length);
+    expect(sent[1]).toBe("now the docs");
+  });
+
+  it("names the arc's basics by a path the boot sync installs and the runtime ships", () => {
+    expect(arcHarnessSkillPath().endsWith(join("skill-data", "arc-harness", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(resolvePlayerOneBundledContentDir(""), "skill-data", "arc-harness", "SKILL.md"))).toBe(true);
+  });
+
+  it("puts the keys a harness in an arc was started with between who its manager is and where to read", async () => {
+    hoisted.store.set(KEY, {
+      spawnedBy: STARTER,
+      arcTeam: "leaflet-3f9a1c2e77b0",
+      harnessKeys: [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }],
+    });
+    const { sent } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+
+    const text = sent[0] ?? "";
+    expect(text.indexOf("Your manager is")).toBeLessThan(text.indexOf("P1_KEY_FILE_DEPLOY_TOKEN"));
+    expect(text.indexOf("P1_KEY_FILE_DEPLOY_TOKEN")).toBeLessThan(text.indexOf(arcHarnessSkillPath()));
+  });
+
+  it("tells a harness in an arc that is not connected what any harness is told, for the skill speaks of the connection's tools", async () => {
+    hoisted.store.set(KEY, { spawnedBy: STARTER, arcTeam: "leaflet-3f9a1c2e77b0", role: "worker" });
+    const { sent } = createRuntime(() => false);
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+
+    expect(sent[0]).not.toContain("arc-harness");
+    expect(sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("main")}\n\nfix the test`)).toBe(true);
   });
 
   it("tells a session that is not connected who its manager is, and nothing about manager_respond", async () => {

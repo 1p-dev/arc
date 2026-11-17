@@ -39,6 +39,7 @@ import type {
   AcpRuntimeStatus,
 } from "../runtime/types.js";
 import {
+  arcHarnessSkillPath,
   connectHarnessSessionMcp,
   disconnectHarnessSessionMcp,
   withHarnessFirstPromptBrief,
@@ -1050,6 +1051,7 @@ export class AcpSessionManager {
                     managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
                     connected: connectedToPlayerOneMcp,
                     keys: this.harnessKeysOf(input.cfg, sessionKey),
+                    ...this.harnessArcSkillOf(input.cfg, sessionKey, connectedToPlayerOneMcp),
                   }),
                   operatorPackages,
                 )
@@ -2306,6 +2308,19 @@ export class AcpSessionManager {
   /** The keys this session was started with (`teammate` start, `keys`): ids and variable names, never values. */
   private harnessKeysOf(cfg: PlayerOneConfig, sessionKey: string): HarnessKeyRef[] {
     return readHarnessKeyRefs(this.deps.readSessionEntry({ cfg, sessionKey })?.entry?.harnessKeys);
+  }
+
+  /**
+   * The arc's basics for a harness, named on its first prompt: a connected harness a `teammate` start placed
+   * in a division of an arc (`arcTeam`); one outside an arc, or without the connection, is told what it was.
+   */
+  private harnessArcSkillOf(
+    cfg: PlayerOneConfig,
+    sessionKey: string,
+    connected: boolean,
+  ): { arcSkillPath: string } | Record<string, never> {
+    const inArc = Boolean(this.deps.readSessionEntry({ cfg, sessionKey })?.entry?.arcTeam);
+    return connected && inArc ? { arcSkillPath: arcHarnessSkillPath() } : {};
   }
 
   /** Connects the session to Player One's MCP when it should be; see `connectHarnessSessionMcp`. */
