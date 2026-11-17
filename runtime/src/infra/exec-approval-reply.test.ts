@@ -130,7 +130,7 @@ describe("exec approval reply helpers", () => {
     });
 
     // Whatever the reason, the chat reads one line with no words, pointing to
-    // Player One: never an English sentence, never "enable Telegram approvals"
+    // Arc: never an English sentence, never "enable Telegram approvals"
     // (agents never change permissions; mai, 2026-09-27).
     for (const reason of [
       "initiating-platform-disabled",
@@ -144,7 +144,7 @@ describe("exec approval reply helpers", () => {
       }).text;
       expect(text, reason).toBe(EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE);
     }
-    expect(EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE.replace("Player One", "")).not.toMatch(/[A-Za-z]/);
+    expect(EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE.replace("Arc", "")).not.toMatch(/[A-Za-z]/);
   });
 });
 

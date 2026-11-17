@@ -189,7 +189,7 @@ describe("nodes tool: captures shaped by the caller", () => {
     expect(image?.data).toBe(answer.base64);
   });
 
-  it("writes the line itself when Player One has to shrink the image, and scales capture points back", async () => {
+  it("writes the line itself when Arc has to shrink the image, and scales capture points back", async () => {
     // A 1.1.0-sized window capture reaching a standard-tier model: 1568 x 838 is 1680 patches, over its 1568.
     const answer = {
       ...(await shapedAnswer(1568, 838)),
@@ -200,7 +200,7 @@ describe("nodes tool: captures shaped by the caller", () => {
 
     const shot = await tool.execute("c1", { action: "screen_capture", window: String(PAINT.id) });
     const line = texts(shot).find((text) => text.startsWith("Image "));
-    expect(line).toContain("Player One shrank Sidekick's 1568 x 838 image to fit this model");
+    expect(line).toContain("Arc shrank Sidekick's 1568 x 838 image to fit this model");
     expect(line).toContain('pass capture: "cap-17"');
     expect(texts(shot)).not.toContain(answer.note);
     const shown = (shot?.details as { shown?: { width: number; height: number } } | undefined)?.shown;

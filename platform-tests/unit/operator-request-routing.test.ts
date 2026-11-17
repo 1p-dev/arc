@@ -198,8 +198,8 @@ describe("an answer goes back to the chat that asked (answered)", () => {
     expect(result.sourceHandled).toBe(true);
     expect(delivered).toHaveLength(1);
     expect(delivered[0].sessionKey).toBe(ASKING_CHAT);
-    expect(delivered[0].input.text).toContain(`The operator answered your question (operator request ${requestId}) in the Player One app.`);
-    expect(delivered[0].input.data).toMatchObject({ event: "answered", uiMessage: "The operator answered in the Player One app" });
+    expect(delivered[0].input.text).toContain(`The operator answered your question (operator request ${requestId}) in the Arc app.`);
+    expect(delivered[0].input.data).toMatchObject({ event: "answered", uiMessage: "The operator answered in the Arc app" });
   });
 
   it("says so when a connected coding tool answered for the operator", async () => {
