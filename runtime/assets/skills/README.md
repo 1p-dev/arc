@@ -1,6 +1,6 @@
 # Skills
 
-Skills are lazy-loaded playbooks: a folder with a `SKILL.md` that tells an agent how to do one thing well. The agent does not need a skill to act, but a skill captures the specifics (output format, edge cases, the exact CLI flags, the contract) that an agent cannot reliably guess. Player One keeps the cost low by listing only a few skills in the prompt and letting the agent search for the rest on demand.
+Skills are lazy-loaded playbooks: a folder with a `SKILL.md` that tells an agent how to do one thing well. The agent does not need a skill to act, but a skill captures the specifics (output format, edge cases, the exact CLI flags, the contract) that an agent cannot reliably guess. Arc keeps the cost low by listing only a few skills in the prompt and letting the agent search for the rest on demand.
 
 This README orients both **agents** who wander into this folder and **developers** who add or change skills. For the rules of *what makes a good skill*, read the `skill-first-principles` skill; for *authoring one with an operator*, read `skill-learning`. Both are reachable from `skill-router`.
 

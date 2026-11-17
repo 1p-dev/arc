@@ -25,7 +25,7 @@ Call `oc_agents_list` for the roster of agents in this Project -- one line each.
 | A new external capability | `tool-author`; credentials via `vault-use` |
 | Memory: add, hydrate, re-index | `agent-memory-setup` |
 | Channels: connect or disconnect | `comms-router`, then the channel's own skill |
-| The name/avatar people see on a channel | the provider, not Player One -- see `agent-manage-sandboxed` |
+| The name/avatar people see on a channel | the provider, not Arc -- see `agent-manage-sandboxed` |
 | Team membership and its role there | `team-manage` |
 | Identity (`name`, `title`, avatar) | `site_admin` update_agent; avatar via `avatar-pool` |
 | Capability profile / routing card | `agent_profile_update` -- routing only, never behaviour |

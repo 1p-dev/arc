@@ -15,7 +15,7 @@ A thin map. When a request is about getting a message *to a human* -- the operat
 
 ## The one rule that fixes the common failure
 
-**"Send me an email" / "email this to X" is a native-email job, not a Google Workspace job.** Player One sends mail through the operator's own connected inbox. Do **not** load `google-workspace` (gws) for a plain send: sending through the Gmail API needs the operator's own Google login connected, which few have, and the connected inbox already sends. Route plain sends to **`email-send`**.
+**"Send me an email" / "email this to X" is a native-email job, not a Google Workspace job.** Arc sends mail through the operator's own connected inbox. Do **not** load `google-workspace` (gws) for a plain send: sending through the Gmail API needs the operator's own Google login connected, which few have, and the connected inbox already sends. Route plain sends to **`email-send`**.
 
 `gws` is only for the Google *APIs* (Drive, Sheets, Docs, Calendar, and Gmail read/search/labels) on an account already connected to a service. It is never the answer to "send an email".
 

@@ -1,6 +1,6 @@
 ---
 name: team-router
-description: "Router for Player One teams, the named groups of agents with a role each in a project: who is on a team and what each member is for (team_list), handing a piece of work to a teammate (delegate), having the work placed by leaving the agent off a teammate start and choosing who is considered with team or among, building or changing a team and writing its members' roles (team-manage), and the Teams page under Manage (ui-teams). Load when a request is about a team of agents, who works for whom, or which teammate should take some work."
+description: "Router for Arc teams, the named groups of agents with a role each in a project: who is on a team and what each member is for (team_list), handing a piece of work to a teammate (delegate), having the work placed by leaving the agent off a teammate start and choosing who is considered with team or among, building or changing a team and writing its members' roles (team-manage), and the Teams page under Manage (ui-teams). Load when a request is about a team of agents, who works for whom, or which teammate should take some work."
 tags: [teams, team, teammates, members, member, roles, role, manager, worker, specialist, org-chart, who-works-for-whom, who-does-what, placement, place-work, placed, among, my-teams, hand-over, router]
 metadata:
   player-one:

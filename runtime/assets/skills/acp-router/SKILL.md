@@ -11,7 +11,7 @@ When user intent is "run this in Pi/Claude Code/Codex/OpenCode/Gemini/Kimi (ACP 
 
 ## Intent detection
 
-Trigger this skill when the user asks Player One to:
+Trigger this skill when the user asks Arc to:
 
 - run something in Pi / Claude Code / Codex / OpenCode / Gemini / Kimi
 - continue existing harness work
@@ -21,13 +21,13 @@ Trigger this skill when the user asks Player One to:
 Required routing for coding-agent thread requests:
 
 - Before creating any thread for Pi/Claude/Codex/OpenCode/Gemini work, read this skill first in the same turn.
-- After reading, follow `Player One ACP runtime path` below; do not use `oc_message(action="thread-create")` for ACP harness thread spawn.
+- After reading, follow `Arc ACP runtime path` below; do not use `oc_message(action="thread-create")` for ACP harness thread spawn.
 
 ## Mode selection
 
 Choose one of these paths:
 
-1. Player One ACP runtime path: use `oc_sessions_spawn` for real work, persistent sessions and threads.
+1. Arc ACP runtime path: use `oc_sessions_spawn` for real work, persistent sessions and threads.
 2. Bounded diagnostic path: use `oc_acp_test` for one isolated smoke turn when checking setup or surfacing the harness's real error.
 
 Raw `exec` does not carry the ACP runtime's per-harness credential projection. Do not use raw `acpx`, a harness CLI, subagent runtime or PTY scraping as a fallback for managed harness work.
@@ -49,7 +49,7 @@ These defaults match current acpx built-in aliases.
 
 If policy rejects the chosen id, report the policy error clearly and ask for the allowed ACP agent id.
 
-## Player One ACP runtime path
+## Arc ACP runtime path
 
 Required behavior:
 
@@ -100,14 +100,14 @@ The ACP runtime owns an exact pinned plugin-local ACPX copy. A global ACPX insta
 
 Every harness runs as the gateway user and reads that user's own on-disk logins (`~/.claude`, `~/.codex`):
 
-- Claude and Codex use their native credential file, projected from the canonical Player One account before each spawn. Claude prefers the provider's current successful account when it is eligible, then follows the cooldown-aware account order. Codex's login slot is bound to `openai-codex:default`, so a named non-default Codex account is not projected; an existing structurally valid native login remains usable when canonical projection is unavailable.
+- Claude and Codex use their native credential file, projected from the canonical Arc account before each spawn. Claude prefers the provider's current successful account when it is eligible, then follows the cooldown-aware account order. Codex's login slot is bound to `openai-codex:default`, so a named non-default Codex account is not projected; an existing structurally valid native login remains usable when canonical projection is unavailable.
 - Gemini uses its approved Vault/API-key binding.
-- Pi, OpenCode and Kimi use their own native login in the gateway user's home; Kimi is pointed at the Player One model proxy through a config the gateway writes there. Their credentials are not copied from another harness.
+- Pi, OpenCode and Kimi use their own native login in the gateway user's home; Kimi is pointed at the Arc model proxy through a config the gateway writes there. Their credentials are not copied from another harness.
 - Custom ACP agents follow their native or explicitly approved Vault configuration.
 
 An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.
 
-When Claude Code hits its account's usage limit, Player One moves its shared login to the next connected Anthropic account in the routing order and sends the failed turns again on their own; you get one line saying which account it moved to. Do not respawn or resend that work. If every account is resting, the turn fails with a message naming the accounts that are out and the earliest reset: wait for it or tell the operator, and do not retry before then.
+When Claude Code hits its account's usage limit, Arc moves its shared login to the next connected Anthropic account in the routing order and sends the failed turns again on their own; you get one line saying which account it moved to. Do not respawn or resend that work. If every account is resting, the turn fails with a message naming the accounts that are out and the earliest reset: wait for it or tell the operator, and do not retry before then.
 
 ## Setup, diagnostics and recovery
 

@@ -31,7 +31,7 @@ A thin map for "connect / hook up / authenticate / store a key / add my secret."
 
 | The request | Load |
 |---|---|
-| Store a bare secret / API key / password for Player One to keep and reuse (no dedicated connect skill exists) | a `secret` field with `persist` in a `form` card (`ui_show`), then `vault-router` for use, grants or legacy conversion |
+| Store a bare secret / API key / password for Arc to keep and reuse (no dedicated connect skill exists) | a `secret` field with `persist` in a `form` card (`ui_show`), then `vault-router` for use, grants or legacy conversion |
 | Connect an email inbox | `email-connect` (comms-router owns "connect my email"; defer to it) |
 | Connect WhatsApp | `whatsapp-connect` |
 | Connect a cloud DRIVE so its folders sync into a workspace -- Google Drive / Dropbox / OneDrive / Box file sync ("sync my Drive folder", "attach Dropbox to my workspace") | `cloud-drives` |

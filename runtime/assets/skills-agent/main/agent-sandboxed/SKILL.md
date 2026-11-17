@@ -523,4 +523,4 @@ Explain the tradeoff briefly, propose the safe alternative, move on.
 - `telegram-connect` -- bind a sandboxed agent to a Telegram bot.
 - `whatsapp-connect` -- bind a sandboxed agent to a WhatsApp Business number.
 - `email-connect` -- bind a sandboxed agent to an email address.
-- `player-one-system` -- the broader Player One platform reference.
+- `player-one-system` -- the broader Arc platform reference.
