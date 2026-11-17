@@ -23,6 +23,12 @@
 #                      Without --type-check a type error passed here and stopped
 #                      the mai deploy of ac3f6c3ad4 at the host's tsgo (2026-11-09)
 #   boundaries         pnpm --dir runtime check:boundaries, when runtime/ changed
+#   plugin-sdk-dts     the plugin SDK's declaration build (build:plugin-sdk:dts,
+#                      into a scratch folder), when runtime source or its
+#                      TypeScript config changed. It runs TypeScript 5.9, where
+#                      tsgo and the lint run 7, and it emits declarations, so it
+#                      fails on what they pass: four `for await` loops over a
+#                      fetch body stopped the runtime build on main (2026-11-17)
 #   whole-tree tests   the tests scripts/lane-scope.py says name, walk or build a
 #                      path to a changed file: the battery's own rules, so this
 #                      is not a list to keep up to date. With them, the changed
@@ -263,6 +269,14 @@ for name, items in lists.items():
         fh.writelines(item + "\n" for item in items)
 with open(f"{work}/flags", "w", encoding="utf-8") as fh:
     fh.write(f"BOUNDARIES={1 if any(p.startswith('runtime/') for p in changed) else 0}\n")
+    # What the declaration build compiles (the plugin SDK and all it imports, tests
+    # excluded), and what decides how it compiles: its config and its compiler.
+    dts = any(
+        (p.startswith("runtime/src/") and MODULE.search(p) and not TEST.search(p))
+        or re.fullmatch(r"runtime/(tsconfig[^/]*\.json|package\.json|pnpm-lock\.yaml)", p)
+        for p in changed
+    )
+    fh.write(f"DTS={1 if dts else 0}\n")
     fh.write(f"CI_CHANGED={1 if ci_changed else 0}\n")
     fh.write(f"NOTHING={1 if all(s.startswith('skip:') for s in scopes.values()) and not ci_changed else 0}\n")
 with open(f"{work}/full.txt", "w", encoding="utf-8") as fh:
@@ -294,6 +308,7 @@ if [ "$LIST" = 1 ]; then
     [ $# -eq 0 ] || printf '  %s\n' "$@"
   }
   [ "$BOUNDARIES" = 1 ] && echo "boundaries: pnpm --dir runtime check:boundaries"
+  [ "$DTS" = 1 ] && echo "plugin-sdk-dts: pnpm --dir runtime build:plugin-sdk:dts (TypeScript 5.9)"
   plan "lint (${#LINT[@]}):" ${LINT[@]+"${LINT[@]}"}
   plan "runtime whole-tree tests (${#RUNTIME_WHOLE[@]}):" ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"}
   plan "platform whole-tree tests (${#PLATFORM_WHOLE[@]}):" ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}
@@ -317,13 +332,20 @@ step() {
   fi
   printf 'FAIL  %-18s %4ds  %s\n' "$name" "$((SECONDS - started))" "${log#"$ROOT"/}"
   sed 's/\x1b\[[0-9;]*m//g' "$log" \
-    | grep -aE '^ FAIL |^AssertionError|^Error: |^check:boundaries: FAILED|reproduce with|^[^ ]+:[0-9]+:[0-9]+: error' \
+    | grep -aE '^ FAIL |^AssertionError|^Error: |^check:boundaries: FAILED|reproduce with|^[^ ]+:[0-9]+:[0-9]+: error|: error TS[0-9]+:' \
     | sort -u | head -20 | sed 's/^/      /'
   FAILED+=("$name")
 }
 
 [ "${#LINT[@]}" -eq 0 ] || step lint runtime npx oxlint --type-aware --type-check "${LINT[@]}"
 [ "$BOUNDARIES" = 0 ] || step boundaries . pnpm --dir runtime -s check:boundaries
+# The heap the runners' dist build gives it: the program is most of the runtime,
+# and Node's default heap runs out (2026-11-17, at 2 GB on cmt).
+if [ "$DTS" = 1 ]; then
+  step plugin-sdk-dts runtime env NODE_OPTIONS=--max-old-space-size=6144 pnpm -s build:plugin-sdk:dts \
+    --outDir "$WORK/plugin-sdk-dts" --tsBuildInfoFile "$WORK/plugin-sdk-dts/.tsbuildinfo"
+  rm -rf "$WORK/plugin-sdk-dts"
+fi
 [ "${#RUNTIME_WHOLE[@]}" -eq 0 ] \
   || step runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests "${RUNTIME_WHOLE[@]}"
 [ "${#PLATFORM_WHOLE[@]}" -eq 0 ] \

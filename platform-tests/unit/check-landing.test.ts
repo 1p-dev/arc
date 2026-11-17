@@ -13,6 +13,11 @@ const ROOT = resolve(process.cwd(), "..");
 
 const SCRIPT = resolve(ROOT, "scripts/check-landing.sh");
 
+// The plugin SDK's declaration build runs TypeScript 5.9 and emits declarations, so
+// it fails on code tsgo (TypeScript 7) passes: on 2026-11-17 four `for await` loops
+// over a fetch body stopped the runtime build on main with tsgo green.
+const DTS = "plugin-sdk-dts: pnpm --dir runtime build:plugin-sdk:dts";
+
 const plan = (...paths: string[]): string =>
   execFileSync("bash", [SCRIPT, "--list", ...paths], { cwd: ROOT, encoding: "utf8" });
 
@@ -20,6 +25,7 @@ describe("check-landing", () => {
   it("runs the boundaries, lint and the tests that walk the tree for a runtime source file", () => {
     const out = plan("runtime/src/browser/locate/read.runtime.ts");
     expect(out).toContain("boundaries: pnpm --dir runtime check:boundaries");
+    expect(out).toContain(DTS);
     expect(out).toContain("lint (1):");
     // On a widely imported module it selects most of the runtime.
     expect(out).not.toContain("related");
@@ -37,6 +43,12 @@ describe("check-landing", () => {
     // they test nothing but the CI scripts.
     expect(out).not.toContain("unit/ci-");
   });
+
+  it("runs the declaration build for the runtime's TypeScript config, and not for a test file alone", () => {
+    // A test is not in the declaration build's program; the config decides how it compiles.
+    expect(plan("runtime/tsconfig.json")).toContain(DTS);
+    expect(plan("runtime/src/browser/locate/decide.test.ts")).not.toContain(DTS);
+  }, 120_000);
 
   it("has nothing to check for prose", () => {
     // AGENTS.md is also the name of a workspace file, which dozens of tests mention.
