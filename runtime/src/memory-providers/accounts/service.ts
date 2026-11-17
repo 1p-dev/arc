@@ -21,6 +21,7 @@ import {
   findStoredMemoryAccount,
   saveStoredMemoryAccount,
   setStoredMemoryAccountPlace,
+  type StoredMemoryAccount,
 } from "./store.js";
 import { connectRefusal, sourcesReachingSpace, type SpaceTwin } from "./twins.js";
 import {
@@ -82,14 +83,34 @@ export async function addMemoryAccount(
     );
   }
   const existing = findStoredMemoryAccount(provider, url);
-  const id = existing?.id ?? `${provider}:${randomUUID()}`;
+  // A try with a key proves it under an id of its own, never under the account
+  // already at this address: a refused key must not touch or name that
+  // account (roll 120). A new account keeps the id; an account already here
+  // takes the grant over below, once the key is proved. Without a key, the
+  // account here is re-proved with its own key, and nothing is granted.
+  const id = credentialRef || !existing ? `${provider}:${randomUUID()}` : existing.id;
   const { linkFoldSourceCredential, revokeFoldSourceCredentialGrant } =
     await import("../../knowledge/fold-source-credentials.js");
   let granted = false;
   if (credentialRef) {
     ({ grantCreated: granted } = await linkFoldSourceCredential(accountCredentialPrincipal(id), credentialRef));
   }
+  let handedOver = false;
+  // Takes back what this try granted: its own grant, and the one it gave the
+  // account here if the try then failed. Never a grant that was there before.
+  const takeBack = async (options: { tryOnly: boolean }) => {
+    if (!credentialRef) {
+      return;
+    }
+    if (granted) {
+      await revokeFoldSourceCredentialGrant(accountCredentialPrincipal(id), credentialRef).catch(() => {});
+    }
+    if (handedOver && existing && !options.tryOnly) {
+      await revokeFoldSourceCredentialGrant(accountCredentialPrincipal(existing.id), credentialRef).catch(() => {});
+    }
+  };
   let spaces: AccountSpace[];
+  let saved: StoredMemoryAccount;
   try {
     spaces = await listAccountServerSpaces(id, {
       provider,
@@ -97,29 +118,37 @@ export async function addMemoryAccount(
       ...(controlUrl ? { controlUrl } : {}),
       credentialRef: credentialRef ?? existing?.credentialRef,
     });
-  } catch (error) {
-    if (granted && credentialRef) {
-      await revokeFoldSourceCredentialGrant(accountCredentialPrincipal(id), credentialRef).catch(() => {});
+    if (credentialRef && existing) {
+      // The key is proved: the account here can read it before its row names it.
+      ({ grantCreated: handedOver } = await linkFoldSourceCredential(
+        accountCredentialPrincipal(existing.id),
+        credentialRef,
+      ));
     }
+    const canCost = phraseCanBill(facts.bills);
+    saved = await saveStoredMemoryAccount({
+      id,
+      provider,
+      name: addable.added.accountName(hostOf(url)),
+      url,
+      // Adding an account again without its control address keeps the one it has.
+      ...(controlUrl || existing?.controlUrl ? { controlUrl: controlUrl ?? existing?.controlUrl } : {}),
+      ...(credentialRef || existing?.credentialRef ? { credentialRef: credentialRef ?? existing?.credentialRef } : {}),
+      // Nothing that can bill is used by itself before the last step's yes.
+      place: canCost ? "when-picked" : "automatic",
+      confirmed: !canCost,
+    });
+    if (credentialRef && saved.id !== id && saved.id !== existing?.id) {
+      // Another add of the same address got there first: the grant goes with the row that was kept.
+      await linkFoldSourceCredential(accountCredentialPrincipal(saved.id), credentialRef);
+    }
+  } catch (error) {
+    await takeBack({ tryOnly: false });
     throw error;
   }
-  const canCost = phraseCanBill(facts.bills);
-  const saved = await saveStoredMemoryAccount({
-    id,
-    provider,
-    name: addable.added.accountName(hostOf(url)),
-    url,
-    // Adding an account again without its control address keeps the one it has.
-    ...(controlUrl || existing?.controlUrl ? { controlUrl: controlUrl ?? existing?.controlUrl } : {}),
-    ...(credentialRef || existing?.credentialRef ? { credentialRef: credentialRef ?? existing?.credentialRef } : {}),
-    // Nothing that can bill is used by itself before the last step's yes.
-    place: canCost ? "when-picked" : "automatic",
-    confirmed: !canCost,
-  });
-  if (credentialRef && saved.id !== id) {
-    // Another add of the same address got there first: the grant goes with the row that was kept.
-    await linkFoldSourceCredential(accountCredentialPrincipal(saved.id), credentialRef);
-    await revokeFoldSourceCredentialGrant(accountCredentialPrincipal(id), credentialRef).catch(() => {});
+  if (saved.id !== id) {
+    // The row that was kept holds the key now, so the try's own grant goes.
+    await takeBack({ tryOnly: true });
   }
   const previous = existing?.credentialRef;
   if (credentialRef && previous && previous.id !== credentialRef.id) {
