@@ -31,7 +31,7 @@ For a long-tail service without a connection adapter, declare an opaque broker b
 { "credentials": [{ "name": "zendesk", "bindingId": "binding_…", "consumer": "flowdown:zendesk", "purpose": "create ticket notes" }] }
 ```
 
-Find the item with `oc_vault`, then use its `request` action with the exact structured HTTP policy needed by the flow. An existing durable assignment creates the binding immediately. If access is missing, ask for it with `access_request`: the request waits for the operator, Player One resumes this chat when it is decided, and you do not need to poll. Once it is granted, retry `request`. Do not create a new agent tool for each business connection.
+Find the item with `oc_vault`, then use its `request` action with the exact structured HTTP policy needed by the flow. An existing durable assignment creates the binding immediately. If access is missing, ask for it with `access_request`: the request waits for the operator, Arc resumes this chat when it is decided, and you do not need to poll. Once it is granted, retry `request`. Do not create a new agent tool for each business connection.
 
 Use the named binding only through the runtime. The broker injects authentication and enforces its destination, method and path policy:
 

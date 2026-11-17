@@ -20,7 +20,7 @@ const { createOcVaultTool } = await import("./oc-vault-tool.js");
 /**
  * Frank, 2026-11-17: "you dont need to suggest to end your turn", "Say just
  * 'you do not need to poll'". What a pending `access_request` hands the agent
- * is true and short: the request waits for the operator, Player One resumes the
+ * is true and short: the request waits for the operator, Arc resumes the
  * chat when it is decided, and it need not poll. Whether to end the turn or
  * carry on is the agent's.
  */
@@ -61,7 +61,7 @@ describe("oc_vault access_request, once it is pending", () => {
     expect(body.status).toBe("pending_operator_approval");
     expect(body.next).toBe(VAULT_REQUEST_PENDING_TEXT);
     expect(body.next).toBe(
-      "The request is waiting for the operator in Player One. Player One resumes this chat when it is decided. You do not need to poll.",
+      "The request is waiting for the operator in Arc. Arc resumes this chat when it is decided. You do not need to poll.",
     );
     // No word about ending the turn, carrying on, asking again or where the
     // request sits on screen: those are the agent's to judge or unknowable.

@@ -181,7 +181,7 @@ describe("vault approval entry data", () => {
     // Frank, 2026-11-17: "you dont need to suggest to end your turn", "Say just
     // 'you do not need to poll'". The tool result's `next` is the same text.
     expect(VAULT_REQUEST_PENDING_TEXT).toBe(
-      "The request is waiting for the operator in Player One. Player One resumes this chat when it is decided. You do not need to poll.",
+      "The request is waiting for the operator in Arc. Arc resumes this chat when it is decided. You do not need to poll.",
     );
     const text = vaultApprovalEntryTextForTests(
       buildVaultApprovalEntryData({

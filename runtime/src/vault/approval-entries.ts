@@ -142,7 +142,7 @@ export function buildVaultApprovalEntryData(params: {
  * and on Telegram, Slack or Discord there is no card at all.
  */
 export const VAULT_REQUEST_PENDING_TEXT =
-  "The request is waiting for the operator in Player One. Player One resumes this chat when it is decided. You do not need to poll.";
+  "The request is waiting for the operator in Arc. Arc resumes this chat when it is decided. You do not need to poll.";
 
 /**
  * What the MODEL reads. The card renders from `data`, never from this, so the
