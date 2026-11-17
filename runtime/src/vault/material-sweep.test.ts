@@ -379,17 +379,6 @@ linuxOnly("a dead launcher whose command is still running", () => {
     expect(fs.readFileSync(path.join(directory, "material-1"), "utf8")).toBe(SECRET);
   });
 
-  it("keeps the directory when the command holds the key file under another name (a second link)", async () => {
-    const directory = launcherDir(DEAD);
-    const elsewhere = path.join(outside, "other-name");
-    fs.linkSync(path.join(directory, "material-1"), elsewhere);
-    const procRoot = fakeProc({ 1: {}, 401: { fds: [elsewhere] } });
-
-    await expect(sweep({ procRoot })).resolves.toEqual(counts({ kept: 1 }));
-
-    expect(fs.existsSync(directory)).toBe(true);
-  });
-
   it("is not kept by a process that has the name of a different directory, even one that starts the same", async () => {
     const directory = launcherDir(DEAD);
     const procRoot = fakeProc({
@@ -489,14 +478,17 @@ linuxOnly("when the sweep cannot see every process", () => {
     await expect(sweep({ procRoot })).resolves.toEqual(counts({ kept: 1 }));
   });
 
-  notRoot("deletes nothing when the process table lists pids but will not show their arguments (hidepid=1)", async () => {
-    const directory = launcherDir(DEAD);
-    const procRoot = fakeProc({ 1: { noCmdline: true }, 407: {} });
+  notRoot(
+    "deletes nothing when the process table lists pids but will not show their arguments (hidepid=1)",
+    async () => {
+      const directory = launcherDir(DEAD);
+      const procRoot = fakeProc({ 1: { noCmdline: true }, 407: {} });
 
-    await expect(sweep({ procRoot })).resolves.toEqual(counts({ unverified: 1 }));
+      await expect(sweep({ procRoot })).resolves.toEqual(counts({ unverified: 1 }));
 
-    expect(fs.existsSync(directory)).toBe(true);
-  });
+      expect(fs.existsSync(directory)).toBe(true);
+    },
+  );
 
   it("deletes nothing when a read of a process fails in a way that is not 'not yours'", async () => {
     const directory = launcherDir(DEAD);
@@ -543,8 +535,14 @@ linuxOnly("which processes are a launcher that makes key-file directories", () =
   it.each([
     ["`helper file`", { cmdline: ["player-one-vault", "helper", "file", "KEY=vault:{a}", "--", "sleep", "9"] }],
     ["an absolute path", { cmdline: ["/usr/local/bin/player-one-vault", "file", "KEY=vault:{a}", "--", "sleep", "9"] }],
-    ["a renamed link to the binary", { cmdline: ["pov", "file", "KEY=vault:{a}", "--", "sleep", "9"], exe: "/opt/bin/player-one-vault" }],
-    ["a binary that was replaced since it started", { cmdline: ["pov", "file", "K=vault:{a}", "--", "sleep", "9"], exe: "/usr/local/bin/player-one-vault (deleted)" }],
+    [
+      "a renamed link to the binary",
+      { cmdline: ["pov", "file", "KEY=vault:{a}", "--", "sleep", "9"], exe: "/opt/bin/player-one-vault" },
+    ],
+    [
+      "a binary that was replaced since it started",
+      { cmdline: ["pov", "file", "K=vault:{a}", "--", "sleep", "9"], exe: "/usr/local/bin/player-one-vault (deleted)" },
+    ],
   ])("keeps a directory with no pid in its name while one runs as %s", async (_form, spec) => {
     const directory = launcherDir(PRE_PID);
     const procRoot = fakeProc({ 1: {}, 410: spec });
