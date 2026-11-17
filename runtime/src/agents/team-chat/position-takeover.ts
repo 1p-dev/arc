@@ -23,7 +23,10 @@
  *   from it before the start's first message and delivered to the new session
  *   after that message, each as its sender wrote it; those that cannot move
  *   are named in the result (`notDelivered`) with their sender and first words
- *   (`agents/halted-inputs.ts`).
+ *   (`agents/halted-inputs.ts`). A message handed to a turn the kill cut short
+ *   stays leased until that turn lets go of it a moment later, so the take looks
+ *   again a few times; one still held after that may be read by the old holder's
+ *   turn, so it is named and not taken.
  * - **Wakes**, where its deadlines are: those its halt removed are taken off
  *   its row by the claim, and after it set again for the new session when
  *   still to come, or listed when their time went by while the position was
@@ -46,7 +49,7 @@ import type { TeamChatRunContext } from "../../sessions/team-chat.js";
 import { type HaltedInput, haltedInputsOf, type InputNotDelivered, type QueuedRowTaken } from "../halted-inputs.js";
 import { type PinNotCarried, pinInherited } from "../pins/pins-service.js";
 import { readPinTargetEntry } from "../pins/pins-store.js";
-import { takeQueuedUserInputsForSession } from "../session-input/store.js";
+import { leasedUserInputsForSession, takeQueuedUserInputsForSession } from "../session-input/store.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../session-input/types.js";
 import { type HaltedWake, wakeDueAtMs } from "../session-wakes.js";
 import type { PlannedLabelTakeover } from "./label-takeover.js";
@@ -214,7 +217,9 @@ export async function settlePositionTakeOver(params: {
       reports: reports.moved.length,
     },
     ...(Object.keys(notMoved).length > 0 ? { notMoved } : {}),
-    ...(inputs.notDelivered.length > 0 ? { notDelivered: inputs.notDelivered } : {}),
+    ...(inputs.notDelivered.length + (inputs.held?.length ?? 0) > 0
+      ? { notDelivered: [...inputs.notDelivered, ...(inputs.held ?? [])] }
+      : {}),
     ...(wakes.passed.length > 0
       ? {
           timersPassed: wakes.passed.slice(0, MAX_PASSED_LISTED).map((wake) => {
@@ -268,7 +273,7 @@ export async function settlePositionTakeOver(params: {
     reportsNotMoved: reports.notMoved.length,
     inputsToCarry: inputs.carry.length,
     inputsNotDelivered: inputs.notDelivered.length,
-    inputsLeased: inputs.leased ?? 0,
+    inputsHeld: inputs.held?.length ?? 0,
   });
   return report;
 }
@@ -285,8 +290,12 @@ export type PositionInputs = {
   notDelivered: InputNotDelivered[];
   /** The queue could not be read, so what still waited in it is not known. */
   unreadable?: true;
-  /** How many messages a drainer held a lease on, so they stay with the old holder. */
-  leased?: number;
+  /**
+   * Messages a drainer still held a lease on after the wait: handed to a turn
+   * of the old holder, which may still read them, so they are named and not
+   * taken.
+   */
+  held?: InputNotDelivered[];
 };
 
 export const NO_POSITION_INPUTS: PositionInputs = { carry: [], notDelivered: [] };
@@ -294,7 +303,19 @@ export const NO_POSITION_INPUTS: PositionInputs = { carry: [], notDelivered: [] 
 export type TakeInputsDeps = {
   /** Take the queued messages that can move (a person's and a teammate's) off the holder's queue. */
   takeQueued: (sessionKey: string) => { inputs: HaltedInput[]; leased: number };
+  /** The messages a drainer holds a lease on, named and left in place. */
+  heldNow: (sessionKey: string) => HaltedInput[];
+  /** The pause between looks; a real one unless a test is in a hurry. */
+  pause: (ms: number) => Promise<void>;
 };
+
+/**
+ * A message handed to a turn the kill then cuts short stays leased until that
+ * turn lets go of it, which is a moment after the cut (roll 103). The take looks
+ * again, a few times, for what is released meanwhile.
+ */
+const LEASE_LOOKS = 4;
+const LEASE_PAUSE_MS = 300;
 
 const DEFAULT_TAKE_INPUTS_DEPS: TakeInputsDeps = {
   takeQueued: (sessionKey) => {
@@ -306,6 +327,8 @@ const DEFAULT_TAKE_INPUTS_DEPS: TakeInputsDeps = {
     });
     return { inputs: haltedInputsOf(taken), leased };
   },
+  heldNow: (sessionKey) => haltedInputsOf(leasedUserInputsForSession(getPlayerOneDb(), sessionKey)),
+  pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
 /**
@@ -314,17 +337,28 @@ const DEFAULT_TAKE_INPUTS_DEPS: TakeInputsDeps = {
  * the entry that tells the new session of the take-over can name them. Never
  * throws: the label has passed.
  */
-export function takePositionInputs(params: {
+export async function takePositionInputs(params: {
   plan: PlannedLabelTakeover;
   halted: readonly HaltedInput[];
   deps?: Partial<TakeInputsDeps>;
-}): PositionInputs {
+}): Promise<PositionInputs> {
   const deps: TakeInputsDeps = { ...DEFAULT_TAKE_INPUTS_DEPS, ...params.deps };
-  let queued: HaltedInput[] = [];
-  let leased = 0;
+  const queued: HaltedInput[] = [];
+  let held: HaltedInput[] = [];
   let unreadable = false;
   try {
-    ({ inputs: queued, leased } = deps.takeQueued(params.plan.holderKey));
+    for (let look = 1; ; look += 1) {
+      const taken = deps.takeQueued(params.plan.holderKey);
+      queued.push(...taken.inputs);
+      if (taken.leased === 0) {
+        break;
+      }
+      if (look >= LEASE_LOOKS) {
+        held = deps.heldNow(params.plan.holderKey);
+        break;
+      }
+      await deps.pause(LEASE_PAUSE_MS);
+    }
   } catch (error) {
     unreadable = true;
     log.warn("the position's queued messages could not be read", {
@@ -338,7 +372,7 @@ export function takePositionInputs(params: {
     carry: all.filter((input) => input.input !== undefined),
     notDelivered: all.filter((input) => input.input === undefined).map(({ from, preview }) => ({ from, preview })),
     ...(unreadable ? { unreadable: true as const } : {}),
-    ...(leased > 0 ? { leased } : {}),
+    ...(held.length > 0 ? { held: held.map(({ from, preview }) => ({ from, preview })) } : {}),
   };
 }
 

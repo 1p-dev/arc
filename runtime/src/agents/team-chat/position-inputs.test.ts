@@ -2,13 +2,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { type HaltedInput, haltedInputsOf, type QueuedRowTaken } from "../halted-inputs.js";
-import { createSessionInputQueueStore, takeQueuedUserInputsForSession } from "../session-input/store.js";
+import {
+  createSessionInputQueueStore,
+  leasedUserInputsForSession,
+  takeQueuedUserInputsForSession,
+} from "../session-input/store.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import type { PlannedLabelTakeover } from "./label-takeover.js";
 import { describePositionTakeOver } from "./position-takeover-entry.js";
 import {
   carryPositionInputs,
   type PositionInputs,
+  settlePositionTakeOver,
   takePositionInputs,
   withCarriedInputs,
 } from "./position-takeover.js";
@@ -59,21 +64,21 @@ const teammateWord = (): DeliverSessionInputParams["input"] => ({
   inputProvenance: { kind: "inter_session", sourceSessionKey: MANAGER, sourceTool: "teammate" },
 });
 
-describe("the messages queued for the position's last holder reach the new holder", () => {
-  /** What the new session's queue holds, in order, as its drainer would read it. */
-  const queuedFor = (db: ReturnType<typeof createStore>["db"], sessionKey: string) =>
-    (
-      db
-        .prepare("SELECT payload_json FROM session_input_queue WHERE session_key = ? ORDER BY rowid")
-        .all(sessionKey) as Array<{ payload_json: string }>
-    ).map((row) => (JSON.parse(row.payload_json) as { input: Record<string, unknown> }).input);
+/** What a session's queue holds, in order, as its drainer would read it. */
+const queuedFor = (db: ReturnType<typeof createStore>["db"], sessionKey: string) =>
+  (
+    db
+      .prepare("SELECT payload_json FROM session_input_queue WHERE session_key = ? ORDER BY rowid")
+      .all(sessionKey) as Array<{ payload_json: string }>
+  ).map((row) => (JSON.parse(row.payload_json) as { input: Record<string, unknown> }).input);
 
+describe("the messages queued for the position's last holder reach the new holder", () => {
   /** The real queue under both sessions: the old holder's taken, the new one's delivered into. */
-  function takeAndCarry(params: {
+  async function takeAndCarry(params: {
     db: ReturnType<typeof createStore>["db"];
     store: ReturnType<typeof createStore>["store"];
   }) {
-    const taken = takePositionInputs({
+    const taken = await takePositionInputs({
       plan: PLAN,
       halted: [],
       deps: {
@@ -85,6 +90,8 @@ describe("the messages queued for the position's last holder reach the new holde
           });
           return { inputs: haltedInputsOf(rows), leased };
         },
+        heldNow: () => [],
+        pause: async () => {},
       },
     });
     return {
@@ -108,7 +115,7 @@ describe("the messages queued for the position's last holder reach the new holde
     const { db, store } = createStore();
     store.enqueue({ sessionKey: PLAN.holderKey, idempotencyKey: "operator-1", input: operatorWord() }, { now: 1 });
 
-    const { taken, carried } = takeAndCarry({ db, store });
+    const { taken, carried } = await takeAndCarry({ db, store });
 
     expect(taken.notDelivered).toEqual([]);
     expect(await carried).toEqual({ delivered: 1, notDelivered: [] });
@@ -120,7 +127,7 @@ describe("the messages queued for the position's last holder reach the new holde
     const { db, store } = createStore();
     store.enqueue({ sessionKey: PLAN.holderKey, idempotencyKey: "teammate-1", input: teammateWord() }, { now: 1 });
 
-    const { carried } = takeAndCarry({ db, store });
+    const { carried } = await takeAndCarry({ db, store });
 
     expect(await carried).toEqual({ delivered: 1, notDelivered: [] });
     expect(queuedFor(db, NEW)).toEqual([teammateWord()]);
@@ -146,7 +153,7 @@ describe("the messages queued for the position's last holder reach the new holde
       { now: 6 },
     );
 
-    const { carried } = takeAndCarry({ db, store });
+    const { carried } = await takeAndCarry({ db, store });
 
     expect(await carried).toMatchObject({ delivered: 2 });
     expect(queuedFor(db, NEW)).toEqual([operatorWord(), teammateWord()]);
@@ -158,7 +165,7 @@ describe("the messages queued for the position's last holder reach the new holde
   it("the old holder's drainer never starts on what was taken: it has a dropped receipt", async () => {
     const { db, store } = createStore();
     store.enqueue({ sessionKey: PLAN.holderKey, idempotencyKey: "operator-1", input: operatorWord() }, { now: 1 });
-    takeAndCarry({ db, store });
+    await takeAndCarry({ db, store });
 
     expect(
       store.deliveryStatus({ sessionKey: PLAN.holderKey, idempotencyKey: "operator-1" }, { now: 2 }),
@@ -203,22 +210,86 @@ describe("what a take leaves, and says it left", () => {
     expect(store.countQueued()).toBe(4);
   });
 
-  it("counts a message a drainer holds a lease on, which stays with the old holder, and the entry says so", () => {
+  it("a message handed to a turn the kill then cut short is carried once that turn lets go of it", async () => {
     const { db, store } = createStore();
-    rowOf(store, "armed", teammateWord());
-    store.claimReadyHeads({ owner: "drainer", now: 2, leaseMs: 100_000, limit: 1 });
-    const { leased } = takeQueuedUserInputsForSession(db, PLAN.holderKey, {
-      canTake: () => true,
-      onTaken: () => {},
-      now: 3,
+    rowOf(store, "steered", teammateWord());
+    const [leasedRow] = store.claimReadyHeads({ owner: "drainer", now: Date.now(), leaseMs: 100_000, limit: 1 });
+    // The cut turn releases it a moment after the kill, while the take is waiting.
+    let pauses = 0;
+    const taken = await takePositionInputs({
+      plan: PLAN,
+      halted: [],
+      deps: {
+        takeQueued: (sessionKey) => {
+          const rows: QueuedRowTaken[] = [];
+          const { leased } = takeQueuedUserInputsForSession(db, sessionKey, {
+            canTake: (row) => haltedInputsOf([row])[0]?.input !== undefined,
+            onTaken: (row) => rows.push(row),
+          });
+          return { inputs: haltedInputsOf(rows), leased };
+        },
+        heldNow: () => [],
+        pause: async () => {
+          pauses += 1;
+          if (pauses === 2) {
+            store.releaseClaim({ deliveryId: leasedRow.deliveryId, owner: "drainer", now: Date.now() });
+          }
+        },
+      },
     });
-    expect(leased).toBe(1);
 
-    const taken = takePositionInputs({ plan: PLAN, halted: [], deps: { takeQueued: () => ({ inputs: [], leased }) } });
-    expect(taken.leased).toBe(1);
-    expect(
-      describePositionTakeOver({ plan: PLAN, todos: 0, pins: { carried: 0, notCarried: [] }, inputs: taken }),
-    ).toContain("1 message for the position was being delivered to its last holder when it ended, and stay with it.");
+    expect(taken.carry.map((input) => input.input?.text)).toEqual(["Use plain prose."]);
+    expect(taken.held).toBeUndefined();
+    expect(pauses).toBe(2);
+    expect(queuedFor(db, PLAN.holderKey)).toEqual([]);
+  });
+
+  it("a message a turn still holds after the looks is named, not taken, and the report and the entry say so", async () => {
+    const { db, store } = createStore();
+    rowOf(store, "steered", teammateWord());
+    store.claimReadyHeads({ owner: "drainer", now: Date.now(), leaseMs: 100_000, limit: 1 });
+    const pause = vi.fn(async (_ms: number) => {});
+    const taken = await takePositionInputs({
+      plan: PLAN,
+      halted: [],
+      deps: {
+        takeQueued: (sessionKey) => {
+          const { leased } = takeQueuedUserInputsForSession(db, sessionKey, { canTake: () => true, onTaken: () => {} });
+          return { inputs: [], leased };
+        },
+        heldNow: (sessionKey) => haltedInputsOf(leasedUserInputsForSession(db, sessionKey)),
+        pause,
+      },
+    });
+
+    expect(pause).toHaveBeenCalledTimes(3);
+    expect(taken.carry).toEqual([]);
+    expect(taken.held).toEqual([{ from: MANAGER, preview: "Use plain prose." }]);
+    expect(queuedFor(db, PLAN.holderKey)).toHaveLength(1);
+
+    const text = describePositionTakeOver({
+      plan: PLAN,
+      todos: 0,
+      pins: { carried: 0, notCarried: [] },
+      inputs: taken,
+    });
+    expect(text).toContain("had been handed to a turn of its last holder when it ended");
+    expect(text).toContain(`from ${JSON.stringify(MANAGER)}: "Use plain prose."`);
+
+    const report = await settlePositionTakeOver({
+      plan: PLAN,
+      newSessionKey: NEW,
+      todos: 0,
+      pins: { carried: 0, notCarried: [] },
+      inputs: taken,
+      deps: {
+        appendEntry: async () => ({ ok: true }) as never,
+        releaseLocks: async () => ({ released: [], left: [] }),
+        takeOverWakes: async () => ({ set: [], rebound: [], passed: [], failed: [], stuck: [] }),
+        repointReports: async () => ({ moved: [], notMoved: [] }),
+      },
+    });
+    expect(report.notDelivered).toEqual([{ from: MANAGER, preview: "Use plain prose." }]);
   });
 });
 
@@ -232,9 +303,9 @@ describe("takePositionInputs", () => {
     ...extra,
   });
 
-  it("joins what the halt dropped with what the queue still held, oldest first, and splits off what cannot move", () => {
+  it("joins what the halt dropped with what the queue still held, oldest first, and splits off what cannot move", async () => {
     const attachment = word("voice", 2, { input: undefined, preview: "Listen to this recording." });
-    const taken = takePositionInputs({
+    const taken = await takePositionInputs({
       plan: PLAN,
       halted: [word("a", 3), attachment],
       deps: { takeQueued: () => ({ inputs: [word("b", 1), word("c", 4)], leased: 0 }) },
@@ -245,8 +316,8 @@ describe("takePositionInputs", () => {
     expect(taken.unreadable).toBeUndefined();
   });
 
-  it("a queue that cannot be read is said, and what the halt kept still goes", () => {
-    const taken = takePositionInputs({
+  it("a queue that cannot be read is said, and what the halt kept still goes", async () => {
+    const taken = await takePositionInputs({
       plan: PLAN,
       halted: [word("a", 1)],
       deps: {

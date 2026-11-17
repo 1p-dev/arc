@@ -212,6 +212,35 @@ export function takeQueuedUserInputsForSession(
 }
 
 /**
+ * The messages a person or a teammate wrote to a session that a drainer holds a
+ * live lease on, read and left in place: handed to a turn of the session that
+ * may still read them. For a take-over, which cannot take them, to name them.
+ */
+export function leasedUserInputsForSession(
+  db: DatabaseSync,
+  sessionKey: string,
+  options: { now?: number } = {},
+): QueuedRowTaken[] {
+  const rows = db
+    .prepare(
+      `SELECT idempotency_key, created_at, payload_json
+         FROM session_input_queue
+        WHERE session_key = ? AND input_kind = 'user' AND lease_expires_at IS NOT NULL AND lease_expires_at > ?
+        ORDER BY rowid`,
+    )
+    .all(sessionKey, options.now ?? Date.now()) as Array<{
+    idempotency_key: string;
+    created_at: number;
+    payload_json: string;
+  }>;
+  return rows.map((row) => ({
+    idempotencyKey: row.idempotency_key,
+    createdAt: row.created_at,
+    payloadJson: row.payload_json,
+  }));
+}
+
+/**
  * How many inputs still wait for a session after a run of it ended, counted
  * without touching them, for the notice that tells its manager it ended
  * (`agents/session-end-notice.ts`), which says nothing while one waits. A row

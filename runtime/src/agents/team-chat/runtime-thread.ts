@@ -644,7 +644,7 @@ async function createTeamChatSession(params: {
     try {
       // The messages written to the position that nobody read, taken now so the
       // old holder never starts on them; they are delivered after the first one.
-      positionInputs = params.deps.labelTakeover.takeInputs({ plan: takeover, halted: inputsHalted });
+      positionInputs = await params.deps.labelTakeover.takeInputs({ plan: takeover, halted: inputsHalted });
       takenOver = await params.deps.labelTakeover.settle({
         plan: takeover,
         newSessionKey: params.oriented.recipientSessionKey,
@@ -658,8 +658,8 @@ async function createTeamChatSession(params: {
       takenOver = {
         tookOver: { todos: todosMoved, pins: inherited?.carried ?? 0, timers: 0, reports: 0 },
         ...(wakesTaken.length > 0 ? { notMoved: { timers: wakesTaken.length } } : {}),
-        ...(positionInputs && positionInputs.notDelivered.length > 0
-          ? { notDelivered: positionInputs.notDelivered }
+        ...(positionInputs && positionInputs.notDelivered.length + (positionInputs.held?.length ?? 0) > 0
+          ? { notDelivered: [...positionInputs.notDelivered, ...(positionInputs.held ?? [])] }
           : {}),
       };
       log.warn("team chat: a take-over was not settled", {

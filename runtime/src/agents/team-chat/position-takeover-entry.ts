@@ -115,9 +115,16 @@ export function describePositionTakeOver(params: {
       `${plural(inputs.notDelivered.length, "message", "messages")} written to the position could not be passed on (an attachment, or a sender that only its own session can answer): ${shown.join("; ")}${more}. Ask each sender to send it again.`,
     );
   }
-  if (inputs?.leased) {
+  if (inputs?.held && inputs.held.length > 0) {
+    const shown = inputs.held
+      .slice(0, MAX_NAMED)
+      .map(
+        (input) =>
+          `from ${JSON.stringify(clip(input.from, MAX_NAME_CHARS))}: ${JSON.stringify(clip(input.preview, MAX_NAME_CHARS))}`,
+      );
+    const more = inputs.held.length > MAX_NAMED ? `; and ${inputs.held.length - MAX_NAMED} more` : "";
     lines.push(
-      `${plural(inputs.leased, "message", "messages")} for the position ${inputs.leased === 1 ? "was" : "were"} being delivered to its last holder when it ended, and stay with it.`,
+      `${plural(inputs.held.length, "message", "messages")} for the position had been handed to a turn of its last holder when it ended, which may still read ${inputs.held.length === 1 ? "it" : "them"}, and ${inputs.held.length === 1 ? "is" : "are"} not passed on to you: ${shown.join("; ")}${more}. Ask each sender to send it again if it matters.`,
     );
   }
   if (inputs?.unreadable) {

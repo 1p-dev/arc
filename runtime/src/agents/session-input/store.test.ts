@@ -7,6 +7,7 @@ import {
   dropQueuedSessionInputsForJob,
   dropQueuedSessionInputsForSession,
   hasQueuedSessionInput,
+  leasedUserInputsForSession,
   stampQueuedSessionInputOrigins,
   takeQueuedUserInputsForSession,
 } from "./store.js";
@@ -713,6 +714,40 @@ describe("handing on what a drop or a take removed", () => {
     expect(store.deliveryStatus({ sessionKey: HOLDER, idempotencyKey: "operator" }, { now: 7 })).toMatchObject({
       status: "dropped",
     });
+  });
+});
+
+// Roll 103: a message handed to a turn is leased to it, and a take-over that
+// cannot take it names it.
+describe("naming the messages a drainer holds a lease on", () => {
+  const HOLDER = "agent:main:subagent:a2a-leased";
+  const input = (text: string) => ({ kind: "user" as const, text });
+
+  it("reads each leased message of a person or a teammate, in order, and leaves it in place", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue({ sessionKey: HOLDER, idempotencyKey: "steered", input: input("Handed over") }, { now: 1 });
+    store.claimReadyHeads({ owner: "drainer", now: 2, leaseMs: 100, limit: 1 });
+    store.enqueue({ sessionKey: HOLDER, idempotencyKey: "waiting", input: input("Not yet") }, { now: 3 });
+    store.enqueue(
+      { sessionKey: "agent:main:subagent:a2a-other", idempotencyKey: "other", input: input("Not ours") },
+      { now: 3 },
+    );
+
+    const leased = leasedUserInputsForSession(db, HOLDER, { now: 50 });
+
+    expect(leased.map((row) => row.idempotencyKey)).toEqual(["steered"]);
+    expect(JSON.parse(leased[0]?.payloadJson ?? "{}")).toMatchObject({ input: { text: "Handed over" } });
+    expect(store.countQueued()).toBe(3);
+  });
+
+  it("reads none once the lease has run out", () => {
+    const { db, store } = createStore();
+    openDatabases.push(db);
+    store.enqueue({ sessionKey: HOLDER, idempotencyKey: "steered", input: input("Handed over") }, { now: 1 });
+    store.claimReadyHeads({ owner: "drainer", now: 2, leaseMs: 100, limit: 1 });
+
+    expect(leasedUserInputsForSession(db, HOLDER, { now: 500 })).toEqual([]);
   });
 });
 
