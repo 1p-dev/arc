@@ -34,6 +34,16 @@ describe("what a harness's routing does at a limit", () => {
     expect(router.resolveRoute).toHaveBeenCalledWith(expect.objectContaining({ context: { scope: "harness:claude" } }));
   });
 
+  it("reads the option off the rule that names the harness's scope when the router passes the rule over", async () => {
+    // None of the rule's models can serve just now, so the router resolved a lower tier: the moment a limit is met.
+    router.resolveRoute.mockReturnValue({ source: "default", primary: {} });
+    router.rules = [{ ...scoped("codex", "wait"), enabled: false }, scoped("claude", "wait")];
+    const { readHarnessOnLimit } = await import("./limit-option.js");
+    expect(readHarnessOnLimit("claude")).toBe("wait");
+    // A rule the operator turned off carries nothing.
+    expect(readHarnessOnLimit("codex")).toBe("fallover");
+  });
+
   it("falls over by default: no rule, a rule with no option, no harness, or a store that cannot be read", async () => {
     const { readHarnessOnLimit } = await import("./limit-option.js");
     expect(readHarnessOnLimit("claude")).toBe("fallover");

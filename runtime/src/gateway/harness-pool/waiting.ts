@@ -42,10 +42,15 @@ export async function recordSessionWaiting(params: {
   }
 }
 
-export async function clearSessionWaiting(params: { sessionKey: string; cfg?: PlayerOneConfig }): Promise<void> {
-  const { sessionKey } = params;
+/** End the wait the request found on the session's row (`until`); a newer one written since is left alone. */
+export async function clearSessionWaiting(params: {
+  sessionKey: string;
+  until: number;
+  cfg?: PlayerOneConfig;
+}): Promise<void> {
+  const { sessionKey, until } = params;
   try {
-    await getAcpSessionManager().clearWait({ cfg: params.cfg ?? loadConfig(), sessionKey });
+    await getAcpSessionManager().clearWait({ cfg: params.cfg ?? loadConfig(), sessionKey, until });
     log.info(`evt=harness-pool-served-again session=${sessionKey}`);
   } catch (error) {
     log.warn(`evt=harness-pool-waiting-clear-failed session=${sessionKey} error=${String(error)}`);

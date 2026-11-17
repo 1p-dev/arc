@@ -32,8 +32,8 @@ describe("a session waiting for an account", () => {
 
   it("ends the wait through the session manager when the session is served again", async () => {
     const { clearSessionWaiting } = await import("./waiting.js");
-    await clearSessionWaiting({ sessionKey: SESSION });
-    expect(manager.clearWait).toHaveBeenCalledWith({ cfg: cfg.loaded, sessionKey: SESSION });
+    await clearSessionWaiting({ sessionKey: SESSION, until: 5_000 });
+    expect(manager.clearWait).toHaveBeenCalledWith({ cfg: cfg.loaded, sessionKey: SESSION, until: 5_000 });
   });
 
   it("never fails the answer: a write that throws is swallowed", async () => {
@@ -43,6 +43,6 @@ describe("a session waiting for an account", () => {
     await expect(
       recordSessionWaiting({ sessionKey: SESSION, limit: { provider: "anthropic", until: 5_000 }, now: 1_000 }),
     ).resolves.toBeUndefined();
-    await expect(clearSessionWaiting({ sessionKey: SESSION })).resolves.toBeUndefined();
+    await expect(clearSessionWaiting({ sessionKey: SESSION, until: 5_000 })).resolves.toBeUndefined();
   });
 });

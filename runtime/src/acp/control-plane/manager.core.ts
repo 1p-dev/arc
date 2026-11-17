@@ -283,16 +283,16 @@ export class AcpSessionManager {
 
   /**
    * End the session's wait without a turn starting: the model endpoint served its key again (`gateway/harness-pool`),
-   * so the harness carried on inside the turn that met the limit and there is nothing to resume. Writes nothing when
-   * the session is not waiting.
+   * so the harness carried on inside the turn that met the limit and there is nothing to resume. `until` names the
+   * wait the caller saw: one recorded since, for a later reset, is left. Writes nothing when there is none to end.
    */
-  async clearWait(params: { cfg: PlayerOneConfig; sessionKey: string }): Promise<void> {
+  async clearWait(params: { cfg: PlayerOneConfig; sessionKey: string; until?: number }): Promise<void> {
     await this.writeSessionMeta({
       cfg: params.cfg,
       sessionKey: params.sessionKey,
       mutate: (current, entry) => {
         const base = current ?? entry?.acp;
-        if (!entry || !base?.waiting) {
+        if (!entry || !base?.waiting || (params.until !== undefined && base.waiting.until !== params.until)) {
           return undefined;
         }
         const { waiting: _served, ...rest } = base;

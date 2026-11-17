@@ -3,9 +3,9 @@
  *
  * How a usage limit is worded on the wire is the provider's own knowledge, so the reading is the provider plugin's
  * (`readAccountLimit`, `plugins/types.ts`): Anthropic's reads its plan-limit headers, and another provider's reads its
- * own. What stays here is what is true of any provider: a refusal the provider has no reading of is a burst when the
- * runtime's own classifier calls it a genuine rate limit, and otherwise no limit at all. The resting mark and the walk
- * never learn a provider's wire.
+ * own. What stays here is what is true of any provider: a rate limit the provider has no reading of is a burst when
+ * the runtime's own classifier calls it genuine and a passing throttle when it does not, and any other refusal is no
+ * limit at all. The resting mark and the walk never learn a provider's wire.
  */
 
 import { isCooldownWorthyRateLimitClassification } from "../../agents/cooldown/failure-signal.js";
@@ -23,8 +23,13 @@ export type AccountLimit =
   | { kind: "model" }
   /** A genuine rate limit with no window stated: the runtime's burst rule (`cooldown/strategies/generic.ts`) decides. */
   | { kind: "burst" }
-  /** Not a usage limit: a throttle, an auth refusal, anything the walk already handles. */
+  /** The provider's passing throttle, not the account's usage: nothing rests, and it clears by itself. */
+  | { kind: "throttle" }
+  /** Not a rate limit at all: an auth or billing refusal, anything the walk already handles. */
   | { kind: "none" };
+
+/** No usage window is longer than a month: a reset stated further off than this is a misread, and is not believed. */
+const MAX_STATED_RESET_AHEAD_MS = 32 * 24 * 60 * 60 * 1000;
 
 export type Refusal = { status: number; headers: Headers; body: string };
 
@@ -46,7 +51,12 @@ export function readAccountLimit(params: {
     // A provider whose reader fails still has the generic reading; the refusal is relayed either way.
     log.warn(`evt=harness-pool-limit-reader-failed provider=${provider} error=${String(error)}`);
   }
-  if (stated?.kind === "account" && Number.isFinite(stated.until) && stated.until > now) {
+  if (
+    stated?.kind === "account" &&
+    Number.isFinite(stated.until) &&
+    stated.until > now &&
+    stated.until <= now + MAX_STATED_RESET_AHEAD_MS
+  ) {
     return { kind: "account", until: stated.until, reason: stated.reason };
   }
   if (stated?.kind === "model") {
@@ -56,5 +66,8 @@ export function readAccountLimit(params: {
     return { kind: "burst" };
   }
   const reason = classifyFailoverReasonFromHttpStatus(refusal.status, refusal.body);
-  return isCooldownWorthyRateLimitClassification(reason, refusal.body) ? { kind: "burst" } : { kind: "none" };
+  if (reason !== "rate_limit") {
+    return { kind: "none" };
+  }
+  return isCooldownWorthyRateLimitClassification(reason, refusal.body) ? { kind: "burst" } : { kind: "throttle" };
 }

@@ -424,7 +424,8 @@ async function attemptAccounts(params: {
   for (;;) {
     const account: AnthropicAccountAttempt | undefined = await walk.next();
     if (!account) {
-      return { refusal: await answerLimit(pool.limitAtEnd(refusal === undefined || lastWasLimit)) };
+      const last = refusal === undefined ? "none" : lastWasLimit ? "limit" : "other";
+      return { refusal: await answerLimit(pool.limitAtEnd(last)) };
     }
     const response = await fetch(params.url, {
       method: "POST",
@@ -440,7 +441,10 @@ async function attemptAccounts(params: {
     });
     params.scope.touch();
     if (response.ok) {
-      await pool.served(account.profileId);
+      // A token count that is served says nothing of the session: its key's account and its wait stay as they are.
+      if (modelCall) {
+        await pool.served(account.profileId);
+      }
       return { response };
     }
     // An error reply is a small JSON document, never a stream, so reading it

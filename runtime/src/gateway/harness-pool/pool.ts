@@ -26,7 +26,7 @@ import type { PoolLimit } from "./answer.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
 import { readHarnessOnLimit } from "./limit-option.js";
 import type { AccountRest } from "./resting.js";
-import { readPoolStanding, type PoolStanding } from "./standing.js";
+import { firstToReturn, readPoolStanding, type PoolStanding } from "./standing.js";
 import { forgetStickyAccount, rememberStickyAccount, stickyAccountOf } from "./sticky.js";
 import { clearSessionWaiting, recordSessionWaiting } from "./waiting.js";
 
@@ -63,8 +63,12 @@ export type HarnessPool = {
   accountRefused: (profileId: string) => void;
   /** An account served the request: the key stays on it, and a session that was waiting is running again. */
   served: (profileId: string | undefined) => Promise<void>;
-  /** The walk ended with no account to serve: the limit to answer, when the pool is out until one returns. */
-  limitAtEnd: (lastWasLimit: boolean) => PoolLimit | undefined;
+  /**
+   * The walk ended with no account to serve: the limit to answer, when the pool is out until one returns. `last` is
+   * what the walk's last call came back with: `limit`, `other` (a refusal that is not a limit, relayed as it is), or
+   * `none` when no account was called at all.
+   */
+  limitAtEnd: (last: "limit" | "other" | "none") => PoolLimit | undefined;
   /** The limit is being answered: the session is waiting for it. */
   announce: (limit: PoolLimit, now: number) => Promise<void>;
 };
@@ -113,6 +117,9 @@ export function openHarnessPool(params: {
     };
     const onLimit = readHarnessOnLimit(caller.harness, cfg);
     const waits = onLimit === "wait";
+    // Accounts that refused this request for something that is not a limit: out for this request, whatever they say
+    // of themselves.
+    const refusedHere = new Set<string>();
     let sticky = stickyAccountOf(caller.keyId, provider);
     // An account that left the pool (the operator parked it, its sign-in is dead, it was removed) does not come back
     // with time: the key does not stay on it, and a waiting harness does not wait for it.
@@ -141,6 +148,7 @@ export function openHarnessPool(params: {
           : {};
       },
       accountRefused: (profileId) => {
+        refusedHere.add(profileId);
         if (stickyAccountOf(caller.keyId, provider) === profileId) {
           forgetStickyAccount(caller.keyId, provider);
         }
@@ -151,27 +159,31 @@ export function openHarnessPool(params: {
         }
         rememberStickyAccount(caller.keyId, provider, profileId);
         if (caller.waitingUntil !== undefined) {
-          await clearSessionWaiting({ sessionKey: caller.sessionKey, cfg });
+          await clearSessionWaiting({ sessionKey: caller.sessionKey, until: caller.waitingUntil, cfg });
         }
       },
-      limitAtEnd: (lastWasLimit) => {
-        const now = standing();
-        if (!lastWasLimit || !now) {
+      limitAtEnd: (last) => {
+        const now = last === "other" ? undefined : standing();
+        if (!now) {
           return undefined;
         }
-        const own = waits && sticky ? now.accounts.find((account) => account.profileId === sticky) : undefined;
-        if (own?.restingUntil) {
-          return limitOf(provider, "account", { until: own.restingUntil, reason: own.reason });
+        const accounts = now.accounts.filter((account) => !refusedHere.has(account.profileId));
+        const own = waits && sticky ? accounts.find((account) => account.profileId === sticky) : undefined;
+        const first = firstToReturn(accounts);
+        const limit = own?.restingUntil
+          ? limitOf(provider, "account", { until: own.restingUntil, reason: own.reason })
+          : first && limitOf(provider, "pool", first);
+        // A rest the runtime only inferred is a guess. With the provider's own refusal in hand, that refusal is the
+        // answer: the harness rides out a throttle inside its turn, as it would have without a pool.
+        if (limit && last === "limit" && !isProviderStatedUsageWindowReason(limit.reason)) {
+          return undefined;
         }
-        if (now.allResting && now.earliestReturn !== undefined) {
-          const first = now.accounts.find((account) => account.restingUntil === now.earliestReturn);
-          return limitOf(provider, "pool", { until: now.earliestReturn, reason: first?.reason });
-        }
-        return undefined;
+        return limit;
       },
       announce: async (limit, now) => {
-        // The endpoint answers every retry the harness makes: only a change of reset writes.
-        if (caller.waitingUntil === limit.until) {
+        // Only a harness session has the record. And the endpoint answers every retry the harness makes: only a
+        // change of reset writes.
+        if (!caller.harness || caller.waitingUntil === limit.until) {
           return;
         }
         await recordSessionWaiting({ sessionKey: caller.sessionKey, limit, now, cfg });

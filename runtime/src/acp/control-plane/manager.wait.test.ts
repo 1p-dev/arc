@@ -207,7 +207,11 @@ describe("a harness session that waits for an account to reset", () => {
     await manager.recordWait({ cfg, sessionKey: KEY, until: 5_000, now: 1_000 });
     const { waiting: _waiting, ...before } = hoisted.store.get(KEY)?.acp ?? ({} as SessionAcpMeta);
 
-    await manager.clearWait({ cfg, sessionKey: KEY });
+    // A wait for another reset is not the one the caller saw: left.
+    await manager.clearWait({ cfg, sessionKey: KEY, until: 9_000 });
+    expect(hoisted.store.get(KEY)?.acp?.waiting).toBeDefined();
+
+    await manager.clearWait({ cfg, sessionKey: KEY, until: 5_000 });
 
     expect(hoisted.store.get(KEY)?.acp).toEqual(before);
     // Nothing to end: no write.

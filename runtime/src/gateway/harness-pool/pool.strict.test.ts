@@ -53,7 +53,7 @@ vi.mock("./waiting.js", () => ({
   recordSessionWaiting: async (params: { sessionKey: string; limit: { until: number } }) => {
     world.waiting.push({ sessionKey: params.sessionKey, until: params.limit.until });
   },
-  clearSessionWaiting: async (params: { sessionKey: string }) => {
+  clearSessionWaiting: async (params: { sessionKey: string; until: number }) => {
     world.cleared.push(params.sessionKey);
   },
 }));
@@ -160,6 +160,11 @@ const BURST: Reply = {
     type: "error",
     error: { type: "rate_limit_error", message: "Rate limit exceeded: 30000 input tokens per minute" },
   }),
+};
+/** The provider's passing throttle: a rate limit that says nothing about the account's usage. */
+const THROTTLE: Reply = {
+  status: 429,
+  body: JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "Rate limited" } }),
 };
 const UNAUTHORIZED: Reply = {
   status: 401,
@@ -385,17 +390,78 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(world.waiting).toEqual([]);
   });
 
-  it("counts a harness's rate limits toward the burst rule, and words the answer as a rate limit", async () => {
+  it("counts a harness's rate limits toward the burst rule, and still relays the provider's refusal: that rest is a guess", async () => {
     stubUpstream({ "anthropic-a": BURST, "anthropic-b": BURST });
     await call();
     await call();
-    // Two are under the rule's three: the provider's own refusal is relayed, and nothing rests.
+    // Two are under the rule's three: nothing rests.
     expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownUntil).toBeUndefined();
     const third = await call();
     expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownReason).toBe("rate-limit-burst");
     expect(world.store.usageStats?.["anthropic-b"]?.usageCooldownReason).toBe("rate-limit-burst");
+    // The harness rides the throttle out inside its turn: no hour-long Retry-After of the pool's, and no wait.
     expect(third.statusCode).toBe(429);
-    expect(JSON.parse(third.bodyText()).error.message).toMatch(/reached its rate limit/);
+    expect(third.bodyText()).toBe(BURST.body);
+    expect(third.getHeader("retry-after")).toBeUndefined();
+    expect(world.waiting).toEqual([]);
+  });
+
+  it("lets a window the provider states stand in for a rest the runtime had only inferred", async () => {
+    world.store = makeStore({
+      usageStats: {
+        "anthropic-a": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "rate-limit-burst" },
+        "anthropic-b": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "rate-limit-burst" },
+      },
+    });
+    stubUpstream({ "anthropic-a": planLimit(3 * HOUR) });
+    await call();
+    const stats = world.store.usageStats?.["anthropic-a"];
+    expect(stats?.usageCooldownReason).toBe("5h-limit");
+    expect(stats?.usageCooldownUntil).toBeGreaterThan(Date.now() + 2 * HOUR);
+  });
+
+  it("keeps a waiting harness on its account through a passing throttle, with the provider's refusal as the answer", async () => {
+    world.onLimit = "wait";
+    const replies: Record<string, Reply> = {};
+    const upstream = stubUpstream(replies);
+    await call();
+    replies["anthropic-a"] = THROTTLE;
+    const throttled = await call();
+    expect(throttled.statusCode).toBe(429);
+    expect(throttled.bodyText()).toBe(THROTTLE.body);
+    delete replies["anthropic-a"];
+    await call();
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-a", "anthropic-a"]);
+    expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownUntil).toBeUndefined();
+  });
+
+  it("answers the pool's limit when one account is broken and the other is at its limit", async () => {
+    stubUpstream({ "anthropic-a": UNAUTHORIZED, "anthropic-b": planLimit(2 * HOUR) });
+    const res = await call();
+    expect(res.statusCode).toBe(429);
+    expect(Number(res.getHeader("retry-after"))).toBeGreaterThan(2 * 3600 - 10);
+    expect(world.waiting).toHaveLength(1);
+  });
+
+  it("leaves a waiting session's record alone when only a token count is served", async () => {
+    world.caller = { ...world.caller, waitingUntil: Date.now() + HOUR };
+    stubUpstream({});
+    await call("count_tokens");
+    expect(world.cleared).toEqual([]);
+  });
+
+  it("records no wait for a key whose session is not a harness: it has no record to hold one", async () => {
+    world.caller = { keyId: "ak_seat", sessionKey: "agent:main:main" };
+    world.store = makeStore({
+      usageStats: {
+        "anthropic-a": { usageCooldownUntil: Date.now() + 3 * HOUR, usageCooldownReason: "5h-limit" },
+        "anthropic-b": { usageCooldownUntil: Date.now() + 2 * HOUR, usageCooldownReason: "weekly-limit" },
+      },
+    });
+    stubUpstream({});
+    const res = await call();
+    expect(res.statusCode).toBe(429);
+    expect(world.waiting).toEqual([]);
   });
 
   it("probes a pool that rests only on the runtime's own inference, since that reset is a guess", async () => {

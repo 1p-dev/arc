@@ -4,8 +4,9 @@
  *
  * The pool is the routing system's own placement, read the way a chat turn reads it (`routableFor: "chat"`: the
  * operator's order, accounts kept out of automatic use left out), so there is no pool of its own to keep in step. An
- * account the operator parked, or whose sign-in is known dead, is not in the pool: neither comes back with time, so
- * neither says when the pool does.
+ * account the operator parked, or whose sign-in is dead and no longer serves, is not in the pool: neither comes back
+ * with time, so neither says when the pool does. An account whose sign-in can no longer be refreshed but whose token
+ * still serves stays in, as the selector still offers it.
  */
 
 import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
@@ -28,13 +29,24 @@ export type PoolAccount = {
   reason?: string;
 };
 
-export type PoolStanding = {
-  accounts: PoolAccount[];
-  /** Every account of the pool is resting and each says when it returns. False for an empty pool. */
-  allResting: boolean;
-  /** When the first of them returns. */
-  earliestReturn?: number;
-};
+export type PoolStanding = { accounts: PoolAccount[] };
+
+/**
+ * When `accounts` are out until one returns: the first to return, when there is at least one and every one of them is
+ * resting and says when it is back. Undefined while any can serve, and for none at all.
+ */
+export function firstToReturn(accounts: readonly PoolAccount[]): { until: number; reason?: string } | undefined {
+  let first: PoolAccount | undefined;
+  for (const account of accounts) {
+    if (account.restingUntil === undefined) {
+      return undefined;
+    }
+    if (!first || account.restingUntil < (first.restingUntil as number)) {
+      first = account;
+    }
+  }
+  return first ? { until: first.restingUntil as number, ...(first.reason ? { reason: first.reason } : {}) } : undefined;
+}
 
 export function readPoolStanding(params: {
   store: AuthProfileStore;
@@ -47,13 +59,14 @@ export function readPoolStanding(params: {
   const accounts: PoolAccount[] = [];
   for (const profileId of order) {
     const stats = store.usageStats?.[profileId];
+    const unusable = isProfileInCooldown(store, profileId, now);
     if (
       isOperatorDisableActive(store.operatorDisabled?.[profileId], now) ||
-      hasTerminalOAuthRefreshEvidence(stats?.oauthRefreshFailure)
+      (unusable && hasTerminalOAuthRefreshEvidence(stats?.oauthRefreshFailure))
     ) {
       continue;
     }
-    const until = stats && isProfileInCooldown(store, profileId, now) ? resolveProfileUnusableUntil(stats) : null;
+    const until = stats && unusable ? resolveProfileUnusableUntil(stats) : null;
     accounts.push({
       profileId,
       canBill: storedProfileCanBill(store, profileId),
@@ -64,11 +77,5 @@ export function readPoolStanding(params: {
         : {}),
     });
   }
-  const returns = accounts.map((account) => account.restingUntil);
-  const allResting = accounts.length > 0 && returns.every((at) => at !== undefined);
-  return {
-    accounts,
-    allResting,
-    ...(allResting ? { earliestReturn: Math.min(...(returns as number[])) } : {}),
-  };
+  return { accounts };
 }

@@ -12,8 +12,11 @@
  */
 
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { markProfileUsageCooldown } from "../../agents/auth-profiles/usage.js";
 import { applyProviderCooldownOnFailure } from "../../agents/cooldown/evaluate.js";
+import { emitCooldownEvent } from "../../agents/cooldown/events.js";
 import { noteGenuineProviderRateLimitAsync } from "../../agents/cooldown/on-failure.js";
+import { isProviderStatedUsageWindowReason, isUsageCooldownActive } from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AccountLimit } from "./limit-signal.js";
@@ -24,7 +27,7 @@ export type AccountRest = { until: number; reason?: string };
 
 /**
  * Mark `profileId` resting for a limit it just met; returns the rest now in force, or undefined when none is (a limit on
- * one model, a burst that has not yet cooled the account, nothing to write). Never throws: the caller has a refusal to
+ * one model, a throttle, a burst that has not yet cooled the account, nothing to write). Never throws: the caller has a refusal to
  * relay and bookkeeping must not turn it into another failure.
  */
 export async function restAccountAtLimit(params: {
@@ -43,10 +46,18 @@ export async function restAccountAtLimit(params: {
   }
   try {
     if (limit.kind === "account") {
-      await applyProviderCooldownOnFailure(
-        { provider, profileId, store, now, cfg, agentDir, stated: { until: limit.until, reason: limit.reason } },
-        null,
-      );
+      const resting = store.usageStats?.[profileId];
+      if (isUsageCooldownActive(resting, now) && !isProviderStatedUsageWindowReason(resting?.usageCooldownReason)) {
+        // The account rests on the runtime's own inference, and its provider has now stated the window: the stated
+        // one stands in for the guess, so the account is no longer probed. The mark only ever extends.
+        await markProfileUsageCooldown({ store, profileId, until: limit.until, reason: limit.reason, agentDir });
+        emitCooldownEvent({ type: "set", profileId, provider, until: limit.until, reason: limit.reason });
+      } else {
+        await applyProviderCooldownOnFailure(
+          { provider, profileId, store, now, cfg, agentDir, stated: { until: limit.until, reason: limit.reason } },
+          null,
+        );
+      }
     } else if (limit.kind === "burst") {
       await noteGenuineProviderRateLimitAsync({ provider, profileId, store, now, cfg, agentDir });
     } else {

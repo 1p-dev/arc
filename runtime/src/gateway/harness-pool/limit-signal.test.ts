@@ -44,10 +44,12 @@ describe("reading a limit off a provider's refusal", () => {
     expect(await read(refusal(429))).toEqual({ kind: "model" });
   });
 
-  it("reads a limit the provider states with no reset, or with a reset already past, as a burst", async () => {
+  it("reads a limit the provider states with no reset, or with a reset it cannot believe, as a burst", async () => {
     provider.read.mockReturnValue({ kind: "unstated" });
     expect(await read(refusal(429))).toEqual({ kind: "burst" });
     provider.read.mockReturnValue({ kind: "account", until: NOW - HOUR, reason: "5h-limit" });
+    expect(await read(refusal(429))).toEqual({ kind: "burst" });
+    provider.read.mockReturnValue({ kind: "account", until: NOW + 40 * 24 * HOUR, reason: "5h-limit" });
     expect(await read(refusal(429))).toEqual({ kind: "burst" });
   });
 
@@ -58,9 +60,9 @@ describe("reading a limit off a provider's refusal", () => {
     expect(await read(refusal(429, body, { "retry-after": "20" }))).toEqual({ kind: "burst" });
   });
 
-  it("is no limit for a bare throttle, or for a refusal that is not a rate limit", async () => {
+  it("reads a bare throttle as a throttle, and a refusal that is not a rate limit as no limit", async () => {
     const throttle = JSON.stringify({ error: { type: "rate_limit_error", message: "Rate limited" } });
-    expect(await read(refusal(429, throttle))).toEqual({ kind: "none" });
+    expect(await read(refusal(429, throttle))).toEqual({ kind: "throttle" });
     expect(await read(refusal(401))).toEqual({ kind: "none" });
     expect(await read(refusal(529))).toEqual({ kind: "none" });
   });
