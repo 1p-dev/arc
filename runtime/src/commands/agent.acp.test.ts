@@ -538,7 +538,7 @@ describe("agentCommand ACP runtime routing", () => {
       expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({ mode: "steer" }));
       const prompt = String((runTurn.mock.calls[0]?.[0] as { text?: string } | undefined)?.text);
       expect(prompt).toContain(
-        `[System notice from Player One (lock). Not the operator, and not your manager.]\n\n${notice}`,
+        `[System notice from Arc (lock). Not the operator, and not your manager.]\n\n${notice}`,
       );
 
       const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
