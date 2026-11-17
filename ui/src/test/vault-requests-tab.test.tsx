@@ -220,3 +220,50 @@ describe("the can-bill line on a request to use a provider key", () => {
     expect(dialog).toHaveTextContent(BILLS);
   });
 });
+
+describe("a request for a file for a coding harness", () => {
+  const fileRequest: VaultAccessRequest = {
+    ...itemRequest,
+    id: "item-request-file",
+    itemId: "item-deploy-token",
+    itemTitle: "Deploy token",
+    requester: { principalType: "agent", principalId: "ze-coach", projectId: "project-voice" },
+    target: { principalType: "harness", principalId: "claude", projectId: "project-voice" },
+    reason: "the release publishes with it",
+  };
+  const NOTE =
+    "Claude Code can read the file, and so can anything it runs. The file exists only while one of its turns runs, and the agent that asked never gets the key.";
+  const row = (id: string): HTMLElement => {
+    const found = document.querySelector<HTMLElement>(`[data-vault-request="${id}"]`);
+    if (!found) throw new Error(`no row for ${id}`);
+    return found;
+  };
+
+  it("says what is asked for and who can read it, not a list of rights", async () => {
+    mocks.accessRequests.mockReset().mockResolvedValue([fileRequest]);
+    renderTab(null);
+
+    await screen.findByText("Deploy token");
+    const found = row(fileRequest.id);
+    expect(found).toHaveTextContent("Asks for a file for Claude Code in project Voice line · the release publishes with it");
+    expect(found).toHaveTextContent(NOTE);
+    expect(found).toHaveTextContent("Coding harness");
+    expect(found).not.toHaveTextContent("Asks to find, use");
+  });
+
+  it("repeats the line in the review where the approval is made", async () => {
+    mocks.accessRequests.mockReset().mockResolvedValue([fileRequest]);
+    mocks.item.mockReset().mockResolvedValue({
+      ref: { source: "vault", provider: "player-one", id: fileRequest.itemId },
+      metadata: { title: "Deploy token" },
+    });
+    renderTab(null);
+
+    await screen.findByText("Deploy token");
+    fireEvent.click(within(row(fileRequest.id)).getByRole("button", { name: "Review approval" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.querySelector("[data-vault-review-file]")).toHaveTextContent(NOTE);
+    expect(dialog).not.toHaveTextContent("Use this item through approved tools");
+  });
+});

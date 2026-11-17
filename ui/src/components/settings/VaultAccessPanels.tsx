@@ -32,7 +32,12 @@ import {
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import { cn } from "@/lib/utils";
-import { VAULT_BILL_NOTE_LEAD, VAULT_BILL_NOTE_REST } from "@/lib/vaultBillNote";
+import {
+  VAULT_BILL_NOTE_LEAD,
+  VAULT_BILL_NOTE_REST,
+  vaultHarnessFileLabel,
+  vaultHarnessFileNote,
+} from "@/lib/vaultBillNote";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import {
   VAULT_BUTTON_CLASS,
@@ -441,10 +446,20 @@ export function AccessRequestsPanel({
                   <code className="break-all font-mono" translate="no">{requester.exactId}</code>
                   <span> · {formatDate(request.createdAt)}</span>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Asks to {vaultActionList(request.actions)}
-                  {request.reason ? ` · ${request.reason}` : ""}
-                </p>
+                {request.target.principalType === "harness" ? (
+                  <>
+                    <p className="text-xs text-muted-foreground" data-vault-request-file>
+                      Asks for {vaultHarnessFileLabel(target.displayName, request.target.projectId ? target.scopeLabel.replace(/^Project /, "") : undefined)}
+                      {request.reason ? ` · ${request.reason}` : ""}
+                    </p>
+                    <p className="text-xs text-muted-foreground">{vaultHarnessFileNote(target.displayName)}</p>
+                  </>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Asks to {vaultActionList(request.actions)}
+                    {request.reason ? ` · ${request.reason}` : ""}
+                  </p>
+                )}
                 {request.canBill ? (
                   <p className="text-xs text-muted-foreground" data-vault-request-bills>
                     <span className="font-medium text-foreground">{VAULT_BILL_NOTE_LEAD}</span>{" "}
@@ -543,9 +558,11 @@ export function AccessRequestsPanel({
                 <section aria-label="Requested rights">
                   <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rights</h3>
                   <ul className="mt-1 list-disc space-y-1 pl-5">
-                    {reviewRequest.actions.map((action) => (
-                      <li key={action}>{ACTION_DESCRIPTIONS[action] ?? action}</li>
-                    ))}
+                    {reviewRequest.target.principalType === "harness" ? (
+                      <li data-vault-review-file>{vaultHarnessFileNote(target.displayName)}</li>
+                    ) : (
+                      reviewRequest.actions.map((action) => <li key={action}>{ACTION_DESCRIPTIONS[action] ?? action}</li>)
+                    )}
                   </ul>
                 </section>
                 {reviewRequest.reason ? (

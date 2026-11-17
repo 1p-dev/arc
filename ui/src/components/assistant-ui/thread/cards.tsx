@@ -83,7 +83,13 @@ import {
 } from "@/lib/llm-error-classifier";
 import { readCallStateEvent, readTelephonyCallStart } from "@/lib/telephony-calls";
 import { cn } from "@/lib/utils";
-import { VAULT_BILL_NOTE_LEAD, VAULT_BILL_NOTE_REST } from "@/lib/vaultBillNote";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
+import {
+  VAULT_BILL_NOTE_LEAD,
+  VAULT_BILL_NOTE_REST,
+  vaultHarnessFileLabel,
+  vaultHarnessFileNote,
+} from "@/lib/vaultBillNote";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { useAgentList, useConnectedModels, type ModelChoice } from "@/monitors/hooks";
 import { MessageCallbacksContext, TelephonyCallsContext } from "./contexts";
@@ -923,6 +929,8 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const decision = text("decision");
   // The runtime sets this on a pending request to use a provider API key.
   const canBill = system.data?.canBill === true;
+  // A request whose recipient is a coding harness asks for a file it reads.
+  const isFile = text("delivery") === "file";
   const actions = Array.isArray(system.data?.actions)
     ? (system.data.actions as unknown[]).filter((a): a is string => typeof a === "string")
     : [];
@@ -997,14 +1005,26 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     (state === "idle" || state === "running");
   const who = requester.id || "An agent";
   const grants = actions.length ? actions.join(", ") : "access";
+  const harnessName = acpHarnessDisplayName(recipient.id);
+  const askedProject = projectName(recipient.project);
+  const fileFor = vaultHarnessFileLabel(harnessName, askedProject);
 
   // The title is emphasis-carrying, not one flat string: the status word and
   // the names a person scans for are bold, the connective prose that holds the
   // sentence together is not. `b` marks a segment as one of the former.
   const b = (value: string) => ({ text: value, bold: true });
   const p = (value: string) => ({ text: value, bold: false });
-  const headline: Array<{ text: string; bold: boolean }> =
+  const fileHeadline: Array<{ text: string; bold: boolean }> =
     state === "approved"
+      ? [b("Approved:"), p(" "), b(fileFor), p(": "), b(itemName)]
+      : state === "denied"
+        ? [b("Denied:"), p(" "), b(fileFor), p(": "), b(itemName)]
+        : state === "expired"
+          ? [b("Expired:"), p(" "), b(fileFor), p(" was never given: "), b(itemName)]
+          : [b(who), p(" asks for "), b(fileFor), p(": "), b(itemName)];
+  const headline: Array<{ text: string; bold: boolean }> = isFile
+    ? fileHeadline
+    : state === "approved"
       ? [b("Approved:"), p(" "), b(who), p(` can ${grants} `), b(itemName)]
       : state === "denied"
         ? [b("Denied:"), p(" "), b(who), p(" cannot use "), b(itemName)]
@@ -1016,10 +1036,15 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
               ? [b(who), p(" needs approval for "), p(reason)]
               : [b(who), p(" needs approval to use "), b(itemName)];
 
-  const askedProject = projectName(recipient.project);
+  // A pending request for a harness's file says who can read it, whatever else
+  // the card shows.
+  const showsFileNote =
+    isFile && event === "requested" && effect === "allow" && (state === "idle" || state === "running");
   const subline =
     state === "idle" && event === "requested"
-      ? `Requests ${grants} on ${itemName}${askedProject ? ` in ${askedProject}` : ""}`
+      ? isFile
+        ? ""
+        : `Requests ${grants} on ${itemName}${askedProject ? ` in ${askedProject}` : ""}`
       : settled
         ? state === "approved"
           ? "The agent was resumed."
@@ -1029,9 +1054,9 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const details: Array<[string, string]> = [
     ["Item", itemKind ? `${itemName} (${itemKind})` : itemName],
     ["Requested by", requester.id || "unknown"],
-    ["Access for", recipient.id || "unknown"],
+    ["Access for", isFile ? `${harnessName} (coding harness)` : recipient.id || "unknown"],
     ...(askedProject ? ([["Project", askedProject]] as Array<[string, string]>) : []),
-    ["Permissions", grants],
+    ["Permissions", isFile ? "A file, for one turn at a time" : grants],
     ...(effect === "deny" ? ([["Effect", "block"]] as Array<[string, string]>) : []),
     ...(reason ? ([["Reason", reason]] as Array<[string, string]>) : []),
   ];
@@ -1067,6 +1092,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         {subline ? (
           <p className="mt-0.5 text-muted-foreground" data-vault-approval-subline>
             {subline}
+          </p>
+        ) : null}
+        {showsFileNote ? (
+          <p className="mt-0.5 text-muted-foreground" data-vault-approval-file>
+            {vaultHarnessFileNote(harnessName)}
           </p>
         ) : null}
         {/* A yes to use a provider key lets the agent's own commands spend on

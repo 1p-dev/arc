@@ -234,6 +234,53 @@ describe("vault approval entry data", () => {
     });
   });
 
+  describe("a file for a coding harness", () => {
+    const harnessRequest = {
+      ...request,
+      target: { principalType: "harness" as const, principalId: "claude", projectId: "project-a" },
+    };
+    const build = (event: "requested" | "resolved", decision?: "approve" | "deny", itemIsProviderKey?: boolean) =>
+      buildVaultApprovalEntryData({
+        event,
+        request: harnessRequest,
+        itemName: "Deploy token",
+        itemKind: "api-key",
+        ...(decision ? { decision } : {}),
+        ...(itemIsProviderKey === undefined ? {} : { itemIsProviderKey }),
+      });
+
+    it("says the request is for a file, on the request and on its decision, and on no other", () => {
+      expect(build("requested").delivery).toBe("file");
+      expect(build("resolved", "approve").delivery).toBe("file");
+      expect(
+        buildVaultApprovalEntryData({ event: "requested", request, itemName: "k", itemKind: "api-key" }),
+      ).not.toHaveProperty("delivery");
+    });
+
+    it("names the harness and its project, never a value", () => {
+      const data = build("requested");
+      expect(data.recipientLabel).toBe("claude in project-a");
+      expect(JSON.stringify(data)).not.toMatch(/secret|capability|session-key/iu);
+    });
+
+    it("carries the can-bill line like any other use of a provider key", () => {
+      expect(build("requested", undefined, true).canBill).toBe(true);
+      expect(build("requested", undefined, false)).not.toHaveProperty("canBill");
+    });
+
+    it("tells the asker the next step and that it never holds the key", () => {
+      const approved = vaultApprovalEntryTextForTests(build("resolved", "approve"));
+      expect(approved).toContain("A Vault file was approved for claude in project-a");
+      expect(approved).toContain("you never receive the key");
+      expect(approved).toContain("keys of the teammate start");
+      const pending = vaultApprovalEntryTextForTests(build("requested"));
+      expect(pending).toContain("Vault file requested for claude in project-a");
+      expect(pending).toContain("End your turn cleanly");
+      const denied = vaultApprovalEntryTextForTests(build("resolved", "deny"));
+      expect(denied).toContain("did NOT approve a Vault file");
+    });
+  });
+
   it("carries the decision only on the resolved event", () => {
     expect(
       buildVaultApprovalEntryData({ event: "requested", request, itemName: "k", itemKind: "api-key" }).decision,

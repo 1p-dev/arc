@@ -61,6 +61,13 @@ export type VaultApprovalEntryData = {
    * request and on the decision (a decided card carries no such note).
    */
   canBill?: true;
+  /**
+   * Set when the recipient is a coding harness: what is asked is a file the
+   * harness reads for one turn at a time, not commands an agent runs. The card
+   * says "a file for <harness> in project <P>" and that the harness, and what
+   * it runs, can read it. The harness is `recipientLabel`'s id.
+   */
+  delivery?: "file";
 };
 
 function bounded(value: string | undefined, limit: number): string | undefined {
@@ -112,6 +119,7 @@ export function buildVaultApprovalEntryData(params: {
     effect: request.effect,
     ...(bounded(request.reason, MAX_REASON) ? { reason: bounded(request.reason, MAX_REASON) } : {}),
     reviewPath: vaultReviewPath(request.id),
+    ...(request.target.principalType === "harness" ? { delivery: "file" as const } : {}),
     ...(params.event === "requested" ? { expiresAtMs: request.expiresAt } : {}),
     ...(params.event === "requested" && accessRequestCanBill(request, params.itemIsProviderKey === true)
       ? { canBill: true as const }
@@ -157,6 +165,9 @@ export const VAULT_REQUEST_PENDING_TEXT =
  */
 function entryText(data: VaultApprovalEntryData): string {
   const item = `Item: ${data.itemName}${data.itemKind ? ` (${data.itemKind})` : ""}`;
+  if (data.delivery === "file") {
+    return fileEntryText(data, item);
+  }
   if (data.event === "requested") {
     const verb = data.effect === "deny" ? "Vault block requested" : "Vault access requested";
     return [`${verb} for ${data.recipientLabel} (${data.actions.join(", ")}).`, item, VAULT_REQUEST_PENDING_TEXT].join(
@@ -174,6 +185,34 @@ function entryText(data: VaultApprovalEntryData): string {
     `Vault access was approved for ${data.recipientLabel}: ${data.actions.join(", ")}.`,
     item,
     "The grant is live. Use the item, finish the work that needed it, and tell the operator the outcome. Requesting access to this item again would be a no-op.",
+  ].join("\n");
+}
+
+/**
+ * What the model reads about a harness's key file. The agent that asked never
+ * holds the key (the grant is the harness's), so what it needs is the next
+ * step: name the key when it starts the harness. Scoped to this request, like
+ * the text above.
+ */
+function fileEntryText(data: VaultApprovalEntryData, item: string): string {
+  if (data.event === "requested") {
+    return [
+      `Vault file requested for ${data.recipientLabel}.`,
+      item,
+      "Approval is pending. End your turn cleanly. This chat resumes when it is decided, so do not poll and do not re-send this same request for this item. Do not tell the person where the request appears on screen -- you cannot see it, and outside Player One there is nothing rendered to point at.",
+    ].join("\n");
+  }
+  if (data.decision === "deny") {
+    return [
+      `The operator did NOT approve a Vault file for ${data.recipientLabel}.`,
+      item,
+      "Tell the operator plainly what you cannot do now, and continue with an alternative if you already have one. Do not re-raise this same request for this item unless you have new information or a new instruction.",
+    ].join("\n");
+  }
+  return [
+    `A Vault file was approved for ${data.recipientLabel}.`,
+    item,
+    "The grant is live and it is the harness's, not yours: you never receive the key. Name this item in the keys of the teammate start that starts the harness, and it reads the key from a file whose path its first prompt names. Requesting access to this item again would be a no-op.",
   ].join("\n");
 }
 

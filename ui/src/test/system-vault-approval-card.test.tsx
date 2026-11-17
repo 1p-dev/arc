@@ -248,4 +248,55 @@ describe("SystemNoticeCard vault approval", () => {
       expect(billsLine()).toBe("");
     });
   });
+  describe("a file for a coding harness", () => {
+    const PROJECT = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
+    const filePending = (overrides: Record<string, unknown> = {}) =>
+      legacyPending({
+        recipientLabel: `claude in ${PROJECT}`,
+        delivery: "file",
+        itemName: "Deploy token",
+        reason: undefined,
+        ...overrides,
+      });
+    const fileLine = (): string => document.querySelector("[data-vault-approval-file]")?.textContent ?? "";
+
+    it("asks for a file for the harness in the project, and says who can read it", () => {
+      renderCard(filePending({ requestId: "req-file" }));
+
+      expect(headline()).toBe(
+        "worker-a asks for a file for Claude Code in project Mai development testing: Deploy token",
+      );
+      expect(fileLine()).toBe(
+        "Claude Code can read the file, and so can anything it runs. The file exists only while one of its turns runs, and the agent that asked never gets the key.",
+      );
+      expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument();
+    });
+
+    it("carries the can-bill line beside the file line for a provider key", () => {
+      renderCard(filePending({ requestId: "req-file-bills", canBill: true }));
+
+      expect(fileLine()).not.toBe("");
+      expect(document.querySelector("[data-vault-approval-bills]")?.textContent).toBe(
+        "This key can bill: commands that use it spend on the provider account.",
+      );
+    });
+
+    it("names the file in the decision and drops the line once decided", async () => {
+      mocks.decide.mockClear();
+      renderCard(filePending({ requestId: "req-file-decided" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(mocks.decide).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(headline()).toBe("Approved: a file for Claude Code in project Mai development testing: Deploy token"),
+      );
+      expect(fileLine()).toBe("");
+    });
+
+    it("keeps an ordinary request as it was", () => {
+      renderCard(legacyPending({ requestId: "req-no-file" }));
+      expect(fileLine()).toBe("");
+      expect(headline()).toBe("worker-a needs approval for call the billing API");
+    });
+  });
 });
