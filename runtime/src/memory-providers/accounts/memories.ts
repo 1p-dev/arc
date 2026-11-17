@@ -144,7 +144,14 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
       `The account holds ${SPACE_LEVEL_LABELS[held.level]} on that space at ${provider.name}, which reads but does not add notes. Connect it as "use", or ask the space's admin for Contributor.`,
     );
   }
-  const connection: MemoryConnection = held ? { ...checked, held } : checked;
+  // Connecting again keeps what the connection already said: the migration's yes, and what was held when the listing says nothing now.
+  const before = existing ? memoryConnectionOf(existing.config) : null;
+  const keptHeld = held ?? before?.held;
+  const connection: MemoryConnection = {
+    ...checked,
+    ...(keptHeld ? { held: keptHeld } : {}),
+    ...(before?.yes ? { yes: before.yes } : {}),
+  };
   const service = await foldSources();
   // Made with no project link, so nothing searches it until it carries the
   // connection that says which account it is from and where that is used.
