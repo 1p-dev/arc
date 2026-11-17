@@ -13,6 +13,7 @@ import { resetRateLimitLogForTests } from "../../agents/cooldown/rate-limit-log.
 import { setAccountUsageProviderForTests } from "../../agents/cooldown/usage-provider.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../usage-db/database.js";
+import { credentialIdentity } from "./credential-identity.js";
 import { forgetStickyAccountsForTests } from "./sticky.js";
 
 // A harness's pool on the strict Anthropic endpoint, end to end: the real account walk, the real selector and the real
@@ -546,7 +547,17 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(held.accounts).toEqual([]);
 
     world.list = {
-      accounts: [{ profileId: "anthropic-key", yes: { at: Date.now(), via: "card", phrase: "pay_per_use" } }],
+      accounts: [
+        {
+          profileId: "anthropic-key",
+          yes: {
+            at: Date.now(),
+            via: "card",
+            phrase: "pay_per_use",
+            fingerprint: credentialIdentity(world.store, "anthropic-key"),
+          },
+        },
+      ],
     };
     const upstream = stubUpstream({});
     const res = await call();

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { credentialIdentity } from "./credential-identity.js";
 import { harnessPoolList, parseHarnessPoolRecord, usableListedAccounts, type HarnessPoolRecord } from "./list.js";
 
 // A harness's own list of accounts (Frank, 2026-11-17): its family's plan accounts join by themselves, a later sign-in
@@ -80,7 +81,13 @@ describe("a harness's list of accounts", () => {
   it("never uses an account that bills without a yes that holds for how it bills now", () => {
     const s = store({ "anthropic:key": key("anthropic"), "anthropic:work": signIn("anthropic", "work") });
     const withYes = list("claude", s, {
-      accounts: [{ profileId: "anthropic:key", yes: { at: NOW, via: "card", phrase: "pay_per_use" } }],
+      accounts: [
+        {
+          profileId: "anthropic:key",
+          // The yes names the key it was given for, as an add records it.
+          yes: { at: NOW, via: "card", phrase: "pay_per_use", fingerprint: credentialIdentity(s, "anthropic:key") },
+        },
+      ],
     });
     const noYes = list("claude", s, { accounts: [{ profileId: "anthropic:key" }] });
     const otherBilling = list("claude", s, {
