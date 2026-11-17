@@ -82,9 +82,9 @@ for (const theme of ["light", "dark"]) {
     page.on("pageerror", (error) => errors.push(String(error)));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     const tag = `copy-${name}-${theme}`;
-    const shoot = async (label, tall = false) => {
+    const shoot = async (label, tall = 0) => {
       // A phone's sheet is as tall as the window under the top row, so a whole step is the window made tall enough for it.
-      if (tall && touch) await page.setViewportSize({ width, height: 1900 });
+      if (tall && touch) await page.setViewportSize({ width, height: tall });
       await settle(page);
       await page.screenshot({ path: path.join(out, `${tag}-${label}.png`) });
       const facts = await measure(page, touch);
@@ -102,7 +102,7 @@ for (const theme of ["light", "dark"]) {
 
       await page.locator("[data-copy-action]").click();
       await page.locator("[data-copy-plan]").waitFor();
-      await shoot("plan", true);
+      await shoot("plan", 1400);
       // The plan can be taller than the dialog: the lower half too.
       const scrolls = await page.evaluate(() => {
         const body = document.querySelector("[data-copy-step] > .overflow-y-auto");
@@ -113,17 +113,17 @@ for (const theme of ["light", "dark"]) {
       if (scrolls) await shoot("plan-lower");
       await page.getByRole("radio", { name: /A space you already have/ }).click();
       await page.locator("[data-copy-existing]").waitFor();
-      await shoot("plan-existing", true);
+      await shoot("plan-existing", 1800);
 
       for (const state of ["running", "done", "failed", "interrupted"]) {
         await open(state);
         await page.locator("[data-copy-action]").click();
         await page.locator(`[data-copy-step="${state}"]`).waitFor();
-        await shoot(state, true);
+        await shoot(state, 1000);
         if (state === "interrupted") {
           await page.getByRole("button", { name: "Start again" }).click();
           await page.locator("[data-copy-plan]").waitFor();
-          await shoot("plan-resume", true);
+          await shoot("plan-resume", 1450);
         }
       }
     } catch (error) {

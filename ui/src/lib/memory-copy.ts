@@ -5,7 +5,7 @@
  * are here, and the provider is only ever named by the `to` and `providerName` the runtime gives, never by an id.
  */
 
-import type { CopyPlan, CopyProgress, CopyTarget, MemorySpaceLevel } from "@/gateway/memoryAccountsApi";
+import type { AccountSpace, CopyPlan, CopyProgress, CopyTarget, MemorySpaceLevel } from "@/gateway/memoryAccountsApi";
 import { formatDecimalBytes } from "@/lib/bytes";
 import { MEMORY_SPACE_LEVELS, MEMORY_SPACE_LEVEL_LABELS } from "@/lib/memory-space-level";
 
@@ -58,6 +58,25 @@ export function copyIntoReason(level: MemorySpaceLevel | undefined): string | nu
   return null;
 }
 
+/**
+ * What stands in the way of copying into one of the account's spaces, and what to know before choosing it. Another
+ * source or account that reaches the space is refused when the copy connects the space, after every file has gone,
+ * so it is refused here with the runtime's own sentence. A space already connected from this account is allowed,
+ * and the copy sets where it is used to the projects chosen, which the note says.
+ */
+export function copyIntoNotes(
+  space: Pick<AccountSpace, "level" | "connectedHere">,
+  account: string,
+): { reason: string | null; note: string | null } {
+  const twins = space.connectedHere ?? [];
+  const other = twins.find((twin) => twin.account?.id !== account);
+  const own = twins.find((twin) => twin.account?.id === account);
+  return {
+    reason: copyIntoReason(space.level) ?? other?.refusal ?? null,
+    note: !other && own ? `Already connected here as ${own.name}. The copy sets where it is used to the projects chosen under Used in.` : null,
+  };
+}
+
 /** Where Start sends the files: `resume` and `existing` pass the space the plan named, a new space passes none. */
 export type CopyChoice = "new" | "resume" | "existing";
 
@@ -78,21 +97,26 @@ export function copyDefaultProjects(original: readonly string[] | null, known: R
   return (original ?? []).filter((id) => ids.has(id));
 }
 
-/** How far a running copy has got, 0 to 100; 0 until the runtime has counted the files. */
-export function copyPercent(copy: Pick<CopyProgress, "sent" | "total">): number {
-  return copy.total > 0 ? Math.min(100, Math.round((copy.sent / copy.total) * 100)) : 0;
+/** How far a running copy has got, 0 to 100: the files sent and the files the provider refused, of the files to send. 0 until the runtime has counted them. */
+export function copyPercent(copy: Pick<CopyProgress, "sent" | "total"> & { refused?: readonly unknown[] }): number {
+  return copy.total > 0 ? Math.min(100, Math.round(((copy.sent + (copy.refused?.length ?? 0)) / copy.total) * 100)) : 0;
+}
+
+/** A copy that is done but whose files did not all arrive: the provider holds fewer than it was sent. */
+export function copyPartial(copy: Pick<CopyProgress, "state" | "received" | "total">): boolean {
+  return copy.state === "done" && copy.received < copy.total;
 }
 
 export function copyStartLabel(choice: CopyChoice, plan: Pick<CopyPlan, "files" | "to">): string {
   return choice === "resume" ? `Pick up the copy to ${plan.to}` : `Copy ${filesCount(plan.files)} to ${plan.to}`;
 }
 
-export function copyTitle(copy: Pick<CopyProgress, "state">, name: string, to: string): string {
+export function copyTitle(copy: Pick<CopyProgress, "state" | "received" | "total">, name: string, to: string): string {
   switch (copy.state) {
     case "running":
       return `Copying ${name} to ${to}`;
     case "done":
-      return `${name} is copied to ${to}`;
+      return copyPartial({ ...copy, state: "done" }) ? `${name} is copied to ${to}, with some files missing` : `${name} is copied to ${to}`;
     case "failed":
       return `Copying ${name} to ${to} stopped`;
     case "interrupted":
@@ -104,7 +128,8 @@ export function copyTitle(copy: Pick<CopyProgress, "state">, name: string, to: s
 export function copyStatusLine(copy: CopyProgress, to: string): string {
   switch (copy.state) {
     case "running":
-      return copy.total > 0 ? `${copy.sent.toLocaleString()} of ${filesCount(copy.total)} sent to ${to}.` : "Getting the files ready.";
+      if (copy.total === 0) return "Getting the files ready.";
+      return `${copy.sent.toLocaleString()} of ${filesCount(copy.total)} sent to ${to}${copy.refused.length > 0 ? `, ${copy.refused.length.toLocaleString()} refused` : ""}.`;
     case "done":
       if (copy.total === 0) return "There were no files to send.";
       return copy.received >= copy.total

@@ -3,7 +3,9 @@ import {
   copyChoiceOf,
   copyCountsLine,
   copyDefaultProjects,
+  copyIntoNotes,
   copyIntoReason,
+  copyPartial,
   copyPercent,
   copyStatusLine,
   copyTargetFor,
@@ -63,7 +65,27 @@ describe("the new space's projects and the spaces it may fill", () => {
   });
 });
 
+describe("what stands in the way of copying into a space", () => {
+  const refusal = "That space is already reached here by Handbook (fold:handbook).";
+  it("is the runtime's sentence for a space another source or account reaches, a note for one this account connects, nothing for a free one", () => {
+    expect(copyIntoNotes({ level: "contribute", connectedHere: [{ sourceId: "s", name: "Handbook", ref: "fold:handbook", manual: true, refusal }] }, "acct")).toEqual({ reason: refusal, note: null });
+    expect(
+      copyIntoNotes({ level: "admin", connectedHere: [{ sourceId: "s", name: "Mine", ref: "fold:mine", manual: false, account: { id: "acct", name: "Fold" }, refusal: "unused" }] }, "acct"),
+    ).toEqual({ reason: null, note: "Already connected here as Mine. The copy sets where it is used to the projects chosen under Used in." });
+    expect(copyIntoNotes({ level: "contribute" }, "acct")).toEqual({ reason: null, note: null });
+    // A level too low is said first.
+    expect(copyIntoNotes({ level: "read" }, "acct").reason).toContain("Viewer");
+  });
+});
+
 describe("how far a copy has got", () => {
+  it("counts refused files with the sent ones, and calls a done copy partial when fewer arrived than were sent", () => {
+    expect(copyPercent({ sent: 4, total: 10, refused: [{}, {}] })).toBe(60);
+    expect(copyPartial({ state: "done", received: 9, total: 10 })).toBe(true);
+    expect(copyPartial({ state: "done", received: 10, total: 10 })).toBe(false);
+    expect(copyPartial({ state: "failed", received: 0, total: 10 })).toBe(false);
+  });
+
   it("reads the share sent, held at 100, and 0 until the runtime has counted the files", () => {
     expect(copyPercent({ sent: 6, total: 12 })).toBe(50);
     expect(copyPercent({ sent: 14, total: 12 })).toBe(100);

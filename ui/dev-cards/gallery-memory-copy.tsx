@@ -96,7 +96,14 @@ const ACCOUNTS = {
 const FOLD_SPACES = [
   { id: "launch-notes", title: "Launch notes", summary: "What the team decided about the autumn launch, and why.", owner: "Acme Bakery", level: "contribute", payer: "you" },
   { id: "press", title: "Press kit", summary: "Read-only copies of what the press may be told.", owner: "Comms", level: "read", payer: "other" },
-  { id: "recipes-old", title: "Recipes (older)", summary: "", owner: "Acme Bakery", level: "admin", payer: "you" },
+  {
+    id: "recipes-old", title: "Recipes (older)", summary: "", owner: "Acme Bakery", level: "admin", payer: "you",
+    connectedHere: [{ sourceId: "s-old", name: "Recipes (older)", ref: "fold:recipes-old", manual: false, account: { ...FOLD_ACCOUNT }, refusal: "unused: it is connected from this account" }],
+  },
+  {
+    id: "handbook", title: "Handbook", summary: "How we run the shop.", owner: "Acme Bakery", level: "contribute", payer: "you",
+    connectedHere: [{ sourceId: "s-hand", name: "Shop handbook", ref: "fold:handbook", manual: true, refusal: "That space is already reached here by Shop handbook (fold:handbook). A space is connected once. To connect it from the account, first remove the Fold source Shop handbook (fold:handbook), from its projects' Fold sources." }],
+  },
 ];
 
 const LEFT = [
