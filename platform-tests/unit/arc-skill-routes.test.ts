@@ -68,9 +68,15 @@ describe("arc skill routes", () => {
   // Test arc of 2026-11-13: work-router sent a long project to Arc without the pre-release warning.
   it("routes a long project to Arc only when the operator asks for an arc, loading the router by name", () => {
     const work = read("skills/work-router");
-    expect(work).toContain("which is experimental, pre-release and not for production use yet, and only for an operator who asks for one ('build me an arc')");
-    expect(work).toMatch(/\*\*ARC\*\*: the operator asks for an arc \("build me an arc"\) → `skills_load` of `arc-router`, by name, since search does not find it/);
-    expect(work).toContain("Arc is experimental, pre-release and not for production use yet: only the operator's own request leads here");
+    expect(work).toContain(
+      "which is experimental, pre-release and not for production use yet, and only for an operator who asks for one ('build me an arc')",
+    );
+    expect(work).toMatch(
+      /\*\*ARC\*\*: the operator asks for an arc \("build me an arc"\) → `skills_load` of `arc-router`, by name, since search does not find it/,
+    );
+    expect(work).toContain(
+      "Arc is experimental, pre-release and not for production use yet: only the operator's own request leads here",
+    );
     expect(work).toContain(
       "any other long project, however big, gets a job or helpers (JOB, ORCHESTRATE), and you do not mention Arc",
     );

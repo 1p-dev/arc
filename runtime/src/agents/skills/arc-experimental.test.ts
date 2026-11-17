@@ -156,7 +156,10 @@ describe("Arc is experimental", () => {
     for (const brief of BRIEFS) {
       for (const role of [undefined, ...AGENT_SKILL_ROLES]) {
         const found = await searchSkills(brief, 20, workspace, role);
-        expect(found.map((skill) => skill.name), `${brief} (${role})`).toContain("long-work-planning");
+        expect(
+          found.map((skill) => skill.name),
+          `${brief} (${role})`,
+        ).toContain("long-work-planning");
         expect(arcNames(found), `${brief} (${role})`).toEqual([]);
       }
     }
