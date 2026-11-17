@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sessionIndexOnStart } from "../../../chat-catalog/session-index.js";
+import type { PanelNotices } from "../../../panels/notices.js";
+import { createPanelsService, type PanelsService } from "../../../panels/service.js";
 import { DEFAULT_PROJECT_ID, createProject, linkEntity, setSessionProjectId } from "../../../projects/store.js";
 import { createTeam } from "../../../teams/write.js";
 import { ToolInputError } from "../common.js";
@@ -13,7 +16,7 @@ let legalId = "";
 let supportId = "";
 
 /**
- * Sales holds Legal (lead manages, scout reports to lead, nova is not in Sales)
+ * Sales holds Legal (lead manages, scout works in it, nova is not in Sales)
  * and Ops holds Support (pip alone). Every chat starts in Sales.
  */
 beforeEach(async () => {
@@ -34,7 +37,7 @@ beforeEach(async () => {
     projectIds: [salesId],
     members: [
       { agentId: "lead", role: "manager", title: "Head of legal" },
-      { agentId: "scout", reportsTo: "lead", description: "Give it every contract over ten pages." },
+      { agentId: "scout", description: "Give it every contract over ten pages." },
       { agentId: "nova", role: "specialist" },
     ],
   });
@@ -56,7 +59,7 @@ async function list(agentId: string, params: Record<string, unknown> = {}) {
 }
 
 describe("team_list", () => {
-  it("lists the teams in the chat's project with each member's role, title, notes and who it reports to", async () => {
+  it("lists the teams in the chat's project with each member's role, title and notes, and no reporting line", async () => {
     const { payload } = await list("scout");
     expect(payload.project).toEqual({ id: salesId, name: "Sales" });
     expect(payload.teams).toEqual([
@@ -71,7 +74,6 @@ describe("team_list", () => {
             agentId: "scout",
             role: "worker",
             description: "Give it every contract over ten pages.",
-            reportsTo: "lead",
             inProject: true,
           },
           expect.objectContaining({ agentId: "nova", role: "specialist", inProject: false }),
@@ -96,7 +98,7 @@ describe("team_list", () => {
   it("leaves out empty fields, timestamps and positions", async () => {
     const { payload } = await list("scout");
     const text = JSON.stringify(payload);
-    for (const key of ["createdAt", "updatedAt", "position", "projectIds", '"title":""', '"reportsTo":null']) {
+    for (const key of ["createdAt", "updatedAt", "position", "projectIds", '"title":""', "reportsTo"]) {
       expect(text).not.toContain(key);
     }
   });
@@ -186,5 +188,91 @@ describe("team_list", () => {
     expect((payloadOf(await tool.execute("call-2", {})).teams as Array<{ id: string }>).map((t) => t.id)).toEqual([
       supportId,
     ]);
+  });
+});
+
+describe("team_list shows a team to the person", () => {
+  const quiet: PanelNotices = { record: () => undefined, flushAll: async () => undefined, recordSaved: () => undefined };
+  let panels: PanelsService;
+
+  beforeEach(() => {
+    panels = createPanelsService({ now: () => 1000, notices: quiet });
+    sessionIndexOnStart({ sessionKey: chatOf("scout"), sessionId: "s-scout", agentId: "scout" });
+  });
+
+  async function show(params: Record<string, unknown>, ctx: { messageChannel?: string } = {}) {
+    const tool = createTeamListTool({ agentId: "scout", sessionKey: chatOf("scout"), ...ctx }, () => panels);
+    return payloadOf(await tool.execute("call-1", params));
+  }
+
+  it("chat: answers the team with shown chat, for the web chat to draw under the call, and opens no tab", async () => {
+    const payload = await show({ team_id: legalId, show: "chat" });
+    expect(payload).toMatchObject({ team: { id: legalId, name: "Legal" }, shown: "chat" });
+    expect(panels.get(chatOf("scout")).state.tabs).toEqual([]);
+  });
+
+  it("tab: opens a live team tab named for the team, and a second call brings the same tab forward", async () => {
+    const first = await show({ team_id: legalId, show: "tab" });
+    expect(first).toMatchObject({ team: { id: legalId }, shown: "tab", tabId: "t1" });
+    expect(panels.get(chatOf("scout")).state.tabs).toEqual([
+      expect.objectContaining({ id: "t1", kind: "team", title: "Legal", source: { teamId: legalId }, openedBy: "agent" }),
+    ]);
+    expect(await show({ team_id: legalId, show: "tab" })).toMatchObject({ shown: "tab", tabId: "t1" });
+    expect(panels.get(chatOf("scout")).state.tabs).toHaveLength(1);
+  });
+
+  it("on a channel: draws nothing and says to put the team in words", async () => {
+    const payload = await show({ team_id: legalId, show: "tab" }, { messageChannel: "telegram" });
+    expect(payload).toMatchObject({ team: { id: legalId } });
+    expect(payload.shown).toBeUndefined();
+    expect(payload.note).toContain("in words");
+    expect(panels.get(chatOf("scout")).state.tabs).toEqual([]);
+  });
+
+  it("shows only a team the caller may read: another project's is refused and nothing opens", async () => {
+    const payload = await show({ team_id: supportId, show: "tab" });
+    expect(payload).toMatchObject({ status: "error", error: "team_not_in_project" });
+    expect(panels.get(chatOf("scout")).state.tabs).toEqual([]);
+  });
+
+  it("a team tab opened through panels by an agent follows the same rule as team_list", async () => {
+    const agent = { actor: "agent" as const, workspace: { agentId: "scout", sessionKey: chatOf("scout") } };
+    const refused = await panels.open({
+      sessionKey: chatOf("scout"),
+      kind: "team",
+      title: "Support",
+      source: { teamId: supportId },
+      opener: agent,
+    });
+    expect(refused).toMatchObject({ ok: false, code: "team_not_in_project" });
+    const missing = await panels.open({
+      sessionKey: chatOf("scout"),
+      kind: "team",
+      title: "Gone",
+      source: { teamId: "00000000-0000-4000-8000-000000000000" },
+      opener: { actor: "operator" },
+    });
+    expect(missing).toMatchObject({ ok: false, code: "team_not_found" });
+    for (const teamId of ["../etc", "LEGAL", ""]) {
+      expect(
+        await panels.open({ sessionKey: chatOf("scout"), kind: "team", title: "X", source: { teamId }, opener: agent }),
+      ).toMatchObject({ ok: false, code: "invalid_source" });
+    }
+    // The operator reads every team, as on the Teams page.
+    expect(
+      await panels.open({
+        sessionKey: chatOf("scout"),
+        kind: "team",
+        title: "Support",
+        source: { teamId: supportId },
+        opener: { actor: "operator" },
+      }),
+    ).toMatchObject({ ok: true, change: { type: "opened" } });
+  });
+
+  it("refuses show without a team, or with a place it does not know", async () => {
+    const tool = createTeamListTool({ agentId: "scout", sessionKey: chatOf("scout") }, () => panels);
+    await expect(tool.execute("call-1", { show: "chat" })).rejects.toThrow(ToolInputError);
+    await expect(tool.execute("call-1", { team_id: legalId, show: "page" })).rejects.toThrow(ToolInputError);
   });
 });

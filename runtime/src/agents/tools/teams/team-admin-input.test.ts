@@ -15,13 +15,13 @@ describe("reading a team_admin call", () => {
         action: "create",
         name: "Legal",
         summary: "Contracts",
-        members: [{ agent_id: "lead", role: "manager", reports_to: "", title: "Head" }, { agent_id: "scout" }],
+        members: [{ agent_id: "lead", role: "manager", title: "Head" }, { agent_id: "scout" }],
       }),
     ).toEqual({
       action: "create",
       name: "Legal",
       summary: "Contracts",
-      members: [{ agentId: "lead", role: "manager", reportsTo: "", title: "Head" }, { agentId: "scout" }],
+      members: [{ agentId: "lead", role: "manager", title: "Head" }, { agentId: "scout" }],
     });
   });
 
@@ -33,12 +33,11 @@ describe("reading a team_admin call", () => {
         agent_id: "nova",
         summary: "Drafts",
         description: "Long briefs",
-        reports_to: "lead",
       }),
     ).toEqual({
       action: "set_member",
       teamId: "t1",
-      member: { agentId: "nova", summary: "Drafts", description: "Long briefs", reportsTo: "lead" },
+      member: { agentId: "nova", summary: "Drafts", description: "Long briefs" },
     });
   });
 
@@ -59,6 +58,16 @@ describe("reading a team_admin call", () => {
     ],
     ["members outside create", { action: "update", team_id: "t1", members: [] }, "update does not take members"],
     ["a role on delete", { action: "delete", team_id: "t1", role: "manager" }, "delete does not take role"],
+    [
+      "a reporting line, which a team no longer has",
+      { action: "set_member", team_id: "t1", agent_id: "x", reports_to: "lead" },
+      "set_member does not take reports_to",
+    ],
+    [
+      "a member's reporting line",
+      { action: "create", name: "X", members: [{ agent_id: "a", reports_to: "b" }] },
+      "members[0] does not take reports_to",
+    ],
     ["text that is not text", { action: "create", name: 7 }, "name must be text."],
     ["members that are not a list", { action: "create", name: "X", members: "lead" }, "members must be a list"],
     [

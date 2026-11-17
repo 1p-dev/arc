@@ -30,15 +30,11 @@ function memberFields(prefix: string) {
   return {
     role: {
       ...TEXT,
-      description: `${prefix}the member's role in this team, up to 40 characters: manager, worker and specialist are the common ones, any text is allowed, and worker is the default. A role guides the agent; a manager may also change this team.`,
+      description: `${prefix}the member's role in this team, up to 40 characters: manager, worker and specialist are the common ones, any text is allowed, and worker is the default. A manager is a manager and any other role is a worker; a team has no reporting lines. A role guides the agent; a manager may also change this team.`,
     },
     title: {
       ...TEXT,
       description: `${prefix}a short name for what it does here, such as Legal reviewer; up to 80 characters.`,
-    },
-    reports_to: {
-      ...TEXT,
-      description: `${prefix}the agent id of the member it reports to, or an empty string for nobody. No loops.`,
     },
   };
 }
@@ -87,7 +83,7 @@ export const TEAM_ADMIN_PARAMETERS = {
       maxItems: MEMBERS_FLOOD,
       items: MEMBER_ITEM,
       description:
-        "create: the first members, each with agent_id and any of role, title, summary, description, reports_to.",
+        "create: the first members, each with agent_id and any of role, title, summary, description.",
     },
     agent_id: {
       ...ID,
@@ -114,7 +110,7 @@ const TAKES: Readonly<Record<TeamAdminAction, readonly string[]>> = {
   duplicate: ["team_id", "name"],
   update: ["team_id", "name", "summary", "description"],
   delete: ["team_id"],
-  set_member: ["team_id", "agent_id", "role", "title", "summary", "description", "reports_to"],
+  set_member: ["team_id", "agent_id", "role", "title", "summary", "description"],
   remove_member: ["team_id", "agent_id"],
 };
 
@@ -149,14 +145,12 @@ function memberInput(raw: Record<string, unknown>, agentId: string, where: strin
   const title = text(raw, "title", `${where}title`);
   const summary = text(raw, "summary", `${where}summary`);
   const description = text(raw, "description", `${where}description`);
-  const reportsTo = text(raw, "reports_to", `${where}reports_to`);
   return {
     agentId,
     ...(role !== undefined ? { role } : {}),
     ...(title !== undefined ? { title } : {}),
     ...(summary !== undefined ? { summary } : {}),
     ...(description !== undefined ? { description } : {}),
-    ...(reportsTo !== undefined ? { reportsTo } : {}),
   };
 }
 

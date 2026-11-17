@@ -31,14 +31,14 @@ function rows() {
   };
 }
 
-/** A real team to aim a refused write at: Legal, with scout as its manager and main reporting to it. */
+/** A real team to aim a refused write at: Legal, with scout as its manager and main a worker in it. */
 async function legal(): Promise<string> {
   const created = await call("teams.create", {
     name: "Legal",
     summary: "Contracts",
     members: [
       { agentId: "scout", role: "manager", title: "Lead reviewer" },
-      { agentId: "main", reportsTo: "scout" },
+      { agentId: "main" },
     ],
   });
   announced = [];
@@ -131,13 +131,13 @@ describe("the teams.* gateway methods", () => {
       team: { members: [{ agentId: "scout", inProject: false }] },
     });
     expect((await call("teams.list", {})).result).toMatchObject({ ok: true, teams: [{ id }] });
-    expect((await call("teams.member.set", { teamId: id, agentId: "main", reportsTo: "scout" })).result).toMatchObject({
+    expect((await call("teams.member.set", { teamId: id, agentId: "main" })).result).toMatchObject({
       ok: true,
-      team: { members: [{ agentId: "scout" }, { agentId: "main", reportsTo: "scout" }] },
+      team: { members: [{ agentId: "scout" }, { agentId: "main", role: "worker" }] },
     });
     expect((await call("teams.member.remove", { teamId: id, agentId: "scout" })).result).toMatchObject({
       ok: true,
-      team: { members: [{ agentId: "main", reportsTo: null }] },
+      team: { members: [{ agentId: "main" }] },
     });
     expect((await call("teams.update", { id, summary: "Contracts" })).result).toMatchObject({
       ok: true,
@@ -380,14 +380,17 @@ describe("the teams.* gateway methods", () => {
     },
   );
 
-  it("refuse a loop on teams.member.set, and write and announce nothing", async () => {
+  it("take the reportsTo an older page still sends and drop it: a team has no reporting lines", async () => {
     const id = await legal();
-    const before = rows();
-    expect((await call("teams.member.set", { teamId: id, agentId: "scout", reportsTo: "main" })).result).toMatchObject({
-      ok: false,
-      code: "team_reports_to_loop",
-    });
-    expect(rows()).toEqual(before);
-    expect(announced).toEqual([]);
+    const set = await call("teams.member.set", { teamId: id, agentId: "main", reportsTo: "scout", title: "Clerk" });
+    expect(set.result).toMatchObject({ ok: true, team: { members: [{ agentId: "scout" }, { agentId: "main", title: "Clerk" }] } });
+    const created = await call("teams.create", { name: "Ops", members: [{ agentId: "main", reportsTo: null }] });
+    expect(created.result).toMatchObject({ ok: true, team: { members: [{ agentId: "main" }] } });
+    for (const answer of [set, created]) {
+      const { members } = (answer.result as { team: { members: Array<Record<string, unknown>> } }).team;
+      expect(members.every((member) => !("reportsTo" in member))).toBe(true);
+    }
+    const stored = getPlayerOneDb().prepare("SELECT agent_id, reports_to FROM team_members ORDER BY agent_id").all();
+    expect(stored.every((row) => (row as { reports_to: unknown }).reports_to === null)).toBe(true);
   });
 });

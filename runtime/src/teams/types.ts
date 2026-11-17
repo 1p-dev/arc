@@ -1,7 +1,8 @@
 /**
  * Teams (private-repo/1p/plans/teams/PLAN.md): the wire shapes, the names
- * on the wire and the limits. A team is advisory: nothing here enforces a
- * chain of command, and a team needs no manager.
+ * on the wire and the limits. A team is advisory and has no reporting lines:
+ * each member is a manager or a worker by its role (`isManagerRole`), and a
+ * team needs no manager. Any structure is an arc division's, never a team's.
  *
  * The tables are in `player-one-db/teams-schema.ts`; `store.ts` is the only
  * module that reads or writes them.
@@ -41,7 +42,12 @@ export const TEAM_LIMITS = {
  */
 export const TEAM_ID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
-/** A member's role when none is given. Any text is allowed; manager, worker and specialist are the common ones. */
+/**
+ * A member's role when none is given. Any text is allowed; manager, worker and
+ * specialist are the common ones. A member whose role is manager is a manager
+ * and any other is a worker (`isManagerRole`, the test Arc applies to a
+ * session's role).
+ */
 export const DEFAULT_TEAM_MEMBER_ROLE = "worker";
 
 export type TeamMember = {
@@ -50,7 +56,6 @@ export type TeamMember = {
   title: string;
   summary: string;
   description: string;
-  reportsTo: string | null;
   position: number;
   /** Present only when the request named a project: is this agent linked to that project? */
   inProject?: boolean;
@@ -76,7 +81,6 @@ export type TeamMemberInput = {
   title?: string;
   summary?: string;
   description?: string;
-  reportsTo?: string | null;
   position?: number;
 };
 
@@ -89,8 +93,6 @@ export type TeamRefusalCode =
   | "team_member_not_found"
   | "team_agent_not_registered"
   | "team_agent_not_eligible"
-  | "team_reports_to_invalid"
-  | "team_reports_to_loop"
   | "project_not_found"
   | "team_not_in_project";
 

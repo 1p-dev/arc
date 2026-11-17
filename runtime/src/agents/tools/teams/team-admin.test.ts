@@ -36,10 +36,10 @@ async function call(agentId: string, params: Record<string, unknown>) {
   return { result, payload: payloadOf(result) };
 }
 
-type Member = { agentId: string; role: string; inProject: boolean; warning?: string; reportsTo?: string };
+type Member = { agentId: string; role: string; inProject: boolean; warning?: string };
 type TeamPayload = { team: { id: string; name: string; projects: Array<{ id: string }>; members: Member[] } };
 
-/** Legal in Sales: lead manages it, scout reports to lead. Made by the main agent. */
+/** Legal in Sales: lead manages it, scout works in it. Made by the main agent. */
 async function legal(): Promise<string> {
   const { payload } = await call("main", {
     action: "create",
@@ -47,7 +47,7 @@ async function legal(): Promise<string> {
     summary: "Contracts",
     members: [
       { agent_id: "lead", role: "manager", title: "Head of legal" },
-      { agent_id: "scout", reports_to: "lead", summary: "Reviews contracts" },
+      { agent_id: "scout", summary: "Reviews contracts" },
     ],
   });
   fixture.announced.length = 0;
@@ -66,14 +66,14 @@ describe("team_admin create", () => {
       name: "Legal",
       members: [
         { agent_id: "lead", role: "manager", title: "Head of legal" },
-        { agent_id: "scout", reports_to: "lead" },
+        { agent_id: "scout" },
       ],
     });
     const { team } = payload as TeamPayload;
     expect(team.projects).toEqual([{ id: salesId, name: "Sales" }]);
     expect(team.members).toEqual([
       { agentId: "lead", role: "manager", title: "Head of legal", inProject: true },
-      { agentId: "scout", role: "worker", reportsTo: "lead", inProject: true },
+      { agentId: "scout", role: "worker", inProject: true },
     ]);
     expect(getTeam({ id: team.id, projectId: salesId })).toMatchObject({ ok: true });
     expect(fixture.announced).toEqual([[team.id]]);
@@ -139,7 +139,6 @@ describe("team_admin refuses what the store refuses, with the store's sentence",
       "team_text_invalid",
       "The title is too long",
     ],
-    ["a member reporting to itself", { agent_id: "scout", reports_to: "scout" }, "team_reports_to_invalid", "itself"],
   ])("set_member with %s", async (_case, member, code, sentence) => {
     const id = await legal();
     const before = everyTeam();
@@ -148,18 +147,6 @@ describe("team_admin refuses what the store refuses, with the store's sentence",
     expect(payload.message).toContain(sentence);
     expect(everyTeam()).toEqual(before);
     expect(fixture.announced).toEqual([]);
-  });
-
-  it("refuses a reporting loop and says it cannot be drawn", async () => {
-    const id = await legal();
-    const { result, payload } = await call("main", {
-      action: "set_member",
-      team_id: id,
-      agent_id: "lead",
-      reports_to: "scout",
-    });
-    expectRefused(result, payload, "team_reports_to_loop");
-    expect(payload.message).toContain("cannot be drawn");
   });
 
   it("refuses an over-long name on create and on update", async () => {
@@ -203,7 +190,7 @@ describe("who may change a team", () => {
         team: { name: "Legal and compliance" },
       },
     );
-    const added = (await call("lead", { action: "set_member", team_id: id, agent_id: "pip", reports_to: "lead" }))
+    const added = (await call("lead", { action: "set_member", team_id: id, agent_id: "pip", role: "specialist" }))
       .payload as TeamPayload;
     expect(added.team.members.map((member) => member.agentId)).toEqual(["lead", "scout", "pip"]);
     const own = (await call("lead", { action: "set_member", team_id: id, agent_id: "lead", title: "Counsel" }))

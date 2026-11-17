@@ -157,27 +157,26 @@ describe("making a team", () => {
     expect(announced).toEqual([]);
   });
 
-  it("takes its members in one call, ordered as given, and a member may report to one listed after it", async () => {
+  it("takes its members in one call, ordered as given, with no reporting line on any", async () => {
     const made = team(
       await createTeam(
         {
           name: "Legal",
           members: [
-            { agentId: "scout", reportsTo: "lead", title: "Legal reviewer" },
+            { agentId: "scout", title: "Legal reviewer" },
             { agentId: "Lead", role: "manager" },
-            { agentId: "peer-bot", reportsTo: "lead" },
+            { agentId: "peer-bot" },
           ],
         },
         deps(),
       ),
     );
-    expect(
-      made.members.map(({ agentId, role, reportsTo, position }) => ({ agentId, role, reportsTo, position })),
-    ).toEqual([
-      { agentId: "scout", role: "worker", reportsTo: "lead", position: 0 },
-      { agentId: "lead", role: "manager", reportsTo: null, position: 1 },
-      { agentId: "peer-bot", role: "worker", reportsTo: "lead", position: 2 },
+    expect(made.members.map(({ agentId, role, position }) => ({ agentId, role, position }))).toEqual([
+      { agentId: "scout", role: "worker", position: 0 },
+      { agentId: "lead", role: "manager", position: 1 },
+      { agentId: "peer-bot", role: "worker", position: 2 },
     ]);
+    expect(made.members.some((member) => "reportsTo" in member)).toBe(false);
   });
 
   it.each([
@@ -188,17 +187,6 @@ describe("making a team", () => {
     ["a customer-facing agent", { name: "T", members: [{ agentId: "helpdesk" }] }, "team_agent_not_eligible"],
     ["the memory agent", { name: "T", members: [{ agentId: "engram" }] }, "team_agent_not_eligible"],
     ["one agent twice", { name: "T", members: [{ agentId: "scout" }, { agentId: "SCOUT" }] }, "team_member_duplicate"],
-    [
-      "a reporting loop",
-      {
-        name: "T",
-        members: [
-          { agentId: "scout", reportsTo: "nova" },
-          { agentId: "nova", reportsTo: "scout" },
-        ],
-      },
-      "team_reports_to_loop",
-    ],
     [
       "too many members",
       { name: "T", members: Array.from({ length: TEAM_LIMITS.members + 1 }, (_, i) => ({ agentId: `m${i}` })) },
@@ -235,24 +223,20 @@ describe("changing a team", () => {
     expect(announced).toEqual([]);
   });
 
-  it("member.set adds a member or changes the fields given, and refuses a loop it would close", async () => {
+  it("member.set adds a member or changes the fields given", async () => {
     const made = team(await createTeam({ name: "Legal", members: [{ agentId: "lead" }] }, deps()));
-    team(await setTeamMember({ teamId: made.id, agentId: "scout", reportsTo: "lead", title: "Reviewer" }, deps()));
+    team(await setTeamMember({ teamId: made.id, agentId: "scout", title: "Reviewer" }, deps()));
     const changed = team(await setTeamMember({ teamId: made.id, agentId: "scout", role: "specialist" }, deps()));
-    expect(changed.members[1]).toMatchObject({
+    expect(changed.members[1]).toEqual({
       agentId: "scout",
       role: "specialist",
       title: "Reviewer",
-      reportsTo: "lead",
+      summary: "",
+      description: "",
+      position: 1,
     });
     expect(announced).toHaveLength(3);
     announced = [];
-    const loop = await setTeamMember({ teamId: made.id, agentId: "lead", reportsTo: "scout" }, deps());
-    expect(loop).toMatchObject({ ok: false, code: "team_reports_to_loop" });
-    expect(team(getTeam({ id: made.id })).members[0]?.reportsTo).toBeNull();
-    expect(await setTeamMember({ teamId: made.id, agentId: "nova", reportsTo: "ghost" }, deps())).toMatchObject({
-      code: "team_reports_to_invalid",
-    });
     expect(await setTeamMember({ teamId: made.id, agentId: "passthrough" }, deps())).toMatchObject({
       code: "team_agent_not_eligible",
     });
@@ -314,24 +298,20 @@ describe("changing a team", () => {
     expect(team(getTeam({ id: made.id })).members).toHaveLength(TEAM_LIMITS.members);
   });
 
-  it("removing a member clears reportsTo on those who reported to it", async () => {
+  it("removing a member leaves the others as they were", async () => {
     const made = team(
       await createTeam(
         {
           name: "Legal",
-          members: [
-            { agentId: "lead" },
-            { agentId: "scout", reportsTo: "lead" },
-            { agentId: "nova", reportsTo: "lead" },
-          ],
+          members: [{ agentId: "lead", role: "manager" }, { agentId: "scout" }, { agentId: "nova" }],
         },
         deps(),
       ),
     );
     const after = team(await removeTeamMember({ teamId: made.id, agentId: "LEAD" }, deps()));
-    expect(after.members.map(({ agentId, reportsTo }) => ({ agentId, reportsTo }))).toEqual([
-      { agentId: "scout", reportsTo: null },
-      { agentId: "nova", reportsTo: null },
+    expect(after.members.map(({ agentId, role }) => ({ agentId, role }))).toEqual([
+      { agentId: "scout", role: "worker" },
+      { agentId: "nova", role: "worker" },
     ]);
     expect(await removeTeamMember({ teamId: made.id, agentId: "lead" }, deps())).toMatchObject({
       code: "team_member_not_found",

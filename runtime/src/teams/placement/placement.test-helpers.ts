@@ -21,7 +21,6 @@ export function teamOf(
       title: "",
       summary: "",
       description: "",
-      reportsTo: null,
       position,
       ...member,
     })),

@@ -3,7 +3,7 @@ import type { TeamMember } from "../../../teams/types.js";
 import { TEAM_MANAGER_ROLE, teamChangeRefusal, teamLifecycleRefusal } from "./access.js";
 
 function member(agentId: string, role: string): TeamMember {
-  return { agentId, role, title: "", summary: "", description: "", reportsTo: null, position: 0 };
+  return { agentId, role, title: "", summary: "", description: "", position: 0 };
 }
 
 const LEGAL = { name: "Legal", members: [member("lead", "manager"), member("scout", "worker")] };

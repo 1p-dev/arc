@@ -31,6 +31,19 @@ function refuse(code: string, message: string): PanelRefusal {
  * Refused rather than clipped, so the agent learns the rule from the error on
  * its first try instead of seeing its titles cut (private-repo/1p/plans/panels/ B10).
  */
+/**
+ * A name made to fit a tab, for a tab the runtime opens with the name of what
+ * it shows (a card's title, a team's name): one line, cut at the limit with an
+ * ellipsis, or `fallback` when nothing is left.
+ */
+export function fitPanelTitle(raw: string, fallback: string): string {
+  const chars = Array.from(raw.replace(/\s+/g, " ").trim());
+  if (chars.length === 0) {
+    return fallback;
+  }
+  return chars.length > PANEL_TITLE_MAX ? `${chars.slice(0, PANEL_TITLE_MAX - 1).join("").trimEnd()}…` : chars.join("");
+}
+
 export function normalizePanelTitle(raw: unknown): { ok: true; title: string } | PanelRefusal {
   const title = typeof raw === "string" ? raw.replace(/\s+/g, " ").trim() : "";
   if (!title) {
@@ -67,6 +80,8 @@ export function panelSourceKey(kind: PanelTabKind, source: PanelSourceByKind[Pan
       return `provider-approval:${String(s.providerId)}`;
     case "card":
       return `card:${String(s.uiId)}`;
+    case "team":
+      return `team:${String(s.teamId)}`;
   }
 }
 
@@ -318,6 +333,8 @@ export function describePanelTabTarget(tab: PanelTab): string {
       return `approval for provider ${quotedValue(tab.source.providerId)}`;
     case "card":
       return `the card ${quotedValue(tab.source.uiId)}`;
+    case "team":
+      return `the team ${quotedValue(tab.source.teamId)}, drawn live`;
   }
 }
 

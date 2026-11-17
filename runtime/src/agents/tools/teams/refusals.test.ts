@@ -31,12 +31,12 @@ describe("the team tools' refusals", () => {
   });
 
   it("hands a store refusal on as its sentence, marked as a refusal", () => {
-    const refused = teamRefusal("team_reports_to_loop", "That would make a loop.");
+    const refused = teamRefusal("team_member_duplicate", "scout is named twice. Name each member once.");
     const result = teamStoreRefusal(refused);
     expect(JSON.parse(result.content[0]?.text ?? "null")).toEqual({
       status: "error",
-      error: "team_reports_to_loop",
-      message: "That would make a loop.",
+      error: "team_member_duplicate",
+      message: "scout is named twice. Name each member once.",
     });
     expect(result.details).toMatchObject({ [TOOL_REFUSAL_RESULT_FIELD]: true });
   });

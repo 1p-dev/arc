@@ -88,7 +88,7 @@ async function insertDumps(dumps: Array<{ table: string; path: string }>): Promi
   }
 }
 
-/** The source instance: two teams, one in a project of its own, with a reporting line. */
+/** The source instance: two teams, one in a project of its own with a manager and a worker. */
 async function sourceTeams(): Promise<{ legal: Team; sales: Team }> {
   open("source.db");
   const alpha = createProject({ name: "Alpha" });
@@ -100,7 +100,7 @@ async function sourceTeams(): Promise<{ legal: Team; sales: Team }> {
         projectIds: [alpha.id],
         members: [
           { agentId: "lead", role: "manager", title: "Lead reviewer" },
-          { agentId: "scout", reportsTo: "lead", description: "Reads every\nclause." },
+          { agentId: "scout", description: "Reads every\nclause." },
         ],
       },
       deps(LEGAL),
@@ -185,5 +185,24 @@ describe("teams through a full restore's rows", () => {
     // Its links on the target were never touched, so it is not filed in the Default Project.
     expect(restored.projectIds).toEqual([beta.id]);
     expect(team(getTeam({ id: SALES })).projectIds).toEqual([DEFAULT_PROJECT_ID]);
+  });
+
+  it("bring an older image's reporting lines back into the retired column, and the next open clears them", async () => {
+    const { legal } = await sourceTeams();
+    // What an image from before the lines were retired dumps: scout reporting to lead.
+    getPlayerOneDb().prepare("UPDATE team_members SET reports_to = 'lead' WHERE agent_id = 'scout'").run();
+    const dumps = await dumpTeamTables();
+    closePlayerOneDb();
+
+    open("target.db");
+    await insertDumps(dumps);
+    const column = () => getPlayerOneDb().prepare("SELECT agent_id, reports_to FROM team_members ORDER BY agent_id").all();
+    expect(column()).toContainEqual({ agent_id: "scout", reports_to: "lead" });
+    // Never read in the meantime: the team reads as it was made.
+    expect(withoutProjects(team(getTeam({ id: LEGAL })))).toEqual(withoutProjects(legal));
+    closePlayerOneDb();
+    open("target.db");
+    expect(column().every((row) => (row as { reports_to: unknown }).reports_to === null)).toBe(true);
+    expect(withoutProjects(team(getTeam({ id: LEGAL })))).toEqual(withoutProjects(legal));
   });
 });

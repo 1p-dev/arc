@@ -10,7 +10,7 @@ import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
 import { setCardOwnerLookup } from "../panels/card-owner.js";
 import { getPanelsService } from "../panels/service.js";
-import { PANEL_TITLE_MAX } from "../panels/types.js";
+import { fitPanelTitle } from "../panels/state.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import {
@@ -422,14 +422,7 @@ async function showInTab(args: {
 }): Promise<{ ok: true; tabId: string } | { ok: false; message: string }> {
   const panels = getPanelsService();
   const opener = { actor: "agent" as const, workspace: { sessionKey: args.sessionKey } };
-  const chars = Array.from(args.title.replace(/\s+/g, " ").trim());
-  const title =
-    chars.length > PANEL_TITLE_MAX
-      ? `${chars
-          .slice(0, PANEL_TITLE_MAX - 1)
-          .join("")
-          .trimEnd()}…`
-      : chars.join("") || "Card";
+  const title = fitPanelTitle(args.title, "Card");
   if (args.tabId) {
     const tab = panels.get(args.sessionKey).state.tabs.find((t) => t.id === args.tabId && t.kind === "card");
     if (tab) {

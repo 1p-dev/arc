@@ -3,7 +3,7 @@
  *
  * Only what an agent can act on: ids the other tools take (the team's, each
  * member's agent, each project's), the text people wrote, and nothing empty.
- * Timestamps and positions are left out; the members come in chart order.
+ * Timestamps and positions are left out; the members come in the team's order.
  *
  * A member need not be in the team's project (private-repo
  * 1p/plans/teams/PLAN.md, "Teams and projects"). Each member says whether it
@@ -26,7 +26,6 @@ export type TeamMemberView = {
   title?: string;
   summary?: string;
   description?: string;
-  reportsTo?: string;
   inProject: boolean;
   warning?: string;
 };
@@ -92,7 +91,6 @@ function memberView(member: TeamMember, missing: readonly ProjectRef[], callerIs
     ...(member.title ? { title: member.title } : {}),
     ...(member.summary ? { summary: member.summary } : {}),
     ...(member.description ? { description: member.description } : {}),
-    ...(member.reportsTo ? { reportsTo: member.reportsTo } : {}),
     inProject: missing.length === 0,
     ...(missing.length > 0 ? { warning: notInProjectWarning(member.agentId, missing, callerIsMain) } : {}),
   };

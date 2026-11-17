@@ -7,7 +7,13 @@
  * a negative position is answered with a sentence. A caller-minted team id
  * (on `create` and `duplicate`) is the one shape checked here: it is a key,
  * not text a person typed. The objects are closed, so a misspelt key
- * (`reports_to`) is refused rather than silently ignored.
+ * (`agent_id`) is refused rather than silently ignored.
+ *
+ * `reportsTo` is the one key read and dropped: a team has no reporting lines
+ * any more, and the Teams page still sends it from its member sheet's Reports
+ * to until that page is rebuilt without it (private-repo
+ * 1p/tasks/teams-without-reporting-lines.md). Take it out with the page's
+ * field; the runtime and the UI deploy together.
  */
 
 import { Type } from "@sinclair/typebox";
@@ -23,6 +29,7 @@ const memberFields = {
   title: Type.Optional(Text),
   summary: Type.Optional(Text),
   description: Type.Optional(Text),
+  /** Read and dropped (above): the page's old Reports to. */
   reportsTo: Type.Optional(Type.Union([Id, Type.Null()])),
   position: Type.Optional(Type.Number()),
 };

@@ -30,12 +30,28 @@ export function teamView(record: TeamRecord, projectIds: readonly string[], inPr
       title: member.title,
       summary: member.summary,
       description: member.description,
-      reportsTo: member.reportsTo,
       position: member.position,
       ...(inProject ? { inProject: inProject.has(member.agentId) } : {}),
     })),
     projectIds: [...projectIds],
   };
+}
+
+/** Who is reading a team: the agent as member rows key it, whether it is the main agent, and its chat's project. */
+export type TeamReader = { agentKey: string | null; isMain: boolean; projectId: string };
+
+/**
+ * May this reader see the team by its id: it is in the reader's project, the
+ * reader is one of its members, or the reader is the main agent, who changes
+ * any team and so must be able to read any. `team_list` answers by this rule,
+ * and a team tab beside the chat opens by it.
+ */
+export function mayReadTeam(team: Pick<Team, "projectIds" | "members">, reader: TeamReader): boolean {
+  return (
+    reader.isMain ||
+    team.projectIds.includes(reader.projectId) ||
+    team.members.some((member) => member.agentId === reader.agentKey)
+  );
 }
 
 /** No team has this id. A blank id gets a sentence of its own, never one with a gap where the id goes. */

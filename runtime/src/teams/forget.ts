@@ -18,9 +18,8 @@
  * registration skips such a file, `config/agent-files.ts`), and one created
  * and added to a team between the sweep's two reads.
  *
- * Both remove the member rows and clear every `reportsTo` that named the
- * agent, announce each team that changed, and are safe to repeat and on empty
- * tables.
+ * Both remove the member rows, announce each team that changed, and are safe
+ * to repeat and on empty tables.
  */
 
 import { lstatSync } from "node:fs";

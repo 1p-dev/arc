@@ -1,7 +1,7 @@
 ---
 name: panels
 parent: channel-webchat
-description: "Showing things in tabs beside the web chat with the panels tool: which kind to open (a workspace file, including HTML pages, documents, images, video and 3D; a folder browser; a hosted site or any URL; the managed browser's live view; a flow; the agent template catalogue; a provider approval; a card), titling tabs, one tab per thing (update rather than open another), closing tabs, reading the open-tabs state and the silent entries when the person opens, switches, edits or moves within a tab, and a site that refuses to be shown in a frame. Applies whenever something the operator would look at is made or changed in the web chat (show it without being asked), or the operator asks to open, preview or show something beside the chat. Other channels get a file or link in the reply instead."
+description: "Showing things in tabs beside the web chat with the panels tool: which kind to open (a workspace file, including HTML pages, documents, images, video and 3D; a folder browser; a hosted site or any URL; the managed browser's live view; a flow; the agent template catalogue; a provider approval; a card; a team), titling tabs, one tab per thing (update rather than open another), closing tabs, reading the open-tabs state and the silent entries when the person opens, switches, edits or moves within a tab, and a site that refuses to be shown in a frame. Applies whenever something the operator would look at is made or changed in the web chat (show it without being asked), or the operator asks to open, preview or show something beside the chat. Other channels get a file or link in the reply instead."
 tier: deferred
 tags: [tabs, tab, panel, preview, show, beside-the-chat, open-tabs, panel-event, file, folder, site, url, browser, flow, forge, provider-approval]
 metadata:
@@ -26,6 +26,7 @@ Show what you make. When you make or change something the person would look at (
 - **`flow`** (`workspaceId`, `path` to `flows/<name>/FLOW.md`): the flow visualiser. `panel_command`'s `flowdown.*` commands then steer it.
 - **`forge`** (optional `templateId`): the agent template catalogue, one per chat. `panel_command`'s `forge.*` commands steer it (`forge` skill).
 - **`provider-approval`** (`providerId`): a provider waiting for the person's approval.
+- **`team`**: a team drawn live as its managers and workers. Open it with `team_list` (`team_id`, `show: "tab"`); `list`, `focus` and `close` take it like any tab.
 - **`card`** (`uiId`): a card you showed in this chat with `ui_show`, moved into a tab. To show a new card in a tab, call `ui_show` with `placement: "tab"` instead, and with the `tabId` it returned to show the next card in the same tab (a quiz's next question). A card in a tab answers and updates (`ui_update`) as it would in the chat, and the chat shows a line pointing to it.
 
 ## Titles

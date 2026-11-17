@@ -10,7 +10,7 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb } from "./schema.js";
+import { PLAYER_ONE_DB_SCHEMA_VERSION, TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION, migratePlayerOneDb } from "./schema.js";
 
 const PROJECT = "aaaaaaaa-0000-4000-8000-000000000001";
 const TEAM = "bbbbbbbb-0000-4000-8000-000000000001";
@@ -135,7 +135,7 @@ describe("the teams tables", () => {
     }
   });
 
-  it("refuse a nameless team, a second row for one agent in one team, and a member reporting to itself", () => {
+  it("refuse a nameless team, a second row for one agent in one team, and a retired line naming the member itself", () => {
     const db = freshDb();
     try {
       migratePlayerOneDb(db);
@@ -160,6 +160,37 @@ describe("the teams tables", () => {
       db.prepare("DELETE FROM teams WHERE id = ?").run(TEAM);
       expect(db.prepare("SELECT COUNT(*) AS count FROM team_members").get()).toEqual({ count: 0 });
       expect(() => insertMember(db, "scout")).toThrow(/FOREIGN KEY/);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("clear the retired reporting lines on the open that takes the version, keep every other field, and stay cleared", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      insertTeam(db, TEAM, "Legal");
+      insertMember(db, "lead");
+      insertMember(db, "scout", "lead");
+      db.prepare("UPDATE team_members SET role = 'specialist', title = 'Reviewer', position = 3 WHERE agent_id = 'scout'").run();
+      // The database as the version before left it: a line in the column.
+      db.prepare("UPDATE player_one_meta SET value = ? WHERE key = 'schema_version'").run(
+        String(TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION - 1),
+      );
+      const fields = () =>
+        db.prepare("SELECT agent_id, role, title, position, updated_at FROM team_members ORDER BY agent_id").all();
+      const before = fields();
+
+      migratePlayerOneDb(db);
+
+      expect(db.prepare("SELECT agent_id, reports_to FROM team_members ORDER BY agent_id").all()).toEqual([
+        { agent_id: "lead", reports_to: null },
+        { agent_id: "scout", reports_to: null },
+      ]);
+      expect(fields()).toEqual(before);
+      expect(schemaVersion(db)).toEqual({ value: String(PLAYER_ONE_DB_SCHEMA_VERSION) });
+      migratePlayerOneDb(db);
+      expect(fields()).toEqual(before);
     } finally {
       db.close();
     }

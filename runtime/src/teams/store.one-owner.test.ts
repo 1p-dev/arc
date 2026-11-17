@@ -10,11 +10,10 @@ import { TEAM_MEMBERS_TABLE, TEAMS_TABLE } from "./store.js";
  * One owner for the `teams` and `team_members` tables of 1p.db: `store.ts`
  * makes every read and write of them.
  *
- * The roster rules (one row an agent, a `reports_to` that names a member and
- * closes no loop, a removed member's reporters cleared) run inside the store's
+ * The roster rules (one row an agent, at most fifty) run inside the store's
  * write lock. A second module with SQL of its own would write rows past them:
- * a dangling `reports_to`, a loop the chart cannot draw. A source check,
- * because a behaviour test covers only the writers somebody wrote a case for.
+ * a team past its limit, an agent twice. A source check, because a behavior
+ * test covers only the writers somebody wrote a case for.
  */
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -24,7 +23,7 @@ const runtimeRoot = path.resolve(here, "..", "..");
 const MAY_NAME_THE_TABLES = new Set([
   // Every read and write.
   "src/teams/store.ts",
-  // The tables and their index, called from the 1p.db migration.
+  // The tables and their index, and clearing the retired reports_to, called from the 1p.db migration.
   "src/player-one-db/teams-schema.ts",
   // Which backup scope each table of 1p.db belongs to; it reads no row.
   "src/backup/census.ts",

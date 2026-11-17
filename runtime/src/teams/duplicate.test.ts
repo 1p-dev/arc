@@ -62,7 +62,7 @@ function rowCounts() {
   };
 }
 
-/** Research: lead manages it, scout reports to lead and nova to scout, with every field set and a gap in positions. */
+/** Research: lead manages it, scout and nova work in it, with every field set and a gap in positions. */
 async function research(projectIds?: string[]): Promise<Team> {
   const made = team(
     await createTeam(
@@ -79,13 +79,12 @@ async function research(projectIds?: string[]): Promise<Team> {
             summary: "Places briefs",
             description: "Ask first",
           },
-          { agentId: "scout", title: "Source finder", summary: "Finds sources", reportsTo: "lead" },
+          { agentId: "scout", title: "Source finder", summary: "Finds sources" },
           {
             agentId: "nova",
             role: "specialist",
             title: "Fact checker",
             description: "Checks claims",
-            reportsTo: "scout",
           },
         ],
       },
@@ -122,7 +121,7 @@ describe("duplicating a team", () => {
     const copy = team(await duplicateTeam({ teamId: source.id, name: "  Research copy  " }, deps()));
     expect(copy.id).not.toBe(source.id);
     expect(copy).toMatchObject({ name: "Research copy", summary: source.summary, description: source.description });
-    // Agent, role, title, summary, description, reports to and position, row for row, the gap in positions kept.
+    // Agent, role, title, summary, description and position, row for row, the gap in positions kept.
     expect(copy.members).toEqual(source.members);
     expect(copy.members.map((member) => member.position)).toEqual([0, 1, 7]);
     expect(read(source.id)).toEqual(source);
@@ -158,12 +157,12 @@ describe("duplicating a team", () => {
 });
 
 describe("a copy and its source are independent", () => {
-  it("changing the copy's members, roles, titles, chart and name leaves the source as it was", async () => {
+  it("changing the copy's members, roles, titles, order and name leaves the source as it was", async () => {
     const source = await research();
     const copy = team(await duplicateTeam({ teamId: source.id, name: "Research copy" }, deps()));
     team(await setTeamMember({ teamId: copy.id, agentId: "scout", title: "Lead reviewer", role: "manager" }, deps()));
-    team(await setTeamMember({ teamId: copy.id, agentId: "nova", reportsTo: "lead" }, deps()));
-    team(await setTeamMember({ teamId: copy.id, agentId: "pip", reportsTo: "scout" }, deps()));
+    team(await setTeamMember({ teamId: copy.id, agentId: "nova", position: 2 }, deps()));
+    team(await setTeamMember({ teamId: copy.id, agentId: "pip", role: "specialist" }, deps()));
     team(await removeTeamMember({ teamId: copy.id, agentId: "lead" }, deps()));
     team(await updateTeam({ id: copy.id, summary: "Checks things", description: "Its own notes" }, deps()));
     expect(read(source.id)).toEqual(source);
@@ -173,7 +172,7 @@ describe("a copy and its source are independent", () => {
   it("changing the source leaves the copy as it was", async () => {
     const source = await research();
     const copy = team(await duplicateTeam({ teamId: source.id, name: "Research copy" }, deps()));
-    team(await setTeamMember({ teamId: source.id, agentId: "nova", title: "Editor", reportsTo: "lead" }, deps()));
+    team(await setTeamMember({ teamId: source.id, agentId: "nova", title: "Editor", role: "worker" }, deps()));
     team(await removeTeamMember({ teamId: source.id, agentId: "scout" }, deps()));
     team(await updateTeam({ id: source.id, name: "Research and review", summary: "More" }, deps()));
     expect(read(copy.id)).toEqual(copy);

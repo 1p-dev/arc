@@ -164,14 +164,13 @@
   ],
   "team_admin": [
     "Manage Teams",
-    "f1df31e373ba265c",
+    "792d276e7d4ae478",
     [
       "action",
       "agent_id",
       "description",
       "members",
       "name",
-      "reports_to",
       "role",
       "summary",
       "team_id",
@@ -187,9 +186,10 @@
   ],
   "team_list": [
     "List Teams",
-    "06b62fbf3834d975",
+    "8befad4631358002",
     [
       "mine",
+      "show",
       "team_id"
     ]
   ],

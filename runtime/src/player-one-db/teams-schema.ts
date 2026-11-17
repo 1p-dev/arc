@@ -9,19 +9,30 @@ import type { DatabaseSync } from "node:sqlite";
  * only module that reads or writes them.
  *
  * A team is a name, a one-line summary and a description. A member row is one
- * agent in one team: its role there (free text, `worker` unless given), its
- * title, what it is for in this team, which member it reports to, and its
- * place in the chart. What the agent is in general stays on the agent.
+ * agent in one team: its role there (free text, `worker` unless given; a
+ * manager or a worker by that role), its title, what it is for in this team,
+ * and its place in the team's order. What the agent is in general stays on
+ * the agent.
  *
  * `agent_id` is the agent's registered id, lower-cased as `agent_profiles`
  * keys it, and not a foreign key: registrations live in
- * `<state>/agents/<id>/agent.json`, not in a table. `reports_to` names another
- * member of the same team by the same key. Deleting a team takes its members
- * with it (`ON DELETE CASCADE`; the connection runs with foreign keys on).
+ * `<state>/agents/<id>/agent.json`, not in a table. Deleting a team takes its
+ * members with it (`ON DELETE CASCADE`; the connection runs with foreign keys
+ * on).
+ *
+ * `reports_to` is retired: a team has no reporting lines (private-repo
+ * 1p/tasks/teams-without-reporting-lines.md), and nothing reads or writes it.
+ * The column stays, in a fresh table too, because an image a tenant can roll
+ * back to selects it; every open sets it to null, so such an image draws no
+ * line and never refuses a write over a member that left, and a restore from
+ * an older backup, which brings its values back, is cleared on the next open.
+ * The old values are in the copy taken before the version that retired it
+ * (`TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION`). Drop the column once no
+ * rollback image reads it.
  *
  * The CHECKs are the invariants no later image will relax: a team has a name,
- * and a member never reports to itself. The length limits are not CHECKs on
- * purpose. They are checked once at the boundary (`teams/validate.ts`), and a
+ * and the retired `reports_to` never names the member itself. The length
+ * limits are not CHECKs on purpose. They are checked once at the boundary (`teams/validate.ts`), and a
  * limit written into a CHECK can only be changed in SQLite by rebuilding the
  * table.
  *
@@ -55,4 +66,6 @@ export function ensureTeamsSchema(db: DatabaseSync): void {
     )
   `);
   db.exec("CREATE INDEX IF NOT EXISTS idx_team_members_agent ON team_members(agent_id)");
+  // The retired reporting lines (above); a no-op once cleared. updated_at stays: no person changed the row.
+  db.exec("UPDATE team_members SET reports_to = NULL WHERE reports_to IS NOT NULL");
 }

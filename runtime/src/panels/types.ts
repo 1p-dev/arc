@@ -16,6 +16,7 @@ export const PANEL_TAB_KINDS = [
   "forge",
   "provider-approval",
   "card",
+  "team",
 ] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
@@ -47,6 +48,8 @@ export type PanelForgeSource = { templateId?: string };
 export type PanelProviderApprovalSource = { providerId: string };
 /** A card this chat showed with `ui_show` (phase 3): it draws, updates and answers in the tab as it would in the chat. */
 export type PanelCardSource = { uiId: string };
+/** A team from Teams, drawn live as its managers and workers: it redraws on each change to the team, so the person watches it grow. */
+export type PanelTeamSource = { teamId: string };
 
 export type PanelSourceByKind = {
   file: PanelFileSource;
@@ -57,6 +60,7 @@ export type PanelSourceByKind = {
   forge: PanelForgeSource;
   "provider-approval": PanelProviderApprovalSource;
   card: PanelCardSource;
+  team: PanelTeamSource;
 };
 
 export type PanelTabView = Record<string, string | number | boolean | null>;

@@ -41,7 +41,7 @@ function team(answer: TeamAnswer): Team {
 }
 
 function members(teamId: string) {
-  return team(getTeam({ id: teamId })).members.map(({ agentId, reportsTo }) => ({ agentId, reportsTo }));
+  return team(getTeam({ id: teamId })).members.map(({ agentId, role }) => ({ agentId, role }));
 }
 
 async function legal(): Promise<Team> {
@@ -50,9 +50,9 @@ async function legal(): Promise<Team> {
       {
         name: "Legal",
         members: [
-          { agentId: "lead" },
-          { agentId: "scout", reportsTo: "lead" },
-          { agentId: "nova", reportsTo: "scout" },
+          { agentId: "lead", role: "manager" },
+          { agentId: "scout" },
+          { agentId: "nova" },
         ],
       },
       deps,
@@ -112,18 +112,18 @@ afterEach(() => {
 });
 
 describe("forgetAgentTeamMemberships", () => {
-  it("removes the agent from every team, clears every reportsTo that named it, and announces each team once", async () => {
+  it("removes the agent from every team, leaves the other members as they were, and announces each team once", async () => {
     const first = await legal();
     const second = team(await createTeam({ name: "Ops", members: [{ agentId: "scout" }] }, deps));
     const untouched = team(await createTeam({ name: "Quiet", members: [{ agentId: "nova" }] }, deps));
     announced = [];
     expect(await forgetAgentTeamMemberships("Scout")).toEqual({ teamIds: [first.id, second.id].toSorted() });
     expect(members(first.id)).toEqual([
-      { agentId: "lead", reportsTo: null },
-      { agentId: "nova", reportsTo: null },
+      { agentId: "lead", role: "manager" },
+      { agentId: "nova", role: "worker" },
     ]);
     expect(members(second.id)).toEqual([]);
-    expect(members(untouched.id)).toEqual([{ agentId: "nova", reportsTo: null }]);
+    expect(members(untouched.id)).toEqual([{ agentId: "nova", role: "worker" }]);
     expect(announced).toEqual([[first.id, second.id].toSorted()]);
   });
 
@@ -139,7 +139,7 @@ describe("forgetAgentTeamMemberships", () => {
 });
 
 describe("the boot sweep removes the memberships of agents that are gone, and nothing else", () => {
-  it("removes only the unregistered agents that are gone, as stored, and clears what reported to them", async () => {
+  it("removes only the unregistered agents that are gone, as stored", async () => {
     const made = await legal();
     announced = [];
     const result = await sweepTeamMembershipsOfUnregisteredAgents({
@@ -149,13 +149,13 @@ describe("the boot sweep removes the memberships of agents that are gone, and no
     });
     expect(result).toEqual({ removedAgentIds: ["scout"], teamIds: [made.id], registryUnreadable: false });
     expect(members(made.id)).toEqual([
-      { agentId: "lead", reportsTo: null },
-      { agentId: "nova", reportsTo: null },
+      { agentId: "lead", role: "manager" },
+      { agentId: "nova", role: "worker" },
     ]);
     expect(announced).toEqual([[made.id]]);
   });
 
-  it("keeps the memberships of an agent whose agent.json does not parse, and reportsTo on it, until it is gone", async () => {
+  it("keeps the memberships of an agent whose agent.json does not parse, until it is gone", async () => {
     registerAgentFiles(["main", "lead", "nova"]);
     writeAgentFile("scout", "{ this is not json");
     const made = await legal();
@@ -164,9 +164,9 @@ describe("the boot sweep removes the memberships of agents that are gone, and no
     announced = [];
     expect(await sweepOverFiles()).toEqual({ removedAgentIds: [], teamIds: [], registryUnreadable: false });
     expect(members(made.id)).toEqual([
-      { agentId: "lead", reportsTo: null },
-      { agentId: "scout", reportsTo: "lead" },
-      { agentId: "nova", reportsTo: "scout" },
+      { agentId: "lead", role: "manager" },
+      { agentId: "scout", role: "worker" },
+      { agentId: "nova", role: "worker" },
     ]);
     expect(announced).toEqual([]);
   });
@@ -203,8 +203,8 @@ describe("the boot sweep removes the memberships of agents that are gone, and no
       registryUnreadable: false,
     });
     expect(members(made.id)).toEqual([
-      { agentId: "lead", reportsTo: null },
-      { agentId: "nova", reportsTo: null },
+      { agentId: "lead", role: "manager" },
+      { agentId: "nova", role: "worker" },
     ]);
     expect(announced).toEqual([[made.id]]);
   });
@@ -215,8 +215,8 @@ describe("the boot sweep removes the memberships of agents that are gone, and no
     rmSync(join(directory, "agents", "nova"), { recursive: true, force: true });
     expect(await sweepOverFiles()).toMatchObject({ removedAgentIds: ["nova"], teamIds: [made.id] });
     expect(members(made.id)).toEqual([
-      { agentId: "lead", reportsTo: null },
-      { agentId: "scout", reportsTo: "lead" },
+      { agentId: "lead", role: "manager" },
+      { agentId: "scout", role: "worker" },
     ]);
   });
 
@@ -255,7 +255,7 @@ describe("the boot sweep removes the memberships of agents that are gone, and no
       removedAgentIds: ["nova", "scout"],
       registryUnreadable: false,
     });
-    expect(members(made.id)).toEqual([{ agentId: "lead", reportsTo: null }]);
+    expect(members(made.id)).toEqual([{ agentId: "lead", role: "manager" }]);
   });
 });
 

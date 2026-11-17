@@ -36,10 +36,10 @@ async function call(agentId: string, params: Record<string, unknown>) {
   return { result, payload: payloadOf(result) };
 }
 
-type Member = { agentId: string; role: string; title?: string; reportsTo?: string };
+type Member = { agentId: string; role: string; title?: string };
 type TeamPayload = { team: { id: string; name: string; projects: Array<{ id: string }>; members: Member[] } };
 
-/** Legal in Sales: lead manages it, scout reports to lead. Made by the main agent. */
+/** Legal in Sales: lead manages it, scout works in it. Made by the main agent. */
 async function legal(): Promise<string> {
   const { payload } = await call("main", {
     action: "create",
@@ -47,7 +47,7 @@ async function legal(): Promise<string> {
     summary: "Contracts",
     members: [
       { agent_id: "lead", role: "manager", title: "Head of legal" },
-      { agent_id: "scout", reports_to: "lead", title: "Reviewer" },
+      { agent_id: "scout", title: "Reviewer" },
     ],
   });
   fixture.announced.length = 0;
@@ -60,7 +60,7 @@ function expectRefused(result: { details?: unknown }, payload: Record<string, un
 }
 
 describe("team_admin duplicate", () => {
-  it("the main agent copies a team with its agents, roles, titles and chart into its project", async () => {
+  it("the main agent copies a team with its agents, roles and titles into its project", async () => {
     const id = await legal();
     const { payload } = await call("main", { action: "duplicate", team_id: id, name: "Legal Paris" });
     const { team } = payload as TeamPayload;
@@ -68,7 +68,7 @@ describe("team_admin duplicate", () => {
     expect(team).toMatchObject({ name: "Legal Paris", projects: [{ id: salesId }] });
     expect(team.members).toEqual([
       expect.objectContaining({ agentId: "lead", role: "manager", title: "Head of legal" }),
-      expect.objectContaining({ agentId: "scout", role: "worker", title: "Reviewer", reportsTo: "lead" }),
+      expect.objectContaining({ agentId: "scout", role: "worker", title: "Reviewer" }),
     ]);
     expect(getTeam({ id })).toMatchObject({ ok: true, team: { name: "Legal" } });
     expect(fixture.announced).toEqual([[team.id]]);

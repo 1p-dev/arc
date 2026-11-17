@@ -662,8 +662,6 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "team_member_not_found",
   "team_agent_not_registered",
   "team_agent_not_eligible",
-  "team_reports_to_invalid",
-  "team_reports_to_loop",
   "team_not_in_project",
   "team_change_not_allowed",
   "team_name_taken",

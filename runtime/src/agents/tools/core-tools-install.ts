@@ -633,7 +633,12 @@ export function installCoreAgentTools(): void {
   // Teams (private-repo/1p/plans/teams/PLAN.md, "Tools"): read and change teams, loaded on
   // demand. Who may change a team is decided in the tool, from the run's agent (teams/access.ts).
   api.registerTool((ctx) =>
-    createTeamListTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }),
+    createTeamListTool({
+      agentId: ctx.agentId,
+      sessionKey: ctx.sessionKey,
+      sandboxed: ctx.sandboxed,
+      ...(typeof ctx.messageChannel === "string" ? { messageChannel: ctx.messageChannel } : {}),
+    }),
   );
   api.registerTool((ctx) =>
     createTeamAdminTool({ agentId: ctx.agentId, sessionKey: ctx.sessionKey, sandboxed: ctx.sandboxed }),

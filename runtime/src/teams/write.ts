@@ -139,7 +139,7 @@ export async function createTeam(
  * Copy a team (private-repo 1p/plans/arc/decisions/2026-nov/general.md, "A
  * division or a team clones in one step"): a new team under a new id and the
  * name given, with the source's summary, description, projects and every
- * member, the same agents in the same roles, titles, notes and chart. Nothing
+ * member, the same agents in the same roles, titles, notes and order. Nothing
  * else is copied and nothing links the copy back, so changing either later
  * leaves the other as it is; the agents are shared, and keep what they learn
  * across both. A name a team in any of those projects already has is refused.

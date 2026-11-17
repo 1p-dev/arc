@@ -1,7 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
+import { resolveTeamCaller } from "../agents/tools/teams/caller.js";
 import { fetchWithSsrFGuard, type GuardedFetchOptions } from "../infra/net/fetch-guard.js";
+import { getTeam, mayReadTeam } from "../teams/read.js";
+import { TEAM_ID_PATTERN } from "../teams/types.js";
 import {
   isPathWithinWorkspace,
   requireWorkspaceAccess,
@@ -240,7 +243,34 @@ export function parsePanelSource(kind: PanelTabKind, raw: Record<string, unknown
       }
       return { ok: true, source: { uiId } };
     }
+    case "team": {
+      const teamId = boundedString(raw.teamId, MAX_ID);
+      if (!teamId || !new RegExp(TEAM_ID_PATTERN).test(teamId)) {
+        return refuse("invalid_source", "A team tab needs teamId, a team's id from team_list.");
+      }
+      return { ok: true, source: { teamId } };
+    }
   }
+}
+
+/**
+ * A team tab names a team that is there, and, for an agent, one it may read
+ * by the rule `team_list` follows (`mayReadTeam`), so a tab never draws for
+ * the person a team the agent could not have named. The operator reads every
+ * team, as on the Teams page.
+ */
+function resolveTeamTab(teamId: string, opener: PanelOpener): ParsedPanelSource {
+  const read = getTeam({ id: teamId });
+  if (!read.ok) {
+    return refuse("team_not_found", read.message);
+  }
+  if (opener.actor === "agent" && !mayReadTeam(read.team, resolveTeamCaller(opener.workspace))) {
+    return refuse(
+      "team_not_in_project",
+      `Team ${teamId} is not in this chat's project, and you are not one of its members. team_list shows the teams you can show.`,
+    );
+  }
+  return { ok: true, source: { teamId: read.team.id } };
 }
 
 /** Who is opening the tab: the agent, through its own workspace authority, or the operator, who owns every workspace. */
@@ -473,5 +503,7 @@ export async function resolvePanelSource(
     case "card":
       // A card's owner is checked by the service, which knows the chat (card-owner.ts).
       return { ok: true, source };
+    case "team":
+      return resolveTeamTab((source as { teamId: string }).teamId, opener);
   }
 }

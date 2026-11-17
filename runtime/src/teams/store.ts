@@ -8,6 +8,10 @@
  * `changeTeam`, so two writes at once cannot each pass a check the other
  * breaks. Every write goes through the 1p.db write slot
  * (`runPlayerOneDbWrite`), one transaction each, taking the lock first.
+ *
+ * `team_members.reports_to` is neither read nor written: a team has no
+ * reporting lines. The column stays for an older image (the schema says why),
+ * and a new row leaves it null.
  */
 
 import type { DatabaseSync } from "node:sqlite";
@@ -53,11 +57,10 @@ type MemberRow = {
   title: string;
   summary: string;
   description: string;
-  reports_to: string | null;
   position: number;
 };
 
-const MEMBER_COLUMNS = "team_id, agent_id, role, title, summary, description, reports_to, position";
+const MEMBER_COLUMNS = "team_id, agent_id, role, title, summary, description, position";
 
 function member(row: MemberRow): RosterMember {
   return {
@@ -66,7 +69,6 @@ function member(row: MemberRow): RosterMember {
     title: row.title,
     summary: row.summary,
     description: row.description,
-    reportsTo: row.reports_to,
     position: Number(row.position),
   };
 }
@@ -158,7 +160,6 @@ function sameMember(a: RosterMember, b: RosterMember): boolean {
     a.title === b.title &&
     a.summary === b.summary &&
     a.description === b.description &&
-    a.reportsTo === b.reportsTo &&
     a.position === b.position
   );
 }
@@ -167,11 +168,11 @@ function writeMembers(db: DatabaseSync, teamId: string, members: readonly Roster
   const before = new Map((readWith(db, teamId)?.members ?? []).map((row) => [row.agentId, row]));
   const upsert = db.prepare(
     `INSERT INTO ${TEAM_MEMBERS_TABLE} (${MEMBER_COLUMNS}, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(team_id, agent_id) DO UPDATE SET
        role = excluded.role, title = excluded.title, summary = excluded.summary,
-       description = excluded.description, reports_to = excluded.reports_to,
-       position = excluded.position, updated_at = excluded.updated_at`,
+       description = excluded.description, position = excluded.position,
+       updated_at = excluded.updated_at`,
   );
   const remove = db.prepare(`DELETE FROM ${TEAM_MEMBERS_TABLE} WHERE team_id = ? AND agent_id = ?`);
   let changed = 0;
@@ -186,8 +187,8 @@ function writeMembers(db: DatabaseSync, teamId: string, members: readonly Roster
     if (old && sameMember(old, row)) {
       continue;
     }
-    const { agentId, role, title, summary, description, reportsTo, position } = row;
-    upsert.run(teamId, agentId, role, title, summary, description, reportsTo, position, now, now);
+    const { agentId, role, title, summary, description, position } = row;
+    upsert.run(teamId, agentId, role, title, summary, description, position, now, now);
     changed += 1;
   }
   return changed;
@@ -234,8 +235,7 @@ export type TeamCopyOutcome<R> =
 /**
  * A new team copied from another, in one transaction: its own id and name,
  * and the source's summary, description and every member row as they stand
- * in the write lock (`reports_to` names an agent, so it holds in the copy).
- * Nothing links the copy to the source. `alongside` runs once the rows are in,
+ * in the write lock. Nothing links the copy to the source. `alongside` runs once the rows are in,
  * as `insertTeamRecord`'s does, given the source. Nothing is written when the
  * copy's id is taken (a resent duplicate) or the source is not there.
  */
@@ -318,9 +318,8 @@ export async function deleteTeamRecord(teamId: string): Promise<boolean> {
 }
 
 /**
- * Remove these agents from every team, keyed as stored, and clear every
- * `reports_to` that named one. Returns the teams that changed, so each is
- * announced. Safe to repeat, and on empty tables.
+ * Remove these agents from every team, keyed as stored. Returns the teams
+ * that changed, so each is announced. Safe to repeat, and on empty tables.
  */
 export async function deleteMembershipsOfAgents(agentIds: readonly string[], now: string): Promise<string[]> {
   if (agentIds.length === 0) {
@@ -329,21 +328,15 @@ export async function deleteMembershipsOfAgents(agentIds: readonly string[], now
   const db = getPlayerOneDb();
   return runPlayerOneDbWrite(() =>
     inTransaction(db, () => {
-      const teamsOf = db.prepare(
-        `SELECT DISTINCT team_id FROM ${TEAM_MEMBERS_TABLE} WHERE agent_id = ? OR reports_to = ?`,
-      );
+      const teamsOf = db.prepare(`SELECT DISTINCT team_id FROM ${TEAM_MEMBERS_TABLE} WHERE agent_id = ?`);
       const remove = db.prepare(`DELETE FROM ${TEAM_MEMBERS_TABLE} WHERE agent_id = ?`);
-      const clear = db.prepare(
-        `UPDATE ${TEAM_MEMBERS_TABLE} SET reports_to = NULL, updated_at = ? WHERE reports_to = ?`,
-      );
       const touch = db.prepare(`UPDATE ${TEAMS_TABLE} SET updated_at = ? WHERE id = ?`);
       const touched = new Set<string>();
       for (const agentId of agentIds) {
-        for (const row of teamsOf.all(agentId, agentId) as Array<{ team_id: string }>) {
+        for (const row of teamsOf.all(agentId) as Array<{ team_id: string }>) {
           touched.add(row.team_id);
         }
         remove.run(agentId);
-        clear.run(now, agentId);
       }
       for (const teamId of touched) {
         touch.run(now, teamId);

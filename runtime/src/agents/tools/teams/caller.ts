@@ -21,6 +21,8 @@ export type TeamToolContext = {
   agentId?: string;
   sessionKey?: string;
   sandboxed?: boolean;
+  /** The channel the turn's replies go to: a team is drawn only in the web chat. */
+  messageChannel?: string;
 };
 
 export type TeamCaller = {
