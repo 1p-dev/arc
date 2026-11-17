@@ -1,6 +1,7 @@
 import { loadConfig } from "../../config/config.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
-import { appendSystemEntryInSessionLane } from "../../gateway/system-entry.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { rebindHarnessSessionCredential } from "../../mcp-server/harness-session/credential.js";
 import { moveArcSession, runArcMoveSerially, type ArcMoveDone } from "../../sessions/arc-move-store.js";
 import type { ArcMovePlan } from "../../sessions/arc-move.js";
@@ -9,9 +10,12 @@ import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
+import { recordPassiveSystemEntry } from "../session-input/passive-entry.js";
 import { isSubagentSessionRunActive, repointSubagentRunsToManager } from "../subagent-registry.js";
 import { INSIDE_TURN_WHO, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "../tools/inside-turn.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
+
+const log = createSubsystemLogger("agents/team-chat");
 
 /**
  * `teammate action=move`: a manager moves a running session below it to
@@ -20,9 +24,10 @@ import type { AgentChatRuntimeOptions } from "./target.js";
  * the tool's side: who is asking, which sessions the arguments name, and what
  * follows the write outside the session store. The registry's runs go to the
  * new manager, a coding harness's credential is minted again for it, and the
- * session is told in one `arc-moved` entry, read at its next model call.
- * Nothing else changes: a running turn runs on, and its task, pins, todos,
- * timers, locks and any halt stay. The new manager's message lifts a halt.
+ * session is told in one `arc-moved` entry, read at its next model call, which
+ * the move does not wait for. Nothing else changes: a running turn runs on, and
+ * its task, pins, todos, timers, locks and any halt stay. The new manager's
+ * message lifts a halt.
  */
 
 export type TeammateMoveResult =
@@ -158,10 +163,28 @@ export async function runTeammateMove(
 }
 
 /**
+ * Tell the moved session, without waiting: the entry joins its running turn at
+ * the next model call, or is recorded in its lane for its next turn when the
+ * turn takes no steer or none runs (`recordPassiveSystemEntry`, which throws
+ * when that write fails). Queued behind the turn and awaited, as it was, the
+ * move waited for as long as that turn ran, and every move behind it in the
+ * queue with it.
+ */
+function tellMovedSession(params: { sessionKey: string; text: string; idempotencyKey: string }): void {
+  void recordPassiveSystemEntry({ ...params, type: "arc-moved" }).catch((error: unknown) => {
+    log.warn("a moved session was not told of its move", {
+      evt: "arc-moved-notice-failed",
+      session: params.sessionKey,
+      error: formatErrorMessage(error),
+    });
+  });
+}
+
+/**
  * What follows a move's write outside the session store, for a move and for
  * the operator's adopting alike: the registry's runs go to the new manager, a
  * coding harness's credential is minted again for it, and the session is told
- * once. Answers the move's result.
+ * once. Answers the move's result as soon as the move is written.
  */
 export async function followArcMove(
   done: ArcMoveDone,
@@ -173,9 +196,8 @@ export async function followArcMove(
   repointSubagentRunsToManager(sessionKey, managerKey);
   rebindHarnessSessionCredential(sessionKey, managerKey);
   if (plan.from.manager !== managerKey || plan.from.division !== plan.to.division) {
-    await appendSystemEntryInSessionLane({
+    tellMovedSession({
       sessionKey,
-      type: "arc-moved",
       text: movedNoticeText(plan, loadSessionEntry(managerKey).entry?.label?.trim() || undefined),
       idempotencyKey: `arc-moved:${idempotencyKey}`,
     });

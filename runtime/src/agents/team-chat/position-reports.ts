@@ -135,9 +135,8 @@ export async function repointPositionReports(params: {
         continue;
       }
       done.moved.push(report);
-      // Its runs and credential follow at once; the notice is queued behind any
-      // turn the report is running, so it is not waited for here, holding the
-      // move queue and the start, until that turn ends (review of step 5).
+      // Its runs and credential follow at once, and its notice goes without
+      // waiting on any turn the report is running (`followArcMove`).
       void followArcMove({ plan, rootKey: place.rootKey, below }, `${params.idempotencyKey}:${sessionKey}`).catch(
         (error: unknown) => {
           log.warn("a report that came under a position's new holder was not told", {

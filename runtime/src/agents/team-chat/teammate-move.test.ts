@@ -19,6 +19,7 @@ import {
   resolveHarnessSessionToken,
 } from "../../mcp-server/harness-session/credential.js";
 import { isSessionAncestor, listSessionsBelow } from "../../sessions/session-subtree.js";
+import { readSystemEntryType } from "../../sessions/system-entry-reader.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import {
   killAllControlledSubagentRuns,
@@ -46,11 +47,19 @@ import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from ".
  *   TOP > B (div-b)
  */
 
+/** The notices written to a transcript in the session's lane, for a turn to come. */
 const notices: Array<{ sessionKey: string; type: string; text: string }> = [];
+/** The entries steered into a running turn, read at its next model call. */
+const steered: Array<{ sessionKey: string; type: string | undefined; text: string }> = [];
+/** While set, a write in the session's lane waits, as behind a turn that runs on. */
+const lane = { busy: false };
 vi.mock("../../gateway/system-entry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../gateway/system-entry.js")>()),
   appendSystemEntryInSessionLane: async (params: { sessionKey: string; type: string; text: string }) => {
     notices.push({ sessionKey: params.sessionKey, type: params.type, text: params.text });
+    if (lane.busy) {
+      await new Promise(() => {});
+    }
     return { ok: true };
   },
 }));
@@ -83,15 +92,33 @@ function row(key: string): SessionEntry | undefined {
   return loadSessionEntry(key).entry;
 }
 
-function activeHandle() {
+/** A running turn of `sessionKey`; one that is not streaming refuses a steer, as between model calls in a tool. */
+function activeHandle(sessionKey = WORKER, streaming = true) {
   return {
     queueMessage: async () => {},
     steerCustom: (message: unknown) => message as object,
-    steerMessage: (message: unknown) => message as object,
-    isStreaming: () => true,
+    steerMessage: (message: unknown) => {
+      const record = message as { content?: unknown };
+      steered.push({ sessionKey, type: readSystemEntryType(message), text: String(record.content) });
+      return message as object;
+    },
+    isStreaming: () => streaming,
     isCompacting: () => false,
     abort: () => {},
   } as Parameters<typeof setActiveEmbeddedRun>[1];
+}
+
+/** The promise, or a rejection once `ms` pass: a move that waited on the moved session's turn never settles. */
+async function within<T>(ms: number, promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`still waiting after ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 beforeEach(async () => {
@@ -107,6 +134,8 @@ beforeEach(async () => {
   runsTesting.resetActiveEmbeddedRuns();
   resetHarnessSessionCredentialsForTests();
   notices.length = 0;
+  steered.length = 0;
+  lane.busy = false;
   for (const [key, fields] of Object.entries(ROWS)) {
     const reportsTo = fields.spawnedBy;
     await SessionStore.upsert(storePath(), key, {
@@ -202,9 +231,38 @@ describe("teammate action=move", () => {
     expect(getSubagentRunByChildSessionKey(WORKER)).toMatchObject({ controllerSessionKey: B, requesterSessionKey: B });
     expect(row(A)?.childSessionKeys ?? []).not.toContain(WORKER);
     expect(row(B)?.childSessionKeys).toContain(WORKER);
+    // Into its running turn, read at its next model call; nothing waits in its lane.
+    expect(steered).toEqual([
+      { sessionKey: WORKER, type: "arc-moved", text: expect.stringContaining(`"b" (${B}), in the division div-b`) },
+    ]);
+    expect(notices).toEqual([]);
+  });
+
+  // The replacement lane, 2026-11-17: the notice was written in the moved
+  // session's lane and awaited, so it queued behind the running turn, and the
+  // move tool waited for as long as that turn ran.
+  it("returns once the move is written, while the moved session's lane is held by its turn", async () => {
+    runsTesting.resetActiveEmbeddedRuns();
+    // Its turn runs a tool, so the steer is refused and the notice waits in the lane.
+    setActiveEmbeddedRun(`sid-${WORKER}`, activeHandle(WORKER, false), WORKER, "main");
+    lane.busy = true;
+
+    const result = await within(2_000, move(TOP, { label: "w", under: "b" }));
+
+    expect(result).toMatchObject({ status: "moved", sessionKey: WORKER, running: true });
+    expect(row(WORKER)?.reportsTo).toBe(B);
+    // Written for the session's next model call, in its lane, which the move did not wait for.
     expect(notices).toEqual([
       { sessionKey: WORKER, type: "arc-moved", text: expect.stringContaining(`"b" (${B}), in the division div-b`) },
     ]);
+    expect(steered).toEqual([]);
+  });
+
+  it("records the notice for an idle session's next turn", async () => {
+    runsTesting.resetActiveEmbeddedRuns();
+    const result = await move(TOP, { label: "w", under: "b" });
+    expect(result).toMatchObject({ status: "moved" });
+    expect(notices).toEqual([{ sessionKey: WORKER, type: "arc-moved", text: expect.stringContaining(`"b" (${B})`) }]);
   });
 
   it("keeps the new place when the run that was going during the move ends with its old snapshot", async () => {
@@ -258,7 +316,7 @@ describe("teammate action=move", () => {
     } as SessionEntry);
     sessionIndexSetLineage(TEAMMATE, { leadKey: A, rootKey: TOP, depth: 2 });
     await SessionStore.update(storePath(), A, async () => ({ childSessionKeys: [TEAMMATE] }));
-    setActiveEmbeddedRun("sid-teammate", activeHandle(), TEAMMATE, "main");
+    setActiveEmbeddedRun("sid-teammate", activeHandle(TEAMMATE), TEAMMATE, "main");
     await move(TOP, { sessionKey: TEAMMATE, under: B });
     await SessionStore.update(storePath(), A, async () => ({ childSessionKeys: [TEAMMATE] }));
     const cfg = loadConfig();

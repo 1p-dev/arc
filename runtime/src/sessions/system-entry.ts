@@ -144,9 +144,10 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "worker-resumed",
   // A manager moved this session to another manager (arc, `sessions/arc-move.ts`):
   // who it reports to now, its division and role, and that its task, pins and
-  // todos stay. Queued behind a running turn, so it is read at the session's
-  // next model call, as `manager-stop` is. The runtime's own notice, keeping
-  // the "[System message]" label. Never starts a turn. Runtime-written only.
+  // todos stay. Joins a running turn at its next model call, or is recorded for
+  // the next turn when none runs, and the move never waits on it. The runtime's
+  // own notice, keeping the "[System message]" label. Never starts a turn.
+  // Runtime-written only.
   "arc-moved",
   // A session below this one ended its work, was stopped, died or was closed
   // (arc: `agents/session-end-notice.ts`): which session, which of the four,
