@@ -24,7 +24,11 @@ const PROCESS_STARTED = Date.UTC(2026, 10, 17, 10, 0);
 const TURN_BEGAN = Date.UTC(2026, 10, 17, 11, 0);
 const HOUR = 3_600_000;
 
-function session(sessionKey: string, acp: Partial<SessionAcpMeta>, row: Partial<SessionEntry> = {}): HarnessBeatSession {
+function session(
+  sessionKey: string,
+  acp: Partial<SessionAcpMeta>,
+  row: Partial<SessionEntry> = {},
+): HarnessBeatSession {
   const meta: SessionAcpMeta = {
     backend: "acpx",
     agent: "claude",
@@ -188,7 +192,10 @@ describe("a harness that is quiet but has a live turn", () => {
 
   it("is never touched in any state, nor at the reset it waited for", async () => {
     const w = world([
-      session(HARNESS, { state: "error", waiting: { until: NOW - 1_000, since: NOW - HOUR, reason: "all-accounts-resting" } }),
+      session(HARNESS, {
+        state: "error",
+        waiting: { until: NOW - 1_000, since: NOW - HOUR, reason: "all-accounts-resting" },
+      }),
       session(OTHER, { state: "error" }),
     ]);
     w.live.add(HARNESS).add(OTHER);

@@ -15,7 +15,12 @@ import type { SessionSystemInput } from "../agents/session-input/types.js";
  * moment the cut-off turn began, or the wait and its reset, so the same cut-off
  * found on the next beat, or after a restart, finds its receipt in the queue.
  */
-export function buildHarnessResumeInput(params: { kind: HarnessResumeKind; sessionKey: string; stamp: string; at: number }): {
+export function buildHarnessResumeInput(params: {
+  kind: HarnessResumeKind;
+  sessionKey: string;
+  stamp: string;
+  at: number;
+}): {
   idempotencyKey: string;
   input: SessionSystemInput;
   consumeOnClaim: true;

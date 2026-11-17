@@ -97,7 +97,11 @@ describe("a harness turn resumed after a gateway restart", () => {
       systemEntries: [{ type: "gateway-restart", data: { resumedBy: "reset" } }],
     });
 
-    emitAgentEvent({ runId: "r-heartbeat", stream: "lifecycle", data: { phase: "error", error: "the account failed" } });
+    emitAgentEvent({
+      runId: "r-heartbeat",
+      stream: "lifecycle",
+      data: { phase: "error", error: "the account failed" },
+    });
 
     expect(relay).toBeDefined();
     const text = (delivered.deliver.mock.calls.at(-1)?.[0] as { input: { text: string } }).input.text;

@@ -15,8 +15,8 @@ import { getPlayerOneDb } from "../player-one-db/database.js";
 import { listLiveSeatKeys } from "../seat-keys/store.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
 import { resolveLiveApiKeyById } from "./api-keys-store.js";
-import type { MaintenanceJob } from "./maintenance-scheduler.js";
 import { buildHarnessResumeInput } from "./harness-resume-input.js";
+import type { MaintenanceJob } from "./maintenance-scheduler.js";
 import { noticeGatewaySessionEnd } from "./session-end-notices.js";
 
 /**
@@ -140,7 +140,10 @@ async function act(
       return null;
     case "tell-error":
       void deps.tell({ sessionKey, outcome: "died", died: "run-failed", at: beat.since, row });
-      log().info({ evt: HARNESS_HEARTBEAT_EVENTS.errorTold, session: sessionKey }, "told a harness's manager of its failure");
+      log().info(
+        { evt: HARNESS_HEARTBEAT_EVENTS.errorTold, session: sessionKey },
+        "told a harness's manager of its failure",
+      );
       return "error-told";
     case "resume-orphan":
     case "resume-reset": {

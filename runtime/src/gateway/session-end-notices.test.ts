@@ -196,7 +196,11 @@ describe("a coding harness's run that ends without a resume", () => {
 
     expect(mocks.deliver).not.toHaveBeenCalled();
     expect(mocks.append).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionKey: LEAD, type: "session-end", data: expect.objectContaining({ outcome: "stopped" }) }),
+      expect.objectContaining({
+        sessionKey: LEAD,
+        type: "session-end",
+        data: expect.objectContaining({ outcome: "stopped" }),
+      }),
     );
   });
 
@@ -224,7 +228,10 @@ describe("a coding harness's run that ends without a resume", () => {
   });
 
   it("tells it nothing while the harness waits for an account to reset: it has not died", async () => {
-    const waiting = { ...HARNESS_ROW, acp: { ...HARNESS_ROW.acp, waiting: { until: 9_000, since: 190, reason: "all-accounts-resting" } } };
+    const waiting = {
+      ...HARNESS_ROW,
+      acp: { ...HARNESS_ROW.acp, waiting: { until: 9_000, since: 190, reason: "all-accounts-resting" } },
+    };
     mocks.rows[HARNESS] = waiting;
 
     await noticeGatewaySessionEnd(

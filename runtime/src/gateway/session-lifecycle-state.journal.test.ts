@@ -140,7 +140,12 @@ describe("persisting a run's lifecycle", () => {
     });
 
     expect(mocks.notice).toHaveBeenCalledWith(
-      expect.objectContaining({ sessionKey: "agent:claude:acp:h1", outcome: "died", died: "run-failed", runId: "run-h" }),
+      expect.objectContaining({
+        sessionKey: "agent:claude:acp:h1",
+        outcome: "died",
+        died: "run-failed",
+        runId: "run-h",
+      }),
     );
     mocks.teammate.mockReturnValue(true);
     mocks.harness.mockReturnValue(false);

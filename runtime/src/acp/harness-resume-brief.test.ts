@@ -7,7 +7,9 @@ describe("the resume brief", () => {
   it("says when the turn was cut off and that the reset has come, for a session that waited for one", () => {
     const text = buildHarnessResumeText({ kind: "reset", at: AT });
 
-    expect(text).toContain("cut off at 2026-11-17T09:30:00.000Z because every account you may use had reached its limit");
+    expect(text).toContain(
+      "cut off at 2026-11-17T09:30:00.000Z because every account you may use had reached its limit",
+    );
     expect(text).toContain("The limit has now reset.");
   });
 

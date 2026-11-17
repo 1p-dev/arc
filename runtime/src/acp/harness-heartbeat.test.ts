@@ -70,7 +70,10 @@ describe("a live turn", () => {
 
 describe("input already queued for the session", () => {
   it("will start a turn of its own, so nothing is sent beside it", () => {
-    expect(decideHarnessBeat(facts({ state: "running", queuedInput: true }))).toEqual({ action: "leave", why: "queued" });
+    expect(decideHarnessBeat(facts({ state: "running", queuedInput: true }))).toEqual({
+      action: "leave",
+      why: "queued",
+    });
   });
 });
 
