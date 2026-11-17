@@ -1043,6 +1043,9 @@ export class AcpSessionManager {
           if (modelNotice && input.onEvent) {
             await input.onEvent({ type: "status", text: modelNotice });
           }
+          const arcSkill = carriesOperatorPrompt
+            ? await this.harnessArcSkillOf(sessionKey, connectedToPlayerOneMcp)
+            : {};
           for await (const event of runtime.runTurn({
             handle,
             text: carriesOperatorPrompt
@@ -1051,7 +1054,7 @@ export class AcpSessionManager {
                     managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
                     connected: connectedToPlayerOneMcp,
                     keys: this.harnessKeysOf(input.cfg, sessionKey),
-                    ...this.harnessArcSkillOf(input.cfg, sessionKey, connectedToPlayerOneMcp),
+                    ...arcSkill,
                   }),
                   operatorPackages,
                 )
@@ -2311,16 +2314,25 @@ export class AcpSessionManager {
   }
 
   /**
-   * The arc's basics for a harness, named on its first prompt: a connected harness a `teammate` start placed
-   * in a division of an arc (`arcTeam`); one outside an arc, or without the connection, is told what it was.
+   * The arc's basics for a harness, named on its first prompt: a connected harness whose tree is an arc's, the
+   * management chat's own included. One outside any arc, or without the connection, is told what it was. A
+   * lookup that fails leaves the old prompt: this line is a pointer, never a reason to fail the turn.
    */
-  private harnessArcSkillOf(
-    cfg: PlayerOneConfig,
+  private async harnessArcSkillOf(
     sessionKey: string,
     connected: boolean,
-  ): { arcSkillPath: string } | Record<string, never> {
-    const inArc = Boolean(this.deps.readSessionEntry({ cfg, sessionKey })?.entry?.arcTeam);
-    return connected && inArc ? { arcSkillPath: arcHarnessSkillPath() } : {};
+  ): Promise<{ arcSkillPath: string } | Record<string, never>> {
+    if (!connected) {
+      return {};
+    }
+    try {
+      return (await this.deps.isInArc(sessionKey)) ? { arcSkillPath: arcHarnessSkillPath() } : {};
+    } catch (error) {
+      log.warn(
+        `evt=harness_arc_check_failed session=${sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
+      );
+      return {};
+    }
   }
 
   /** Connects the session to Player One's MCP when it should be; see `connectHarnessSessionMcp`. */

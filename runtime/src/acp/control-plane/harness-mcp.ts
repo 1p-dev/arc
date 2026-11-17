@@ -124,7 +124,7 @@ export function harnessManagerBrief(managerName: string): string {
 }
 
 /**
- * Where a harness started in a division of an arc reads the arc's basics: the
+ * Where a harness in an arc reads the arc's basics: the
  * installed `arc-harness` skill, which a harness cannot load by name, so it is
  * named by its path on this machine (a harness the gateway starts runs here, as
  * the gateway's user). The path is the one the boot sync installs every child
@@ -174,8 +174,9 @@ export function withKeyFileNotice(text: string, notice: string | undefined): str
  * keys it reads as files when it was started with any and, when it is
  * connected, by the line that tells it how to report.
  *
- * A harness in an arc (`arcSkillPath`, given only when it is connected, since
- * `arc-harness` speaks of the tools the connection brings) is told who its
+ * A harness in an arc (`arcSkillPath`, given when its tree is an arc's and it
+ * is connected, since `arc-harness` speaks of the tools the connection
+ * brings) is told who its
  * manager is and where to read the rest, in place of the lines the skill now
  * holds: how to report and that a turn is its whole run.
  */

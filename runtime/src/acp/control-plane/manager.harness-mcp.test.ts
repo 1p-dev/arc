@@ -27,8 +27,6 @@ const hoisted = vi.hoisted(() => ({
       label?: string;
       acp?: SessionAcpMeta;
       harnessKeys?: Array<{ itemId: string; env: string; label: string }>;
-      arcTeam?: string;
-      role?: string;
     }
   >(),
   requireAcpRuntimeBackendMock: vi.fn(),
@@ -53,6 +51,13 @@ vi.mock("../runtime/session-meta.js", () => ({
     hoisted.store.set(params.sessionKey, nextEntry);
     return nextEntry;
   },
+}));
+
+// Whether a session's tree is an arc's is read from the session store and its catalogue, which these tests do not
+// seed: the set says which sessions' trees have a division in them (`sessions/arc-team-store.ts`).
+const arcTree = vi.hoisted(() => ({ inArc: new Set<string>() }));
+vi.mock("./arc-tree.runtime.js", () => ({
+  isHarnessInArc: (sessionKey: string) => arcTree.inArc.has(sessionKey),
 }));
 
 // A harness's key files are written by the gateway before a turn and removed when its runtime goes
@@ -141,6 +146,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     hoisted.requireAcpRuntimeBackendMock.mockReset();
     keyFiles.ensure.mockReset().mockResolvedValue(undefined);
     keyFiles.release.mockReset().mockResolvedValue(undefined);
+    arcTree.inArc.clear();
     resetHarnessSessionCredentialsForTests();
   });
 
@@ -355,7 +361,9 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
   // manager is and where to read it, and not again how to report or that a turn is its whole run.
   it("tells a harness in an arc who its manager is and where to read the arc's basics, in few lines, and once", async () => {
     hoisted.store.set(STARTER, { label: "Roll 50 test arc" });
-    hoisted.store.set(KEY, { spawnedBy: STARTER, arcTeam: "leaflet-3f9a1c2e77b0", role: "worker" });
+    // The management chat's own harness: its row names no division, its tree has one.
+    hoisted.store.set(KEY, { spawnedBy: STARTER });
+    arcTree.inArc.add(KEY);
     const { sent } = createRuntime();
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
@@ -382,6 +390,39 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(sent[1]).toBe("now the docs");
   });
 
+  it("tells a harness outside any arc what it was told before, as written, and never names arc-harness", async () => {
+    hoisted.store.set(STARTER, { label: "Roll 50 test arc" });
+    const { sent } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+
+    expect(sent[0]).not.toContain("arc-harness");
+    expect(
+      sent[0]?.endsWith(
+        `\n\n---\n\n${harnessManagerBrief("Roll 50 test arc")}\n${MANAGER_RESPOND_BRIEF}\n\nfix the test`,
+      ),
+    ).toBe(true);
+  });
+
+  it("tells a harness the old words when the lookup of its arc fails, and still runs the turn", async () => {
+    hoisted.store.set(STARTER, { label: "Roll 50 test arc" });
+    const { DEFAULT_DEPS } = await import("./manager.types.js");
+    const { sent } = createRuntime();
+    const manager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      isInArc: async () => {
+        throw new Error("the store is down");
+      },
+    });
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+
+    expect(sent[0]).not.toContain("arc-harness");
+    expect(sent[0]).toContain("Your process ends with each turn");
+    expect(sent[0]?.endsWith("\n\nfix the test")).toBe(true);
+  });
+
   it("names the arc's basics by a path under the config home's skill-data, which the runtime ships", () => {
     expect(arcHarnessSkillPath().endsWith(join("skill-data", "arc-harness", "SKILL.md"))).toBe(true);
     expect(existsSync(join(resolvePlayerOneBundledContentDir(""), "skill-data", "arc-harness", "SKILL.md"))).toBe(true);
@@ -390,9 +431,9 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
   it("puts the keys a harness in an arc was started with between who its manager is and where to read", async () => {
     hoisted.store.set(KEY, {
       spawnedBy: STARTER,
-      arcTeam: "leaflet-3f9a1c2e77b0",
       harnessKeys: [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }],
     });
+    arcTree.inArc.add(KEY);
     const { sent } = createRuntime();
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
@@ -404,7 +445,8 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
   });
 
   it("tells a harness in an arc that is not connected what any harness is told, for the skill speaks of the connection's tools", async () => {
-    hoisted.store.set(KEY, { spawnedBy: STARTER, arcTeam: "leaflet-3f9a1c2e77b0", role: "worker" });
+    hoisted.store.set(KEY, { spawnedBy: STARTER });
+    arcTree.inArc.add(KEY);
     const { sent } = createRuntime(() => false);
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });

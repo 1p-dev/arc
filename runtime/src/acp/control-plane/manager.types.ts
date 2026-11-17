@@ -158,6 +158,8 @@ export type AcpSessionManagerDeps = {
   requireRuntimeBackend: typeof requireAcpRuntimeBackend;
   /** A harness turn that hit its account's usage limit: resend it on the next account, or stop it. */
   failOverHarnessLogin: (failure: HarnessTurnFailure) => Promise<HarnessLoginFailover | null>;
+  /** Whether a session is in an arc: its tree has a division (`sessions/arc-team-store.ts`). */
+  isInArc: (sessionKey: string) => Promise<boolean>;
 };
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {
@@ -169,6 +171,8 @@ export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   // credential projection, which no healthy turn needs.
   failOverHarnessLogin: async (failure) =>
     (await import("../../agents/harness-login/failover.js")).failOverHarnessLogin(failure),
+  // Loaded on a harness's first prompt only: it reads the session tree, which no later turn needs.
+  isInArc: async (sessionKey) => (await import("./arc-tree.runtime.js")).isHarnessInArc(sessionKey),
 };
 
 export type { AcpSessionRuntimeOptions, SessionAcpIdentityReconcile, SessionAcpMeta, SessionEntry };

@@ -67,6 +67,31 @@ export function findArcTeamLeadInTree(params: { sessionKey: string; team: string
 }
 
 /**
+ * Whether `sessionKey` is in an arc: some session in its tree, from the chat at
+ * the top, is placed in a division. The management chat is in one though it
+ * leads no division itself, and so is any session below it, a helper beside the
+ * divisions included; a tree with no division in it is a plain chat's, and is
+ * in none. Read from the top, a division being the first thing a tree grows, so
+ * an arc ends the scan at its first page.
+ */
+export function isSessionInArcTree(sessionKey: string): boolean {
+  const rootKey = arcRootKeyOf(sessionKey);
+  const placed = (key: string) => {
+    const row = readArcTeamEntryFromStore(key);
+    return Boolean(row?.arcTeam || row?.arcTeamsLed?.length);
+  };
+  if (placed(sessionKey) || placed(rootKey)) {
+    return true;
+  }
+  for (const page of listEverySessionBelow({ sessionKey: rootKey, maxDepth: MAX_SUBTREE_DEPTH })) {
+    if (page.some((node) => node.division || node.divisionsLed?.length)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * The managers of `team` in `sessionKey`'s tree that do not lead it: a
  * division's co-managers, `arcTeam: team` and `role: manager` with no
  * `arcTeamsLed` for it (a division may have several managers, the main manager
