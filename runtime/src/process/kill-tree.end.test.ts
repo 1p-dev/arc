@@ -14,14 +14,22 @@ import { endProcessTree } from "./kill-tree.js";
 const started: number[] = [];
 
 afterEach(() => {
+  // A failed test must not leave its processes running; a pid since reused by another process is left alone.
   for (const pid of started.splice(0)) {
-    try {
+    if (isRunning(pid) && isOurs(pid)) {
       process.kill(pid, "SIGKILL");
-    } catch {
-      // Already gone.
     }
   }
 });
+
+/** One of this file's processes, by its command line. */
+function isOurs(pid: number): boolean {
+  try {
+    return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("SIGTERM");
+  } catch {
+    return process.platform !== "linux";
+  }
+}
 
 /** Running, a zombie not counted: it has ended and only waits to be reaped. */
 function isRunning(pid: number): boolean {
@@ -44,8 +52,7 @@ function isRunning(pid: number): boolean {
 
 /** A parent that starts a command in a session of its own, which ignores SIGTERM; resolves with both pids. */
 async function startTree(): Promise<{ parentPid: number; commandPid: number }> {
-  const command =
-    "process.on('SIGTERM', () => {}); process.stdout.write('up'); setInterval(() => {}, 60000);";
+  const command = "process.on('SIGTERM', () => {}); process.stdout.write('up'); setInterval(() => {}, 60000);";
   const parent = spawn(
     process.execPath,
     [
@@ -73,11 +80,9 @@ describe.skipIf(process.platform === "win32")("endProcessTree", () => {
     expect(isRunning(commandPid)).toBe(false);
   });
 
-  it("finds nothing to end for a process that has gone", async () => {
-    const done = spawn(process.execPath, ["-e", ""], { stdio: "ignore" });
-    await once(done, "close");
-
-    expect(await endProcessTree(done.pid as number)).toEqual([]);
+  it("finds nothing to end for a pid no process has", async () => {
+    // Above any pid_max, so no process on the host can be hit.
+    expect(await endProcessTree(2 ** 30)).toEqual([]);
   });
 
   it("never ends the process that calls it", async () => {

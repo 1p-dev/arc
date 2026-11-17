@@ -632,17 +632,6 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             });
           }
           const service = await getVaultService();
-          // The item as the asker may see it, for the words: none when it may not.
-          const itemForText = () =>
-            service
-              .checkItemAccess(authorization, { itemId: ref.id, mode: "use" })
-              .then((result) => result.item)
-              .catch((error) => {
-                if (error instanceof VaultAccessDeniedError) {
-                  return undefined;
-                }
-                throw error;
-              });
           if (raw.action === "share") {
             const grant = await service.grantItem(authorization, {
               itemId: ref.id,
@@ -655,13 +644,13 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             return jsonResult({
               ok: true,
               status: "shared",
-              // A harness's file, said in words ahead of the grant's actions, as a request for one says it.
+              // A harness's file, said in words ahead of the grant's actions, as a request for one says it. The item
+              // is named by its id: looking up its title would write an access check to the audit for the words alone.
               ...(principalType === "harness"
                 ? {
                     shares: harnessFileShareText({
                       harnessId: principalId,
                       projectId: grant.projectId,
-                      item: await itemForText(),
                       itemId: ref.id,
                       actions: grant.actions,
                     }),
@@ -671,7 +660,15 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
               help: VAULT_USE_HELP,
             });
           }
-          const notificationItem = await itemForText();
+          const notificationItem = await service
+            .checkItemAccess(authorization, { itemId: ref.id, mode: "use" })
+            .then((result) => result.item)
+            .catch((error) => {
+              if (error instanceof VaultAccessDeniedError) {
+                return undefined;
+              }
+              throw error;
+            });
           const requested = await service.requestAccess(authorization, {
             itemId: ref.id,
             target: { principalType, principalId, projectId },

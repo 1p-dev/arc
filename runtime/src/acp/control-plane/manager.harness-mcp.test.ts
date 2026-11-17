@@ -369,7 +369,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     const { runtime } = createRuntime();
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
-    vi.mocked(runtime.runTurn).mockImplementationOnce(() =>
+    vi.spyOn(runtime, "runTurn").mockImplementationOnce(() =>
       (async function* (): AsyncGenerator<AcpRuntimeEvent> {
         yield { type: "text_delta", text: "halfway" };
         yield { type: "error", message: "acpx was ended by signal SIGKILL" };

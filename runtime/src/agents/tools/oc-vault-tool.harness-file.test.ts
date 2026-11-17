@@ -217,7 +217,8 @@ describe("oc_vault access_request for a coding harness", () => {
     // Live on mai (2026-11-17): a share to a harness listed only discover and use, and said nothing about a file.
     // It now says it in the words a request for one has, ahead of the grant's actions.
     const shares = String(shared.shares);
-    expect(shares).toMatch(/^You shared a file for the coding harness claude in .+: “Own token”\. /u);
+    expect(shares.startsWith("You shared a file for the coding harness claude in ")).toBe(true);
+    expect(shares).toContain(`: “Vault item ${owned.id.slice(0, 8)}”. `);
     expect(shares).toContain(
       "The harness can read the file, and so can anything it runs, for as long as the harness's session lasts. " +
         "The grant's actions, discover and use, are how the Vault gives the harness its file, and the grant is the harness's alone.",

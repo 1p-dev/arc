@@ -159,8 +159,9 @@ export async function endProcessTree(pid: number, opts?: { graceMs?: number }): 
     return captured;
   }
   // What is left, with anything it started during the grace.
-  const survivors = new Set(captured.filter(isRunningProcess));
-  for (const survivor of [...survivors]) {
+  const left = captured.filter(isRunningProcess);
+  const survivors = new Set(left);
+  for (const survivor of left) {
     for (const descendant of listUnixProcessTreePids(survivor)) {
       survivors.add(descendant);
     }
