@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { harnessEndpointArcModelName, harnessEndpointModelValue, harnessEndpointSpawn } from "./harness-endpoint.js";
 
 // What a routed Claude Code is told about models (roll 120 on mai, and a runner probe with Claude Code 2.1 behind a
-// 5.x-only stand-in, 2026-11-17): behind a gateway it knows models by the Claude CLI's names, and an id it does not know
-// sends a request Anthropic refuses. So the session's model goes in by Claude Code's own alias, Arc's names are
-// translated into those, and what it lists is read back into Arc's.
+// 5.x-only stand-in, 2026-11-17): left to itself it runs its own release's default, which the endpoint does not serve.
+// So its model and its aliases are pointed at the ids the endpoint serves, Arc's names are translated into Claude
+// Code's aliases behind a gateway, and what it lists is read back into Arc's.
 
 const MODELS = {
   main: "claude-opus-5-5",
@@ -22,15 +22,23 @@ const ACCESS = {
 };
 
 describe("a routed Claude Code's models", () => {
-  it("runs the session's model by Claude Code's own alias, never an id it may not know", () => {
-    expect(harnessEndpointSpawn("claude", ACCESS)?.environment).toMatchObject({ ANTHROPIC_MODEL: "opus" });
-    const sonnet = { ...ACCESS, models: { ...MODELS, main: "claude-sonnet-5-5" } };
-    expect(harnessEndpointSpawn("claude", sonnet)?.environment).toMatchObject({ ANTHROPIC_MODEL: "sonnet" });
+  it("points the session's model and every alias Claude Code picks by itself at ids the endpoint serves", () => {
+    expect(harnessEndpointSpawn("claude", ACCESS)?.environment).toEqual({
+      ANTHROPIC_BASE_URL: ACCESS.endpoints.anthropic,
+      ANTHROPIC_AUTH_TOKEN: ACCESS.token, // secret-scan-ok: the fixture token
+      ANTHROPIC_MODEL: "claude-opus-5-5",
+      ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5",
+      ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5",
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-haiku-5-5",
+    });
+    const fable = { ...ACCESS, models: { ...MODELS, main: "claude-fable-5-1" } };
+    expect(harnessEndpointSpawn("claude", fable)?.environment).toMatchObject({ ANTHROPIC_MODEL: "claude-fable-5-1" });
   });
 
-  it("sets no model of its own when the catalogue has no alias for the session's model, so Claude Code's default runs", () => {
-    const fable = { ...ACCESS, models: { ...MODELS, main: "claude-fable-5-1" } };
-    expect(harnessEndpointSpawn("claude", fable)?.environment).not.toHaveProperty("ANTHROPIC_MODEL");
+  it("names no model when it was handed none, so its aliases are all it is told", () => {
+    const env = harnessEndpointSpawn("claude", { ...ACCESS, models: { served: MODELS.served } })?.environment;
+    expect(env).not.toHaveProperty("ANTHROPIC_MODEL");
+    expect(env).toMatchObject({ ANTHROPIC_DEFAULT_OPUS_MODEL: "claude-opus-5-5" });
     expect(harnessEndpointSpawn("claude", { ...ACCESS, models: undefined })?.environment).not.toHaveProperty(
       "ANTHROPIC_MODEL",
     );
@@ -47,6 +55,7 @@ describe("a routed Claude Code's models", () => {
     expect(harnessEndpointArcModelName("claude", ACCESS, "opus[1m]")).toBe("opus");
     expect(harnessEndpointArcModelName("claude", ACCESS, "sonnet")).toBe("default");
     expect(harnessEndpointArcModelName("claude", ACCESS, "sonnet[1m]")).toBe("default");
+    expect(harnessEndpointArcModelName("claude", ACCESS, "claude-opus-5-5")).toBe("opus");
     expect(harnessEndpointArcModelName("claude", ACCESS, "claude-fable-5[1m]")).toBe("claude-fable-5[1m]");
   });
 
