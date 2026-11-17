@@ -6,6 +6,7 @@ import {
   type FoldSourcesListInput,
   type FoldSourceUpdateInput,
 } from "../../knowledge/fold-sources/types.js";
+import { FOLD_SOURCES_REFUSALS, withRefusalLog } from "./refusal-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -20,11 +21,14 @@ import type { GatewayRequestHandlers } from "./types.js";
  * four were already classified by name in `method-scopes.ts` while
  * plugin-registered -- `list` READ, the three mutations WRITE -- so the
  * cutover changes nothing about what they resolve to.
+ *
+ * Every refusal is logged once with its code and, for a Fold Space, Fold's
+ * code and status (`refusal-log.ts`).
  */
 
 function rpcError(error: unknown): Record<string, unknown> {
   // A page never shows a code: a store refusal comes back as its sentence (`store-errors.ts`).
-  const refusal = foldSourcesRefusal(error, "fold_sources_failed");
+  const refusal = foldSourcesRefusal(error, FOLD_SOURCES_REFUSALS.faultCode);
   return {
     error: refusal.code,
     message: refusal.message,
@@ -32,7 +36,7 @@ function rpcError(error: unknown): Record<string, unknown> {
   };
 }
 
-export const foldSourcesHandlers: GatewayRequestHandlers = {
+const handlers: GatewayRequestHandlers = {
   "fold_sources.list": async ({ params, respond }) => {
     try {
       const service = await getFoldSourcesService();
@@ -69,3 +73,5 @@ export const foldSourcesHandlers: GatewayRequestHandlers = {
     }
   },
 };
+
+export const foldSourcesHandlers: GatewayRequestHandlers = withRefusalLog(handlers, FOLD_SOURCES_REFUSALS);

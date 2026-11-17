@@ -103,8 +103,9 @@ export type SpacesPart = {
   reportsHeld: boolean;
   /** Every space the account's key reaches, with the level held and who pays.
    *  Also how adding an account proves its address and key together: a
-   *  refusal throws, saying what the provider answered. */
-  list(account: AccountAccess): Promise<AccountSpace[]>;
+   *  refusal throws, saying what the provider answered. A provider that can
+   *  ends its request at `deadlineMs`; the caller's own deadline holds either way. */
+  list(account: AccountAccess, options?: { deadlineMs?: number }): Promise<AccountSpace[]>;
 };
 
 /** A provider's own member operations, for one space, with the account's key. The

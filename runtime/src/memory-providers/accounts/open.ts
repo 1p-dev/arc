@@ -55,11 +55,11 @@ export async function listAccountServerSpaces(accountId: string, address: Accoun
     throw new FoldSourcesError("memory_provider_not_addable", "That memory provider is not added as an account.");
   }
   try {
-    // The listing takes no signal: at the deadline the wait ends, and a late answer is dropped unread.
-    return await withTimeout(() => provider.spaces.list(accountAccess(accountId, address)), {
-      timeoutMs: ACCOUNT_LISTING_DEADLINE_MS,
-      label: `listing ${provider.name}'s ${provider.spaces.noun.many}`,
-    });
+    // The provider ends its request at the deadline where it can; for one that cannot, the wait ends anyway and a late answer is dropped unread.
+    return await withTimeout(
+      () => provider.spaces.list(accountAccess(accountId, address), { deadlineMs: ACCOUNT_LISTING_DEADLINE_MS }),
+      { timeoutMs: ACCOUNT_LISTING_DEADLINE_MS, label: `listing ${provider.name}'s ${provider.spaces.noun.many}` },
+    );
   } catch (error) {
     if (TimeoutError.is(error)) {
       throw new FoldSourcesError(

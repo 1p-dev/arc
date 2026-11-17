@@ -86,18 +86,29 @@ function retryAfterMs(response: Response): number | undefined {
   return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
 }
 
+/**
+ * Fold's codes for 1p-platform not answering a call's identity or access
+ * check. Fold has already waited for the platform twice inside that call, so
+ * asking again only repeats its waits: on mai (17 Nov 2026) one Fold account
+ * add took 13.5 s, two of Fold's waits and the 2 s between them, to answer
+ * `identity-unavailable` both times.
+ */
+const FOLD_WAITED_ALREADY: ReadonlySet<string> = new Set(["identity-unavailable", "access-unavailable"]);
+
 function worthWaitingFor(error: unknown): error is FoldSpacesError {
   return (
     error instanceof FoldSpacesError &&
     (error.status === 429 || error.status === 503) &&
     error.retryAfterMs !== undefined &&
-    error.retryAfterMs <= MAX_RETRY_AFTER_MS
+    error.retryAfterMs <= MAX_RETRY_AFTER_MS &&
+    !FOLD_WAITED_ALREADY.has(error.code)
   );
 }
 
 export type FoldSpacesClient = {
-  /** Every space the token's holder can use, which also proves the token. */
-  listSpaces(): Promise<FoldSpacesListedSpace[]>;
+  /** Every space the token's holder can use, which also proves the token.
+   *  `gate.timeoutMs` ends the request, not only the wait for it. */
+  listSpaces(gate?: GateRunOptions): Promise<FoldSpacesListedSpace[]>;
   /** The space's status, which also proves the token can see it: a space
    *  the caller cannot see answers `not-found`, never a refusal. */
   getSpace(space: string): Promise<FoldSpacesSpace>;
@@ -185,8 +196,8 @@ export function createFoldSpacesClient(options: FoldSpacesClientOptions): FoldSp
   }
 
   return {
-    async listSpaces() {
-      return parseFoldSpacesSpaceList(await call("GET", "/v1/spaces", undefined));
+    async listSpaces(gateOptions) {
+      return parseFoldSpacesSpaceList(await call("GET", "/v1/spaces", undefined, gateOptions));
     },
     async getSpace(space) {
       return parseFoldSpacesSpace(await call("GET", spacePath(space), undefined));

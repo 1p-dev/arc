@@ -34,18 +34,18 @@ export function accountSpaceOf(space: FoldSpacesListedSpace): AccountSpace {
 export const foldCloudSpaces: SpacesPart = {
   noun: { one: "space", many: "spaces" },
   reportsHeld: true,
-  async list(account) {
-    const started = Date.now();
-    try {
-      const spaces = await account.key((credential) =>
-        createFoldSpacesClient({
-          queryUrl: account.url,
-          token: async () => credential,
-        }).listSpaces(),
-      );
-      return spaces.map(accountSpaceOf);
-    } catch (error) {
-      throw foldListRefusal(error, account.url, Date.now() - started);
-    }
+  async list(account, options = {}) {
+    // Only the listing's own failures are read as Fold's answer; the Vault's pass through as they are.
+    const spaces = await account.key(async (credential) => {
+      const started = Date.now();
+      try {
+        return await createFoldSpacesClient({ queryUrl: account.url, token: async () => credential }).listSpaces(
+          options.deadlineMs === undefined ? undefined : { timeoutMs: options.deadlineMs },
+        );
+      } catch (error) {
+        throw foldListRefusal(error, account.url, Date.now() - started);
+      }
+    });
+    return spaces.map(accountSpaceOf);
   },
 };

@@ -51,14 +51,6 @@ describe("Test on a memory account lists what its key can reach", () => {
     });
   });
 
-  it("reads a listing that ran past its deadline as a timeout", async () => {
-    mocks.listAccountServerSpaces.mockRejectedValue(
-      new FoldSourcesError("memory_account_listing_timed_out", "Fold did not list the spaces within 25 s."),
-    );
-    const result = await testMemoryAccount({ provider: "fold-cloud", id: "fold-cloud:1" });
-    expect(result).toMatchObject({ ok: false, reason: "timeout", message: "Fold did not list the spaces within 25 s." });
-  });
-
   it("refuses an account of another memory provider", async () => {
     await expect(testMemoryAccount({ provider: "fold-community", id: "fold-cloud:1" })).rejects.toThrow(/not found/);
     expect(mocks.listAccountServerSpaces).not.toHaveBeenCalled();

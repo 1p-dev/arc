@@ -1,6 +1,6 @@
 import { foldSourcesRefusal } from "../../knowledge/fold-sources/store-errors.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
-import { MEMORY_ACCOUNTS_FAULT_CODE, withRefusalLog } from "./memory-accounts-log.js";
+import { MEMORY_ACCOUNTS_REFUSALS, withRefusalLog } from "./refusal-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -18,12 +18,12 @@ import type { GatewayRequestHandlers } from "./types.js";
  * call: an agent reaching it over the loopback is refused, and copies on the
  * card (`memory_accounts action=copy_to_fold`).
  *
- * Every refusal is logged once with its code (`memory-accounts-log.ts`).
+ * Every refusal is logged once with its code (`refusal-log.ts`).
  */
 
 function rpcError(error: unknown): Record<string, unknown> {
   // A page never shows a code: a store refusal comes back as its sentence (`store-errors.ts`).
-  const refusal = foldSourcesRefusal(error, MEMORY_ACCOUNTS_FAULT_CODE);
+  const refusal = foldSourcesRefusal(error, MEMORY_ACCOUNTS_REFUSALS.faultCode);
   return {
     error: refusal.code,
     message: refusal.message,
@@ -209,4 +209,4 @@ const handlers: GatewayRequestHandlers = {
   },
 };
 
-export const memoryAccountsHandlers: GatewayRequestHandlers = withRefusalLog(handlers);
+export const memoryAccountsHandlers: GatewayRequestHandlers = withRefusalLog(handlers, MEMORY_ACCOUNTS_REFUSALS);

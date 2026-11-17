@@ -10,6 +10,7 @@
 
 import { FoldSpacesError } from "../fold-spaces/client.js";
 import { isFoldSpaceId } from "../fold-spaces/wire.js";
+import { foldAnswerDetails, foldAnswerWords, foldUnavailableRefusal, isFoldUnavailable } from "./fold-unavailable.js";
 import { FoldSourcesError } from "./types.js";
 
 export const FOLD_SOURCE_BACKENDS = ["fold", "fold-spaces"] as const;
@@ -60,7 +61,7 @@ export function foldSpaceProbeError(error: unknown): FoldSourcesError {
       "Arc could not reach Fold at that address. Check the query address.",
     );
   }
-  const details = { foldCode: error.code, ...(error.detail ? { foldDetail: error.detail } : {}) };
+  const details = { ...foldAnswerDetails(error), ...(error.detail ? { foldDetail: error.detail } : {}) };
   switch (error.code) {
     case "unauthorised":
       return new FoldSourcesError(
@@ -84,9 +85,12 @@ export function foldSpaceProbeError(error: unknown): FoldSourcesError {
     case "busy":
       return new FoldSourcesError("fold_space_busy", "Fold is busy. Try again in a minute.", details);
     default:
+      if (isFoldUnavailable(error)) {
+        return foldUnavailableRefusal(error, "the fold space could not be checked", { details });
+      }
       return new FoldSourcesError(
         "fold_space_unavailable",
-        "Arc could not open that fold space. Fold answered with an error.",
+        `Arc could not open that fold space. ${foldAnswerWords(error)}.`,
         details,
       );
   }

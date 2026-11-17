@@ -1,20 +1,40 @@
 /**
  * What a failed listing of a token's spaces tells the person adding or testing
- * a Fold account: Fold's own answer when it gave one, the status alone when
- * something in front of Fold answered for it, and why Fold could not be reached
- * otherwise. Each case has its own code, and Fold's code, the status and how
- * long the call took ride in the details for the log (mai, 17 Nov 2026: four
- * adds failed after 13.5 s each with one sentence that named none of them).
+ * a Fold account, each case with its own code and with Fold's code, the status
+ * and the time taken in the details for the log:
+ *
+ * - the token refused (`fold_space_token_refused`), or not allowed to list
+ *   (`fold_space_not_permitted`): a new token is needed;
+ * - Fold busy (`fold_space_busy`) or unavailable just now (`fold_unavailable`:
+ *   a 5xx of Fold's own such as `identity-unavailable`, or a 5xx, 429 or 408
+ *   something in front of Fold answered, or no answer in time): try again;
+ * - an answer that is not Fold's query part (`fold_query_address_wrong`: the
+ *   web app's page, the control address's refusal, a 404);
+ * - Fold not reached at all (`fold_space_unavailable`), with the network's cause.
+ *
+ * Only the listing's own failures come here; the Vault's pass through as
+ * they are. On mai (17 Nov 2026) four adds failed after 13.5 s each on Fold's
+ * `identity-unavailable`, and the sentence they got named none of this.
  */
 
 import { collectErrorGraphCandidates, extractErrorCode } from "../../infra/errors.js";
+import { GateTimeoutError } from "../../infra/request-gate.js";
 import { TimeoutError } from "../../infra/timeout.js";
+import {
+  FOLD_UNAVAILABLE_CODE,
+  foldAnswerDetails,
+  foldAnswerWords,
+  foldUnavailableRefusal,
+  isFoldUnavailable,
+} from "../../knowledge/fold-sources/fold-unavailable.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { FoldSpacesError } from "../../knowledge/fold-spaces/client.js";
 import { FoldSpacesShapeError } from "../../knowledge/fold-spaces/wire.js";
 
-/** Fold's refusal detail is the server's text: kept short in a sentence. */
-const DETAIL_MOST = 200;
+const NOT_LISTED = "the spaces this token reaches were not listed";
+
+/** Statuses Fold's own refusal gives a call that is not one of its query part's. */
+const NOT_THIS_ROUTE: ReadonlySet<number> = new Set([400, 404, 405]);
 
 /** Words for the network failures an address typed by hand meets most. */
 const UNREACHED: Readonly<Record<string, string>> = {
@@ -34,7 +54,7 @@ const UNREACHED: Readonly<Record<string, string>> = {
 };
 
 function seconds(ms: number): string {
-  return `${Math.max(1, Math.round(ms / 1000))} s`;
+  return ms < 10_000 ? `${(Math.max(0, ms) / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;
 }
 
 function networkCode(error: unknown): string | undefined {
@@ -47,10 +67,18 @@ function networkCode(error: unknown): string | undefined {
   return undefined;
 }
 
-function foldAnswer(error: FoldSpacesError, elapsedMs: number): FoldSourcesError {
-  const details = { foldCode: error.code, foldStatus: error.status, elapsedMs };
-  const detail = error.detail.trim().slice(0, DETAIL_MOST);
-  const answered = `${detail ? `${detail} ` : ""}(Fold's code ${error.code}, HTTP ${error.status}, after ${seconds(elapsedMs)})`;
+function wrongAddress(address: string, answered: string, details: Record<string, unknown>): FoldSourcesError {
+  return new FoldSourcesError(
+    "fold_query_address_wrong",
+    `${address} answered, but not as Fold's query address, so no spaces were listed (${answered}). Check the address: it is the one Fold's searches and reads go to, not Fold's web app or its control address.`,
+    details,
+  );
+}
+
+function fromFoldSpaces(error: FoldSpacesError, address: string, elapsedMs: number): FoldSourcesError {
+  const details = { ...foldAnswerDetails(error), elapsedMs };
+  const after = seconds(elapsedMs);
+  // A refused token, whether Fold said it or no token could be read to send.
   if (error.code === "unauthorised") {
     return new FoldSourcesError(
       "fold_space_token_refused",
@@ -58,12 +86,29 @@ function foldAnswer(error: FoldSpacesError, elapsedMs: number): FoldSourcesError
       details,
     );
   }
-  const later = error.status >= 500 || error.status === 429;
+  if (error.foldAnswered && error.code === "not-permitted") {
+    return new FoldSourcesError(
+      "fold_space_not_permitted",
+      `Fold does not let this token list spaces (${foldAnswerWords(error)}). Make a personal access token with the fold area.`,
+      details,
+    );
+  }
+  if (error.foldAnswered && (error.code === "busy" || error.code === "rate-limited")) {
+    return new FoldSourcesError(
+      "fold_space_busy",
+      `Fold is busy, so ${NOT_LISTED}. Try again in a minute. (${foldAnswerWords(error)}, after ${after}.)`,
+      details,
+    );
+  }
+  if (isFoldUnavailable(error)) {
+    return foldUnavailableRefusal(error, NOT_LISTED, { after, details: { elapsedMs } });
+  }
+  if (!error.foldAnswered || NOT_THIS_ROUTE.has(error.status)) {
+    return wrongAddress(address, foldAnswerWords(error), details);
+  }
   return new FoldSourcesError(
-    error.code === "busy" || error.code === "rate-limited" ? "fold_space_busy" : "fold_spaces_not_listed",
-    `Fold did not list the spaces this token reaches. It answered: ${answered}.${
-      later ? " That is on Fold's side: try again in a minute." : ""
-    }`,
+    "fold_spaces_not_listed",
+    `Fold did not list the spaces this token reaches (${foldAnswerWords(error)}, after ${after}).`,
     details,
   );
 }
@@ -73,27 +118,16 @@ export function foldListRefusal(error: unknown, address: string, elapsedMs: numb
   if (error instanceof FoldSourcesError) {
     return error;
   }
-  if (error instanceof FoldSpacesError && error.foldAnswered) {
-    return foldAnswer(error, elapsedMs);
+  if (error instanceof FoldSpacesError) {
+    return fromFoldSpaces(error, address, elapsedMs);
   }
-  if (error instanceof FoldSpacesError && error.status >= 500) {
-    return new FoldSourcesError(
-      "fold_spaces_no_answer",
-      `Fold's query address, ${address}, answered HTTP ${error.status} after ${seconds(elapsedMs)} with no answer from Fold itself, so the token's spaces were not listed. Fold's query part failed or ran out of time on its side: try again in a minute.`,
-      { foldStatus: error.status, elapsedMs },
-    );
+  if (error instanceof FoldSpacesShapeError) {
+    return wrongAddress(address, "its answer was not a list of spaces", { elapsedMs });
   }
-  if (error instanceof FoldSpacesError || error instanceof FoldSpacesShapeError) {
+  if (TimeoutError.is(error) || error instanceof GateTimeoutError) {
     return new FoldSourcesError(
-      "fold_query_address_wrong",
-      `${address} answered${error instanceof FoldSpacesError ? ` HTTP ${error.status}` : ""}, but not as Fold's query address, so no spaces were listed. Check the address: it is the one Fold's searches and reads go to, not Fold's web app or its control address.`,
-      { ...(error instanceof FoldSpacesError ? { foldStatus: error.status } : {}), elapsedMs },
-    );
-  }
-  if (TimeoutError.is(error)) {
-    return new FoldSourcesError(
-      "fold_spaces_no_answer",
-      `Fold did not answer at ${address} within ${seconds(error.timeoutMs)}, so the token's spaces were not listed. Try again in a minute.`,
+      FOLD_UNAVAILABLE_CODE,
+      `Fold is unavailable just now, so ${NOT_LISTED}. Try again in a minute. (No answer from ${address} after ${seconds(elapsedMs)}.)`,
       { elapsedMs },
     );
   }

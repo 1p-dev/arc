@@ -129,6 +129,22 @@ describe("a limit or a busy Fold that names a wait", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it.each(["identity-unavailable", "access-unavailable"])(
+    "does not ask again on Fold's %s: Fold already waited for 1p-platform twice inside the call",
+    async (code) => {
+      const { client, calls } = clientOver([
+        { status: 503, body: { error: code, detail: "" }, headers: { "retry-after": "0" } },
+        { body: { results: [hit] } },
+      ]);
+      await expect(client.search("team-notes", { query: "q", limit: 5 })).rejects.toMatchObject({
+        code,
+        status: 503,
+        foldAnswered: true,
+      });
+      expect(calls).toHaveLength(1);
+    },
+  );
+
   it("does not repeat a failure that names no wait", async () => {
     const { client, calls } = clientOver([{ status: 503, body: { error: "embedding-unavailable", detail: "" } }]);
     await expect(client.search("team-notes", { query: "q", limit: 5 })).rejects.toMatchObject({ status: 503 });
