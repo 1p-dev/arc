@@ -35,7 +35,15 @@ async function open(page: Page, url: string, ready: (page: Page) => Locator = (p
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(url);
-  await expect(ready(page)).toBeVisible({ timeout: 15_000 });
+  try {
+    await expect(ready(page)).toBeVisible({ timeout: 15_000 });
+  } catch (error) {
+    // What the page shows instead, and what it threw, so a failure says why.
+    const shown = (await page.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 800);
+    throw new Error(`${url}: not ready. Page errors: ${errors.join(" | ") || "none"}. The page shows: ${shown}`, { cause: error });
+  }
+  // The project is known once the readout says so: New waits for it, and a press before it would be put nowhere.
+  await expect(page.locator("[data-gallery-scope]")).not.toHaveText("");
   return errors;
 }
 

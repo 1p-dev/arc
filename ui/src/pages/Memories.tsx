@@ -349,7 +349,7 @@ export default function Memories() {
   const gw = useContext(GatewayContext);
   const navigate = useNavigate();
   const foldApi = useFoldApi();
-  const startNewSpace = useNewMemorySpace();
+  const newSpace = useNewMemorySpace();
   const systems = useMemorySystemList();
   const accounts = useMemoryAccounts();
   const {
@@ -571,7 +571,7 @@ export default function Memories() {
               <span className="hidden sm:inline">Trash</span>
             </Button>
             {emptyHasNew ? null : (
-              <Button ref={headerNewRef} size="sm" onClick={startNewSpace} className="px-2 sm:px-3 h-8 sm:h-9">
+              <Button ref={headerNewRef} size="sm" onClick={newSpace.start} disabled={newSpace.busy} className="px-2 sm:px-3 h-8 sm:h-9">
                 <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 sm:mr-2" />
                 <span className="text-xs sm:text-sm">New</span>
               </Button>
@@ -587,7 +587,7 @@ export default function Memories() {
             makes
             actions={(
               <>
-                <Button size={EMPTY_STATE_BUTTON_SIZE} onClick={startNewSpace}>
+                <Button size={EMPTY_STATE_BUTTON_SIZE} onClick={newSpace.start} disabled={newSpace.busy}>
                   <Plus aria-hidden className="h-4 w-4" />
                   New Memory Space
                 </Button>

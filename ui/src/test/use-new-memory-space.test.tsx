@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const mocks = vi.hoisted(() => ({
-  project: { enabled: true, allProjects: false, scopeProjectId: "p-garden" as string | undefined, setSelectedProjectId: vi.fn() },
+  project: { enabled: true, ready: true, allProjects: false, scopeProjectId: "p-garden" as string | undefined, setSelectedProjectId: vi.fn() },
   assignInitial: vi.fn(),
   toastError: vi.fn(),
 }));
@@ -33,8 +33,8 @@ import {
 } from "@/hooks/useNewMemorySpace";
 
 function NewButton() {
-  const startNewSpace = useNewMemorySpace();
-  return <button type="button" onClick={() => void startNewSpace()}>New</button>;
+  const { start, busy } = useNewMemorySpace();
+  return <button type="button" disabled={busy} onClick={() => void start()}>New</button>;
 }
 
 /** Where the router ends up, with the state the destination was given. */
@@ -58,6 +58,7 @@ const landed = () => JSON.parse(screen.getByTestId("where").textContent ?? "{}")
 
 beforeEach(() => {
   mocks.project.enabled = true;
+  mocks.project.ready = true;
   mocks.project.allProjects = false;
   mocks.project.scopeProjectId = "p-garden";
   mocks.project.setSelectedProjectId.mockReset();
@@ -89,16 +90,42 @@ describe("New on the Memories page", () => {
   });
 
   it("leaves the chat out of any project under All projects, and when projects are off", async () => {
-    for (const set of [() => { mocks.project.allProjects = true; mocks.project.scopeProjectId = undefined; }, () => { mocks.project.enabled = false; }]) {
-      set();
+    // Each case sets the whole scope, so a guard left out of the hook shows: projects off still carries a project id here.
+    const cases = [
+      { enabled: true, allProjects: true, scopeProjectId: undefined },
+      { enabled: false, allProjects: false, scopeProjectId: "p-garden" },
+    ];
+    for (const scope of cases) {
+      Object.assign(mocks.project, scope);
       mocks.assignInitial.mockClear();
       renderPage();
       fireEvent.click(screen.getByRole("button", { name: "New" }));
       await waitFor(() => expect(screen.getByTestId("where")).toBeInTheDocument());
-      expect(mocks.assignInitial).not.toHaveBeenCalled();
+      expect(mocks.assignInitial, JSON.stringify(scope)).not.toHaveBeenCalled();
       expect(landed().state.kickoff.skills).toEqual([NEW_MEMORY_SPACE_SKILL]);
       cleanup();
     }
+  });
+
+  it("waits until the project scope is known, so the chat is not started outside the project the operator chose", () => {
+    mocks.project.ready = false;
+    renderPage();
+    expect(screen.getByRole("button", { name: "New" })).toBeDisabled();
+  });
+
+  it("starts one chat for a double press: the button is off while the first is being put in its project", async () => {
+    let assigned!: () => void;
+    mocks.assignInitial.mockReturnValue(new Promise<void>((resolve) => { assigned = resolve; }));
+    renderPage();
+    const button = screen.getByRole("button", { name: "New" });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toBeDisabled());
+    fireEvent.click(button);
+    expect(mocks.assignInitial).toHaveBeenCalledTimes(1);
+
+    await act(async () => assigned());
+    await waitFor(() => expect(screen.getByTestId("where")).toBeInTheDocument());
+    expect(mocks.assignInitial).toHaveBeenCalledTimes(1);
   });
 
   it("says so and stays on the page when the chat cannot be put in its project", async () => {
@@ -110,7 +137,8 @@ describe("New on the Memories page", () => {
 
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith("project_archived"));
     expect(screen.queryByTestId("where")).toBeNull();
-    expect(screen.getByRole("button", { name: "New" })).toBeInTheDocument();
+    // The press can be made again once the first has failed.
+    expect(screen.getByRole("button", { name: "New" })).toBeEnabled();
   });
 
   it("pins a skill the runtime ships", () => {

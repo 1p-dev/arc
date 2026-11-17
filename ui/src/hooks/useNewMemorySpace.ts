@@ -6,7 +6,7 @@
 // operator's first message already sent, and main answers with its first question. It used to copy a prompt to
 // the clipboard and drop the operator on the blank home chat, which read as "does nothing, just returns to
 // homepage" (Frank, 17 Nov 2026). The one way a surface opens a chat for a job is `useStartChat`.
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { toast } from "sonner";
 
 import { useProject } from "@/contexts/ProjectContext";
@@ -17,15 +17,21 @@ export const NEW_MEMORY_SPACE_PROMPT = "I'd like to create a new Memory Space.";
 /** The skill pinned into that chat (runtime/assets/skills/memory-system); a test pins that it ships. */
 export const NEW_MEMORY_SPACE_SKILL = "memory-system";
 
-/** Returns `startNewSpace()`, which opens the chat, and says so with a toast when it cannot. */
-export function useNewMemorySpace(): () => Promise<void> {
+/**
+ * Returns `start()`, which opens the chat and says so with a toast when it cannot, and `busy`: true until the
+ * page's project scope is known (a chat started before that would not be put in the project the operator
+ * chose) and while a start is under way (a second press would open a second chat). A button disables on it.
+ */
+export function useNewMemorySpace(): { start: () => Promise<void>; busy: boolean } {
   const startChat = useStartChat();
-  const { enabled, allProjects, scopeProjectId } = useProject();
+  const { enabled, ready, allProjects, scopeProjectId } = useProject();
+  const [starting, setStarting] = useState(false);
   // A chosen project is where the chat, and so the Space it makes, belongs. Under All projects the chat is
-  // not put in one: the skill asks whether the Space is for one project or for everywhere.
+  // not put in one, so the runtime files it under the Default Project, and the Space follows its chat.
   const projectId = enabled && !allProjects ? scopeProjectId : undefined;
 
-  return useCallback(async () => {
+  const start = useCallback(async () => {
+    setStarting(true);
     try {
       await startChat({
         prompt: NEW_MEMORY_SPACE_PROMPT,
@@ -35,6 +41,10 @@ export function useNewMemorySpace(): () => Promise<void> {
       });
     } catch (error) {
       toast.error(error instanceof Error && error.message ? error.message : "Could not start the new Memory Space chat.");
+      setStarting(false);
     }
+    // On success the page is left for the chat, so there is nothing to put back.
   }, [projectId, startChat]);
+
+  return { start, busy: starting || !ready };
 }
