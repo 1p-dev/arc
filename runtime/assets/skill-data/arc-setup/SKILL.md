@@ -61,7 +61,7 @@ Building
 - [ ] Each division's folder primed (`arc-record`): its README, goal, roles and each position's directive naming the memory spaces it saves to and searches, and the plan as the interview left it; each division's memory space made on the main agent (`memory_system_create`)
 - [ ] Agents that had to be designed created, each with a memory of its own
 - [ ] The operator's standing word in `managers.md` and `workers.md`, each absent or very short: their tone, what they keep, and the model plan
-- [ ] `ARC.md`: the repos, the arc's memory space, each division's line, the ombudsman's label, and how the arc reaches them
+- [ ] `ARC.md`: the repos, the arc's memory space, each division's line, the ombudsman's label, and how the arc reaches them; where colleagues work on it, the name the arc's team goes by
 
 Handing over
 - [ ] A notification prepared that opens the management chat (`operator_open_chat`)

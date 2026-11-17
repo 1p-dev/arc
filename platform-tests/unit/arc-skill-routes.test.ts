@@ -414,11 +414,11 @@ describe("arc skill routes", () => {
       );
     });
 
-    it("stages only its own files, and names the person and the task in a commit", () => {
+    it("stages only its own files, and names its team, or else the person, and the task in a commit", () => {
       pins(
         "skill-data/arc-record",
         "- [ ] Only your own files staged, by path: every session of the arc shares one clone, and a wide add commits another's half-written work",
-        "- [ ] The name of the person whose arc this is and the task's id in the message, since a session's name means nothing in a colleague's arc",
+        "- [ ] The name the arc goes by and the task's id in the message: its team's name in `ARC.md` where it has remote teams, otherwise the person whose arc it is, since a session's name means nothing in a colleague's arc",
       );
     });
   });
