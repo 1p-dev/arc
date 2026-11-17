@@ -8,7 +8,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { scanProcessesForMaterialDirs } from "./material-proc-scan.js";
-import { settleVaultMaterialScans, sweepStaleVaultMaterialDirs, type VaultMaterialSweepDeps } from "./material-sweep.js";
+import {
+  settleVaultMaterialScans,
+  sweepStaleVaultMaterialDirs,
+  type VaultMaterialSweepDeps,
+} from "./material-sweep.js";
 
 // The helper, and so the sweep, runs on Linux only.
 const linuxOnly = describe.skipIf(process.platform !== "linux");
