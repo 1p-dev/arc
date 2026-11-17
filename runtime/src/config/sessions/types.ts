@@ -69,6 +69,22 @@ export type SessionAcpIdentity = {
   reconcile?: SessionAcpIdentityReconcile;
 };
 
+/**
+ * Why a harness session waits, and until when: every account it may use is
+ * resting, so its turn was cut off and the first reset is the earliest it can
+ * carry on. One record for the lane that notices the limit and writes it
+ * (`AcpSessionManager.recordWait`) and the heartbeat that resumes the session
+ * past `until` (`gateway/harness-heartbeat.ts`). It is read through
+ * `harnessWaitOf` (`acp/harness-wait.ts`), never field by field.
+ */
+export type SessionAcpWaiting = {
+  /** When the first account is usable again, in ms since the epoch. */
+  until: number;
+  /** When the wait began. */
+  since: number;
+  reason: "all-accounts-resting";
+};
+
 export type SessionAcpMeta = {
   backend: string;
   agent: string;
@@ -80,6 +96,12 @@ export type SessionAcpMeta = {
   state: "idle" | "running" | "error";
   lastActivityAt: number;
   lastError?: string;
+  /**
+   * Set while the session waits for an account to reset (`SessionAcpWaiting`),
+   * beside the `idle` or `error` state its cut turn left. The next state
+   * write drops it: that write is the next turn starting, which ends the wait.
+   */
+  waiting?: SessionAcpWaiting;
   /**
    * The model the agent reports as current for this session, as the ACP
    * runtime's status last stated it (acpx's current model id). It is in the

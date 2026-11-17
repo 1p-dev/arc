@@ -15,6 +15,7 @@ import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { ensureHarnessKeyFiles, releaseHarnessKeyFiles } from "../../vault/harness-key-files.js";
 import { readHarnessKeyRefs, type HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import { harnessManagerName } from "../harness-manager.js";
+import { buildHarnessWait } from "../harness-wait.js";
 import { requireAcpBackendWhenReady } from "../runtime/backend-startup.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import type { AcpRuntimeBackend } from "../runtime/registry.js";
@@ -203,6 +204,41 @@ export class AcpSessionManager {
     }
     activeTurn.abortController.abort(makeAbortReason("manager_stop"));
     return true;
+  }
+
+  /**
+   * Does this process hold a turn for the session: one running now, or one
+   * waiting in its queue to start? A row that says `running` while this is
+   * false has lost its turn (a crash, a kill, a restart that resumed nothing);
+   * the heartbeat reads that (`gateway/harness-heartbeat.ts`). It only reads:
+   * a live turn is never cut or resumed on the strength of this.
+   */
+  hasLiveTurn(sessionKey: string): boolean {
+    const actorKey = normalizeActorKey(sessionKey);
+    return this.activeTurnBySession.has(actorKey) || this.actorQueue.getPendingCountForSession(actorKey) > 0;
+  }
+
+  /**
+   * Record that the session waits for an account to reset (`acp/harness-wait.ts`),
+   * beside the state its cut turn left. False when the session has no ACP
+   * record. The next state write drops it.
+   */
+  async recordWait(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    until: number;
+    now?: number;
+  }): Promise<boolean> {
+    const waiting = buildHarnessWait({ until: params.until, now: params.now ?? Date.now() });
+    const written = await this.writeSessionMeta({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      mutate: (current, entry) => {
+        const base = current ?? entry?.acp;
+        return entry && base ? { ...base, waiting } : null;
+      },
+    });
+    return written !== null;
   }
   private readonly turnLatencyStats: TurnLatencyStats = {
     completed: 0,
@@ -2037,6 +2073,9 @@ export class AcpSessionManager {
         if (!base) {
           return null;
         }
+        // Rebuilt field by field, so a `waiting` record (`acp/harness-wait.ts`)
+        // is dropped by any state write: the next write is a turn starting, and
+        // that ends the wait.
         const next: SessionAcpMeta = {
           backend: base.backend,
           agent: base.agent,
