@@ -12,6 +12,11 @@
  * where it names is refused (`agent-key.ts`). Using a paying account
  * automatically is the operator's yes on a card. Main and owner only; a
  * sandboxed agent is refused.
+ *
+ * Migrating one of the instance's Memory Spaces to another provider is here
+ * too (`copy_plan`, `copy_start`, `copy_status`, the page methods' three
+ * steps), since the migration also lists accounts and connects the new space:
+ * one tool for the whole of it, which the memory-migration skill drives.
  */
 
 import { phraseCanBill } from "../../canon/billing-phrase.js";
@@ -27,7 +32,7 @@ import {
   requireStoredMemoryAccount,
 } from "../../memory-providers/accounts/views.js";
 import { agentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
-import { copyStatus, copyToProvider } from "./memory-accounts-copy.js";
+import { copyPlan, copyStart, copyStatus } from "./memory-accounts-copy.js";
 import { listMembers, removeMember, setMember } from "./memory-accounts-members.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
@@ -49,7 +54,8 @@ const ACTIONS = [
   "members",
   "set_member",
   "remove_member",
-  "copy_to_fold",
+  "copy_plan",
+  "copy_start",
   "copy_status",
 ] as const;
 type Action = (typeof ACTIONS)[number];
@@ -211,8 +217,10 @@ async function run(action: Action, ctx: MemoryAccountsToolContext, agentId: stri
       );
     case "remove_member":
       return await removeMember(params);
-    case "copy_to_fold":
-      return await copyToProvider(
+    case "copy_plan":
+      return await copyPlan(params);
+    case "copy_start":
+      return await copyStart(
         {
           agentId,
           ...(typeof ctx.sessionKey === "string" ? { sessionKey: ctx.sessionKey } : {}),
@@ -241,7 +249,7 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
       "action=update (source, projects, everyProject, access). action=use_automatically (account, reason: one sentence): an account that can bill asks the operator on a card in this chat, showing what it is used for, how it bills and what leaves the instance, and nothing changes until Allow; never move it up any other way. " +
       "action=set_place (account, place: when-picked) moves one down, which is yours to do; say you did. action=test (account): lists what the key reaches, as Test on the Accounts page. action=disconnect (source): nothing at the provider is deleted. action=remove (account). " +
       "MEMBERS of a space its provider shares itself (Fold), by source (a connected memory) or account and space: action=members lists who holds it at what level; action=set_member (person: a 1p id, email, team or organisation: true; level: Viewer, Contributor, Editor or Admin; reason) gives or raises a level only after the operator's Allow on a card, which says who pays, and moves a level down at once; action=remove_member takes every grant away at once. Report a change you made without a card. Sharing is usually done on the space's Members tab in Fold; a person not in the organisation is invited in 1p's console first; the account's holder must be the space's Admin. " +
-      "COPY TO FOLD: action=copy_to_fold (space: a Memory Space's slug, account: the Fold account, target: a space there; left out, the space a copy that did not finish was filling, else a new one, and fresh: true for a new one anyway, projects or everyProject: where the new space is used, reason) shows the operator a card with the files, their size and what leaves; nothing leaves before Allow. The files go as Fold takes them (notes to inbox/, the rest to reference/), each with stored secrets masked; Fold's sleep files them after. The new space is connected and used by itself; the original is unchanged. action=copy_status (space) says how it goes, and asking again after a stop picks up where it stopped. " +
+      "MIGRATE A MEMORY SPACE to another provider (the memory-migration skill has the steps), by space (a Memory Space's slug) and account (one that takes a copy): action=copy_plan says what would go, its size, what stays behind and why, and where it lands (a new space, the one an unfinished copy was filling, or target: one of the account's spaces), sending nothing. action=copy_start (projects or everyProject: where the new space is used, usually the original's; target; fresh: true for a new space even after an unfinished copy; reason) puts it to the operator on a card in this chat, and nothing leaves before Allow; the end, or a restart that cut it off, is reported back into this chat. A target another source already reaches here is refused before anything is sent. action=copy_status (space) follows it: sent, skipped (already there), received, refused with the provider's reason. Starting again picks up where it stopped. The new space is connected and used by itself; the original is unchanged. " +
       "For a repository or documents on a Fold server rather than a memory, use fold_sources. Main and owner only.",
     parameters: {
       type: "object",
@@ -268,18 +276,25 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
         space: {
           type: "string",
           description:
-            "connect, members, set_member, remove_member: the space's id at the provider. copy_to_fold, copy_status: the Memory Space's slug.",
+            "connect, members, set_member, remove_member: the space's id at the provider. copy_plan, copy_start, copy_status: the Memory Space's slug.",
         },
         title: { type: "string", description: "connect: what it is called here; its own title when left out." },
-        projects: { type: "array", items: { type: "string" }, description: "connect, update: project ids." },
-        everyProject: { type: "boolean", description: "connect, update: every project uses it." },
+        projects: {
+          type: "array",
+          items: { type: "string" },
+          description: "connect, update, copy_start: project ids.",
+        },
+        everyProject: { type: "boolean", description: "connect, update, copy_start: every project uses it." },
         access: { type: "string", enum: ["use", "update"], description: "connect, update: use, or use and update." },
         source: {
           type: "string",
           description: "update, disconnect, members, set_member, remove_member: the connected memory's source id.",
         },
         place: { type: "string", enum: ["when-picked"], description: "set_place: only down, to when-picked." },
-        reason: { type: "string", description: "use_automatically, set_member: why, one sentence for the card." },
+        reason: {
+          type: "string",
+          description: "use_automatically, set_member, copy_start: why, one sentence for the card.",
+        },
         person: { type: "string", description: "set_member, remove_member: the person's 1p id." },
         email: { type: "string", description: "set_member: the email the organisation lists for them." },
         team: { type: "string", description: "set_member, remove_member: the team's id on 1p." },
@@ -288,11 +303,12 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
         target: {
           type: "string",
           description:
-            "copy_to_fold: a space at the provider to copy into. Left out: the space a copy that did not finish was filling, else a new one.",
+            "copy_plan, copy_start: a space at the provider to copy into. Left out: the space a copy that did not finish was filling, else a new one.",
         },
         fresh: {
           type: "boolean",
-          description: "copy_to_fold: true makes a new space even when a copy that did not finish could be picked up.",
+          description:
+            "copy_plan, copy_start: true plans and makes a new space even when a copy that did not finish could be picked up.",
         },
       },
       required: [],

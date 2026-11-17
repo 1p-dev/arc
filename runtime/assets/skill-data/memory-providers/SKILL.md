@@ -1,7 +1,7 @@
 ---
 name: memory-providers
 parent: memory-router
-description: "Memory kept by a provider other than this instance's own Memory Spaces: Fold (1p's cloud memory, fold spaces) and a Fold Community server the operator runs, added as memory accounts and connected to projects as Use or Use and update. The guide to the memory_accounts tool: adding an account from chat with the key from the Vault, the spaces it reaches with the level held and who pays, connecting them, a space connected once, using a paying account automatically on a card, a fold space's members through Fold, and copying an instance space to Fold. Load when the operator asks to add Fold or a Fold server, connect a fold space or a Fold project, why a connected memory was not searched, what leaves the instance, or what a memory account costs."
+description: "Memory kept by a provider other than this instance's own Memory Spaces: Fold (1p's cloud memory, fold spaces) and a Fold Community server the operator runs, added as memory accounts and connected to projects as Use or Use and update. The guide to the memory_accounts tool: adding an account from chat with the key from the Vault, the spaces it reaches with the level held and who pays, connecting them, a space connected once, using a paying account automatically on a card, a fold space's members through Fold, and migrating an instance space to Fold (memory-migration has the run). Load when the operator asks to add Fold or a Fold server, connect a fold space or a Fold project, why a connected memory was not searched, what leaves the instance, or what a memory account costs."
 tags: [memory, memory-providers, memory-account, memory_accounts, fold, fold-cloud, fold-spaces, fold-space, fold-community, connect, connected-once, accounts, billing, only-when-you-pick-it, pay-per-use, card, vault, search, save, share, sharing, members, member, viewer, contributor, editor, admin, migrate, copy, copy-to-fold]
 metadata:
   player-one:
@@ -53,11 +53,9 @@ When the operator asks you to, `memory_accounts` calls Fold's own member operati
 
 Fold checks that the account's holder is an Admin of the space, and says so when not; pass that on with the level the account holds. A person not yet in the operator's organisation is invited in 1p's console first, then given the level. A team or the whole organisation answers "not yet" until 1p can hold those grants: give people their levels one by one. Who may use a space on this instance stays Arc's own rule, which Fold's level only narrows.
 
-## Copying a space to Fold
+## Migrating a space to Fold
 
-A space on this instance cannot be switched to shared: a space that should be shared lives at Fold, and an existing one's files are copied into one there. Copying is all Arc does; Fold's sleep files the notes afterwards, and the original is never changed.
-
-When the operator asks to move or share an instance space, `memory_accounts action=copy_to_fold` with the space's slug, the Fold account, and where the new space is used (the original's projects, usually, from `memory_system_get`). The operator gets a card naming the files, their size and what leaves the instance; nothing leaves before Allow. Notes go to Fold's inbox and the rest to its reference folder, each with stored secrets masked. Tell the operator what stays behind (`left`: the recall index, Engram's notes file, the space's own settings) and why. `copy_status` says how it goes, and says `interrupted` when the instance restarted while it ran. Asking again picks up a copy that did not finish in the space it was filling, and the card names that space; `fresh: true` makes a new space instead, for example when the one it was filling is gone. When it is done, the new space is connected and used by itself, since the card was its yes. Offer to move the original's projects and agents to it; retiring the original is the operator's. The operator can also start the same copy themselves from the **Copy to Fold** button in the header of the space's page on the Memories page (the `ui-memories` skill describes the dialog); an agent never starts it from there.
+A space on this instance is not switched to shared: a space that should be shared lives at Fold, and an existing one's files are copied into one there with `copy_plan`, `copy_start` (the operator's card) and `copy_status`. Load `memory-migration` for the whole run: the plan in plain words, the card, the end reported back into the chat, picking up a copy that stopped and using the new space in more projects.
 
 ## Accounts
 
