@@ -188,7 +188,7 @@ describe("a replacement by label takes the division the position led", () => {
       caller: "test",
       sessionKeys: [NEW_LEAD],
       mutate: (store) => {
-        store[NEW_LEAD] = { ...store[NEW_LEAD]!, arcTeamsLed: undefined };
+        store[NEW_LEAD] = { ...store[NEW_LEAD], arcTeamsLed: undefined };
       },
     });
 
@@ -208,7 +208,7 @@ describe("a replacement by label takes the division the position led", () => {
       caller: "test",
       sessionKeys: [OLD_LEAD],
       mutate: (store) => {
-        store[OLD_LEAD] = { ...store[OLD_LEAD]!, status: "running", abortedLastRun: false };
+        store[OLD_LEAD] = { ...store[OLD_LEAD], status: "running", abortedLastRun: false };
       },
     });
 
