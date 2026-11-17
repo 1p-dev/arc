@@ -49,11 +49,7 @@ async function legal(): Promise<Team> {
     await createTeam(
       {
         name: "Legal",
-        members: [
-          { agentId: "lead", role: "manager" },
-          { agentId: "scout" },
-          { agentId: "nova" },
-        ],
+        members: [{ agentId: "lead", role: "manager" }, { agentId: "scout" }, { agentId: "nova" }],
       },
       deps,
     ),

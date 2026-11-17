@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { resolveTeamCaller } from "../agents/tools/teams/caller.js";
+import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { fetchWithSsrFGuard, type GuardedFetchOptions } from "../infra/net/fetch-guard.js";
 import { getTeam, mayReadTeam } from "../teams/read.js";
 import { TEAM_ID_PATTERN } from "../teams/types.js";

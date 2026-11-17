@@ -36,7 +36,12 @@ export function fitPanelTitle(raw: string, fallback: string): string {
   if (chars.length === 0) {
     return fallback;
   }
-  return chars.length > PANEL_TITLE_MAX ? `${chars.slice(0, PANEL_TITLE_MAX - 1).join("").trimEnd()}…` : chars.join("");
+  return chars.length > PANEL_TITLE_MAX
+    ? `${chars
+        .slice(0, PANEL_TITLE_MAX - 1)
+        .join("")
+        .trimEnd()}…`
+    : chars.join("");
 }
 
 /**

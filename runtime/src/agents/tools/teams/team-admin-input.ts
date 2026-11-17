@@ -82,8 +82,7 @@ export const TEAM_ADMIN_PARAMETERS = {
       type: "array",
       maxItems: MEMBERS_FLOOD,
       items: MEMBER_ITEM,
-      description:
-        "create: the first members, each with agent_id and any of role, title, summary, description.",
+      description: "create: the first members, each with agent_id and any of role, title, summary, description.",
     },
     agent_id: {
       ...ID,

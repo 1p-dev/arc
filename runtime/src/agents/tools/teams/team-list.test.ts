@@ -192,7 +192,11 @@ describe("team_list", () => {
 });
 
 describe("team_list shows a team to the person", () => {
-  const quiet: PanelNotices = { record: () => undefined, flushAll: async () => undefined, recordSaved: () => undefined };
+  const quiet: PanelNotices = {
+    record: () => undefined,
+    flushAll: async () => undefined,
+    recordSaved: () => undefined,
+  };
   let panels: PanelsService;
 
   beforeEach(() => {
@@ -215,7 +219,13 @@ describe("team_list shows a team to the person", () => {
     const first = await show({ team_id: legalId, show: "tab" });
     expect(first).toMatchObject({ team: { id: legalId }, shown: "tab", tabId: "t1" });
     expect(panels.get(chatOf("scout")).state.tabs).toEqual([
-      expect.objectContaining({ id: "t1", kind: "team", title: "Legal", source: { teamId: legalId }, openedBy: "agent" }),
+      expect.objectContaining({
+        id: "t1",
+        kind: "team",
+        title: "Legal",
+        source: { teamId: legalId },
+        openedBy: "agent",
+      }),
     ]);
     expect(await show({ team_id: legalId, show: "tab" })).toMatchObject({ shown: "tab", tabId: "t1" });
     expect(panels.get(chatOf("scout")).state.tabs).toHaveLength(1);
@@ -258,9 +268,18 @@ describe("team_list shows a team to the person", () => {
         await panels.open({ sessionKey: chatOf("scout"), kind: "team", title: "X", source: { teamId }, opener: agent }),
       ).toMatchObject({ ok: false, code: "invalid_source" });
     }
-    const sandboxed = { actor: "agent" as const, workspace: { agentId: "main", sessionKey: chatOf("scout"), sandboxed: true } };
+    const sandboxed = {
+      actor: "agent" as const,
+      workspace: { agentId: "main", sessionKey: chatOf("scout"), sandboxed: true },
+    };
     expect(
-      await panels.open({ sessionKey: chatOf("scout"), kind: "team", title: "Legal", source: { teamId: legalId }, opener: sandboxed }),
+      await panels.open({
+        sessionKey: chatOf("scout"),
+        kind: "team",
+        title: "Legal",
+        source: { teamId: legalId },
+        opener: sandboxed,
+      }),
     ).toMatchObject({ ok: false, code: "access_denied" });
     // The operator reads every team, as on the Teams page.
     expect(

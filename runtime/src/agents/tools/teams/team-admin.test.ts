@@ -64,10 +64,7 @@ describe("team_admin create", () => {
     const { payload } = await call("main", {
       action: "create",
       name: "Legal",
-      members: [
-        { agent_id: "lead", role: "manager", title: "Head of legal" },
-        { agent_id: "scout" },
-      ],
+      members: [{ agent_id: "lead", role: "manager", title: "Head of legal" }, { agent_id: "scout" }],
     });
     const { team } = payload as TeamPayload;
     expect(team.projects).toEqual([{ id: salesId, name: "Sales" }]);

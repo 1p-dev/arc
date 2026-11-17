@@ -36,10 +36,7 @@ async function legal(): Promise<string> {
   const created = await call("teams.create", {
     name: "Legal",
     summary: "Contracts",
-    members: [
-      { agentId: "scout", role: "manager", title: "Lead reviewer" },
-      { agentId: "main" },
-    ],
+    members: [{ agentId: "scout", role: "manager", title: "Lead reviewer" }, { agentId: "main" }],
   });
   announced = [];
   return (created.result as { team: { id: string } }).team.id;
@@ -383,7 +380,10 @@ describe("the teams.* gateway methods", () => {
   it("take the reportsTo an older page still sends and drop it: a team has no reporting lines", async () => {
     const id = await legal();
     const set = await call("teams.member.set", { teamId: id, agentId: "main", reportsTo: "scout", title: "Clerk" });
-    expect(set.result).toMatchObject({ ok: true, team: { members: [{ agentId: "scout" }, { agentId: "main", title: "Clerk" }] } });
+    expect(set.result).toMatchObject({
+      ok: true,
+      team: { members: [{ agentId: "scout" }, { agentId: "main", title: "Clerk" }] },
+    });
     const created = await call("teams.create", { name: "Ops", members: [{ agentId: "main", reportsTo: null }] });
     expect(created.result).toMatchObject({ ok: true, team: { members: [{ agentId: "main" }] } });
     for (const answer of [set, created]) {

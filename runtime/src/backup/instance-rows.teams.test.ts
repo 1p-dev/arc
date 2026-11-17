@@ -197,7 +197,8 @@ describe("teams through a full restore's rows", () => {
 
     open("target.db");
     await insertDumps(dumps);
-    const column = () => getPlayerOneDb().prepare("SELECT agent_id, reports_to FROM team_members ORDER BY agent_id").all();
+    const column = () =>
+      getPlayerOneDb().prepare("SELECT agent_id, reports_to FROM team_members ORDER BY agent_id").all();
     expect(column()).toContainEqual({ agent_id: "scout", reports_to: "lead" });
     // Never read in the meantime: the team reads as it was made.
     expect(withoutProjects(team(getTeam({ id: LEGAL })))).toEqual(withoutProjects(legal));
