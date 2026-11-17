@@ -94,7 +94,7 @@ async function walk(
 export function readmeGuidance(readme: string, fallback: string): { title: string; purpose: string } {
   const lines = readme.split("\n");
   const heading = lines.findIndex((line) => /^#\s+\S/u.test(line));
-  const title = heading >= 0 ? lines[heading]!.replace(/^#\s+/u, "").trim() : fallback;
+  const title = heading >= 0 ? (lines[heading] ?? "").replace(/^#\s+/u, "").trim() : fallback;
   const purpose = lines
     .filter((_line, index) => index !== heading)
     .join("\n")

@@ -56,7 +56,7 @@ export function planFoldCopy(files: readonly CopyFile[]): ReturnType<CopyInPart[
           .join("\n")
           .trim();
       } else if (LEFT_AT_ROOT[rel]) {
-        left.push({ path: file.path, why: LEFT_AT_ROOT[rel]! });
+        left.push({ path: file.path, why: LEFT_AT_ROOT[rel] });
       } else {
         writes.push({ path: `reference/${rel}`, text: file.text });
       }
