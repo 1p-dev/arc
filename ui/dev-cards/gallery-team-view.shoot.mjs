@@ -41,8 +41,29 @@ function check(ok, message) {
   if (!ok) failures.push(message);
 }
 
+/** A pastel disc with the agent's first letter, for the faces the gateway would draw: nothing answers the avatar URLs here. */
+function avatarSvg(name) {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) % 360;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="hsl(${hash} 55% 82%)"/><text x="32" y="42" font-family="Arial, sans-serif" font-size="30" text-anchor="middle" fill="hsl(${hash} 35% 30%)">${name.charAt(0).toUpperCase()}</text></svg>`;
+}
+
+/** The runner has no Inter and no network: an ordinary sans stack reads closer to the app than its monospace fallback. */
+const SANS = 'body, button, input, textarea { font-family: "Liberation Sans", "DejaVu Sans", Arial, Helvetica, sans-serif !important; }';
+
 async function open(browser, [, width, height, touch], url) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 });
+  await context.route("**/__avatars__/**", (route) => {
+    const name = decodeURIComponent(new URL(route.request().url()).pathname.split("/").pop() ?? "a");
+    return route.fulfill({ status: 200, contentType: "image/svg+xml", body: avatarSvg(name) });
+  });
+  await context.addInitScript((css) => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = css;
+      document.head.appendChild(style);
+    });
+  }, SANS);
   const tab = await context.newPage();
   const errors = [];
   tab.on("pageerror", (error) => errors.push(String(error)));
@@ -157,6 +178,7 @@ for (const size of SIZES) {
 // Reduced motion: nothing grows in.
 {
   const context = await desktop.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  await context.route("**/__avatars__/**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: avatarSvg("a") }));
   const tab = await context.newPage();
   await tab.goto(`${base}/dev-cards/gallery-team-view.html?surface=tab&team=six&theme=light`, { waitUntil: "load", timeout: 120_000 });
   await tab.waitForSelector("[data-team-view]", { timeout: 60_000 });
