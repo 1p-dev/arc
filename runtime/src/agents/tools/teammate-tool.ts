@@ -186,6 +186,13 @@ const TeammateToolSchema = Type.Object({
       description: "start with harness only, and required there: the absolute path of the folder it works in.",
     }),
   ),
+  keys: Type.Optional(
+    Type.Array(Type.String({ minLength: 1, maxLength: 220 }), {
+      maxItems: 8,
+      description:
+        "start with harness only: Vault items it reads as files, each written vault:{id}. Each must be granted to the harness first (oc_vault access_request, access file, principalType harness); you never get the key.",
+    }),
+  ),
   among: Type.Optional(
     Type.Union([Type.Literal("team"), Type.Literal("my_teams"), Type.Literal("any")], {
       description:
@@ -247,11 +254,17 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         if (input.cwd !== undefined) {
           return jsonResult({ status: "error", error: "cwd goes with harness: the folder a harness works in." });
         }
-      } else if (input.harness !== undefined || input.cwd !== undefined) {
+        if (input.keys !== undefined) {
+          return jsonResult({
+            status: "error",
+            error: "keys go with harness: the Vault items a harness reads as files.",
+          });
+        }
+      } else if (input.harness !== undefined || input.cwd !== undefined || input.keys !== undefined) {
         // Only a start makes a harness; an existing one is reached by its key or label.
         return jsonResult({
           status: "error",
-          error: `${String(action)} does not accept harness or cwd: they start a harness, with action=start.`,
+          error: `${String(action)} does not accept harness, cwd or keys: they start a harness, with action=start.`,
         });
       } else if (action === "wait" && !namesARemoteTeammate(input.agentId)) {
         // ONLY FOR AN AGENT ON ANOTHER INSTANCE. The runtime also has a wait for

@@ -70,6 +70,73 @@ beforeEach(() => {
 /** The options a manager's turn hands the tool. */
 const TURN = { agentSessionKey: MANAGER, runId: "run-0", config: {} };
 
+describe("teammate start with harness: keys", () => {
+  const KEY = { itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "deploy token" };
+
+  it("records the keys on the new session, reports each variable and never a value", async () => {
+    const written: Array<{ sessionKey: string; keys: unknown }> = [];
+    const resolve = vi.fn(async () => ({ ok: true as const, keys: [KEY] }));
+    const { deps } = setup({
+      harnessKeys: {
+        resolve,
+        write: async (params) => {
+          written.push(params);
+          return true;
+        },
+      },
+    });
+
+    const answer = await startHarnessTeammate({ ...START, keys: ["vault:{item-1}"] }, TURN, deps);
+
+    expect(resolve).toHaveBeenCalledWith(
+      expect.objectContaining({ keys: ["vault:{item-1}"], harness: "claude", starterKey: MANAGER }),
+    );
+    expect(written).toEqual([{ sessionKey: HARNESS_KEY, keys: [KEY] }]);
+    expect(answer).toMatchObject({
+      status: "accepted",
+      keys: [{ item: "vault:{item-1}", env: "P1_KEY_FILE_DEPLOY_TOKEN" }],
+    });
+  });
+
+  it("starts nothing when a key is not granted to the harness", async () => {
+    const { deps, spawned } = setup({
+      harnessKeys: {
+        resolve: async () => ({ ok: false as const, error: "item-1 is not granted. Nothing was started." }),
+        write: async () => true,
+      },
+    });
+
+    const answer = await startHarnessTeammate({ ...START, keys: ["vault:{item-1}"] }, TURN, deps);
+
+    expect(answer).toMatchObject({ status: "error", error: "item-1 is not granted. Nothing was started." });
+    expect(spawned).toEqual([]);
+  });
+
+  it("writes no record, and reports no keys, for a start without any", async () => {
+    const write = vi.fn(async () => true);
+    const { deps } = setup({ harnessKeys: { resolve: async () => ({ ok: true as const, keys: [] }), write } });
+
+    const answer = await startHarnessTeammate(START, TURN, deps);
+
+    expect(write).not.toHaveBeenCalled();
+    expect(answer).not.toHaveProperty("keys");
+  });
+
+  it("unwinds the start when the keys cannot be recorded", async () => {
+    const { deps } = setup({
+      harnessKeys: { resolve: async () => ({ ok: true as const, keys: [KEY] }), write: async () => false },
+      spawn: vi.fn(async (_params, ctx) => {
+        await ctx.afterCreate?.(HARNESS_KEY);
+        return { status: "accepted" as const, childSessionKey: HARNESS_KEY, runId: "r", mode: "session" as const };
+      }),
+    });
+
+    await expect(startHarnessTeammate({ ...START, keys: ["vault:{item-1}"] }, TURN, deps)).rejects.toThrow(
+      /keys could not be recorded/u,
+    );
+  });
+});
+
 describe("teammate start with harness", () => {
   it("starts the harness as a worker in the manager's team, in its folder, with its directive", async () => {
     const { deps, written, spawned } = setup();

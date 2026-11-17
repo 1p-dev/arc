@@ -61,6 +61,8 @@ const LIVE_ROW_OWNS = [
   "pins",
   // `teammate` start appends to it during the starter's own turn.
   "arcTeamsLed",
+  // The keys a harness was started with are written in the spawn, before its first turn.
+  "harnessKeys",
   // The operator's go-ahead for an arc, set or withdrawn by `arc.approve` while its top chat may be mid-run.
   "arcApprovedAt",
   ...LIVE_ROW_PLACE_FIELDS,

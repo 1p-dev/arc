@@ -7,6 +7,7 @@ import type { ChannelId } from "../../channels/plugins/types.js";
 import type { TeamChatDisplayMode } from "../../infra/team-chat-display.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { DeliveryContext } from "../../utils/delivery-context.js";
+import type { HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import type { CompactionSettings } from "../compaction-settings.js";
 import type { TtsAutoMode } from "../types.tts.js";
 
@@ -586,6 +587,14 @@ export type SessionEntry = {
    * Written mid-run, so the live row owns it (`merge-load-state.ts`).
    */
   arcTeamsLed?: string[];
+  /**
+   * The Vault items a coding harness session reads as files, named by the
+   * session that started it (`teammate` start, `keys`): each with the
+   * environment variable that holds its file's path. Never a value. Written
+   * once when the harness is started and read at each turn, which re-checks
+   * the harness's grant before delivering (`vault/harness-key-delivery.ts`).
+   */
+  harnessKeys?: HarnessKeyRef[];
   /**
    * The operator's go-ahead for the arc this session heads, when (Frank,
    * 2026-11-14). Only on an arc's top session, written only by `arc.approve`

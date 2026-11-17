@@ -267,6 +267,27 @@ describe("teammate tool", () => {
     expect(total).toBeLessThanOrEqual(5350);
   });
 
+  it("takes the keys a harness reads as files on a start, and on nothing else", async () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const properties = (tool.parameters as { properties?: Record<string, unknown> }).properties;
+    expect(properties).toHaveProperty("keys");
+
+    const withoutHarness = await tool.execute("call-1", {
+      action: "start",
+      title: "Docs",
+      message: "Write them.",
+      keys: ["vault:{item-1}"],
+    });
+    expect((withoutHarness.details as { error?: string }).error).toContain("keys go with harness");
+    const onSend = await tool.execute("call-2", {
+      action: "send",
+      agentId: "main",
+      message: "Hello",
+      keys: ["vault:{item-1}"],
+    });
+    expect((onSend.details as { error?: string }).error).toContain("does not accept harness, cwd or keys");
+  });
+
   it("advertises label targeting for send", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const schema = tool.parameters as {

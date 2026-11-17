@@ -2,6 +2,7 @@ import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
+import { writeHarnessKeys } from "../../sessions/harness-keys-store.js";
 import { isManagerRole } from "../../sessions/session-role.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { modelKey } from "../model-key.js";
@@ -17,6 +18,7 @@ import { isToolAllowedByPolicyName } from "../tool-policy-match.js";
 import { TOOLS_ACP_HARNESS } from "../tools/policy/agent-tool-groups.js";
 import { readAgentToolAllowlist } from "../tools/policy/allowlist.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
+import { resolveHarnessStartKeys, type HarnessStartKeys } from "./start-harness-keys.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
@@ -67,6 +69,8 @@ export type StartHarnessDeps = {
     read: typeof readArcTeamEntryFromStore;
     write: typeof writeArcTeam;
   };
+  /** The `keys` check and the record of them on the new session; the real ones when left out. */
+  harnessKeys?: { resolve: HarnessStartKeys; write: typeof writeHarnessKeys };
 };
 
 const DEFAULT_DEPS: StartHarnessDeps = {
@@ -152,6 +156,17 @@ export async function startHarnessTeammate(
     );
   }
 
+  // The keys it reads as files, checked against the harness's own grants before anything exists.
+  let keys: Awaited<ReturnType<HarnessStartKeys>> = { ok: true, keys: [] };
+  const keyDeps = deps.harnessKeys ?? { resolve: resolveHarnessStartKeys, write: writeHarnessKeys };
+  if (args.keys !== undefined) {
+    keys = await keyDeps.resolve({ keys: args.keys, harness, starterKey, config: cfg });
+    if (!keys.ok) {
+      return refuse(keys.error);
+    }
+  }
+  const harnessKeys = keys.ok ? keys.keys : [];
+
   const namedModel = readText(args.model);
   const label = readText(args.label);
   const start = async (): Promise<Answer> => {
@@ -178,6 +193,9 @@ export async function startHarnessTeammate(
           if ((placed.team || placed.role) && !(await deps.arcTeams.write({ sessionKey, ...placed }))) {
             throw new Error("The harness's team could not be recorded: the session store has no row for it.");
           }
+          if (harnessKeys.length > 0 && !(await keyDeps.write({ sessionKey, keys: harnessKeys }))) {
+            throw new Error("The harness's keys could not be recorded: the session store has no row for it.");
+          }
         },
       },
     );
@@ -191,6 +209,9 @@ export async function startHarnessTeammate(
       ...(label ? { label } : {}),
       ...(placed.team ? { arcDivision: placed.team } : {}),
       ...(placed.role ? { role: placed.role } : {}),
+      ...(harnessKeys.length > 0
+        ? { keys: harnessKeys.map(({ itemId, env }) => ({ item: `vault:{${itemId}}`, env })) }
+        : {}),
       ...(spawned.note ? { note: spawned.note } : {}),
     };
   };
