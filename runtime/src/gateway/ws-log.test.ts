@@ -6,8 +6,11 @@ import { formatForLog, shortId, summarizeAgentEventForWsLog, wsResponseErrorCode
 // memory_accounts.add calls (17 Nov 2026) read only `res ✗ memory_accounts.add 13437ms`.
 describe("the code a failed response's trace line names", () => {
   test("names a deliberate refusal's code from its payload, and never its sentence", () => {
-    const code = wsResponseErrorCode(false, undefined, { error: "fold_spaces_no_answer", message: "Fold answered 502." });
-    expect(code).toBe("fold_spaces_no_answer");
+    const code = wsResponseErrorCode(false, undefined, {
+      error: "fold_unavailable",
+      message: "Fold answered 502.",
+    });
+    expect(code).toBe("fold_unavailable");
   });
 
   test("names the frame's own code where the dispatcher set one", () => {

@@ -28,7 +28,10 @@ describe("Listing an account's spaces has a deadline", () => {
   it("refuses with its own code when the provider does not answer in time", async () => {
     vi.useFakeTimers();
     provider.spaces.list.mockReturnValue(new Promise(() => {}));
-    const listing = listAccountServerSpaces("fold-cloud:1", { provider: "fold-cloud", url: "https://query.fold.example" });
+    const listing = listAccountServerSpaces("fold-cloud:1", {
+      provider: "fold-cloud",
+      url: "https://query.fold.example",
+    });
     const settled = listing.catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(ACCOUNT_LISTING_DEADLINE_MS);
     const error = await settled;

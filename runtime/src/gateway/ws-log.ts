@@ -92,7 +92,11 @@ export function shouldLogWs(): boolean {
  * (`{ error: <code>, message: <sentence> }`, the common shape). Only the code:
  * a payload's sentence can hold what the request carried.
  */
-export function wsResponseErrorCode(ok: boolean, error: GatewayRefusalShape | undefined, payload: unknown): string | undefined {
+export function wsResponseErrorCode(
+  ok: boolean,
+  error: GatewayRefusalShape | undefined,
+  payload: unknown,
+): string | undefined {
   return ok ? undefined : resolveGatewayErrorShape(error, payload).code;
 }
 

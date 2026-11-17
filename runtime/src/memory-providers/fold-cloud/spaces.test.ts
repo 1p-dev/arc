@@ -164,7 +164,10 @@ describe("The token", () => {
 
   it("passes a Vault refusal through as it is, not as Fold's answer", async () => {
     const fetch = stubFetch([json(200, { spaces: [] })]);
-    const vaultRefusal = new FoldSourcesError("credential_ref_inactive", "credentialRef must reference an active vault item.");
+    const vaultRefusal = new FoldSourcesError(
+      "credential_ref_inactive",
+      "credentialRef must reference an active vault item.",
+    );
     const error = await refusal({
       url: ADDRESS,
       key: <T>(): Promise<T> => Promise.reject(vaultRefusal),
@@ -213,7 +216,9 @@ describe("The address", () => {
     );
     const error = await refusal();
     expect(error.code).toBe("fold_space_unavailable");
-    expect(error.message).toBe(`Arc could not reach Fold at ${ADDRESS}: that name does not resolve. Check the query address.`);
+    expect(error.message).toBe(
+      `Arc could not reach Fold at ${ADDRESS}: that name does not resolve. Check the query address.`,
+    );
     expect(error.details).toMatchObject({ cause: "ENOTFOUND" });
   });
 });
