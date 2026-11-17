@@ -161,7 +161,7 @@ describe("arc teams through the registered tools and the session store", () => {
       status: "error",
       error: expect.stringContaining(`${UI} is already a division in this tree, led by ${secondKey}`),
     });
-    expect(taken.error).toContain(`To add a manager to ${UI}, a manager above ${secondKey} adds one`);
+    expect(taken.error).toContain(`To add a manager to ${UI}, start or move a session into it with role manager, from a manager above ${secondKey}`);
     expect(taken.error).toContain("To found a new division instead, use an id that no division here has.");
     expect(taken.error).not.toMatch(/Mint another id/i);
 
@@ -315,6 +315,12 @@ describe("a division with several managers, through the registered tools and the
         error: expect.stringContaining(`${TOP} is already a division in this tree, led by ${firstKey}`),
       });
     }
+    // A start that names the division and no role is a founding's default, not a second manager.
+    const unnamedRole = await start(MAIN, { arcDivision: TOP });
+    expect(unnamedRole).toMatchObject({
+      status: "error",
+      error: expect.stringContaining(`${TOP} is already a division in this tree, led by ${firstKey}`),
+    });
     // A worker is never added to a division this way, even by the manager above it: it is moved in.
     const worker = await start(MAIN, { arcDivision: TOP, role: "worker" });
     expect(worker).toMatchObject({

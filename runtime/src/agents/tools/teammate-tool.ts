@@ -202,7 +202,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     description:
       "Message another agent session: start a chat, send, move a running session to another manager, or reparent a division. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label.\n" +
       "action=move: hand a running session below you to another manager without restarting it; use it when work changes hands, not stop and start again.\n" +
-      "action=reparent: give a division a new parent; its lead and all below it move.\n" +
+      "action=reparent: give a division a new parent; its managers and all below them move.\n" +
       "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. ACP harness targets relay their final answer here. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
@@ -216,7 +216,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         return jsonResult(await runTeammateMove(input, options ?? {}, `teammate:${toolCallId}`));
       }
       if (action === "reparent") {
-        // A division's parent is wherever its lead sits, so this moves the lead.
+        // A division's parent is wherever its managers sit, so this moves its lead and the managers beside it.
         return jsonResult(await runTeammateReparent(input, options ?? {}, `teammate:${toolCallId}`));
       }
       if ((action === "start" || action === "send") && !(typeof input.message === "string" && input.message.trim())) {

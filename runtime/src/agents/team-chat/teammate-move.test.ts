@@ -617,6 +617,24 @@ describe("a division with several managers", () => {
       expect(row(RECRUIT)?.spawnDepth).toBe(9);
     });
 
+    it("makes a worker already in the division a manager of it under the manager that names the role", async () => {
+      const result = await move(M, { sessionKey: XW, arcDivision: "div-x", role: "manager" });
+
+      expect(result).toMatchObject({
+        status: "moved",
+        from: { manager: XL, division: "div-x" },
+        to: { manager: M, division: "div-x" },
+      });
+      expect(row(XW)).toMatchObject({ reportsTo: M, arcTeam: "div-x", role: "manager" });
+      noLed(XW);
+    });
+
+    it("keeps a session already in the division where it is when the move names no role", async () => {
+      const result = await move(M, { sessionKey: XW, arcDivision: "div-x" });
+
+      expect(result).toMatchObject({ status: "already_there", sessionKey: XW, manager: XL, division: "div-x" });
+    });
+
     it("leaves a worker moved into the division under its lead, co-managers or not", async () => {
       await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
       const result = await move(M, { label: "hand", arcDivision: "div-x" });
@@ -694,12 +712,25 @@ describe("a division with several managers", () => {
       expect(worker).toMatchObject({ status: "moved", to: { manager: RECRUIT } });
     });
 
-    it("is not ended by a finished turn: an idle lead still takes workers", async () => {
-      await SessionStore.update(storePath(), XL, async () => ({ status: "done" }));
+    it("is ended by a manager's halt too, which a kill leaves beside the status", async () => {
+      await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+      await SessionStore.update(storePath(), XL, async () => ({ haltedAt: 5, haltedBy: M }));
       const result = await move(M, { label: "hand", arcDivision: "div-x" });
 
-      expect(result).toMatchObject({ status: "moved", to: { manager: XL } });
+      expect(result).toMatchObject({ status: "moved", to: { manager: RECRUIT } });
     });
+
+    // A run that ends in failure or a timeout leaves the session idle and it wakes on the next
+    // message, so a move must not turn workers away from it, or refuse a division with one manager.
+    it.each(["done", "failed", "timeout"] as const)(
+      "is not ended by a last run that is %s: the lead still takes workers",
+      async (status) => {
+        await SessionStore.update(storePath(), XL, async () => ({ status }));
+        const result = await move(M, { label: "hand", arcDivision: "div-x" });
+
+        expect(result).toMatchObject({ status: "moved", to: { manager: XL } });
+      },
+    );
   });
 
   describe("teammate action=reparent", () => {
@@ -719,6 +750,16 @@ describe("a division with several managers", () => {
       expect(row(XW)).toMatchObject({ reportsTo: XL, spawnDepth: 3 });
       expect(row(SUBX_W)).toMatchObject({ reportsTo: SUBX, spawnDepth: 4 });
       expect(findArcTeamLeadInTree({ sessionKey: TOP, team: "div-x" })).toBe(XL);
+    });
+
+    it("with no new parent named, moves the lead and its managers under the caller", async () => {
+      await move(M, { label: "recruit", arcDivision: "div-x", role: "manager" });
+      const result = await move(TOP, { action: "reparent", arcDivision: "div-x" });
+
+      expect(result).toMatchObject({ status: "moved", sessionKey: XL, to: { manager: TOP }, alsoMoved: [RECRUIT] });
+      expect(row(XL)?.reportsTo).toBe(TOP);
+      expect(row(RECRUIT)).toMatchObject({ reportsTo: TOP, arcTeam: "div-x", role: "manager" });
+      noLed(RECRUIT);
     });
 
     it("moves a division with one manager as before: no alsoMoved", async () => {

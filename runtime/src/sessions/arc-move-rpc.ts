@@ -102,7 +102,7 @@ function findDivisionLeads(division: string, under: string | undefined): string[
     const chosen = chooseDivisionManager({
       team: division,
       lead,
-      leadName: lead,
+      leadName: () => lead,
       coManagers: () => listArcCoManagersInTree({ sessionKey: lead, team: division }),
       isEnded: hasArcSessionEnded,
       canTake: () => true,

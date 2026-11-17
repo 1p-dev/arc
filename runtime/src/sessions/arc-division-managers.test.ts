@@ -16,7 +16,7 @@ const choose = (over: Partial<Parameters<typeof chooseDivisionManager>[0]> = {})
   chooseDivisionManager({
     team: "div-x",
     lead: LEAD,
-    leadName: '"xl"',
+    leadName: () => '"xl"',
     coManagers: () => [CO_A, CO_B],
     isEnded: () => false,
     canTake: () => true,

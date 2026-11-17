@@ -140,7 +140,7 @@ function foundingRefused(team: string, role: string, leadOf: ((team: string) => 
  * lead adds one, or the caller founds a division of its own under a new id.
  */
 export function divisionIdTakenRefusal(team: string, lead: string): string {
-  return `${team} is already a division in this tree, led by ${lead}, so it cannot be founded again. To add a manager to ${team}, a manager above ${lead} adds one (a start or a move into ${team} with role manager). To found a new division instead, use an id that no division here has.`;
+  return `${team} is already a division in this tree, led by ${lead}, so it cannot be founded again. To add a manager to ${team}, start or move a session into it with role manager, from a manager above ${lead}. To found a new division instead, use an id that no division here has.`;
 }
 
 /** What a new session is given: its division, its role, and the division it leads. */
@@ -166,8 +166,9 @@ export type ArcStartPlacement = { team?: string; role?: string; teamsLed?: strin
  * named by the start is kept as written, in an arc or not; else, in an arc, it
  * is the position's or `worker`.
  *
- * A start that names a division another session already leads, as a manager,
- * from a session above that lead (`leadOf`, `reaches`), adds a manager to it:
+ * A start that names a division another session already leads, with the
+ * manager role, from a session above that lead (`leadOf`, `reaches`), adds a
+ * manager to it:
  * the new session is `arcTeam: X, role: manager` and leads nothing, so
  * nothing is founded and it goes under the session that started it, the main
  * manager above the division. From any other session the id is taken and the
@@ -204,10 +205,15 @@ export function decideArcStartTeam(params: {
   const leads = team !== undefined && manager?.arcTeamsLed?.includes(team) === true;
   const named = team !== undefined && team !== manager?.arcTeam && !leads && !positions;
   const role = params.role ?? position?.role ?? (named ? MANAGER_ROLE : team ? "worker" : undefined);
-  // A manager started into a division another session leads is an added
-  // manager when the session it goes under is above that lead, a founding
-  // otherwise (and the id is taken).
-  const lead = named && team !== undefined && isManagerRole(role) ? params.leadOf?.(team) : undefined;
+  // A manager the start names as one, started into a division another session
+  // leads, is an added manager when the session it goes under is above that
+  // lead, a founding otherwise (and the id is taken). The role must be named:
+  // a start that names a division and no role is a founding's default, and an
+  // agent that meant a worker is not handed a second manager.
+  const lead =
+    named && team !== undefined && params.role !== undefined && isManagerRole(params.role)
+      ? params.leadOf?.(team)
+      : undefined;
   const addsFromAbove = typeof lead === "string" && params.reaches?.(lead) === true;
   const founds = named && !addsFromAbove;
   if (founds && params.role !== undefined && !isManagerRole(params.role)) {

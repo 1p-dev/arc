@@ -420,8 +420,11 @@ describe("a manager added to a division that has one", () => {
     expect(
       decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", role: "manager", leadOf, reaches: reachesUi }),
     ).toEqual(coManager);
-    // The role defaults to a manager's for a start naming another division, as a founding's does.
-    expect(decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", leadOf, reaches: reachesUi })).toEqual(coManager);
+    // The role is named: a start with none is a founding's default, and an agent that meant a worker
+    // is not handed a second manager. It is a founding, which the caller refuses as a taken id.
+    expect(decideArcStartTeam({ manager: ROWS[LEAD], team: "team-ui", leadOf, reaches: reachesUi })).toEqual(
+      placed({ team: "team-ui", role: "manager", teamsLed: ["team-ui"] }, true),
+    );
     // The main chat is above every division.
     expect(
       decideArcStartTeam({ manager: ROWS[MAIN], team: "team-ui", role: "manager", leadOf, reaches: reachesUi }),
@@ -497,7 +500,7 @@ describe("the refusal of an id the tree already has", () => {
 
   it("names the two ways forward and never advises minting another id to a caller who meant to add a manager", () => {
     expect(text).toContain("team-ui is already a division in this tree, led by " + UI);
-    expect(text).toContain("To add a manager to team-ui, a manager above " + UI + " adds one");
+    expect(text).toContain("To add a manager to team-ui, start or move a session into it with role manager, from a manager above " + UI);
     expect(text).toContain("To found a new division instead, use an id that no division here has.");
     expect(text).not.toMatch(/Mint another id/i);
   });

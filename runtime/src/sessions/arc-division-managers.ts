@@ -1,6 +1,6 @@
 import { isSessionRunQueued } from "../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
-import { holderHasEnded, holderRunLive } from "../agents/team-chat/label-holder.js";
+import { holderRunLive } from "../agents/team-chat/label-holder.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 
 /**
@@ -13,21 +13,27 @@ import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
  */
 
 /**
- * Has the session ended: stopped, failed, timed out or halted, with no turn
- * going or waiting. The rule a take-over of its label reads (`holderHasEnded`),
- * not a finished turn: an idle session still holds its place and wakes when
- * messaged. A session with no row is gone, so it has ended.
+ * Has the session been stopped: killed, or halted by a manager's stop, with no
+ * turn going or waiting. That is what takes a lead out of the division it
+ * leads. A run that failed or timed out leaves the session idle, and it wakes
+ * on the next message, so it is not ended here (a label take-over reads those
+ * as ended too, `holderHasEnded`, because a replacement may be wanted; a move
+ * must not turn workers away from a manager that is only between runs). A
+ * session with no row is gone, so it has ended.
  */
 export function hasArcSessionEnded(sessionKey: string): boolean {
   const entry = loadSessionEntry(sessionKey).entry;
   if (!entry) {
     return true;
   }
+  if (entry.acp) {
+    return false;
+  }
   const live = holderRunLive(
     { sessionKey, entry },
     { isRunActive: isEmbeddedPiRunActive, isRunQueued: isSessionRunQueued },
   );
-  return holderHasEnded(entry, live);
+  return !live && (entry.abortedLastRun === true || entry.status === "killed" || typeof entry.haltedAt === "number");
 }
 
 export type DivisionManagerChoice = { ok: true; key: string } | { ok: false; error: string };
@@ -36,8 +42,8 @@ export type DivisionManagerChoice = { ok: true; key: string } | { ok: false; err
 export function chooseDivisionManager(params: {
   team: string;
   lead: string;
-  /** The name to give the lead in the refusal: its label, or its key. */
-  leadName: string;
+  /** The name to give the lead in the refusal: its label, or its key; read only when it is refused. */
+  leadName: () => string;
   /** The division's other managers, in the order to try them; read only when the lead has ended. */
   coManagers: () => readonly string[];
   isEnded: (sessionKey: string) => boolean;
@@ -54,6 +60,6 @@ export function chooseDivisionManager(params: {
   }
   return {
     ok: false,
-    error: `${team} has no live manager: its lead ${params.leadName} has ended, and no other manager in it is running. Add a manager to ${team} from above (a start into ${team} with role manager), or name a live manager with under. Nothing was moved.`,
+    error: `${team} has no live manager: its lead ${params.leadName()} has ended, and no other manager in it is running. Add a manager to ${team} from above (a start into ${team} with role manager), or name a live manager with under. Nothing was moved.`,
   };
 }

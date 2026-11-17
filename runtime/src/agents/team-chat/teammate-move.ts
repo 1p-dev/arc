@@ -198,7 +198,9 @@ export async function runTeammateMove(
  * A division may have several managers, and a manager moved into it is one
  * more of them: it goes under the caller, the manager above the division, and
  * not under the division's first manager, so each manager of a division
- * reports to the main manager. A worker goes under the division's lead, or,
+ * reports to the main manager. A session that is a manager already, or that the
+ * move names as one (`role: manager`, even for a session already in the
+ * division), is placed that way. A worker goes under the division's lead, or,
  * once the lead has ended, under a live manager of the division within the
  * caller's reach. It never lands under a dead lead: with no live manager the
  * move is refused and says how to add one.
@@ -215,21 +217,23 @@ function defaultUnder(params: {
     return { underKey: callerKey };
   }
   const row = loadSessionEntry(sessionKey).entry;
-  const current = row?.arcTeam === arcDivision ? leadKeyOf(row) : null;
+  const inDivision = row?.arcTeam === arcDivision;
+  const reaches = (key: string) => key === callerKey || isSessionAncestor({ ancestorKey: callerKey, sessionKey: key });
+  const reachable = divisionLead !== null && divisionLead !== sessionKey && reaches(divisionLead);
+  if (reachable && (isManagerRole(params.role) || (!inDivision && isManagerRole(row?.role)))) {
+    return { underKey: callerKey };
+  }
+  const current = inDivision ? leadKeyOf(row) : null;
   if (current) {
     return { underKey: current };
   }
-  const reaches = (key: string) => key === callerKey || isSessionAncestor({ ancestorKey: callerKey, sessionKey: key });
-  if (divisionLead === null || divisionLead === sessionKey || !reaches(divisionLead)) {
-    return { underKey: callerKey };
-  }
-  if (isManagerRole(params.role ?? row?.role)) {
+  if (!reachable) {
     return { underKey: callerKey };
   }
   const chosen = chooseDivisionManager({
     team: arcDivision,
     lead: divisionLead,
-    leadName: nameOf(divisionLead),
+    leadName: () => nameOf(divisionLead),
     coManagers: () => listArcCoManagersInTree({ sessionKey: callerKey, team: arcDivision }),
     isEnded: hasArcSessionEnded,
     // Not the moved session, nor one below it (a loop), and within the caller's own branch.
@@ -318,9 +322,10 @@ export async function followArcMove(
  * below it comes along untouched. A division may have several managers
  * (`sessions/arc-team.ts`), each reporting to the main manager above it, so the
  * managers of the division that report to the same manager as its lead move too,
- * and the division never splits across two parents. A division whose lead is
- * not a live session is moved by the "reports to" line in its own README in the
- * arc-repo (arc-record, arc-reorg), which this does not touch.
+ * under the same new manager, and the division never splits across two parents.
+ * A division whose lead is not a live session is moved by the "reports to" line
+ * in its own README in the arc-repo (arc-record, arc-reorg), which this does
+ * not touch.
  */
 export async function runTeammateReparent(
   input: Record<string, unknown>,
@@ -351,24 +356,28 @@ export async function runTeammateReparent(
   if (loop) {
     return loop;
   }
-  // The lead first, so the others go in from above it: each is a manager of the
-  // division, kept in it, under the same new parent.
+  // The lead first, so the others go in from above it.
   const leadResult = await runTeammateMove({ sessionKey: lead, under: input.under }, options, idempotencyKey);
   if (!isMoveDone(leadResult)) {
     return leadResult;
   }
+  // Each manager of the division goes under the lead's new manager by key, which
+  // is the caller when `under` was left out: its own current manager is not it.
+  const newManager = leadResult.status === "moved" ? leadResult.to.manager : leadResult.manager;
   const alsoMoved: string[] = [];
   for (const sessionKey of companions) {
     const result = await runTeammateMove(
-      { sessionKey, under: input.under, arcDivision: division, role: MANAGER_ROLE },
+      { sessionKey, under: newManager, arcDivision: division, role: MANAGER_ROLE },
       options,
       idempotencyKey,
     );
     if (!isMoveDone(result)) {
-      const why = "error" in result ? result.error : "";
+      const why = "error" in result ? result.error : result.status;
       return {
         status: result.status,
-        error: `${division} moved only in part: ${nameOf(sessionKey)} did not move. ${why}`.trim(),
+        error:
+          `${division} moved only in part: ${nameOf(lead)} moved under ${nameOf(newManager)}, but ${nameOf(sessionKey)} did not. ${why} ` +
+          `Move it the same way with teammate action=move, sessionKey ${sessionKey}, under ${newManager}, arcDivision ${division} and role manager.`,
       };
     }
     if (result.status === "moved") {
@@ -386,17 +395,26 @@ function isMoveDone(result: TeammateMoveResult): result is MoveDone {
 
 /**
  * The managers of `division` that report to the same manager as its lead: the
- * ones a reparent moves with it. Those below the lead come along in its branch,
- * and one that reports elsewhere was put there on purpose.
+ * ones a reparent moves with it. Each is read from the store, not the
+ * catalogue's projection, since the move writes its division and role. Those
+ * below the lead come along in its branch, and one that reports elsewhere was
+ * put there on purpose.
  */
 function coManagersWithLead(params: { callerKey: string; division: string; lead: string }): string[] {
   const parent = leadKeyOf(loadSessionEntry(params.lead).entry);
   if (!parent) {
     return [];
   }
-  return listArcCoManagersInTree({ sessionKey: params.callerKey, team: params.division }).filter(
-    (key) => key !== params.lead && leadKeyOf(loadSessionEntry(key).entry) === parent,
-  );
+  return listArcCoManagersInTree({ sessionKey: params.callerKey, team: params.division }).filter((key) => {
+    const entry = loadSessionEntry(key).entry;
+    return (
+      key !== params.lead &&
+      entry?.arcTeam === params.division &&
+      isManagerRole(entry.role) &&
+      !entry.arcTeamsLed?.includes(params.division) &&
+      leadKeyOf(entry) === parent
+    );
+  });
 }
 
 /**

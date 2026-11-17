@@ -202,7 +202,7 @@ describe("teammate action=start puts the new session in a team", () => {
     const error = (result.details as { error: string }).error;
     // Not an id to mint again for someone who meant to add a manager: the two ways forward.
     expect(error).not.toMatch(/Mint another id/i);
-    expect(error).toContain("To add a manager to team-docs, a manager above agent:main:subagent:docs-lead adds one");
+    expect(error).toContain("To add a manager to team-docs, start or move a session into it with role manager, from a manager above agent:main:subagent:docs-lead");
     expect(error).toContain("To found a new division instead, use an id that no division here has.");
     expect(operations).not.toContain("sessions.create");
   });

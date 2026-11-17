@@ -231,6 +231,33 @@ describe("decideArcMove", () => {
       );
     });
 
+    it("says to add it as a manager under you when the move names a manager that cannot take it", () => {
+      const decided = toDivisionA({ underKey: MANAGER_B, underDepth: 1 });
+      expect(!decided.ok && decided.error).toContain(
+        'Leave under out to add "recruit" as a manager of div-a under you, or leave arcDivision out',
+      );
+    });
+
+    it("is refused for a session that is above the division's lead itself", () => {
+      // CO_MANAGER manages A here, so it cannot become one of div-a's managers beside it.
+      const rows = { ...ROWS, [MANAGER_A]: { ...ROWS[MANAGER_A], spawnedBy: CO_MANAGER } };
+      const decided = decideArcMove(
+        facts(
+          {
+            callerKey: TOP,
+            sessionKey: CO_MANAGER,
+            underKey: TOP,
+            underDepth: 0,
+            arcDivision: "div-a",
+            divisionLead: MANAGER_A,
+            role: "manager",
+          },
+          rows,
+        ),
+      );
+      expect(decided).toMatchObject({ ok: false, status: "division_refused" });
+    });
+
     it("is refused under a manager below the division's lead", () => {
       const decided = toDivisionA({ underKey: SUB, underDepth: 2 });
       expect(decided).toMatchObject({ ok: false, status: "division_refused" });

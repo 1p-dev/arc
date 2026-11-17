@@ -202,7 +202,9 @@ function decidePlace(facts: ArcMoveFacts): { ok: true; plan: ArcMovePlan } | Arc
     Boolean(arcDivision) &&
     typeof divisionLead === "string" &&
     isManagerRole(facts.role ?? session.role) &&
-    facts.isAbove(underKey, divisionLead);
+    facts.isAbove(underKey, divisionLead) &&
+    // Not a session that is above the lead itself: it cannot be one of the division's managers.
+    !facts.isAbove(sessionKey, divisionLead);
   if (
     arcDivision &&
     divisionLead &&
@@ -212,8 +214,12 @@ function decidePlace(facts: ArcMoveFacts): { ok: true; plan: ArcMovePlan } | Arc
   ) {
     // Its manager is where it can go, if that manager is in the caller's own branch.
     const reachable = divisionLead === callerKey || facts.isAbove(callerKey, divisionLead);
+    // Left out, a manager goes under the caller as one of the division's managers, and a worker under its lead.
+    const asManager = isManagerRole(facts.role ?? session.role);
     const join = reachable
-      ? `Leave under out to move ${nameOf(sessionKey, session)} into ${arcDivision} under its manager, or leave`
+      ? asManager
+        ? `Leave under out to add ${nameOf(sessionKey, session)} as a manager of ${arcDivision} under you, or leave`
+        : `Leave under out to move ${nameOf(sessionKey, session)} into ${arcDivision} under its manager, or leave`
       : `It is not below you, so only a manager above it can move a session into ${arcDivision}. Leave`;
     return refuse(
       "division_refused",
