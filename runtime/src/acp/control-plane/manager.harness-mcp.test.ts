@@ -308,7 +308,8 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
         "a turn that has no file for a key says so in its prompt. " +
         "Give the path to the tool that needs the key. Never print, quote, copy or send what is inside a file, to anyone, in any message, your manager included.",
     );
-    expect(harnessKeysBrief([...one, { itemId: "item-2", env: "P1_KEY_FILE_DOCS_TOKEN", label: "Docs token" }])).toContain(
+    const two = [...one, { itemId: "item-2", env: "P1_KEY_FILE_DOCS_TOKEN", label: "Docs token" }];
+    expect(harnessKeysBrief(two)).toContain(
       "The files stay for your whole session, across your turns, and a file goes when your session is closed or its key is withdrawn. " +
         "A stop, a halt, a long idle or a restart removes them until your next turn, which has them again at new paths, so read each path from its variable each time; ",
     );

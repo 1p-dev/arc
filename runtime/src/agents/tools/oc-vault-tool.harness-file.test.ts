@@ -135,9 +135,10 @@ describe("oc_vault access_request for a coding harness", () => {
       principalId: "claude",
     });
 
+    const asks = String(answer.asks);
     expect(answer.status).toBe("pending_operator_approval");
-    expect(answer.asks).toMatch(/^This request asks for a file for the coding harness claude in .+: “Deploy token”\. /u);
-    expect(answer.asks).toContain(
+    expect(asks).toMatch(/^This request asks for a file for the coding harness claude in .+: “Deploy token”\. /u);
+    expect(asks).toContain(
       "The harness can read the file, and so can anything it runs, for as long as the harness's session lasts. " +
         "The request gives you nothing: its actions, discover and use, are how the Vault gives the harness its file, and the grant is the harness's alone.",
     );
