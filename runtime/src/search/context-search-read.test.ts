@@ -244,6 +244,36 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     expect(stubs.reads).toEqual([]);
   });
 
+  // Live, mai, 2026-11-17: a memory row showed main's own note at its path on
+  // the host, with no source, and the read of that path alone was refused.
+  it("reads a memory row's absolute path with no source from the reachable root that holds it", async () => {
+    const out = await read({ path: `${root}/concepts/people/frank.md`, lines: "2" });
+    expect(out).toBe(["fold:mai concepts/people/frank.md:2-2 (2 lines)", "2  prefers short answers"].join("\n"));
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("still needs a source for a relative path, a path no reachable root holds, or a link out of one", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const nodePath = await import("node:path");
+    const outside = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-outside-"));
+    fs.writeFileSync(nodePath.join(outside, "secret.md"), "secret\n");
+    fs.symlinkSync(nodePath.join(outside, "secret.md"), nodePath.join(root, "linked.md"));
+    const needsSource =
+      'context_search: error | read needs `source`, the "fold:<slug>" a row names, and `path`. A row that shows a local path and no source opens with the read tool.';
+    for (const path of [
+      "concepts/people/frank.md",
+      nodePath.join(outside, "secret.md"),
+      `${root}/linked.md`,
+      `${root}/../${nodePath.basename(outside)}/secret.md`,
+      "/etc/passwd",
+    ]) {
+      expect(await read({ path })).toBe(needsSource);
+    }
+    expect(await read({})).toBe(needsSource);
+    expect(stubs.reads).toEqual([]);
+  });
+
   it("refuses as before when no reachable root holds the path", async () => {
     expect(await read({ source: "fold:engram", path: "concepts/people/nobody.md" })).toBe(
       "context_search: error | fold:engram isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as `fold:<slug> <path>`. Searchable here: fold:mai.",

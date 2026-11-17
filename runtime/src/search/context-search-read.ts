@@ -10,7 +10,8 @@
  * local path opens with the read tool) and what it can search; when the path
  * names a file under one of those sources' own local roots, most often the
  * agent's own Memory Space guessed under another name, that file is read and
- * the answer names the source that holds it (#868). The path must stay inside the Fold project. A long read stops at a
+ * the answer names the source that holds it (#868). A memory row's absolute
+ * path given with no source at all is read the same way. The path must stay inside the Fold project. A long read stops at a
  * line or character ceiling and says, through `truncateForModel`, how to read
  * on.
  *
@@ -241,6 +242,38 @@ function pathBase(ref: string, root: FoldRootLocation | undefined): string {
   return `${ref} paths are relative to the root of its Fold project.`;
 }
 
+/**
+ * A read that names no source. A memory row shows its file at its path on
+ * this host and names none, so an absolute path is read from whichever of
+ * this chat's own local roots holds it, the same roots and checks as a
+ * guessed source (live, mai, 2026-11-17: such a read was refused for its
+ * missing source, and the agent spent its next call guessing `fold:mai`).
+ * Anything else still needs a source.
+ */
+async function readWithoutSource(
+  agentId: string,
+  projectId: string | undefined,
+  absolutePath: string | undefined,
+  lines: unknown,
+): Promise<string> {
+  if (absolutePath) {
+    const range = parseReadLines(lines);
+    if (!range) {
+      return formatError('`lines` is a line range such as "120-160", or a line to start from.');
+    }
+    const local = await findReachableCopy(chatSearchableFoldSources(agentId, projectId).roots, (root) => {
+      const relative = relativeToRoot(root, absolutePath);
+      return relative ? [relative] : [];
+    });
+    if (local) {
+      return renderFoldRead({ source: local.sourceId, path: local.path, text: local.text, range });
+    }
+  }
+  return formatError(
+    'read needs `source`, the "fold:<slug>" a row names, and `path`. A row that shows a local path and no source opens with the read tool.',
+  );
+}
+
 /** The read action, from the tool's arguments to its answer. */
 export async function handleFoldRead(
   agentId: string,
@@ -248,13 +281,13 @@ export async function handleFoldRead(
   params: Record<string, unknown>,
 ): Promise<string> {
   const ref = typeof params.source === "string" ? params.source.trim() : "";
-  if (!ref) {
-    return formatError('read needs `source`, the "fold:<slug>" a row names, and `path`.');
-  }
   const rawPath = typeof params.path === "string" ? params.path.trim() : "";
   // An absolute path is a row's local path: it is placed under the source's
   // root once the source is known. Anything else must already be relative.
   const absolute = path.isAbsolute(rawPath) && !rawPath.includes("\\");
+  if (!ref) {
+    return readWithoutSource(agentId, projectId, absolute ? rawPath : undefined, params.lines);
+  }
   const filePath = absolute ? null : safeFoldPath(params.path);
   if (!absolute && !filePath) {
     return formatError(
