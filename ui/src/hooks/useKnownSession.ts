@@ -6,7 +6,8 @@ import type { SessionGroupMemberRow } from "@/monitors/hooks";
 /**
  * What a team read has already told this browser about a session: its
  * position's label, its title and description, its place in an arc's
- * divisions, and the operator's go-ahead on the arc it leads.
+ * divisions, whether it is an arc's main chat, and the operator's go-ahead on
+ * the arc it leads.
  *
  * A team-chat card names two sessions by key and nothing more, while the rows
  * that say who they are already arrive for the strip, the sidebar and the tree
@@ -18,7 +19,7 @@ import type { SessionGroupMemberRow } from "@/monitors/hooks";
  */
 export type KnownSession = Pick<
   SessionGroupMemberRow,
-  "label" | "displayName" | "description" | "sessionRole" | "arcTeam" | "arcTeamsLed" | "arcApprovedAt"
+  "label" | "displayName" | "description" | "sessionRole" | "arcTeam" | "arcTeamsLed" | "arcApprovedAt" | "arcMain"
 >;
 
 /** Sessions kept per gateway; past it the ones heard of longest ago go first. */
@@ -34,7 +35,12 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Keep what these rows say. A row that says what is already held changes nothing, so no card repaints. */
+/**
+ * Keep what these rows say. A row that says what is already held changes
+ * nothing, so no card repaints. A row that says nothing of `arcMain` leaves
+ * what is held: only a read of the top chat looks, and the read of a chat
+ * below it lists the top without having looked.
+ */
 export function rememberSessions(gw: GatewayClient, rows: readonly SessionGroupMemberRow[]): void {
   let sessions = known.get(gw);
   if (!sessions) {
@@ -51,6 +57,7 @@ export function rememberSessions(gw: GatewayClient, rows: readonly SessionGroupM
       arcTeam: row.arcTeam,
       arcTeamsLed: row.arcTeamsLed?.length ? row.arcTeamsLed : undefined,
       arcApprovedAt: typeof row.arcApprovedAt === "number" ? row.arcApprovedAt : undefined,
+      arcMain: typeof row.arcMain === "boolean" ? row.arcMain : sessions.get(row.key)?.arcMain,
     };
     if (JSON.stringify(sessions.get(row.key)) === JSON.stringify(next)) continue;
     sessions.delete(row.key);

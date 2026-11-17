@@ -28,15 +28,19 @@ type SessionRole = keyof typeof ROLE_WORDS;
  * A division may have several managers (`runtime/src/sessions/arc-team.ts`): the
  * one started to found it leads it (`arcTeamsLed`), and each other manager is in
  * the division with the manager role and leads nothing, so every one of them
- * wears the Manager pill. The main chat is placed by nobody and has no role. A
- * session that leads a division with no division of its own and no role is
- * pilled Main: the shape an arc built before 17 Nov 2026 gave its top chat,
- * which led the first division itself. A member with no role says nothing. A
- * chat outside an arc, a member of no division and leading none, has no pill,
- * whatever role it was started with.
+ * wears the Manager pill. The main chat is placed by nobody and has no role.
+ * Since 17 Nov 2026 it leads no division either: it is the chat no session
+ * started, with a division below it, and the runtime says so in `arcMain` on
+ * the top row of a team read (`runtime/src/chat-catalog/session-team-arc-main.ts`),
+ * which the rows a browser holds cannot show. A session that leads a division
+ * with no division of its own and no role is pilled Main too: the shape an arc
+ * built before that gave its top chat, which led the first division itself. A
+ * member with no role says nothing. A chat outside an arc, a member of no
+ * division and leading none, has no pill, whatever role it was started with.
  */
 function sessionRole(session: KnownSession | undefined): SessionRole | undefined {
   if (!session) return undefined;
+  if (session.arcMain) return "main";
   const led = Boolean(session.arcTeamsLed?.length);
   if (!session.arcTeam && !led) return undefined;
   const role = session.sessionRole?.trim().toLowerCase();

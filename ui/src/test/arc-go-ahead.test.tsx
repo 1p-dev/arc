@@ -1,15 +1,23 @@
 /** @vitest-environment jsdom */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ArcGoAhead } from "@/components/chat/ArcGoAhead";
 import { GatewayContext } from "@/gateway/store";
 import { rememberSessions } from "@/hooks/useKnownSession";
+import { useSessionTeam } from "@/hooks/useSessionTeam";
 import type { SessionGroupMemberRow } from "@/monitors/hooks";
+
+// The event subscription is not what this test is about, and it wants the live stream.
+vi.mock("@/gateway/useOrchestrationEvents", () => ({ useOrchestrationEvents: () => {} }));
 
 /**
  * The arc's go-ahead in its main chat's information panel: shown only where
  * the pill says Main, it says whether the go-ahead is given and what it
- * allows, and gives or withdraws it with `arc.approve`.
+ * allows, and gives or withdraws it with `arc.approve`. The main chat of an
+ * arc made since 17 Nov 2026 leads no division, so the runtime says which chat
+ * it is (`arcMain`, on the top row of a team read); one made before leads the
+ * first division itself and is known from its own row.
  */
 
 const MAIN = "agent:main:main";
@@ -88,6 +96,30 @@ describe("the arc's go-ahead", () => {
     expect(container.querySelector("[data-arc-go-ahead]")?.getAttribute("data-arc-go-ahead")).toBe("not-given");
   });
 
+  it("is drawn in the management chat of an arc made since 17 Nov, which leads no division", () => {
+    const key = `${MAIN}:management`;
+    const { container } = mount(key, [row(key, { arcMain: true })], vi.fn());
+    expect(container.querySelector("[data-arc-go-ahead]")?.getAttribute("data-arc-go-ahead")).toBe("not-given");
+    expect(screen.getByRole("heading", { name: "Go-ahead for this arc" })).toBeTruthy();
+  });
+
+  it("is not drawn in a plain top chat with no arc, or in a division's lead", () => {
+    const request = vi.fn();
+    const plain = mount("agent:main:plain", [row("agent:main:plain", { arcMain: false })], request);
+    expect(plain.container.querySelector("[data-arc-go-ahead]")).toBeNull();
+    cleanup();
+
+    // A division's lead since 17 Nov is in the division it leads, and has a chat above it.
+    const division = "leaflet-3f9a1c2e77b0";
+    const lead = mount(
+      MANAGER,
+      [row(MANAGER, { arcTeam: division, arcTeamsLed: [division], sessionRole: "manager" })],
+      request,
+    );
+    expect(lead.container.querySelector("[data-arc-go-ahead]")).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("is drawn only in an arc's main chat, and never for a reader who cannot change the chat", () => {
     const request = vi.fn();
     const manager = mount(
@@ -106,5 +138,72 @@ describe("the arc's go-ahead", () => {
     const shared = mount(key, [row(key, { arcTeamsLed: ["div-a1b2"] })], request, true);
     expect(shared.container.querySelector("[data-arc-go-ahead]")).toBeNull();
     expect(request).not.toHaveBeenCalled();
+  });
+});
+
+describe("the go-ahead, from the team read that tells the browser which chat is the main chat", () => {
+  const MANAGEMENT = "agent:main:chat:management-1";
+  const DIVISION_LEAD = "agent:main:subagent:lead-1";
+
+  /** What `useSessionTeam` does for the open chat, with the go-ahead beneath it as in the chat's information panel. */
+  function Panel({ sessionKey }: { sessionKey: string }) {
+    useSessionTeam(sessionKey);
+    return <ArcGoAhead sessionKey={sessionKey} />;
+  }
+
+  function mountTeam(sessionKey: string, current: Partial<SessionGroupMemberRow>) {
+    const request = vi.fn(async () => ({
+      ok: true,
+      payload: {
+        team: {
+          rootKey: sessionKey,
+          depthMax: 0,
+          leads: [],
+          current: row(sessionKey, current),
+          helpers: { active: [], moreCount: 0 },
+          totalHelpers: 0,
+        },
+      },
+    }));
+    const gw = { status: "connected", request } as unknown as React.ContextType<typeof GatewayContext>;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(
+      <QueryClientProvider client={client}>
+        <GatewayContext.Provider value={gw}>
+          <Panel sessionKey={sessionKey} />
+        </GatewayContext.Provider>
+      </QueryClientProvider>,
+    );
+    return { gw, ...view };
+  }
+
+  it("appears once the read of the open chat says it is the main chat", async () => {
+    const { container } = mountTeam(MANAGEMENT, { arcMain: true });
+    await waitFor(() => expect(container.querySelector("[data-arc-go-ahead]")).not.toBeNull());
+  });
+
+  it("stays when another chat's read lists it unlooked, and goes when a read says it is not", async () => {
+    const { gw, container } = mountTeam(MANAGEMENT, { arcMain: true });
+    await waitFor(() => expect(container.querySelector("[data-arc-go-ahead]")).not.toBeNull());
+
+    // The read of a division's lead lists the chat above it, and only proves the positive.
+    act(() => rememberSessions(gw, [row(MANAGEMENT, { displayName: "Management" })]));
+    expect(container.querySelector("[data-arc-go-ahead]")).not.toBeNull();
+
+    act(() => rememberSessions(gw, [row(MANAGEMENT, { arcMain: false })]));
+    expect(container.querySelector("[data-arc-go-ahead]")).toBeNull();
+  });
+
+  it("does not appear in a division's lead whose read lists no main chat on its own row", async () => {
+    const { container, gw } = mountTeam(DIVISION_LEAD, {
+      parentKey: MANAGEMENT,
+      depth: 1,
+      role: "child",
+      arcTeam: "div-a1b2",
+      arcTeamsLed: ["div-a1b2"],
+      sessionRole: "manager",
+    });
+    await waitFor(() => expect(gw.request).toHaveBeenCalled());
+    expect(container.querySelector("[data-arc-go-ahead]")).toBeNull();
   });
 });

@@ -1188,6 +1188,10 @@ export interface SessionGroupMemberRow {
   /** The operator's go-ahead for the arc this chat leads, when given
    * (`runtime/src/sessions/arc-approval.ts`); absent otherwise. */
   arcApprovedAt?: number;
+  /** Whether this chat is an arc's main chat, said by a team read only for the
+   * top row it returns (`runtime/src/chat-catalog/session-team-arc-main.ts`).
+   * Absent when the read did not look, which says nothing either way. */
+  arcMain?: boolean;
   task?: string;
   status?: string;
   startedAt?: number;

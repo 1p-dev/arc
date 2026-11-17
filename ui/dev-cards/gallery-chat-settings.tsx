@@ -83,7 +83,9 @@ installUiPrefs(gateway, params.get("text"));
 installPermissionsRuntime(gateway);
 installVoiceRuntime(gateway);
 const arc = params.get("arc");
-if (arc === "main" || arc === "given") installArcMainChat(gateway, SESSION_KEY, arc === "given");
+if (arc === "main" || arc === "given" || arc === "old" || arc === "division") {
+  installArcMainChat(gateway, SESSION_KEY, arc);
+}
 const help = params.get("help") === "empty" ? "empty" : params.get("help") === "1" ? "chat" : null;
 if (help) installHelpChat(gateway, help);
 // As main.tsx does: the first paint at the size this browser last saw.
