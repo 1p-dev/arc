@@ -162,10 +162,17 @@ function fallbackNote(outcome: PlacementOutcome, teamNamed: boolean): string | u
   const then = outcome.chosen
     ? ", so General was started as the fallback."
     : ", and General, the fallback, cannot be started from here, so nothing was started. Name the agent with agentId to start one.";
-  // A wider choice is worth naming when the scope, not the model, was why.
+  // A wider choice is worth naming when the scope, not the model, was why. The narrower
+  // ones come first: a team the caller names (any team of the project, not only its own),
+  // then the wider scopes narrowest first, so `any`, every agent, is the last offered.
+  const scopes = outcome.scope.wider.map((among) => `"${among}"`).join(" or ");
   const wider =
     (fallback.reason === "no-fit" || fallback.reason === "no-candidates") && outcome.scope.wider.length > 0
-      ? ` For a wider choice, start again ${teamNamed ? "without team, " : ""}with among ${outcome.scope.wider.map((among) => `"${among}"`).join(" or ")}.`
+      ? ` For a wider choice, start again ${
+          teamNamed
+            ? "with another team in team (team_list), or without team, with"
+            : "with a team named in team (team_list), or with"
+        } among ${scopes}.`
       : "";
   return `${why}${then}${wider}`;
 }

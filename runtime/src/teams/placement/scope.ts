@@ -4,7 +4,7 @@
  * in; or every agent the caller can start in the project. With none named,
  * the narrowest of the last three that exists. The caller is never
  * considered, nor is an agent `choosable` turns down (a system, sandboxed,
- * customer-facing or remote agent, or one the caller may not start), nor a
+ * customer-facing, remote or test-stub agent, or one the caller may not start), nor a
  * member whose agent is not in the project, which is named instead.
  *
  * Pure: the teams and the facts about agents come in.

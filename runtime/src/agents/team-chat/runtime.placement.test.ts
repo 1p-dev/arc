@@ -277,7 +277,7 @@ describe("a start that names no agent", () => {
           { agentId: "opal", fit: 0.1 },
         ],
         note: expect.stringMatching(
-          /cannot be started from here, so nothing was started\. Name the agent with agentId to start one\. For a wider choice, start again with among "my_teams" or "any"\.$/,
+          /cannot be started from here, so nothing was started\. Name the agent with agentId to start one\. For a wider choice, start again with a team named in team \(team_list\), or with among "my_teams" or "any"\.$/,
         ),
       },
     });
@@ -311,7 +311,7 @@ describe("a start that names no agent", () => {
 
     expect(created()).toEqual(["general"]);
     expect((result.details as { placement: { note: string } }).placement.note).toBe(
-      'No one in team Ops clearly fits this work, so General was started as the fallback. For a wider choice, start again without team, with among "my_teams" or "any".',
+      'No one in team Ops clearly fits this work, so General was started as the fallback. For a wider choice, start again with another team in team (team_list), or without team, with among "my_teams" or "any".',
     );
   });
 
