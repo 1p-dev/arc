@@ -22,8 +22,10 @@ function reducedMotion(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
 }
 
+/** Whether the keys are the ones drawn last, as sets: a key given twice is drawn once, and must not read as a change every render. */
 function sameKeys<T>(known: Map<string, T>, keys: readonly string[]): boolean {
-  return known.size === keys.length && keys.every((key) => known.has(key));
+  const distinct = new Set(keys);
+  return known.size === distinct.size && keys.every((key) => known.has(key));
 }
 
 /**

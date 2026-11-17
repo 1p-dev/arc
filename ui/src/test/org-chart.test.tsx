@@ -10,7 +10,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { NAME_POPUP_DELAY_MS } from "@/components/name-popup";
+import { NAME_POPUP_DELAY_MS } from "@/components/name-popup-intent";
 import { OrgChart } from "@/components/org-chart/OrgChart";
 import type { OrgChartNode } from "@/components/org-chart/types";
 

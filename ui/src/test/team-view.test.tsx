@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TeamView } from "@/components/team-view/TeamView";
 import type { TeamViewEntry } from "@/components/team-view/types";
 import { ENTER_MS, EXIT_MS } from "@/components/team-view/use-growth";
-import { NAME_POPUP_DELAY_MS } from "@/components/name-popup";
+import { NAME_POPUP_DELAY_MS } from "@/components/name-popup-intent";
 
 vi.mock("@/lib/agentAvatar", () => ({ getAgentAvatarUrl: (agent: { id: string }) => `/avatars/${agent.id}.png`, handleAvatarError: () => undefined }));
 

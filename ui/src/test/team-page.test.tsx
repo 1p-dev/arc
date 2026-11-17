@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TeamRefusalError, type Team } from "@/gateway/teamsApi";
 import { makeTeam, member, openPicker, openerOf, renderTeamRoutes, rowOf, viewMemberOf } from "./helpers/team-page-fixtures";
 
+/** The row's own warning: the team view says the same thing to a screen reader beside it. */
+const ROW_WARNING = { selector: "[data-team-member-warning] span" };
+
 const state = vi.hoisted(() => ({
   mobile: false,
   team: null as unknown,
@@ -816,20 +819,20 @@ describe("members outside the selected project", () => {
 
   it("clears the warning once the agent is in the project, on the read that follows", async () => {
     renderAt();
-    await screen.findByText("Not in Alpha Project");
+    await screen.findByText("Not in Alpha Project", ROW_WARNING);
     state.team = { ...current(), members: current().members.map((m) => ({ ...m, inProject: true })) };
     fireEvent.click(within(rowOf("helper")).getByRole("button", { name: /^Add/ }));
-    await waitFor(() => expect(screen.queryByText("Not in Alpha Project")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText("Not in Alpha Project", ROW_WARNING)).not.toBeInTheDocument());
     expect(document.querySelector("[data-team-project-notice]")).toBeNull();
   });
 
   it("keeps the warning, and says why, when adding fails", async () => {
     state.bulkUpdate.mockRejectedValue(new Error("This project cannot take more agents."));
     renderAt();
-    await screen.findByText("Not in Alpha Project");
+    await screen.findByText("Not in Alpha Project", ROW_WARNING);
     fireEvent.click(within(rowOf("helper")).getByRole("button", { name: /^Add/ }));
     await waitFor(() => expect(state.toastError).toHaveBeenCalledWith("This project cannot take more agents."));
-    expect(screen.getByText("Not in Alpha Project")).toBeInTheDocument();
+    expect(screen.getByText("Not in Alpha Project", ROW_WARNING)).toBeInTheDocument();
     expect(document.querySelector("[data-team-project-notice]")).not.toBeNull();
   });
 
@@ -839,7 +842,7 @@ describe("members outside the selected project", () => {
       { code: "sandbox_target_confirmation_required", message: "Confirm connecting sandboxed agent helper." },
     ]));
     renderAt();
-    await screen.findByText("Not in Alpha Project");
+    await screen.findByText("Not in Alpha Project", ROW_WARNING);
     fireEvent.click(within(rowOf("helper")).getByRole("button", { name: /^Add/ }));
     const dialog = await screen.findByRole("alertdialog");
     expect(within(dialog).getByText("Confirm connecting sandboxed agent helper.")).toBeInTheDocument();
@@ -860,7 +863,7 @@ describe("members outside the selected project", () => {
       { code: "source_limit_exceeded", message: "Project Alpha Project would have 41 standalone sources." },
     ]));
     renderAt();
-    await screen.findByText("Not in Alpha Project");
+    await screen.findByText("Not in Alpha Project", ROW_WARNING);
     fireEvent.click(within(rowOf("helper")).getByRole("button", { name: /^Add/ }));
     await waitFor(() => expect(state.toastError).toHaveBeenCalledWith("Project Alpha Project would have 41 standalone sources."));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();

@@ -6,6 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Team } from "@/gateway/teamsApi";
 import { makeTeam, openerOf, renderTeamRoutes, rowOf } from "./helpers/team-page-fixtures";
 
+/** The row's own warning: the team view says the same thing to a screen reader beside it. */
+const ROW_WARNING = { selector: "[data-team-member-warning] span" };
+
 const state = vi.hoisted(() => ({
   projectsEnabled: true,
   scopeReady: true,
@@ -119,12 +122,12 @@ describe("the team on screen and the project on screen", () => {
 
   it("keeps the page when the project is unticked under it, and reads the team without the project", async () => {
     renderAt("/manage/teams/t1");
-    await screen.findByText("Not in Alpha Project");
+    await screen.findByText("Not in Alpha Project", ROW_WARNING);
     answerTeams(() => refusal("team_not_in_project", "Team Research is not in project project-a."), elsewhere);
     act(() => state.handlers.get("projects.updated")?.({}));
     expect(await screen.findByText(/This team is not in Alpha Project/)).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Members of Research" })).toBeInTheDocument();
-    expect(screen.queryByText("Not in Alpha Project")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not in Alpha Project", ROW_WARNING)).not.toBeInTheDocument();
   });
 
   it("reads with the project again once a later answer has the team back in it", async () => {
@@ -133,7 +136,7 @@ describe("the team on screen and the project on screen", () => {
     await screen.findByText(/This team is not in Alpha Project/);
     answerTeams(() => ({ ok: true, payload: { ok: true, team: makeTeam() } }));
     act(() => state.handlers.get("projects.updated")?.({}));
-    expect(await screen.findByText("Not in Alpha Project")).toBeInTheDocument();
+    expect(await screen.findByText("Not in Alpha Project", ROW_WARNING)).toBeInTheDocument();
     expect(screen.queryByText(/This team is not in Alpha Project/)).not.toBeInTheDocument();
   });
 
@@ -167,7 +170,7 @@ describe("the team on screen and the project on screen", () => {
 
   it("keeps the team on screen when it has just left the project and the read without it fails", async () => {
     renderAt("/manage/teams/t1");
-    await screen.findByText("Not in Alpha Project");
+    await screen.findByText("Not in Alpha Project", ROW_WARNING);
     answerTeams(
       () => refusal("team_not_in_project", "Team Research is not in project project-a."),
       () => ({ ok: false, error: { code: "UNAVAILABLE", message: "The store is busy." } }),
@@ -181,7 +184,7 @@ describe("the team on screen and the project on screen", () => {
     expect(screen.queryByText("Could not open this team")).not.toBeInTheDocument();
     expect(screen.getByText(/This team is not in Alpha Project/)).toBeInTheDocument();
     // What the scoped read said about the project is not shown outside it.
-    expect(screen.queryByText("Not in Alpha Project")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not in Alpha Project", ROW_WARNING)).not.toBeInTheDocument();
   });
 });
 
@@ -253,7 +256,7 @@ describe("the roster and the connection", () => {
     renderAt("/manage/teams/t1");
     await waitFor(() => rowOf("helper"));
     // The read says helper is not in Alpha Project, but its agent is not known yet.
-    expect(screen.queryByText("Not in Alpha Project")).not.toBeInTheDocument();
+    expect(screen.queryByText("Not in Alpha Project", ROW_WARNING)).not.toBeInTheDocument();
     expect(document.querySelector("[data-team-project-notice]")).toBeNull();
     expect(screen.queryByRole("button", { name: /to Alpha Project/ })).not.toBeInTheDocument();
   });
