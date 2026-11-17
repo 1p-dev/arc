@@ -119,7 +119,7 @@ async function findSlotItems(
 
 function parseVaultRef(value: unknown): VaultRef {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("ref must be a native Player One VaultRef object");
+    throw new Error("ref must be a native VaultRef object");
   }
   const candidate = value as Record<string, unknown>;
   const keys = Object.keys(candidate);
@@ -133,7 +133,7 @@ function parseVaultRef(value: unknown): VaultRef {
     // oxlint-disable-next-line no-control-regex -- a NUL or newline in a secret id is what this rejects.
     /[\r\n\0]/u.test(id)
   ) {
-    throw new Error("ref must be a native Player One VaultRef object");
+    throw new Error("ref must be a native VaultRef object");
   }
   return { source: "vault", provider: "player-one", id };
 }

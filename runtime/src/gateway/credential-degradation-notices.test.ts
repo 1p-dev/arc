@@ -18,12 +18,12 @@ const event: CredentialDegradationEvent = {
     {
       path: "channels.telegram.accounts.main.botToken",
       code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
-      message: "native Player One Vault item is unavailable; this runtime consumer is disabled",
+      message: "native Vault item is unavailable; this runtime consumer is disabled",
     },
     {
       path: "gateway.auth.token",
       code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
-      message: "native Player One Vault item is unavailable",
+      message: "native Vault item is unavailable",
     },
   ],
 };
@@ -50,7 +50,7 @@ describe("credential degradation notices (#442)", () => {
     const text = formatCredentialDegradationNotice(event.consumers[0], "startup");
     expect(text).toContain("Telegram (main)");
     expect(text).toContain("channels.telegram.accounts.main.botToken");
-    expect(text).toContain("native Player One Vault item is unavailable");
+    expect(text).toContain("native Vault item is unavailable");
     expect(text).toContain("at start-up");
     expect(formatCredentialDegradationNotice(event.consumers[0], "reload")).toContain("after a configuration reload");
   });
@@ -60,12 +60,12 @@ describe("credential degradation notices (#442)", () => {
       {
         path: "channels.slack.botToken",
         code: "NATIVE_VAULT_REF_UNRESOLVED_DISABLED",
-        message: "channels.slack.botToken: native Player One Vault item is unavailable",
+        message: "channels.slack.botToken: native Vault item is unavailable",
       },
       "reload",
     );
     expect(text.split("channels.slack.botToken")).toHaveLength(2);
-    expect(text).toContain("(native Player One Vault item is unavailable)");
+    expect(text).toContain("(native Vault item is unavailable)");
   });
 
   it("appends one connection-status card per consumer on the main session", () => {

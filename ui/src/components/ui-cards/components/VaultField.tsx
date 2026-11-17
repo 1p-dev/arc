@@ -141,7 +141,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
         <div className="uc-vault-head">
           <span className="uc-vault-badge">
             <ChromeIcon name="lock" size="sm" />
-            Player One Vault
+            Arc's Vault
           </span>
           <span id={`${id}-desc`}>
             {closed ? "Secrets can't be entered in this chat." : !wired ? "Not connected to the vault yet." : (description ?? "Goes straight to the vault. The agent never sees it.")}

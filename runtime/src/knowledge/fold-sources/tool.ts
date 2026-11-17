@@ -103,7 +103,7 @@ export function createFoldSourcesTool(
         credential_ref: {
           ...NativeVaultRefSchema,
           description:
-            "Optional permanent native Player One VaultRef returned by direct secure browser capture. Raw strings and legacy vault: tokens are invalid.",
+            "Optional permanent native VaultRef returned by direct secure browser capture. Raw strings and legacy vault: tokens are invalid.",
         },
         link_to_project: {
           type: "boolean",

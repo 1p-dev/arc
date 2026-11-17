@@ -498,7 +498,7 @@ export function createConnectionsTool(
           if (!credentialRef) {
             return failure(
               "credential_ref_required",
-              "A native Player One Vault reference is required to start a connection.",
+              "A native Vault reference is required to start a connection.",
               "Capture the client configuration with the setup form card's secret field and pass its Vault reference.",
               "config",
             );
@@ -516,7 +516,7 @@ export function createConnectionsTool(
           if (!connectionId && !credentialRef) {
             return failure(
               "connection_id_or_ref_required",
-              "A connection ID or native Player One Vault reference is required.",
+              "A connection ID or native Vault reference is required.",
               "Use the ID returned by start or the Vault reference used for the connection.",
               "config",
             );
@@ -535,7 +535,7 @@ export function createConnectionsTool(
           if (!credentialRef) {
             return failure(
               "credential_ref_required",
-              "A native Player One Vault reference is required to disconnect.",
+              "A native Vault reference is required to disconnect.",
               "Use the Vault reference associated with the connection.",
               "config",
             );

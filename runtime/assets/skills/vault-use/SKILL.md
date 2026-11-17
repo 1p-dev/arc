@@ -1,6 +1,6 @@
 ---
 name: vault-use
-description: "Using Player One Vault items in local commands: native and `vault:{id}` references (which never carry the value), item ownership and grants, collecting a value through a card's secret field, generating a fresh random secret, importing a value a command prints, searching with oc_vault before creating, asking main or requesting access when an item is not visible, and running a command through player-one-vault with the reference in its arguments, ENV or a file. Also its limits (SSH hops, the node host, elevation, shell forms that fail) and when to hand a missing or legacy item to heal-vault-migration. Applies when an agent needs an API key, password, private key or secure note for a command. Which Vault lane applies is vault-router."
+description: "Using Arc's Vault items in local commands: native and `vault:{id}` references (which never carry the value), item ownership and grants, collecting a value through a card's secret field, generating a fresh random secret, importing a value a command prints, searching with oc_vault before creating, asking main or requesting access when an item is not visible, and running a command through player-one-vault with the reference in its arguments, ENV or a file. Also its limits (SSH hops, the node host, elevation, shell forms that fail) and when to hand a missing or legacy item to heal-vault-migration. Applies when an agent needs an API key, password, private key or secure note for a command. Which Vault lane applies is vault-router."
 parent: vault-router
 tier: deferred
 metadata:

@@ -20,7 +20,7 @@ config overlay re-injects each connected provider into `models.providers` for
 legacy readers -- always with `models: []`, because the model list comes from
 the runtime's baked-in **curated catalogue** (known brands) or **live
 discovery** (custom endpoints), never a hand-written array. Provider API-key
-material lives in the encrypted Player One vault. Auth profiles retain account and
+material lives in Arc's encrypted Vault. Auth profiles retain account and
 failover metadata plus native vault references.
 
 So the everyday jobs are no longer `models.*` config writes:

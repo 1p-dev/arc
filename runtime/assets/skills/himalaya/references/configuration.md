@@ -7,7 +7,7 @@ Configuration file location: `~/.config/himalaya/config.toml`
 Agents must not write raw passwords, OAuth tokens, keyring lookups or commands
 that print credentials into this file. A shell agent could call those sources
 directly. Use `email-connect` for Gmail, iCloud, Outlook and custom IMAP/SMTP;
-the trusted runtime integration resolves a native Player One vault reference. Use
+the trusted runtime integration resolves a native Vault reference. Use
 Himalaya only with a credential-free local backend or a reviewed broker adapter.
 
 ## Folder Aliases

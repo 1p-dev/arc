@@ -453,7 +453,7 @@ describe("tool_secret_set", () => {
       }),
     );
     expect(result.error).toBe("set_failed");
-    expect(String(result.message)).toContain("native Player One VaultRef");
+    expect(String(result.message)).toContain("native VaultRef");
   });
 });
 

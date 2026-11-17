@@ -551,7 +551,7 @@ export function createToolSecretSetTool(callerAgentId: string, projectId?: strin
     ownerOnly: true,
     label: "Register a secret for dynamic tools",
     description:
-      "Attach an existing Player One Vault item to a named dynamic-tool slot so definitions can reference {{secret:<name>}}. Collect the value with a persistent secret field in a form card (ui_show), then pass only its native vault ref. Raw values are rejected. Replaces the previous slot link without copying secret material. Owner-only.",
+      "Attach an existing Vault item to a named dynamic-tool slot so definitions can reference {{secret:<name>}}. Collect the value with a persistent secret field in a form card (ui_show), then pass only its native vault ref. Raw values are rejected. Replaces the previous slot link without copying secret material. Owner-only.",
     parameters: {
       type: "object",
       additionalProperties: false,

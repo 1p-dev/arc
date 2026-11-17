@@ -36,7 +36,7 @@ describe("startup-degraded registry", () => {
   it("records unavailable native vault references as degraded startup", () => {
     markStartupDegraded({
       code: "NATIVE_VAULT_REF_UNRESOLVED",
-      message: "providers.groq.apiKey: native Player One Vault item is unavailable",
+      message: "providers.groq.apiKey: native Vault item is unavailable",
     });
 
     expect(getStartupDegradedState()).toMatchObject({

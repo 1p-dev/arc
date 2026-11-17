@@ -75,7 +75,7 @@ function parseCredentialRef(raw: unknown): { ref: VaultRef } | { error: string }
   }
   const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
   if (candidate.source !== "vault" || candidate.provider !== "player-one" || !id || id.length > 200) {
-    return { error: "credentialRef must be a native Player One VaultRef object." };
+    return { error: "credentialRef must be a native VaultRef object." };
   }
   return { ref: { source: "vault", provider: "player-one", id } };
 }

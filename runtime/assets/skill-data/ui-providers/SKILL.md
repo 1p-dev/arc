@@ -115,7 +115,7 @@ An **xAI sign-in** (SuperGrok, X Premium) reads the same way: its allowance is t
 
 ## Where the credentials actually live
 
-API-key material lives in the encrypted Player One vault. An auth profile contains account metadata, failover order and a native `{source:"vault",provider:"player-one",id}` reference; `1p.json` holds only the connection (base URL, API type and enabled state). A key in the config is retired and a key in the environment is never used to call a provider. On this page a key from an environment variable shows as a card tagged **Legacy env key** with **Migrate**, which connects the provider with it, in the vault, with no restart once the data terms box is ticked; until then that provider is not connected.
+API-key material lives in Arc's encrypted Vault. An auth profile contains account metadata, failover order and a native `{source:"vault",provider:"player-one",id}` reference; `1p.json` holds only the connection (base URL, API type and enabled state). A key in the config is retired and a key in the environment is never used to call a provider. On this page a key from an environment variable shows as a card tagged **Legacy env key** with **Migrate**, which connects the provider with it, in the vault, with no restart once the data terms box is ticked; until then that provider is not connected.
 
 Profiles are keyed `provider:label`, for example `anthropic:default`, `anthropic:work` and `zai:default`. The label adds another account without mixing credentials. How a profile binds authentication depends on the type:
 

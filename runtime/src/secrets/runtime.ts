@@ -218,7 +218,7 @@ async function resolveAssignmentOrDisable(params: {
       code,
       path: warningPath,
       message: nativeVaultRef
-        ? `${warningPath}: native Player One Vault item is unavailable; this runtime consumer is disabled until the item is restored.`
+        ? `${warningPath}: native Vault item is unavailable; this runtime consumer is disabled until the item is restored.`
         : `${warningPath}: credential is unavailable; this ${consumer} is disabled until the credential is restored.${safeDetail ? ` ${safeDetail}` : ""}`,
     });
   }

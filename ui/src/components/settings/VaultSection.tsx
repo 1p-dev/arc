@@ -68,7 +68,7 @@ const VAULT_ASSIST_DEFS = [
       {
         id: "vault-migration",
         label: "Check older credentials",
-        prompt: "Check whether older credentials need moving into the Player One vault, and explain the safe next step.",
+        prompt: "Check whether older credentials need moving into Arc's Vault, and explain the safe next step.",
       },
     ],
   }),

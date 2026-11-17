@@ -181,7 +181,7 @@ describe("dynamic-tool vault secrets", () => {
         ref: "not-a-vault-ref",
         createdBy: "main",
       }),
-    ).rejects.toThrow("native Player One VaultRef");
+    ).rejects.toThrow("native VaultRef");
 
     const foreign = await createSource("foreign", "Foreign key", "project-b");
     await expect(

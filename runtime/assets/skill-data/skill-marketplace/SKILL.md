@@ -41,11 +41,11 @@ Never install to bundled `~/.1p/skills/`, which is overwritten on redeploy. If t
 
 | Source | Auth | Search type | Hosting |
 |--------|------|-------------|---------|
-| **SkillsMP** | Player One vault item | Keyword + AI semantic | GitHub |
+| **SkillsMP** | Vault item | Keyword + AI semantic | GitHub |
 | **SkillHub** | None | Keyword only | GitHub |
 | **ClawHub** | None | Semantic (vector) | Direct (no GitHub) |
 
-SkillsMP needs an API key from Player One vault. Load `vault-use` and run its requests through `player-one-vault` with the item command reference. If no matching item or permission is available, default to SkillHub + ClawHub without blocking.
+SkillsMP needs an API key from Arc's Vault. Load `vault-use` and run its requests through `player-one-vault` with the item command reference. If no matching item or permission is available, default to SkillHub + ClawHub without blocking.
 
 ## Install mechanics, do not skip
 

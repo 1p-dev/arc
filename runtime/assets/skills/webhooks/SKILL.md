@@ -83,7 +83,7 @@ External service (e.g. GitHub)
 ## Prerequisites
 
 - Gateway running and reachable via HTTPS (e.g. behind Traefik/Caddy/Cloudflare)
-- A dedicated hook token in the Player One vault -- `oc_vault generate` mints one (see Quick Setup). Never reuse the runtime auth token.
+- A dedicated hook token in Arc's Vault -- `oc_vault generate` mints one (see Quick Setup). Never reuse the runtime auth token.
 
 ---
 

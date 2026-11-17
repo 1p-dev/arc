@@ -61,7 +61,7 @@ disable-model-invocation: true
 
 ## Per-skill credentials
 
-Store long-lived material in the encrypted Player One vault. A reviewed in-process integration may keep a native reference in `apiKey` and resolve it within the trusted runtime. For an agent-controlled CLI, SDK or MCP server, load `vault-use` and launch it through `player-one-vault` with literal `vault:{item-id}` references; never persist the value through `skills.entries.<name>.env`.
+Store long-lived material in Arc's encrypted Vault. A reviewed in-process integration may keep a native reference in `apiKey` and resolve it within the trusted runtime. For an agent-controlled CLI, SDK or MCP server, load `vault-use` and launch it through `player-one-vault` with literal `vault:{item-id}` references; never persist the value through `skills.entries.<name>.env`.
 
 ```
 site_admin({ action: "update_config", section: "skills", updates: {

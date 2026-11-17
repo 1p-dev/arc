@@ -19,7 +19,7 @@ describe("VaultField", () => {
     );
     const input = screen.getByLabelText("Secret API key") as HTMLInputElement;
     expect(input).toHaveAttribute("type", "password");
-    expect(screen.getByText("Player One Vault")).toBeInTheDocument();
+    expect(screen.getByText("Arc's Vault")).toBeInTheDocument();
     input.value = SECRET;
     fireEvent.input(input);
     expect(container.innerHTML).not.toContain(SECRET);

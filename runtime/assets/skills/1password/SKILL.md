@@ -1,6 +1,6 @@
 ---
 name: 1password
-description: "Set up and connect the 1Password CLI (`op`): install it, sign in through the desktop app inside a tmux session, check sign-in with op whoami, and list vaults or item metadata, without ever reading or exposing item values. For any agent when the operator names 1Password or `op`; using a stored secret goes through the Player One Vault (`vault-router`), not this skill."
+description: "Set up and connect the 1Password CLI (`op`): install it, sign in through the desktop app inside a tmux session, check sign-in with op whoami, and list vaults or item metadata, without ever reading or exposing item values. For any agent when the operator names 1Password or `op`; using a stored secret goes through Arc's Vault (`vault-router`), not this skill."
 tier: deferred
 tags: [1password, secrets, credentials, vault, op, passwords, tokens]
 homepage: https://developer.1password.com/docs/cli/get-started/
@@ -43,7 +43,7 @@ Follow the official CLI get-started steps. Don't guess install commands.
 6. Verify access inside tmux: `op whoami`.
 7. If multiple accounts: use `--account` or `OP_ACCOUNT`.
 
-Agents may list vaults and non-secret item metadata, but must not run `op read`, `op run`, `op inject`, export an item value, or write it to a file. To use a credential, ask the operator to capture it directly into Player One vault, or configure 1Password as a trusted runtime-side external adapter. Then use the native reference through a trusted integration or `player-one-vault` as described by `vault-use`.
+Agents may list vaults and non-secret item metadata, but must not run `op read`, `op run`, `op inject`, export an item value, or write it to a file. To use a credential, ask the operator to capture it directly into Arc's Vault, or configure 1Password as a trusted runtime-side external adapter. Then use the native reference through a trusted integration or `player-one-vault` as described by `vault-use`.
 
 ## REQUIRED tmux session (T-Max)
 
@@ -68,7 +68,7 @@ tmux -S "$SOCKET" kill-session -t "$SESSION"
 ## Guardrails
 
 - Never paste secrets into logs, chat, or code.
-- Never resolve or project a 1Password item directly. Capture it into Player One vault before authorised command use.
+- Never resolve or project a 1Password item directly. Capture it into Arc's Vault before authorised command use.
 - If sign-in without app integration is needed, use `op account add`.
 - If a command returns "account is not signed in", re-run `op signin` inside tmux and authorize in the app.
 - Do not run `op` outside tmux; stop and ask if tmux is unavailable.

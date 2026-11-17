@@ -870,7 +870,7 @@ export function connectedGoogleMetadata(
     kind: "oauth-bundle",
     exposure: "secure-only",
     title: accountEmail ? `Google Workspace (${accountEmail})` : "Google Workspace",
-    description: "Tenant-owned Google Workspace OAuth connection used through Player One Vault.",
+    description: "Tenant-owned Google Workspace OAuth connection used through Arc's Vault.",
     tags: uniqueStrings([...previous.tags, "google-workspace", "oauth"]),
     aliases: uniqueStrings([...previous.aliases, "google workspace", "gws", accountEmail]),
     provenance: {
