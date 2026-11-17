@@ -67,6 +67,7 @@ describe("the owner-only name set is one across the plugin loader's second graph
       "webhook",
       "team_chat_display",
       "memory_accounts",
+      "harness_pools",
     ]);
   });
 });

@@ -106,8 +106,6 @@ export function createAccountWalk(
   const tried = new Set<string>(
     keysOnly ? Object.keys(store.profiles).filter((id) => store.profiles[id]?.type !== "api_key") : [],
   );
-  // The order the walk reads: a harness's own list, else chat's (a key kept out of automatic use is not handed out by itself).
-  const orderOf = params.listed ? { listed: params.listed } : { routableFor: "chat" as const };
   let handedOut = 0;
   let probeSpent = false;
   let ladderTried = false;
@@ -128,7 +126,12 @@ export function createAccountWalk(
     if (params.restrictTo === undefined) {
       return;
     }
-    const order = resolveAuthProfileOrder({ cfg: params.cfg, store, provider: params.provider, ...orderOf });
+    const order = resolveAuthProfileOrder({
+      cfg: params.cfg,
+      store,
+      provider: params.provider,
+      ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
+    });
     // A restriction names an account of this provider's order; one that is not there restricts nothing.
     if (!order.includes(params.restrictTo)) {
       return;
@@ -163,7 +166,8 @@ export function createAccountWalk(
         // refusal that reads as "no account connected", which would be a lie.
         allowCooldownProbe: !probeSpent,
         ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
-        ...orderOf,
+        // A harness's own list, else chat's order: a key kept out of automatic use is not handed out by itself.
+        ...(params.listed ? { listed: params.listed } : { routableFor: "chat" as const }),
       });
       if (!selection.profileId) {
         break;

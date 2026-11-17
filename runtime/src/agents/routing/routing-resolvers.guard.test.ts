@@ -55,8 +55,11 @@ const ORDERS =
 const ACCOUNT_PICKS =
   /\b(resolveAuthProfileOrder|selectAuthProfile|resolveApiKeyForProvider|getApiKeyForModel|resolveProviderAccess|resolveVoiceConnection|resolveWebToolConnection|resolveModelRuntimeApiKey)\s*(?:<[^<>()]*>)?\s*(?:\?\.)?\(/g;
 
-/** What names a pick's kind (or hands on a use that does, `...use`, `...params.sttUse`), or names its account. */
-const NAMES_ITS_KIND = /\b(?:routableFor|kind|onPurpose|automatic|profileId|use)\b|\.\.\.[\w.]*\b\w+Use\b/;
+/**
+ * What names a pick's kind (or hands on a use that does, `...use`, `...params.sttUse`), or names its account, or its
+ * accounts: a coding harness's own list (`listed`, `gateway/harness-pool/list.ts`), which the operator set.
+ */
+const NAMES_ITS_KIND = /\b(?:routableFor|kind|onPurpose|automatic|profileId|use|listed)\b|\.\.\.[\w.]*\b\w+Use\b/;
 
 /**
  * A verdict computed outside the canon: a test of a set or list of kept-out rows, or a read of the raw sets only the
