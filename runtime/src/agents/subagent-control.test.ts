@@ -6,6 +6,8 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import {
   __testing as subagentControlTesting,
+  buildSpawnedSessionRunView,
+  buildSubagentList,
   killSubagentRunAdmin,
   sendControlledSubagentMessage,
   steerControlledSubagentRun,
@@ -197,5 +199,44 @@ describe("killSubagentRunAdmin", () => {
     });
 
     expect(result).toEqual({ found: false, killed: false });
+  });
+});
+
+// Check 5 of roll 112 on mai: a worker started by `teammate start` (no registry
+// run) and stopped by its manager read "done" in the agent's list, for twice the
+// time it ran. The sessions list read the row: killed, runtimeMs = endedAt -
+// startedAt. The list now reads the same row.
+describe("a stopped session in the run lists", () => {
+  const startedAt = 1_794_914_312_465;
+  const endedAt = 1_794_914_343_709;
+  // Far enough back that the fixed 2026 timestamps count as recent.
+  const RECENT_MINUTES = 24 * 60 * 365 * 10;
+  const row = (status: "killed" | "done") => ({
+    sessionId: "sess-w60b",
+    updatedAt: endedAt,
+    status,
+    startedAt,
+    endedAt,
+    runtimeMs: endedAt - startedAt,
+  });
+  const listed = (status: "killed" | "done") => {
+    const run = buildSpawnedSessionRunView({
+      childSessionKey: "agent:pip:subagent:w60b",
+      controllerSessionKey: "agent:pip:main",
+      entry: row(status),
+    });
+    const list = buildSubagentList({ cfg: {} as PlayerOneConfig, runs: [run], recentMinutes: RECENT_MINUTES });
+    return list.recent[0];
+  };
+
+  it("reads stopped when the row says the session was killed, and done when it finished on its own", () => {
+    expect(listed("killed")?.status).toBe("stopped");
+    expect(listed("done")?.status).toBe("done");
+  });
+
+  it("reports the time it ran once, as endedAt minus startedAt", () => {
+    for (const status of ["killed", "done"] as const) {
+      expect(listed(status)?.runtimeMs).toBe(endedAt - startedAt);
+    }
   });
 });

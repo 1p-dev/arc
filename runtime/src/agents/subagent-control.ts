@@ -42,6 +42,7 @@ import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
 import { haltSessionBranch, quoteSessionName, type BranchHaltResult } from "./session-branch-halt.js";
 import { stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
 import { resolveStoredSubagentCapabilities } from "./subagent-capabilities.js";
+import { SUBAGENT_ENDED_REASON_KILLED } from "./subagent-lifecycle-events.js";
 import type { SubagentReach } from "./subagent-reach.js";
 import {
   clearSubagentRunSteerRestart,
@@ -318,10 +319,20 @@ export function buildSpawnedSessionRunView(params: {
     createdAt: startedAt,
     startedAt,
     sessionStartedAt: startedAt,
-    accumulatedRuntimeMs: entry.runtimeMs ?? 0,
+    // The row's `runtimeMs` is the last run's whole span, which the list adds
+    // again from `startedAt` to `endedAt`: it counts only where the row has no
+    // start to measure from.
+    accumulatedRuntimeMs: entry.startedAt === undefined ? (entry.runtimeMs ?? 0) : 0,
     cleanupHandled: true,
     ...(entry.model ? { model: entry.model } : {}),
-    ...(active ? {} : { endedAt: entry.endedAt ?? entry.updatedAt ?? Date.now() }),
+    ...(active
+      ? {}
+      : {
+          endedAt: entry.endedAt ?? entry.updatedAt ?? Date.now(),
+          // A stopped session reads as stopped, as the sessions list reads it
+          // (`status: "killed"`), not as the clean end the view would show.
+          ...(entry.status === "killed" ? { endedReason: SUBAGENT_ENDED_REASON_KILLED } : {}),
+        }),
   } as SubagentRunRecord;
 }
 

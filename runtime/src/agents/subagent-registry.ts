@@ -519,23 +519,39 @@ async function refreshFrozenResultFromSession(sessionKey: string): Promise<boole
  * recorded how it ended. Taken as a late completion, that end lifted the
  * kill's announce suppression and announced the killed child as "timed out" to
  * the manager that had just stopped it, which then started a turn (arc lane E
- * review, 2026-11-10). A clean completion that raced the kill still recovers
- * its announce.
+ * review, 2026-11-10). A clean completion that finished before the kill
+ * landed still recovers its announce.
  */
 function isKilledRunsOwnEnd(entry: SubagentRunRecord): boolean {
   return entry.suppressAnnounceReason === "killed";
 }
 
 /**
- * A recorded halt wins over a later error from the run it cut. Cutting a run
- * can make it raise (an abort thrown through a tool call), and its lifecycle
- * `phase: "error"` can land after the kill, in the retry grace window or past
- * it. Taken as the run's end it overwrote the halt's `endedReason`, and the run
- * lists and the sessions list read "failed" for a run its manager had stopped.
- * A clean completion that raced the kill is not an error and still recovers.
+ * A recorded halt wins over a later completion of the run it cut, clean or
+ * error. Cutting a run can make it raise (an abort thrown through a tool call)
+ * or end clean (a cancelled command returns a result and the turn finishes),
+ * and either lifecycle end can land after the kill, in the retry grace window
+ * or past it. Taken as the run's own end it overwrote the halt's `endedReason`,
+ * and the run lists and the sessions list read "failed" or "done" for a run its
+ * manager had stopped.
+ *
+ * The one a clean end keeps: a run that finished BEFORE the kill landed, its
+ * lifecycle end only processed after it (its `endedAt` is earlier than the
+ * kill's). That run was done on its own and still recovers its announce. An
+ * end with no time of its own is taken as the cut, as an error always is.
  */
-function isHaltedRunsLateError(entry: SubagentRunRecord, reason: SubagentLifecycleEndedReason): boolean {
-  return reason === SUBAGENT_ENDED_REASON_ERROR && entry.endedReason === SUBAGENT_ENDED_REASON_KILLED;
+function isHaltedRunsLateEnd(
+  entry: SubagentRunRecord,
+  params: { reason: SubagentLifecycleEndedReason; endedAt?: number },
+): boolean {
+  if (entry.endedReason !== SUBAGENT_ENDED_REASON_KILLED) {
+    return false;
+  }
+  if (params.reason === SUBAGENT_ENDED_REASON_ERROR) {
+    return true;
+  }
+  const killedAt = entry.endedAt;
+  return !(typeof params.endedAt === "number" && typeof killedAt === "number" && params.endedAt < killedAt);
 }
 
 async function completeSubagentRun(params: {
@@ -549,14 +565,15 @@ async function completeSubagentRun(params: {
 }) {
   clearPendingLifecycleError(params.runId);
   const entry = subagentRuns.get(params.runId);
-  if (!entry || isHaltedRunsLateError(entry, params.reason)) {
+  if (!entry || isHaltedRunsLateEnd(entry, params)) {
     return;
   }
 
   let mutated = false;
   // If a late lifecycle completion arrives after an earlier kill marker, allow
   // completion cleanup/announce to run instead of staying permanently suppressed.
-  // Only a clean one: a killed run's own end reads "timeout" and keeps the kill.
+  // Only a clean one that finished before the kill landed (`isHaltedRunsLateEnd`
+  // drops the rest): a killed run's own end reads "timeout" and keeps the kill.
   if (
     params.reason === SUBAGENT_ENDED_REASON_COMPLETE &&
     params.outcome.status === "ok" &&
@@ -1490,14 +1507,10 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
       }
       mutated = true;
     }
-    if (typeof wait.endedAt === "number") {
-      entry.endedAt = wait.endedAt;
-      mutated = true;
-    }
-    if (!entry.endedAt) {
-      entry.endedAt = Date.now();
-      mutated = true;
-    }
+    // The end is handed to completeSubagentRun, not written here first: a kill
+    // on the entry is told from a completion by comparing this time with the
+    // kill's (`isHaltedRunsLateEnd`), and writing it first would erase the kill's.
+    const endedAt = typeof wait.endedAt === "number" ? wait.endedAt : (entry.endedAt ?? Date.now());
     const waitError = typeof wait.error === "string" ? wait.error : undefined;
     const outcome: SubagentRunOutcome =
       wait.status === "error"
@@ -1505,16 +1518,12 @@ async function waitForSubagentCompletion(runId: string, waitTimeoutMs: number) {
         : wait.status === "timeout"
           ? { status: "timeout" }
           : { status: "ok" };
-    if (!runOutcomesEqual(entry.outcome, outcome)) {
-      entry.outcome = outcome;
-      mutated = true;
-    }
     if (mutated) {
       persistSubagentRuns();
     }
     await completeSubagentRun({
       runId,
-      endedAt: entry.endedAt,
+      endedAt,
       outcome,
       reason: wait.status === "error" ? SUBAGENT_ENDED_REASON_ERROR : SUBAGENT_ENDED_REASON_COMPLETE,
       sendFarewell: true,

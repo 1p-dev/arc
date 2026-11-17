@@ -102,13 +102,16 @@ describe("subagent registry steer restarts", () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
   };
 
-  const withPendingAgentWait = async <T>(run: () => Promise<T>): Promise<T> => {
+  const withPendingAgentWait = async <T>(
+    run: () => Promise<T>,
+    onWait?: (settle: (result: unknown) => void) => void,
+  ): Promise<T> => {
     const callGateway = vi.mocked((await import("../gateway/call.js")).callGateway);
     const originalCallGateway = callGateway.getMockImplementation();
     callGateway.mockImplementation(async (request: unknown) => {
       const typed = request as { method?: string };
       if (typed.method === "agent.wait") {
-        return new Promise<unknown>(() => undefined);
+        return new Promise<unknown>((resolve) => onWait?.(resolve));
       }
       if (originalCallGateway) {
         return originalCallGateway(request as Parameters<typeof callGateway>[0]);
@@ -581,34 +584,39 @@ describe("subagent registry steer restarts", () => {
     );
   });
 
-  it("recovers announce cleanup when completion arrives after a kill marker", async () => {
-    const childSessionKey = "agent:main:subagent:kill-race";
-    registerRun({
-      runId: "run-kill-race",
-      childSessionKey,
-      task: "race test",
+  it("recovers announce cleanup when a completion that finished before the kill arrives after its marker", async () => {
+    await withPendingAgentWait(async () => {
+      const childSessionKey = "agent:main:subagent:kill-race";
+      registerRun({
+        runId: "run-kill-race",
+        childSessionKey,
+        task: "race test",
+      });
+
+      expect(mod.markSubagentRunTerminated({ runId: "run-kill-race", reason: "manual kill" })).toBe(1);
+      expect(listMainRuns()[0]?.suppressAnnounceReason).toBe("killed");
+      expect(listMainRuns()[0]?.cleanupHandled).toBe(true);
+      expect(typeof listMainRuns()[0]?.cleanupCompletedAt).toBe("number");
+
+      // The run finished a minute before the kill landed; its end was only
+      // processed after it.
+      emitLifecycleEnd("run-kill-race", { endedAt: Date.now() - 60_000 });
+      await flushAnnounce();
+      await flushAnnounce();
+
+      expect(announceSpy).toHaveBeenCalledTimes(1);
+      const announce = (announceSpy.mock.calls[0]?.[0] ?? {}) as { childRunId?: string };
+      expect(announce.childRunId).toBe("run-kill-race");
+
+      const run = listMainRuns()[0];
+      expect(run?.endedReason).toBe("subagent-complete");
+      expect(run?.outcome?.status).not.toBe("error");
+      expect(describeRunStatus(run)).toBe("done");
+      expect(run?.suppressAnnounceReason).toBeUndefined();
+      expect(run?.cleanupHandled).toBe(true);
+      expect(typeof run?.cleanupCompletedAt).toBe("number");
+      expect(runSubagentEndedHookMock).toHaveBeenCalledTimes(1);
     });
-
-    expect(mod.markSubagentRunTerminated({ runId: "run-kill-race", reason: "manual kill" })).toBe(1);
-    expect(listMainRuns()[0]?.suppressAnnounceReason).toBe("killed");
-    expect(listMainRuns()[0]?.cleanupHandled).toBe(true);
-    expect(typeof listMainRuns()[0]?.cleanupCompletedAt).toBe("number");
-
-    emitLifecycleEnd("run-kill-race");
-    await flushAnnounce();
-    await flushAnnounce();
-
-    expect(announceSpy).toHaveBeenCalledTimes(1);
-    const announce = (announceSpy.mock.calls[0]?.[0] ?? {}) as { childRunId?: string };
-    expect(announce.childRunId).toBe("run-kill-race");
-
-    const run = listMainRuns()[0];
-    expect(run?.endedReason).toBe("subagent-complete");
-    expect(run?.outcome?.status).not.toBe("error");
-    expect(run?.suppressAnnounceReason).toBeUndefined();
-    expect(run?.cleanupHandled).toBe(true);
-    expect(typeof run?.cleanupCompletedAt).toBe("number");
-    expect(runSubagentEndedHookMock).toHaveBeenCalledTimes(1);
   });
 
   // A stopped run's own end says `aborted: true`, which reads as "timed out".
@@ -680,6 +688,79 @@ describe("subagent registry steer restarts", () => {
         vi.useRealTimers();
       }
     });
+  });
+
+  // Check 5 of roll 112: a cancelled `sleep` returned a clean result, the worker
+  // ended clean, and that end overwrote the kill's `endedReason`: the lists read
+  // "done" for a run its manager had stopped. The kill wins over a completion of
+  // the run it cut; a run that was done before the kill is done.
+  it("reads a killed run as stopped when its clean end arrives after the kill, and a run that ended first as done", async () => {
+    await withPendingAgentWait(async () => {
+      registerRun({ runId: "run-cut-clean", childSessionKey: "agent:main:subagent:cut-clean", task: "cut" });
+      registerRun({ runId: "run-early", childSessionKey: "agent:main:subagent:early", task: "early" });
+      registerRun({ runId: "run-plain", childSessionKey: "agent:main:subagent:plain", task: "plain" });
+
+      emitLifecycleEnd("run-early");
+      await flushAnnounce();
+      // The kill finds the run already over and marks nothing.
+      expect(mod.markSubagentRunTerminated({ runId: "run-early", reason: "killed" })).toBe(0);
+
+      expect(mod.markSubagentRunTerminated({ runId: "run-cut-clean", reason: "killed" })).toBe(1);
+      emitLifecycleEnd("run-cut-clean", { endedAt: Date.now() + 5_000 });
+      emitLifecycleEnd("run-plain");
+      await flushAnnounce();
+      await flushAnnounce();
+
+      const runNamed = (runId: string) => {
+        const run = listMainRuns().find((entry) => entry.runId === runId);
+        if (!run) {
+          throw new Error(`no run ${runId}`);
+        }
+        return run;
+      };
+      const cut = runNamed("run-cut-clean");
+      expect(cut.endedReason).toBe("subagent-killed");
+      expect(cut.outcome).toEqual({ status: "error", error: "killed" });
+      expect(describeRunStatus(cut)).toBe("stopped");
+      expect(mod.resolveSubagentSessionStatus(cut)).toBe("killed");
+      expect(
+        announceSpy.mock.calls.some((call) => (call[0] as { childRunId?: string }).childRunId === "run-cut-clean"),
+      ).toBe(false);
+
+      for (const id of ["run-early", "run-plain"]) {
+        expect(describeRunStatus(runNamed(id))).toBe("done");
+        expect(mod.resolveSubagentSessionStatus(runNamed(id))).toBe("done");
+      }
+    });
+  });
+
+  // agent.wait reports the cut run "ok" when its cancelled command returned a
+  // clean result. Written onto the entry before the completion was judged, its
+  // time replaced the kill's and the kill's own record was lost.
+  it("keeps a killed run stopped when agent.wait reports it ended ok after the kill", async () => {
+    let settleWait: ((result: unknown) => void) | undefined;
+    await withPendingAgentWait(
+      async () => {
+        registerRun({ runId: "run-wait-ok", childSessionKey: "agent:main:subagent:wait-ok", task: "wait" });
+        await flushAnnounce();
+        expect(mod.markSubagentRunTerminated({ runId: "run-wait-ok", reason: "killed" })).toBe(1);
+        const killedAt = listMainRuns()[0]?.endedAt;
+
+        settleWait?.({ status: "ok", endedAt: Date.now() + 5_000 });
+        await flushAnnounce();
+        await flushAnnounce();
+
+        const run = listMainRuns()[0];
+        expect(run?.endedReason).toBe("subagent-killed");
+        expect(run?.outcome).toEqual({ status: "error", error: "killed" });
+        expect(run?.endedAt).toBe(killedAt);
+        expect(describeRunStatus(run)).toBe("stopped");
+        expect(announceSpy).not.toHaveBeenCalled();
+      },
+      (settle) => {
+        settleWait = settle;
+      },
+    );
   });
 
   it("retries deferred parent cleanup after a descendant announces", async () => {
