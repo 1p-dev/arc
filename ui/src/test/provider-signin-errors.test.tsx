@@ -62,7 +62,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
 
 const { ProviderSetupScreen } = await import("@/components/setup/ProviderSetupScreen");
 
-const RESTARTED = "This sign-in expired because Player One restarted after it began. Start the sign-in again.";
+const RESTARTED = "This sign-in expired because Arc restarted after it began. Start the sign-in again.";
 
 type Answer = { ok: boolean; payload?: unknown; error?: { code: string; message: string; details?: unknown } };
 

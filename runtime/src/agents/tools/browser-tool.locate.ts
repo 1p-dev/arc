@@ -714,7 +714,7 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
           }
           if (!hasRef(step) && cutOffRuns >= LOCATE_CUT_OFF_RETRIES && isCutOff(error)) {
             notes.push(
-              `The browser cut Player One off again after ${cutOffRuns + 1} runs of this step, so it was not run again.`,
+              `The browser cut Arc off again after ${cutOffRuns + 1} runs of this step, so it was not run again.`,
             );
             break;
           }

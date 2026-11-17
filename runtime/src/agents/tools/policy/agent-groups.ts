@@ -100,7 +100,7 @@ const GROUP_DEFINITIONS: Record<ToolGroup, GroupDefinition> = {
   },
   engram: {
     label: "Engram",
-    description: "Reserved Memory Space sleep agent. Player One supplies and clamps its complete native tool surface.",
+    description: "Reserved Memory Space sleep agent. Arc supplies and clamps its complete native tool surface.",
     allow: [],
     alsoAllow: [],
     deny: [],

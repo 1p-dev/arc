@@ -108,7 +108,7 @@ describe("with the switch on, an instruction the operator wrote that names the m
     ]) {
       expect(await resolveAgentModelChoice({ ...sol, caller, instruction }), instruction).toMatchObject({
         outcome: "ask",
-        notTold: expect.stringContaining(`Player One keeps no record that the operator wrote "${instruction}"`),
+        notTold: expect.stringContaining(`Arc keeps no record that the operator wrote "${instruction}"`),
       });
     }
   });

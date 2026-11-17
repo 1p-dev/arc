@@ -90,12 +90,12 @@ export async function resolveHardStopAnchors(
   for (const parent of HOME_PARENTS) {
     listed.push({ path: parent, label: "the folder that holds users' homes" });
   }
-  listed.push({ path: resolvePlayerOneStateDir(env), label: "Player One's state directory" });
-  listed.push({ path: resolvePlayerOneConfigHome(env, homedir), label: "Player One's config home" });
+  listed.push({ path: resolvePlayerOneStateDir(env), label: "Arc's state directory" });
+  listed.push({ path: resolvePlayerOneConfigHome(env, homedir), label: "Arc's config home" });
   const installed = await install();
   if (installed) {
-    listed.push({ path: installed, label: "Player One's own installation" });
-    listed.push({ path: path.join(installed, "node_modules"), label: "Player One's installed packages" });
+    listed.push({ path: installed, label: "Arc's own installation" });
+    listed.push({ path: path.join(installed, "node_modules"), label: "Arc's installed packages" });
   }
   return await Promise.all(listed.map(withReal));
 }

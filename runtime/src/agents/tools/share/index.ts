@@ -42,7 +42,7 @@ export function createShareTool(ctx: ShareToolContext) {
       if (ctx.messageChannel && ctx.messageChannel !== INTERNAL_MESSAGE_CHANNEL) {
         return shareRefused(
           "share_unsupported_channel",
-          "Shares live in the web chat. On this channel, tell the person to open the chat in Player One.",
+          "Shares live in the web chat. On this channel, tell the person to open the chat in Arc.",
         );
       }
       const sessionKey = ctx.sessionKey?.trim();

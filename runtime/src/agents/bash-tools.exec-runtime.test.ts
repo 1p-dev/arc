@@ -314,7 +314,7 @@ describe("formatExecFailureReason", () => {
         peakMemoryBytes: 1600 * 1024 ** 2,
       }),
     ).toBe(
-      "Command stopped to protect Player One from running out of memory after its process tree reached 1600 MiB (limit 1536 MiB). Do not immediately repeat the same command; reduce its concurrency or split the work.",
+      "Command stopped to protect Arc from running out of memory after its process tree reached 1600 MiB (limit 1536 MiB). Do not immediately repeat the same command; reduce its concurrency or split the work.",
     );
   });
 });

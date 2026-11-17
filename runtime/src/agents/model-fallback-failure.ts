@@ -304,7 +304,7 @@ export function formatKeyThatCouldServeSentence(keys: readonly KeyThatCouldServe
     `${subject} ${verb} connected and could answer now, but ${one ? "it bills" : "they bill"} per use ` +
     `and ${one ? "is" : "are"} used for chat only when you pick ${one ? "it" : "them"}. ` +
     `To use ${one ? "it" : "one"} for this chat, pick it with /model ${first.ref}@${first.profileId}. ` +
-    `To let Player One use ${one ? "it" : "them"} automatically when a subscription is at its limit, ` +
+    `To let Arc use ${one ? "it" : "them"} automatically when a subscription is at its limit, ` +
     `switch Chat on in ${one ? "its" : "their"} Used for ${one ? "panel" : "panels"} under Admin → Accounts.`
   );
 }

@@ -225,13 +225,13 @@ export function captureScaleNote(payload: ScreenCapturePayload, shown: ImageSize
     ? `the whole ${noun}, ${target.width} x ${target.height} px`
     : `${noun} pixels ${region.x},${region.y} to ${region.x + region.width},${region.y + region.height} of ${target.width} x ${target.height}`;
   const shrunk = shrank
-    ? ` Player One shrank Sidekick's ${payload.width} x ${payload.height} image to fit this model.`
+    ? ` Arc shrank Sidekick's ${payload.width} x ${payload.height} image to fit this model.`
     : "";
   const formula = `${noun} x = ${region.x} + image x × ${round3(across)} and ${noun} y = ${region.y} + image y × ${round3(down)}`;
   // Points in a capture are for window captures only: a display's line gives the formula and no capture to act by.
   const act =
     payload.captureId && noun === "window"
-      ? ` To act on a point in this image pass capture: "${payload.captureId}" with the image's x and y${shrank ? " (Player One scales them back to Sidekick's image)" : ""}; otherwise ${formula}.`
+      ? ` To act on a point in this image pass capture: "${payload.captureId}" with the image's x and y${shrank ? " (Arc scales them back to Sidekick's image)" : ""}; otherwise ${formula}.`
       : ` So ${formula}.`;
   return `Image ${shown.width} x ${shown.height} of ${noun}${id} (${covers}); 1 image px = ${round3(across)} ${noun} px across and ${round3(down)} down.${shrunk}${act}`;
 }

@@ -489,12 +489,12 @@ function describeExecApprovalUnavailableForAgent(params: {
   if (params.reason === "no-approval-route") {
     lines.push(
       "Approval is needed, but nobody can be asked right now, so the command did not run. " +
-        "The operator can allow the program on the agent's Permissions tab in Player One.",
+        "The operator can allow the program on the agent's Permissions tab in Arc.",
     );
   } else if (params.quiet) {
     return QUIET_APPROVAL_PENDING_TEXT;
   } else {
-    lines.push("Approval is needed. The question is waiting for the operator in Player One.");
+    lines.push("Approval is needed. The question is waiting for the operator in Arc.");
   }
   return lines.join("\n\n");
 }

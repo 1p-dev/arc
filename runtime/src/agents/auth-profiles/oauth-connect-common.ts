@@ -185,7 +185,7 @@ export function exchangeUnreachableFailure(provider: string, error: unknown): OA
       : "a network error";
   return oauthConnectFailure(
     "exchange_unreachable",
-    `Player One could not reach ${providerConsumerLabel(provider)} to finish the sign-in (${why}). Start the sign-in again.`,
+    `Arc could not reach ${providerConsumerLabel(provider)} to finish the sign-in (${why}). Start the sign-in again.`,
   );
 }
 
@@ -223,7 +223,7 @@ export function exchangeRejectedFailure(
 export function incompleteTokensFailure(provider: string): OAuthConnectFailure {
   return oauthConnectFailure(
     "incomplete_tokens",
-    `${providerConsumerLabel(provider)} answered without the sign-in tokens Player One needs. Start the sign-in again.`,
+    `${providerConsumerLabel(provider)} answered without the sign-in tokens Arc needs. Start the sign-in again.`,
   );
 }
 
@@ -231,7 +231,7 @@ export function incompleteTokensFailure(provider: string): OAuthConnectFailure {
 export function writeFailedFailure(provider: string, error: unknown): OAuthConnectFailure {
   return oauthConnectFailure(
     "write_failed",
-    `Player One could not save the ${providerConsumerLabel(provider)} sign-in: ${textFromUnknown(error)}. Start the sign-in again.`,
+    `Arc could not save the ${providerConsumerLabel(provider)} sign-in: ${textFromUnknown(error)}. Start the sign-in again.`,
   );
 }
 

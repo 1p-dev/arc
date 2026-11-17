@@ -135,7 +135,7 @@ export function createAgentsListTool(
     label: "Agents",
     name: "agents_list",
     description:
-      "The authoritative roster of Player One agents. Lists the agent ids in the current Project, each with a one-line description and a `dispatchable` flag: false means the agent exists but cannot be started as a teammate or given task work (the relay endpoint, sandboxed customer-facing agents), with `notDispatchableReason` saying why. Pass detail for a full record, agentId for one agent, and tools for that agent's tool policy. Call this before concluding that a named agent does not exist.",
+      "The authoritative roster of Arc agents. Lists the agent ids in the current Project, each with a one-line description and a `dispatchable` flag: false means the agent exists but cannot be started as a teammate or given task work (the relay endpoint, sandboxed customer-facing agents), with `notDispatchableReason` saying why. Pass detail for a full record, agentId for one agent, and tools for that agent's tool policy. Call this before concluding that a named agent does not exist.",
     parameters: AgentsListToolSchema,
     execute: async (_id, rawParams) => {
       const params = (rawParams ?? {}) as Record<string, unknown>;

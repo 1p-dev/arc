@@ -135,7 +135,7 @@ export const execSchema = Type.Object({
   vaultBinding: Type.Optional(
     Type.String({
       description:
-        "Compatibility-only destination-scoped HTTP proxy binding. Normal agent commands use player-one-vault refs or a stable connectionRef; Player One prepares and closes their runtime sessions automatically.",
+        "Compatibility-only destination-scoped HTTP proxy binding. Normal agent commands use player-one-vault refs or a stable connectionRef; Arc prepares and closes their runtime sessions automatically.",
     }),
   ),
   connectionRef: Type.Optional(
@@ -161,7 +161,7 @@ export const execSchema = Type.Object({
       ],
       {
         description:
-          "Stable Google Workspace connection reference for a direct gws schema or API command. Player One derives the destination-bound proxy session and closes it when the command ends. Legacy native Vault refs remain accepted.",
+          "Stable Google Workspace connection reference for a direct gws schema or API command. Arc derives the destination-bound proxy session and closes it when the command ends. Legacy native Vault refs remain accepted.",
       },
     ),
   ),
@@ -196,7 +196,7 @@ export const execSchema = Type.Object({
   background: Type.Optional(
     Type.Boolean({
       description:
-        "Run in Player One's managed background immediately. Prefer this to shell & or nohup. Ordinary interactive chat receives the completion callback; scheduled and orchestrated runs must stay active and await the command with process.",
+        "Run in Arc's managed background immediately. Prefer this to shell & or nohup. Ordinary interactive chat receives the completion callback; scheduled and orchestrated runs must stay active and await the command with process.",
     }),
   ),
   memoryClass: Type.Optional(
@@ -216,7 +216,7 @@ export const execSchema = Type.Object({
         "this instance's per-command limit. The command starts when that much protected budget is free, instead of " +
         "the standard class's larger minimum, and is stopped if it grows past the cap. Use it for work you can size, " +
         "such as a small script, when a standard command is refused and the refusal says a smaller command fits; set " +
-        "the peak you expect plus a margin. Overrides memoryClass. Like memoryClass, it applies where Player One " +
+        "the peak you expect plus a margin. Overrides memoryClass. Like memoryClass, it applies where Arc " +
         "governs command memory: commands on this host, not sandboxed or node-host commands.",
     }),
   ),
@@ -646,7 +646,7 @@ export function formatExecFailureReason(params: {
         );
       }
       return (
-        `Command stopped to protect Player One from running out of memory${measured}${limit}. ` +
+        `Command stopped to protect Arc from running out of memory${measured}${limit}. ` +
         "Do not immediately repeat the same command; reduce its concurrency or split the work."
       );
     }

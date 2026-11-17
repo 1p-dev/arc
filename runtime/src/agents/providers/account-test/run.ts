@@ -84,7 +84,7 @@ function connectionRefusal(provider: string, reason: Exclude<ProviderAccess, { o
   if (reason === "not-connected") {
     return `That ${name} account is no longer connected.`;
   }
-  return `Player One could not read this account's key for ${name}.`;
+  return `Arc could not read this account's key for ${name}.`;
 }
 
 /** Runs one test under the deadline: a hung request ends as `timeout`, a thrown one as `unreachable`. */

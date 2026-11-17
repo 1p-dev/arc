@@ -74,7 +74,7 @@ const COMPACT_REFUSALS: Record<Exclude<AgentCompactionOffer, { accepted: true }>
   no_live_run:
     "No running turn of this session can take a compaction request, so nothing was compacted. Automatic compaction still runs when the context is full.",
   unavailable:
-    "This session's compaction is not Player One's to start (its compaction mode, or a provider that compacts on its own server), so nothing was compacted. Automatic compaction still applies.",
+    "This session's compaction is not Arc's to start (its compaction mode, or a provider that compacts on its own server), so nothing was compacted. Automatic compaction still applies.",
   model_switch_pending:
     "A model switch is already pending in this turn, so nothing was compacted: the turn moves to the new model at its next step. Ask again after the switch if you still want to compact.",
 };

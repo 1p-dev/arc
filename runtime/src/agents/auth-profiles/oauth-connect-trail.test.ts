@@ -199,7 +199,7 @@ describe("the sign-in trail", () => {
       expect(result).toEqual({
         ok: false,
         code: "session_restarted",
-        error: "This sign-in expired because Player One restarted after it began. Start the sign-in again.",
+        error: "This sign-in expired because Arc restarted after it began. Start the sign-in again.",
       });
       expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_FAILED", {
         source: "oauth_connect",

@@ -110,9 +110,9 @@ export function createSignedRequestTool(deps: SignedRequestToolDeps = {}): AnyAg
     label: "Signed Request",
     ownerOnly: true,
     description:
-      "Send an HTTP request, signed with this Player One instance's identity, to a service the operator approved as a signed-request destination. " +
+      "Send an HTTP request, signed with this Arc instance's identity, to a service the operator approved as a signed-request destination. " +
       "`list` shows the destinations and this instance's public key id. `send` takes a destination id, a method and a PATH under one of its allowed prefixes (never a full URL), with optional headers and a body, and returns the status and the response body. " +
-      "Signing happens inside Player One: you never handle a key, a signature or an auth header, and any you pass is dropped. " +
+      "Signing happens inside Arc: you never handle a key, a signature or an auth header, and any you pass is dropped. " +
       "A destination that is not configured or not enabled, or a path outside its prefixes, is refused and nothing is sent. Only the operator adds or changes destinations. " +
       "Prefer an MCP server the operator bound to the destination when it offers the tool you need.",
     parameters: {

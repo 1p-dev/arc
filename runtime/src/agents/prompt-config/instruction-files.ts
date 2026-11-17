@@ -213,7 +213,7 @@ function resolveInstructionScopeSpecs(params: {
     specs.push({
       fileName: ALL_AGENTS_FILENAME,
       heading: `${ALL_AGENTS_FILENAME} — Site-wide instructions`,
-      scopeNote: "Applies to every agent on this Player One site.",
+      scopeNote: "Applies to every agent on this Arc site.",
       filePath: resolveAllAgentsFilePath(),
       present: false,
       truncated: false,

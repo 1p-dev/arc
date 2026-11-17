@@ -76,7 +76,7 @@ const ImageGenerateToolSchema = Type.Object({
   filename: Type.Optional(
     Type.String({
       description:
-        "Optional output filename hint. Player One preserves the basename and saves under its managed media directory.",
+        "Optional output filename hint. Arc preserves the basename and saves under its managed media directory.",
     }),
   ),
   size: Type.Optional(

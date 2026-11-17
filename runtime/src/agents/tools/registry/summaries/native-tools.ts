@@ -74,11 +74,11 @@ export const NATIVE_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
   teammate_send:
     "Sends a message to an existing agent session by sessionKey or label, to an agent on a connected instance by agentId, or to a shared chat's party by to. The send-only form of teammate and every agent's default; it starts no chat.",
   oc_agents_list:
-    "The authoritative roster of Player One agents in the current Project, each with a description and whether it can be dispatched; detail, one agent or its tool policy on request. Call before concluding an agent does not exist.",
+    "The authoritative roster of Arc agents in the current Project, each with a description and whether it can be dispatched; detail, one agent or its tool policy on request. Call before concluding an agent does not exist.",
   oc_subagents:
     "Lists, kills or steers the subagents this session spawned; also sets this session's status line and compacts its own context. For managing subagent work already started; job workers are listed with worker_list.",
   oc_sessions_spawn:
-    "Starts an ACP coding-harness session (Claude Code, Codex, Gemini) with runtime acp. For a new Player One agent chat use teammate start; the subagent runtime is deprecated compatibility.",
+    "Starts an ACP coding-harness session (Claude Code, Codex, Gemini) with runtime acp. For a new Arc agent chat use teammate start; the subagent runtime is deprecated compatibility.",
   oc_sessions_list:
     "Lists the sessions below you, your own tree, one line each with its state; scope instance lists every session you may see. Filters by agent, kind, recency, time or stored title, paged by cursor. Transcript contents: context_search.",
   oc_sessions_history:

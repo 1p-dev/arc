@@ -221,7 +221,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
     id: "coding-harness",
     label: "ACP coding harness",
     description:
-      'Load sessions_spawn for a Claude Code, Codex, Gemini or other ACP harness session. Use runtime="acp". Player One agent chats use teammate instead.',
+      'Load sessions_spawn for a Claude Code, Codex, Gemini or other ACP harness session. Use runtime="acp". Arc agent chats use teammate instead.',
     tools: [...TOOLS_ACP_HARNESS],
   },
   {

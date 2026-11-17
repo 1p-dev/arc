@@ -19,7 +19,7 @@ import { markBackgrounded, resetProcessRegistryForTests } from "./bash-process-r
 import { runExecProcess } from "./bash-tools.exec-runtime.js";
 import { createProcessTool } from "./bash-tools.process.js";
 
-const MEMORY_GUARD_TEXT = "Command stopped to protect Player One from running out of memory";
+const MEMORY_GUARD_TEXT = "Command stopped to protect Arc from running out of memory";
 
 async function startBackgroundCommand(memoryBudget?: ExecMemoryBudget) {
   const run = await runExecProcess({

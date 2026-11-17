@@ -40,7 +40,7 @@ const unnumbered = (page: Page): string =>
 
 const stop = (why: string): CutOffRetry => ({
   retry: false,
-  line: `The browser cut Player One off during this step and it was not run again: ${why}.`,
+  line: `The browser cut Arc off during this step and it was not run again: ${why}.`,
 });
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -117,6 +117,6 @@ export async function prepareCutOffRetry(
   return {
     retry: true,
     candidate,
-    line: "The browser cut Player One off during this step (a password manager or another extension took the tab): the page was read again, the element found again, and the step run again.",
+    line: "The browser cut Arc off during this step (a password manager or another extension took the tab): the page was read again, the element found again, and the step run again.",
   };
 }

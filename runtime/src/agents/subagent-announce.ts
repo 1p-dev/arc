@@ -1116,7 +1116,7 @@ export function buildSubagentSystemPrompt(params: {
             "`agents_list` applies to Player One agents targeted by `teammate`; ACP harness ids are controlled by `acp.allowedAgents`.",
             "Do not ask users to run slash commands or CLI when `sessions_spawn` can do it directly.",
             "Do not use `exec` (`1p ...`, `acpx ...`) to spawn ACP sessions.",
-            "ACP sessions continue in their bound thread; this is separate from Player One agent messaging.",
+            "ACP sessions continue in their bound thread; this is separate from Arc agent messaging.",
           ]
         : []),
       "",

@@ -263,7 +263,7 @@ describe("createPlayerOneCompactionScheduler", () => {
         role: "assistant",
         content: [{ type: "text", text: "" }],
         stopReason: "error",
-        errorMessage: "Player One compaction is pending at the next pre-call safe seam",
+        errorMessage: "Arc compaction is pending at the next pre-call safe seam",
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
       });
       // The zero-usage reply Pi writes for the pause neither cancels the
@@ -319,7 +319,7 @@ describe("createPlayerOneCompactionScheduler", () => {
       role: "assistant",
       content: [{ type: "text", text: "" }],
       stopReason: "error",
-      errorMessage: "Player One compaction is pending at the next pre-call safe seam",
+      errorMessage: "Arc compaction is pending at the next pre-call safe seam",
       api: "openai-completions",
       provider: "test",
       model: "test-model",
@@ -350,7 +350,7 @@ describe("createPlayerOneCompactionScheduler", () => {
     expect(sessionManager.getLeafId()).toBe(leafId);
     expect(sessionManager.buildSessionContext().messages.at(-1)).toMatchObject({
       role: "assistant",
-      errorMessage: "Player One compaction is pending at the next pre-call safe seam",
+      errorMessage: "Arc compaction is pending at the next pre-call safe seam",
       usage: { input: 1 },
     });
   });
@@ -367,7 +367,7 @@ describe("createPlayerOneCompactionScheduler", () => {
       role: "assistant",
       content: [],
       stopReason: "error",
-      errorMessage: "Player One compaction is pending at the next pre-call safe seam",
+      errorMessage: "Arc compaction is pending at the next pre-call safe seam",
       api: "anthropic-messages",
       provider: "anthropic",
       model: "claude-haiku-4-5-20251001",

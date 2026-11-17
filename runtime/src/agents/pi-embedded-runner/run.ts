@@ -2825,7 +2825,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     });
                     if (!statusResult.ok) {
                       log.warn(
-                        `local Player One compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
+                        `local Arc compaction status entry not written: ${statusResult.error ?? "unknown error"}`,
                       );
                     }
                     return durable && statusResult.ok;
@@ -2839,7 +2839,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       );
                     } catch (hookError) {
                       log.warn(
-                        `before_compaction hook failed during local Player One compaction: ${String(hookError)}`,
+                        `before_compaction hook failed during local Arc compaction: ${String(hookError)}`,
                       );
                     }
                   }
@@ -2934,7 +2934,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       });
                     }
                     throw new Error(
-                      `Player One compaction could not resume the paused tool loop: ${pausedResolution.reason ?? "unknown"}`,
+                      `Arc compaction could not resume the paused tool loop: ${pausedResolution.reason ?? "unknown"}`,
                     );
                   }
                 }

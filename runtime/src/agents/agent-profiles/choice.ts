@@ -81,7 +81,7 @@ function parseProfileId(raw: unknown): { ok: true; profile: CreatableProfileId }
   if (isAgentProfileId(raw)) {
     return refuse(
       "profile_reserved",
-      `The ${raw} profile belongs to Player One's own ${raw} agent and is fixed by its id. Choose ${CREATABLE_AGENT_PROFILE_LIST}.`,
+      `The ${raw} profile belongs to Arc's own ${raw} agent and is fixed by its id. Choose ${CREATABLE_AGENT_PROFILE_LIST}.`,
     );
   }
   // A near spelling of an id is refused as that id would be, and a creatable

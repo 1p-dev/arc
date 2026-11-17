@@ -103,7 +103,7 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
   fold_status:
     "Main only: checks Fold search indexes. Scope all lists every index with its verdict and files needing attention; scope one gives counts, health, queue, token use and the files Fold could not index.",
   fold_sources:
-    "Lists and manages custom Fold sources (extra Fold projects) added for a Player One project: create, update, delete. Not for sources derived from Memory Spaces and Workspaces.",
+    "Lists and manages custom Fold sources (extra Fold projects) added for a project: create, update, delete. Not for sources derived from Memory Spaces and Workspaces.",
   engram_status:
     "Reads the Engram coordinator snapshot: pause and circuit state, queue counts, scheduling and per-space sleep faults. Read-only; it cannot clear cooldowns or re-enable Engram.",
   import_conversations:

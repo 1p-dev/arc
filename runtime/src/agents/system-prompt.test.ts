@@ -224,7 +224,7 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).not.toContain("recipient replies to its typed incoming fromSessionKey");
     expect(prompt).toContain("Player One attaches exact return routes and injects explicit sends into target chats");
     expect(prompt).toContain(
-      "Operator or channel reply → use a normal final; Player One routes it to the source channel",
+      "Operator or channel reply → use a normal final; Arc routes it to the source channel",
     );
     expect(prompt).not.toContain("necessary question, action request, correction");
     expect(prompt).not.toContain("Never send mere acknowledgements, bare agreement, thanks");
@@ -294,10 +294,10 @@ describe("buildAgentSystemPrompt", () => {
     );
     expect(prompt).not.toContain("Set `agentId` explicitly unless `acp.defaultAgent` is configured");
     expect(prompt).toContain(
-      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for a Player One agent chat.',
+      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Arc agent chat.',
     );
     expect(prompt).toContain(
-      "- agents_list: Authoritative roster of Player One agents available for teammate messaging and task dispatch, with a one-line description each. Call before concluding an agent does not exist",
+      "- agents_list: Authoritative roster of Arc agents available for teammate messaging and task dispatch, with a one-line description each. Call before concluding an agent does not exist",
     );
   });
 
@@ -318,7 +318,7 @@ describe("buildAgentSystemPrompt", () => {
       'do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single thread creation path',
     );
     expect(prompt).toContain(
-      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for a Player One agent chat.',
+      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Arc agent chat.',
     );
     expect(prompt).not.toContain('Use `runtime: "subagent"` instead.');
   });

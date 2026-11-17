@@ -43,7 +43,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
-    "description": "Load sessions_spawn for a Claude Code, Codex, Gemini or other ACP harness session. Use runtime="acp". Player One agent chats use teammate instead.",
+    "description": "Load sessions_spawn for a Claude Code, Codex, Gemini or other ACP harness session. Use runtime="acp". Arc agent chats use teammate instead.",
     "id": "coding-harness",
     "label": "ACP coding harness",
     "tools": [

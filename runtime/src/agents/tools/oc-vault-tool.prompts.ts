@@ -83,7 +83,7 @@ export function reasonSuffix(reason: string | undefined): string {
 }
 
 export function operatorReviewCallToAction(requestId: string): string {
-  return `Please approve or deny this request in Player One: ${vaultReviewUrl(requestId)}`;
+  return `Please approve or deny this request in Arc: ${vaultReviewUrl(requestId)}`;
 }
 
 export function useRequestQuestion(input: {

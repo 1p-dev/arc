@@ -145,7 +145,7 @@ describe("the onboard gateway methods that change credentials", () => {
     auth.callback.mockResolvedValue({
       ok: false,
       code: "session_restarted",
-      error: "This sign-in expired because Player One restarted after it began. Start the sign-in again.",
+      error: "This sign-in expired because Arc restarted after it began. Start the sign-in again.",
     });
     const broadcast = vi.fn();
     const respond = vi.fn();
@@ -159,7 +159,7 @@ describe("the onboard gateway methods that change credentials", () => {
     expect(broadcast).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(false, undefined, {
       code: "onboard_oauth_failed",
-      message: "This sign-in expired because Player One restarted after it began. Start the sign-in again.",
+      message: "This sign-in expired because Arc restarted after it began. Start the sign-in again.",
       details: { reason: "session_restarted" },
     });
   });

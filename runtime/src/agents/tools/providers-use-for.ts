@@ -135,7 +135,7 @@ export async function executeUseFor(
         profileId,
         switchedOn: toSwitch.map((row) => row.kind),
         usedFor: after?.rows ?? [],
-        note: `Player One now uses ${profileId} by itself for ${words(toSwitch.map((row) => row.kind))}. None of it can add to a bill. It applies from the next call.`,
+        note: `Arc now uses ${profileId} by itself for ${words(toSwitch.map((row) => row.kind))}. None of it can add to a bill. It applies from the next call.`,
       });
     }
     const switching = toSwitch.map((row) => row.kind as RoutingKind);

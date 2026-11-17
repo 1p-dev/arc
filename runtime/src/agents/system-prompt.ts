@@ -119,13 +119,13 @@ function buildMessagingSection(params: {
   }
   return [
     "## Messaging",
-    "- Operator or channel reply → use a normal final; Player One routes it to the source channel.",
+    "- Operator or channel reply → use a normal final; Arc routes it to the source channel.",
     "- Agent-to-agent messaging → use teammate(action=start, agentId, message) for a new chat, or teammate(action=send, sessionKey, message) for an existing chat.",
-    "- A teammate send returns after durable acceptance. Player One attaches exact return routes and injects explicit sends into target chats; do not poll unless delivery looks wrong.",
+    "- A teammate send returns after durable acceptance. Arc attaches exact return routes and injects explicit sends into target chats; do not poll unless delivery looks wrong.",
     "- When starting a chat, put only the substantive brief in message. Never copy a callback or return sessionKey into that text; the gateway attaches your current sender route automatically.",
     "- Inspect a teammate with sessions_history; continue or interrupt it with teammate(action=send) to its exact sessionKey.",
     `- Runtime-generated completion events may ask for a user update. Rewrite those in your normal assistant voice and send the update (do not forward raw internal metadata or default to ${SILENT_REPLY_TOKEN}).`,
-    "- Never use exec/curl for provider messaging; Player One handles all routing internally.",
+    "- Never use exec/curl for provider messaging; Arc handles all routing internally.",
     params.availableTools.has("message")
       ? [
           "",
@@ -228,9 +228,9 @@ export function buildAgentSystemPrompt(params: {
     nodes: "List/describe/notify/camera/screen on paired nodes",
     cron: "Manage cron jobs and wake events (use for reminders; when scheduling a reminder, write the systemEvent text as something that will read like a reminder when it fires, and mention that it is a reminder depending on the time gap between setting and firing; include recent context in reminder text if appropriate)",
     message: "Send messages and channel actions",
-    gateway: "Restart, apply config, or run updates on the running Player One process",
+    gateway: "Restart, apply config, or run updates on the running Arc process",
     agents_list:
-      "Authoritative roster of Player One agents available for teammate messaging and task dispatch, with a one-line description each. Call before concluding an agent does not exist",
+      "Authoritative roster of Arc agents available for teammate messaging and task dispatch, with a one-line description each. Call before concluding an agent does not exist",
     sessions_list: "List the sessions below you (your own tree), or every session you may see with scope instance",
     sessions_history: "Fetch history for another session/sub-agent",
     sessions_send: "Deprecated compatibility alias; use teammate",
@@ -238,8 +238,8 @@ export function buildAgentSystemPrompt(params: {
     agent_chat: "Deprecated compatibility alias; use teammate",
     oc_agent_chat: "Deprecated compatibility alias; use teammate",
     sessions_spawn: acpSpawnRuntimeEnabled
-      ? 'Start an ACP coding session with runtime="acp". For Player One agents use teammate; runtime="subagent" is deprecated compatibility.'
-      : 'Deprecated compatibility tool. Use teammate(action="start") for a Player One agent chat.',
+      ? 'Start an ACP coding session with runtime="acp". For Arc agents use teammate; runtime="subagent" is deprecated compatibility.'
+      : 'Deprecated compatibility tool. Use teammate(action="start") for an Arc agent chat.',
     subagents: "List, steer, or kill sub-agent runs for this requester session",
     session_status:
       "Show a /status-equivalent status card (usage + time + Reasoning/Verbose/Elevated); use for model-use questions (📊 session_status); optional per-session model override",
@@ -401,7 +401,7 @@ export function buildAgentSystemPrompt(params: {
           "- apply_patch: apply multi-file patches",
           `- ${execToolName}: run shell commands (supports background via yieldMs/background)`,
           `- ${processToolName}: manage background exec sessions`,
-          "- browser: control Player One's dedicated browser",
+          "- browser: control Arc's dedicated browser",
           "- nodes: list/describe/notify/camera/screen on paired nodes",
           "- cron: manage cron jobs and wake events (use for reminders; when scheduling a reminder, write the systemEvent text as something that will read like a reminder when it fires, and mention that it is a reminder depending on the time gap between setting and firing; include recent context in reminder text if appropriate)",
           "- sessions_list: list sessions",
@@ -595,7 +595,7 @@ export function buildAgentSystemPrompt(params: {
       heartbeatPromptLine,
       "If you receive a Sentry pass (a user message matching the Sentry prompt above), and there is nothing that needs attention, reply exactly:",
       "SENTRY_OK",
-      'Player One treats a leading/trailing "SENTRY_OK" as a Sentry ack (and may discard it).',
+      'Arc treats a leading/trailing "SENTRY_OK" as a Sentry ack (and may discard it).',
       'If something needs attention, do NOT include "SENTRY_OK"; reply with the alert text instead.',
       "",
     );

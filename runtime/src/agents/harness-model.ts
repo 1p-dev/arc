@@ -239,7 +239,7 @@ function whoLacks(params: {
   const pinned = params.pinned ? ", the model pinned for it" : "";
   switch (params.agentSource?.kind) {
     case "bundled":
-      return `Player One's bundled ${params.harness} adapter (${params.agentSource.package}) doesn't offer ${params.requested}${params.behind ? " yet" : ""}${pinned}`;
+      return `Arc's bundled ${params.harness} adapter (${params.agentSource.package}) doesn't offer ${params.requested}${params.behind ? " yet" : ""}${pinned}`;
     case "path":
       return `The ${params.agentSource.command} CLI on this machine doesn't offer ${params.requested}${pinned}`;
     default:

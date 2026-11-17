@@ -82,7 +82,7 @@ export type PlayerOneCompactionContinuationGate = {
 };
 
 export const PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE =
-  "Player One compaction is pending at the next pre-call safe seam";
+  "Arc compaction is pending at the next pre-call safe seam";
 
 export function createPlayerOneCompactionContinuationGate(): PlayerOneCompactionContinuationGate {
   let triggerDisarmPending = false;

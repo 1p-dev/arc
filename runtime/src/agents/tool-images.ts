@@ -306,7 +306,7 @@ export function shrunkImageNote(fitted: FittedImage): string | undefined {
   ) {
     return undefined;
   }
-  return `Player One shrank this image to fit this model: you see ${width} x ${height} px, from ${sourceWidth} x ${sourceHeight}, so 1 px here is ${scaleText(sourceWidth, width)} px of the original across and ${scaleText(sourceHeight, height)} down. Any size or point stated for the original scales by that.`;
+  return `Arc shrank this image to fit this model: you see ${width} x ${height} px, from ${sourceWidth} x ${sourceHeight}, so 1 px here is ${scaleText(sourceWidth, width)} px of the original across and ${scaleText(sourceHeight, height)} down. Any size or point stated for the original scales by that.`;
 }
 
 export async function sanitizeContentBlocksImages(

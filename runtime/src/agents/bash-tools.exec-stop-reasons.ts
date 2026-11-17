@@ -11,7 +11,7 @@
 
 /** The disk safeguard stopped every agent-owned command to protect the remaining space. */
 export const EXEC_DISK_SAFEGUARD_STOP_TEXT =
-  "Command stopped by Player One's disk safeguard, which stops agent-owned work when disk space is critically low. " +
+  "Command stopped by Arc's disk safeguard, which stops agent-owned work when disk space is critically low. " +
   "The command did not fail on its own; do not run it again until the safeguard has cleared.";
 
 /**

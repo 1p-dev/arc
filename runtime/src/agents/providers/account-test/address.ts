@@ -20,7 +20,7 @@ export async function checkProviderAddress(
       ok: false,
       method: ADDRESS_CHECK_METHOD,
       reason: "unavailable",
-      message: "Player One knows no address for this provider, so there is nothing to check.",
+      message: "Arc knows no address for this provider, so there is nothing to check.",
     };
   }
   try {

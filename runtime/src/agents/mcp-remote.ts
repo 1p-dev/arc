@@ -72,7 +72,7 @@ export function resolveRemoteMcpServerConfig(raw: unknown): RemoteMcpServerResul
     return { ok: true, config: { url } };
   }
   if (auth !== INSTANCE_SIGNATURE_MCP_AUTH) {
-    return { ok: false, reason: `its auth mode is not one Player One knows (only "${INSTANCE_SIGNATURE_MCP_AUTH}")` };
+    return { ok: false, reason: `its auth mode is not one Arc knows (only "${INSTANCE_SIGNATURE_MCP_AUTH}")` };
   }
   const destination = signatureBoundDestination(raw);
   if (!destination) {

@@ -139,7 +139,7 @@ export function createSessionsSpawnTool(
     label: "Sessions",
     name: "sessions_spawn",
     description:
-      'Start an ACP coding-harness session with runtime="acp". The runtime="subagent" path is deprecated compatibility: use teammate(action=start) for a new Player One agent chat and update durable notes, memory, prompts, or skills that name sessions_spawn.',
+      'Start an ACP coding-harness session with runtime="acp". The runtime="subagent" path is deprecated compatibility: use teammate(action=start) for a new Arc agent chat and update durable notes, memory, prompts, or skills that name sessions_spawn.',
     parameters: SessionsSpawnToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields (compaction-settings-param.ts).
     prepareArguments: normalizeCompactionArgument,

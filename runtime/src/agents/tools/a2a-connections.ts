@@ -128,7 +128,7 @@ function textWithCopyBox(body: string, box: A2aToolCopyBox): ToolAnswer {
 
 /** One sentence about showing a value, so the four answers that need it agree. */
 const HOW_TO_SHOW_IT =
-  "In the Player One chat your person already sees it in a copy box beside this step. On any other channel, or if you repeat it, put it alone in a code block, never inside a sentence.";
+  "In the Arc chat your person already sees it in a copy box beside this step. On any other channel, or if you repeat it, put it alone in a code block, never inside a sentence.";
 
 /**
  * Where the OTHER person enters a code, in words they can be sent as they are.

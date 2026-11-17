@@ -1226,7 +1226,7 @@ async function executeBlock(params: Record<string, unknown>) {
     kind,
     model: outcome.key,
     changed: outcome.changed,
-    note: `${outcome.changed ? `${outcome.key} is now blocked for ${kindWords}` : `${outcome.key} was already blocked for ${kindWords}`}: Player One no longer picks it by itself or fails over to it there, and it still serves when chosen on purpose: the operator's own pick, and an agent's pin or one call only once the operator says yes. Lifting the block is the operator's, on the kind's page.`,
+    note: `${outcome.changed ? `${outcome.key} is now blocked for ${kindWords}` : `${outcome.key} was already blocked for ${kindWords}`}: Arc no longer picks it by itself or fails over to it there, and it still serves when chosen on purpose: the operator's own pick, and an agent's pin or one call only once the operator says yes. Lifting the block is the operator's, on the kind's page.`,
   });
 }
 

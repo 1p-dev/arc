@@ -53,7 +53,7 @@ import type { AgentChatRuntimeOptions } from "./target.js";
 /** What a start beside `harness` cannot take, and why, in the sentence the refusal gives. */
 const NOT_FOR_A_HARNESS: Record<string, string> = {
   agentId: "harness names the program it runs",
-  skills: "a harness loads no Player One skills; name what it must read in message",
+  skills: "a harness loads no Arc skills; name what it must read in message",
   tools: "a harness brings its own tools",
   auto: "a harness's model is its harness route's, or the one you name with model",
   effort: "a harness's effort is the level on its harness route",

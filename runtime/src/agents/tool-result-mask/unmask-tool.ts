@@ -84,7 +84,7 @@ export function createToolResultUnmaskTool(registrationCtx?: { sessionKey?: stri
     name: UNMASK_TOOL_NAME,
     label: "Unmask tool result",
     description:
-      "Return a tool result in full after Player One masked a stored secret in it as [masked]. Pass the toolCallId the masked result names and a short reason. Each unmask is logged and noted in the chat.",
+      "Return a tool result in full after Arc masked a stored secret in it as [masked]. Pass the toolCallId the masked result names and a short reason. Each unmask is logged and noted in the chat.",
     parameters: {
       type: "object",
       properties: {

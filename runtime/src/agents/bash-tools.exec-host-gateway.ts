@@ -139,7 +139,7 @@ export type ProcessGatewayAllowlistParams = {
  * the grant instead.
  */
 export const PROCESS_INSPECTION_REFUSAL =
-  "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request for it is waiting for the operator in Player One, and this chat is not resumed when they decide";
+  "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request for it is waiting for the operator in Arc, and this chat is not resumed when they decide";
 
 export const PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED =
   "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; no request for it could be raised, so ask the operator to grant this agent Process inspection in the Vault";

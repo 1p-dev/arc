@@ -16,7 +16,7 @@ export const DIAGNOSTIC_AND_RECOVERY_SUMMARIES: Readonly<Record<string, string>>
   chat_info:
     "Identifies the current chat: session key and id, title, project, pin and archive state, channel, counts and transcript size. For bug reports or pointing someone to this chat; whoami gives the model and account.",
   tool_result_unmask:
-    "Returns a tool result in full after Player One masked a stored secret in it as [masked]. Takes the masked result's toolCallId and a short reason; each unmask is logged and noted in the chat.",
+    "Returns a tool result in full after Arc masked a stored secret in it as [masked]. Takes the masked result's toolCallId and a short reason; each unmask is logged and noted in the chat.",
   env_info:
     "Internal alias target returning fixed instance facts: public URL, instance id and plan, build version. Not loadable by agents directly; never returns secrets.",
   logs_query:

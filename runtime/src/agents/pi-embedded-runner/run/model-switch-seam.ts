@@ -53,7 +53,7 @@ export function offerRunModelSwitch(sessionKey: string, target: ModelSwitchTarge
 }
 
 /** The error text pi records on the zero-usage tail the pause leaves; removed after. */
-export const MODEL_SWITCH_SEAM_PAUSE_MESSAGE = "Player One model switch is pending at the next pre-call safe seam";
+export const MODEL_SWITCH_SEAM_PAUSE_MESSAGE = "Arc model switch is pending at the next pre-call safe seam";
 
 // Recognised by a registered symbol, not `instanceof`: the walk and the
 // runner can hold different copies of this module (a bundle split, a test's

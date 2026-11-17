@@ -63,7 +63,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Authoritative roster of Player One agents for teammate and task dispatch, each with role, domain and a one-line description. Supports agentId / detail / all",
+    "description": "Authoritative roster of Arc agents for teammate and task dispatch, each with role, domain and a one-line description. Supports agentId / detail / all",
     "label": null,
     "name": "oc_agents_list",
     "parameters": null,
@@ -129,7 +129,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Start an ACP coding-harness session with runtime="acp". For Player One agent chats use teammate(action=start). The legacy subagent runtime is compatibility-only.",
+    "description": "Start an ACP coding-harness session with runtime="acp". For Arc agent chats use teammate(action=start). The legacy subagent runtime is compatibility-only.",
     "label": null,
     "name": "oc_sessions_spawn",
     "parameters": null,

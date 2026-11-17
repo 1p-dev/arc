@@ -142,7 +142,7 @@ describe.each(PROVIDERS)("finishing a $label sign-in", ({ provider, label, paste
     expect(result).toEqual({
       ok: false,
       code: "exchange_unreachable",
-      error: `Player One could not reach ${label} to finish the sign-in (a network error). Start the sign-in again.`,
+      error: `Arc could not reach ${label} to finish the sign-in (a network error). Start the sign-in again.`,
     });
     expect(trail().filter((event) => event.event === "oauth_exchange_FAILED").at(-1)).toMatchObject({
       provider,
@@ -165,7 +165,7 @@ describe.each(PROVIDERS)("finishing a $label sign-in", ({ provider, label, paste
       ok: false,
       code: "exchange_unreachable",
       error:
-        `Player One could not reach ${label} to finish the sign-in (it did not answer within 15 seconds). ` +
+        `Arc could not reach ${label} to finish the sign-in (it did not answer within 15 seconds). ` +
         "Start the sign-in again.",
     });
     expect(trail().filter((event) => event.event === "oauth_exchange_FAILED").at(-1)).toMatchObject({
@@ -199,7 +199,7 @@ describe("a sign-in finished after its pending session is gone", () => {
 
     expect(respond).toHaveBeenCalledExactlyOnceWith(false, undefined, {
       code: "onboard_oauth_failed",
-      message: "This sign-in expired because Player One restarted after it began. Start the sign-in again.",
+      message: "This sign-in expired because Arc restarted after it began. Start the sign-in again.",
       details: { reason: "session_restarted" },
     });
     expect(broadcast).not.toHaveBeenCalled();
@@ -234,7 +234,7 @@ describe("a sign-in finished after its pending session is gone", () => {
     expect(status.providers[0]?.lastSignIn).toMatchObject({
       status: "failed",
       code: "session_restarted",
-      summary: "Player One restarted between starting the sign-in and pasting the code",
+      summary: "Arc restarted between starting the sign-in and pasting the code",
     });
     expect(status.providers[1]?.lastSignIn).toBeUndefined();
   });
