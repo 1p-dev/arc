@@ -16,7 +16,7 @@ import { CopySpaceAction } from "@/components/memory-providers/copy/CopySpaceAct
 const mocks = vi.hoisted(() => ({ request: vi.fn(), added: { onAdded: (() => {}) as () => void, opensOn: null as unknown } }));
 
 vi.mock("@/gateway/hooks", () => {
-  const gateway = { request: mocks.request, on: () => () => {} };
+  const gateway = { request: mocks.request, on: () => () => {}, onStatus: () => () => {} };
   return { useGateway: () => gateway, useGatewayStatus: () => ({ status: "connected" }) };
 });
 vi.mock("@/gateway/useVisiblePolling", () => ({ useVisiblePolling: () => {} }));
