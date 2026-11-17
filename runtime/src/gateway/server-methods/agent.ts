@@ -7,6 +7,7 @@ import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import type { ModelPinRefusal } from "../../agents/model-selection.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
+import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
 import type { AgentModelNotInCatalogueRefusal } from "../../agents/session-model-authority.js";
 import {
   resolveSessionOwnerAuthority,
@@ -117,6 +118,7 @@ import { appendModelFitRefusalSystemEntry } from "../system-entry.js";
 import { formatForLog } from "../ws-log.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 import { waitForAgentJob } from "./agent-job.js";
+import { agentRequestJoinsRunningTurn } from "./agent-joins-running-turn.js";
 import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import {
   readTerminalSnapshotFromGatewayDedupe,
@@ -125,6 +127,7 @@ import {
   waitForTerminalGatewayDedupe,
 } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
+import { chatHandlers } from "./chat.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 
 function resolveSenderIsOwnerFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
@@ -435,7 +438,7 @@ export function isAgentIdDerivedFromAcpSessionKey(
 }
 
 export const agentHandlers: GatewayRequestHandlers = {
-  agent: async ({ params, respond: respondToClient, context, client, isWebchatConnect }) => {
+  agent: async ({ params, respond: respondToClient, context, client, isWebchatConnect, req }) => {
     const p = params;
     // A CARD PRESS holds the card's answer lock from the moment it is accepted
     // (private-repo/1p/plans/ui-cards/, seam S5). Every refusal this handler answers after
@@ -1143,6 +1146,52 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     if (requestedSessionKey) {
       const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(requestedSessionKey);
+      const chatSend = chatHandlers["chat.send"];
+      if (
+        chatSend &&
+        agentRequestJoinsRunningTurn({
+          request: p,
+          client,
+          sessionKey: canonicalKey,
+          runActive: Boolean(entry?.sessionId && isEmbeddedPiRunActive(entry.sessionId)),
+          agentIsPassthrough: resolveAgentIdFromSessionKey(canonicalKey) === FALLBACK_AGENT_ID,
+        })
+      ) {
+        // The operator's words to a running session join its current turn
+        // through the web chat's own mid-turn door: steered in at the next
+        // tool-call seam, or a turn of their own right after when the run
+        // cannot take them (agent-joins-running-turn.ts). Nothing above has
+        // written anything for this request. Its answer is kept as this
+        // request's `agent:` record, so a retry gets the same answer from the
+        // check above, not a second turn once the run has ended; a failure
+        // after the acknowledgement replaces it. A refusal keeps nothing, so a
+        // retry is decided afresh.
+        let acknowledged = false;
+        await chatSend({
+          params: {
+            sessionKey: canonicalKey,
+            message: request.message,
+            idempotencyKey: idem,
+            ...(request.deliver === false ? { deliver: false } : {}),
+          },
+          respond: (ok, payload, error, meta) => {
+            if (ok || acknowledged) {
+              setGatewayDedupeEntry({
+                dedupe: context.dedupe,
+                key: `agent:${idem}`,
+                entry: ok ? { ts: Date.now(), ok: true, payload } : { ts: Date.now(), ok: false, payload, error },
+              });
+              acknowledged = true;
+            }
+            respondToClient(ok, payload, error, meta);
+          },
+          context,
+          client,
+          isWebchatConnect,
+          req,
+        });
+        return;
+      }
       cfgForAgent = cfg;
       isNewSession = !entry;
       const now = Date.now();

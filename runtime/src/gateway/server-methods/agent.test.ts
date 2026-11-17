@@ -8,6 +8,7 @@ import {
   markAutoContinuationPending,
 } from "../../agents/announce-suppression/auto-bump.js";
 import { noteRunQueued, resetQueuedRunsForTest } from "../../agents/pi-embedded-runner/queued-runs.js";
+import { __testing as runsTesting, setActiveEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { resolveTurnSurface } from "../../routing/turn-surface.js";
@@ -37,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   /** Stand in for the load governor's decision and status when a test sets them; the real ones otherwise. */
   governorDecision: undefined as undefined | ((choke: string) => unknown),
   governorStatus: undefined as undefined | (() => unknown),
+  chatSend: vi.fn(),
   claimedTasksBySession: new Map<string, Array<{ id: string; jobId: string; title: string }>>(),
 }));
 
@@ -142,6 +144,10 @@ vi.mock("../../infra/resource-governor.js", async (importOriginal) => {
       actual.getResourceGovernorStatus(),
   };
 });
+// The web chat's mid-turn door, which an operator's words to a running session join.
+vi.mock("./chat.js", () => ({
+  chatHandlers: { "chat.send": (...args: unknown[]) => (mocks.chatSend as (...a: unknown[]) => unknown)(...args) },
+}));
 
 vi.mock("../../agents/subagent-registry.js", () => ({
   getSubagentRunByChildSessionKey: mocks.getSubagentRunByChildSessionKey,
@@ -3011,6 +3017,180 @@ describe("the load governor's spawn gate", () => {
       expect(mocks.agentCommand).not.toHaveBeenCalled();
     } finally {
       mocks.governorDecision = undefined;
+    }
+  });
+});
+
+describe("the operator's words to a running session", () => {
+  // Protocol test 4 (mai, 2026-11-16): spoken in a worker's chat 16 s into its
+  // run, the message waited 86 s for the run to end, past five tool-call seams.
+  function runOn(sessionId: string) {
+    setActiveEmbeddedRun(sessionId, {
+      queueMessage: async () => {},
+      steerCustom: (message: unknown) => message as object,
+      steerMessage: (message: unknown) => message as object,
+      isStreaming: () => true,
+      isCompacting: () => false,
+      abort: () => {},
+    } as Parameters<typeof setActiveEmbeddedRun>[1]);
+  }
+
+  function prime(sessionId: string) {
+    // Earlier cases leave these pointing elsewhere (an agent "ghost", say).
+    mocks.loadConfigReturn = {};
+    mocks.resolveAgentIdFromSessionKey.mockReturnValue("main");
+    mocks.listAgentIds.mockReturnValue(["main"]);
+    mocks.loadSessionEntry.mockReset();
+    mockMainSessionEntry({ sessionId });
+    mocks.updateSessionStoreKeys.mockResolvedValue(undefined);
+    mocks.agentCommand.mockClear();
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 1 } });
+    mocks.chatSend.mockReset();
+  }
+
+  it("join the running turn through the web chat's mid-turn door instead of waiting behind it", async () => {
+    prime("running-session");
+    runOn("running-session");
+    try {
+      await invokeAgent({
+        message: "Make Part 2 a numbered list.",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "join-running",
+      });
+
+      expect(mocks.chatSend).toHaveBeenCalledOnce();
+      const handedOff = mocks.chatSend.mock.calls[0]?.[0] as { params: unknown } | undefined;
+      expect(handedOff?.params).toEqual({
+        sessionKey: "agent:main:main",
+        message: "Make Part 2 a numbered list.",
+        idempotencyKey: "join-running",
+      });
+      expect(mocks.agentCommand).not.toHaveBeenCalled();
+    } finally {
+      runsTesting.resetActiveEmbeddedRuns();
+    }
+  });
+
+  it("CONTROL: start a turn of their own on an idle session", async () => {
+    prime("idle-session");
+
+    await invokeAgent({
+      message: "Make Part 2 a numbered list.",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "idle-send",
+    });
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    expect(mocks.chatSend).not.toHaveBeenCalled();
+  });
+
+  it("answer the retry of a handed-off message the same way after the run has ended, not with a second turn", async () => {
+    prime("retry-session");
+    mocks.chatSend.mockImplementation(({ respond }: { respond: (ok: boolean, payload: unknown) => void }) => {
+      respond(true, { runId: "join-retry", status: "started", sessionKey: "agent:main:main" });
+    });
+    const context = makeContext();
+    const request = {
+      message: "Make Part 2 a numbered list.",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "join-retry",
+    };
+    runOn("retry-session");
+    try {
+      await invokeAgent(request, { context });
+    } finally {
+      runsTesting.resetActiveEmbeddedRuns();
+    }
+
+    // The run has ended; the client retries the same request.
+    const retried = await invokeAgent(request, { context });
+
+    expect(mocks.chatSend).toHaveBeenCalledOnce();
+    expect(retried).toHaveBeenCalledWith(
+      true,
+      { runId: "join-retry", status: "started", sessionKey: "agent:main:main" },
+      undefined,
+      { cached: true },
+    );
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+  });
+
+  it("answer a retry with the failure when the hand-off failed after its acknowledgement", async () => {
+    prime("failing-session");
+    const failure = { code: "UNAVAILABLE", message: "dispatch failed" };
+    mocks.chatSend.mockImplementation(
+      ({ respond }: { respond: (ok: boolean, payload?: unknown, error?: unknown) => void }) => {
+        respond(true, { runId: "join-fails", status: "started" });
+        respond(false, { runId: "join-fails", status: "error" }, failure);
+      },
+    );
+    const context = makeContext();
+    const request = {
+      message: "Make Part 2 a numbered list.",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "join-fails",
+    };
+    runOn("failing-session");
+    try {
+      await invokeAgent(request, { context });
+    } finally {
+      runsTesting.resetActiveEmbeddedRuns();
+    }
+
+    const retried = await invokeAgent(request, { context });
+
+    expect(retried).toHaveBeenCalledWith(false, { runId: "join-fails", status: "error" }, failure, { cached: true });
+    expect(mocks.agentCommand).not.toHaveBeenCalled();
+  });
+
+  it("CONTROL: the passthrough agent's session keeps its own turn, run or no run", async () => {
+    // chat.send does not serve the passthrough agent (isAuthorizedSessionAgent).
+    const sessionKey = "agent:passthrough:auto-title:join";
+    prime("passthrough-session");
+    mocks.resolveAgentIdFromSessionKey.mockReturnValue("passthrough");
+    mocks.loadSessionEntry.mockReturnValue({
+      cfg: { agents: { list: [{ id: "main", default: true }] } },
+      storePath: "/tmp/sessions.json",
+      entry: { sessionId: "passthrough-session", updatedAt: Date.now() },
+      canonicalKey: sessionKey,
+    });
+    runOn("passthrough-session");
+    try {
+      await invokeAgent({
+        message: "Generate a title",
+        agentId: "passthrough",
+        sessionKey,
+        idempotencyKey: "passthrough-send",
+      });
+
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+      expect(mocks.chatSend).not.toHaveBeenCalled();
+    } finally {
+      runsTesting.resetActiveEmbeddedRuns();
+      mocks.resolveAgentIdFromSessionKey.mockReturnValue("main");
+    }
+  });
+
+  it("CONTROL: a request with a dispatch of its own keeps it on a running session", async () => {
+    prime("running-session-2");
+    runOn("running-session-2");
+    try {
+      await invokeAgent({
+        message: "Part 3 changed",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        idempotencyKey: "nested-send",
+        lane: "nested",
+      });
+
+      await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+      expect(mocks.chatSend).not.toHaveBeenCalled();
+    } finally {
+      runsTesting.resetActiveEmbeddedRuns();
     }
   });
 });
