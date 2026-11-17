@@ -34,6 +34,12 @@ export async function copyToProvider(ctx: MembersContext, params: Record<string,
       "Name the projects the new space is used in (the original's, usually), or everyProject: true.",
     );
   }
+  const { getProject } = await import("../../projects/store.js");
+  const unknown = projects.filter((id) => !getProject(id));
+  if (unknown.length > 0) {
+    // Checked now, not after every file has gone.
+    return err("project_not_found", `No project with the id ${unknown.join(", ")}.`);
+  }
   const account = requireStoredMemoryAccount(params.account);
   const provider = requireAddableProvider(account.provider);
   const target = typeof params.target === "string" && params.target.trim() ? params.target.trim() : undefined;

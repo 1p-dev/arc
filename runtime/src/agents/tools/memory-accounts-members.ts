@@ -9,7 +9,7 @@
 
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { requireConnectedMemory } from "../../memory-providers/accounts/connected.js";
-import { accountAccess } from "../../memory-providers/accounts/open.js";
+import { accountAccess, listAccountServerSpaces } from "../../memory-providers/accounts/open.js";
 import { memoryMemberChange, membersOf } from "../../memory-providers/accounts/requests.js";
 import type { StoredMemoryAccount } from "../../memory-providers/accounts/store.js";
 import { requireStoredMemoryAccount } from "../../memory-providers/accounts/views.js";
@@ -21,6 +21,7 @@ import {
   type SpaceMember,
 } from "../../memory-providers/member-facts.js";
 import {
+  heldOf,
   SPACE_LEVEL_LABELS,
   SPACE_LEVELS,
   type SpaceHeld,
@@ -38,7 +39,7 @@ export type MembersContext = { agentId: string; sessionKey?: string; operatorDev
 type SpaceAt = { account: StoredMemoryAccount; space: string; label: string; held?: SpaceHeld };
 
 /** The space a member action is about: a connected memory, or an account and a space id. */
-function spaceOf(params: Record<string, unknown>): SpaceAt {
+async function spaceOf(params: Record<string, unknown>): Promise<SpaceAt> {
   if (typeof params.source === "string" && params.source.trim()) {
     const memory = requireConnectedMemory(params.source);
     return {
@@ -55,7 +56,16 @@ function spaceOf(params: Record<string, unknown>): SpaceAt {
       "Name the space: source (a connected memory) or account and space.",
     );
   }
-  return { account: requireStoredMemoryAccount(params.account), space, label: space };
+  if (space === "." || space === ".." || /[\s/\\]/u.test(space)) {
+    throw new FoldSourcesError("memory_space_invalid", "space is the space's id at the provider.");
+  }
+  const account = requireStoredMemoryAccount(params.account);
+  // What the account holds there and who pays, from the provider's own listing, for the card.
+  const listed = (await listAccountServerSpaces(account.id, account).catch(() => [])).find(
+    (entry) => entry.id === space,
+  );
+  const held = listed ? heldOf(listed) : undefined;
+  return { account, space, label: listed?.title ?? space, ...(held ? { held } : {}) };
 }
 
 /** A level as a person or the provider names it: read or Viewer, contribute or Contributor, and so on. */
@@ -84,7 +94,7 @@ function withHeld(error: unknown, at: SpaceAt): unknown {
 }
 
 export async function listMembers(params: Record<string, unknown>): Promise<Result> {
-  const at = spaceOf(params);
+  const at = await spaceOf(params);
   const { members } = membersOf(at.account);
   try {
     return ok({
@@ -98,7 +108,7 @@ export async function listMembers(params: Record<string, unknown>): Promise<Resu
 }
 
 export async function setMember(ctx: MembersContext, params: Record<string, unknown>): Promise<Result> {
-  const at = spaceOf(params);
+  const at = await spaceOf(params);
   const target = readMemberTarget(params);
   if (typeof target === "string") {
     return err("member_target_invalid", `Refused: ${target}.`);
@@ -107,13 +117,31 @@ export async function setMember(ctx: MembersContext, params: Record<string, unkn
   if (!level) {
     return err("member_level_invalid", "level is Viewer, Contributor, Editor or Admin.");
   }
+  if ("organisation" in target && level === "admin") {
+    return err("member_level_invalid", "The whole organisation is never an Admin of a space; its Owners are.");
+  }
   const { provider, members } = membersOf(at.account);
   const access = accountAccess(at.account.id, at.account);
   // What the target holds now decides whether this gives or raises (a card) or lowers (the agent's to do).
+  // A list Fold refuses for want of a control address or of Admin is said now, not after a card that can only fail.
   const held = await members.list(access, at.space).then(
     (list) => currentLevel(list, target),
-    () => undefined,
+    (error: unknown) => {
+      if (
+        error instanceof FoldSourcesError &&
+        (error.code === "fold_control_address_missing" || error.code === "member_needs_admin")
+      ) {
+        throw withHeld(error, at);
+      }
+      return undefined;
+    },
   );
+  if (held === level) {
+    return ok({
+      changed: false,
+      note: `${describeMemberTarget(target)} already holds ${SPACE_LEVEL_LABELS[level]} on ${at.label}.`,
+    });
+  }
   if (!givesOrRaises(held, level)) {
     try {
       await members.set(access, at.space, target, level);
@@ -155,7 +183,7 @@ export async function setMember(ctx: MembersContext, params: Record<string, unkn
 }
 
 export async function removeMember(params: Record<string, unknown>): Promise<Result> {
-  const at = spaceOf(params);
+  const at = await spaceOf(params);
   const target = readMemberTarget(params);
   if (typeof target === "string") {
     return err("member_target_invalid", `Refused: ${target}.`);

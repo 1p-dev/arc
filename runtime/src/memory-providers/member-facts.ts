@@ -37,7 +37,7 @@ export function readMemberTarget(input: Record<string, unknown>): MemberTarget |
     return input.organisation === true ? { organisation: true } : "organisation is true";
   }
   const value = typeof input[key] === "string" ? (input[key] as string).trim() : "";
-  if (!value || value.length > 320 || /[\s/\\]/u.test(value)) {
+  if (!value || value.length > 320 || value === "." || value === ".." || /[\s/\\]/u.test(value)) {
     return `${key} is one id or address, with no spaces or slashes`;
   }
   if (key === "email" && !/^[^@]+@[^@]+\.[^@]+$/u.test(value)) {

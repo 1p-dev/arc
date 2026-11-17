@@ -23,7 +23,7 @@ vi.mock("./fold-community/copy-out.js", () => ({
       ],
       left: [],
     }),
-    describe: async () => ({ title: "Launches", purpose: "What the launches team learned." }),
+    describe: () => ({ title: "Launches", purpose: "What the launches team learned." }),
   },
 }));
 

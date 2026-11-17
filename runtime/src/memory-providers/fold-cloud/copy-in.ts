@@ -25,6 +25,9 @@ const LEFT_AT_ROOT: Readonly<Record<string, string>> = {
   "NOTES.md": "Fold's sleep keeps its own notes; carry its filing strategy into SLEEP.md by hand",
 };
 
+/** How long listing a space's files may take: every file, with no paging. */
+const PRESENT_TIMEOUT_MS = 60_000;
+
 function isMarkdown(name: string): boolean {
   return name.toLowerCase().endsWith(".md");
 }
@@ -65,8 +68,12 @@ export function planFoldCopy(files: readonly CopyFile[]): ReturnType<CopyInPart[
     }
     if (CURATED.has(segments[0]!) && isMarkdown(name)) {
       // A note's name is unique among the space's notes and never a guidance file's: on a clash it takes its folders' names in front.
-      const plain = name.slice(0, -3).toLowerCase();
-      const unique = noteNames.has(plain) || RESERVED.has(plain) ? `${segments.slice(0, -1).join("-")}-${name}` : name;
+      const taken = (candidate: string) =>
+        noteNames.has(candidate.slice(0, -3).toLowerCase()) || RESERVED.has(candidate.slice(0, -3).toLowerCase());
+      let unique = taken(name) ? `${segments.slice(0, -1).join("-")}-${name}` : name;
+      for (let n = 2; taken(unique); n++) {
+        unique = `${segments.slice(0, -1).join("-")}-${name.slice(0, -3)}-${n}.md`;
+      }
       noteNames.add(unique.slice(0, -3).toLowerCase());
       writes.push({ path: `inbox/${unique}`, text: file.text });
       continue;
@@ -110,6 +117,7 @@ export const foldCloudCopyIn: CopyInPart = {
       await account.key(async (token) => {
         const response = await fetch(`${account.url.replace(/\/+$/u, "")}${spacePath(space)}/files`, {
           headers: { authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(PRESENT_TIMEOUT_MS),
         });
         if (!response.ok) {
           throw new FoldSpacesError({ status: response.status, code: "internal", detail: "listing the space's files" });

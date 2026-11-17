@@ -44,10 +44,15 @@ async function walk(
   root: string,
   rel: string,
   include: (relPath: string) => boolean,
+  isSecret: (relPath: string) => boolean,
   out: CopyFile[],
   left: Array<{ path: string; why: string }>,
 ) {
-  for (const entry of await readdir(path.join(root, rel), { withFileTypes: true })) {
+  // In name order, so a copy picked up again maps every file as the first did.
+  const entries = (await readdir(path.join(root, rel), { withFileTypes: true })).toSorted((a, b) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
+  );
+  for (const entry of entries) {
     const child = rel ? `${rel}/${entry.name}` : entry.name;
     const stat = await lstat(path.join(root, child));
     if (stat.isSymbolicLink()) {
@@ -57,8 +62,12 @@ async function walk(
     if (!include(child)) {
       continue;
     }
+    if (stat.isFile() && isSecret(child)) {
+      left.push({ path: child, why: "named like a credentials file, which the backup leaves out too" });
+      continue;
+    }
     if (stat.isDirectory()) {
-      await walk(root, child, include, out, left);
+      await walk(root, child, include, isSecret, out, left);
       continue;
     }
     if (!stat.isFile()) {
@@ -72,9 +81,8 @@ async function walk(
       left.push({ path: child, why: "over 1 MiB, the most Fold takes as one file" });
       continue;
     }
-    const bytes = await readFile(path.join(root, child));
-    const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
-    if (text.includes("�")) {
+    const text = textOf(await readFile(path.join(root, child)));
+    if (text === null) {
       left.push({ path: child, why: "not text" });
       continue;
     }
@@ -97,16 +105,16 @@ export function readmeGuidance(readme: string, fallback: string): { title: strin
 export const foldCommunityCopyOut: CopyOutPart = {
   async read(space) {
     const root = await requireSpaceRoot(space);
-    // The backup's own rule for what a space holds, not its indexes or its trash.
+    // The backup's own rules for what a space holds (not its indexes or its trash) and what it never carries.
     const { includeMemoryFile } = await import("../../backup/pack-knowledge.js");
+    const { isSecretPath } = await import("../../backup/pack-files.js");
     const files: CopyFile[] = [];
     const left: Array<{ path: string; why: string }> = [];
-    await walk(root, "", includeMemoryFile, files, left);
+    await walk(root, "", includeMemoryFile, isSecretPath, files, left);
     return { files, left };
   },
-  async describe(space) {
-    const root = await requireSpaceRoot(space);
-    const readme = await readFile(path.join(root, "README.md"), "utf8").catch(() => "");
-    return readmeGuidance(readme, space);
+  // From the files read, so the title and purpose come from a README the walk checked and the mask has seen.
+  describe(files, space) {
+    return readmeGuidance(files.find((file) => file.path === "README.md")?.text ?? "", space);
   },
 };

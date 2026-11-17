@@ -124,8 +124,8 @@ export type CopyFile = { path: string; text: string };
 export type CopyOutPart = {
   /** The space's files, each as text, and the paths left out with why. */
   read(space: string): Promise<{ files: CopyFile[]; left: Array<{ path: string; why: string }> }>;
-  /** The space's name and purpose, for the space the copy makes. */
-  describe(space: string): Promise<{ title: string; purpose: string }>;
+  /** The space's name and purpose, for the space the copy makes, from its files as read and masked. */
+  describe(files: readonly CopyFile[], space: string): { title: string; purpose: string };
 };
 
 /** A provider whose spaces take copied files (`declares.copiesIn`). */

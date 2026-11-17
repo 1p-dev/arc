@@ -89,7 +89,7 @@ export function memoryMemberChange(input: {
     pays:
       input.held?.payer === "you"
         ? `Your organisation owns the space, so it pays for what they do in it${what}.`
-        : `The space's owner pays for what they do in it${what}.`,
+        : `The space's owner pays for what they do in it${what}; ${input.provider.name} did not say whether that is your organisation.`,
   };
 }
 
@@ -117,7 +117,7 @@ export function memoryCopyChange(input: {
     ...(input.target ? { target: input.target } : {}),
     files: input.plan.files,
     bytes: input.plan.bytes,
-    sends: `The files leave this instance for ${keptAt(input.provider, input.account)}, each with stored secrets masked; the original stays as it is.${counted}`,
+    sends: `The files leave this instance for ${keptAt(input.provider, input.account)}, each with stored secrets masked; the original stays as it is. The new space is then connected to ${input.everyProject ? "every project" : input.projects.length === 1 ? "1 project" : `${input.projects.length} projects`} and used by itself.${counted}`,
     projects: input.projects,
     everyProject: input.everyProject,
   };
@@ -140,7 +140,8 @@ export async function applyMemoryRequest(change: MemoryRequestChange): Promise<v
   const account = readStoredMemoryAccount(change.account);
   const provider = account ? addableProvider(account.provider) : null;
   if (!account || !provider) {
-    throw new Error(`Nothing was changed: the memory account ${change.account} is no longer connected.`);
+    const named = change.action === "place" ? change.label : change.account;
+    throw new Error(`Nothing was changed: the memory account ${named} is no longer connected.`);
   }
   if (change.action === "copy") {
     // Started, not awaited: the operator's Allow returns while the copy runs, and copy_status follows it.

@@ -85,6 +85,8 @@ async function maskSecrets(files: readonly CopyFile[]): Promise<CopyFile[]> {
     import("../vault/exact-scrub.js"),
     import("../browser/secret-fields.js"),
   ]);
+  // The first ask may answer from the environment while the Vault's list builds; the second waits for it.
+  await maskableSecrets();
   const values = (await maskableSecrets()).map((secret) => secret.value);
   if (values.length === 0) {
     return [...files];
@@ -95,8 +97,10 @@ async function maskSecrets(files: readonly CopyFile[]): Promise<CopyFile[]> {
 /** What a copy would send, before anything leaves: the card's numbers. */
 export async function planCopy(space: string, account: StoredMemoryAccount): Promise<CopyPlan> {
   const { out, into } = parts(account);
-  const [read, about] = await Promise.all([out.read(space), out.describe(space)]);
-  const planned = into.plan(await maskSecrets(read.files));
+  const read = await out.read(space);
+  const masked = await maskSecrets(read.files);
+  const about = out.describe(masked, space);
+  const planned = into.plan(masked);
   return {
     space,
     title: about.title,
@@ -123,6 +127,13 @@ export function startCopy(
   input: RunCopyInput,
   run: (input: RunCopyInput, progress: CopyProgress) => Promise<void> = runCopy,
 ) {
+  const running = latestCopyOf(input.space);
+  if (running?.state === "running") {
+    throw new FoldSourcesError(
+      "copy_already_running",
+      `A copy of ${input.space} is already running. Follow it with memory_accounts action=copy_status.`,
+    );
+  }
   const progress: CopyProgress = {
     id: randomUUID(),
     space: input.space,

@@ -106,7 +106,7 @@ function readTarget(raw: unknown): MemoryMemberTarget | undefined {
   }
   const key = keys[0];
   const value = line(target[key as string], 320);
-  if (!value || /[\s/\\]/u.test(value)) {
+  if (!value || value === "." || value === ".." || /[\s/\\]/u.test(value)) {
     return undefined;
   }
   return key === "person"
@@ -118,6 +118,16 @@ function readTarget(raw: unknown): MemoryMemberTarget | undefined {
         : undefined;
 }
 
+function targetWords(target: MemoryMemberTarget): string {
+  if ("organisation" in target) {
+    return "everyone in the organisation";
+  }
+  if ("team" in target) {
+    return `the team ${target.team}`;
+  }
+  return "email" in target ? target.email : `the person ${target.person}`;
+}
+
 function normalizeMemberChange(
   raw: Record<string, unknown>,
 ): { ok: true; change: MemoryRequestChange } | { ok: false; reason: string } {
@@ -127,9 +137,10 @@ function normalizeMemberChange(
     return { ok: false, reason: "account and space are a memory account's id and the space's id" };
   }
   const spaceLabel = line(raw.spaceLabel, 120);
-  const who = line(raw.who, 200);
   const pays = line(raw.pays, 300);
   const target = readTarget(raw.target);
+  // Who is worked out from the target, never taken as words, so the card names exactly who gets the level.
+  const who = target ? targetWords(target) : undefined;
   if (!spaceLabel || !who || !pays || !target) {
     return { ok: false, reason: "a member card names the space, who, the target and who pays, each in one line" };
   }
