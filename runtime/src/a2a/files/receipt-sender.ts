@@ -69,6 +69,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { PRODUCT_NAME } from "../../canon/product-name.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { KeyedAsyncQueue } from "../../plugin-sdk/keyed-async-queue.js";
 import { getA2aContext } from "../store/contexts.js";
@@ -107,9 +108,10 @@ const KNOWN_REFUSALS: ReadonlySet<string> = new Set<string>(Object.values(A2A_TR
  * -- which would credit a person with something they did not say -- or a local
  * agent id, which would put an identifier of ours on the wire for no reader. The
  * far side branches a receipt before attribution is ever asked, so this reaches
- * a person only on a build that does not know what a receipt is.
+ * a person only on a build that does not know what a receipt is. The label is
+ * the product's name, and nothing on either side compares it.
  */
-const A2A_RECEIPT_AUTHOR: A2aWireAuthor = { kind: "agent", displayName: "Player One" };
+const A2A_RECEIPT_AUTHOR: A2aWireAuthor = { kind: "agent", displayName: PRODUCT_NAME };
 
 export type A2aFileReceiptResult =
   /** It left and the peer took it. The row now records that. */

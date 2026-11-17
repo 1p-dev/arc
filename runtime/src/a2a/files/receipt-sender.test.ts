@@ -138,6 +138,17 @@ describe("the receipt a receiver sends", () => {
     expect(message.correlation.peerContextId).toBe(PEER_CONTEXT);
   });
 
+  it("is signed by the product, Arc, as an agent, and by no person or agent id", async () => {
+    await openConversation();
+    const transferKey = await offerTransfer();
+    await markA2aFileTransferReceived({ transferKey, publishedPath: "inbox/q3.csv", now: () => 2_000 });
+    const transport = recordingTransport();
+
+    await sendA2aFileReceipt({ transferKey, transport, now: () => 3_000 });
+
+    expect(transport.sent[0].author).toEqual({ kind: "agent", displayName: "Arc" });
+  });
+
   it("is why an empty message may cross, and an empty one without it may not", () => {
     // The pair, so neither an always-lenient nor an always-strict rule passes.
     expect(a2aOutboundMessageIsEmpty({ text: "   " })).toBe(true);
