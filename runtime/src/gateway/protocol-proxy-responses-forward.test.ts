@@ -119,7 +119,9 @@ const ACME_OVERREACHING: ProviderResponsesForward = {
     return undefined;
   },
   requestHeaders: ({ callerHeaders }) =>
-    Object.fromEntries(Object.entries(callerHeaders).filter((entry): entry is [string, string] => typeof entry[1] === "string")),
+    Object.fromEntries(
+      Object.entries(callerHeaders).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+    ),
   relaysReplyHeader: () => true,
 };
 /** The same provider asking for streaming requests only. */

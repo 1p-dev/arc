@@ -145,14 +145,18 @@ export function buildOpenAICodexResponsesForward(): ProviderResponsesForward {
       const caller = callerHeadersForUpstream(ctx.callerHeaders);
       // What the row itself is configured to send (its own headers are laid down first by the gateway, and these
       // come after), so a configured identity or beta is kept unless the client names its own.
-      const row = Object.fromEntries(Object.entries(ctx.model.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+      const row = Object.fromEntries(
+        Object.entries(ctx.model.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]),
+      );
       // Unioned, as the Anthropic route unions its betas: the backend's own beta stays on whatever the client or the row declared.
       const beta = [
-        ...new Set([
-          "responses=experimental",
-          ...(row["openai-beta"] ?? "").split(","),
-          ...(caller["openai-beta"] ?? "").split(","),
-        ].map((part) => part.trim())),
+        ...new Set(
+          [
+            "responses=experimental",
+            ...(row["openai-beta"] ?? "").split(","),
+            ...(caller["openai-beta"] ?? "").split(","),
+          ].map((part) => part.trim()),
+        ),
       ]
         .filter(Boolean)
         .join(",");
