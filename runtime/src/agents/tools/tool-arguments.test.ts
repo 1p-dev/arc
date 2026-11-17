@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { describe, expect, it } from "vitest";
 import { FlowdownCredentialIdentitySchema } from "../../flowdown/credential-identity.js";
+import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { VAULT_REF_SCHEMA } from "./oc-vault-tool.params.js";
 import {
   assertToolArguments,
@@ -72,6 +73,46 @@ describe("the schema check", () => {
 
   it("leaves a tool with no schema alone", () => {
     expect(() => assertToolArguments({ name: "free" }, { anything: true })).not.toThrow();
+  });
+});
+
+// Skills run B on mai (2026-11-17): a manager called timer with action "add"
+// and was told only "action: must be equal to one of the allowed values".
+describe("a value outside its field's list", () => {
+  const TIMER_LIKE = {
+    name: "timer",
+    parameters: Type.Object(
+      {
+        action: optionalStringEnum(["set", "cancel", "list"] as const),
+        delay_seconds: Type.Optional(Type.Number()),
+        among: Type.Optional(Type.Union([Type.Literal("team"), Type.Literal("my_teams"), Type.Literal("any")])),
+        steps: Type.Optional(Type.Array(Type.Object({ kind: stringEnum(["read", "write"] as const) }))),
+      },
+      { additionalProperties: false },
+    ),
+  };
+
+  it("names the values the field takes, beside the runner's own line", () => {
+    const refusal = refusalOf(() => assertToolArguments(TIMER_LIKE, { action: "add" }));
+    expect(refusal.code).toBe(TOOL_ARGUMENT_REFUSAL_CODE);
+    expect(refusal.message).toContain("must be equal to one of the allowed values");
+    expect(refusal.message).toContain('action takes "set", "cancel" or "list", not "add".');
+    expect(refusal.message).toContain("did not run");
+  });
+
+  it("reads a union of literals and a field inside an array, by its path", () => {
+    const refusal = refusalOf(() =>
+      assertToolArguments(TIMER_LIKE, { among: "all", steps: [{ kind: "read" }, { kind: "delete" }] }),
+    );
+    expect(refusal.message).toContain('among takes "team", "my_teams" or "any", not "all".');
+    expect(refusal.message).toContain('steps.1.kind takes "read" or "write", not "delete".');
+    expect(refusal.message).not.toContain("steps.0");
+  });
+
+  it("adds nothing for a value the field takes when another field fails", () => {
+    const refusal = refusalOf(() => assertToolArguments(TIMER_LIKE, { action: "set", delay_seconds: { soon: true } }));
+    expect(refusal.message).toContain("delay_seconds");
+    expect(refusal.message).not.toContain(" takes ");
   });
 });
 

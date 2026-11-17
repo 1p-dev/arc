@@ -66,6 +66,7 @@ import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import { logDebug, logWarn } from "../../logger.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 import { readToolArgumentsAsSchemaTypes } from "./tool-argument-coercion.js";
+import { describeEnumMismatches } from "./tool-argument-enums.js";
 import { PlatformRefusalError } from "./tool-refusal.js";
 
 /** The refusal code an argument the tool cannot take is answered with. In
@@ -339,7 +340,8 @@ export function assertToolArguments(tool: CheckableTool, args: unknown): void {
       { type: "toolCall", id: "", name: tool.name, arguments: (checked ?? {}) as Record<string, unknown> },
     );
   } catch (error) {
-    schemaProblem = validatorMessage(error);
+    // The runner says a value is not one of the allowed ones without saying which they are.
+    schemaProblem = [validatorMessage(error), ...describeEnumMismatches(schema, checked)].join("\n");
   }
   if (unknown.length === 0 && !schemaProblem) {
     return;
