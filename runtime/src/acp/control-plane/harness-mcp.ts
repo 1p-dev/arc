@@ -147,9 +147,11 @@ export function arcHarnessBrief(skillPath: string): string {
  * The keys a harness was started with, said once on its first prompt: each is
  * a file, named by the environment variable that holds its path, never by its
  * value, which the prompt does not have. The files last for the session, across
- * its turns (Frank, 2026-11-17), and go when it is closed, stopped or halted or
- * a key is withdrawn; a stop or a halt writes them again at the next turn, at
- * new paths, so the harness reads the variable each time. Nothing here says a
+ * its turns (Frank, 2026-11-17), and go when it is closed or a key is
+ * withdrawn; whatever lets the session's runtime go between turns (a stop, a
+ * halt, idle eviction, a reset, a gateway restart) removes them until the next
+ * turn writes them again at new paths, so the harness reads the variable each
+ * time. Nothing here says a
  * process outlives its turn: a harness outside an arc is told just before this
  * that its process and what it left running end with each turn
  * (`HARNESS_TURN_ENDS_BRIEF`), and the two said opposite things until the live
@@ -164,9 +166,8 @@ export function harnessKeysBrief(keys: readonly HarnessKeyRef[]): string {
   return (
     `You were started with ${one ? "a key" : "keys"} you need, kept as ${one ? "a file" : "files"}. ` +
     `The environment variable${one ? "" : "s"} below ${one ? "holds" : "hold"} the path of each file: ${named}. ` +
-    `${one ? "The file stays" : "The files stay"} for your whole session, across your turns. ` +
-    `${one ? "It goes" : "A file goes"} when your session is closed, stopped or halted, or when ${one ? "the" : "its"} key is withdrawn. ` +
-    `After a stop or a halt your next turn has ${one ? "it again at a new path, so read the path from the variable" : "them again at new paths, so read each path from its variable"} each time; ` +
+    `${one ? "The file stays" : "The files stay"} for your whole session, across your turns, and ${one ? "goes" : "a file goes"} when your session is closed or ${one ? "the" : "its"} key is withdrawn. ` +
+    `A stop, a halt, a long idle or a restart removes ${one ? "it" : "them"} until your next turn, which has ${one ? "it again at a new path, so read the path from the variable" : "them again at new paths, so read each path from its variable"} each time; ` +
     "a turn that has no file for a key says so in its prompt. " +
     "Give the path to the tool that needs the key. Never print, quote, copy or send what is inside a file, to anyone, in any message, your manager included."
   );

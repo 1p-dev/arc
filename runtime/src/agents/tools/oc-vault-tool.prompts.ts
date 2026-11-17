@@ -131,13 +131,14 @@ export function harnessFileRequestText(input: {
   projectId?: string;
   item?: VaultSearchResult;
   itemId: string;
+  actions: readonly VaultAction[];
 }): string {
   const project = input.projectId ? ` in ${projectDisplayName(input.projectId)}` : "";
   const harness = compactDisplayText(input.harnessId, "coding");
   return (
     `This request asks for a file for the coding harness ${harness}${project}: ${itemDisplayName(input.item, input.itemId)}. ` +
-    "The harness can read the file, and so can anything it runs. The file stays for as long as the harness's session lasts, and you, the agent that asked, never get the key. " +
-    "The request's actions, discover and use, are how the Vault gives a harness its file: they are the harness's, not yours."
+    "The harness can read the file, and so can anything it runs, for as long as the harness's session lasts. " +
+    `The request gives you nothing: its actions, ${input.actions.join(" and ")}, are how the Vault gives the harness its file, and the grant is the harness's alone.`
   );
 }
 

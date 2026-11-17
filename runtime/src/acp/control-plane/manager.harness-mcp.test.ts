@@ -286,8 +286,8 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
 
   // Live on mai (2026-11-17): a keyed harness's first prompt said a command left running in the background ends with
   // the turn and, two sentences later, that an agent left running keeps the file. A file lasts the session, across its
-  // turns, and goes on a close, a stop, a halt or a withdrawal; the prompt says that and nothing about what outlives a
-  // turn. Pinned as written, so a change to it fails here.
+  // turns, goes on a close or a withdrawal, and is away from a stop, a halt, a long idle or a restart until the next turn,
+  // at a new path; the prompt says that and nothing about what outlives a turn. Pinned as written, so a change fails here.
   it("tells a keyed harness its file lasts the session across its turns and when it goes, and nothing its turn line contradicts", async () => {
     const one = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
     hoisted.store.set(KEY, { spawnedBy: STARTER, harnessKeys: one });
@@ -303,16 +303,14 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(harnessKeysBrief(one)).toBe(
       "You were started with a key you need, kept as a file. " +
         "The environment variable below holds the path of each file: P1_KEY_FILE_DEPLOY_TOKEN (Deploy token). " +
-        "The file stays for your whole session, across your turns. " +
-        "It goes when your session is closed, stopped or halted, or when the key is withdrawn. " +
-        "After a stop or a halt your next turn has it again at a new path, so read the path from the variable each time; " +
+        "The file stays for your whole session, across your turns, and goes when your session is closed or the key is withdrawn. " +
+        "A stop, a halt, a long idle or a restart removes it until your next turn, which has it again at a new path, so read the path from the variable each time; " +
         "a turn that has no file for a key says so in its prompt. " +
         "Give the path to the tool that needs the key. Never print, quote, copy or send what is inside a file, to anyone, in any message, your manager included.",
     );
     expect(harnessKeysBrief([...one, { itemId: "item-2", env: "P1_KEY_FILE_DOCS_TOKEN", label: "Docs token" }])).toContain(
-      "The files stay for your whole session, across your turns. " +
-        "A file goes when your session is closed, stopped or halted, or when its key is withdrawn. " +
-        "After a stop or a halt your next turn has them again at new paths, so read each path from its variable each time; ",
+      "The files stay for your whole session, across your turns, and a file goes when your session is closed or its key is withdrawn. " +
+        "A stop, a halt, a long idle or a restart removes them until your next turn, which has them again at new paths, so read each path from its variable each time; ",
     );
   });
 

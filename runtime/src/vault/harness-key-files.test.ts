@@ -223,17 +223,18 @@ describe("a harness session's key files", () => {
 
   // Live on mai (2026-11-17): the agent that made the item revoked the harness's grant, and the harness was told the
   // operator had. The line names whoever withdrew it, and nobody when the key went another way.
+  const pip: VaultAuthorizationContext = {
+    principalType: "agent",
+    principalId: "pip",
+    agentId: "pip",
+    projectId: "project-a",
+    sessionKey: "agent:pip:harness-keys",
+    runtimeIdentity: "uid:22001",
+    consumer: "oc_vault",
+    purpose: "share a key with a harness",
+  };
+
   it("names who withdrew a key: the agent that did, by its id, and nobody for a key whose item is gone", async () => {
-    const pip: VaultAuthorizationContext = {
-      principalType: "agent",
-      principalId: "pip",
-      agentId: "pip",
-      projectId: "project-a",
-      sessionKey: "agent:pip:harness-keys",
-      runtimeIdentity: "uid:22001",
-      consumer: "oc_vault",
-      purpose: "share a key with a harness",
-    };
     const pipsItem = await service.createItem(pip, {
       metadata: { kind: "api-key", title: "Pip token", tags: [], aliases: [] },
       material: Buffer.from(MATERIAL),
@@ -259,6 +260,49 @@ describe("a harness session's key files", () => {
         "for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token): it is no longer granted to you. Ask your manager if you still need them.",
     );
     expect(next?.notice).not.toContain("operator");
+  });
+
+  it("names whoever took the harness's last grant away, a grant for every project included, and nobody when the lookup fails", async () => {
+    const item = await service.createItem(pip, {
+      metadata: { kind: "api-key", title: "Pip token", tags: [], aliases: [] },
+      material: Buffer.from(MATERIAL),
+    });
+    keys = [{ itemId: item.id, env: "P1_KEY_FILE_PIP_TOKEN", label: "Pip token" }];
+    const fromPip = await service.grantItem(pip, {
+      itemId: item.id,
+      principalType: "harness",
+      principalId: "claude",
+      projectId: "project-a",
+      actions: ["discover", "use"],
+      expiresAt: Date.now() + 3_600_000,
+    });
+    const everywhere = await service.grantItem(operator, {
+      itemId: item.id,
+      principalType: "harness",
+      principalId: "claude",
+      projectId: null,
+      actions: ["discover", "use"],
+    });
+    expect((await ensureHarnessKeyFiles(input, deps()))?.notice).toBeUndefined();
+
+    // Pip's grant goes and the operator's still holds: the file stays, and nobody is named.
+    await service.revokeGrant(pip, fromPip.id);
+    const kept = await ensureHarnessKeyFiles(input, deps());
+    expect(kept?.notice).toBeUndefined();
+    expect(Object.keys(kept?.environment ?? {})).toEqual(["P1_KEY_FILE_PIP_TOKEN"]);
+
+    await service.revokeGrant(operator, everywhere.id);
+    const withdrawn =
+      "Arc: there is no file now for P1_KEY_FILE_PIP_TOKEN (Pip token): the operator has withdrawn it. Ask your manager if you still need it.";
+    expect((await ensureHarnessKeyFiles(input, deps()))?.notice).toBe(withdrawn);
+
+    // A lookup that fails costs the turn nothing: it names nobody.
+    vi.spyOn(service, "harnessGrantRevokedBy").mockImplementation(() => {
+      throw new Error("database is locked");
+    });
+    expect((await ensureHarnessKeyFiles(input, deps()))?.notice).toBe(
+      "Arc: there is no file now for P1_KEY_FILE_PIP_TOKEN (Pip token): it is no longer granted to you. Ask your manager if you still need it.",
+    );
   });
 
   // The grant the operator revoked earlier is not the one the harness lost: it was given the key again since.

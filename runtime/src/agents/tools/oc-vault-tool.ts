@@ -704,6 +704,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
                     projectId: target.projectId,
                     item: notificationItem,
                     itemId: ref.id,
+                    actions: requested.request.actions,
                   }),
                 }
               : {}),

@@ -2308,30 +2308,40 @@ export class VaultService {
 
   /**
    * Who took a harness's file away, for the line that tells the harness it has
-   * none now: whoever revoked the newest grant the harness was given on the
-   * item in its project, the operator or an agent that may share the item.
-   * Undefined when that grant was not revoked or there was none, as for an item
-   * removed, disabled or expired, or a block written over the grant: nobody is
-   * named for those. Grants are paired with their revoke by id, so two events
-   * in one millisecond cannot swap. No audit row, as for `harnessHoldsUse`.
+   * none now: whoever made the newest revoke of an allow grant the harness held
+   * on the item, in its project or in every project, the operator or an agent
+   * that may share the item. Undefined while an allow grant of the harness is
+   * still there, since then the file went another way (an expiry, a block, a
+   * disabled item), and when there is no revoke to name (an item removed takes
+   * its history with it): nobody is named for those. It reads the grants as
+   * they are, not which grant was created last, so a grant and its revoke in one
+   * millisecond cannot be read the wrong way round. No audit row, as for
+   * `harnessHoldsUse`.
    */
   harnessGrantRevokedBy(context: VaultAuthorizationContext, itemId: string): VaultActorRef | undefined {
     if (context.principalType !== "harness") {
       return undefined;
     }
-    const aimed = this.#store
-      .listAccessEvents({ itemId })
-      .filter(
-        (event) =>
-          event.target?.principalType === "harness" &&
-          event.target.principalId === context.principalId &&
-          event.target.projectId === context.projectId,
-      );
-    const newestGrant = aimed.find((event) => event.type === "grant-created" && event.effect !== "deny");
-    if (!newestGrant?.grantId) {
+    const resolvedItemId = this.#store.resolveItemId(itemId);
+    if (!resolvedItemId) {
       return undefined;
     }
-    return aimed.find((event) => event.type === "grant-revoked" && event.grantId === newestGrant.grantId)?.actor;
+    const heldByThisHarness = (principal: Pick<VaultActorRef, "principalType" | "principalId" | "projectId">) =>
+      principal.principalType === "harness" &&
+      principal.principalId === context.principalId &&
+      (principal.projectId === undefined || principal.projectId === context.projectId);
+    if (this.#store.listGrants(resolvedItemId).some((grant) => grant.effect === "allow" && heldByThisHarness(grant))) {
+      return undefined;
+    }
+    return this.#store
+      .listAccessEvents({ itemId: resolvedItemId, limit: 1000 })
+      .find(
+        (event) =>
+          event.type === "grant-revoked" &&
+          event.effect !== "deny" &&
+          event.target !== undefined &&
+          heldByThisHarness(event.target),
+      )?.actor;
   }
 
   /**

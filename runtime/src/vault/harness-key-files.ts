@@ -213,7 +213,7 @@ type WithoutFile = { key: HarnessKeyRef; revokedBy: VaultActorRef | undefined };
  * operator has withdrawn it", so the line names whoever did: the operator, or
  * the agent by its id, the Vault's own name for it (it holds no config to find
  * a display name in). A key that went another way, its item removed, disabled
- * or expired, names nobody.
+ * or expired or a block written over it, names nobody.
  */
 function whoWithdrew(revokedBy: VaultActorRef | undefined): string {
   if (revokedBy?.principalType === "operator") {
@@ -257,8 +257,15 @@ export async function ensureHarnessKeyFiles(
     const service = await (deps.getService ?? getVaultService)();
     const broker = deps.broker ?? getVaultBrokerControl();
     const withoutFile: WithoutFile[] = [];
-    const noFile = (key: HarnessKeyRef) =>
-      withoutFile.push({ key, revokedBy: service.harnessGrantRevokedBy(context, key.itemId) });
+    // Naming who withdrew a key never costs the turn: a read that fails names nobody.
+    const revokedBy = (itemId: string) => {
+      try {
+        return service.harnessGrantRevokedBy(context, itemId);
+      } catch {
+        return undefined;
+      }
+    };
+    const noFile = (key: HarnessKeyRef) => withoutFile.push({ key, revokedBy: revokedBy(key.itemId) });
     for (const key of keys) {
       const live = liveHarnessKeyFiles(input.sessionKey)?.get(key.env);
       if (!(await service.harnessHoldsUse(context, key.itemId))) {
