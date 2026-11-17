@@ -1,8 +1,9 @@
 import * as fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { takeBusiestLoopHolderSinceLastRead } from "../infra/loop-holders.js";
 import { openSessionManagerOffLoop } from "./session-manager-open.js";
 
@@ -275,18 +276,46 @@ describe("openSessionManagerOffLoop", () => {
     // A writer appending mid-read is a bug in its own right (callers hold the
     // session write lock), but a loader that answered from a half-read file
     // would turn it into a lost entry. It defers instead.
-    const appending = (async () => {
-      await idle(15);
-      fs.appendFileSync(
-        file,
-        `${JSON.stringify({ type: "message", id: "deadbeef", parentId: fixture.lastEntryId, timestamp: new Date().toISOString(), message: { role: "user", content: [{ type: "text", text: "late" }] } })}\n`,
-      );
-    })();
-    const [opened] = await Promise.all([openSessionManagerOffLoop(file, "turn:session-load"), appending]);
+    //
+    // The append lands on the loader's SECOND chunk read, not on a timer. A
+    // `setTimeout(15)` raced the loader's own `open` and first `stat`: on a
+    // starved box (4.0.35's runtime-unit 1/4, the parity case beside it took
+    // 4.6 s) the timers phase ran the append before the loader had taken its
+    // `before` stat, so the file was already whole when the read began, nothing
+    // changed under it, and the loader rightly answered `preloaded`. The
+    // fixture is 48 MB and a chunk is 1 MB, so the second read is always inside
+    // the span between the loader's two `stat`s, however slow the box is.
+    const realOpen = fsPromises.open.bind(fsPromises);
+    const open = vi.spyOn(fsPromises, "open").mockImplementation((async (...args: Parameters<typeof realOpen>) => {
+      const handle = await realOpen(...args);
+      if (String(args[0]) !== file) {
+        return handle;
+      }
+      const realRead = handle.read.bind(handle) as (...readArgs: unknown[]) => Promise<unknown>;
+      let reads = 0;
+      handle.read = (async (...readArgs: unknown[]) => {
+        reads += 1;
+        if (reads === 2) {
+          fs.appendFileSync(
+            file,
+            `${JSON.stringify({ type: "message", id: "deadbeef", parentId: fixture.lastEntryId, timestamp: new Date().toISOString(), message: { role: "user", content: [{ type: "text", text: "late" }] } })}\n`,
+          );
+        }
+        return realRead(...readArgs);
+      }) as typeof handle.read;
+      return handle;
+    }) as typeof fsPromises.open);
+    let opened: Awaited<ReturnType<typeof openSessionManagerOffLoop>>;
+    try {
+      opened = await openSessionManagerOffLoop(file, "turn:session-load");
+    } finally {
+      open.mockRestore();
+    }
 
     expect(opened.path).toBe("whole-file:file_changed_under_read");
     // ...and what it returned is the file as it now stands, entry for entry.
     expect(opened.manager.getEntries()).toEqual(SessionManager.open(file).getEntries());
+    expect(opened.manager.getEntries().length).toBe(fixture.entryCount + 1);
   });
 
   it("refuses the preloaded route if pi's constructor is not the shape it expects", async () => {
