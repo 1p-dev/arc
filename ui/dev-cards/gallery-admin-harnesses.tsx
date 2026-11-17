@@ -1,11 +1,11 @@
 /**
- * Admin > Harnesses over a fake gateway: a harness's pool of accounts with one resting, its option at a limit, its
+ * Admin > Harnesses over a fake gateway: a harness's pool of accounts with one cooling, its option at a limit, its
  * model and its sessions. The real page renders; the gateway answers what it reads (`harnesses.pool.get`,
  * `routing.get`, `models.list`, `onboard.status`) and records what it writes (`routing.set`, `cooldowns.clear`), shaped
  * like the runtime's (runtime/src/gateway/harness-pool/view.ts).
  *
- * `?harness=claude|codex|opencode` (the tab), `&state=` full (two accounts, one resting, the option Switch account),
- * wait (the option Wait), waiting (every account resting, two sessions waiting), empty (no rule, no accounts, no
+ * `?harness=claude|codex|opencode` (the tab), `&state=` full (two accounts, one cooling, the option Switch account),
+ * wait (the option Wait), waiting (every account cooling, two sessions waiting), empty (no rule, no accounts, no
  * sessions), loading, error; `&theme=dark`. `window.__writes` lists the writes, for the shooter. Served by `vite` from
  * `ui/` at `/dev-cards/gallery-admin-harnesses.html`; `gallery-admin-harnesses.shoot.mjs` shoots it on a runner.
  * Nothing here ships.

@@ -61,29 +61,33 @@ export function poolAccountName(account: Pick<HarnessPoolAccount, "label">, prov
   return accountDisplayName({ accountName: account.label, providerName: providerDisplayName(provider) });
 }
 
-/** Resting now. A rest whose time has passed is spent: the runtime fires no event at the deadline (ui-design). */
-export function isResting(account: Pick<HarnessPoolAccount, "restingUntil">, now: number): boolean {
+/**
+ * Cooling now, which is Accounts' word for an account at its limit (the runtime's `restingUntil`). A cooldown whose time
+ * has passed is spent: the runtime fires no event at the deadline (ui-design).
+ */
+export function isCooling(account: Pick<HarnessPoolAccount, "restingUntil">, now: number): boolean {
   return typeof account.restingUntil === "number" && account.restingUntil > now;
 }
 
-export function restingCount(view: HarnessPoolView, now: number): number {
-  return view.pools.reduce((total, pool) => total + pool.accounts.filter((account) => isResting(account, now)).length, 0);
+export function coolingCount(view: HarnessPoolView, now: number): number {
+  return view.pools.reduce((total, pool) => total + pool.accounts.filter((account) => isCooling(account, now)).length, 0);
 }
 
 export function accountCount(view: HarnessPoolView): number {
   return view.pools.reduce((total, pool) => total + pool.accounts.length, 0);
 }
 
-/** The chip's words on a resting account: "Resting 2h 44m". */
-export function restChipText(until: number, now: number): string {
-  // Spelled as the Accounts rows spell a cooldown: the time left, or "expiring" for a countdown that has run out.
-  return `Resting ${formatTimeUntil(until, now) || "expiring"}`;
+/** The chip's words on a cooling account: "Cooling 2h 44m". */
+export function coolingChipText(until: number, now: number): string {
+  // Spelled as the Accounts rows spell a cooldown (`formatCooldownRemaining`): the time left, or "expiring" for a
+  // countdown that has run out.
+  return `Cooling ${formatTimeUntil(until, now) || "expiring"}`;
 }
 
-/** Why a resting account rests, as a sentence: "Weekly usage limit reached. Back tomorrow at 10:00." */
-export function restLine(account: HarnessPoolAccount, now: number): string {
+/** Why an account is cooling, as a sentence: "Weekly usage limit reached. Back tomorrow at 10:00." */
+export function coolingLine(account: HarnessPoolAccount, now: number): string {
   const reason = account.reason ? describeCooldownReason(account.reason) : "";
-  const why = reason ? `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.` : "Resting.";
+  const why = reason ? `${reason.charAt(0).toUpperCase()}${reason.slice(1)}.` : "Cooling.";
   const until = account.restingUntil ?? now;
   return `${why} Back ${formatRelativeInstant(until, now, { midSentence: true })}.`;
 }
@@ -112,7 +116,7 @@ export function onLimitHelp(onLimit: HarnessOnLimit, harness: string): string {
   const name = harnessLabel(harness);
   return onLimit === "wait"
     ? `${name} stays on its account and waits for it to come back, even when another account is free.`
-    : `${name} moves to your next account that is free. When every account is resting, it waits for the first to come back.`;
+    : `${name} moves to your next account that is free. When every account is cooling, it waits for the first to come back.`;
 }
 
 // ── Sessions ────────────────────────────────────────────────────────────────
@@ -139,7 +143,7 @@ export const STANDING_WORDS: Record<SessionStanding, string> = {
 };
 
 export const STANDING_TITLES: Record<SessionStanding, string> = {
-  waiting: "Every account it can use is resting. It carries on when the first one comes back.",
+  waiting: "Every account it can use is cooling. It carries on when the first one comes back.",
   error: "The last turn ended with an error. Open the chat to see it.",
   "cut-off": "A turn was running when the runtime stopped, and nothing is running it now.",
   stopped: "This session was stopped.",
@@ -162,7 +166,7 @@ export function waitingCount(view: HarnessPoolView): number {
   return view.sessions.filter((session) => session.waiting).length;
 }
 
-/** The earliest moment something on the page changes by the clock: a rest ending, or a wait's end. */
+/** The earliest moment something on the page changes by the clock: a cooldown ending, or a wait's end. */
 export function nextDeadline(view: HarnessPoolView, now: number): number | null {
   let nearest: number | null = null;
   const consider = (at: number | undefined) => {

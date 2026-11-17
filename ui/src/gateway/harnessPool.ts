@@ -8,8 +8,9 @@ import { useVisiblePolling } from "./useVisiblePolling";
  * A coding harness's pool, for Admin > Harnesses: what `harnesses.pool.get` answers for one harness, and the rule the
  * page writes through the ordinary routing write. A copy of the wire contract in
  * runtime/src/gateway/harness-pool/view.ts, which the UI cannot import. The pool has no store of its own: the rule is
- * the routing table's rule for scope `harness:<name>`, the accounts are Admin > Accounts' placement, and a resting
- * account is the runtime's cooldown.
+ * the routing table's rule for scope `harness:<name>`, the accounts are Admin > Accounts' placement, and a cooling
+ * account is the runtime's cooldown. (The runtime's own names for it say resting, `restingUntil` and
+ * `all-accounts-resting`; the page says Cooling, as Accounts does.)
  */
 
 export const HARNESS_POOL_METHOD = "harnesses.pool.get";
@@ -23,9 +24,9 @@ export type HarnessPoolAccount = {
   label?: string;
   /** A key that can add to a bill; false for a plan or subscription. */
   canBill: boolean;
-  /** Epoch ms, set while the account is resting. */
+  /** Epoch ms, set while the account is cooling. */
   restingUntil?: number;
-  /** What rested it: "5h-limit", "weekly-limit", "rate-limit-burst", ... */
+  /** Why it is cooling: "5h-limit", "weekly-limit", "rate-limit-burst", ... */
   reason?: string;
 };
 
@@ -153,7 +154,7 @@ export function forgetHarnessPools(): void {
   LAST_VIEW.clear();
 }
 
-/** How often the page reads again while it is visible: no event says a session moved, and a rest ends by the clock. */
+/** How often the page reads again while it is visible: no event says a session moved, and a cooldown ends by the clock. */
 export const HARNESS_POOL_POLL_MS = 15_000;
 
 async function readPool(gw: GatewayClient, harness: string): Promise<HarnessPoolView> {
@@ -163,7 +164,7 @@ async function readPool(gw: GatewayClient, harness: string): Promise<HarnessPool
 }
 
 /**
- * One harness's pool, read on arrival, whenever an account rests or is cleared (`cooldowns.changed`), and on a slow
+ * One harness's pool, read on arrival, whenever an account cools or is cleared (`cooldowns.changed`), and on a slow
  * timer while the page is visible. A failed read keeps the last answer on screen and says so; `skewMs` is the
  * runtime's clock less this one's, so "back in 2 h" does not depend on the browser's clock.
  */

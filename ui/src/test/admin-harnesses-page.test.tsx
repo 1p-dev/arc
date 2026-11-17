@@ -8,7 +8,7 @@ import type { RoutingRule, RoutingTable } from "@/gateway/routing";
 
 /**
  * Admin > Harnesses: a harness's pool, its option at a limit, its model and its sessions, from `harnesses.pool.get`,
- * with the rule written through the routing write and a rest cleared through `cooldowns.clear`. The runtime's
+ * with the rule written through the routing write and a cooldown cleared through `cooldowns.clear`. The runtime's
  * contract is runtime/src/gateway/harness-pool/view.ts; the gateway here answers in its shape.
  */
 
@@ -148,12 +148,12 @@ beforeEach(() => {
 afterEach(() => cleanup());
 
 describe("the pool", () => {
-  it("lists the accounts with the resting one's reason and time, and says Ready for the other", async () => {
+  it("lists the accounts with the cooling one's reason and time, and says Ready for the other", async () => {
     answer(poolView());
     open();
     const spare = await screen.findByText("Spare key");
     const row = spare.closest("li") as HTMLElement;
-    expect(within(row).getByText(/^Resting 2h 44m$/)).toBeTruthy();
+    expect(within(row).getByText(/^Cooling 2h 44m$/)).toBeTruthy();
     expect(within(row).getByText(/^Weekly usage limit reached\. Back /)).toBeTruthy();
     expect(within(row).getByText("Pay per use")).toBeTruthy();
     const work = (await screen.findByText("work@example.com")).closest("li") as HTMLElement;
@@ -165,20 +165,20 @@ describe("the pool", () => {
     expect(screen.queryByRole("button", { name: /turn off|reorder|move/i })).toBeNull();
   });
 
-  it("clears one account's rest by its profile id, then reads the pool again", async () => {
+  it("clears one account's cooldown by its profile id, then reads the pool again", async () => {
     answer(poolView());
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Clear the rest for Spare key" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear the cooldown for Spare key" }));
     await waitFor(() =>
       expect(state.gateway.request).toHaveBeenCalledWith("cooldowns.clear", { profileId: "anthropic:spare" }),
     );
-    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("Spare key: rest cleared"));
+    await waitFor(() => expect(state.toast.success).toHaveBeenCalledWith("Spare key: cooldown cleared"));
     await waitFor(() => expect(poolCalls().length).toBeGreaterThan(1));
-    // Only the resting account has one.
-    expect(screen.getAllByRole("button", { name: /^Clear the rest for/ })).toHaveLength(1);
+    // Only the cooling account has one.
+    expect(screen.getAllByRole("button", { name: /^Clear the cooldown for/ })).toHaveLength(1);
   });
 
-  it("offers Clear rest only for a usage limit's rest: an account paused after failed requests has no reason and no button", async () => {
+  it("offers Clear cooldown only for a usage limit's cooldown: an account paused after failed requests has no reason and no button", async () => {
     answer(
       poolView({
         pools: [
@@ -188,11 +188,11 @@ describe("the pool", () => {
     );
     open();
     const row = (await screen.findByText("Flaky")).closest("li") as HTMLElement;
-    expect(within(row).getByText("Resting 5m")).toBeTruthy();
-    expect(within(row).queryByRole("button", { name: /Clear the rest/ })).toBeNull();
+    expect(within(row).getByText("Cooling 5m")).toBeTruthy();
+    expect(within(row).queryByRole("button", { name: /Clear the cooldown/ })).toBeNull();
   });
 
-  it("does not say a rest was cleared when the runtime refused to clear it", async () => {
+  it("does not say a cooldown was cleared when the runtime refused to clear it", async () => {
     answer(poolView());
     state.gateway.request.mockImplementation(async (method: string) => {
       if (method === "harnesses.pool.get") return { ok: true, payload: poolView() };
@@ -200,14 +200,14 @@ describe("the pool", () => {
       return { ok: false };
     });
     open();
-    fireEvent.click(await screen.findByRole("button", { name: "Clear the rest for Spare key" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear the cooldown for Spare key" }));
     await waitFor(() =>
-      expect(state.toast.error).toHaveBeenCalledWith("Couldn't clear Spare key's rest: missing scope: operator.write"),
+      expect(state.toast.error).toHaveBeenCalledWith("Couldn't clear Spare key's cooldown: missing scope: operator.write"),
     );
     expect(state.toast.success).not.toHaveBeenCalled();
   });
 
-  it("treats a rest whose time has passed as spent", async () => {
+  it("treats a cooldown whose time has passed as spent", async () => {
     answer(
       poolView({
         pools: [{ provider: "anthropic", accounts: [{ profileId: "anthropic:a", label: "Old", canBill: false, restingUntil: NOW - MIN }] }],
@@ -216,7 +216,7 @@ describe("the pool", () => {
     open();
     const row = (await screen.findByText("Old")).closest("li") as HTMLElement;
     expect(within(row).getByText(/^Ready\b/)).toBeTruthy();
-    expect(screen.queryByText(/^Resting/)).toBeNull();
+    expect(screen.queryByText(/^Cooling/)).toBeNull();
   });
 
   it("says so when the harness has no pool at all, with the way to Accounts", async () => {

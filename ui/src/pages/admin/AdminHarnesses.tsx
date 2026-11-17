@@ -42,12 +42,12 @@ const HARNESSES_ASSIST = defineAssist({
   coverage: {
     level: "partial",
     notes:
-      "The agent can explain the pool, what resting and waiting mean, and the option at a limit; it changes the harness's rule with the routing tool and lifts one account's rest with the providers tool. Which accounts are in a pool, and their order, are set on Accounts, where the operator presses the controls.",
+      "The agent can explain the pool, what cooling and waiting mean, and the option at a limit; it changes the harness's rule with the routing tool and lifts one account's cooldown with the providers tool. Which accounts are in a pool, and their order, are set on Accounts, where the operator presses the controls.",
   },
   summary:
     "Admin > AI Providers > Harnesses: a tab for each coding harness Arc runs, such as Claude Code and Codex. A tab shows the harness's " +
-    "Accounts (the pool it draws on, tried in Accounts' order, each Ready or Resting with the reason and when it returns, " +
-    "and Clear rest), At a limit (Switch account or Wait, kept in the harness's routing rule), its Model, and its Sessions " +
+    "Accounts (the pool it draws on, tried in Accounts' order, each Ready or Cooling with the reason and when it returns, " +
+    "and Clear cooldown), At a limit (Switch account or Wait, kept in the harness's routing rule), its Model, and its Sessions " +
     "(what each is doing, the account it is on, and whether it waits for an account to come back).",
   skills: ["ui-harnesses"],
   panel: { title: "Harnesses", placeholder: "Ask about harnesses…" },
@@ -55,7 +55,7 @@ const HARNESSES_ASSIST = defineAssist({
     {
       id: "why-waiting",
       label: "Why is a session waiting?",
-      prompt: "A coding session is waiting for an account. Which accounts are resting, when does the first one come back, and what are my options?",
+      prompt: "A coding session is waiting for an account. Which accounts are cooling, when does the first one come back, and what are my options?",
     },
   ],
 });
@@ -185,7 +185,7 @@ export default function AdminHarnesses() {
           title={name}
           titleAction={
             <AssistExplainButton
-              prompt={`Explain the ${name} page: how Arc picks the account ${name} runs on, what a resting account and a waiting session mean, and what switching account or waiting at a limit changes.`}
+              prompt={`Explain the ${name} page: how Arc picks the account ${name} runs on, what a cooling account and a waiting session mean, and what switching account or waiting at a limit changes.`}
               title="Help with this page"
             />
           }

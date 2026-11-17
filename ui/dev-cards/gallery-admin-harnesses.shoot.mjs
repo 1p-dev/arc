@@ -1,8 +1,8 @@
 /**
- * Shoots the Admin > Harnesses gallery (gallery-admin-harnesses.tsx): Claude Code with two accounts, one resting; its
+ * Shoots the Admin > Harnesses gallery (gallery-admin-harnesses.tsx): Claude Code with two accounts, one cooling; its
  * option at a limit set to Wait; a live session waiting for an account; and a harness with nothing yet, each whole at
  * a desktop width and at 390 px on a touch device in light and dark, then Codex's tab, the loading and error states,
- * and a few presses (Clear rest, Wait, a model's Apply). It also checks what a screenshot cannot: every control has a
+ * and a few presses (Clear cooldown, Wait, a model's Apply). It also checks what a screenshot cannot: every control has a
  * name, nothing scrolls sideways, and on a phone every button and link on the page is at least 44 px to a finger.
  * The Admin menu is shot too, from the Admin menu gallery, with Harnesses on its row after Accounts. Run vite from
  * `ui/` on a free port, then:
@@ -123,14 +123,14 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 900 
 const writes = (tab) => tab.evaluate(() => window.__writes.map((w) => ({ method: w.method, ...w.params })));
 
 {
-  // Clear rest lifts that one account's rest by its profile id, and the row reads Ready after.
+  // Clear cooldown lifts that one account's cooldown by its profile id, and the row reads Ready after.
   const { tab } = await open(context, "harness=claude&state=full");
-  await tab.getByRole("button", { name: "Clear the rest for Spare team seat" }).click();
-  await tab.getByText("Resting 2h 44m").waitFor({ state: "detached" });
+  await tab.getByRole("button", { name: "Clear the cooldown for Spare team seat" }).click();
+  await tab.getByText("Cooling 2h 44m").waitFor({ state: "detached" });
   const wrote = await writes(tab);
-  console.log(JSON.stringify({ move: "clear-rest", wrote }));
+  console.log(JSON.stringify({ move: "clear-cooldown", wrote }));
   if (!(wrote.length === 1 && wrote[0].method === "cooldowns.clear" && wrote[0].profileId === "anthropic:spare")) {
-    failures.push(`clear rest wrote ${JSON.stringify(wrote)}`);
+    failures.push(`clear cooldown wrote ${JSON.stringify(wrote)}`);
   }
   await tab.waitForTimeout(300);
   await tab.screenshot({ path: path.join(out, "claude-after-clear-rest-desktop.png") });

@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { HarnessPoolSession, HarnessPoolView } from "@/gateway/harnessPool";
 import {
+  coolingChipText,
+  coolingLine,
   harnessFromPath,
   harnessPath,
   harnessTabs,
-  isResting,
+  isCooling,
   nextDeadline,
   poolAccountName,
-  restChipText,
-  restLine,
   ruleUseLine,
   sessionStanding,
   waitingCount,
@@ -56,21 +56,21 @@ describe("the harness tabs", () => {
   });
 });
 
-describe("a resting account", () => {
-  it("rests only until its time: a rest that has passed is spent, with no event to say so", () => {
-    expect(isResting({ restingUntil: NOW + MIN }, NOW)).toBe(true);
-    expect(isResting({ restingUntil: NOW }, NOW)).toBe(false);
-    expect(isResting({ restingUntil: NOW - MIN }, NOW)).toBe(false);
-    expect(isResting({}, NOW)).toBe(false);
+describe("a cooling account", () => {
+  it("cools only until its time: a cooldown that has passed is spent, with no event to say so", () => {
+    expect(isCooling({ restingUntil: NOW + MIN }, NOW)).toBe(true);
+    expect(isCooling({ restingUntil: NOW }, NOW)).toBe(false);
+    expect(isCooling({ restingUntil: NOW - MIN }, NOW)).toBe(false);
+    expect(isCooling({}, NOW)).toBe(false);
   });
 
   it("says the time left and why, in the words Accounts uses for a cooldown", () => {
-    expect(restChipText(NOW + 164 * MIN, NOW)).toBe("Resting 2h 44m");
-    expect(restChipText(NOW + 10_000, NOW)).toBe("Resting 1m");
-    expect(restLine({ profileId: "a:b", canBill: false, restingUntil: NOW + 3 * 60 * MIN, reason: "weekly-limit" }, NOW)).toMatch(
+    expect(coolingChipText(NOW + 164 * MIN, NOW)).toBe("Cooling 2h 44m");
+    expect(coolingChipText(NOW + 10_000, NOW)).toBe("Cooling 1m");
+    expect(coolingLine({ profileId: "a:b", canBill: false, restingUntil: NOW + 3 * 60 * MIN, reason: "weekly-limit" }, NOW)).toMatch(
       /^Weekly usage limit reached\. Back /,
     );
-    expect(restLine({ profileId: "a:b", canBill: false, restingUntil: NOW + 3 * 60 * MIN }, NOW)).toMatch(/^Resting\. Back /);
+    expect(coolingLine({ profileId: "a:b", canBill: false, restingUntil: NOW + 3 * 60 * MIN }, NOW)).toMatch(/^Cooling\. Back /);
   });
 
   it("names an account as Accounts does: its own name, else the provider's", () => {
@@ -92,7 +92,7 @@ describe("a session's standing", () => {
 });
 
 describe("what changes by the clock", () => {
-  it("is the nearest rest or wait still ahead, and nothing once they have passed", () => {
+  it("is the nearest cooldown or wait still ahead, and nothing once they have passed", () => {
     const v = view({
       pools: [{ provider: "anthropic", accounts: [{ profileId: "anthropic:a", canBill: false, restingUntil: NOW + 30 * MIN }, { profileId: "anthropic:b", canBill: false, restingUntil: NOW - MIN }] }],
       sessions: [session({ waiting: { until: NOW + 10 * MIN, since: NOW - MIN, reason: "all-accounts-resting" } })],
