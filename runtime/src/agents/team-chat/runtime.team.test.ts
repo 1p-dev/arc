@@ -117,6 +117,7 @@ const start = (extra: Record<string, unknown>) => ({
 
 const planned = (position: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed">): Plan => ({
   kind: "planned",
+  mode: "take-over",
   label: "ui-w1",
   holderKey: "agent:worker:subagent:a2a-old",
   agentId: "worker",

@@ -45,6 +45,16 @@ export type SessionTreeKind = "acp" | "subagent" | "chat";
  */
 export type SessionTreeState = "running" | "queued" | "idle" | "done" | "failed" | "killed" | "timeout" | "error";
 
+/**
+ * A session with a turn going or about to: running, or queued in a lane to
+ * start (d986138fba). Whatever decides whether a session is still at work, a
+ * stop's sweep or a take-over, reads both: a queued turn starts as soon as its
+ * lane frees.
+ */
+export function isLiveTreeState(state: SessionTreeState): boolean {
+  return state === "running" || state === "queued";
+}
+
 export type SessionTreeNode = {
   key: string;
   /** The session directly above this one. */

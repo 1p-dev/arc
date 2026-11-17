@@ -1,5 +1,6 @@
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { sessionTreeKind, sessionTreeState, type SessionTreeNode } from "../../sessions/session-subtree.js";
+import { isSessionRunQueued } from "../pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import type { SessionsListScope } from "./sessions-list-scope.js";
 import { depthFirst, sessionLine } from "./subagents-tree-view.js";
@@ -65,6 +66,7 @@ export function compactSessionRow(params: {
         state: sessionTreeState({
           status: params.status,
           runActive: Boolean(params.sessionId && isEmbeddedPiRunActive(params.sessionId)),
+          runQueued: isSessionRunQueued({ sessionKey: params.internalKey, sessionId: params.sessionId }),
         }),
       };
   const compact: CompactSessionRow = { ...base };

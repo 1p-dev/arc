@@ -106,6 +106,7 @@ describe("teammate action=start replacing a session in its position", () => {
 
   const planned = {
     kind: "planned",
+    mode: "take-over",
     label: "release-notes-writer",
     holderKey: "agent:worker:subagent:a2a-old",
     agentId: "worker",
@@ -122,6 +123,7 @@ describe("teammate action=start replacing a session in its position", () => {
     handOverFails?: boolean;
     claimFails?: boolean;
     settleFails?: boolean;
+    deliveryDropped?: boolean;
     options?: Record<string, unknown>;
     /** The sessions every store holds the label in, whether each is below the starter, or a store that fails. */
     holders?: Array<{ sessionKey: string }>;
@@ -213,7 +215,7 @@ describe("teammate action=start replacing a session in its position", () => {
     );
     deliverSessionInput.mockImplementation(async () => {
       operations.push("deliver");
-      return { deliveryId: "delivery-1", status: "queued" as const };
+      return { deliveryId: "delivery-1", status: params.deliveryDropped ? ("dropped" as never) : ("queued" as const) };
     });
     return {
       execute,
@@ -289,6 +291,65 @@ describe("teammate action=start replacing a session in its position", () => {
     });
     expect(operations).not.toContain("sessions.delete");
     expect(operations).toContain("deliver");
+  });
+
+  // Protocol test 5b: an ended session of an earlier chat outside the tree
+  // held the label. It gives the label up, and the start takes nothing else.
+  it("a release frees the label for a start under the starter, copies and settles nothing, and says so", async () => {
+    const release = {
+      ...planned,
+      mode: "release" as const,
+      parentKey: "agent:main:main",
+      movedTo: "release-notes-writer (ended 2026-11-03 ~s-old)",
+    };
+    const { execute, inheritPins, settle, created } = takeoverHarness({ plan: release });
+    const result = await execute(start({ label: "release-notes-writer" }));
+
+    expect(result.details).toMatchObject({
+      status: "accepted",
+      labelReleased: { sessionKey: planned.holderKey, label: "release-notes-writer (ended 2026-11-03 ~s-old)" },
+    });
+    expect(result.details).not.toHaveProperty("replaced");
+    expect(result.details).not.toHaveProperty("tookOver");
+    expect(created[0]).toMatchObject({ parentSessionKey: "agent:main:main" });
+    expect(inheritPins).not.toHaveBeenCalled();
+    expect(settle).not.toHaveBeenCalled();
+  });
+
+  it("a refusal over a held label names the session holding it, never the new session that was not kept", async () => {
+    const { execute } = takeoverHarness({
+      plan: {
+        kind: "refused",
+        holderKey: "agent:worker:subagent:a2a-other",
+        message:
+          "label already in use: release-notes-writer. agent:worker:subagent:a2a-other holds it, outside your tree, and has not ended; choose another label.",
+      },
+    });
+    const result = await execute(start({ label: "release-notes-writer" }));
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      sessionKey: "agent:worker:subagent:a2a-other",
+      heldBy: "agent:worker:subagent:a2a-other",
+    });
+  });
+
+  it("a start whose session was kept names it when its first message could not be delivered", async () => {
+    const { execute } = takeoverHarness({ plan: planned, deliveryDropped: true });
+    const result = await execute(start({ label: "release-notes-writer" }));
+
+    expect(result.details).toMatchObject({
+      status: "error",
+      sessionKey: expect.stringMatching(/^agent:worker:subagent:a2a-/),
+    });
+  });
+
+  it("a start refused for another reason names no session: the new one was removed", async () => {
+    const { execute } = takeoverHarness({ plan: planned, claimFails: true });
+    const result = await execute(start({ label: "release-notes-writer" }));
+
+    expect(result.details).toMatchObject({ status: "error" });
+    expect(result.details).not.toHaveProperty("sessionKey");
   });
 
   it("a start that took over nothing counts nothing and settles nothing", async () => {

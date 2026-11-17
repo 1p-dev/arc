@@ -608,6 +608,8 @@ export function createAgentChatRuntime(
         // and what came with the position from it and what did not, counted.
         ...(exchange.replaced ? { replaced: exchange.replaced } : {}),
         ...(exchange.takenOver ? exchange.takenOver : {}),
+        // An ended session outside the starter's tree that gave the label up, under its new label.
+        ...(exchange.labelReleased ? { labelReleased: exchange.labelReleased } : {}),
         // The start's pins: the 64 KB warning, and a toolset's tools left out.
         ...(exchange.pins ? { pins: exchange.pins } : {}),
         ...(exchange.team ? { arcDivision: exchange.team } : {}),

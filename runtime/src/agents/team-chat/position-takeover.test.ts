@@ -29,6 +29,7 @@ const settle = (params: Omit<Parameters<typeof settlePositionTakeOver>[0], "deps
 
 const PLAN: PlannedLabelTakeover = {
   kind: "planned",
+  mode: "take-over",
   label: "release-writer",
   holderKey: "agent:worker:subagent:a2a-old",
   agentId: "worker",

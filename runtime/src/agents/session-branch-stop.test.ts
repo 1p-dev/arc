@@ -165,6 +165,21 @@ describe("stopSessionBranch", () => {
     expect(reads).toBe(2);
   });
 
+  // The queue lane's `queued` state (d986138fba): a session the registry's
+  // walk passed over, its run ended, can have a turn waiting in a lane to start.
+  it.each([
+    ["a turn queued to start", "queued" as const, true],
+    ["a turn running", "running" as const, true],
+    ["nothing going", "done" as const, false],
+  ])("stops a passed-over session with %s, and only then", async (_case, state, stopsIt) => {
+    const worker = { ...node("agent:main:subagent:worker", 1, ROOT), state };
+    const setup = deps({ nodes: [worker] });
+
+    await stopSessionBranch({ sessionKey: ROOT, seen: new Set([ROOT, worker.key]), deps: setup.deps });
+
+    expect(setup.stopped).toEqual(stopsIt ? [worker.key] : []);
+  });
+
   it("never stops a session twice across branches", async () => {
     const shared = node("agent:main:subagent:shared", 1, ROOT);
     const setup = deps({ nodes: [shared] });

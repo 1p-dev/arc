@@ -34,7 +34,7 @@ import {
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 import { markerForOneHalt } from "./bash-process-halt.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
-import type { QueuedRunState } from "./pi-embedded-runner/queued-runs.js";
+import { isSessionRunQueued, type QueuedRunState } from "./pi-embedded-runner/queued-runs.js";
 import { abortEmbeddedPiRun, isEmbeddedPiRunActive } from "./pi-embedded.js";
 import { haltSessionBranch, quoteSessionName, type BranchHaltResult } from "./session-branch-halt.js";
 import { stopSessionBranch, type BranchStopResult } from "./session-branch-stop.js";
@@ -292,8 +292,12 @@ export function buildSpawnedSessionRunView(params: {
 }): SubagentRunRecord {
   const { childSessionKey, entry } = params;
   // A coding harness's turn runs in the ACP manager, not as an embedded run;
-  // its row says while one runs.
-  const active = isEmbeddedPiRunActive(entry.sessionId) || entry.acp?.state === "running";
+  // its row says while one runs. A turn waiting in a lane to start is live
+  // too: stopped now, it never starts (d986138fba).
+  const active =
+    isEmbeddedPiRunActive(entry.sessionId) ||
+    isSessionRunQueued({ sessionKey: childSessionKey, sessionId: entry.sessionId }) ||
+    entry.acp?.state === "running";
   const label = entry.label?.trim() || childSessionKey;
   const startedAt = entry.startedAt ?? entry.updatedAt ?? Date.now();
   return {

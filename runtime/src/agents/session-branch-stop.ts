@@ -2,6 +2,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js";
 import {
   createSessionAncestryCheck,
+  isLiveTreeState,
   listEverySessionBelow,
   MAX_SUBTREE_DEPTH,
   type SessionTreeNode,
@@ -143,8 +144,9 @@ export async function stopSessionBranch(params: {
         continue;
       }
       // Passed over is not stopped: a session the registry's walk reached with
-      // its run ended may be on a later turn (adversarial review, finding 3).
-      if (stoppedKeys.has(node.key) || (seen.has(node.key) && node.state !== "running")) {
+      // its run ended may be on a later turn (adversarial review, finding 3),
+      // or have one waiting in a lane to start.
+      if (stoppedKeys.has(node.key) || (seen.has(node.key) && !isLiveTreeState(node.state))) {
         continue;
       }
       decided.add(node.key);

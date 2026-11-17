@@ -337,6 +337,10 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // the label that session keeps now, and what came with the position
         // from it and what did not, counted.
         ...(details.replaced !== undefined ? { replaced: details.replaced } : {}),
+        // action=start whose label an ended session outside the caller's tree held: which, and its label now.
+        ...(details.labelReleased !== undefined ? { labelReleased: details.labelReleased } : {}),
+        // A start refused over a label another session holds: that session.
+        ...(details.heldBy !== undefined ? { heldBy: details.heldBy } : {}),
         ...(details.tookOver !== undefined ? { tookOver: details.tookOver } : {}),
         ...(details.notMoved !== undefined ? { notMoved: details.notMoved } : {}),
         ...(details.locksReleased !== undefined ? { locksReleased: details.locksReleased } : {}),

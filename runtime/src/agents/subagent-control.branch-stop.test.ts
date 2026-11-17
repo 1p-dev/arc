@@ -23,6 +23,7 @@ import {
   type ProcessSession,
 } from "./bash-process-registry.js";
 import { createExecTool } from "./bash-tools.exec.js";
+import { noteRunQueued, resetQueuedRunsForTest } from "./pi-embedded-runner/queued-runs.js";
 import { __testing as runsTesting, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import type { DeliverSessionInputParams } from "./session-input/types.js";
 import {
@@ -624,6 +625,27 @@ describe("stopping a coding-harness session itself", () => {
       } as SessionEntry & { sessionId: string },
     });
     expect(view.endedAt).toBeUndefined();
+  });
+
+  // The queue lane's `queued` state (d986138fba): stopped now, the turn never starts.
+  it("reads a session whose turn waits in a lane to start as active", () => {
+    const QUEUED = "agent:main:subagent:queued-only";
+    const entry = { sessionId: "sid-queued-only", updatedAt: 1 } as SessionEntry & { sessionId: string };
+    const view = () => buildSpawnedSessionRunView({ childSessionKey: QUEUED, controllerSessionKey: MANAGER, entry });
+    expect(view().endedAt).toBeDefined();
+
+    noteRunQueued({
+      runId: "run-queued",
+      sessionKey: QUEUED,
+      sessionId: entry.sessionId,
+      lane: "main",
+      info: { queuedAhead: 2, activeCount: 4, current: () => ({ queuedAhead: 2, activeCount: 4 }) },
+    });
+    try {
+      expect(view().endedAt).toBeUndefined();
+    } finally {
+      resetQueuedRunsForTest();
+    }
   });
 
   it("stops what runs below a harness too", async () => {

@@ -71,14 +71,15 @@ function readSafely<T>(read: () => T, fallback: T): T {
 }
 
 /**
- * A live run below the session: an embedded run this process holds, or a
+ * A live run below the session: an embedded run this process holds, a turn
+ * waiting in a lane to start (`queued`, which this process holds too), or a
  * harness whose own state says it runs. Not a row's stored "running", which a
  * crash can leave behind for good.
  */
 function hasLiveRunBelow(sessionKey: string): boolean {
   const live = new Set(listActiveEmbeddedRuns().flatMap((run) => (run.sessionKey ? [run.sessionKey] : [])));
   return listSessionsBelow({ sessionKey, maxDepth: MAX_SUBTREE_DEPTH }).nodes.some(
-    (node) => live.has(node.key) || (node.kind === "acp" && node.state === "running"),
+    (node) => live.has(node.key) || node.state === "queued" || (node.kind === "acp" && node.state === "running"),
   );
 }
 

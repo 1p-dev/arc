@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { callGateway } from "../../gateway/call.js";
 import { stampReportToLead } from "../../gateway/session-report-stamp.js";
@@ -23,7 +24,9 @@ import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-a
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
 import { jsonResult } from "../tools/common.js";
+import { createSessionVisibilityGuard } from "../tools/sessions-helpers.js";
 import type { claimLabelFromHolder } from "./label-claim.js";
+import { LabelHeldError } from "./label-holder.js";
 import type { LabelTakeoverPlan, planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
 import type {
   inheritPositionPins,
@@ -128,6 +131,8 @@ export type StartedTeamChatExchange = {
   replaced?: { sessionKey: string; label: string };
   /** What came with the position from that session, and what did not, counted. */
   takenOver?: PositionTakeOverReport;
+  /** An ended session outside the starter's tree that gave the label up, and the label it keeps now. */
+  labelReleased?: { sessionKey: string; label: string };
   /** What the start's hand-over says: the 64 KB warning, and a toolset's tools left out. */
   pins?: HandOverNotes;
   /** The new session's team, when it has one (arc), and its role. */
@@ -387,8 +392,12 @@ async function createTeamChatSession(params: {
   cfg: AgentChatToolContext["cfg"];
   /** How far the starter reaches below it: whether it may take a label from an ended session there. */
   reach: SubagentReach;
+  /** Whether the starter may act on, and be told of, a session outside its tree that holds the label. */
+  mayReachOutside?: (holderKey: string) => Promise<boolean>;
 }): Promise<{
   replaced?: { sessionKey: string; label: string };
+  /** An ended session outside the starter's tree that gave the label up, and the label it keeps now. */
+  labelReleased?: { sessionKey: string; label: string };
   takenOver?: PositionTakeOverReport;
   pins?: HandOverNotes;
   team?: string;
@@ -399,9 +408,10 @@ async function createTeamChatSession(params: {
 }> {
   // The starter's label is the session's position (arc), unique like every
   // label: one another session holds refuses the start before a row exists,
-  // unless that session has ended below the starter, when the new session is
+  // unless that session has ended, below the starter, when the new session is
   // created under a claiming label and takes the position as the start's last
-  // step, the old one keeping `<label>~<id>` (`label-takeover.ts`).
+  // step, the old one keeping `<label>~<id>` (`label-takeover.ts`), or outside
+  // its tree, when the old one only gives the label up (`label-outside-tree.ts`).
   const label =
     params.identity?.label ??
     `team-chat-${params.oriented.senderAgentId}-${params.oriented.thread.threadId.slice(0, 8)}`;
@@ -412,11 +422,15 @@ async function createTeamChatSession(params: {
         newSessionKey: params.oriented.recipientSessionKey,
         callerSessionKey: params.oriented.senderSessionKey,
         reach: params.reach,
+        ...(params.mayReachOutside ? { deps: { mayReachOutside: params.mayReachOutside } } : {}),
       })
     : { kind: "none" };
   if (takeover.kind === "refused") {
-    throw new Error(takeover.message);
+    throw new LabelHeldError(takeover.message, takeover.holderKey);
   }
+  // A take-over passes a position; a release only frees a label an ended
+  // session outside the tree held (`label-outside-tree.ts`).
+  const takesOver = takeover.kind === "planned" && takeover.mode === "take-over";
   // A replacement goes where its position is, under the holder's own manager;
   // any other new session goes under its starter.
   const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;
@@ -427,7 +441,7 @@ async function createTeamChatSession(params: {
   const decided = decideArcStartTeam({
     team: params.identity?.team,
     role: params.identity?.role,
-    position: takeover.kind === "planned" ? takeover.position : undefined,
+    position: takesOver ? takeover.position : undefined,
     manager: params.deps.arcTeams.read(parentKey) ?? undefined,
     managerInATeam: () => Boolean(readArcTeamPlace(parentKey, params.deps.arcTeams.read)?.team),
   });
@@ -558,7 +572,7 @@ async function createTeamChatSession(params: {
     }
     // A replacement's pins from its position's last holder, after its own so
     // its own win. A copy, never refused: one that cannot be added is named.
-    if (takeover.kind === "planned") {
+    if (takesOver) {
       inherited = await params.deps.labelTakeover.inheritPins({
         cfg: params.cfg,
         plan: takeover,
@@ -613,7 +627,7 @@ async function createTeamChatSession(params: {
   // the new session, before its first message. Best effort from here, since
   // undoing the start now would leave the position empty.
   let takenOver: PositionTakeOverReport | undefined;
-  if (takeover.kind === "planned") {
+  if (takeover.kind === "planned" && takesOver) {
     try {
       takenOver = await params.deps.labelTakeover.settle({
         plan: takeover,
@@ -648,7 +662,12 @@ async function createTeamChatSession(params: {
     // parentSessionKey + spawnedBy remain authoritative if the forward index fails.
   }
   return {
-    ...(takeover.kind === "planned" ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } } : {}),
+    ...(takeover.kind === "planned" && takesOver
+      ? { replaced: { sessionKey: takeover.holderKey, label: takeover.movedTo } }
+      : {}),
+    ...(takeover.kind === "planned" && !takesOver
+      ? { labelReleased: { sessionKey: takeover.holderKey, label: takeover.movedTo } }
+      : {}),
     ...(takenOver ? { takenOver } : {}),
     ...(pins ? { pins } : {}),
     ...(placed.team ? { team: placed.team } : {}),
@@ -685,6 +704,30 @@ export type TeamChatSessionIdentity = {
   coreTeam?: TeamRef;
   memberRole?: string;
 };
+
+/**
+ * May the starter act on, and be told of, `holderKey`, a session outside its
+ * tree: in the starter's own project, and allowed by its session visibility,
+ * as a send to it would be (`target.ts`). Closed when either project is
+ * unknown.
+ */
+async function mayReachSession(params: {
+  context: AgentChatToolContext;
+  callerKey: string;
+  holderKey: string;
+}): Promise<boolean> {
+  const project = sessionIndexGet(params.callerKey)?.projectId;
+  if (!project || project !== sessionIndexGet(params.holderKey)?.projectId) {
+    return false;
+  }
+  const guard = await createSessionVisibilityGuard({
+    action: "send",
+    requesterSessionKey: params.context.requesterSessionKey,
+    visibility: params.context.visibility,
+    a2aPolicy: params.context.a2aPolicy,
+  });
+  return guard.check(params.holderKey).allowed;
+}
 
 export async function startTeamChatExchange(params: {
   oriented: OrientedThread;
@@ -755,6 +798,9 @@ export async function startTeamChatExchange(params: {
       ...originStamp(params.senderOrigin.origin),
     };
 
+    // Set once the new session is created and kept: a failure after it (its
+    // first message not delivered) still names it.
+    let kept = false;
     try {
       const created = shouldCreateSession
         ? await createTeamChatSession({
@@ -772,8 +818,11 @@ export async function startTeamChatExchange(params: {
               runId: params.options.runId,
               senderIsOwner: params.options.senderIsOwner,
             }),
+            mayReachOutside: (holderKey) =>
+              mayReachSession({ context: params.context, callerKey: oriented.senderSessionKey, holderKey }),
           })
         : undefined;
+      kept = created !== undefined;
       // A chat started into a core team is told it, and its role there, on
       // this first message's guidance and nowhere else.
       const delivered: TeamChatRecord = created?.coreTeam
@@ -824,6 +873,7 @@ export async function startTeamChatExchange(params: {
           outgoing: { ...incoming, direction: "outgoing" },
           ...(created?.replaced ? { replaced: created.replaced } : {}),
           ...(created?.takenOver ? { takenOver: created.takenOver } : {}),
+          ...(created?.labelReleased ? { labelReleased: created.labelReleased } : {}),
           ...(created?.pins ? { pins: created.pins } : {}),
           ...(created?.team ? { team: created.team } : {}),
           ...(created?.role ? { role: created.role } : {}),
@@ -831,13 +881,20 @@ export async function startTeamChatExchange(params: {
         },
       };
     } catch (error) {
+      // A refused start never kept its new session, so its key names nothing:
+      // the result names the session holding the label when the refusal is
+      // over one, and no session otherwise (protocol test 5b). A send, and a
+      // start whose session was kept before the failure, name that session.
+      const holderKey = error instanceof LabelHeldError ? error.holderKey : undefined;
+      const sessionKey = holderKey ?? (shouldCreateSession && !kept ? undefined : oriented.recipientSessionKey);
       return {
         ok: false,
         result: jsonResult({
           status: "error",
           error: error instanceof Error ? error.message : String(error),
           threadId: current.threadId,
-          sessionKey: oriented.recipientSessionKey,
+          ...(sessionKey ? { sessionKey } : {}),
+          ...(holderKey ? { heldBy: holderKey } : {}),
         }),
       };
     }

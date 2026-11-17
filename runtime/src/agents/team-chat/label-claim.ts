@@ -19,13 +19,8 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { takeOpenTodos } from "../../sessions/todos.js";
 import type { HaltedWake } from "../session-wakes.js";
-import {
-  beingHalted,
-  holderHasEnded,
-  type LabelTakeoverDeps,
-  labelTakeoverDeps,
-  type PlannedLabelTakeover,
-} from "./label-takeover.js";
+import { beingHalted, holderHasEnded, holderRunLive } from "./label-holder.js";
+import { type LabelTakeoverDeps, labelTakeoverDeps, type PlannedLabelTakeover } from "./label-takeover.js";
 
 const log = createSubsystemLogger("agents/team-chat");
 
@@ -50,7 +45,7 @@ export type LabelClaimed = { ok: true; todos: number; wakes: HaltedWake[] };
 
 const CLAIM_REFUSALS: Record<ClaimOutcome, (plan: PlannedLabelTakeover) => string> = {
   raced: (plan) =>
-    `label already in use: ${plan.label}. The session holding it started again, or changed, while it was being replaced; it keeps its position. Stop it first, or choose another label.`,
+    `label already in use: ${plan.label}. The session holding it started again, or changed, while its label was being passed on; it keeps it. Stop it first, or choose another label.`,
   halting: (plan) => beingHalted(plan.label),
   taken: (plan) =>
     `label already in use: ${plan.label}. Another session took it, or holds ${plan.movedTo}, while it was being replaced; choose another label.`,
@@ -68,8 +63,11 @@ function holderStops(
   holderKey: string,
   deps: LabelTakeoverDeps,
 ): "raced" | "halting" | undefined {
-  const runActive = Boolean(holder?.sessionId && deps.isRunActive(holder.sessionId));
-  if (!holder || holder.label !== plan.label || !holderHasEnded(holder, runActive)) {
+  if (
+    !holder ||
+    holder.label !== plan.label ||
+    !holderHasEnded(holder, holderRunLive({ sessionKey: holderKey, entry: holder }, deps))
+  ) {
     return "raced";
   }
   return deps.isBeingHalted(holderKey) ? "halting" : undefined;
@@ -88,6 +86,15 @@ function passOn(
 ): PassedOn | "raced" {
   if (!fresh || fresh.label !== plan.claimLabel) {
     return "raced";
+  }
+  // A holder outside the tree gives its label up and nothing else.
+  if (plan.mode === "release") {
+    return {
+      freshRow: { ...fresh, label: plan.label },
+      holderRow: { ...holder, label: plan.movedTo },
+      todos: 0,
+      wakes: [],
+    };
   }
   if (holder.arcTeamsLed?.some((team) => !fresh.arcTeamsLed?.includes(team))) {
     return "raced";

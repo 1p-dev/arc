@@ -9,10 +9,13 @@
  * `teammate` start with `label` takes the label over from its holder when the
  * holder has ended (stopped, failed or timed out, with no live run in it; the
  * sessions below it may still be running, and come under the new holder) and
- * the stored links put it below the caller. A holder that has
- * not ended, one not below the caller, or a caller whose reach is narrowed
- * (`agents/subagent-reach.ts`) changes nothing here, and the start is refused
- * exactly as before, by `sessions.create`'s own uniqueness check.
+ * the stored links put it below the caller. A holder below that has not ended
+ * keeps its position, and the refusal names it. A holder outside the caller's
+ * tree, in the caller's project and sight, is released when it has ended and
+ * named when it has not (`label-outside-tree.ts`); one the caller may not
+ * reach, or a caller whose reach is narrowed (`agents/subagent-reach.ts`),
+ * changes nothing here, and the start is refused by `sessions.create`'s own
+ * uniqueness check, naming nobody.
  *
  * Two steps, so the label is never unguarded (review of lane D, finding 6):
  *
@@ -45,17 +48,28 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { labelWithSuffix, movedLabel } from "../../sessions/session-label.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
+import { isSessionRunQueued } from "../pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import { isSessionBeingHalted } from "../session-branch-halt.js";
 import type { SubagentReach } from "../subagent-reach.js";
+import { beingHalted, type HolderEnding, holderEnding, holderRefusal, holderRunLive } from "./label-holder.js";
+import { planOutsideTree } from "./label-outside-tree.js";
 
 const log = createSubsystemLogger("agents/team-chat");
 
 export type LabelTakeoverPlan =
   | { kind: "none" }
-  | { kind: "refused"; message: string }
+  /** Refused before anything is created; `holderKey` names the session holding the label, when the caller may see it. */
+  | { kind: "refused"; message: string; holderKey?: string }
   | {
       kind: "planned";
+      /**
+       * `take-over`: the holder is below the caller, and the new session takes
+       * its position. `release`: the holder ended outside the caller's tree, and
+       * only gives its label up, taking `movedTo`; nothing else passes
+       * (`label-outside-tree.ts`).
+       */
+      mode: "take-over" | "release";
       label: string;
       holderKey: string;
       agentId: string;
@@ -76,9 +90,6 @@ export type LabelTakeoverPlan =
       endedAs: HolderEnding;
     };
 
-/** How a holder's hold on its position ended. */
-export type HolderEnding = "halted" | "stopped" | "failed" | "timed out";
-
 export type PlannedLabelTakeover = Extract<LabelTakeoverPlan, { kind: "planned" }>;
 
 export type LabelTakeoverDeps = {
@@ -90,10 +101,19 @@ export type LabelTakeoverDeps = {
   findHoldersAnywhere: (cfg: PlayerOneConfig, label: string) => Array<{ sessionKey: string }>;
   isBelow: (ancestorKey: string, sessionKey: string) => boolean;
   isRunActive: (sessionId: string) => boolean;
+  /** Whether a turn of the session waits in a lane to start (`pi-embedded-runner/queued-runs.ts`): live too. */
+  isRunQueued: (session: { sessionKey: string; sessionId?: string }) => boolean;
   updateKeys: typeof updateSessionStoreKeys;
   now: () => number;
   /** Whether a halt is still at work on the session (`session-branch-halt.ts`): its wakes are not on its row yet. */
   isBeingHalted: (sessionKey: string) => boolean;
+  /**
+   * Whether the caller may act on, and be told of, a session outside its tree:
+   * in its own project and allowed by its session visibility. Only then is
+   * such a holder released or named. Closed unless the start opens it
+   * (`runtime-thread.ts`), so nothing reaches another project by default.
+   */
+  mayReachOutside: (holderKey: string) => Promise<boolean> | boolean;
 };
 
 // Every default is read when it is called, never at module load: tests that
@@ -104,58 +124,12 @@ const defaultDeps: LabelTakeoverDeps = {
   findHoldersAnywhere: (cfg, label) => findSessionEntriesByLabel(resolveGatewaySessionStoreTargets(cfg), label),
   isBelow: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey }),
   isRunActive: (sessionId) => isEmbeddedPiRunActive(sessionId),
+  isRunQueued: (session) => isSessionRunQueued(session),
   updateKeys: (params) => updateSessionStoreKeys(params),
   now: () => Date.now(),
   isBeingHalted: (sessionKey) => isSessionBeingHalted(sessionKey),
+  mayReachOutside: () => false,
 };
-
-/** The stored outcomes that end a session's hold on its position. */
-const STOPPED_STATUSES: ReadonlySet<SessionEntry["status"]> = new Set(["killed", "failed", "timeout"]);
-
-/**
- * Has the session holding a label ended? No live run, and the store says its
- * last run was stopped, failed or timed out, a stop was recorded on a run the
- * gateway never saw end, or a manager's stop halted it, idle or not (arc lane
- * F: a halt is recorded beside the status, which stays `done` for a session
- * that was idle). NOT a finished turn: every normal turn end writes `done`,
- * and an idle session still holds its position and wakes on the next message
- * (review of lane D, must-fix 1). A coding-harness session keeps its own state
- * outside this store, so it is never taken from.
- */
-export function holderHasEnded(entry: SessionEntry, runActive: boolean): boolean {
-  if (runActive || entry.acp) {
-    return false;
-  }
-  return entry.abortedLastRun === true || STOPPED_STATUSES.has(entry.status) || typeof entry.haltedAt === "number";
-}
-
-/** How an ended holder ended: a manager's halt first, since it is recorded beside the status. */
-function holderEnding(entry: SessionEntry): HolderEnding {
-  if (typeof entry.haltedAt === "number") {
-    return "halted";
-  }
-  return entry.status === "failed" ? "failed" : entry.status === "timeout" ? "timed out" : "stopped";
-}
-
-const stillRunning = (label: string) =>
-  `label already in use: ${label}. The session holding it is below you and still running: stop it first (oc_subagents action=kill), or choose another label.`;
-
-/** Why a holder below keeps its position, in words that name what to do, or undefined when it has ended. */
-function holderRefusal(label: string, entry: SessionEntry, runActive: boolean): string | undefined {
-  if (holderHasEnded(entry, runActive)) {
-    return undefined;
-  }
-  if (entry.acp) {
-    return `label already in use: ${label}. A coding-harness session below you holds it; choose another label.`;
-  }
-  if (runActive || entry.status === "running") {
-    return stillRunning(label);
-  }
-  return `label already in use: ${label}. The session holding it is below you and is idle, not stopped: it still holds its position and wakes when messaged (teammate action=send). Message it, or choose another label.`;
-}
-
-export const beingHalted = (label: string) =>
-  `label already in use: ${label}. The session holding it is being halted right now; start its replacement again in a moment.`;
 
 /**
  * The agent whose session below the caller holds `label`, for a start that
@@ -247,13 +221,33 @@ export async function planLabelTakeover(params: {
       : holders.length === 1
         ? holders[0]
         : undefined;
-  if (!holder || holder.sessionKey === callerSessionKey || !deps.isBelow(callerSessionKey, holder.sessionKey)) {
+  if (!holder || holder.sessionKey === callerSessionKey) {
     return { kind: "none" };
   }
-  if (deps.isBeingHalted(holder.sessionKey)) {
-    return { kind: "refused", message: beingHalted(label) };
+  if (!deps.isBelow(callerSessionKey, holder.sessionKey)) {
+    // Only a holder in the new session's own store blocks the label: one in
+    // another agent's store outside the tree is no clash, labels being unique
+    // per store. One the caller may not reach is left to the store's own
+    // refusal, which names nobody.
+    if (holders.length !== 1 || !(await deps.mayReachOutside(holder.sessionKey))) {
+      return { kind: "none" };
+    }
+    // The position may be below the caller in another agent's store: then
+    // releasing this one would leave the label held twice.
+    const below = holderInAnotherStore(params.cfg, label, callerSessionKey, deps);
+    if (below) {
+      return {
+        kind: "refused",
+        holderKey: below.sessionKey,
+        message: `label already in use: ${label}. ${below.sessionKey} holds it below you, and ${holder.sessionKey} holds it in this agent's store outside your tree: start ${resolveAgentIdFromSessionKey(below.sessionKey)} to take that position over, or choose another label.`,
+      };
+    }
+    return planOutsideTree({ label, callerSessionKey, holder, agentId, deps });
   }
-  const runActive = Boolean(holder.entry.sessionId && deps.isRunActive(holder.entry.sessionId));
+  if (deps.isBeingHalted(holder.sessionKey)) {
+    return { kind: "refused", message: beingHalted(label), holderKey: holder.sessionKey };
+  }
+  const runActive = holderRunLive(holder, deps);
   const refused = holderRefusal(label, holder.entry, runActive);
   // A holder that ended with sessions still running below it is replaced like
   // any other: they come under the new holder (Frank, 2026-11-17;
@@ -265,10 +259,11 @@ export async function planLabelTakeover(params: {
       holder: holder.sessionKey,
       reason: "live",
     });
-    return { kind: "refused", message: refused };
+    return { kind: "refused", message: refused, holderKey: holder.sessionKey };
   }
   return {
     kind: "planned",
+    mode: "take-over",
     label,
     holderKey: holder.sessionKey,
     agentId,

@@ -10,8 +10,8 @@ import { movedLabel, SESSION_LABEL_MAX_LENGTH } from "../../sessions/session-lab
 import type { LineageEntryFields } from "../../sessions/session-lineage-stamp.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { claimLabelFromHolder } from "./label-claim.js";
+import { holderHasEnded } from "./label-holder.js";
 import {
-  holderHasEnded,
   type LabelTakeoverDeps,
   type PlannedLabelTakeover,
   planLabelTakeover,
@@ -51,6 +51,8 @@ let stateDir = "";
 let previousStateDir: string | undefined;
 let cfg: PlayerOneConfig;
 let liveRuns: Set<string>;
+/** Sessions with a turn waiting in a lane to start (the `queued` state). */
+let queuedRuns: Set<string>;
 
 function seedWorkerStore(rows: Record<string, Partial<SessionEntry>>): void {
   const dir = path.join(stateDir, "agents", "worker", "sessions");
@@ -87,6 +89,7 @@ beforeEach(() => {
     agents: { list: [{ id: "main", default: true }, { id: "worker" }] },
   } as PlayerOneConfig;
   liveRuns = new Set();
+  queuedRuns = new Set();
 });
 
 afterEach(() => {
@@ -104,6 +107,9 @@ function deps(extra: Partial<LabelTakeoverDeps> = {}): Partial<LabelTakeoverDeps
   return {
     isBelow: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey, read: (key) => links.get(key) }),
     isRunActive: (sessionId) => liveRuns.has(sessionId),
+    isRunQueued: ({ sessionKey }) => queuedRuns.has(sessionKey),
+    // The start opens it for a holder in the caller's project and sight (runtime-thread.ts).
+    mayReachOutside: () => true,
     ...extra,
   };
 }
@@ -256,15 +262,78 @@ describe("planLabelTakeover: decides before anything is created, and moves nothi
     expect(await plan(MANAGER)).toMatchObject({ kind: "planned" });
   });
 
-  describe("everything else plans nothing, so the start is refused as before", () => {
+  describe("a holder that is not below the starter takes nothing over", () => {
+    it("the starter itself plans nothing, so the start is refused as before", async () => {
+      seedWorkerStore({ [OLD_WORKER]: ENDED });
+      expect(await plan(OLD_WORKER)).toEqual({ kind: "none" });
+    });
+
+    // Hostile: a worker replacing its own manager takes nothing, with no loop.
+    it("the starter's own manager is refused, named: a worker never takes the label of a session above it", async () => {
+      seedWorkerStore({ [OLD_WORKER]: ENDED });
+      expect(await plan(BELOW_OLD)).toEqual({
+        kind: "refused",
+        holderKey: OLD_WORKER,
+        message: expect.stringContaining(`${OLD_WORKER}, a session above you, holds it`),
+      });
+    });
+
+    // Protocol test 5b: an ended session of an earlier chat held the label.
     it.each([
       ["a sibling of the starter", SIBLING],
       ["in another tree", OTHER_ROOT],
-      ["the starter itself", OLD_WORKER],
-      ["the starter's own manager, so a worker never replaces the session above it", BELOW_OLD],
-    ])("the holder is %s", async (_case, caller) => {
+    ])(
+      "an ended holder %s only gives its label up: a release, under the starter, taking no position",
+      async (_case, caller) => {
+        seedWorkerStore({ [OLD_WORKER]: ENDED });
+        const result = await plan(caller, { now: () => Date.UTC(2026, 10, 17) });
+
+        expect(result).toMatchObject({
+          kind: "planned",
+          mode: "release",
+          holderKey: OLD_WORKER,
+          parentKey: caller,
+          position: {},
+          movedTo: "release-writer (ended 1970-01-01 ~s-old)",
+        });
+      },
+    );
+
+    // Review of the release, must-fix: another project's session, or one the
+    // caller's session visibility hides, is neither renamed nor named.
+    it("a holder the caller may not reach plans nothing, naming nobody", async () => {
       seedWorkerStore({ [OLD_WORKER]: ENDED });
-      expect(await plan(caller)).toEqual({ kind: "none" });
+      expect(await plan(SIBLING, { mayReachOutside: () => false })).toEqual({ kind: "none" });
+      // Closed by default: only the start opens it.
+      const { mayReachOutside: _open, ...closed } = deps();
+      expect(
+        await planLabelTakeover({
+          cfg,
+          label: LABEL,
+          newSessionKey: NEW_WORKER,
+          callerSessionKey: SIBLING,
+          reach: "descendants",
+          deps: closed,
+        }),
+      ).toEqual({ kind: "none" });
+    });
+
+    it("names the day the holder ended in the label it keeps", async () => {
+      seedWorkerStore({ [OLD_WORKER]: { ...ENDED, endedAt: Date.UTC(2026, 10, 3, 12) } });
+      expect(await plan(SIBLING)).toMatchObject({ movedTo: "release-writer (ended 2026-11-03 ~s-old)" });
+    });
+
+    it.each([
+      ["idle", { ...ENDED, status: "done" as const }],
+      ["running", { ...ENDED, status: "running" as const }],
+      ["a coding harness", { ...ENDED, acp: { backend: "claude" } as never }],
+    ])("a %s holder outside the tree keeps the label, and the refusal names it", async (_case, entry) => {
+      seedWorkerStore({ [OLD_WORKER]: entry });
+      expect(await plan(SIBLING)).toEqual({
+        kind: "refused",
+        holderKey: OLD_WORKER,
+        message: expect.stringContaining(`${OLD_WORKER} holds it, outside your tree, and has not ended`),
+      });
     });
 
     it("stamps that claim another tree grant nothing: only the stored links prove a holder below", async () => {
@@ -273,12 +342,13 @@ describe("planLabelTakeover: decides before anything is created, and moves nothi
       const isBelow = (ancestorKey: string, sessionKey: string) =>
         isSessionAncestor({ ancestorKey, sessionKey, read: (key) => forged.get(key) });
 
-      expect(await plan(OTHER_ROOT, { isBelow })).toEqual({ kind: "none" });
+      expect(await plan(OTHER_ROOT, { isBelow })).toMatchObject({ kind: "planned", mode: "release", position: {} });
     });
 
     it("a narrowed starter (sandboxed, a remote peer's turn, another instance's chat) takes nothing", async () => {
       seedWorkerStore({ [OLD_WORKER]: ENDED });
       expect(await plan(MANAGER, {}, "children" as never)).toEqual({ kind: "none" });
+      expect(await plan(SIBLING, {}, "children" as never)).toEqual({ kind: "none" });
     });
 
     it("a free label needs no takeover", async () => {
@@ -322,6 +392,24 @@ describe("planLabelTakeover: decides before anything is created, and moves nothi
 
     expect(result).toMatchObject({ kind: "refused" });
     expect((result as { message: string }).message).toContain("is being halted right now");
+  });
+
+  // The queue lane's `queued` state (d986138fba): a turn waiting in a lane
+  // starts as soon as the lane frees, so its session has not ended.
+  it("a stopped holder with a turn queued to start keeps its position", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    queuedRuns.add(OLD_WORKER);
+    const result = await plan(MANAGER);
+
+    expect(result).toMatchObject({ kind: "refused", holderKey: OLD_WORKER });
+    expect((result as { message: string }).message).toContain("still running");
+  });
+
+  it("a stopped holder outside the tree with a turn queued keeps its label", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    queuedRuns.add(OLD_WORKER);
+
+    expect(await plan(SIBLING)).toMatchObject({ kind: "refused", holderKey: OLD_WORKER });
   });
 
   // Review of lane D, finding 8.
@@ -400,6 +488,48 @@ describe("claimLabelFromHolder: the label passes in one write under the store's 
 
     expect((result as { message: string }).message).toContain("is being halted right now");
     expect(labelOf(OLD_WORKER)).toBe(LABEL);
+  });
+
+  it("refused, moving nothing, when a turn of the holder is queued again at the claim", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    const takeover = await plannedAndCreated();
+    queuedRuns.add(OLD_WORKER);
+
+    expect(await claim(takeover)).toMatchObject({ ok: false });
+    expect(labelOf(OLD_WORKER)).toBe(LABEL);
+  });
+
+  // Protocol test 5b: an ended session outside the tree gives its label up, and nothing else.
+  it("a release passes only the label: the holder keeps its todo items, its divisions and its wakes", async () => {
+    const wake = { job: { name: "Timer: x" } } as never;
+    seedWorkerStore({
+      [OLD_WORKER]: {
+        ...ENDED,
+        arcTeamsLed: ["div-old"],
+        haltedWakes: [wake],
+        todos: { revision: 1, updatedAt: 1, items: [{ id: "t1", text: "Open", status: "pending" }] },
+      },
+    });
+    const release = (await planLabelTakeover({
+      cfg,
+      label: LABEL,
+      newSessionKey: NEW_WORKER,
+      callerSessionKey: SIBLING,
+      reach: "descendants",
+      deps: deps(),
+    })) as PlannedLabelTakeover;
+    expect(release).toMatchObject({ kind: "planned", mode: "release" });
+    await writeRow(NEW_WORKER, { sessionId: "s-new", label: release.claimLabel, spawnedBy: SIBLING });
+
+    expect(await claim(release)).toEqual({ ok: true, todos: 0, wakes: [] });
+    expect(labelOf(NEW_WORKER)).toBe(LABEL);
+    expect(getSessionEntry(storePath(), OLD_WORKER)).toMatchObject({
+      label: release.movedTo,
+      arcTeamsLed: ["div-old"],
+      haltedWakes: [wake],
+      todos: { items: [{ id: "t1", status: "pending" }] },
+    });
+    expect(getSessionEntry(storePath(), NEW_WORKER)?.todos).toBeUndefined();
   });
 
   it("refused, moving nothing, when the holder's run is live again at the claim", async () => {
@@ -619,11 +749,14 @@ describe("a replacement of another agent takes the position over across the stor
     expect(await planFor(WRITER_NEW, caller)).toEqual({ kind: "none" });
   });
 
-  it("plans nothing when the new agent's own store holds the label: the start is refused as before", async () => {
-    seedWorkerStore({ [OLD_WORKER]: ENDED });
+  it("is refused, naming the holder, when a live session of the new agent outside the tree holds the label", async () => {
+    seedWorkerStore({});
     seedWriterStore({ "agent:writer:subagent:a2a-elsewhere": { sessionId: "s-else", updatedAt: 1, label: LABEL } });
 
-    expect(await planFor(WRITER_NEW)).toEqual({ kind: "none" });
+    expect(await planFor(WRITER_NEW)).toMatchObject({
+      kind: "refused",
+      holderKey: "agent:writer:subagent:a2a-elsewhere",
+    });
   });
 
   it("passes the label, the open todo items and the halt's wakes across, leaving the holder its history", async () => {
@@ -795,5 +928,18 @@ describe("a replacement of another agent takes the position over across the stor
     fs.writeFileSync(mainStore, JSON.stringify({ [OTHER_ROOT]: { sessionId: "s-other", updatedAt: 1, label: LABEL } }));
 
     expect(await planFor(WRITER_NEW)).toMatchObject({ kind: "planned", holderKey: OLD_WORKER });
+  });
+
+  // Review of the release, finding 4: releasing the one outside the tree would
+  // leave the label held twice, once below the caller.
+  it("refuses, naming the position below, when the label is also held below the caller in another store", async () => {
+    seedWorkerStore({ [OLD_WORKER]: ENDED });
+    seedWriterStore({ "agent:writer:subagent:a2a-elsewhere": { ...ENDED, sessionId: "s-else" } });
+
+    expect(await planFor(WRITER_NEW)).toMatchObject({
+      kind: "refused",
+      holderKey: OLD_WORKER,
+      message: expect.stringContaining("start worker to take that position over"),
+    });
   });
 });
