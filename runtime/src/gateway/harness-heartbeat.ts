@@ -2,7 +2,7 @@ import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import {
   decideHarnessBeat,
   HARNESS_HEARTBEAT_INTERVAL_MS,
-  HARNESS_ORPHAN_RESUMES_PER_BEAT,
+  HARNESS_ORPHANS_PER_BEAT,
   type HarnessResumeOf,
 } from "../acp/harness-heartbeat.js";
 import { harnessWaitOf } from "../acp/harness-wait.js";
@@ -11,7 +11,7 @@ import { listAcpSessionEntries } from "../acp/runtime/session-meta.js";
 import type { SessionEndFacts } from "../agents/session-end-notice.js";
 import { hasQueuedSessionInput } from "../agents/session-input/store.js";
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
-import { endSettledSince } from "../agents/session-told.js";
+import { endSettledSince, noteEndSettled } from "../agents/session-told.js";
 import { loadConfig } from "../config/config.js";
 import type { SessionAcpMeta, SessionEntry } from "../config/sessions/types.js";
 import { lastJournalEntryAt } from "../journal/last-entry.js";
@@ -48,6 +48,10 @@ import { noticeGatewaySessionEnd } from "./session-end-notices.js";
  * resume that was taken from the queue and started no turn (the chat was gone,
  * the gateway stopped under it) is told as a death once it is found so on two
  * beats, so a manager told "resumed" is not left believing it.
+ *
+ * A session it does not send on is given up: its row is made to say it is not
+ * running, or its wait is ended (`AcpSessionManager.giveUpCutOff`), so one
+ * cut-off is told once, however many beats and restarts follow.
  */
 
 export const HARNESS_HEARTBEAT_JOB = "harness-heartbeat";
@@ -56,6 +60,7 @@ export const HARNESS_HEARTBEAT_EVENTS = {
   resumed: "harness-resumed",
   errorTold: "harness-error-told",
   notResumed: "harness-not-resumed",
+  givenUp: "harness-given-up",
   deferred: "harness-resumes-deferred",
   failed: "harness-heartbeat-failed",
 } as const;
@@ -93,7 +98,13 @@ export type HarnessHeartbeatDeps = {
   consumedBefore: Map<string, string>;
   /** Deliver the resume to the session's queue; what the queue says of it. */
   resume: (sessionKey: string, resume: ResumeInput) => Promise<"queued" | "duplicate" | "processed" | "dropped">;
-  /** Tell the session's manager, in the end notice's path; never throws. A resume's line is not waited for. */
+  /**
+   * Make the row say the session is not sent on: `error` for an orphan, no
+   * wait for a reset, and its end settled. False when the row has moved on,
+   * and then nothing is told.
+   */
+  giveUp: (sessionKey: string, of: HarnessResumeOf) => Promise<boolean>;
+  /** Tell the session's manager, in the end notice's path; never throws, and is not waited for. */
   tell: (facts: SessionEndFacts) => Promise<void>;
 };
 
@@ -102,26 +113,30 @@ export type HarnessHeartbeatSummary = {
   resumed: number;
   /** Managers told of a death: an error nobody told, or a session that was not resumed. */
   diedTold: number;
-  /** Orphans past this beat's cap, left for the next. */
+  /** Orphans past this beat's caps, left for the next. */
   deferred: number;
   failed: number;
 };
 
-type BeatDone = "resumed-orphan" | "resumed-reset" | "died-told" | "deferred" | null;
+type BeatDone = "resumed-orphan" | "resumed-reset" | "died-told" | "expired-told" | "deferred" | null;
+
+/** What one beat may still do: orphans it may resume, old ones it may give up and tell. */
+type BeatBudget = { resumes: number; expired: number };
 
 /** One beat over every session worth a look. A failure on one session never stops the others. */
 export async function runHarnessHeartbeat(deps: HarnessHeartbeatDeps): Promise<HarnessHeartbeatSummary> {
   const summary: HarnessHeartbeatSummary = { checked: 0, resumed: 0, diedTold: 0, deferred: 0, failed: 0 };
   // The most recently cut off first: under the cap, those are the ones whose work is still wanted.
   const sessions = (await deps.list()).toSorted((a, b) => b.acp.lastActivityAt - a.acp.lastActivityAt);
-  let orphansLeft = HARNESS_ORPHAN_RESUMES_PER_BEAT;
+  const budget: BeatBudget = { resumes: HARNESS_ORPHANS_PER_BEAT, expired: HARNESS_ORPHANS_PER_BEAT };
   for (const session of sessions) {
     summary.checked += 1;
     try {
-      const done = await beatOne(deps, session, orphansLeft > 0);
-      orphansLeft -= done === "resumed-orphan" ? 1 : 0;
+      const done = await beatOne(deps, session, budget);
+      budget.resumes -= done === "resumed-orphan" ? 1 : 0;
+      budget.expired -= done === "expired-told" ? 1 : 0;
       summary.resumed += done === "resumed-orphan" || done === "resumed-reset" ? 1 : 0;
-      summary.diedTold += done === "died-told" ? 1 : 0;
+      summary.diedTold += done === "died-told" || done === "expired-told" ? 1 : 0;
       summary.deferred += done === "deferred" ? 1 : 0;
     } catch (error) {
       summary.failed += 1;
@@ -153,7 +168,7 @@ export async function runHarnessHeartbeat(deps: HarnessHeartbeatDeps): Promise<H
 async function beatOne(
   deps: HarnessHeartbeatDeps,
   session: HarnessBeatSession,
-  mayResumeOrphan: boolean,
+  budget: BeatBudget,
 ): Promise<BeatDone> {
   const { sessionKey, acp } = session;
   const now = deps.now();
@@ -184,28 +199,49 @@ async function beatOne(
         "told a harness's manager of its failure",
       );
       return "died-told";
-    case "tell-expired":
-      return await tellNotResumed(deps, session, { died: "too-old", at: beat.since, why: "too-old" });
+    case "tell-expired": {
+      if (budget.expired <= 0) {
+        return "deferred";
+      }
+      const of: HarnessResumeOf = { kind: "orphan", since: beat.since };
+      const told = await tellNotResumed(deps, session, of, { died: "too-old", why: "too-old" });
+      return told ? "expired-told" : null;
+    }
+    case "give-up":
+      if (await deps.giveUp(sessionKey, { kind: "orphan", since: beat.since })) {
+        log().info(
+          { evt: HARNESS_HEARTBEAT_EVENTS.givenUp, session: sessionKey },
+          "a coding harness whose end was already settled no longer reads as running",
+        );
+      }
+      return null;
     case "resume-orphan":
-      return mayResumeOrphan ? await resume(deps, session, { kind: "orphan", since: beat.since }) : "deferred";
+      return budget.resumes > 0 ? await resume(deps, session, { kind: "orphan", since: beat.since }) : "deferred";
     case "resume-reset":
       return await resume(deps, session, { kind: "reset", until: beat.until, since: beat.since });
   }
 }
 
 /**
- * The session was cut off and is not sent on: its manager hears it died, once
- * (the notice keys on `at`, and settles the end, so the next beat leaves it).
- * Waited for, unlike a resume's line: the first beat on an installation may
- * find many old rows, and their lines are written one at a time.
+ * The session was cut off and is not sent on. It is given up first, so the
+ * next beat, and the next process, do not find it again; then its manager
+ * hears it died. The line is not waited for: it may queue behind the manager's
+ * own turn, and a beat must not stand still for it. Null when the row has
+ * moved on, and then nobody is told.
  */
 async function tellNotResumed(
   deps: HarnessHeartbeatDeps,
   session: HarnessBeatSession,
-  params: { died: "too-old" | "not-resumed"; at: number; why: "too-old" | "chat-gone" | "never-started" },
-): Promise<BeatDone> {
+  of: HarnessResumeOf,
+  params: { died: "too-old" | "not-resumed"; why: "too-old" | "chat-gone" | "never-started" },
+): Promise<"died-told" | null> {
   const { sessionKey, row } = session;
-  await deps.tell({ sessionKey, outcome: "died", died: params.died, at: params.at, row });
+  if (!(await deps.giveUp(sessionKey, of))) {
+    return null;
+  }
+  // When it was cut off: the orphaned turn's start, or the reset a wait ended at.
+  const at = of.kind === "reset" ? of.until : of.since;
+  void deps.tell({ sessionKey, outcome: "died", died: params.died, at, row });
   log().info(
     { evt: HARNESS_HEARTBEAT_EVENTS.notResumed, session: sessionKey, why: params.why },
     "did not resume a coding harness that was cut off, and told its manager",
@@ -216,15 +252,13 @@ async function tellNotResumed(
 async function resume(deps: HarnessHeartbeatDeps, session: HarnessBeatSession, of: HarnessResumeOf): Promise<BeatDone> {
   const { sessionKey, row } = session;
   const input = buildHarnessResumeInput({ sessionKey, of });
-  // When it was cut off, for its line: the orphaned turn's start, or the reset a wait ended at.
-  const at = of.kind === "reset" ? of.until : of.since;
   let status: Awaited<ReturnType<HarnessHeartbeatDeps["resume"]>>;
   try {
     status = await deps.resume(sessionKey, input);
   } catch (error) {
     if (error instanceof SessionInputTargetNotFoundError) {
       // Its chat or its agent is gone: nothing to send on, now or on the next beat.
-      return await tellNotResumed(deps, session, { died: "not-resumed", at, why: "chat-gone" });
+      return await tellNotResumed(deps, session, of, { died: "not-resumed", why: "chat-gone" });
     }
     throw error;
   }
@@ -234,7 +268,13 @@ async function resume(deps: HarnessHeartbeatDeps, session: HarnessBeatSession, o
       { evt: HARNESS_HEARTBEAT_EVENTS.resumed, session: sessionKey, kind: of.kind },
       "sent a coding harness on again",
     );
-    void deps.tell({ sessionKey, outcome: "resumed", resumed: of.kind, at, row });
+    void deps.tell({
+      sessionKey,
+      outcome: "resumed",
+      resumed: of.kind,
+      at: of.kind === "reset" ? of.until : of.since,
+      row,
+    });
     return of.kind === "reset" ? "resumed-reset" : "resumed-orphan";
   }
   // The queue holds the receipt of this key across restarts: anything but
@@ -249,7 +289,7 @@ async function resume(deps: HarnessHeartbeatDeps, session: HarnessBeatSession, o
     deps.consumedBefore.set(sessionKey, input.idempotencyKey);
     return null;
   }
-  return await tellNotResumed(deps, session, { died: "not-resumed", at, why: "never-started" });
+  return await tellNotResumed(deps, session, of, { died: "not-resumed", why: "never-started" });
 }
 
 function newest(...times: Array<number | null | undefined>): number | undefined {
@@ -325,6 +365,14 @@ export function gatewayHeartbeatDeps(): HarnessHeartbeatDeps {
         consumeOnClaim: resume.consumeOnClaim,
       });
       return result.status;
+    },
+    giveUp: async (sessionKey, of) => {
+      const givenUp = await getAcpSessionManager().giveUpCutOff({ cfg: loadConfig(), sessionKey, of });
+      if (givenUp) {
+        // The row's new `error` is this give-up's own, and not a failure left to tell.
+        noteEndSettled(sessionKey);
+      }
+      return givenUp;
     },
     tell: noticeGatewaySessionEnd,
   };

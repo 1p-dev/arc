@@ -29,17 +29,20 @@ import type { SessionAcpMeta } from "../config/sessions/types.js";
  *    kill or a restart nothing resumed after. It is resumed once, when nothing
  *    has shown it alive for a while. Its own journal, its last report to its
  *    manager and its last request through the endpoint all count as signs.
- *    Two orphans are not resumed. One whose end the end notice settled in this
- *    process is left as it decided: boot recovery gave it up, or its manager
- *    was already told it was not resumed. One cut off longer ago than boot
- *    recovery's own limit is told to its manager once, in a line that wakes
- *    nobody: after a day the work has moved on, and the first beat on an
- *    installation must not set every old row working at once.
+ *    Two orphans are not resumed, and are given up instead: the row is made to
+ *    say the session is not running, so no later beat, and no later process,
+ *    finds it cut off again. One whose end the end notice settled in this
+ *    process (boot recovery gave it up, or its manager was told its run failed)
+ *    is given up without another word. One cut off longer ago than boot
+ *    recovery's own limit is given up and told to its manager once, in a line
+ *    that wakes nobody: after a day the work has moved on, and the first beat
+ *    on an installation must not set every old row working at once.
  * 6. `idle` is silence between turns, which is normal.
  *
- * The beat resumes at most `HARNESS_ORPHAN_RESUMES_PER_BEAT` orphans, the most
- * recently cut off first; the rest wait for the next beat. A reset is not
- * capped: accounts that reset together send their sessions on together.
+ * The beat resumes at most `HARNESS_ORPHANS_PER_BEAT` orphans, the most
+ * recently cut off first, and gives up as many old ones; the rest wait for the
+ * next beat. A reset is not capped: accounts that reset together send their
+ * sessions on together.
  *
  * A resume is queued, so the session may have moved on by the time its turn
  * takes the session: its manager wrote to it, or boot recovery resumed it.
@@ -57,8 +60,8 @@ export const HARNESS_HEARTBEAT_INTERVAL_MS = 15 * 60_000;
  */
 export const HARNESS_QUIET_MS = 10 * 60_000;
 
-/** How many orphans one beat resumes; a reset's continue turn is not counted. */
-export const HARNESS_ORPHAN_RESUMES_PER_BEAT = 5;
+/** How many orphans one beat resumes, and how many old ones it gives up; a reset's continue turn is not counted. */
+export const HARNESS_ORPHANS_PER_BEAT = 5;
 
 export type HarnessBeatFacts = {
   now: number;
@@ -70,7 +73,7 @@ export type HarnessBeatFacts = {
   waiting?: { until: number; since: number };
   /** This process holds a turn for it, running or queued to start. */
   liveTurn: boolean;
-  /** Input is queued for the session and no turn has taken it. */
+  /** Input is in the session's queue, waiting or claimed: a turn of its own is on its way. */
   queuedInput: boolean;
   /** The manager's end notice decided about this session's end, in this process, since its state was written. */
   endSettled: boolean;
@@ -99,8 +102,10 @@ export type HarnessBeat =
   | { action: "resume-reset"; until: number; since: number }
   /** In `error` and not yet told: tell its manager once. `since` is when it failed. */
   | { action: "tell-error"; since: number }
-  /** An orphan too old to resume: tell its manager once, waking nobody. `since` is when the cut-off turn began. */
-  | { action: "tell-expired"; since: number };
+  /** An orphan too old to resume: give it up and tell its manager once, waking nobody. */
+  | { action: "tell-expired"; since: number }
+  /** An orphan whose end is already settled: give it up, and tell nobody again. */
+  | { action: "give-up"; since: number };
 
 export function decideHarnessBeat(facts: HarnessBeatFacts): HarnessBeat {
   if (facts.liveTurn) {
@@ -128,7 +133,7 @@ export function decideHarnessBeat(facts: HarnessBeatFacts): HarnessBeat {
       return { action: "leave", why: "alive" };
     }
     if (facts.endSettled) {
-      return { action: "leave", why: "end-settled" };
+      return { action: "give-up", since: facts.stateSince };
     }
     return quietFor > facts.resumeMaxAgeMs
       ? { action: "tell-expired", since: facts.stateSince }
@@ -159,20 +164,23 @@ export function harnessResumeOf(data: Record<string, unknown> | undefined): Harn
 }
 
 /**
- * Is the resume still wanted, now that its turn has the session? Only while
- * the row is as the heartbeat found it: still `running` from the same moment,
- * or still holding the same wait. Any turn that ran in between wrote the state
- * and ended the wait, and the session is no longer cut off.
+ * Is the session still cut off as the heartbeat found it? Asked when the
+ * resume's turn has the session, and before the row is given up. An orphan is
+ * while its row still says `running`: asked with no turn live, that is a turn
+ * nothing holds, and any turn that ran in between left `idle` or `error`. (Not
+ * by `lastActivityAt`, which a status read or an options write moves without
+ * any turn.) A wait is while the row still holds the same record, which a
+ * turn starting drops.
  */
 export function harnessResumeStillDue(
   of: HarnessResumeOf,
-  meta: Pick<SessionAcpMeta, "state" | "lastActivityAt" | "waiting"> | undefined,
+  meta: Pick<SessionAcpMeta, "state" | "waiting"> | undefined,
 ): boolean {
   if (!meta) {
     return false;
   }
   if (of.kind === "orphan") {
-    return meta.state === "running" && meta.lastActivityAt === of.since;
+    return meta.state === "running";
   }
   return meta.waiting?.until === of.until && meta.waiting.since === of.since;
 }

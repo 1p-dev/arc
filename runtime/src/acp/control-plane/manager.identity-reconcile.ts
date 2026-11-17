@@ -155,7 +155,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
         lastActivityAt: now,
         ...(base.lastError ? { lastError: base.lastError } : {}),
         ...withCurrentModel(reportedModel ?? base.currentModel),
-        ...carryHarnessWait(base, base.state),
+        ...carryHarnessWait(base),
         ...carryOperatorPromptPending(base),
       };
     },

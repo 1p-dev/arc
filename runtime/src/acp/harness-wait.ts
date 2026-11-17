@@ -46,12 +46,11 @@ export function harnessWaitIsOver(wait: Pick<SessionAcpWaiting, "until">, now: n
 }
 
 /**
- * The `waiting` field for a row rebuilt field by field: the record as it is,
- * until a turn starts. Spread it into the rebuilt meta beside the new state.
+ * The `waiting` field for a row rebuilt field by field: the record as the row
+ * holds it. Every writer but a turn's start spreads it into the rebuilt meta,
+ * a write made while a turn runs included: the wait is recorded during the
+ * turn the limit cuts.
  */
-export function carryHarnessWait(
-  base: Pick<SessionAcpMeta, "waiting"> | undefined,
-  state: SessionAcpMeta["state"],
-): Pick<SessionAcpMeta, "waiting"> {
-  return base?.waiting && state !== "running" ? { waiting: base.waiting } : {};
+export function carryHarnessWait(base: Pick<SessionAcpMeta, "waiting"> | undefined): Pick<SessionAcpMeta, "waiting"> {
+  return base?.waiting ? { waiting: base.waiting } : {};
 }

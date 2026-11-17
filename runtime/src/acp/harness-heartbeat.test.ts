@@ -73,13 +73,20 @@ describe("an orphan the heartbeat does not resume", () => {
     ).toEqual({ action: "resume-orphan", since: NOW - 3 * DAY });
   });
 
-  it("is left when the end notice settled its end in this process: boot recovery gave it up, or its manager was told", () => {
+  it("is given up without a word when the end notice settled its end in this process: boot recovery gave it up, or its manager was told", () => {
     for (const stateSince of [TURN_BEGAN, NOW - 3 * DAY]) {
       expect(decideHarnessBeat(facts({ state: "running", stateSince, endSettled: true }))).toEqual({
-        action: "leave",
-        why: "end-settled",
+        action: "give-up",
+        since: stateSince,
       });
     }
+  });
+
+  it("is not given up while it shows signs of life, whatever was settled", () => {
+    expect(decideHarnessBeat(facts({ state: "running", signalAt: NOW - 1_000, endSettled: true }))).toEqual({
+      action: "leave",
+      why: "alive",
+    });
   });
 });
 
@@ -88,26 +95,21 @@ describe("a resume whose turn takes the session", () => {
   const reset = { kind: "reset", until: NOW - 60_000, since: TURN_BEGAN } as const;
   const wait = { until: reset.until, since: reset.since, reason: "all-accounts-resting" } as const;
 
-  it("is still due while the row is as the heartbeat found it", () => {
-    expect(harnessResumeStillDue(orphan, { state: "running", lastActivityAt: TURN_BEGAN })).toBe(true);
-    expect(harnessResumeStillDue(reset, { state: "error", lastActivityAt: NOW, waiting: wait })).toBe(true);
+  it("is still due while the row still says running, or still holds the same wait", () => {
+    expect(harnessResumeStillDue(orphan, { state: "running" })).toBe(true);
+    expect(harnessResumeStillDue(reset, { state: "error", waiting: wait })).toBe(true);
   });
 
-  it("is not due once another turn ran for an orphan: the state moved on, or it is running from a later moment", () => {
-    expect(harnessResumeStillDue(orphan, { state: "idle", lastActivityAt: TURN_BEGAN })).toBe(false);
-    expect(harnessResumeStillDue(orphan, { state: "error", lastActivityAt: NOW })).toBe(false);
-    expect(harnessResumeStillDue(orphan, { state: "running", lastActivityAt: TURN_BEGAN + 1 })).toBe(false);
+  it("is not due once another turn ran for an orphan: it left the row idle or in error", () => {
+    expect(harnessResumeStillDue(orphan, { state: "idle" })).toBe(false);
+    expect(harnessResumeStillDue(orphan, { state: "error" })).toBe(false);
     expect(harnessResumeStillDue(orphan, undefined)).toBe(false);
   });
 
   it("is not due once the wait it was for has ended, or the session waits for another reset", () => {
-    expect(harnessResumeStillDue(reset, { state: "idle", lastActivityAt: NOW })).toBe(false);
+    expect(harnessResumeStillDue(reset, { state: "idle" })).toBe(false);
     expect(
-      harnessResumeStillDue(reset, {
-        state: "error",
-        lastActivityAt: NOW,
-        waiting: { ...wait, until: NOW + 3_600_000, since: NOW },
-      }),
+      harnessResumeStillDue(reset, { state: "error", waiting: { ...wait, until: NOW + 3_600_000, since: NOW } }),
     ).toBe(false);
   });
 

@@ -264,6 +264,10 @@ export async function noticeRecoveryGaveUp(run: {
     return;
   }
   const sessionKey = loaded.canonicalKey;
+  // Settled here, not when the line lands: the line may wait behind the lead's
+  // own turn, and the heartbeat must not resume meanwhile what boot gave up
+  // (`gateway/harness-heartbeat.ts`).
+  noteEndSettled(sessionKey);
   await writeLifecycleTaskEvent({
     sessionKey,
     entry: row,

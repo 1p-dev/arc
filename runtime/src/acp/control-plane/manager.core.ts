@@ -14,6 +14,7 @@ import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { ensureHarnessKeyFiles, releaseHarnessKeyFiles } from "../../vault/harness-key-files.js";
 import { readHarnessKeyRefs, type HarnessKeyRef } from "../../vault/harness-key-refs.js";
+import { harnessResumeStillDue, type HarnessResumeOf } from "../harness-heartbeat.js";
 import { harnessManagerName } from "../harness-manager.js";
 import { buildHarnessWait, carryHarnessWait } from "../harness-wait.js";
 import { requireAcpBackendWhenReady } from "../runtime/backend-startup.js";
@@ -240,6 +241,44 @@ export class AcpSessionManager {
       },
     });
     return written !== null;
+  }
+
+  /**
+   * The heartbeat gave a cut-off session up (`gateway/harness-heartbeat.ts`):
+   * it will not be sent on, and its row is made to say so, so that no later
+   * beat, and no later process, finds it cut off again. An orphan's `running`
+   * becomes `error`; a wait's record goes. Only while no turn is live and the
+   * row is still cut off as the heartbeat read it; false otherwise.
+   */
+  async giveUpCutOff(params: { cfg: PlayerOneConfig; sessionKey: string; of: HarnessResumeOf }): Promise<boolean> {
+    if (this.hasLiveTurn(params.sessionKey)) {
+      return false;
+    }
+    // In the session's queue, so no turn starts between the read and the write.
+    return await this.withSessionActor(params.sessionKey, async () => {
+      let givenUp = false;
+      await this.writeSessionMeta({
+        cfg: params.cfg,
+        sessionKey: params.sessionKey,
+        mutate: (current, entry) => {
+          const base = current ?? entry?.acp;
+          if (!base || !harnessResumeStillDue(params.of, base)) {
+            return undefined;
+          }
+          givenUp = true;
+          const next: SessionAcpMeta = { ...base };
+          if (params.of.kind === "reset") {
+            delete next.waiting;
+            return next;
+          }
+          next.state = "error";
+          next.lastActivityAt = Date.now();
+          next.lastError = "The turn was cut off, and it was not resumed.";
+          return next;
+        },
+      });
+      return givenUp;
+    });
   }
   private readonly turnLatencyStats: TurnLatencyStats = {
     completed: 0,
@@ -1794,7 +1833,7 @@ export class AcpSessionManager {
             return null;
           }
           // The wait is the row's own, as it holds it now (`acp/harness-wait.ts`).
-          return { ...nextMeta, ...carryHarnessWait(current ?? entry.acp, nextMeta.state) };
+          return { ...nextMeta, ...carryHarnessWait(current ?? entry.acp) };
         },
       });
     }
@@ -1894,7 +1933,7 @@ export class AcpSessionManager {
           lastActivityAt: Date.now(),
           ...(base.lastError ? { lastError: base.lastError } : {}),
           ...(base.currentModel ? { currentModel: base.currentModel } : {}),
-          ...carryHarnessWait(base, base.state),
+          ...carryHarnessWait(base),
           ...carryOperatorPromptPending(base),
         };
       },
@@ -2098,7 +2137,7 @@ export class AcpSessionManager {
           lastActivityAt: Date.now(),
           ...(base.lastError ? { lastError: base.lastError } : {}),
           ...(base.currentModel ? { currentModel: base.currentModel } : {}),
-          ...(params.endWait ? {} : carryHarnessWait(base, params.state)),
+          ...(params.state === "running" || params.endWait ? {} : carryHarnessWait(base)),
           ...operatorPromptPendingField(params.operatorPromptPending ?? base.operatorPromptPending),
         };
         if (params.lastError?.trim()) {

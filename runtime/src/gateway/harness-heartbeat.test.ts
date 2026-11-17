@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { HARNESS_ORPHAN_RESUMES_PER_BEAT, HARNESS_QUIET_MS, harnessResumeOf } from "../acp/harness-heartbeat.js";
+import {
+  HARNESS_ORPHANS_PER_BEAT,
+  HARNESS_QUIET_MS,
+  harnessResumeOf,
+  harnessResumeStillDue,
+} from "../acp/harness-heartbeat.js";
 import { noticeSessionEnd, type SessionEndFacts, type SessionEndNotice } from "../agents/session-end-notice.js";
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import type { SessionAcpMeta, SessionEntry } from "../config/sessions/types.js";
@@ -60,6 +65,8 @@ type World = {
   receipts: Set<string>;
   /** When the end notice last settled each session's end, as `agents/session-told.ts` keeps it. */
   settled: Map<string, number>;
+  /** The keys of the lines the managers' chats still hold; cleared, the lines have left their tails. */
+  lines: Set<string>;
   delivered: Array<{ sessionKey: string; idempotencyKey: string; text: string; data?: Record<string, unknown> }>;
   told: SessionEndNotice[];
 };
@@ -72,6 +79,7 @@ function world(sessions: HarnessBeatSession[]): World & { deps: HarnessHeartbeat
     signals: new Map(),
     receipts: new Set(),
     settled: new Map(),
+    lines: new Set(),
     delivered: [],
     told: [],
   };
@@ -79,7 +87,7 @@ function world(sessions: HarnessBeatSession[]): World & { deps: HarnessHeartbeat
     [LEAD]: { sessionId: "lead", updatedAt: 1 } as SessionEntry,
     ...Object.fromEntries(sessions.map((s) => [s.sessionKey, s.row])),
   };
-  const claimed = new Set<string>();
+  const claimed = state.lines;
   const deps: HarnessHeartbeatDeps = {
     now: () => NOW,
     processStartedAt: PROCESS_STARTED,
@@ -105,6 +113,23 @@ function world(sessions: HarnessBeatSession[]): World & { deps: HarnessHeartbeat
       return "queued";
     },
     // The end notice's own decision, with the stand-in rows and a queue that remembers keys.
+    // As `AcpSessionManager.giveUpCutOff` and the gateway's settle after it: only a row still cut off.
+    giveUp: async (sessionKey, of) => {
+      const index = state.sessions.findIndex((s) => s.sessionKey === sessionKey);
+      const found = state.sessions[index];
+      if (!found || state.live.has(sessionKey) || !harnessResumeStillDue(of, found.acp)) {
+        return false;
+      }
+      const acp: SessionAcpMeta = { ...found.acp };
+      if (of.kind === "reset") {
+        delete acp.waiting;
+      } else {
+        Object.assign(acp, { state: "error", lastActivityAt: NOW, lastError: "cut off" });
+      }
+      state.sessions[index] = { ...found, acp, row: { ...found.row, acp } };
+      state.settled.set(sessionKey, NOW);
+      return true;
+    },
     // A resume is no end and settles nothing, as `noticeGatewaySessionEnd` has it.
     tell: async (facts: SessionEndFacts) => {
       if (facts.outcome !== "resumed") {
@@ -195,6 +220,7 @@ describe("a running harness with nothing running for it", () => {
     await settle();
 
     expect(third.diedTold).toBe(1);
+    expect(w.sessions[0]?.acp.state).toBe("error");
     expect(w.told.map((notice) => notice.data.outcome)).toEqual(["resumed", "died"]);
     expect(w.told[1]).toMatchObject({ leadKey: LEAD, wake: true });
     expect(w.told[1]?.text).toContain("its run was cut off, and it could not be resumed");
@@ -251,27 +277,75 @@ describe("an orphan cut off more than a day ago", () => {
     expect(w.told[0]?.text).toContain("its run was cut off more than a day ago, which is too long ago to resume it");
   });
 
-  it("is told once across a restart too: the manager's chat keeps the line's key", async () => {
+  it("is told once however many restarts follow: its row no longer says running", async () => {
     const w = world([old()]);
     await runHarnessHeartbeat(w.deps);
     await settle();
+    expect(w.sessions[0]?.acp).toMatchObject({ state: "error", lastActivityAt: NOW });
 
-    // A new process: nothing settled in memory, the same chat.
+    // A new process, later: nothing settled in memory, and the line long gone from the chat's tail.
     w.settled.clear();
-    await runHarnessHeartbeat({ ...w.deps, processStartedAt: NOW - 1_000 });
+    w.lines.clear();
+    await runHarnessHeartbeat({ ...w.deps, now: () => NOW + HOUR, processStartedAt: NOW + 1_000 });
     await settle();
 
     expect(w.told).toHaveLength(1);
   });
+
+  it("is not told when its row has moved on by the time it is given up", async () => {
+    const w = world([old()]);
+    w.deps.giveUp = async () => false;
+
+    const summary = await runHarnessHeartbeat(w.deps);
+    await settle();
+
+    expect(summary.diedTold).toBe(0);
+    expect(w.told).toEqual([]);
+  });
+
+  it("is given up a few a beat when there are many, and none is resumed", async () => {
+    const w = world(
+      Array.from({ length: HARNESS_ORPHANS_PER_BEAT + 2 }, (_, index) =>
+        session(`agent:claude:acp:old${index}`, { state: "running", lastActivityAt: NOW - (3 + index) * DAY }),
+      ),
+    );
+
+    const first = await runHarnessHeartbeat(w.deps);
+    const second = await runHarnessHeartbeat(w.deps);
+    const third = await runHarnessHeartbeat(w.deps);
+    await settle();
+
+    expect(first).toMatchObject({ resumed: 0, diedTold: HARNESS_ORPHANS_PER_BEAT, deferred: 2 });
+    expect(second).toMatchObject({ resumed: 0, diedTold: 2, deferred: 0 });
+    expect(third).toMatchObject({ resumed: 0, diedTold: 0, deferred: 0 });
+    expect(w.delivered).toEqual([]);
+    expect(w.told).toHaveLength(HARNESS_ORPHANS_PER_BEAT + 2);
+  });
 });
 
 describe("an orphan boot recovery gave up in this process", () => {
-  it("is left as boot decided: the end notice settled it, and the heartbeat is no way round that", async () => {
+  it("is not resumed, and is told nothing more: the heartbeat is no way round boot's decision", async () => {
     const w = world([session(HARNESS, { state: "running", lastActivityAt: PROCESS_STARTED - HOUR })]);
     // Boot's give-up told the manager after the row's state was written.
     w.settled.set(HARNESS, PROCESS_STARTED + 1_000);
 
     await runHarnessHeartbeat(w.deps);
+    await runHarnessHeartbeat(w.deps);
+    await settle();
+
+    expect(w.delivered).toEqual([]);
+    expect(w.told).toEqual([]);
+    expect(w.sessions[0]?.acp.state).toBe("error");
+  });
+
+  it("is not resumed by a later process either: its row says it is not running", async () => {
+    const w = world([session(HARNESS, { state: "running", lastActivityAt: PROCESS_STARTED - HOUR })]);
+    w.settled.set(HARNESS, PROCESS_STARTED + 1_000);
+    await runHarnessHeartbeat(w.deps);
+
+    // A restart: nothing settled in memory.
+    w.settled.clear();
+    await runHarnessHeartbeat({ ...w.deps, now: () => NOW + HOUR, processStartedAt: NOW + 1_000 });
     await settle();
 
     expect(w.delivered).toEqual([]);
@@ -296,33 +370,33 @@ describe("many orphans at once", () => {
 
   it("are resumed a few a beat, the most recently cut off first, and the rest on the beats after", async () => {
     // Listed oldest first, to show the order is the beat's own.
-    const w = world(many(HARNESS_ORPHAN_RESUMES_PER_BEAT + 2).toReversed());
+    const w = world(many(HARNESS_ORPHANS_PER_BEAT + 2).toReversed());
 
     const first = await runHarnessHeartbeat(w.deps);
 
-    expect(first).toMatchObject({ resumed: HARNESS_ORPHAN_RESUMES_PER_BEAT, deferred: 2, failed: 0 });
+    expect(first).toMatchObject({ resumed: HARNESS_ORPHANS_PER_BEAT, deferred: 2, failed: 0 });
     expect(w.delivered.map((d) => d.sessionKey)).toEqual(
-      many(HARNESS_ORPHAN_RESUMES_PER_BEAT).map((s) => s.sessionKey),
+      many(HARNESS_ORPHANS_PER_BEAT).map((s) => s.sessionKey),
     );
 
     const second = await runHarnessHeartbeat(w.deps);
 
     expect(second).toMatchObject({ resumed: 2, deferred: 0 });
-    expect(w.delivered).toHaveLength(HARNESS_ORPHAN_RESUMES_PER_BEAT + 2);
+    expect(w.delivered).toHaveLength(HARNESS_ORPHANS_PER_BEAT + 2);
   });
 
   it("do not hold back a reset: sessions whose accounts reset together are sent on together", async () => {
-    const waiting = Array.from({ length: HARNESS_ORPHAN_RESUMES_PER_BEAT + 3 }, (_, index) =>
+    const waiting = Array.from({ length: HARNESS_ORPHANS_PER_BEAT + 3 }, (_, index) =>
       session(`agent:claude:acp:w${index}`, {
         state: "error",
         waiting: { until: NOW - 60_000, since: NOW - 5 * HOUR, reason: "all-accounts-resting" },
       }),
     );
-    const w = world([...many(HARNESS_ORPHAN_RESUMES_PER_BEAT), ...waiting]);
+    const w = world([...many(HARNESS_ORPHANS_PER_BEAT), ...waiting]);
 
     const summary = await runHarnessHeartbeat(w.deps);
 
-    expect(summary).toMatchObject({ resumed: 2 * HARNESS_ORPHAN_RESUMES_PER_BEAT + 3, deferred: 0 });
+    expect(summary).toMatchObject({ resumed: 2 * HARNESS_ORPHANS_PER_BEAT + 3, deferred: 0 });
   });
 });
 
@@ -439,6 +513,26 @@ describe("a harness waiting for an account to reset", () => {
 
     expect(w.delivered).toHaveLength(5);
     expect(new Set(w.delivered.map((d) => d.idempotencyKey)).size).toBe(5);
+  });
+
+  it("is told as died once, and its wait ended, when its chat or its agent is gone at the reset", async () => {
+    const until = NOW - 60_000;
+    const w = world([session(HARNESS, waiting(until))]);
+    const resume = vi.fn(async () => {
+      throw new SessionInputTargetNotFoundError("target chat no longer exists", "session_missing");
+    });
+    w.deps.resume = resume;
+
+    const first = await runHarnessHeartbeat(w.deps);
+    const second = await runHarnessHeartbeat(w.deps);
+    await settle();
+
+    expect(first).toMatchObject({ diedTold: 1, failed: 0 });
+    expect(second).toMatchObject({ diedTold: 0, failed: 0 });
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(w.sessions[0]?.acp.waiting).toBeUndefined();
+    expect(w.told).toHaveLength(1);
+    expect(w.told[0]?.text).toContain(`died at ${new Date(until).toISOString()}: its run was cut off`);
   });
 
   it("is sent on once for one wait, however many beats find the reset past", async () => {

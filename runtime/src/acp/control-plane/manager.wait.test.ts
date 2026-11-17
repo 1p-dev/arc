@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
-import { harnessWaitIsOver, harnessWaitOf } from "../harness-wait.js";
+import { carryHarnessWait, harnessWaitIsOver, harnessWaitOf } from "../harness-wait.js";
 import type { AcpRuntime, AcpRuntimeEvent } from "../runtime/types.js";
 
 /**
@@ -192,12 +192,94 @@ describe("a harness session that waits for an account to reset", () => {
     expect(hoisted.store.get(KEY)?.acp?.waiting).toBeUndefined();
   });
 
+  it("is carried by a write made while its turn still runs: the limit is met, and the wait recorded, during the turn", () => {
+    const waiting = { until: 5_000, since: 1_000, reason: "all-accounts-resting" } as const;
+
+    expect(carryHarnessWait({ waiting })).toEqual({ waiting });
+    expect(carryHarnessWait({})).toEqual({});
+    expect(carryHarnessWait(undefined)).toEqual({});
+  });
+
   it("ignores a record that is not whole", () => {
     expect(harnessWaitOf(KEY, undefined)).toBeUndefined();
     expect(harnessWaitOf(KEY, {})).toBeUndefined();
     expect(
       harnessWaitOf(KEY, { waiting: { until: Number.NaN, since: 1, reason: "all-accounts-resting" } }),
     ).toBeUndefined();
+  });
+
+  describe("given up by the heartbeat", () => {
+    const running = async (manager: InstanceType<typeof AcpSessionManager>) => {
+      await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+      const entry = hoisted.store.get(KEY)!;
+      // As a crash leaves it: the row says running, and no turn is live.
+      hoisted.store.set(KEY, { ...entry, acp: { ...entry.acp!, state: "running", lastActivityAt: 1_000 } });
+    };
+
+    it("stops saying it is running, so no later beat or process finds it cut off again", async () => {
+      const manager = new AcpSessionManager();
+      await running(manager);
+
+      const givenUp = await manager.giveUpCutOff({ cfg, sessionKey: KEY, of: { kind: "orphan", since: 1_000 } });
+
+      expect(givenUp).toBe(true);
+      const acp = hoisted.store.get(KEY)?.acp;
+      expect(acp?.state).toBe("error");
+      expect(acp?.lastError).toBe("The turn was cut off, and it was not resumed.");
+      expect(acp?.lastActivityAt).toBeGreaterThan(1_000);
+    });
+
+    it("is left as it is when a turn has run since: the row no longer says running", async () => {
+      const manager = new AcpSessionManager();
+      await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+      const before = hoisted.store.get(KEY)?.acp;
+
+      expect(await manager.giveUpCutOff({ cfg, sessionKey: KEY, of: { kind: "orphan", since: 1_000 } })).toBe(false);
+      expect(hoisted.store.get(KEY)?.acp).toEqual(before);
+    });
+
+    it("is left as it is while a turn is live, whatever its row says", async () => {
+      let release: () => void = () => {};
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+        id: "acpx",
+        runtime: runtimeWith(async function* () {
+          await gate;
+          yield { type: "done" as const };
+        }),
+      });
+      const manager = new AcpSessionManager();
+      await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+      const turn = manager.runTurn({ cfg, sessionKey: KEY, text: "long job", mode: "prompt", requestId: "r-live" });
+      await vi.waitFor(() => expect(hoisted.store.get(KEY)?.acp?.state).toBe("running"));
+
+      expect(await manager.giveUpCutOff({ cfg, sessionKey: KEY, of: { kind: "orphan", since: 1_000 } })).toBe(false);
+      expect(hoisted.store.get(KEY)?.acp?.state).toBe("running");
+
+      release();
+      await turn;
+    });
+
+    it("has its wait ended, and only the wait it was given up for", async () => {
+      const manager = new AcpSessionManager();
+      await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+      await manager.recordWait({ cfg, sessionKey: KEY, until: 5_000, now: 1_000 });
+
+      const other = await manager.giveUpCutOff({
+        cfg,
+        sessionKey: KEY,
+        of: { kind: "reset", until: 9_000, since: 6_000 },
+      });
+      expect(other).toBe(false);
+      expect(hoisted.store.get(KEY)?.acp?.waiting).toBeDefined();
+
+      const same = await manager.giveUpCutOff({ cfg, sessionKey: KEY, of: { kind: "reset", until: 5_000, since: 1_000 } });
+      expect(same).toBe(true);
+      expect(hoisted.store.get(KEY)?.acp?.waiting).toBeUndefined();
+      expect(hoisted.store.get(KEY)?.acp?.state).toBe("idle");
+    });
   });
 
   it("holds a live turn while one runs, and not before or after", async () => {

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   rows: {} as Record<string, Record<string, unknown>>,
   deliver: vi.fn(async (_params: Record<string, unknown>) => ({ deliveryId: "d1", status: "queued" })),
   append: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true }) as { ok: boolean; error?: string }),
+  lifecycle: vi.fn(async () => {}),
 }));
 
 vi.mock("./session-utils.js", () => ({
@@ -26,13 +27,17 @@ vi.mock("../agents/subagent-registry.js", () => ({
 }));
 vi.mock("../agents/session-input/system-delivery.runtime.js", () => ({ deliverSystemSessionInput: mocks.deliver }));
 vi.mock("./system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.append }));
+vi.mock("../journal/lifecycle-events.js", () => ({ writeLifecycleTaskEvent: mocks.lifecycle }));
 
+import type { SessionEndRow } from "../agents/session-end-notice.js";
 import { endSettledSince, managerToldSince, noteManagerTold, resetSessionToldForTest } from "../agents/session-told.js";
+import type { SessionAcpMeta } from "../config/sessions/types.js";
 import {
   gatewaySessionEndDeps,
   isTeammateSession,
   noticeGatewaySessionEnd,
   noticeHaltedSessionStopped,
+  noticeRecoveryGaveUp,
   noticeSessionsClosed,
 } from "./session-end-notices.js";
 
@@ -142,12 +147,15 @@ describe("a teammate's session", () => {
 
 describe("a coding harness's run that ends without a resume", () => {
   const HARNESS = "agent:claude:acp:h1";
-  const HARNESS_ROW = {
-    parentSessionKey: LEAD,
-    label: "coder",
-    startedAt: 100,
-    acp: { agent: "claude", state: "error", lastActivityAt: 150 },
+  const ACP: SessionAcpMeta = {
+    backend: "acpx",
+    agent: "claude",
+    runtimeSessionName: "r",
+    mode: "persistent",
+    state: "error",
+    lastActivityAt: 150,
   };
+  const HARNESS_ROW: SessionEndRow = { parentSessionKey: LEAD, label: "coder", startedAt: 100, acp: ACP };
 
   beforeEach(() => {
     mocks.rows = { [LEAD]: {}, [HARNESS]: HARNESS_ROW };
@@ -228,9 +236,9 @@ describe("a coding harness's run that ends without a resume", () => {
   });
 
   it("tells it nothing while the harness waits for an account to reset: it has not died", async () => {
-    const waiting = {
+    const waiting: SessionEndRow = {
       ...HARNESS_ROW,
-      acp: { ...HARNESS_ROW.acp, waiting: { until: 9_000, since: 190, reason: "all-accounts-resting" } },
+      acp: { ...ACP, waiting: { until: 9_000, since: 190, reason: "all-accounts-resting" } },
     };
     mocks.rows[HARNESS] = waiting;
 
@@ -265,8 +273,21 @@ describe("a coding harness's run that ends without a resume", () => {
     expect(endSettledSince(HARNESS, 0)).toBe(true);
   });
 
+  it("has its end settled when boot recovery gives it up, before the line lands: the heartbeat must not resume it meanwhile", async () => {
+    mocks.rows[HARNESS] = { ...HARNESS_ROW, acp: { ...ACP, state: "running" } };
+    // Nothing after the decision comes back yet: the record, then the line behind the manager's own turn.
+    mocks.lifecycle.mockReturnValue(new Promise<void>(() => {}));
+
+    void noticeRecoveryGaveUp({ sessionKey: HARNESS, runId: nextRun(), interruptedAt: 150 });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(mocks.deliver).not.toHaveBeenCalled();
+    expect(mocks.append).not.toHaveBeenCalled();
+    expect(endSettledSince(HARNESS, 150)).toBe(true);
+  });
+
   it("tells it nothing when it has no manager: the operator's own chat shows its failure", async () => {
-    const lone = { label: "mine", startedAt: 100, acp: { agent: "claude" } };
+    const lone: SessionEndRow = { label: "mine", startedAt: 100, acp: ACP };
     mocks.rows[HARNESS] = lone;
 
     await noticeGatewaySessionEnd(

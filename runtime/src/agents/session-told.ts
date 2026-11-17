@@ -10,7 +10,9 @@
  * Two marks. `told`: the manager heard about the session. `settled`: the end
  * notice decided about the session's end, whether it told or skipped for a
  * reason of its own, so nobody decides it again. A notice that could not be
- * written marks neither, and the heartbeat finds it.
+ * written marks neither, and the heartbeat finds it. Two decisions are settled
+ * before their line is written, since the line may wait behind the manager's
+ * own turn: boot recovery's give-up, and the heartbeat's own.
  *
  * Memory of one process, bounded: a restart empties it, and what it forgets is
  * at worst one line told twice, which the manager's queue dedupes when the keys
