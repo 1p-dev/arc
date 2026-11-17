@@ -21,11 +21,16 @@ import { scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
 
 const inference = vi.hoisted(() => ({ resolve: vi.fn(), run: vi.fn() }));
 const usage = vi.hoisted(() => ({ event: vi.fn(), client: vi.fn() }));
+const effort = vi.hoisted(() => ({ takesNone: vi.fn((_model: unknown) => false) }));
 
 vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./protocol-proxy-inference.js")>()),
   resolveProtocolProxyModel: inference.resolve,
   runProtocolProxyModel: inference.run,
+}));
+vi.mock("../agents/reasoning-effort-contract.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/reasoning-effort-contract.js")>()),
+  takesNoReasoningEffort: effort.takesNone,
 }));
 vi.mock("./usage-db/store.js", () => ({ recordUsageEvent: usage.event }));
 vi.mock("./client-usage-store.js", () => ({ recordClientUsage: usage.client }));
@@ -129,7 +134,7 @@ function makeRes(): FakeRes {
 }
 
 async function respond(
-  apiKey: { id: string; name: string },
+  apiKey: { id: string; name: string } | undefined,
   body: Record<string, unknown>,
   headers: Record<string, string> = {},
 ) {
@@ -171,6 +176,24 @@ function streamed(text: string, size: number): Response {
   );
 }
 
+/** A reply that sends `text` and then breaks, the way a dropped connection does. */
+function brokenAfter(text: string): Response {
+  let sentOnce = false;
+  return new Response(
+    new ReadableStream({
+      pull(controller) {
+        if (!sentOnce) {
+          sentOnce = true;
+          controller.enqueue(Buffer.from(text, "utf8"));
+          return;
+        }
+        controller.error(new Error("socket hang up"));
+      },
+    }),
+    { status: 200, headers: { "content-type": "text/event-stream" } },
+  );
+}
+
 const realFetch = globalThis.fetch;
 
 beforeEach(() => {
@@ -178,9 +201,11 @@ beforeEach(() => {
   usage.event.mockClear();
   usage.client.mockClear();
   inference.run.mockReset();
+  inference.resolve.mockReset();
+  effort.takesNone.mockReturnValue(false);
   reply = () => streamed(sse([{ type: "response.created", response: { id: "resp_1" } }, COMPLETED]), 64);
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
-    const raw = String(init?.body);
+    const raw = typeof init?.body === "string" ? init.body : "";
     sent.push({
       url: String(input),
       headers: new Headers(init?.headers),
@@ -377,7 +402,7 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
       "x-openai-subagent": "collab_spawn",
     });
 
-    const headers = sent[0]?.headers as Headers;
+    const headers = sent[0]?.headers ?? new Headers();
     const scoped = scopePromptCacheKey(KEY_A.id, SESSION);
     expect(headers.get("authorization")).toBe(`Bearer ${row.apiKey}`);
     expect(headers.has("x-api-key")).toBe(false);
@@ -392,6 +417,165 @@ describe.each(OPENAI_ROWS)("a Responses request to $name", ({ row: makeRow, url 
     expect(headers.get("accept")).toBe("text/event-stream");
     expect(sent[0]?.redirect).toBe("error");
     expect(sent[0]?.raw).not.toContain("ek_callers-own-key");
+  });
+
+  it("asks the upstream to keep nothing, whatever the caller sent, and refuses the state it would chain from", async () => {
+    const row = makeRow();
+    const { store: _store, ...withoutStore } = codexRequest(row.id);
+
+    await respond(KEY_A, withoutStore);
+    expect(sent[0]?.body.store).toBe(false);
+
+    for (const field of [{ store: true }, { previous_response_id: "resp_1" }, { conversation: "conv_1" }]) {
+      const res = await respond(KEY_A, codexRequest(row.id, field));
+      expect(res.statusCode).toBe(400);
+    }
+    expect(sent).toHaveLength(1);
+  });
+
+  it("leaves out an effort the catalogue says the row does not take, and keeps the rest of reasoning", async () => {
+    effort.takesNone.mockReturnValue(true);
+
+    await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(sent[0]?.body.reasoning).toEqual({ summary: "auto" });
+  });
+
+  it("answers a refusal in the upstream's words, minus the operator's identifiers, and keeps its limit headers", async () => {
+    reply = () =>
+      new Response(
+        JSON.stringify({
+          error: { code: "rate_limit_exceeded", message: "Rate limit reached for the model in organization org-AbC123 on tokens per min (TPM)." },
+        }),
+        { status: 429, headers: { "content-type": "application/json", "retry-after": "20" } },
+      );
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.statusCode).toBe(429);
+    expect(res.text()).toContain("rate_limit_exceeded");
+    expect(res.text()).toContain("org-[redacted]");
+    expect(res.text()).not.toContain("AbC123");
+    expect(res.headerMap.get("retry-after")).toBe("20");
+  });
+
+  it("relays a plain refusal such as a context that is too long exactly as the upstream wrote it", async () => {
+    const refusal = JSON.stringify({ error: { code: "context_length_exceeded", message: "Your input exceeds the context window of this model." } });
+    reply = () => new Response(refusal, { status: 400, headers: { "content-type": "application/json" } });
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.statusCode).toBe(400);
+    expect(res.text()).toBe(refusal);
+  });
+
+  it.each([401, 403])("answers 502, not %s, when the upstream refuses the operator's credential, and never quotes the key", async (status) => {
+    reply = () =>
+      new Response(JSON.stringify({ error: { message: "Incorrect API key provided: sk-proj-abcd1234wxyz.", code: "invalid_api_key" } }), { // secret-scan-ok: test fixture
+        status,
+        headers: { "content-type": "application/json" },
+      });
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.statusCode).toBe(502);
+    expect(res.text()).not.toContain("sk-");
+    expect(res.text()).toContain("Upstream inference failed.");
+  });
+
+  it("answers a gateway's HTML error page with the generic error and the same status", async () => {
+    reply = () => new Response("<html>bad gateway from the edge</html>", { status: 502, headers: { "content-type": "text/html" } });
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.statusCode).toBe(502);
+    expect(res.text()).not.toContain("<html>");
+    expect(JSON.parse(res.text())).toMatchObject({ error: { type: "api_error" } });
+  });
+
+  it("answers 502 and records one failed call, with its prompt, when the upstream cannot be reached", async () => {
+    reply = () => {
+      throw new Error("connect ECONNREFUSED");
+    };
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.statusCode).toBe(502);
+    expect(usage.event).toHaveBeenCalledTimes(1);
+    expect(usage.event).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "error", prompt: expect.objectContaining({ messages: expect.any(Number) }) }),
+    );
+  });
+
+  it("drops the connection, and writes nothing of its own into the upstream's frames, when the reply breaks part-way", async () => {
+    const partial = sse([{ type: "response.created", response: { id: "resp_1" } }]);
+    reply = () => brokenAfter(partial);
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.destroyed).toBe(true);
+    expect(res.text()).toBe(partial);
+    expect(usage.event).toHaveBeenCalledTimes(1);
+    expect(usage.event).toHaveBeenCalledWith(expect.objectContaining({ outcome: "error" }));
+  });
+
+  it("counts a reply the model completed as ok even when the connection breaks right after it", async () => {
+    reply = () => brokenAfter(sse([{ type: "response.created", response: { id: "resp_1" } }, COMPLETED]));
+
+    const res = await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.writableEnded).toBe(true);
+    expect(usage.event).toHaveBeenCalledTimes(1);
+    expect(usage.event).toHaveBeenCalledWith(expect.objectContaining({ outcome: "ok" }));
+  });
+
+  it("records a failed response and a stream that never completed as errors, one call each", async () => {
+    reply = () => streamed(sse([{ type: "response.failed", response: { id: "resp_1", status: "failed" } }]), 64);
+    await respond(KEY_A, codexRequest(makeRow().id));
+    reply = () => streamed(sse([{ type: "response.created", response: { id: "resp_2" } }]), 64);
+    await respond(KEY_A, codexRequest(makeRow().id));
+
+    expect(usage.event.mock.calls.map(([event]) => event.outcome)).toEqual(["error", "error"]);
+  });
+
+  it("sends no session id upstream, and no cache key, when the call has no key to scope it to", async () => {
+    await respond(undefined, codexRequest(makeRow().id));
+
+    expect(sent[0]?.body).not.toHaveProperty("prompt_cache_key");
+    expect(sent[0]?.headers.has("session-id")).toBe(false);
+  });
+
+  it("sends nothing of the caller's that would steer the account or carry a credential", async () => {
+    await respond(KEY_A, codexRequest(makeRow().id), {
+      "chatgpt-account-id": "acct-someone-else",
+      "openai-project": "proj_other",
+      "x-openai-organization": "org-other",
+      cookie: "session=secret", // secret-scan-ok: test fixture
+      "proxy-authorization": "Basic abc", // secret-scan-ok: test fixture
+      "x-codex-turn-state": "turn-state-2",
+    });
+
+    const headers = sent[0]?.headers ?? new Headers();
+    expect(headers.get("chatgpt-account-id")).not.toBe("acct-someone-else");
+    for (const name of ["openai-project", "x-openai-organization", "cookie", "proxy-authorization"]) {
+      expect(headers.has(name)).toBe(false);
+    }
+    expect(headers.get("x-codex-turn-state")).toBe("turn-state-2");
+  });
+
+  it("keeps a session on the account that served it, for that key only", async () => {
+    const session = `pin-${Math.random().toString(36).slice(2)}`;
+    inference.resolve.mockResolvedValue({ ...makeRow(), profileId: "acct-1" });
+    const request = codexRequest(makeRow().id, { prompt_cache_key: session });
+    const asked = () => inference.resolve.mock.calls.map(([params]) => params.preferredProfile);
+
+    await respond(KEY_A, request);
+    await respond(KEY_A, request);
+    await respond(KEY_B, request);
+    await respond(KEY_A, codexRequest(makeRow().id, { prompt_cache_key: `${session}-other` }));
+
+    expect(asked()).toEqual([undefined, "acct-1", undefined, undefined]);
   });
 
   it("gives two keys that name the same session two different ids, and one key the same id", async () => {
@@ -428,6 +612,19 @@ describe("what only the ChatGPT backend needs", () => {
     expect(sent[0]?.body).toMatchObject({ store: false, stream: true, instructions: expect.any(String) });
   });
 
+  it("sends a bare string input as a list, drops a token cap the backend does not take and says so, and keeps the client's betas", async () => {
+    const res = await respond(
+      KEY_A,
+      { model: resolvedCodexRow(CHATGPT_TOKEN).id, input: "hi", stream: true, max_output_tokens: 200 },
+      { "openai-beta": "responses_websockets=2026-02-06" },
+    );
+
+    expect(sent[0]?.body.input).toEqual([{ type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] }]);
+    expect(sent[0]?.body).not.toHaveProperty("max_output_tokens");
+    expect(res.headerMap.get(PROXY_UNSUPPORTED_HEADER)).toBe("max-output-tokens");
+    expect(sent[0]?.headers.get("openai-beta")).toBe("responses=experimental,responses_websockets=2026-02-06");
+  });
+
   it("does not forward a sign-in that names no account", async () => {
     inference.resolve.mockResolvedValue(resolvedCodexRow("not-a-jwt")); // secret-scan-ok: test fixture
 
@@ -435,6 +632,23 @@ describe("what only the ChatGPT backend needs", () => {
 
     expect(res.statusCode).toBe(502);
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("a call to the OpenAI API that does not stream", () => {
+  it("is forwarded and answered as the upstream's JSON, counted from its usage", async () => {
+    inference.resolve.mockResolvedValue(openAiApiRow());
+    const answer = JSON.stringify({ id: "resp_1", status: "completed", output: [], usage: COMPLETED.response.usage });
+    reply = () => new Response(answer, { status: 200, headers: { "content-type": "application/json" } });
+
+    const res = await respond(KEY_A, codexRequest(openAiApiRow().id, { stream: false }));
+
+    expect(res.statusCode).toBe(200);
+    expect(res.text()).toBe(answer);
+    expect(sent[0]?.headers.get("accept")).toBe("application/json");
+    expect(usage.event).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "ok", streaming: false, tokens: expect.objectContaining({ input: 40, output: 20 }) }), // secret-scan-ok: token counts
+    );
   });
 });
 
@@ -546,7 +760,7 @@ describe("a ChatGPT request that does not stream", () => {
     );
 
     expect(res.statusCode).toBe(400);
-    expect(res.text()).toContain("streaming Responses request");
+    expect(res.text()).toContain("Responses route");
     expect(sent).toHaveLength(0);
   });
 });

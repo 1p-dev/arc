@@ -1,10 +1,11 @@
 import type { IncomingMessage } from "node:http";
 import { calculateCost, type Api, type Model, type Usage } from "@earendil-works/pi-ai";
 import { deriveCodexAccountId } from "../agents/codex-account-id.js";
+import { stripReasoningEffort, takesNoReasoningEffort } from "../agents/reasoning-effort-contract.js";
 import { OPENAI_REGISTRY_PROVIDER } from "../catalog/register-curated-providers.js";
 import { isChatGptSubscriptionConnection } from "./protocol-proxy-carried-credentials.js";
 import { parsePromptCacheKey, scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
-import { isObject, type JsonObject, type ProxyUsageKey } from "./protocol-proxy-shared.js";
+import { isObject, type JsonObject, ProtocolRequestError, type ProxyUsageKey } from "./protocol-proxy-shared.js";
 import {
   emptyPromptSummary,
   summarisePrompt,
@@ -65,17 +66,53 @@ export function responsesUrl(model: Model<Api>): string {
 }
 
 /**
+ * The caller's session on this endpoint: its `prompt_cache_key` scoped to the
+ * calling key, or undefined when it names none, is not a plain identifier, or
+ * there is no key to scope it to. Two keys must never share cache routing or
+ * session state, so the caller's value never goes upstream alone
+ * (`scopePromptCacheKey`), and it also names the session for the account pin
+ * (protocol-proxy-session-pin.ts).
+ */
+export function scopedResponsesSession(body: JsonObject, callingKey: ProxyUsageKey | undefined): string | undefined {
+  const callerKey = parsePromptCacheKey(body.prompt_cache_key);
+  return callerKey && callingKey ? scopePromptCacheKey(callingKey.id, callerKey) : undefined;
+}
+
+/**
+ * The state the endpoint does not hold for a caller, refused as before: a
+ * stored response, a response to continue from, a conversation. The upstream
+ * would keep the caller's prompts on the operator's own project, and an id
+ * from one call is not the caller's to chain from another. Every request is
+ * sent `store: false` (`upstreamResponsesBody`), so a caller who sends
+ * nothing about it keeps nothing upstream either.
+ */
+export function refuseStatefulResponsesRequest(body: JsonObject): void {
+  if (body.store === true) {
+    throw new ProtocolRequestError(400, "Stored Responses state is not supported.");
+  }
+  if (body.previous_response_id !== undefined) {
+    throw new ProtocolRequestError(400, "previous_response_id is not supported; send the full input history.");
+  }
+  if (body.conversation !== undefined) {
+    throw new ProtocolRequestError(400, "conversation is not supported; send the full input history.");
+  }
+}
+
+/**
  * The body that goes upstream: the caller's, with only what the endpoint owns
  * changed.
  *
  * - `model` becomes the id the upstream knows (the caller sent `provider/id`).
- * - `prompt_cache_key` is the caller's value scoped to the calling key, and
- *   dropped when there is nothing to scope it to or it is not a plain
- *   identifier: two keys must never share cache routing or session state
- *   (`scopePromptCacheKey`).
- * - On the ChatGPT backend, `store: false`, `stream: true` and `instructions`,
- *   which the backend refuses a call without and which every proxied request
- *   must carry whoever sent it. Codex sends all three already.
+ * - `prompt_cache_key` is the session scoped to the calling key
+ *   (`scopedResponsesSession`), or left out.
+ * - `store` is `false`, whatever was sent (a `true` was refused before this).
+ * - `reasoning.effort` is left out for a row whose catalogue says it takes
+ *   none, as every other request to such a row is (reasoning-effort-contract.ts).
+ * - On the ChatGPT backend, `stream: true` and an `instructions` string, which
+ *   the backend refuses a call without; `input` as a list, not a bare string;
+ *   and no `max_output_tokens`, which it does not take (named in `dropped`, as
+ *   on the translating route). Codex sends all of these in the form the backend
+ *   wants, so for Codex this changes nothing.
  *
  * Everything else, the tools above all, is the caller's own JSON.
  */
@@ -83,35 +120,55 @@ export function upstreamResponsesBody(
   body: JsonObject,
   model: Model<Api>,
   callingKey: ProxyUsageKey | undefined,
-): { json: string; cacheKey: string | undefined } {
-  const edited: JsonObject = { ...body, model: model.id };
-  const callerKey = parsePromptCacheKey(body.prompt_cache_key);
-  const cacheKey = callerKey && callingKey ? scopePromptCacheKey(callingKey.id, callerKey) : undefined;
+): { json: string; cacheKey: string | undefined; dropped: string[] } {
+  const edited: JsonObject = { ...body, model: model.id, store: false };
+  const cacheKey = scopedResponsesSession(body, callingKey);
   if (cacheKey) {
     edited.prompt_cache_key = cacheKey;
   } else {
     delete edited.prompt_cache_key;
   }
+  if (takesNoReasoningEffort(model)) {
+    stripReasoningEffort(edited);
+  }
+  const dropped: string[] = [];
   if (isChatGptSubscriptionConnection(model)) {
-    edited.store = false;
     edited.stream = true;
     if (typeof edited.instructions !== "string" || edited.instructions.length === 0) {
       edited.instructions = CHATGPT_DEFAULT_INSTRUCTIONS;
     }
+    if (typeof edited.input === "string") {
+      edited.input = [{ type: "message", role: "user", content: [{ type: "input_text", text: edited.input }] }];
+    }
+    if (edited.max_output_tokens !== undefined) {
+      delete edited.max_output_tokens;
+      dropped.push("max-output-tokens");
+    }
   }
-  return { json: JSON.stringify(edited), cacheKey };
+  return { json: JSON.stringify(edited), cacheKey, dropped };
 }
 
 /**
  * The request headers a caller names that go upstream with it: the client's
- * own identity and what it declares about the call (its Codex session state,
- * its subagent marker, its beta opt-ins). Never an account steer
- * (`openai-organization`, `openai-project`), never an id that must be scoped
- * (`session_id`, `x-client-request-id`: set from the scoped cache key), never a
- * credential.
+ * own identity (`originator`, `version`, `user-agent`), what it declares about
+ * the call (`openai-beta`, Codex's `x-codex-*` turn state and metadata, its
+ * subagent and memory-generation markers). A named list, so a header Codex adds
+ * later is dropped harmlessly rather than passed on as something the upstream
+ * might read as an account or routing instruction. Never an account steer
+ * (`openai-organization`, `openai-project`, `chatgpt-account-id`), never an id
+ * that must be scoped (`session_id`, `x-client-request-id`: set from the scoped
+ * session), never a credential.
  */
-const CALLER_HEADERS = new Set(["openai-beta", "originator", "version", "user-agent"]);
-const CALLER_HEADER_PREFIXES = ["x-codex-", "x-openai-", "x-oai-"];
+const CALLER_HEADERS = new Set([
+  "openai-beta",
+  "originator",
+  "version",
+  "user-agent",
+  "x-openai-subagent",
+  "x-openai-memgen-request",
+  "x-responsesapi-include-timing-metrics",
+]);
+const CALLER_HEADER_PREFIXES = ["x-codex-"];
 
 function isCallerHeader(name: string): boolean {
   return CALLER_HEADERS.has(name) || CALLER_HEADER_PREFIXES.some((prefix) => name.startsWith(prefix));
@@ -151,8 +208,14 @@ export function upstreamResponsesHeaders(params: {
       throw new Error("the ChatGPT sign-in names no account");
     }
     headers["chatgpt-account-id"] = accountId;
-    headers["openai-beta"] ??= "responses=experimental";
+    // Unioned, as the Anthropic route unions its betas: the backend's own beta stays on whatever the client declared.
+    headers["openai-beta"] = [
+      ...new Set(["responses=experimental", ...(headers["openai-beta"] ?? "").split(",").map((beta) => beta.trim())]),
+    ]
+      .filter(Boolean)
+      .join(",");
     headers.originator ??= CHATGPT_DEFAULT_ORIGINATOR;
+    headers["user-agent"] ??= CHATGPT_DEFAULT_ORIGINATOR;
   }
   headers.authorization = `Bearer ${params.apiKey}`;
   return headers;
@@ -313,4 +376,35 @@ export function summariseResponsesPrompt(body: JsonObject, apiKey: ProxyUsageKey
   } catch {
     return emptyPromptSummary();
   }
+}
+
+/**
+ * An upstream refusal as the caller may read it.
+ *
+ * Relayed as the upstream wrote it, because a client reads its wording and codes
+ * (a context that is too long, a plan's usage limit with its reset time), with
+ * two exceptions: the operator's own identifiers in it (an organisation, a
+ * project, the tail of a key, which a rate-limit message quotes) are cut out,
+ * and an upstream 401 or 403, which is the operator's credential failing and
+ * not the caller's, reaches the caller as the generic 502 it always did, so a
+ * client does not go and re-authenticate a key that is fine. A reply that is
+ * not JSON (a gateway's HTML error page) is replaced by the generic error with
+ * the same status.
+ */
+export function refusalForCaller(params: { status: number; contentType: string; text: string }): {
+  status: number;
+  text: string;
+  replaced: boolean;
+} {
+  const status = params.status === 401 || params.status === 403 ? 502 : params.status;
+  if (status !== params.status || !params.contentType.includes("json")) {
+    const message = status === 429 ? "Upstream provider rate limited the request." : "Upstream inference failed.";
+    const type = status === 429 ? "rate_limit_error" : "api_error";
+    return { status, text: JSON.stringify({ error: { message, type } }), replaced: true };
+  }
+  const text = params.text
+    .replace(/\borg-[A-Za-z0-9]+/g, "org-[redacted]")
+    .replace(/\bproj_[A-Za-z0-9]+/g, "proj_[redacted]")
+    .replace(/\bsk-[A-Za-z0-9_\-*.]{4,}/g, "sk-[redacted]");
+  return { status, text, replaced: false };
 }

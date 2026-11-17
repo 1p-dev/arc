@@ -31,6 +31,12 @@ import {
 } from "./protocol-proxy-responses-compat.js";
 import { forwardResponsesToOpenAi, forwardsResponsesUntouched } from "./protocol-proxy-responses-forward.js";
 import {
+  refuseStatefulResponsesRequest,
+  scopedResponsesSession,
+  summariseResponsesPrompt,
+} from "./protocol-proxy-responses-wire.js";
+import { pinnedProfileFor } from "./protocol-proxy-session-pin.js";
+import {
   addBase64Image,
   announceDropped,
   applyReasoningEffort,
@@ -944,11 +950,15 @@ export async function handleProtocolProxyResponsesRequest(
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
-    resolved = await resolveRequestModel(body, opts.cfg);
+    // A session keeps the account that served it while that account is healthy (its reasoning is that account's).
+    const session = isObject(body) ? scopedResponsesSession(body, opts.apiKey) : undefined;
+    resolved = await resolveRequestModel(body, opts.cfg, pinnedProfileFor(session));
     assertRequestOpen(abort.signal);
     if (isObject(body) && forwardsResponsesUntouched(resolved.model, body)) {
       // An OpenAI account's own wire: the request goes upstream as the caller wrote it.
+      refuseStatefulResponsesRequest(body);
       streaming = body.stream === true;
+      prompt = summariseResponsesPrompt(body, opts.apiKey);
       await forwardResponsesToOpenAi({
         req,
         res,
@@ -958,8 +968,11 @@ export async function handleProtocolProxyResponsesRequest(
         abort,
         out,
         startedAt,
+        prompt,
+        onRecorded: () => {
+          recorded = true;
+        },
       });
-      recorded = true;
       return;
     }
     const parsed = parseResponsesRequest(body, resolved);

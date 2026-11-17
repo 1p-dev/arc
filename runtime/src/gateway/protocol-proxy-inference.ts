@@ -34,6 +34,8 @@ export type ProtocolProxyModel = {
   id: string;
   model: Model<Api>;
   apiKey: string;
+  /** The account that serves the call, when the runtime's selector named one. */
+  profileId?: string;
   stream: (model: Model<Api>, context: Context, options?: ProviderStreamOptions) => AssistantMessageEventStream;
 };
 
@@ -70,6 +72,8 @@ async function resolveForwardableAuth(params: {
   model: Model<Api>;
   cfg?: PlayerOneConfig;
   agentDir: string;
+  /** The account a session already ran on, honoured while it is healthy (the selector's own rule). */
+  preferredProfile?: string;
 }): Promise<ResolvedProviderAuth | undefined> {
   const anyKind = carriesNonApiKeyCredential(params.model);
   const knownMode = resolveModelAuthMode(params.model.provider, params.cfg);
@@ -88,6 +92,7 @@ async function resolveForwardableAuth(params: {
       agentDir: params.agentDir,
       allowProviderPlugins: false,
       routableFor: "chat",
+      ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
       ...(anyKind ? {} : { apiKeyOnly: true }),
     });
     const apiKey = auth.apiKey?.trim();
@@ -124,6 +129,7 @@ async function resolveEligibleModel(params: {
   model: Model<Api>;
   cfg?: PlayerOneConfig;
   agentDir: string;
+  preferredProfile?: string;
 }): Promise<ProtocolProxyModel | undefined> {
   if (params.model.provider === TEST_HARNESS_PROVIDER_ID || isVoiceOnlyProvider(params.model.provider)) {
     return undefined;
@@ -143,6 +149,7 @@ async function resolveEligibleModel(params: {
     id: `${model.provider}/${model.id}`,
     model,
     apiKey: auth.apiKey,
+    ...(auth.profileId ? { profileId: auth.profileId } : {}),
     stream: provider.stream,
   };
 }
@@ -190,6 +197,7 @@ export async function listProtocolProxyModels(cfg?: PlayerOneConfig): Promise<Pr
 export async function resolveProtocolProxyModel(params: {
   requested: string | undefined;
   cfg?: PlayerOneConfig;
+  preferredProfile?: string;
 }): Promise<ProtocolProxyModel | undefined> {
   const parsed = parseProtocolProxyModel(params.requested);
   // Player One Provider only transcribes voice: the proxy never forwards to it.
@@ -202,7 +210,12 @@ export async function resolveProtocolProxyModel(params: {
   if (!model || model.provider !== parsed.provider || model.id !== parsed.model) {
     return undefined;
   }
-  const resolved = await resolveEligibleModel({ model, cfg: params.cfg, agentDir });
+  const resolved = await resolveEligibleModel({
+    model,
+    cfg: params.cfg,
+    agentDir,
+    ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
+  });
   if (!resolved) {
     log.debug?.(`raw proxy model unavailable: ${parsed.provider}/${parsed.model}`);
   }

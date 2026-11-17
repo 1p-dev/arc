@@ -654,7 +654,11 @@ export function assertRequestOpen(signal: AbortSignal): void {
   }
 }
 
-export async function resolveRequestModel(body: unknown, cfg?: PlayerOneConfig): Promise<ProtocolProxyModel> {
+export async function resolveRequestModel(
+  body: unknown,
+  cfg?: PlayerOneConfig,
+  preferredProfile?: string,
+): Promise<ProtocolProxyModel> {
   if (!isObject(body)) {
     throw new ProtocolRequestError(400, "Request body must be a JSON object.");
   }
@@ -662,7 +666,11 @@ export async function resolveRequestModel(body: unknown, cfg?: PlayerOneConfig):
   if (!parseProtocolProxyModel(requested)) {
     throw new ProtocolRequestError(400, "Model must be an exact qualified provider/model id.");
   }
-  const resolved = await resolveProtocolProxyModel({ requested, cfg });
+  const resolved = await resolveProtocolProxyModel({
+    requested,
+    cfg,
+    ...(preferredProfile ? { preferredProfile } : {}),
+  });
   if (!resolved) {
     throw new ProtocolRequestError(404, "Requested model is unavailable.");
   }

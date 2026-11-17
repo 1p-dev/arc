@@ -13,10 +13,12 @@ import { scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
 
 /**
  * One path, whole: a Responses request with a `prompt_cache_key`, through the
- * real handler, `runProtocolProxyModel` and the real Codex adapter, to a faked
- * ChatGPT backend. The other tests stop at a mocked run function or start
- * below the handlers; this is the one that fails when the two halves disagree
- * about what the cache key is, who it belongs to, or how the call is sent.
+ * real handler to a faked ChatGPT backend. The streaming cases are forwarded
+ * (protocol-proxy-responses-forward.ts); the non-streaming one goes through
+ * `runProtocolProxyModel` and the real Codex adapter. The other tests stop at a
+ * mocked run function or start below the handlers; this is the one that fails
+ * when the halves disagree about what the cache key is, who it belongs to, or
+ * how the call is sent.
  */
 
 const inference = vi.hoisted(() => ({ resolve: vi.fn() }));

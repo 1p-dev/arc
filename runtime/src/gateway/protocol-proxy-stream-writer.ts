@@ -36,7 +36,8 @@ import type { ServerResponse } from "node:http";
  * Read every figure here, and in `llm-endpoint.md`, as a bound on
  * `res.writableLength`, which is not a count of bytes held:
  *
- * - The writers pass strings, and for a string chunk Node adds its length in
+ * - The writers pass strings (a forwarded reply passes the upstream's bytes,
+ *   counted as bytes), and for a string chunk Node adds its length in
  *   UTF-16 code units, not the bytes that will be sent. Text outside Latin-1
  *   is held as two bytes per unit in the string and takes up to three bytes
  *   per unit once encoded. The heap held for a caller can therefore be a few

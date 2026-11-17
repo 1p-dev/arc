@@ -1,14 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
   isRelayedResponseHeader,
+  refusalForCaller,
+  responsesUrl,
   ResponsesReplyScanner,
-  summariseResponsesPrompt,
+  scopedResponsesSession,
   upstreamResponsesBody,
   upstreamResponsesHeaders,
-  responsesUrl,
 } from "./protocol-proxy-responses-wire.js";
+import { pinProfile } from "./protocol-proxy-session-pin.js";
 import {
   recordProxyCall,
   STREAM_IDLE_TIMEOUT_MS,
@@ -17,11 +20,15 @@ import {
   type JsonObject,
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
-import type { StreamWriter } from "./protocol-proxy-stream-writer.js";
+import { StreamStalledError, type StreamWriter } from "./protocol-proxy-stream-writer.js";
+import type { PromptSummary } from "./usage-db/prompt-summary.js";
 
 export { forwardsResponsesUntouched } from "./protocol-proxy-responses-wire.js";
 
 const log = createSubsystemLogger("gateway/protocol-proxy-responses-forward");
+
+/** The most of an upstream refusal that is read to clean it: a refusal is a small JSON document. */
+const MAX_REFUSAL_BYTES = 64 * 1024;
 
 /**
  * The OpenAI Responses route for an OpenAI account's rows: forwarded, not
@@ -37,16 +44,20 @@ const log = createSubsystemLogger("gateway/protocol-proxy-responses-forward");
  * no list, in the way the strict Anthropic route (`protocol-proxy-anthropic-strict.ts`)
  * keeps none: the body goes upstream as the caller wrote it with only the fields the
  * endpoint owns changed (`upstreamResponsesBody`), and the reply comes back as
- * the bytes the upstream sent, status and errors included, so a client that
- * reads the upstream's own limit or refusal wording reads it unchanged.
+ * the bytes the upstream sent, so a client that reads the upstream's own limit
+ * or refusal wording reads it unchanged (`refusalForCaller` is the two things
+ * it never sends on).
  *
  * One account serves a call, picked by the runtime's own order before this
- * runs, and a call is never moved to another account or another model: that is
- * the same rule as on the translating route.
+ * runs and kept for the session while it is healthy (the account pin), and a
+ * call is never moved to another account or another model: the same rule as on
+ * the translating route.
  *
- * Errors the handler raises (the network failing, the caller going away, a
- * stalled reader) are the handler's own, so this throws them: it records the
- * calls it finished and leaves the rest to its caller.
+ * What goes wrong before the reply starts (the network, the sign-in) is thrown
+ * to the handler, which answers 502 and records the call. After it starts, a
+ * broken reply is the upstream's to have broken: the connection is dropped,
+ * which a Codex client reads as a stream that ended early and retries, and
+ * nothing of ours is written into the middle of the upstream's frames.
  */
 export async function forwardResponsesToOpenAi(params: {
   req: IncomingMessage;
@@ -57,6 +68,9 @@ export async function forwardResponsesToOpenAi(params: {
   abort: ReturnType<typeof createIdleAbortScope>;
   out: StreamWriter;
   startedAt: number;
+  prompt: PromptSummary;
+  /** Told once the call is in the call log, so the handler does not record it a second time. */
+  onRecorded: () => void;
 }): Promise<void> {
   const { req, res, body, resolved, callingKey, abort, out } = params;
   const streaming = body.stream === true;
@@ -90,45 +104,123 @@ export async function forwardResponsesToOpenAi(params: {
     redirect: "error",
   });
 
+  const scanner = new ResponsesReplyScanner();
+  const record = (outcome: "ok" | "error" | "aborted") => {
+    recordProxyCall({
+      apiKey: callingKey,
+      resolved,
+      usage: scanner.usage(resolved.model),
+      outcome,
+      streaming,
+      startedAt: params.startedAt,
+      prompt: params.prompt,
+    });
+    params.onRecorded();
+    if (outcome === "ok") {
+      pinProfile(scopedResponsesSession(body, callingKey), resolved.profileId);
+    }
+  };
+
+  if (!upstream.ok) {
+    await relayRefusal({ upstream, res, out, resolved });
+    record("error");
+    return;
+  }
+
   res.statusCode = upstream.status;
   for (const [name, value] of upstream.headers.entries()) {
     if (isRelayedResponseHeader(name)) {
       res.setHeader(name, value);
     }
   }
+  if (upstreamBody.dropped.length > 0) {
+    res.setHeader(PROXY_UNSUPPORTED_HEADER, upstreamBody.dropped.join(","));
+  }
+  const isEventStream = (upstream.headers.get("content-type") ?? "").includes("text/event-stream");
+  if (isEventStream) {
+    res.setHeader("Cache-Control", "no-cache");
+  }
   res.flushHeaders?.();
 
-  const isEventStream = (upstream.headers.get("content-type") ?? "").includes("text/event-stream");
-  const scanner = new ResponsesReplyScanner();
   const decoder = new TextDecoder();
   let whole = "";
-  if (upstream.body) {
-    for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
-      out.onUpstreamEvent();
-      // Forward first, always: measurement never delays or alters the reply.
-      out.write(chunk);
-      const text = decoder.decode(chunk, { stream: true });
-      if (isEventStream) {
-        scanner.sse(text);
-      } else {
-        whole += text;
+  try {
+    if (upstream.body) {
+      for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
+        out.onUpstreamEvent();
+        // Forward first, always: measurement never delays or alters the reply.
+        out.write(chunk);
+        const text = decoder.decode(chunk, { stream: true });
+        if (isEventStream) {
+          scanner.sse(text);
+        } else {
+          whole += text;
+        }
+        // Between chunks, and never inside one.
+        out.checkpoint();
       }
-      // Between chunks, and never inside one.
-      out.checkpoint();
     }
+  } catch (error) {
+    // A reply the model completed is `ok` whatever happens to its delivery: the
+    // provider answered and billed (Codex closes the connection the moment it
+    // has `response.completed`, and that close can land before the upstream's
+    // own end).
+    if (scanner.ended === "answered") {
+      record("ok");
+      if (!res.destroyed) {
+        out.end();
+      }
+      return;
+    }
+    record(abort.signal.aborted || error instanceof StreamStalledError ? "aborted" : "error");
+    if (error instanceof StreamStalledError) {
+      throw error;
+    }
+    res.destroy();
+    return;
   }
   if (!isEventStream) {
     scanner.json(whole + decoder.decode());
   }
   out.end();
+  record(scanner.ended === "answered" ? "ok" : "error");
+}
 
-  recordProxyCall({
-    apiKey: callingKey,
-    resolved,
-    usage: scanner.usage(resolved.model),
-    outcome: upstream.ok && scanner.ended === "answered" ? "ok" : "error",
-    streaming,
-    startedAt: params.startedAt,
-    prompt: summariseResponsesPrompt(body, callingKey),
-  });
+/** The upstream's refusal, cleaned for the caller (`refusalForCaller`) and sent whole. */
+async function relayRefusal(params: {
+  upstream: Response;
+  res: ServerResponse;
+  out: StreamWriter;
+  resolved: ProtocolProxyModel;
+}): Promise<void> {
+  const { upstream, res, out, resolved } = params;
+  const decoder = new TextDecoder();
+  let text = "";
+  let bytes = 0;
+  if (upstream.body) {
+    for await (const chunk of upstream.body as AsyncIterable<Uint8Array>) {
+      bytes += chunk.length;
+      if (bytes > MAX_REFUSAL_BYTES) {
+        break;
+      }
+      text += decoder.decode(chunk, { stream: true });
+    }
+  }
+  // A refusal cut at the cap is not a JSON document any more: it is answered generically.
+  const contentType = bytes > MAX_REFUSAL_BYTES ? "" : (upstream.headers.get("content-type") ?? "");
+  const cleaned = refusalForCaller({ status: upstream.status, contentType, text: text + decoder.decode() });
+  if (cleaned.status !== upstream.status || cleaned.replaced) {
+    log.warn(`responses forward: upstream ${upstream.status} for ${resolved.id}, answered ${cleaned.status}`);
+  }
+  res.statusCode = cleaned.status;
+  for (const [name, value] of upstream.headers.entries()) {
+    if (isRelayedResponseHeader(name) && !(cleaned.replaced && name.toLowerCase() === "content-type")) {
+      res.setHeader(name, value);
+    }
+  }
+  if (cleaned.replaced) {
+    res.setHeader("content-type", "application/json");
+  }
+  out.write(cleaned.text);
+  out.end();
 }
