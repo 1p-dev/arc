@@ -161,7 +161,9 @@ describe("arc teams through the registered tools and the session store", () => {
       status: "error",
       error: expect.stringContaining(`${UI} is already a division in this tree, led by ${secondKey}`),
     });
-    expect(taken.error).toContain(`To add a manager to ${UI}, start or move a session into it with role manager, from a manager above ${secondKey}`);
+    expect(taken.error).toContain(
+      `To add a manager to ${UI}, start or move a session into it with role manager, from a manager above ${secondKey}`,
+    );
     expect(taken.error).toContain("To found a new division instead, use an id that no division here has.");
     expect(taken.error).not.toMatch(/Mint another id/i);
 

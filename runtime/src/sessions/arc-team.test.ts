@@ -500,7 +500,9 @@ describe("the refusal of an id the tree already has", () => {
 
   it("names the two ways forward and never advises minting another id to a caller who meant to add a manager", () => {
     expect(text).toContain("team-ui is already a division in this tree, led by " + UI);
-    expect(text).toContain("To add a manager to team-ui, start or move a session into it with role manager, from a manager above " + UI);
+    expect(text).toContain(
+      `To add a manager to team-ui, start or move a session into it with role manager, from a manager above ${UI}`,
+    );
     expect(text).toContain("To found a new division instead, use an id that no division here has.");
     expect(text).not.toMatch(/Mint another id/i);
   });
