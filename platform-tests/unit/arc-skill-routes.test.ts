@@ -284,10 +284,13 @@ describe("arc skill routes", () => {
     // Checked against the move rule (runtime/src/sessions/arc-move.ts) after the founding fix 9c84417004:
     // a session's own division and the one it leads are the same id, and a founding move of a worker is
     // refused unless it names the manager's role.
-    it("moves a running session into the new manager's division, and founds one for any other id", () => {
+    // Skills run B (2026-11-17): a move naming the writers' own division was refused as founding a new one.
+    it("moves a running session into the new manager's division or one that exists, and founds one for a new id", () => {
       pins(
         "skill-data/arc-reorg",
-        "the session by `label` and the manager as `under`, and the session joins `under`'s division. Any other id as `arcDivision`, with `role` set to `manager`, founds a division the moved session leads",
+        "the session by `label` and the manager as `under`, and the session joins `under`'s division.",
+        "A division that exists, named as `arcDivision` with `under` left out, takes it in under its manager.",
+        "A new id as `arcDivision`, with `role` set to `manager`, founds a division the moved session leads",
         "the fewest levels are the default, and whoever adds one journals the reason",
       );
     });
@@ -319,7 +322,10 @@ describe("arc skill routes", () => {
         "skill-data/arc-recovery",
         "**A stop is a message; a halt is the brake.**",
         "**A stop goes only to sessions that are `running` or `queued`,**",
-        "**The halt is `oc_subagents` with `kill`, alone:**",
+        "**The halt is `oc_subagents` with `kill`, on its own call:**",
+        // Skills run B (2026-11-17): a kill alone leaves the reports working for the replacement.
+        "with `alone: true` that session only",
+        "Halt it with `alone: true` when the sessions below it are to carry on, and start the new one straight after",
       );
     });
 
