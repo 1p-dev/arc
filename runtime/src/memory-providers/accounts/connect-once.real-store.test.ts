@@ -121,15 +121,16 @@ describe("connecting a space from an account while a plain Fold source reaches i
     const project = createProject({ name: "Launches" });
     const { source } = await plainSource(project.id);
     const account = await foldAccount();
-    const refused = await connectMemory({ account: account.id, space: SPACE, projects: [project.id] }).catch(
-      (error: unknown) => error as Error,
-    );
+    let refusal = "";
+    await connectMemory({ account: account.id, space: SPACE, projects: [project.id] }).catch((error: Error) => {
+      refusal = error.message;
+    });
 
     const [space] = await listMemoryAccountSpaces(account.id);
     expect(space?.connectedHere).toEqual([
-      expect.objectContaining({ sourceId: source.id, manual: true, refusal: refused.message }),
+      expect.objectContaining({ sourceId: source.id, manual: true, refusal }),
     ]);
-    expect(refused.message).toContain(`fold_sources action=delete id=${source.id}`);
+    expect(refusal).toContain(`fold_sources action=delete id=${source.id}`);
   });
 });
 

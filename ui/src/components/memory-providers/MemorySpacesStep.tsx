@@ -14,6 +14,7 @@ import {
   type AccountSpace,
   type MemoryAccess,
   type MemoryAccount,
+  type SpaceTwin,
 } from "@/gateway/memoryAccountsApi";
 import { billingCanCost } from "@/lib/billingPhrase";
 import { cn } from "@/lib/utils";

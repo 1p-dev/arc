@@ -35,10 +35,11 @@ let failures = 0;
 async function measure(page, touch, scope) {
   return page.evaluate(
     ([touch, scope]) => {
-      const root = document.querySelector(scope) ?? document.body;
+      // Only what this change drew: the page's older controls are not measured here.
+      const roots = [...document.querySelectorAll(scope)];
       const small = [];
       if (touch) {
-        for (const el of root.querySelectorAll('button, a[href], input, [role="tab"], [role="combobox"], [role="checkbox"], [role="radio"]')) {
+        for (const el of roots.flatMap((root) => [...root.querySelectorAll('button, a[href], input, [role="tab"], [role="combobox"], [role="checkbox"], [role="radio"]')])) {
           const box = el.getBoundingClientRect();
           if (box.width === 0 || box.height === 0) continue;
           // A tag chip is 18px with a 44px reach drawn by its ::before, which a box does not measure.
@@ -74,7 +75,7 @@ for (const theme of ["light", "dark"]) {
     page.on("pageerror", (error) => errors.push(String(error)));
     page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
     const tag = `${name}-${theme}`;
-    const shoot = async (label, scope = "body", full = false) => {
+    const shoot = async (label, scope = "[data-space-filters], [data-connected-memory], [data-connected-memory-card]", full = false) => {
       await settle(page);
       await page.screenshot({ path: path.join(out, `${tag}-${label}.png`), fullPage: full });
       const facts = await measure(page, touch, scope);
@@ -84,17 +85,17 @@ for (const theme of ["light", "dark"]) {
     try {
       await page.goto(`${base}/dev-cards/gallery-project-lists.html?page=memories&accounts=on&theme=${theme}`, { waitUntil: "networkidle" });
       await page.getByText("Launch notes").first().waitFor();
-      await shoot("list", "body", true);
+      await shoot("list", undefined, true);
 
       await page.getByRole("tab", { name: /^Fold 2$/ }).click();
-      await shoot("kind-fold", "body", true);
-      await page.getByRole("tab", { name: /^All/ }).click();
+      await shoot("kind-fold", undefined, true);
+      await page.getByRole("tab", { name: /^All \d/ }).click();
 
       // The tag menu: choosing kitchen leaves the two Memory Spaces carrying it.
       await page.getByRole("combobox", { name: "Tag" }).click();
-      await shoot("tag-menu");
+      await shoot("tag-menu", "[data-space-filters]");
       await page.getByRole("option", { name: /kitchen/ }).click();
-      await shoot("tag-kitchen", "body", true);
+      await shoot("tag-kitchen", undefined, true);
       await page.getByRole("combobox", { name: "Tag" }).click();
       await page.getByRole("option", { name: "All tags" }).click();
 

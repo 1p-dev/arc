@@ -31,12 +31,12 @@ export function MemorySpaceFilters({
     <div className="-mx-0.5 flex items-center gap-2 overflow-x-auto px-0.5 py-0.5" data-space-filters>
       {byKind ? (
         <Tabs value={kind} onValueChange={onKind} className="shrink-0">
-          <TabsList className="h-8 p-0.5 [@media(pointer:coarse)]:h-11" aria-label="Kind of memory space">
-            <TabsTrigger value={ALL} className="px-2 py-1 text-xs sm:px-3 [@media(pointer:coarse)]:h-9">
+          <TabsList className="h-8 p-0.5 [@media(pointer:coarse)]:h-12" aria-label="Kind of memory space">
+            <TabsTrigger value={ALL} className="px-2 py-1 text-xs sm:px-3 [@media(pointer:coarse)]:h-11">
               All <span className="ml-1 tabular-nums text-muted-foreground">{allCount}</span>
             </TabsTrigger>
             {kinds.map((option) => (
-              <TabsTrigger key={option.kind} value={option.kind} className="whitespace-nowrap px-2 py-1 text-xs sm:px-3 [@media(pointer:coarse)]:h-9">
+              <TabsTrigger key={option.kind} value={option.kind} className="whitespace-nowrap px-2 py-1 text-xs sm:px-3 [@media(pointer:coarse)]:h-11">
                 {option.kind} <span className="ml-1 tabular-nums text-muted-foreground">{option.count}</span>
               </TabsTrigger>
             ))}
