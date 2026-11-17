@@ -42,7 +42,7 @@ import { workspaceGet } from "../workspaces/manager.js";
 import { listSharesForAgent, getShare } from "../workspaces/sandbox.js";
 import { FoldClient, getFoldClient, type FoldSearchResult } from "./fold-client.js";
 import { FOLD_EMBEDDING_UNAVAILABLE_MESSAGE, isFoldEmbeddingUnavailableError } from "./fold-embedding-outage.js";
-import { resolveFoldEndpointCredential } from "./fold-endpoint-credentials.js";
+import { resolveFoldEndpointCredentialForUrl } from "./fold-endpoint-credentials.js";
 import { listMemorySystems, getMemorySystem, inboxPath, type MemorySystemRow } from "./memory-systems.js";
 
 // ── Limits ───────────────────────────────────────────────────────────
@@ -147,14 +147,15 @@ export function indexedRootForSystem(row: MemorySystemRow): string {
 // ── Fold client resolution (host-side; creds never enter the jail) ──
 
 /** Client for a system's fold binding: dedicated endpoint when the row names
- *  one (mirrors context-sources getClientForSource), else the global client. */
-async function clientForSystem(row: MemorySystemRow): Promise<FoldClient | null> {
+ *  one (mirrors context-sources getClientForSource), else the global client.
+ *  A token goes only to an endpoint this instance registers, with the token
+ *  registered for it: an agent's `memory_system_register` sets the row's
+ *  address and token variable, and reading that variable for any address
+ *  would send any process secret to a host the agent named. */
+export async function clientForSystem(row: MemorySystemRow): Promise<FoldClient | null> {
   if (row.fold_endpoint_url && row.fold_token_var) {
     const url = row.fold_endpoint_url.replace(/\/+$/, "");
-    const credential = await resolveFoldEndpointCredential({
-      url,
-      tokenVar: row.fold_token_var,
-    });
+    const credential = await resolveFoldEndpointCredentialForUrl(url);
     return credential ? new FoldClient(url, credential.token) : null;
   }
   return await getFoldClient();
