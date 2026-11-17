@@ -6,6 +6,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { parseBooleanValue } from "../utils/boolean.js";
 import { parseVaultMaterialDirName, vaultMaterialSweepRoots, type VaultMaterialDirName } from "./material-dirs.js";
+import { tryLockDirectory, type DirectoryLockResult } from "./material-lock.js";
 import { scanProcessesForMaterialDirs, type ProcessScan } from "./material-proc-scan.js";
 
 /** How often the gateway looks, besides once at boot. A key file should not outlive its launcher by long. */
@@ -78,6 +79,8 @@ export type VaultMaterialSweepDeps = {
   deviceOf?: (stats: fs.Stats) => number;
   /** The process table, so a test can build a small one. */
   procRoot?: string;
+  /** Tries the directory's lock on its open descriptor (see `material-lock.ts`), so a test can decide who holds it. */
+  lockDirectory?: (fd: number) => Promise<DirectoryLockResult>;
 };
 
 type Context = {
@@ -89,9 +92,13 @@ type Context = {
   isPidAlive: (pid: number) => boolean;
   deviceOf: (stats: fs.Stats) => number;
   procRoot: string | undefined;
+  lockDirectory: (fd: number) => Promise<DirectoryLockResult>;
 };
 
-/** A directory that is the helper's, ours, and whose launcher is not running: what is left is whether anything else uses it. */
+/**
+ * A directory that is the helper's, ours, whose launcher is not running and whose lock nobody holds: what is left is
+ * whether anything else uses it. The handle holds the lock the sweep took, until the run closes it after the removal.
+ */
 type Candidate = {
   entryName: string;
   name: VaultMaterialDirName;
@@ -139,14 +146,15 @@ function launcherIsRunning(name: VaultMaterialDirName, stats: fs.Stats, context:
   return context.nowMs - Math.max(stats.mtimeMs, stats.ctimeMs) <= context.prePidMaxAgeMs;
 }
 
-let lastWarnedAtMs = 0;
+const lastWarnedAtMs = new Map<string, number>();
 
-function warnOncePerHour(fields: Record<string, unknown>, message: string): void {
+/** One warning an hour for each thing that stays true, so one does not hide another. */
+function warnOncePerHour(kind: string, fields: Record<string, unknown>, message: string): void {
   const now = Date.now();
-  if (now - lastWarnedAtMs < REPEAT_WARNING_MS) {
+  if (now - (lastWarnedAtMs.get(kind) ?? 0) < REPEAT_WARNING_MS) {
     return;
   }
-  lastWarnedAtMs = now;
+  lastWarnedAtMs.set(kind, now);
   log.warn({ evt: "vault-material-sweep", ...fields }, message);
 }
 
@@ -214,7 +222,27 @@ async function removeCandidate(
   }
 }
 
-/** Opens the directory and decides what can be decided without looking at other processes: whose it is and whether its launcher runs. */
+/**
+ * Tries the directory's lock, which the helper holds for as long as the launcher or the command it started uses the
+ * directory (see `material-lock.ts`). A held lock always means keep: it is the one signal that survives a launcher
+ * killed in another pid namespace, and a command that hides what it holds. A lock this takes stays taken on the
+ * candidate's handle, so the directory is the sweep's alone until the run closes it. A directory from a helper that
+ * did not yet put the pid in its name has no lock to try, and one the lock cannot be tried on is judged as before,
+ * by the process scan.
+ */
+async function lockIsHeld(handle: FileHandle, context: Context): Promise<boolean> {
+  const outcome = await context.lockDirectory(handle.fd);
+  if (outcome === "unknown") {
+    warnOncePerHour(
+      "lock-unknown",
+      {},
+      "could not try the key-file directories' locks (the flock tool is missing or failed); the process scan alone decides",
+    );
+  }
+  return outcome === "held";
+}
+
+/** Opens the directory and decides what can be decided without looking at other processes: whose it is, whether its launcher runs and whether its lock is held. */
 async function openCandidate(
   root: string,
   entryName: string,
@@ -243,6 +271,8 @@ async function openCandidate(
     if (stats.uid !== context.uid || context.deviceOf(stats) !== rootDevice) {
       result.skipped += 1;
     } else if (launcherIsRunning(name, stats, context)) {
+      result.kept += 1;
+    } else if (name.kind === "launcher-pid" && (await lockIsHeld(handle, context))) {
       result.kept += 1;
     } else {
       keep = true;
@@ -337,6 +367,7 @@ async function judgeCandidates(
   if (!scan?.complete) {
     result.unverified += candidates.length;
     warnOncePerHour(
+      "unverified",
       { unverified: candidates.length },
       "left stale-looking key-file directories alone: the process table could not be read in full (no /proc, hidepid, a failed read, or too slow), so it cannot be said that nothing uses them",
     );
@@ -373,6 +404,10 @@ async function judgeCandidates(
  * - whose launcher is not running: its pid in the name is dead, or a directory
  *   with no pid in its name is a day old and no `player-one-vault file` launcher
  *   is running at all;
+ * - whose lock nobody holds: the helper holds an `flock` on its directory while the
+ *   launcher or its command runs (see `material-lock.ts`), and a held lock keeps the
+ *   directory before anything else is looked at. A free lock proves nothing on its own
+ *   (an old helper never takes one), so the rest still has to pass;
  * - and no process it can see has a descriptor on it, a mapping of it, or its name
  *   in its environment or arguments, and none is in the launcher's process group or
  *   session (the command the launcher started outlives a launcher that was killed),
@@ -407,6 +442,7 @@ export async function sweepStaleVaultMaterialDirs(
     isPidAlive: deps.isPidAlive ?? pidIsAlive,
     deviceOf: deps.deviceOf ?? ((stats) => stats.dev),
     procRoot: deps.procRoot,
+    lockDirectory: deps.lockDirectory ?? ((fd) => tryLockDirectory(fd)),
   };
   const candidates: Candidate[] = [];
   let unseenProcesses = 0;
