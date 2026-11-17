@@ -220,7 +220,8 @@ export async function followArcMove(
  * record of its own: its parent is wherever its lead sits, so this finds the
  * session that leads it in the caller's arc and moves that one, and everything
  * inside comes along untouched. A division whose lead is not a live session is
- * moved on ARC.md alone, which this does not touch.
+ * moved by the "reports to" line in its own README in the arc-repo (arc-record,
+ * arc-reorg), which this does not touch.
  */
 export async function runTeammateReparent(
   input: Record<string, unknown>,
@@ -243,7 +244,7 @@ export async function runTeammateReparent(
   if (!lead) {
     return {
       status: "no_division_lead",
-      error: `No session leads ${division} in this arc, so there is no one to move. Change its parent on ARC.md.`,
+      error: `No session leads ${division} in this arc, so there is no one to move. Change the "reports to" line in its own README instead.`,
     };
   }
   return await runTeammateMove({ sessionKey: lead, under: input.under }, options, idempotencyKey);

@@ -36,7 +36,6 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { normalizeLegacySkillId } from "../../../canon/legacy-names.js";
 import { logDebug } from "../../../logger.js";
 import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import { loadSkill } from "../../../sessions/session-skill-state.js";
@@ -46,7 +45,7 @@ import { formatResolvedSkillSource } from "../output.js";
 import { readSkillLinks } from "../pairings/links.js";
 import type { ResolvePrefixHeldSkills } from "../prefix-held.js";
 import { projectSkillScope, readScopeVisibility } from "../project-skill-scope.js";
-import { RENAMED_SKILLS } from "../renamed-skills.js";
+import { currentSkillName } from "../renamed-skills.js";
 import {
   describeSkillLookup,
   isSkillName,
@@ -520,9 +519,7 @@ export function createSkillsLoadTool(
    */
   const resolveRequested = async (requested: string, sessionKey: string) => {
     const hit = await resolveOne(requested, sessionKey);
-    const product = normalizeLegacySkillId(requested);
-    // An own key only: a name such as "constructor" is no rename.
-    const current = (Object.hasOwn(RENAMED_SKILLS, product) ? RENAMED_SKILLS[product] : undefined) ?? product;
+    const current = currentSkillName(requested);
     if (hit || current === requested) {
       return { name: requested, hit };
     }

@@ -15,7 +15,15 @@
  * in `runtime/scripts/build-skills-index.mjs` and `sync.ts`; this map only says
  * where each one went. `renamed-skills.test.ts` pins every successor to the
  * shipped bundle and every old name to its absence from it.
+ *
+ * The boot migration runs once per installation, so a name added here later
+ * reaches an installation that has run it through the readers alone:
+ * `skills_load`, a pin or a `teammate` start's `skills` (`pins-loaded.ts`),
+ * and the skills a session already holds (`heldSkillsNow`, read by the prompt
+ * each turn).
  */
+
+import { normalizeLegacySkillId } from "../../canon/legacy-names.js";
 
 /** The catalogue skill skills-sync generates into the managed tree at every boot. */
 export const SKILL_CATALOGUE = "skill-catalogue";
@@ -63,4 +71,50 @@ export const RENAMED_SKILLS: Readonly<Record<string, string>> = {
   "execution-shape-gate": "work-router", // fb226e0852: its whole body moved into work-router
   healthcheck: "host-hardening", // f09c00d611: renamed, as it audits and hardens the host
   "voice-setup": "voice-router", // voice-routing phase 2: the one voice skill, taught with the voice tool
+  // Arc's protocol skills rewritten in three tiers (private-repo 1p/tasks/arc-skills-in-three-tiers.md),
+  // shipped in 4.0.35: eighteen became ten, and each retired name goes to the skill that holds its part now, so
+  // a session pinned to one, a start naming one and a load of one keep working. They expire after two releases:
+  // remove these ten once 4.0.37 has shipped.
+  "arc-overview": "arc-router",
+  "arc-worker": "arc-common",
+  "arc-hand-down": "arc-manager",
+  "arc-stopping": "arc-recovery",
+  "arc-new-team": "arc-reorg",
+  "arc-clone-division": "arc-reorg",
+  "arc-close-team": "arc-reorg",
+  "arc-repository": "arc-record",
+  "arc-deep-dive": "arc-common",
+  "arc-ombudsman": "arc-review",
 };
+
+/**
+ * The name a skill ships under now: the product's rename (canon
+ * `legacy-names.ts`), then the skill's own (`RENAMED_SKILLS`). Any other name
+ * comes back as it is. Callers read it only on a miss, since an operator's own
+ * skill under an old name still wins.
+ */
+export function currentSkillName(name: string): string {
+  const product = normalizeLegacySkillId(name);
+  // An own key only: a name such as "constructor" is no rename.
+  return (Object.hasOwn(RENAMED_SKILLS, product) ? RENAMED_SKILLS[product] : undefined) ?? product;
+}
+
+/**
+ * The skills a session holds (`loadedSkills`), as the prompt should give them:
+ * a held name nothing answers to any more becomes the name it ships under now,
+ * and a duplicate that makes is dropped, so a session pinned to a retired name
+ * and to its successor gets the successor once. Only a renamed name is looked
+ * up, so a turn pays nothing for the rest.
+ */
+export async function heldSkillsNow(
+  names: readonly string[],
+  resolves: (name: string) => Promise<boolean>,
+): Promise<string[]> {
+  const now = await Promise.all(
+    names.map(async (name) => {
+      const current = currentSkillName(name);
+      return current === name || (await resolves(name)) ? name : current;
+    }),
+  );
+  return [...new Set(now)];
+}

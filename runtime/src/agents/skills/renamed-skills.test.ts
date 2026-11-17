@@ -11,7 +11,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolvePlayerOneBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { AGENT_SKILL_ROLES } from "./agent-skill-role.js";
-import { GENERATED_SKILLS, RENAMED_SKILLS, RETIRED_SKILL_CATALOGUES, SKILL_CATALOGUE } from "./renamed-skills.js";
+import {
+  currentSkillName,
+  GENERATED_SKILLS,
+  heldSkillsNow,
+  RENAMED_SKILLS,
+  RETIRED_SKILL_CATALOGUES,
+  SKILL_CATALOGUE,
+} from "./renamed-skills.js";
 
 const bundle = resolvePlayerOneBundledContentDir("");
 const shipped = (name: string) =>
@@ -35,5 +42,30 @@ describe("RENAMED_SKILLS", () => {
     for (const name of RETIRED_SKILL_CATALOGUES) {
       expect(RENAMED_SKILLS[name]).toBe(SKILL_CATALOGUE);
     }
+  });
+});
+
+// The readers an installation that has run the boot migration still has: a load, a pin and the prompt.
+describe("the name a skill ships under now", () => {
+  it("is the product's rename, then the skill's own, and any other name as it is", () => {
+    expect(currentSkillName("rider-router")).toBe("sidekick-router");
+    expect(currentSkillName("arc-worker")).toBe("arc-common");
+    expect(currentSkillName("arc-common")).toBe("arc-common");
+    expect(currentSkillName("constructor")).toBe("constructor");
+  });
+
+  it("gives a held retired name as its successor only when nothing answers to it, and each skill once", async () => {
+    const nothing = async () => false;
+    expect(await heldSkillsNow(["arc-worker", "arc-common", "arc-deep-dive"], nothing)).toEqual(["arc-common"]);
+    expect(await heldSkillsNow(["arc-worker"], async (name) => name === "arc-worker")).toEqual(["arc-worker"]);
+  });
+
+  it("looks up only a renamed name, so a turn pays nothing for the rest", async () => {
+    const asked: string[] = [];
+    await heldSkillsNow(["nano-loop", "arc-worker", "arc-manager"], async (name) => {
+      asked.push(name);
+      return false;
+    });
+    expect(asked).toEqual(["arc-worker"]);
   });
 });

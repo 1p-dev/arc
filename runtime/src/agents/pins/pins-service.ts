@@ -207,7 +207,10 @@ async function addCounted(
     if (!skill.ok) {
       return skill;
     }
-    skills.push(skill);
+    // A retired name and its successor in one start are one skill.
+    if (!skills.some((held) => held.name === skill.name)) {
+      skills.push(skill);
+    }
   }
   const held = entry.loadedSkills ?? [];
   const fresh = [...weighed.fresh, ...skills.filter((skill) => !held.includes(skill.name)).map((skill) => skill.size)];

@@ -375,9 +375,13 @@ describe("teammate action=move", () => {
       } as SessionEntry);
       sessionIndexSetLineage(SUB, { leadKey: A, rootKey: TOP, depth: 2 });
       expect((await move(TOP, { action: "reparent", arcDivision: "div-a", under: SUB })).status).toBe("cycle");
-      expect((await move(TOP, { action: "reparent", arcDivision: "div-gone", under: B })).status).toBe(
-        "no_division_lead",
-      );
+      // A division's place is the "reports to" line of its own README, not ARC.md (1p/plans/arc).
+      const gone = await move(TOP, { action: "reparent", arcDivision: "div-gone", under: B });
+      expect(gone).toMatchObject({
+        status: "no_division_lead",
+        error: expect.stringContaining('Change the "reports to" line in its own README'),
+      });
+      expect(JSON.stringify(gone)).not.toContain("ARC.md");
       expect(row(A)?.reportsTo).toBe(TOP);
     });
   });

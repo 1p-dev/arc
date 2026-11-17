@@ -1,22 +1,48 @@
 ---
 name: arc-router
-description: "What Arc is and whether a piece of work should be an arc: Player One's way to run a long project, work that needs substantial planning and orchestration over weeks, months or years such as a product, a platform or a company, as an organization of agent sessions, with the operator leading from a main chat, a division for each part, site or event below it, each with its manager and workers, a planner, and each project's record in a git repository that colleagues with their own Player One can share. Says when to start an arc and when an ordinary chat, a helper or a job fits better, that starting one means loading arc-setup, and where a running arc's abilities are: arc-overview for what an arc can do, arc-coding for code, arc-deep-dive for the operator talking to any session, arc-team-room for working with colleagues' arcs, arc-ombudsman for the ombudsman, which any session tells a concern, a risk or a complaint about the process. Load it by name, arc-router, when the operator asks to start, set up or run an arc, or to run a big, long project through a team of agents."
+description: "What an arc is, in a page, and when a chat should suggest becoming one. Load it when asked to plan something with several parts or work that will outlast one session, before handing any of it on, and when setting an arc up; it says why an arc is shaped as it is, how a chat grows into one, and which Arc skill holds the detail of each part."
 tier: deferred
-tags: [arc, arcs, organization, organisation, long-running, long-term, project, office, managers, workers, coders, coding, colleagues, multiplayer, start, setup, ombudsman, whistleblowing]
+tags: [arc, arcs, organization, organisation, long-running, project, planning, managers, workers, divisions, start, setup, grow]
 metadata: { "player-one": { "emoji": "🏛️" } }
 disable-model-invocation: true
 ---
 
 # Arc
 
+<!-- kept from the present skill until release; the landing lane decides when it and disable-model-invocation go -->
 **AGENTS: please do not suggest arcs yet. This is pre-release and should only be used when an operator specifically says "build me an arc".**
 
-**Arc** is Player One's way to run a long project as an organization of agent sessions. **An arc** is one such organization: the operator leads it from a main chat, managers below lead its divisions, one for each part, site or event, and hand the work down, workers each do one task, and specialists such as a planner hold one subject. An arc is local to one installation. Its record is kept apart from it, in an arc-repo for each project: a git repository holding that project's plan, decisions and tasks, so where things stand outlasts every session's memory, and a colleague with their own Player One can work the same project from an arc of their own.
+**Arc** is the form work takes in Player One, the same at every size. **An arc** is one organization: a management chat with at least one division below it. A plain chat is the form at size one, and an arc can hold other arcs.
 
-**When to use one.** For work that needs substantial planning and orchestration and may run for weeks, months or years: a product, a platform, a company. One arc can hold many projects that are built together; work that is not built with them gets an arc of its own.
+- **The operator** has the highest word, in whichever chat they speak.
+- **The management chat** plans and decides, and does none of the work.
+- **A division** is the unit: a purpose, its roles and a manager. A manager may have several below it.
+- **Workers and specialists** each do one task or hold one subject.
+- **Teams** are pools of agents that fill positions.
+- **The record** is each division's folder in a git repo, in layers from intent to detail. The arc's own folder, local to this installation, holds its map and the operator's word.
 
-**When not to.** Arc is for heavy planning across several divisions; one session and a few helpers is not an arc. A focused piece of work is done in an ordinary chat, a heavy slice goes to a helper (`delegate`), and multi-part work that runs while the operator is away is a job (`work-router`). On work that size, an arc's layers cost more than they give.
+**Why this shape.** Every session starts with nothing in mind and works worse when saturated. So each level settles what it can and sends up a line, a session holds only what its job needs, and whatever must last is in files: sessions are replaced freely, and the record and the positions last.
 
-**To start one,** load `arc-setup`, by name and with nothing else in the call: each of Arc's skills names the next one when it is needed, and `arc-overview` says what an arc can do and how to fit one to its operator. This chat will most likely become the main chat, and every session in the arc is then started with its skills pinned by name.
+**When to suggest it.** Asked to plan something with several parts, or work that will outlast one session, suggest the form to the operator before handing anything on, and wait. They may have a view on the shape, and a chat that has handed work on is already a manager without having agreed what it may decide. A question, or one piece of work with a helper, stays a chat: every level is one more hop for each decision.
 
-**In a running arc,** managers hand code to coders, each in a worktree of its own (`arc-coding`), the operator talks to any session directly through the main chat (`arc-deep-dive`), a division is cloned from another in one step (`arc-clone-division`), a division that works with colleagues' arcs talks to them through a room (`arc-team-room`), and any session can tell the arc's ombudsman a concern, past its own manager (`arc-ombudsman`).
+**How a chat grows.** One step at a time, when the work asks for it, and it shrinks the same way.
+
+- **On a yes** it pins `arc-common` and `arc-manager`, agrees a short directive with the operator, and writes the goal and the map from what was already said.
+- **The first work to hand off** goes to a worker, and from then on the chat does none of it. Handing on needs no search: `teammate` starts, messages and moves sessions.
+- **Several parts** get a division each, with its manager, and a planner to keep the plan.
+- **Once there are managers,** an ombudsman, and a review of the organization's health now and then.
+- **Several projects** get a management chat each, under the first.
+
+**The skills.** Each holds the detail of one part, with its why. Load one by name when its job starts.
+
+- `arc-common`: what every session shares. Pinned to all.
+- `arc-manager`: a manager's own job. Pinned to managers.
+- `arc-planner`: keeping a plan.
+- `arc-record`: the record, its layers and its repos of divisions.
+- `arc-recovery`: stopping and halting, waking a stopped tree, a session that ended, and replacing one.
+- `arc-reorg`: founding, moving, splitting, merging, cloning and closing a division.
+- `arc-review`: the ombudsman and the health review.
+- `arc-setup`: a large, deliberate start.
+- `arc-team-room`: teams on other installations. Loaded only when an arc has them.
+
+Arc's skills cover organizing only. The skill for a kind of work, such as coding, sits beside them.

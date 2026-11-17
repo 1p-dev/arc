@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearConfigCache, writeConfigFile, type PlayerOneConfig } from "../../config/config.js";
+import { clearConfigCache, loadConfig, writeConfigFile, type PlayerOneConfig } from "../../config/config.js";
 import { SessionStore, type SessionEntry } from "../../config/sessions.js";
 import { resolveDefaultSessionStorePath } from "../../config/sessions/paths.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
@@ -14,7 +14,10 @@ import { livePromptCarried } from "../skills/prompt-carried.js";
 import { clearWorkspaceSkillScanCache, resetSearchIndexForTest } from "../skills/sync.js";
 import { createSkillsLoadTool } from "../skills/tools/load-tool.js";
 import { resolveSkillVisibilityFromInputs } from "../skills/visibility.js";
+import { loadSkill } from "../../sessions/session-skill-state.js";
+import { OPERATOR_PINNER } from "../../sessions/session-pins.js";
 import { createPinsHandlers, PINS_RPC_METHODS as M } from "./pins-rpc.js";
+import { pinHandOver } from "./pins-service.js";
 
 /**
  * A skill reaches the model's window once (operator, 2026-11-11).
@@ -351,6 +354,57 @@ describe("a pinned skill reaches the chat once", () => {
       expect(loaded).toContain("# arc-common body");
       const next = await startRun(chat);
       expect(next.copies("arc-common")).toBe(1);
+    });
+  });
+
+  // Arc's skills rewritten in three tiers (2026-11-17): eighteen became ten, and a session pinned to a retired
+  // name, or a start that names one, gets the skill that holds its part now (RENAMED_SKILLS), still once.
+  describe("a retired skill's name", () => {
+    const held = () => SessionStore.get(storePath, KEY)?.loadedSkills;
+
+    it("pinned now pins the skill it became, and nothing more beside that skill", async () => {
+      await pin("arc-common");
+      await pin("arc-worker");
+
+      expect(held()).toEqual(["arc-common"]);
+    });
+
+    it("named beside its successor by a start pins one skill", async () => {
+      const ctx = { cfg: loadConfig(), sessionKey: KEY, self: false, pinnedBy: OPERATOR_PINNER, ownerRuns: false, now: 1 };
+
+      const added = await pinHandOver(ctx, { skills: ["arc-worker", "arc-common", "arc-deep-dive"] });
+
+      expect(added, JSON.stringify(added)).toMatchObject({ ok: true });
+      expect(held()).toEqual(["arc-common"]);
+    });
+
+    it("held from before the rename is given as the skill it became, and a load of that skill sends nothing more", async () => {
+      await loadSkill("main", KEY, "arc-worker");
+      const chat: Chat = { results: [] };
+
+      const run = await startRun(chat);
+      expect(run.prompt.has("arc-worker")).toBe(false);
+      expect(run.copies("arc-common")).toBe(1);
+      const loaded = await run.load({ skill: "arc-common" });
+      expect(loaded).not.toContain("# arc-common body");
+      expect(run.copies("arc-common")).toBe(1);
+    });
+
+    it("held beside its successor gives the successor once", async () => {
+      await loadSkill("main", KEY, "arc-worker");
+      await loadSkill("main", KEY, "arc-common");
+
+      const run = await startRun({ results: [] });
+
+      expect([...run.prompt]).toEqual(["arc-common"]);
+    });
+
+    it("is the operator's own skill while one still answers to it", async () => {
+      place("arc-worker");
+      await pin("arc-worker");
+
+      expect(held()).toEqual(["arc-worker"]);
+      expect((await startRun({ results: [] })).prompt.has("arc-worker")).toBe(true);
     });
   });
 });

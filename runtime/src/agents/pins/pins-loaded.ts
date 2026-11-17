@@ -7,12 +7,12 @@
  * `attachTools`, `tools_load`'s gates and write, clamped to the target
  * agent's policy. The pin itself only records who and when.
  */
-import { normalizeLegacySkillId } from "../../canon/legacy-names.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { loadedPinId, type PinnedBy, type SessionPin, withoutPin, withPin } from "../../sessions/session-pins.js";
 import { loadSkill, unloadSkill } from "../../sessions/session-skill-state.js";
 import { renderForceLoadedSkill } from "../prompt/skills-sections.js";
+import { currentSkillName } from "../skills/renamed-skills.js";
 import { resolveSkillWithContext } from "../skills/resolution.js";
 import { isSkillName } from "../skills/skill-name.js";
 import { discoverWorkspaceSkills } from "../skills/sync.js";
@@ -76,8 +76,9 @@ export async function resolveSkillPin(
   requested: string,
 ): Promise<{ ok: true; name: string; size: PinSize } | PinsRefusal> {
   const context = skillContext(ctx, entry);
-  // A shipped skill named by its id from before a rename is read as the id it ships under now.
-  for (const name of isSkillName(requested) ? new Set([requested, normalizeLegacySkillId(requested)]) : []) {
+  // A shipped skill named by its id from before a rename (the product's or its own, `RENAMED_SKILLS`) is read as
+  // the id it ships under now, when nothing answers to the old one.
+  for (const name of isSkillName(requested) ? new Set([requested, currentSkillName(requested)]) : []) {
     const bytes = await skillBytes(name, context);
     if (bytes !== undefined) {
       return { ok: true, name, size: { id: loadedPinId("skill", name), label: `skill ${name}`, bytes } };
