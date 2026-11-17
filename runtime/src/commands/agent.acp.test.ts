@@ -661,8 +661,9 @@ describe("agentCommand ACP runtime routing", () => {
   // the closed line, and the spawn's relay then told it an empty "claude run
   // completed." for the cut turn. The relay is real here; its delivery is mocked.
   describe("the spawn's relay to the harness's manager", () => {
-    const relayed = () => deliverSystemSessionInputMock.mock.calls.map((call) => call[0] as { input: { text: string } });
-    async function runUnderSpawnRelay(turn: () => Promise<void>) {
+    const relayed = () =>
+      deliverSystemSessionInputMock.mock.calls.map((call) => call[0] as { input: { text: string } });
+    async function runUnderSpawnRelay(turn: () => Promise<unknown>) {
       const relay = startAcpSpawnParentStreamRelay({
         runId: "acp-spawn-run",
         parentSessionKey: "agent:pip:main",
@@ -688,6 +689,21 @@ describe("agentCommand ACP runtime routing", () => {
         // The control plane reports the turn cancelled (`endSessionWork`, `cancelTurnForStop`).
         mockAcpManager({ cancelled: true, runTurn: async () => {} });
         await runUnderSpawnRelay(spawnTask);
+        expect(relayed()).toEqual([]);
+      });
+    });
+
+    it("tells nothing of a turn that reached its chat after the move to the Trash", async () => {
+      await withAcpSessionEnv(async () => {
+        const runTurn = createRunTurnFromTextDeltas(["never"]);
+        mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
+        trashedChats.add("agent:codex:acp:test");
+        try {
+          await runUnderSpawnRelay(spawnTask);
+        } finally {
+          trashedChats.clear();
+        }
+        expect(runTurn).not.toHaveBeenCalled();
         expect(relayed()).toEqual([]);
       });
     });
