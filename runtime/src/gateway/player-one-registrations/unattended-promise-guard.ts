@@ -2,13 +2,12 @@
 //
 // The rule: a reply may say the work continues once the turn is over only when
 // that turn has produced a mechanism that can actually run it -- an accepted
-// `job_create`, an accepted `teammate` start/send, or a `timer` set, which
-// calls this chat back. Nothing else counts. The timer counts because it
-// brings the session back: on the dev host (2026-11-17) a main chat set a
-// three-minute timer, said it would look again, and had that sentence replaced
-// with "I have not started a background task or worker"; the timer then woke
-// it and it delivered the report. A false correction is the runtime's own
-// untrue statement (Frank, 2026-11-17).
+// `job_create`, or an accepted `teammate` start/send -- or when a timer the
+// chat set has a callback still to come, which brings the chat back
+// (`unattended-promise-timers.ts`). Nothing else counts. A timer backs a
+// promise to look again or carry on; it does not make a start the runtime
+// refused in this turn true. A false correction is the runtime's own untrue
+// statement (Frank, 2026-11-17).
 //
 // A backgrounded or detached `exec` is explicitly not one of them: the process
 // outlives the turn, but nothing wakes the agent when it exits, so the stages
@@ -57,6 +56,13 @@ import type { JournalStatus } from "../../journal/fields.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
 import { isTeamChatOutgoingMirror } from "../../sessions/team-chat.js";
 import { endsByAsking, messageText } from "./unattended-promise-hand-back.js";
+import {
+  hasPendingTimer,
+  noteTimerCall,
+  noteTimerCallback,
+  resetPendingTimersForTests,
+  toolResultRecord,
+} from "./unattended-promise-timers.js";
 
 type MessageContentPart = {
   type?: string;
@@ -73,8 +79,7 @@ type TranscriptMessage = {
 
 type BackgroundEvidence = {
   acceptedAt: number;
-  /** A start or a send the runtime accepted, or a `wake`: a timer that calls this chat back. */
-  action: "start" | "send" | "wake";
+  action: "start" | "send";
 };
 
 /** What the guard reads from the runtime beyond the turn it watches. */
@@ -98,10 +103,6 @@ const DETACHED_EXEC_KEY = "__playerOneUnattendedDetachedExec";
 const REFUSED_START_KEY = "__playerOneUnattendedRefusedStart";
 const WAITING_KEY = "__playerOneUnattendedWaiting";
 const WAITING_STATUS: JournalStatus = "waiting";
-// The timer tool's name, typed here as the journal's is below: importing it
-// from `agents/tools/timer-tool.ts` would bring the config loader and the
-// gateway client into the guard's import graph.
-const TIMER_TOOL_NAME = "timer";
 const EVIDENCE_MAX_AGE_MS = 6 * 60 * 60_000;
 
 export const UNBACKED_BACKGROUND_CORRECTION =
@@ -241,40 +242,9 @@ function hasCurrentEvidence(sessionKey: string): boolean {
   return false;
 }
 
-function resultStatus(value: unknown, depth = 0): string | undefined {
-  if (depth > 4 || !value || typeof value !== "object") {
-    return undefined;
-  }
-  const record = value as Record<string, unknown>;
-  if (typeof record.status === "string") {
-    return record.status;
-  }
-
-  const detailsStatus = resultStatus(record.details, depth + 1);
-  if (detailsStatus) {
-    return detailsStatus;
-  }
-
-  if (Array.isArray(record.content)) {
-    for (const part of record.content) {
-      if (!part || typeof part !== "object") {
-        continue;
-      }
-      const text = (part as Record<string, unknown>).text;
-      if (typeof text !== "string") {
-        continue;
-      }
-      try {
-        const parsedStatus = resultStatus(JSON.parse(text), depth + 1);
-        if (parsedStatus) {
-          return parsedStatus;
-        }
-      } catch {
-        // Non-JSON tool output cannot prove durable acceptance.
-      }
-    }
-  }
-  return undefined;
+function resultStatus(value: unknown): string | undefined {
+  const status = toolResultRecord(value)?.status;
+  return typeof status === "string" ? status : undefined;
 }
 
 /**
@@ -304,19 +274,6 @@ function isAccepted(event: Record<string, unknown>): boolean {
   return typeof event.error !== "string" && resultStatus(event.result) === "accepted";
 }
 
-/**
- * A `timer` set: a callback into this chat, the only chat the tool can target,
- * which the scheduler keeps across a restart. A list, a cancel and a refused
- * set schedule nothing.
- */
-function isScheduledWake(event: Record<string, unknown>): boolean {
-  return (
-    typeof event.error !== "string" &&
-    event.toolName === TIMER_TOOL_NAME &&
-    resultStatus(event.result) === "scheduled"
-  );
-}
-
 function isDetachedBackgroundExec(event: Record<string, unknown>): boolean {
   if (typeof event.error === "string" || event.toolName !== "exec") {
     return false;
@@ -341,10 +298,15 @@ export function unattendedWorkClaim(sentence: string): UnattendedWorkClaim | und
   if (AUTOMATIC_CONTINUATION.test(trimmed)) {
     return "promise";
   }
-  if (START_CLAIM.test(trimmed) && BACKGROUND_MECHANISM.test(trimmed)) {
+  if (reportsAStart(trimmed)) {
     return pastTheTurn || beyondHorizon ? "promise" : "start";
   }
   return undefined;
+}
+
+/** Does the sentence say a background task, job, worker or harness was started? */
+function reportsAStart(sentence: string): boolean {
+  return START_CLAIM.test(sentence) && BACKGROUND_MECHANISM.test(sentence);
 }
 
 export function containsUnattendedWorkClaim(sentence: string): boolean {
@@ -412,6 +374,7 @@ export function resetUnattendedPromiseGuardForTests(): void {
   detachedExecs().clear();
   refusedStarts().clear();
   waitingSessions().clear();
+  resetPendingTimersForTests();
 }
 
 export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: UnattendedPromiseGuardDeps = {}): void {
@@ -455,8 +418,7 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: Una
       }
       return;
     }
-    if (isScheduledWake(call)) {
-      evidence().set(sessionKey, { acceptedAt: Date.now(), action: "wake" });
+    if (noteTimerCall(sessionKey, call)) {
       return;
     }
     if (isDetachedBackgroundExec(call)) {
@@ -485,6 +447,9 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: Una
     }
 
     if (message.role === "user") {
+      // A timer's callback uses one of its callbacks up; the timers a chat set
+      // outlast its turns, so nothing else here touches them.
+      noteTimerCallback(sessionKey, message.playerOneSystem);
       // A new user turn clears the evidence. Two user-role rows are not turns:
       // a system entry, and the copy of the agent's own teammate send that the
       // tool-result guard writes straight after the send's result. That copy
@@ -508,16 +473,22 @@ export function installUnattendedPromiseGuard(api: PlayerOnePluginApi, deps: Una
 
     // Read at most once a message, and only when a sentence reports a start.
     let startBacked: boolean | undefined;
+    const timerToCome = hasPendingTimer(sessionKey);
     const rewritten = rewriteMessage(
       message,
       hasDetachedExec(sessionKey) ? DETACHED_EXEC_CORRECTION : UNBACKED_BACKGROUND_CORRECTION,
       (sentence) => {
         const claim = unattendedWorkClaim(sentence);
-        if (claim !== "start") {
-          return claim === "promise";
+        if (claim === "start") {
+          startBacked ??= startReportIsBacked(sessionKey);
+          return !startBacked;
         }
-        startBacked ??= startReportIsBacked(sessionKey);
-        return !startBacked;
+        if (claim !== "promise") {
+          return false;
+        }
+        // A timer brings the chat back, which backs the promise, but not a
+        // start this turn asked for and was refused.
+        return !timerToCome || (refusedStarts().has(sessionKey) && reportsAStart(sentence));
       },
     );
     if (!rewritten) {

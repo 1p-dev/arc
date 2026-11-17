@@ -382,7 +382,7 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
 
   // Keep user-facing background-work claims tied to a coordinator or helper
   // turn that the runtime durably accepted during this conversation turn, or
-  // to a timer set in it that calls the chat back. A
+  // to a timer the chat set that has a callback still to come. A
   // sentence that only reports a start is held against the sessions the
   // runtime holds below the speaker, so a report about an earlier turn's
   // worker is not struck.

@@ -133,36 +133,97 @@ describe("unattended promise guard", () => {
   // Live, dev host, 2026-11-17: a main chat set a three-minute timer and said
   // it would look again; the guard put "I have not started a background task
   // or worker" in its mouth, and the timer then woke it to deliver the report.
-  it("accepts a promise after a timer set to call this chat back, and not after a list, a cancel or a refused set", () => {
-    const hooks = installHooks();
+  describe("a timer the chat set", () => {
     const promise = {
       role: "assistant",
-      content: "I've started a background process that runs both sessions, and I'll keep checking on it while you're away.",
+      content: "They haven't run yet. I'll keep checking on them in the background while you're away.",
     };
-    const notWakes = [
-      { toolName: "timer", params: { action: "set", delay_seconds: 180 }, error: "timer requires an originating chat" },
-      { toolName: "timer", params: { action: "list" }, result: toolResult({ status: "ok", timers: [] }) },
-      {
-        toolName: "timer",
-        params: { action: "cancel", timer_id: "timer-1" },
-        result: toolResult({ status: "canceled", isError: false, timerId: "timer-1" }),
-      },
-    ];
-    for (const call of notWakes) {
-      hooks.afterToolCall(call);
-      expect(hooks.write(promise).message.content).toContain(UNBACKED_BACKGROUND_CORRECTION);
-    }
-
-    hooks.afterToolCall({
+    const corrected = (hooks: ReturnType<typeof installHooks>) =>
+      expect(hooks.write(promise)?.message.content).toContain(UNBACKED_BACKGROUND_CORRECTION);
+    const setTimer = (timerId: string, repeatCount = 1) => ({
       toolName: "timer",
-      params: { action: "set", delay_seconds: 180, system_message: "Check the two sessions." },
-      result: toolResult({ status: "scheduled", timerId: "timer-1", recipient: "this chat", survivesRestart: true }),
+      params: { action: "set", delay_seconds: 180, repeat_count: repeatCount },
+      result: toolResult({
+        status: "scheduled",
+        timerId,
+        recipient: "this chat",
+        firstCallbackAt: new Date(Date.now() + 180_000).toISOString(),
+        repeatCount,
+        ...(repeatCount > 1 ? { intervalSeconds: 180 } : {}),
+        survivesRestart: true,
+      }),
     });
-    expect(hooks.write(promise)).toBeUndefined();
+    const callback = (timerId: string, occurrence: number, repeatCount: number) => ({
+      role: "user",
+      content: "[system] Timer callback: check the two sessions.",
+      provenance: { kind: "internal_system" },
+      playerOneSystem: {
+        type: "timer-callback",
+        severity: "info",
+        forwardToModel: true,
+        data: { source: "timer", timerId, occurrence, repeatCount },
+      },
+    });
 
-    // The next turn the operator opens holds its own promises to its own calls.
-    hooks.write({ role: "user", content: "And now?" });
-    expect(hooks.write(promise).message.content).toContain(UNBACKED_BACKGROUND_CORRECTION);
+    it("backs a promise to look again while it has a callback to come, across the operator's turns", () => {
+      const hooks = installHooks();
+      corrected(hooks);
+      hooks.afterToolCall(setTimer("timer-1"));
+      expect(hooks.write(promise)).toBeUndefined();
+      hooks.write({ role: "user", content: "And now?" });
+      expect(hooks.write(promise)).toBeUndefined();
+    });
+
+    it("stops backing it once its last callback has come, or it is cancelled", () => {
+      const hooks = installHooks();
+      hooks.afterToolCall(setTimer("timer-1"));
+      hooks.write(callback("another-timer", 1, 1));
+      expect(hooks.write(promise)).toBeUndefined();
+      hooks.write(callback("timer-1", 1, 1));
+      corrected(hooks);
+
+      hooks.afterToolCall(setTimer("timer-2", 2));
+      hooks.write(callback("timer-2", 1, 2));
+      expect(hooks.write(promise)).toBeUndefined();
+      hooks.write(callback("timer-2", 2, 2));
+      corrected(hooks);
+
+      hooks.afterToolCall(setTimer("timer-3"));
+      hooks.afterToolCall({
+        toolName: "timer",
+        params: { action: "cancel", timer_id: "timer-3" },
+        result: toolResult({ status: "canceled", isError: false, timerId: "timer-3" }),
+      });
+      corrected(hooks);
+    });
+
+    it("is not set by a list, a refusal or another tool's scheduled result", () => {
+      const hooks = installHooks();
+      for (const call of [
+        { toolName: "timer", params: { action: "set" }, error: "timer requires an originating chat" },
+        { toolName: "timer", params: { action: "set" }, result: toolResult({ status: "error", error: "unavailable" }) },
+        { toolName: "timer", params: { action: "list" }, result: toolResult({ status: "ok", timers: [] }) },
+        { toolName: "oc_cron", params: { action: "add" }, result: toolResult({ status: "scheduled", timerId: "x" }) },
+      ]) {
+        hooks.afterToolCall(call);
+        corrected(hooks);
+      }
+    });
+
+    it("does not back a start this turn asked for and was refused", () => {
+      const hooks = installHooks();
+      hooks.afterToolCall({
+        toolName: "teammate",
+        params: { action: "start", agentId: "coordinator" },
+        result: toolResult({ status: "error", error: "unavailable" }),
+      });
+      hooks.afterToolCall(setTimer("timer-1"));
+      expect(
+        hooks.write({ role: "assistant", content: "I've launched a background worker, so you can walk away now." })
+          .message.content,
+      ).toBe(UNBACKED_BACKGROUND_CORRECTION);
+      expect(hooks.write(promise)).toBeUndefined();
+    });
   });
 
   it("accepts a promise after atomic job creation starts its coordinator", () => {
