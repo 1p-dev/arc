@@ -29,6 +29,7 @@ import {
   type TrashedChatListOptions,
 } from "../../trash/chat-trash.js";
 import { markUiCardsSessionStale } from "../../ui-cards/index.js";
+import { endWorkOfGoneChats } from "../chat-work-end.js";
 import { noticeSessionsClosed } from "../session-end-notices.js";
 import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
@@ -321,6 +322,10 @@ export const trashHandlers: GatewayRequestHandlers = {
         // in a line, read before the labels are freed. Not awaited: the line
         // queues behind the manager's own run.
         void noticeSessionsClosed(sessionKeys);
+        // And it ends as a stop ends it: a harness's turn and the processes it
+        // started, its key files and its seat keys. A restore gives none of it
+        // back; the next message starts or resumes the harness.
+        await endWorkOfGoneChats(sessionKeys, "trashed");
         await freeTrashedChatLabels(sessionKeys);
         await releaseTrashedChatLocks(sessionKeys);
         emitSessionIndexUpdated("*", {

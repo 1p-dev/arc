@@ -44,6 +44,7 @@ import {
   parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
+import { endSeatKeysOfSession } from "../../seat-keys/end.js";
 import { buildDashboardSessionKey } from "../../sessions/dashboard-session-key.js";
 import {
   listModelCopyCaptures,
@@ -2838,6 +2839,11 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       // documents finding 25): an owned share ends, a joined one is left and
       // its owner told. Best effort, and never in the way of the delete.
       await endSharesForDeletedChat(target.canonicalKey ?? key).catch(() => 0);
+    }
+    if (deleted) {
+      // The seat keys made for its seats end with it, as with a halt; the
+      // delete's runtime cleanup above has ended its harness. Never throws.
+      await endSeatKeysOfSession(target.canonicalKey ?? key, "session-gone");
     }
 
     let purged: string[] = [];

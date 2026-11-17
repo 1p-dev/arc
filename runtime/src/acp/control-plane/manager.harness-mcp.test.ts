@@ -363,6 +363,27 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(keyFiles.release).toHaveBeenCalledWith(KEY, "closed");
   });
 
+  // Roll 118 on mai: a harness moved to the Trash kept its key file and handle, since nothing let them go there.
+  it("ends a session whose chat is gone between turns: its key files, credential and handle go, and the next message starts it again", async () => {
+    const { runtime } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "one");
+    const before = tokenNow() ?? "";
+    expect(manager.liveSessionKeys()).toContain(KEY);
+
+    expect(manager.endSessionWork("agent:claude:acp:held-nothing", "trashed")).toBeUndefined();
+    expect(manager.endSessionWork(KEY, "trashed")).toEqual({ turnCut: false });
+    expect(keyFiles.release).toHaveBeenCalledWith(KEY, "trashed");
+    await vi.waitFor(() => expect(manager.liveSessionKeys()).not.toContain(KEY));
+    expect(tokenNow()).toBeUndefined();
+    expect(resolveHarnessSessionToken(before)).toEqual({ kind: "ended" });
+
+    await turn(manager, "two");
+    expect(runtime.ensureSession).toHaveBeenCalledTimes(2);
+    expect(tokenNow()).toMatch(/^eh_/);
+  });
+
   // Roll 116 on mai: a killed acpx prompt child failed the turn while the harness worked on. The backend now ends
   // what such a turn left, and the session's key-file launchers go with the harness, as after a stop.
   it("takes the key files with a turn that fails, whose harness the backend ended, and not before the turn ran", async () => {

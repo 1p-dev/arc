@@ -104,9 +104,14 @@ export async function endSeatKeysOfClaim(claim: Pick<LockRow, "id" | "endReason"
   return endEach("claim", () => listLiveSeatKeys({ claimId: claim.id }), seatEndReasonOfClaim(claim));
 }
 
-/** The session was halted: end every key made for its seats. */
+/** The session was halted, or its chat is gone (Trash, delete): end every key made for its seats. */
 export async function endSeatKeysOfSession(sessionKey: string, reason: SeatKeyEndReason): Promise<number> {
   return endEach("session", () => listLiveSeatKeys({ sessionKey }), reason);
+}
+
+/** The agent was removed: end every key made for its sessions' seats. */
+export async function endSeatKeysOfAgent(agentId: string, reason: SeatKeyEndReason): Promise<number> {
+  return endEach("agent", () => listLiveSeatKeys().filter((seat) => seat.agentId === agentId), reason);
 }
 
 /**

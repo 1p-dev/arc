@@ -1,0 +1,102 @@
+/**
+ * A chat that is no longer a place to work ends what it has running: it was
+ * moved to the Trash, or its agent was removed. On roll 118 (mai) a coding
+ * harness moved to the Trash kept its Vault key file, and the launcher holding
+ * it, until a restart, a stop or a revoke: the Trash told the harness's manager
+ * that it had closed, and ended nothing, and idle eviction is off there.
+ *
+ * Each such chat now ends as a stop ends it: its harness turn and every process
+ * the turn started, its key files, runtime handle and Player One MCP credential
+ * (the ACP manager's `endSessionWork`, which logs `evt=acp-session-ended` with
+ * the `why`), and the seat keys made for its seats. A chat restored from the
+ * Trash gets none of it back: its next message starts or resumes its harness
+ * the normal way. A chat deleted for good is ended by the delete's own cleanup,
+ * which also closes the harness's record (`session-reset-service.ts`), and
+ * `sessions.delete` ends its seat keys. A project's delete moves its chats to
+ * the Default Project, so nothing of theirs stops.
+ *
+ * Best effort: a failure is logged, and never fails the move or the removal it
+ * came from.
+ */
+
+import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import { endSeatKeysOfAgent, endSeatKeysOfSession } from "../seat-keys/end.js";
+import { leadKeyOf, MAX_LINEAGE_DEPTH } from "../sessions/session-lineage.js";
+import { loadSessionEntry } from "./session-utils.js";
+
+const log = createSubsystemLogger("gateway/chat-work-end");
+
+export type ChatWorkEndWhy = "trashed" | "agent-removed";
+
+/** Ends what the named chats have running. Never throws. */
+export async function endWorkOfGoneChats(sessionKeys: readonly string[], why: ChatWorkEndWhy): Promise<void> {
+  const keys = new Set(sessionKeys.map((key) => key.trim()).filter(Boolean));
+  if (keys.size === 0) {
+    return;
+  }
+  const manager = getAcpSessionManager();
+  for (const sessionKey of keys) {
+    try {
+      manager.endSessionWork(sessionKey, why);
+    } catch (error) {
+      log.warn(`evt=chat-work-end-failed session=${sessionKey} why=${why} error=${String(error)}`);
+    }
+    // Never throws (`seat-keys/end.ts`). Usually already ended by the Trash's
+    // release of the chat's claims; this holds when that release could not run.
+    await endSeatKeysOfSession(sessionKey, "session-gone");
+  }
+}
+
+/**
+ * An agent was removed: its chats are gone, and the harnesses they started have
+ * nobody left to report to. Ends what this process holds for the agent's own
+ * sessions and for every session below one of them, and the seat keys made for
+ * the agent's seats. Answers the sessions it ended.
+ */
+export async function endWorkOfRemovedAgent(
+  agentId: string,
+  readLead: (sessionKey: string) => string | undefined = readLeadKey,
+): Promise<string[]> {
+  let ended: string[] = [];
+  try {
+    ended = getAcpSessionManager()
+      .liveSessionKeys()
+      .filter((key) => leadsToAgent(key, agentId, readLead));
+  } catch (error) {
+    log.warn(`evt=chat-work-end-failed agent=${agentId} why=agent-removed error=${String(error)}`);
+  }
+  await endWorkOfGoneChats(ended, "agent-removed");
+  await endSeatKeysOfAgent(agentId, "agent-not-local");
+  return ended;
+}
+
+/**
+ * Whether the session, or a session above it, is the agent's. Read upwards
+ * through each lead, at most as deep as a lineage goes; a cycle stops the walk.
+ */
+export function leadsToAgent(
+  sessionKey: string,
+  agentId: string,
+  readLead: (sessionKey: string) => string | undefined,
+): boolean {
+  const seen = new Set<string>();
+  let cursor: string | undefined = sessionKey.trim();
+  while (cursor && !seen.has(cursor) && seen.size <= MAX_LINEAGE_DEPTH) {
+    if (resolveAgentIdFromSessionKey(cursor) === agentId) {
+      return true;
+    }
+    seen.add(cursor);
+    cursor = readLead(cursor)?.trim().toLowerCase();
+  }
+  return false;
+}
+
+function readLeadKey(sessionKey: string): string | undefined {
+  try {
+    return leadKeyOf(loadSessionEntry(sessionKey).entry) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}

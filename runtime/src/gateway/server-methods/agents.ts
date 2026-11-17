@@ -41,6 +41,7 @@ import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { resolveUserPath } from "../../utils.js";
 import { ensureAgentWorkspaces } from "../../workspaces/manager.js";
+import { endWorkOfRemovedAgent } from "../chat-work-end.js";
 import {
   ErrorCodes,
   errorShape,
@@ -883,6 +884,11 @@ export const agentsHandlers: GatewayRequestHandlers = {
       respondAgentNotFound(respond, agentId);
       return;
     }
+
+    // Its chats are gone, so what they have running ends, as a stop ends it: a
+    // harness its chats started, its processes and key files, and the seat keys
+    // made for the agent. Best effort, and never in the way of the delete.
+    await endWorkOfRemovedAgent(agentId);
 
     // Everything stored about the agent goes with it, files kept or not,
     // through the one removal every delete shares (`removeAgentRecord`): its

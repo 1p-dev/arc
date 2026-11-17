@@ -12,6 +12,7 @@ import { prependHostRules } from "../../plugins/operator-extensions/first-prompt
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
+import { everyLiveHarnessKeyFile, liveHarnessKeyFiles } from "../../vault/harness-key-file-registry.js";
 import { ensureHarnessKeyFiles, releaseHarnessKeyFiles } from "../../vault/harness-key-files.js";
 import { readHarnessKeyRefs, type HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import { harnessResumeStillDue, type HarnessResumeOf } from "../harness-heartbeat.js";
@@ -207,6 +208,61 @@ export class AcpSessionManager {
     }
     activeTurn.abortController.abort(makeAbortReason("manager_stop"));
     return true;
+  }
+
+  /**
+   * The session's chat is no longer a place to work: it was moved to the Trash,
+   * or its agent was removed (`gateway/chat-work-end.ts`). It ends as a stop
+   * ends it: the running turn is cut, which the backend answers by ending every
+   * process the turn started, and the key files go. The runtime handle and the
+   * Player One MCP credential go too, once the cut turn has let the session's
+   * queue go, because nothing else would let them go where idle eviction is off
+   * (roll 118 on mai). The harness's own session record is kept: a chat restored
+   * from the Trash resumes it, or starts another, the normal way with its next
+   * message. Undefined when this process held nothing for the session.
+   */
+  endSessionWork(sessionKey: string, why: string): { turnCut: boolean } | undefined {
+    const actorKey = normalizeActorKey(sessionKey);
+    const activeTurn = this.activeTurnBySession.get(actorKey);
+    const keyFiles = liveHarnessKeyFiles(sessionKey)?.size ?? 0;
+    if (!activeTurn && !this.runtimeCache.has(actorKey) && keyFiles === 0) {
+      return undefined;
+    }
+    this.releaseKeyFiles(sessionKey, why);
+    const turnCut = activeTurn !== undefined && !activeTurn.abortController.signal.aborted;
+    if (activeTurn && turnCut) {
+      if (activeTurn.cancelState) {
+        activeTurn.cancelState.cancelled = true;
+      }
+      activeTurn.abortController.abort(makeAbortReason("manager_stop"));
+    }
+    // Behind the cut turn, whose own ending still reads its handle. A turn queued
+    // before the chat went has run by then, and what it set up goes the same way.
+    void this.actorQueue
+      .run(actorKey, async () => {
+        this.releaseKeyFiles(sessionKey, why);
+        this.clearCachedRuntimeState(sessionKey);
+      })
+      .catch((error: unknown) => {
+        log.warn(`evt=acp-session-end-failed session=${sessionKey} why=${why} error=${String(error)}`);
+      });
+    log.info(
+      `evt=acp-session-ended session=${sessionKey} why=${why} turn=${turnCut ? "cut" : "idle"} keyFiles=${keyFiles}`,
+    );
+    return { turnCut };
+  }
+
+  /** The sessions this process holds anything for: a turn, a runtime handle or key files. Lower-cased keys. */
+  liveSessionKeys(): string[] {
+    return [
+      ...new Set(
+        [
+          ...this.activeTurnBySession.keys(),
+          ...this.runtimeCache.snapshot().map((cached) => cached.actorKey),
+          ...everyLiveHarnessKeyFile().map((file) => file.sessionKey),
+        ].map(normalizeActorKey),
+      ),
+    ];
   }
 
   /**
