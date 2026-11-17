@@ -1,5 +1,6 @@
-import { Check, Loader2 } from "lucide-react";
-import { fieldShown, type ConnectionStep, type FieldValues } from "../connection-model";
+import { Check, Loader2, Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { afterConnectSteps, fieldShown, type ConnectionStep, type FieldValues } from "../connection-model";
 import { BrandMark } from "./brand";
 import { tileLabel, type Brand } from "./brand-model";
 
@@ -34,12 +35,16 @@ export function Connected({
   accountEmail,
   steps,
   values,
+  onAfterConnect,
 }: {
   brand: Brand;
   accountEmail?: string;
   steps: ConnectionStep[];
   values: FieldValues;
+  /** Hands what is left, such as setting an inbox up, to the assistant. */
+  onAfterConnect: (prompt: string) => void;
 }) {
+  const left = afterConnectSteps(steps, values, accountEmail);
   const chosen = steps
     .flatMap((step) => step.form.fields)
     .filter((field) => field.type === "multi-choice" && fieldShown(field, values))
@@ -68,6 +73,16 @@ export function Connected({
           ))}
         </ul>
       )}
+      {left.map((next) => (
+        <div key={next.title} className="mt-2 w-full space-y-2 rounded-lg border px-4 py-3 text-left">
+          <p className="text-sm font-medium">{next.title}</p>
+          <p className="text-xs text-muted-foreground">{next.description}</p>
+          <Button size="sm" variant="outline" onClick={() => onAfterConnect(next.assistantPrompt)}>
+            <Sparkles className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+            {next.title} with the assistant
+          </Button>
+        </div>
+      ))}
     </div>
   );
 }

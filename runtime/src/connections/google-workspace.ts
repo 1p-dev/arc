@@ -43,6 +43,7 @@ import {
 } from "./google-workspace-oauth.js";
 import { isConnectionOwnerAgent } from "./owner-agent.js";
 import { connectionVisibleToProject } from "./project-visibility.js";
+import { reconnectAccountHint } from "./reconnect-hint.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
   ConnectionAccess,
@@ -145,6 +146,7 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
               id: GMAIL_MAILBOX.option,
               label: GMAIL_MAILBOX.label,
               description: GMAIL_MAILBOX.description,
+              afterConnect: { ...GMAIL_MAILBOX.afterConnect },
               required: false,
               showWhen: { field: "services", includes: GMAIL_MAILBOX.service },
               confirmLabel: "Turn on",
@@ -690,6 +692,7 @@ async function startConnection(
         callbackUrl: requirements.callbackUrl,
         scopes: requirements.scopes,
         state,
+        accountHint: reconnectAccountHint(item, clientSource),
       }),
       expiresAt,
       ...requirements,

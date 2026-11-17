@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { getGoogleWorkspaceConnectionRequirements } from "./google-workspace-config.js";
-import { googleWorkspaceSetupGuide } from "./google-workspace-guide.js";
+import { googleTakesRedirect, googleWorkspaceSetupGuide } from "./google-workspace-guide.js";
 
 const CALLBACK = "https://player-one.example.com/oauth/google-workspace/callback";
 
@@ -46,5 +46,35 @@ describe("Google Workspace setup guide", () => {
         expect(link.url.startsWith("https://console.cloud.google.com/")).toBe(true);
       }
     }
+  });
+
+  it("says when Google will refuse the instance's own redirect address, and what it takes", () => {
+    for (const url of [
+      "https://1p.localhost/oauth/google-workspace/callback",
+      "https://nas.lan/oauth/google-workspace/callback",
+      "https://player.internal/oauth/google-workspace/callback",
+      "https://192.168.0.10/oauth/google-workspace/callback",
+      "https://intranet/oauth/google-workspace/callback",
+    ]) {
+      expect(googleTakesRedirect(url), url).toBe(false);
+    }
+    for (const url of [
+      "https://localhost/oauth/google-workspace/callback",
+      "https://127.0.0.1/oauth/google-workspace/callback",
+      "https://tenant.1p.dev/oauth/google-workspace/callback",
+      "https://player.example.co.uk/oauth/google-workspace/callback",
+    ]) {
+      expect(googleTakesRedirect(url), url).toBe(true);
+    }
+    const refused = googleWorkspaceSetupGuide(
+      getGoogleWorkspaceConnectionRequirements(
+        { services: ["gmail"], access: "readwrite" },
+        { callbackUrl: "https://1p.localhost/oauth/google-workspace/callback" },
+      ),
+    );
+    expect(refused.at(-1)?.tip).toContain("Google will refuse this address");
+    expect(guideFor(["gmail"]).at(-1)?.tip).toBe(
+      "Paste it under Authorized redirect URIs, not Authorized JavaScript origins.",
+    );
   });
 });

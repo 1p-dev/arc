@@ -192,6 +192,8 @@ export type MessagingChannelsProps = {
   renderChannelDetails?: (channel: string, accounts: ReadonlyArray<{ accountId: string; name?: string }>) => ReactNode;
   /** The page's search, applied to the channels' names. */
   query?: string;
+  /** Changed by the page when something outside this section moved a channel, such as a disconnect. */
+  refreshKey?: number;
 };
 
 /**
@@ -217,6 +219,7 @@ export function MessagingChannels({
   renderChannelExtras,
   renderChannelDetails,
   query = "",
+  refreshKey = 0,
 }: MessagingChannelsProps = {}) {
   const gw = useGateway();
   const { openWithPrompt, pendingPrompt } = useSiteAssist();
@@ -256,6 +259,32 @@ export function MessagingChannels({
   }, [gw, status]);
 
   useEffect(() => { void fetchStatus({ probe: false }); /* initial */ }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A channel set up or changed anywhere, by the assistant in its chat among others, shows here
+  // without a re-check: a config change to the channels restarts them, and they report a moment later.
+  const fetchLatest = useRef(fetchStatus);
+  fetchLatest.current = fetchStatus;
+  useEffect(() => {
+    const timers: number[] = [];
+    const later = () => {
+      for (const delay of [2_000, 8_000]) {
+        timers.push(window.setTimeout(() => void fetchLatest.current({ probe: false, silent: true }), delay));
+      }
+    };
+    const off = gw.on("config.changed", (event) => {
+      const reasons = (event as { reasons?: unknown } | undefined)?.reasons;
+      if (Array.isArray(reasons) && reasons.some((reason) => typeof reason === "string" && reason.startsWith("channels"))) {
+        later();
+      }
+    });
+    return () => {
+      off();
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [gw]);
+  useEffect(() => {
+    if (refreshKey > 0) void fetchLatest.current({ probe: false, silent: true });
+  }, [refreshKey]);
 
   /**
    * Send a test through the channel, the same call the Alerts page makes from

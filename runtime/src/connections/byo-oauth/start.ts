@@ -8,6 +8,7 @@ import {
   optionalText,
   parseVaultRef,
 } from "../google-workspace-config.js";
+import { reconnectAccountHint } from "../reconnect-hint.js";
 import type { ConnectionCallerContext } from "../types.js";
 import { parseByoClientMaterial, parseByoOAuthBundle } from "./bundle.js";
 import { normalizeSetupOptions, stateToken, type ByoAdapterContext } from "./context.js";
@@ -58,6 +59,8 @@ export function buildAuthorisationUrl(input: {
   client: ByoOAuthClient;
   callbackUrl: string;
   state: string;
+  /** The account a reconnect signs in again, so the provider opens on it instead of asking. */
+  accountHint?: string;
 }): string {
   const { descriptor, client } = input;
   const url = new URL(descriptor.authorizeUrl(client.options));
@@ -67,8 +70,12 @@ export function buildAuthorisationUrl(input: {
   if (descriptor.requestedScopes.length > 0) {
     url.searchParams.set("scope", descriptor.requestedScopes.join(" "));
   }
-  for (const [key, value] of Object.entries(descriptor.extraAuthorizeParams?.(client.options) ?? {})) {
+  const accountHint = descriptor.accountHintParam ? input.accountHint : undefined;
+  for (const [key, value] of Object.entries(descriptor.extraAuthorizeParams?.(client.options, { accountHint }) ?? {})) {
     url.searchParams.set(key, value);
+  }
+  if (descriptor.accountHintParam && accountHint) {
+    url.searchParams.set(descriptor.accountHintParam, accountHint);
   }
   url.searchParams.set("state", input.state);
   return url.toString();
@@ -136,7 +143,13 @@ export async function startConnection(
     });
     return {
       connectionId: state,
-      authorizationUrl: buildAuthorisationUrl({ descriptor, client, callbackUrl: redirectUri, state }),
+      authorizationUrl: buildAuthorisationUrl({
+        descriptor,
+        client,
+        callbackUrl: redirectUri,
+        state,
+        accountHint: reconnectAccountHint(item, source),
+      }),
       expiresAt,
       callbackUrl: redirectUri,
       scopes: [...descriptor.requestedScopes],

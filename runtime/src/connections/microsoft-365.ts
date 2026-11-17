@@ -37,6 +37,7 @@ import {
 } from "./microsoft-365-oauth.js";
 import { oauthCompletionHtml } from "./oauth-utils.js";
 import { connectionVisibleToProject } from "./project-visibility.js";
+import { reconnectAccountHint } from "./reconnect-hint.js";
 import { ConnectionOAuthIntentStore } from "./store.js";
 import type {
   ConnectionAdapter,
@@ -459,6 +460,8 @@ export function buildMicrosoft365AuthorisationUrl(input: {
   callbackUrl: string;
   scopes: readonly string[];
   state: string;
+  /** The mailbox a reconnect signs in again, so Microsoft opens on it instead of asking. */
+  accountHint?: string;
 }): string {
   const url = new URL(microsoft365AuthorizeEndpoint(input.tenant));
   url.searchParams.set("client_id", input.clientId);
@@ -466,7 +469,12 @@ export function buildMicrosoft365AuthorisationUrl(input: {
   url.searchParams.set("response_type", "code");
   url.searchParams.set("response_mode", "query");
   url.searchParams.set("scope", input.scopes.join(" "));
-  url.searchParams.set("prompt", "select_account");
+  // A first connect lets the person pick the account; a reconnect opens on the one already connected.
+  if (input.accountHint) {
+    url.searchParams.set("login_hint", input.accountHint);
+  } else {
+    url.searchParams.set("prompt", "select_account");
+  }
   url.searchParams.set("state", input.state);
   return url.toString();
 }
@@ -544,6 +552,7 @@ async function startConnection(
         callbackUrl: redirectUri,
         scopes,
         state,
+        accountHint: reconnectAccountHint(item, source),
       }),
       expiresAt,
       callbackUrl: redirectUri,

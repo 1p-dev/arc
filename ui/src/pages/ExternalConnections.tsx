@@ -119,12 +119,14 @@ export default function ExternalConnections() {
   }, [load]);
 
   const askAssistant = useCallback(
-    (label: string) => {
+    (label: string, prompt?: string) => {
       setDialog(null);
-      openWithPrompt(setupPrompt(label), { mode: "send" });
+      openWithPrompt(prompt ?? setupPrompt(label), { mode: "send" });
     },
     [openWithPrompt],
   );
+  // Read again by the messaging apps, after a disconnect restarts an inbox that signed in with it.
+  const [channelsRead, setChannelsRead] = useState(0);
 
   const disconnect = async () => {
     if (!confirming) return;
@@ -141,6 +143,10 @@ export default function ExternalConnections() {
     }
     toast.success(`${confirming.label} disconnected`);
     await load();
+    if (confirming.usedBy?.length) {
+      // The inbox restarts and fails to sign in, which takes a moment to show.
+      window.setTimeout(() => setChannelsRead((count) => count + 1), 3_000);
+    }
   };
 
   // An agent's Connect card links here with ?connect=<adapter>: open that provider's steps once.
@@ -256,6 +262,7 @@ export default function ExternalConnections() {
             )}
             <MessagingChannels
               query={query}
+              refreshKey={channelsRead}
               tokenForms={channelForms.map((form) => form.channel)}
               onTokenConnect={(channel, label, enablePatch) => {
                 const form = channelForms.find((entry) => entry.channel === channel);
@@ -318,7 +325,7 @@ export default function ExternalConnections() {
             setConnected(true);
             void load();
           }}
-          onAskAssistant={() => askAssistant(dialog.manifest.label)}
+          onAskAssistant={(prompt) => askAssistant(dialog.manifest.label, prompt)}
         />
       )}
 
@@ -344,6 +351,15 @@ export default function ExternalConnections() {
             <p className="mb-4 text-xs text-muted-foreground">
               Your agents lose access to {confirming.accountEmail ?? "this account"}, and anything that uses it stops working until you connect it again.
             </p>
+            {confirming.usedBy?.some((user) => user.channel === "email") && (
+              <p className="mb-4 text-xs">
+                {confirming.usedBy.length === 1 ? "The email inbox " : "The email inboxes "}
+                <span className="font-medium">
+                  {confirming.usedBy.map((user) => user.address ?? user.accountId).join(", ")}
+                </span>{" "}
+                {confirming.usedBy.length === 1 ? "signs" : "sign"} in with it, and stops receiving and sending mail until you connect it again.
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={() => setConfirming(null)}>Cancel</Button>
               <Button size="sm" variant="destructive" disabled={removing} onClick={() => void disconnect()}>

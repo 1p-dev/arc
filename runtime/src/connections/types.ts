@@ -45,6 +45,12 @@ export type ConnectionFormField = {
   chatOnly?: boolean;
   /** Shown on the page only while another field's answer includes this value, as Gmail's options need Gmail. */
   showWhen?: { field: string; includes: string };
+  /**
+   * What is still to do once a connection made with this turned on is connected, which the page
+   * offers to hand to the assistant: Gmail's inbox option signs an inbox in, and the inbox itself is
+   * set up afterwards. `{account}` in the prompt is the connected account's address.
+   */
+  afterConnect?: { title: string; description: string; assistantPrompt: string };
   /** A secret's shape: `longText` for one of several lines (a key, a certificate, a downloaded credential file), taken by paste or from a chosen file. */
   variant?: "shortText" | "longText";
   disablePasswordManager?: boolean;

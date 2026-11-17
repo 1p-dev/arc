@@ -22,6 +22,45 @@ export function googleEnableApiUrl(service: GoogleWorkspaceService): string {
   return `${CONSOLE}/apis/enableflow;apiid=${ENABLE_API[service].id}`;
 }
 
+/** Top-level names that are on no public list: a network's own, and the reserved ones. */
+const PRIVATE_TLDS = new Set([
+  "localhost",
+  "local",
+  "lan",
+  "internal",
+  "home",
+  "test",
+  "example",
+  "invalid",
+  "intranet",
+  "corp",
+  "private",
+  "arpa",
+]);
+
+/**
+ * Whether Google takes this as a web client's redirect address. Its rules: the host is plain
+ * `localhost`, a loopback address, or a name that ends in a public top-level domain; any other
+ * address, and a name under a network's own or a reserved one such as `.localhost`, is refused.
+ */
+export function googleTakesRedirect(callbackUrl: string): boolean {
+  let host: string;
+  try {
+    host = new URL(callbackUrl).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host === "localhost" || host === "[::1]" || /^127(?:\.\d{1,3}){3}$/u.test(host)) {
+    return true;
+  }
+  if (/^[\d.]+$/u.test(host) || host.startsWith("[")) {
+    return false;
+  }
+  const labels = host.split(".");
+  const tld = labels.at(-1) ?? "";
+  return labels.length > 1 && /^[a-z]{2,}$/u.test(tld) && !PRIVATE_TLDS.has(tld);
+}
+
 /**
  * The Google Cloud steps for one set of choices, one Google page each, in the
  * words of the person doing them. They follow the skill's walkthrough
@@ -56,7 +95,9 @@ export function googleWorkspaceSetupGuide(requirements: GoogleWorkspaceRequireme
       body: "Click Create client and choose Web application as the type. Under Authorized redirect URIs click Add URI and paste the address below. Click Create, then Download JSON.",
       links: [{ label: "Create the key", url: `${CONSOLE}/auth/clients` }],
       copy: { label: "Redirect address", value: requirements.callbackUrl },
-      tip: "Paste it under Authorized redirect URIs, not Authorized JavaScript origins.",
+      tip: googleTakesRedirect(requirements.callbackUrl)
+        ? "Paste it under Authorized redirect URIs, not Authorized JavaScript origins."
+        : "Google will refuse this address: it takes only plain localhost or a name that ends in a public domain, such as .com. Give this installation a public address Google takes, such as https://localhost on this computer, then come back and start again.",
     },
   ];
 }
