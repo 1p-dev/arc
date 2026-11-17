@@ -33,22 +33,23 @@ describe("PageShell page header order", () => {
 });
 
 describe("PageShell sticky header and the floating corner", () => {
-  it("keeps the first header row clear of the corner's bell from md up", () => {
-    // The corner floats at the page column's top right (Layout: right-3,
-    // top-2.5) and away from chat is only the bell (B33): a 32px round
-    // control 12px in. The sticky row's content starts at the page gutter on
-    // the right, in the full-bleed strip and in PageShell's own wrapper, so
-    // the gutter from 640px up (which covers md) is what keeps tabs, counts
-    // and kebabs out from under it: at least inset + bell + a 12px gap. A
-    // padding on the sticky wrapper instead would cut the strip's card and
-    // border short of the edge.
+  it("keeps the first header row clear of the whole corner, the search button and the bell, from md up", () => {
+    // The corner floats at the page column's top right (Layout: right-3) and away from chat is the search button
+    // and the bell (B75), two 32px circles 8px apart, 12px in: 84px, which the corner writes to --shell-corner-w
+    // on the page column, inset included. The gutter alone is 56px from 640px, enough for the bell alone, which
+    // is how a page's refresh, add or kebab at the row's end came to sit under the search button (Frank,
+    // 2026-11-17: Trash's Delete everything). Inside the sticky band the row's end gutter is the corner's width
+    // plus the 12px the bell always had, whichever is more than the gutter. It is padding on the strip itself,
+    // never on the sticky wrapper, which would cut the strip's card and border short of the edge.
     const inset = Number(read("components/shell/ShellCorner.tsx").match(/SHELL_CORNER_INSET_PX = (\d+)/)?.[1]);
     expect(inset).toBe(12);
-    const gutter = read("index.css").match(/@media \(min-width: (\d+)px\) \{\s*:root \{\s*--page-gutter: ([\d.]+)rem;/);
-    expect(Number(gutter?.[1])).toBeLessThanOrEqual(768);
-    expect(Number(gutter?.[2]) * 16).toBeGreaterThanOrEqual(inset + 32 + 12);
-    expect(read("components/ui/responsive-tab-header.tsx")).toContain('bg-card px-[var(--page-gutter)]"');
-    expect(read("components/PageShell.tsx")).toContain("px-[var(--page-gutter)]");
+    expect(read("components/shell/ShellCorner.tsx")).toContain('style.setProperty("--shell-corner-w"');
+    const css = read("index.css");
+    expect(css).toMatch(/\[data-page-shell-sticky-header\] \{\s*--page-gutter-end: max\(var\(--page-gutter\), calc\(var\(--shell-corner-w, 0px\) \+ 0\.75rem\)\);/);
+    // Outside the band it is the gutter, so a strip in a dialog or a panel is unchanged.
+    expect(css).toMatch(/--page-gutter-end: var\(--page-gutter\);/);
+    expect(read("components/ui/responsive-tab-header.tsx")).toContain("pl-[var(--page-gutter)] pr-[var(--page-gutter-end)]");
+    expect(read("components/PageShell.tsx")).toContain("pl-[var(--page-gutter)] pr-[var(--page-gutter-end)]");
   });
 });
 

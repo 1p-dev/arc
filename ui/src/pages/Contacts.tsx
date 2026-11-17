@@ -539,8 +539,10 @@ export default function Contacts() {
   );
 
   return (
-    <PageShell padding="p-0">
-      <div className="flex flex-col gap-6 px-[var(--page-gutter)] py-4 md:py-6">
+    <PageShell
+      padding="px-[var(--page-gutter)] py-4 md:py-6"
+      // The title block is PageShell's own slot, which starts it below the status corner at md and up.
+      pageHeader={
         <PageHeader
           icon={Contact2}
           title="Contacts"
@@ -563,7 +565,9 @@ export default function Contacts() {
             </Button>
           ) : undefined}
         />
-
+      }
+    >
+      <div className="flex flex-col gap-6 pt-2 md:pt-0">
         {error && (() => {
           const isMissingMethod = /unknown method:/i.test(error);
           const title = isMissingMethod ? "Runtime plugin not loaded" : "Couldn't reach the runtime";

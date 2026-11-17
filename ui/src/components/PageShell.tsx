@@ -65,20 +65,27 @@ export default function PageShell({
         // No frost (private-repo/1p/plans/ui-shell/, the ruling against frost; mobile-shell section 03): once
         // the page scrolls under it the header is the page's own colour, opaque, with its shadow; at rest nothing
         // is under it, so it paints nothing and the page's wash runs on behind it, with no band.
+        // The band is the page's first header row, under the status corner at the column's top right: inside it
+        // --page-gutter-end is the gutter or the corner's width plus a gap, whichever is more (index.css), so every
+        // strip and header row in it (this wrapper, ResponsiveTabHeader, a page's own row) ends clear of the icons.
         <div
           data-page-shell-sticky-header
           data-stuck={isStuck ? "" : undefined}
           className={`sticky top-0 z-20 transition-shadow ${isStuck ? "bg-background shadow-sm" : ""}`}
         >
           {fullBleedHeader ? stickyHeader : (
-            <div data-page-shell-sticky-gutter className={`${widthClass} px-[var(--page-gutter)]`}>
+            <div data-page-shell-sticky-gutter className={`${widthClass} pl-[var(--page-gutter)] pr-[var(--page-gutter-end)]`}>
               {stickyHeader}
             </div>
           )}
         </div>
       )}
       {pageHeader ? (
-        <div className={`${widthClass} ${padding} pb-0`}>
+        // With no sticky band the title block is the page's first header row, and the status corner floats over the
+        // column's top right: from md up (the desktop corner; a phone's is in the frame's own row) it starts 40px
+        // down, below the corner's band of 5px + 32px, whatever top padding the page asked for, so its actions never
+        // stand beside the search button and the bell. Under a sticky band it follows the band, as given.
+        <div className={`${widthClass} ${padding} pb-0${hasStickyHeader ? "" : " md:pt-10"}`}>
           {pageHeader}
         </div>
       ) : null}

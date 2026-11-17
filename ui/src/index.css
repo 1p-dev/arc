@@ -382,6 +382,9 @@
        whole site moves together when this number changes.
        Phones keep a narrow gutter; there is no width to spend there. */
     --page-gutter: 1rem;
+    /* The same gutter at the END of a page's first header row, where the status corner floats. Outside the sticky
+       header band it is just the gutter; inside it (the rule below) it also clears the corner. */
+    --page-gutter-end: var(--page-gutter);
     /* The room a phone keeps for itself: the clock and battery at the top, the
        home indicator at the foot, and the sides of a phone held sideways
        (private-repo/1p/plans/mobile-shell/, section 02). The app's own four
@@ -411,6 +414,16 @@
     :root {
       --page-gutter: 3.5rem;
     }
+  }
+
+  /* A page's first header row (PageShell's sticky band) runs under the status corner at the page column's top right:
+     the search button and the bell away from chat, 12px in (B75). Its content ends at the corner's measured width
+     (--shell-corner-w, written on the page column by the corner, which counts the 12px inset) plus a 12px gap, the
+     gap the bell alone always had, so refresh, add, a kebab or a destructive action at the row's end is never under
+     either icon. The padding sits on the strip itself, which keeps its card and its border to the column's edge. The
+     corner writes nothing on a phone, where it stands in the frame's own top row, so there it is the gutter. */
+  [data-page-shell-sticky-header] {
+    --page-gutter-end: max(var(--page-gutter), calc(var(--shell-corner-w, 0px) + 0.75rem));
   }
 
   /*

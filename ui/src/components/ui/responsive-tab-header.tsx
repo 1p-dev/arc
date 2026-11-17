@@ -302,7 +302,7 @@ function ResponsiveTabHeader({
     <div
       ref={rootRef}
       data-actions-collapsed={actionsCollapsed ? "true" : "false"}
-      className={cn("relative flex items-stretch border-b border-border bg-card px-[var(--page-gutter)]", className)}
+      className={cn("relative flex items-stretch border-b border-border bg-card pl-[var(--page-gutter)] pr-[var(--page-gutter-end)]", className)}
       {...props}
     >
       {leading ? (
