@@ -50,7 +50,7 @@ export default function HomeAnnouncementModal() {
     <Dialog open={open} onOpenChange={(next) => { if (!next) dismiss(); }}>
       <DialogContent className="sm:max-w-[520px]">
         <DialogHeader>
-          <DialogTitle>Player One is growing, with you</DialogTitle>
+          <DialogTitle>Arc is growing, with you</DialogTitle>
           <DialogDescription className="sr-only">A quick note on what's coming in the beta.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">

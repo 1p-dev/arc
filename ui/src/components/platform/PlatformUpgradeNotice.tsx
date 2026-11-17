@@ -167,7 +167,7 @@ export function PlatformUpgradeNotice() {
           {/* One line on a phone too, where the buttons leave the words about 160 px: the short form there, and the
               restart is said the moment Upgrade now is pressed. */}
           <span className="sm:hidden">Version</span>
-          <span className="hidden sm:inline">Player One</span> {version} is ready.
+          <span className="hidden sm:inline">Arc</span> {version} is ready.
           <span className="hidden sm:inline"> Upgrading restarts this instance briefly.</span>
           {deadline ? ` It upgrades on its own by ${deadline}.` : ""}
           {status.state === "failed" ? " The last upgrade did not complete." : ""}

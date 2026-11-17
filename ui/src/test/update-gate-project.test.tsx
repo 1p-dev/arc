@@ -106,7 +106,7 @@ describe("UpdateGate Project assignment", () => {
     expect(await screen.findByText("Follow the walkthrough now to complete the required update.")).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Skip update" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText("Skipping may leave Player One partly updated and cause serious system problems.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Skipping may leave Arc partly updated and cause serious system problems.")).toBeInTheDocument();
     expect(within(dialog).getByText(/main agent will be told to resume/)).toBeInTheDocument();
     const keepUpdating = within(dialog).getByRole("button", { name: "Keep updating" });
     const skipUpdate = within(dialog).getByRole("button", { name: "Skip update" });
@@ -283,7 +283,7 @@ describe("UpdateGate Project assignment", () => {
     );
 
     expect(await screen.findByText(
-      "Player One could not prepare the update conversation in Default Project.",
+      "Arc could not prepare the update conversation in Default Project.",
     )).toBeInTheDocument();
     expect(screen.queryByTestId("update-chat")).not.toBeInTheDocument();
 
