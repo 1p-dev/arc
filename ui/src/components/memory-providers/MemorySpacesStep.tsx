@@ -198,12 +198,12 @@ export function MemorySpacesStep({
         })}
         </div>
       </div>
+      {incomplete.length > 0 ? (
+        <p className="shrink-0 px-[var(--add-account-gutter,1.5rem)] pb-2 text-xs text-muted-foreground" data-space-incomplete>
+          Choose the projects for {incomplete.map((space) => space.title).join(", ")}.
+        </p>
+      ) : null}
       <DialogFooter className="shrink-0 gap-2 px-[var(--add-account-gutter,1.5rem)] pb-5 pt-1 sm:gap-0">
-        {incomplete.length > 0 ? (
-          <p className="mr-auto self-center text-xs text-muted-foreground">
-            Choose the projects for {incomplete.map((space) => space.title).join(", ")}.
-          </p>
-        ) : null}
         <Button type="button" variant="outline" className="[@media(pointer:coarse)]:min-h-11" disabled={busy} onClick={onNext}>
           {retrying || Object.keys(outcomes).length > 0 ? "Skip the rest" : "Skip"}
         </Button>
