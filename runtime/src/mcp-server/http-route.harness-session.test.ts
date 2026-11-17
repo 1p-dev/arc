@@ -133,11 +133,11 @@ async function initialize(token: string, headers: Record<string, string> = {}): 
 }
 
 describe("a harness session's credential on /mcp", () => {
-  it("sees manager_respond, journal and lock and nothing else, and is told what they are for", async () => {
+  it("sees manager_respond, journal, lock and teammate_send and nothing else, and is told what they are for", async () => {
     const client = await connect(sessionToken());
     const { tools } = await client.listTools();
 
-    expect(tools.map((tool) => tool.name)).toEqual(["manager_respond", "journal", "lock"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["manager_respond", "journal", "lock", "teammate_send"]);
     expect(Object.keys(tools[0]?.inputSchema.properties ?? {}).toSorted()).toEqual(["id", "message"]);
     // The journal's arguments are the agent tool's own; the lock's leave out the operator's break and on_expire.
     expect(Object.keys(tools[1]?.inputSchema.properties ?? {})).toEqual(
@@ -146,6 +146,14 @@ describe("a harness session's credential on /mcp", () => {
     const lockProperties = (tools[2]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;
     expect(lockProperties.action?.enum).toEqual(["claim", "wait", "release", "status"]);
     expect(Object.keys(lockProperties)).not.toContain("on_expire");
+    // The message to another session names its target by key or by label, and takes no agent, no instance and no action.
+    expect(Object.keys(tools[3]?.inputSchema.properties ?? {}).toSorted()).toEqual([
+      "id",
+      "label",
+      "message",
+      "replyTo",
+      "sessionKey",
+    ]);
     expect(client.getInstructions()).toBe(harnessSessionInstructions());
     await client.close();
     expect(dispatch).not.toHaveBeenCalled();

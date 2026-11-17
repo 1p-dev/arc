@@ -10,6 +10,7 @@ import type { LineageEntryReader } from "./session-lineage.js";
 import {
   createSessionAncestryCheck,
   hasSessionBelow,
+  isInSameTree,
   isSessionAncestor,
   listSessionsAbove,
   listSessionsBelow,
@@ -447,3 +448,55 @@ describe("createSessionAncestryCheck", () => {
     expect(below(NEPHEW)).toBe(false);
   });
 });
+
+// A coding harness's message to another session reaches the sessions of its own
+// tree (`mcp-server/tools/session-teammate.ts`): two sessions are in one tree
+// when the stored leads above each end in the same session.
+describe("isInSameTree reads the stored links, nothing else", () => {
+  it.each([
+    ["a session and its own helper", WORKER, HELPER],
+    ["a worker and a session in another branch under one root", WORKER, NEPHEW],
+    ["a worker and its manager", WORKER, MANAGER],
+    ["a worker and the root", WORKER, MAIN],
+    ["a session and itself", WORKER, WORKER],
+  ])("%s are in one tree", (_name, aKey, bKey) => {
+    expect(isInSameTree({ aKey, bKey, read: storeReader(TREE) })).toBe(true);
+    expect(isInSameTree({ aKey: bKey, bKey: aKey, read: storeReader(TREE) })).toBe(true);
+  });
+
+  it.each([
+    ["a worker and a session of another tree", WORKER, OTHER_CHILD],
+    ["a worker and another tree's root", WORKER, OTHER_ROOT],
+    ["two chats with no lead", MAIN, OTHER_ROOT],
+    ["a worker and a session the store does not hold", WORKER, "agent:main:subagent:ghost"],
+    ["a worker and an empty key", WORKER, ""],
+  ])("%s are not", (_name, aKey, bKey) => {
+    expect(isInSameTree({ aKey, bKey, read: storeReader(TREE) })).toBe(false);
+    expect(isInSameTree({ aKey: bKey, bKey: aKey, read: storeReader(TREE) })).toBe(false);
+  });
+
+  it("follows a move: a session moved under another tree's manager is in that tree and no longer the old one", () => {
+    const read = storeReader({ ...TREE, [WORKER]: { spawnedBy: MANAGER, reportsTo: OTHER_CHILD } });
+    expect(isInSameTree({ aKey: WORKER, bKey: OTHER_ROOT, read })).toBe(true);
+    expect(isInSameTree({ aKey: WORKER, bKey: SIBLING, read })).toBe(false);
+  });
+
+  it("stamped root claiming another tree grants nothing", () => {
+    const read = storeReader({ ...TREE, [WORKER]: { spawnedBy: MANAGER, rootSessionKey: OTHER_ROOT, spawnDepth: 1 } });
+    expect(isInSameTree({ aKey: WORKER, bKey: OTHER_CHILD, read })).toBe(false);
+    expect(isInSameTree({ aKey: WORKER, bKey: SIBLING, read })).toBe(true);
+  });
+
+  it("a store that cannot be read proves nothing", () => {
+    const read: LineageEntryReader = () => {
+      throw new Error("store unavailable");
+    };
+    expect(isInSameTree({ aKey: WORKER, bKey: MANAGER, read })).toBe(false);
+  });
+
+  it("a cycle in the stored links proves nothing", () => {
+    const read = storeReader({ [MANAGER]: { spawnedBy: WORKER }, [WORKER]: { spawnedBy: MANAGER } });
+    expect(isInSameTree({ aKey: WORKER, bKey: MANAGER, read })).toBe(false);
+  });
+});
+

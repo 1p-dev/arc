@@ -108,6 +108,8 @@ export function startAcpSpawnParentStreamRelay(params: {
   deliverReply?: (text: string) => Promise<string | undefined>;
   /** The run is the turn a boot resumed after a gateway restart cut it short: its end and its failure say so. */
   afterGatewayRestart?: boolean;
+  /** Called once when the relay ends, whether the run finished, failed or was cancelled. */
+  onDispose?: () => void;
   deps?: {
     deliverSystemSessionInput?: typeof deliverSystemSessionInput;
   };
@@ -115,6 +117,7 @@ export function startAcpSpawnParentStreamRelay(params: {
   const runId = params.runId.trim();
   const parentSessionKey = params.parentSessionKey.trim();
   if (!runId || !parentSessionKey) {
+    params.onDispose?.();
     return {
       dispose: () => {},
       notifyStarted: () => {},
@@ -476,6 +479,7 @@ export function startAcpSpawnParentStreamRelay(params: {
     flushLogBuffer();
     clearInterval(noOutputWatcherTimer);
     unsubscribe();
+    params.onDispose?.();
   };
 
   return {

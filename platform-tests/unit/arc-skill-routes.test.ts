@@ -110,6 +110,14 @@ describe("arc skill routes", () => {
     });
 
     // arc-coding is a hidden child, kept until the coding skills are written: only a skill naming it reaches it.
+    // Frank, 2026-11-17: a harness messages the sessions of its arc as any worker does.
+    it("tells a manager that a harness messages a sibling itself and reports to it with manager_respond", () => {
+      pins(
+        "skill-data/arc-coding",
+        "It messages a sibling or any session of its arc itself (`teammate_send` on the Player One MCP), and reports to you with `manager_respond`.",
+      );
+    });
+
     it("names arc-coding where the map and setup point to the skill for a kind of work", () => {
       pins(ROUTER, "The skill for a kind of work sits beside them: for coding, `arc-coding`.");
       pins("skill-data/arc-setup", "in its own skill: `arc-coding` for code.");

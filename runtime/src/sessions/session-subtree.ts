@@ -348,3 +348,33 @@ export function isSessionAncestor(params: {
 }): boolean {
   return createSessionAncestryCheck({ ancestorKey: params.ancestorKey, read: params.read })(params.sessionKey);
 }
+
+/**
+ * Do two sessions sit in one tree (for Arc, one organisation): the chain of
+ * stored leads above each ends in the same session. Authority, so it reads the
+ * store and trusts no stamp (`resolveLineageChain`), and fails closed: a chain
+ * that stops at a row the store does not hold, at a cycle or at the depth cap
+ * proves nothing, and a chat with no lead is the top of a tree of its own, so
+ * two such chats are in one tree only when they are the same chat.
+ */
+export function isInSameTree(params: { aKey: string; bKey: string; read?: LineageEntryReader }): boolean {
+  const reader = params.read ?? readLeadEntryFromStore;
+  // A reader that throws is a store that cannot prove anything: no row.
+  const read: LineageEntryReader = (key) => {
+    try {
+      return reader(key);
+    } catch {
+      return undefined;
+    }
+  };
+  const top = (sessionKey: string) => {
+    const key = sessionKey.trim();
+    if (!key) {
+      return undefined;
+    }
+    const lineage = resolveLineageChain({ sessionKey: key, read, trustStamps: false });
+    return lineage.proven ? lineage.rootKey.trim().toLowerCase() : undefined;
+  };
+  const a = top(params.aKey);
+  return a !== undefined && a === top(params.bKey);
+}
