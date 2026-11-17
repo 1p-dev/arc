@@ -46,7 +46,7 @@ async function measure(page, touch, scope) {
           const reach = el.closest("label")?.getBoundingClientRect();
           // A control may draw a 44px reach with a ::before, which its own box does not measure.
           const before = getComputedStyle(el, "::before");
-          const beforeHeight = before.position === "absolute" ? parseFloat(before.height) || 0 : 0;
+          const beforeHeight = before.position === "absolute" ? box.height + Math.abs(parseFloat(before.top) || 0) + Math.abs(parseFloat(before.bottom) || 0) : 0;
           const h = Math.max(box.height, reach?.height ?? 0, beforeHeight);
           if (h < 43.5) small.push(`${el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 40)}: ${Math.round(box.width)}x${Math.round(h)}`);
         }
@@ -61,6 +61,16 @@ async function measure(page, touch, scope) {
     },
     [touch, scope],
   );
+}
+
+/** The first load of a gallery page can make vite optimise dependencies and reload: one more try. */
+async function go(page, url) {
+  try {
+    await page.goto(url, { waitUntil: "networkidle" });
+  } catch {
+    await page.waitForTimeout(1500);
+    await page.goto(url, { waitUntil: "networkidle" });
+  }
 }
 
 async function settle(page) {
@@ -87,7 +97,7 @@ for (const theme of ["light", "dark"]) {
       console.log(JSON.stringify({ shot: `${tag}-${label}`, ...facts, errors: errors.splice(0) }));
     };
     try {
-      await page.goto(`${base}/dev-cards/gallery-project-lists.html?page=memories&accounts=on&theme=${theme}`, { waitUntil: "networkidle" });
+      await go(page, `${base}/dev-cards/gallery-project-lists.html?page=memories&accounts=on&theme=${theme}`);
       await page.getByText("Launch notes").first().waitFor();
       await shoot("list", undefined, true);
 
@@ -108,7 +118,7 @@ for (const theme of ["light", "dark"]) {
       await shoot("card", "[data-connected-memory-card]");
       await page.keyboard.press("Escape");
 
-      await page.goto(`${base}/dev-cards/gallery-memory-spaces-step.html?theme=${theme}`, { waitUntil: "networkidle" });
+      await go(page, `${base}/dev-cards/gallery-memory-spaces-step.html?theme=${theme}`);
       await page.locator("[data-memory-spaces-step]").waitFor();
       await shoot("spaces-step", "[data-memory-spaces-step]");
       await page.getByRole("checkbox", { name: "Connect Launch notes" }).click();

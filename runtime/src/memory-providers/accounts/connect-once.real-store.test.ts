@@ -127,9 +127,7 @@ describe("connecting a space from an account while a plain Fold source reaches i
     });
 
     const [space] = await listMemoryAccountSpaces(account.id);
-    expect(space?.connectedHere).toEqual([
-      expect.objectContaining({ sourceId: source.id, manual: true, refusal }),
-    ]);
+    expect(space?.connectedHere).toEqual([expect.objectContaining({ sourceId: source.id, manual: true, refusal })]);
     expect(refusal).toContain(`fold_sources action=delete id=${source.id}`);
   });
 });
