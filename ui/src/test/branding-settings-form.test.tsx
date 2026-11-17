@@ -159,8 +159,9 @@ describe("BrandingSettingsForm image handling", () => {
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     expect(sentName(0)).toBe("Acme Desk");
 
-    // The default, an older default and a blank all mean "no name": the runtime stores none.
-    for (const [index, typed] of ["Arc", "Player One", "Easy", "   "].entries()) {
+    // The default and the older defaults mean "no name": the runtime stores none.
+    // (A blank field cannot be saved at all: Save stays disabled until it has a name.)
+    for (const [index, typed] of ["Arc", "  Player One  ", "Easy"].entries()) {
       fireEvent.change(field, { target: { value: typed } });
       save();
       await waitFor(() => expect(update).toHaveBeenCalledTimes(index + 2));
