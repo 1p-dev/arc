@@ -14,7 +14,11 @@ import { clearOperatorDisable, setOperatorDisable } from "../../agents/auth-prof
 import { updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { normalizeProviderId } from "../../agents/model-selection.js";
-import { amazonBedrockConnectionProblem } from "../../agents/providers/bedrock-connection.js";
+import {
+  credentialCheckFailure,
+  providerConnectionProblem,
+  providerCredentialCheck,
+} from "../../agents/providers/connect-checks.js";
 import { discoverProviderModels } from "../../agents/providers/discover.js";
 import {
   clearProviderDiscoveryBackoff,
@@ -23,20 +27,11 @@ import {
 } from "../../agents/providers/discovery-cache.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import {
-  KimiCredentialValidationError,
-  KimiCredentialValidationUnavailableError,
-  validateKimiProviderCredential,
-} from "../../agents/providers/kimi-credential-validation.js";
-import {
   getKnownProvider,
   type KnownProviderCard,
   knownProvidersWithoutPlugin,
 } from "../../agents/providers/known-providers.js";
 import { probeProviderConnection } from "../../agents/providers/probe.js";
-import {
-  ProviderCredentialValidationError,
-  ProviderCredentialValidationUnavailableError,
-} from "../../agents/providers/provider-credential-validation.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import {
   deleteProvider,
@@ -45,7 +40,6 @@ import {
   setProviderEnabled,
   upsertProvider,
 } from "../../agents/providers/store.js";
-import { validateTypeSafeProviderCredential } from "../../agents/providers/typesafe-credential-validation.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { PLAYER_ONE_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/player-one-voice.js";
@@ -96,15 +90,10 @@ import type { GatewayRequestHandlers } from "./types.js";
 export function providerConnectErrorShape(error: unknown): ErrorShape {
   // A credential refused (or not verifiable) BEFORE the profile was linked: the
   // captured vault item authenticates nothing, so the browser may discard it.
-  const safeToDiscardCredentialRef =
-    error instanceof KimiCredentialValidationError ||
-    error instanceof KimiCredentialValidationUnavailableError ||
-    error instanceof ProviderCredentialValidationError ||
-    error instanceof ProviderCredentialValidationUnavailableError;
+  const failure = credentialCheckFailure(error);
+  const safeToDiscardCredentialRef = failure !== undefined;
   return errorShape(
-    error instanceof ProviderVaultCredentialInputError ||
-      error instanceof KimiCredentialValidationError ||
-      error instanceof ProviderCredentialValidationError
+    error instanceof ProviderVaultCredentialInputError || failure === "refused"
       ? ErrorCodes.INVALID_REQUEST
       : ErrorCodes.UNAVAILABLE,
     error instanceof Error ? error.message : String(error),
@@ -418,7 +407,7 @@ function resolveProviderTarget(p: {
     if (!parsed.ok) {
       return { ok: false, message: parsed.message };
     }
-    const connectionProblem = amazonBedrockConnectionProblem(parsed.value);
+    const connectionProblem = providerConnectionProblem(parsed.value);
     if (connectionProblem) {
       return { ok: false, message: connectionProblem };
     }
@@ -512,7 +501,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsed.message));
       return;
     }
-    const connectionProblem = amazonBedrockConnectionProblem(parsed.value);
+    const connectionProblem = providerConnectionProblem(parsed.value);
     if (connectionProblem) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, connectionProblem));
       return;
@@ -927,7 +916,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const connectionProblem = amazonBedrockConnectionProblem(parsed.value);
+    const connectionProblem = providerConnectionProblem(parsed.value);
     if (connectionProblem) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, connectionProblem));
       return;
@@ -964,25 +953,14 @@ export const providersHandlers: GatewayRequestHandlers = {
           requestedBy: credentialInput.requestedBy,
         }),
       };
-      const storedCredential =
-        providerId === "kimi" || providerId === "moonshot"
-          ? await validateAndLinkProviderVaultCredential(vaultInput, async (apiKey) => {
-              await validateKimiProviderCredential({
-                provider: providerId,
-                apiKey,
-                baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
-              });
-            })
-          : providerId === "typesafe"
-            ? // Judgment-only: no chat model exists for the Test button to
-              // probe, so the key is proven here or not linked at all.
-              await validateAndLinkProviderVaultCredential(vaultInput, async (apiKey) => {
-                await validateTypeSafeProviderCredential({
-                  apiKey,
-                  baseUrl: parsed.value.baseUrl ?? known?.baseUrl,
-                });
-              })
-            : await linkProviderVaultCredential(vaultInput);
+      // A provider that proves a key before it is linked (agents/providers/connect-checks.ts) gets the
+      // chance here; any other is linked as it is.
+      const proveKey = providerCredentialCheck(providerId);
+      const storedCredential = proveKey
+        ? await validateAndLinkProviderVaultCredential(vaultInput, async (apiKey) => {
+            await proveKey({ apiKey, baseUrl: parsed.value.baseUrl ?? known?.baseUrl });
+          })
+        : await linkProviderVaultCredential(vaultInput);
       // 2) Native vault ref -> auth-profiles (the fail-safe locked writer).
       //    The cutover marker deliberately suppresses ENV/config fallback for
       //    this account after a successful connect.
