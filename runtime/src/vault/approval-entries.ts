@@ -120,15 +120,26 @@ export function buildVaultApprovalEntryData(params: {
 }
 
 /**
- * What the MODEL reads. The card renders from `data`, never from this, so the
- * two can say different things and should: the card is a glance, this is an
- * instruction.
+ * What an agent reads once its request is pending: the tool result's `next`
+ * (`oc_vault`) and the `requested` entry below. Only what is true and what the
+ * agent cannot know otherwise: the request waits for the operator, the decision
+ * resumes this chat, so it need not poll. Whether to end the turn or carry on
+ * with other work is the agent's to judge (Frank, 2026-11-17: "you dont need to
+ * suggest to end your turn", "Say just 'you do not need to poll'"). A decision
+ * made while the chat is still in its turn runs as a turn of its own right
+ * after it (`emitVaultApprovalResolved`).
  *
- * It also never says where anything is on screen. An agent told "a card
- * appears" wrote "approve the Vault request shown above" while the card was
- * below it -- and it is always below at that moment, because the entry is
- * appended after the agent's own reply. On Telegram, Slack or Discord there is
- * no card at all.
+ * It names no card and no place on screen. An agent once told "a card appears"
+ * wrote "approve the Vault request shown above" while the card was below it,
+ * and on Telegram, Slack or Discord there is no card at all.
+ */
+export const VAULT_REQUEST_PENDING_TEXT =
+  "The request is waiting for the operator in Player One. Player One resumes this chat when it is decided. You do not need to poll.";
+
+/**
+ * What the MODEL reads. The card renders from `data`, never from this, so the
+ * two can say different things and should: the card is a glance, this is what
+ * the agent acts on.
  *
  * Every instruction here is SCOPED TO THIS REQUEST AND ITEM. A blanket "do not
  * submit another access request" was caught in review on 2026-08-23: an agent
@@ -148,11 +159,9 @@ function entryText(data: VaultApprovalEntryData): string {
   const item = `Item: ${data.itemName}${data.itemKind ? ` (${data.itemKind})` : ""}`;
   if (data.event === "requested") {
     const verb = data.effect === "deny" ? "Vault block requested" : "Vault access requested";
-    return [
-      `${verb} for ${data.recipientLabel} (${data.actions.join(", ")}).`,
-      item,
-      "Approval is pending. End your turn cleanly. This chat resumes when it is decided, so do not poll and do not re-send this same request for this item. Do not tell the person where the request appears on screen -- you cannot see it, and outside Player One there is nothing rendered to point at.",
-    ].join("\n");
+    return [`${verb} for ${data.recipientLabel} (${data.actions.join(", ")}).`, item, VAULT_REQUEST_PENDING_TEXT].join(
+      "\n",
+    );
   }
   if (data.decision === "deny") {
     return [
@@ -282,10 +291,15 @@ export async function emitVaultApprovalRequested(params: {
 
 /**
  * The decision is work-bearing: it resumes the chat so the agent can retry the
- * operation the missing grant blocked. `defer` rather than `interrupt` because
- * the agent was told to end its turn cleanly, so there is normally nothing to
- * steer, and a credential grant is not a terminal signal a live run is waiting
- * on.
+ * operation the missing grant blocked.
+ *
+ * `defer`: the decision is a turn of its own, queued on the chat's session
+ * lane. A chat that has ended its turn starts it at once. A chat still in the
+ * turn that asked (an agent may carry on with other work) gets it right after
+ * that turn, once, never steered into it: the request's own `requested` entry
+ * is written on the same lane and so lands only when that turn ends, and a
+ * decision steered into the running turn would reach the transcript before the
+ * request it answers. `approval-entries.resume.test.ts` pins both cases.
  */
 export async function emitVaultApprovalResolved(params: {
   sessionKey: string;

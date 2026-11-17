@@ -131,14 +131,15 @@ export type ProcessGatewayAllowlistParams = {
  * happened about it, and is given nothing to negotiate with.
  *
  * Two sentences because there are two truths (#753 E). When the Vault queued a
- * request, it is in the operator's notifications and on the Vault page; the
- * decision resumes nothing, so the agent is told to say so and retry, not to
- * wait for a callback. When no request could be raised -- no agent to scope a
- * grant to, a Vault that cannot answer -- saying one was sent would be false,
- * so the agent is told to ask for the grant instead.
+ * request, it is in the operator's notifications and on the Vault page, and the
+ * decision resumes nothing: that is said, and what to do about it is the
+ * agent's to judge, as with an item request (Frank, 2026-11-17). When no
+ * request could be raised -- no agent to scope a grant to, a Vault that cannot
+ * answer -- saying one was sent would be false, so the agent is told to ask for
+ * the grant instead.
  */
 export const PROCESS_INSPECTION_REFUSAL =
-  "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request for it is waiting for the operator in Player One, and this chat is not resumed when they decide, so tell the person and run the command again once it is granted";
+  "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; a request for it is waiting for the operator in Player One, and this chat is not resumed when they decide";
 
 export const PROCESS_INSPECTION_REFUSAL_NOT_REQUESTED =
   "exec denied: reading another process's environment or memory needs the process inspection grant for this agent; no request for it could be raised, so ask the operator to grant this agent Process inspection in the Vault";

@@ -19,26 +19,6 @@ export function vaultReviewPath(requestId: string): string {
 }
 
 /**
- * What to do after a request goes pending.
- *
- * The runtime now puts a `vault-approval` card in the requesting chat and
- * resumes that chat when the operator decides, so ending the turn is correct
- * and polling is not. The last sentence is the honest limit of the mechanism:
- * a deduplicated repeat points the callback at the latest chat to ask, so an
- * agent that asked from two chats is told how to resolve that itself rather
- * than the platform growing an outbox to hide it.
- *
- * It deliberately never says WHERE on screen the request is. An agent told
- * "a card appears" wrote "approve the Vault request shown above" when the card
- * was below it -- and it is always below at that moment, because the entry is
- * appended after the agent's own reply. The same text also reaches Telegram,
- * Slack and Discord, where there is no card at all. Describe what exists, not
- * where it sits.
- */
-export const VAULT_PENDING_NEXT =
-  "Approval is pending. End this turn cleanly. The request is waiting for the operator in Player One, in this chat and in their notifications. Do not describe where it appears on screen: you cannot see their screen, the layout differs by channel, and the request is not rendered at all outside Player One. Player One resumes this chat when it is approved or denied, so do not poll access_request_status, do not submit the request again, and do not ask the person to repeat the task. The callback reaches the chat that asked most recently: if you requested this same item from another chat, that chat is not resumed and can check access_request_status for the outcome.";
-
-/**
  * What an agent-sealed binding cannot do (#607).
  *
  * `oc_vault request` mints a binding for the CALLING AGENT, and a flow artifact

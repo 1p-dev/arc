@@ -21,6 +21,7 @@ import {
   vaultActorLabel,
   vaultApprovalEntryTextForTests,
   VAULT_APPROVAL_ENTRY_TYPE,
+  VAULT_REQUEST_PENDING_TEXT,
   type VaultApprovalEntryEmitters,
 } from "./approval-entries.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
@@ -176,7 +177,12 @@ describe("vault approval entry data", () => {
     expect(deniedText).not.toMatch(/do not request it again\.?$/im);
   });
 
-  it("tells a pending agent to stop cleanly rather than poll", () => {
+  it("tells a pending agent only that the request waits, the chat resumes and it need not poll", () => {
+    // Frank, 2026-11-17: "you dont need to suggest to end your turn", "Say just
+    // 'you do not need to poll'". The tool result's `next` is the same text.
+    expect(VAULT_REQUEST_PENDING_TEXT).toBe(
+      "The request is waiting for the operator in Player One. Player One resumes this chat when it is decided. You do not need to poll.",
+    );
     const text = vaultApprovalEntryTextForTests(
       buildVaultApprovalEntryData({
         event: "requested",
@@ -185,11 +191,14 @@ describe("vault approval entry data", () => {
         itemKind: "api-key",
       }),
     );
-    expect(text).toContain("End your turn cleanly");
-    expect(text).toContain("do not poll");
-    expect(text).toContain("this same request for this item");
-    // An agent told "a card appears" said "shown above" when it was below.
-    expect(text).toContain("where the request appears on screen");
+    expect(text.split("\n")).toEqual([
+      "Vault access requested for worker-a in project-a (discover, use).",
+      "Item: Billing API key (api-key)",
+      VAULT_REQUEST_PENDING_TEXT,
+    ]);
+    // Ending the turn or carrying on is the agent's to judge, and an agent told
+    // where a card sits once said "shown above" when it was below.
+    expect(text).not.toMatch(/turn|card|above|below|again/iu);
   });
 
   describe("the can-bill note", () => {
@@ -464,7 +473,8 @@ describe("vault approval callback", () => {
     const deliver = recorded.calls.find((entry) => entry.call === "deliver");
     expect(deliver).toBeDefined();
     expect(deliver!.params.sessionKey).toBe("agent:worker-a:chat-1");
-    // `defer`, never `interrupt`: the agent was told to end its turn cleanly.
+    // `defer`, never `interrupt`: a decision for a chat still in its turn runs
+    // right after it, behind the request's own entry (approval-entries.resume.test.ts).
     expect(deliver!.params.steerMode).toBe("defer");
     expect(deliver!.params.idempotencyKey).toBe(
       `${VAULT_APPROVAL_ENTRY_TYPE}:${requestId}:resolved:agent:worker-a:chat-1`,

@@ -8,6 +8,7 @@ import {
   type VaultProjectIdResolver,
   type VaultToolContext,
 } from "../../vault/access.js";
+import { VAULT_REQUEST_PENDING_TEXT } from "../../vault/approval-entries.js";
 import { getVaultBrokerControl, type VaultBrokerControlClient } from "../../vault/broker-control.js";
 import {
   InvalidVaultGenerateSpecError,
@@ -55,7 +56,6 @@ import {
   accessRequestQuestion,
   useRequestQuestion,
   VAULT_AGENT_BINDING_SCOPE,
-  VAULT_PENDING_NEXT,
   VAULT_USE_HELP,
   vaultReviewPath,
 } from "./oc-vault-tool.prompts.js";
@@ -533,7 +533,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             notificationRequestId: notification.requestId,
             deduplicated: notification.deduplicated,
             reviewPath: vaultReviewPath(requested.request.id),
-            next: VAULT_PENDING_NEXT,
+            next: VAULT_REQUEST_PENDING_TEXT,
           });
         }
 
@@ -662,7 +662,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             notificationRequestId: notification.requestId,
             deduplicated: notification.deduplicated,
             reviewPath: vaultReviewPath(requested.request.id),
-            next: VAULT_PENDING_NEXT,
+            next: VAULT_REQUEST_PENDING_TEXT,
             help: VAULT_USE_HELP,
           });
         }
