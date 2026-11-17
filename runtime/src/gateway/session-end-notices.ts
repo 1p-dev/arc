@@ -215,11 +215,18 @@ export async function noticeGatewaySessionEnd(
 ): Promise<void> {
   try {
     const decision = await noticeSessionEnd(facts, deps);
+    // A resume is no end: the session carries on, and marking it here would
+    // read as its next real death already told or settled.
+    const ended = facts.outcome !== "resumed";
     // Settled whether it told or skipped: the heartbeat finds what neither did
     // (`gateway/harness-heartbeat.ts`), and a write that threw lands in the catch.
-    noteEndSettled(facts.sessionKey);
+    if (ended) {
+      noteEndSettled(facts.sessionKey);
+    }
     if (decision.tell) {
-      noteManagerTold(facts.sessionKey);
+      if (ended) {
+        noteManagerTold(facts.sessionKey);
+      }
       log().info(
         {
           evt: SESSION_END_EVENTS.told,
