@@ -35,7 +35,7 @@ import type { SessionEntry, SessionTitleSource } from "./types.js";
 
 const log = createSubsystemLogger("sessions/db");
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 const readSessionsSchema = readSettingsSchema("sessions_meta", "value_json");
 
 /**
@@ -281,6 +281,110 @@ function fillReportsToOnce(db: DatabaseSync): void {
     }
     // Degrade, do not crash-loop: leadKeyOf reads the old fields meanwhile.
     log.warn(`reportsTo fill not applied: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** Set once each division a founder held is led by the manager it started for it. */
+const DIVISION_LEADS_MOVED_MARKER = "division_leads_moved_to_started_managers";
+
+/**
+ * The one-time move of a division's lead from the session that founded it to
+ * the manager it started for it (2026-11-17, Arc protocol test 5: the manager
+ * of a division is the session started to lead it, so a session above may
+ * found any number of divisions). An older build recorded the founder as the
+ * lead, so a management chat that had started one division's manager could
+ * start no second. For each division a row leads, the sessions reporting to it
+ * that are managers in that division and lead none are found by the lead index;
+ * when there is exactly one and nobody else reports to the founder in it, it
+ * takes the lead and the founder gives it up. Anything else leaves the row as
+ * it is: a founder with its own members in the division leads it.
+ *
+ * The fillReportsToOnce pattern: its own marker, one transaction with it, and
+ * a failure that degrades to "the next open tries again". Runs after the lead
+ * index exists, which it reads. `SCHEMA_VERSION` moves to 10 so the store is
+ * copied before this rewrite.
+ */
+function moveDivisionLeadsToStartedManagersOnce(db: DatabaseSync): void {
+  if (db.prepare(`SELECT 1 FROM sessions_meta WHERE key = ?`).get(DIVISION_LEADS_MOVED_MARKER)) {
+    return;
+  }
+  type Row = { agent_id: string; session_key: string; data_json: string };
+  const parse = (row: Row): Record<string, unknown> | undefined => {
+    try {
+      const value = JSON.parse(row.data_json) as unknown;
+      return value && typeof value === "object" ? (value as Record<string, unknown>) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const ledOf = (data: Record<string, unknown> | undefined): string[] =>
+    Array.isArray(data?.arcTeamsLed) ? data.arcTeamsLed.filter((team): team is string => typeof team === "string") : [];
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    const founders = db
+      .prepare(
+        `SELECT agent_id, session_key, data_json FROM sessions
+          WHERE instr(data_json, '"arcTeamsLed"') > 0 AND json_valid(data_json)`,
+      )
+      .all() as Row[];
+    const reporting = db.prepare(
+      `SELECT agent_id, session_key, data_json FROM sessions INDEXED BY idx_sessions_lead WHERE ${LEAD_SQL} = ?`,
+    );
+    const write = db.prepare(`UPDATE sessions SET data_json = ? WHERE agent_id = ? AND session_key = ?`);
+    let moved = 0;
+    for (const founder of founders) {
+      const data = parse(founder);
+      const led = ledOf(data);
+      if (!data || led.length === 0) {
+        continue;
+      }
+      const below = (reporting.all(founder.session_key) as Row[]).map((row) => ({ row, data: parse(row) }));
+      const kept: string[] = [];
+      for (const team of led) {
+        // The founder's direct members of the division: one manager that leads
+        // nothing yet is the one it started to lead it; anyone else there (a
+        // worker or a specialist the founder started into it) means the
+        // division is the founder's own.
+        const members = below.filter(({ data: child }) => child?.arcTeam === team);
+        const managers = members.filter(
+          ({ data: child }) =>
+            typeof child?.role === "string" &&
+            child.role.trim().toLowerCase() === "manager" &&
+            ledOf(child).length === 0,
+        );
+        const [only] = managers;
+        if (members.length !== 1 || managers.length !== 1 || !only?.data) {
+          kept.push(team);
+          continue;
+        }
+        only.data.arcTeamsLed = [team];
+        write.run(JSON.stringify(only.data), only.row.agent_id, only.row.session_key);
+        moved += 1;
+      }
+      if (kept.length !== led.length) {
+        if (kept.length > 0) {
+          data.arcTeamsLed = kept;
+        } else {
+          delete data.arcTeamsLed;
+        }
+        write.run(JSON.stringify(data), founder.agent_id, founder.session_key);
+      }
+    }
+    db.prepare(
+      `INSERT INTO sessions_meta (key, value_json) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
+    ).run(DIVISION_LEADS_MOVED_MARKER, JSON.stringify(Date.now()));
+    db.exec("COMMIT");
+    if (moved > 0) {
+      log.info(`moved the lead of ${moved} division(s) to the manager started for it`);
+    }
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // No transaction was open: BEGIN itself failed (the write lock was busy).
+    }
+    log.warn(`division leads not moved: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
@@ -677,6 +781,7 @@ function migrate(db: DatabaseSync): void {
   renameArcRoleToRoleOnce(db);
   fillReportsToOnce(db);
   ensureLeadIndex(db);
+  moveDivisionLeadsToStartedManagersOnce(db);
   if (current < SCHEMA_VERSION) {
     db.prepare(
       `INSERT INTO sessions_meta (key, value_json) VALUES ('schema_version', ?)
@@ -2030,7 +2135,8 @@ export type SessionCombinedListFilter = {
   /** Restrict to one agent's canonical keys (NOT the same as `agent_id`). */
   agentId?: string;
   /**
-   * Canonical `spawnedBy` values to match. A LIST, not one string: the merged
+   * Canonical lead values to match, by the wire's old name: the session each
+   * row reports to (LEAD_SQL), not only who spawned it. A LIST, not one string: the merged
    * map held `spawnedBy` already canonicalised, and more than one stored
    * spelling canonicalises to the same key (a bare value, and the `main` alias
    * config resolves). The caller computes the set -- see
@@ -2110,7 +2216,10 @@ function canonicalSpawnedBySql(namespaces: readonly SessionCombinedNamespace[]):
     })
     .join(" ");
   const prefix = branches ? `CASE agent_id ${branches} ELSE '' END` : "''";
-  const stored = `lower(trim(json_extract(data_json, '$.spawnedBy')))`;
+  // Who the row reports to (LEAD_SQL), not who started it: a session moved
+  // under another manager is that manager's child for a `spawnedBy` filter too,
+  // the tree visibility a sandboxed agent's tools are held to included.
+  const stored = `lower(trim(${LEAD_SQL}))`;
   return {
     sql:
       `CASE WHEN ${stored} IN ('global','unknown') OR ${stored} LIKE 'agent:%' THEN ${stored} ` +

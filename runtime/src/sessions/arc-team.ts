@@ -1,24 +1,20 @@
 import type { SessionEntry } from "../config/sessions/types.js";
 import { leadKeyOf, resolveLineageChain } from "./session-lineage.js";
-import { isManagerRole, parseSessionRole } from "./session-role.js";
+import { isManagerRole, MANAGER_ROLE, parseSessionRole } from "./session-role.js";
 
 /**
- * Arc's teams (private-repo/1p/plans/arc/sections/02-the-tree.md, "Teams").
- * A team is the sessions a manager adds below it, led by that manager; the top
- * team is led by the main chat. The manager that leads a team founds it: it
- * mints the id, a short slug the system only keeps, and starts each member
- * into it. A new manager is a member of its starter's team and founds its own
- * when it needs sessions, so every manager is a member of one team and leads
- * one other, and the main chat only leads (Frank, 2026-11-10: "a manager
- * creates the team it leads"). A session's team and role are named by
- * `teammate` start (`arcTeam`, `role`) and kept on its own row (`arcTeam`, and
- * `role`, the core field `session-role.ts` owns: for Arc "manager" leads and
- * any other role is a worker); the first start that names a team not the
- * starter's own founds the team the starter leads (`arcTeamsLed`, never more
- * than one), so nobody types it twice. Only a manager or the main chat founds
- * a team (the-tree-2 decision, "Only a manager or the main chat founds a
- * team"). A start names its agent, a team or nothing, in an arc as out of
- * one (`agents/team-chat/start-team.ts`).
+ * Arc's divisions (private-repo/1p/plans/arc/sections/02-the-tree.md,
+ * "Divisions and teams"). A division is led by its manager, the session
+ * started to lead it, not the session above that founded it: a start that
+ * names a new id founds the division and makes the new session its manager
+ * (`arcTeamsLed`), and a session above founds any number this way. Every
+ * division has a manager, but not every manager has a division (Frank,
+ * 2026-11-17, after Arc protocol test 5). A session's division and role are
+ * named by `teammate` start (`arcDivision`, `role`) and kept on its own row
+ * (`arcTeam`, and `role`, the core field `session-role.ts` owns: for Arc
+ * "manager" leads and any other role is a worker). Only a manager or the main
+ * chat founds a division (the-tree-2 decision). A start names its agent, a
+ * team or nothing, in an arc as out of one (`agents/team-chat/start-team.ts`).
  *
  * Pure: the rules, and the walk up the stored parent chain with the row reader
  * handed in. The store reads and writes are `arc-team-store.ts`.
@@ -112,46 +108,54 @@ function isMainChat(
   return !(inATeam?.() ?? false);
 }
 
-/** What a new session is given, and whether its start founds the team its manager leads. */
+/** What a new session is given: its division, its role, and the division it leads. */
 export type ArcStartPlacement = { team?: string; role?: string; teamsLed?: string[] };
 
 /**
- * The team and role a new session takes: what the start named; else, for a
- * replacement, its position's (the ended session whose label it takes; the
- * team it led goes with the position); else the team its manager leads, or
- * that manager's own team when it leads none. A manager leads one team: the
- * first start naming a team not its own founds it, and a start naming another
- * after that is refused, with the id the manager leads, since one mis-copied
- * id would otherwise found a second team for good. Only a manager or the main
- * chat founds a team or adds a manager to one: the session it goes under must
- * have the manager's role, or be the main chat (`isMainChat`: started by no
- * session, no role, in no team; `managerInATeam` asks the rows above, so a
- * helper inside a team is not taken for one). A role named by the start is
- * kept as written, in an arc or not; else, in an arc, it is the position's or
- * `worker`.
+ * The division and role a new session takes: what the start named; else, for
+ * a replacement, its position's (the ended session whose label it takes; the
+ * division it led goes with the position); else the division its manager
+ * leads, or that manager's own division when it leads none.
+ *
+ * A start naming an id that is neither the manager's own division nor the one
+ * it leads founds that division, and the session started for it leads it, as
+ * its manager (the protocol: the manager of a division is the session started
+ * to lead it, not the session above that founded it; a session above founds any
+ * number of divisions; every division has a manager, but not every manager has
+ * a division). So the started session is a manager unless the start named
+ * another role, which is refused: a division is led by its manager. Only a
+ * manager or the main chat founds a division or adds a manager: the session it
+ * goes under must have the manager's role, or be the main chat (`isMainChat`:
+ * started by no session, no role, in no division; `managerInATeam` asks the
+ * rows above, so a helper inside a division is not taken for one). A role
+ * named by the start is kept as written, in an arc or not; else, in an arc, it
+ * is the position's or `worker`.
  */
 export function decideArcStartTeam(params: {
   team?: string;
   role?: string;
   position?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed">;
   manager?: Pick<ArcTeamFields, "arcTeam" | "role" | "arcTeamsLed" | "reportsTo" | "spawnedBy" | "parentSessionKey">;
-  /** Whether the session it goes under is in a team, by its own row or the rows above; asked only when the start founds a team or adds a manager. */
+  /** Whether the session it goes under is in a division, by its own row or the rows above; asked only when the start founds one or adds a manager. */
   managerInATeam?: () => boolean;
 }): { ok: true; value: ArcStartPlacement & { founds: boolean } } | Refusal {
   const { manager, position } = params;
   const led = manager?.arcTeamsLed?.[0];
   const team = params.team ?? position?.arcTeam ?? led ?? manager?.arcTeam;
-  const founds = team !== undefined && team !== manager?.arcTeam && team !== led;
-  if (founds && led) {
-    const own = manager?.arcTeam ? `, or its own division ${manager.arcTeam}` : "";
+  // A replacement goes back into its position's division, or takes over the one
+  // its position led: neither is a founding, whoever it now goes under.
+  const positions =
+    team !== undefined && (team === position?.arcTeam || position?.arcTeamsLed?.includes(team) === true);
+  const founds = team !== undefined && team !== manager?.arcTeam && team !== led && !positions;
+  if (founds && params.role !== undefined && !isManagerRole(params.role)) {
     return {
       ok: false,
-      message: `The session this one goes under leads ${led}, and a session leads one division, so ${team} cannot be founded under it. Leave arcDivision out to join ${led}, or name ${led}${own}. No session was created.`,
+      message: `${team} is a new division, and a division is led by the session started for it as its manager, so it cannot be founded with a ${params.role}. Start its manager with role manager, or name a division that exists. No session was created.`,
     };
   }
-  const role = params.role ?? position?.role ?? (team ? "worker" : undefined);
-  // Only a manager or the main chat founds a team or adds a manager to one:
-  // a worker that could start a manager would found teams through it.
+  const role = params.role ?? position?.role ?? (founds ? MANAGER_ROLE : team ? "worker" : undefined);
+  // Only a manager or the main chat founds a division or adds a manager: a
+  // worker that could start a manager would found divisions through it.
   const addsManager = team !== undefined && isManagerRole(role);
   if ((founds || addsManager) && !isManagerRole(manager?.role) && !isMainChat(manager, params.managerInATeam)) {
     const what = founds ? `${team} cannot be founded under it` : "it cannot add a manager";
@@ -166,7 +170,7 @@ export function decideArcStartTeam(params: {
       message: `Only a manager or the main chat ${founds ? "founds a division" : "adds a manager"}, and the session this one goes under is ${manager?.role ? `a ${manager.role}` : "not a manager"}${place}, so ${what}. ${instead} No session was created.`,
     };
   }
-  const teamsLed = position?.arcTeamsLed?.length ? position.arcTeamsLed : undefined;
+  const teamsLed = founds && team ? [team] : position?.arcTeamsLed?.length ? position.arcTeamsLed : undefined;
   return {
     ok: true,
     value: { ...(team ? { team } : {}), ...(role ? { role } : {}), ...(teamsLed ? { teamsLed } : {}), founds },

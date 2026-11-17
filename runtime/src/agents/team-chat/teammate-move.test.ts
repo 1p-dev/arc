@@ -290,7 +290,13 @@ describe("teammate action=move", () => {
   describe("teammate action=reparent", () => {
     it("moves a division by its lead, and everything inside comes along untouched", async () => {
       const result = await move(TOP, { action: "reparent", arcDivision: "div-a", under: B });
-      expect(result).toMatchObject({ status: "moved", sessionKey: A, to: { manager: B, division: "div-b" }, below: 2 });
+      // A division's manager keeps its own division; only who it reports to changes.
+      expect(result).toMatchObject({
+        status: "moved",
+        sessionKey: A,
+        to: { manager: B, division: "div-top" },
+        below: 2,
+      });
       expect(row(A)).toMatchObject({ reportsTo: B, arcTeamsLed: ["div-a"], role: "manager", spawnDepth: 2 });
       expect(row(WORKER)).toMatchObject({ reportsTo: A, arcTeam: "div-a", spawnDepth: 3, rootSessionKey: TOP });
       expect(row(HELPER)).toMatchObject({ spawnDepth: 4 });

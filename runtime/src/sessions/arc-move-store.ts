@@ -4,7 +4,7 @@ import { SessionStore } from "../config/sessions.js";
 import { resolveGatewaySessionStoreTargets } from "../gateway/session-utils.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { decideArcMove, movedRowPatch, type ArcMoveFacts, type ArcMovePlan, type ArcMoveRefusal } from "./arc-move.js";
-import { findArcTeamLeadInTree, readArcTeamEntryFromStore, recordArcTeamLed } from "./arc-team-store.js";
+import { findArcTeamLeadInTree, readArcTeamEntryFromStore } from "./arc-team-store.js";
 import { forgetRootSessionKeys } from "./root-session-key.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
 import { isTeamExcludedSessionKey, leadKeyOf, MAX_LINEAGE_DEPTH, resolveLineageChain } from "./session-lineage.js";
@@ -111,19 +111,14 @@ export async function moveArcSession(
   }
   const { plan } = decided;
   if (plan.founds) {
-    const leader = findArcTeamLeadInTree({ sessionKey: request.underKey, team: plan.founds });
-    if (leader && leader !== request.underKey) {
+    // The moved session will lead it, so any lead already in the arc is another division with that id.
+    if (findArcTeamLeadInTree({ sessionKey: request.underKey, team: plan.founds })) {
       return {
         ok: false,
         status: "division_refused",
         error: `${plan.founds} is led by another session in this arc. Name another id. Nothing was moved.`,
       };
     }
-  }
-  // Recorded first: a division whose lead is known and that has no member yet
-  // is an ordinary one, while a member whose division nobody leads is not.
-  if (plan.founds) {
-    await recordArcTeamLed({ sessionKey: request.underKey, team: plan.founds });
   }
   const rootKey = aboveUnder.rootKey;
   if (!(await writeArcMove({ plan, rootKey, branch }))) {

@@ -147,7 +147,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "start, in an arc: the division it joins; left out, the one you lead, else your own. The first start naming a new id founds the division you lead (a manager or the main chat only); name it on every start while founding, since starts in one turn run together. move: its new division; left out, the one under leads. reparent: the division.",
+        "start, in an arc: the division it joins; left out, the one you lead, else your own. A new id founds a division the new session leads as its manager (a manager or the main chat only); start its manager before its members. move: its new division; left out, the one under leads. reparent: the division.",
     }),
   ),
   role: Type.Optional(

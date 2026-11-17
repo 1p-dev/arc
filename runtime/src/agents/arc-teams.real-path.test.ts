@@ -30,6 +30,7 @@ vi.mock("../plugins/runtime/index.js", async (importOriginal) => {
 
 const { createPlayerOneTools } = await import("./player-one-tools.js");
 const { createJournalTool } = await import("./tools/journal-tool.js");
+const { findArcTeamLeadInTree } = await import("../sessions/arc-team-store.js");
 const { readSessionTeam, readSessionTeamTree } = await import("../chat-catalog/session-team.js");
 const { prepareCheckedToolArguments } = await import("./tools/tool-arguments.js");
 const { __testing: teamChatTesting } = await import("./team-chat/runtime.js");
@@ -130,42 +131,37 @@ async function start(as: string, extra: Record<string, unknown>) {
 const row = (key: string) => SessionStore.get(storePath, key);
 
 describe("arc teams through the registered tools and the session store", () => {
-  it("a manager founds its team, its members join it, a second team is refused, and the journal stamps both teams", async () => {
-    const lead = await start(MAIN, { arcDivision: TOP, role: "manager", label: "arc1-ui-lead" });
+  // The protocol (Frank, 2026-11-17, after test 5): the manager of a division
+  // is the session started to lead it, and a session above founds any number.
+  it("the top chat founds two divisions, each led by the manager it starts; members join; an id is kept apart", async () => {
+    const lead = await start(MAIN, { arcDivision: TOP, role: "manager", label: "arc1-top-lead" });
     expect(lead).toMatchObject({ status: "accepted", arcDivision: TOP, role: "manager" });
     const leadKey = String(lead.sessionKey);
-    expect(row(MAIN)?.arcTeamsLed).toEqual([TOP]);
+    expect(row(MAIN)?.arcTeamsLed).toBeUndefined();
     // The row keeps the stored name, arcTeam, so an older build reads it.
-    expect(row(leadKey)).toMatchObject({ arcTeam: TOP, role: "manager" });
+    expect(row(leadKey)).toMatchObject({ arcTeam: TOP, role: "manager", arcTeamsLed: [TOP] });
 
-    // The lead founds its own team, then adds a member without naming it.
-    expect(await start(leadKey, { arcDivision: UI })).toMatchObject({
-      status: "accepted",
-      arcDivision: UI,
-      role: "worker",
-    });
-    expect(row(leadKey)?.arcTeamsLed).toEqual([UI]);
-    const worker = await start(leadKey, {});
+    // A second division beside it: test 5's split, refused before.
+    const second = await start(MAIN, { arcDivision: UI, label: "arc1-ui-lead" });
+    expect(second).toMatchObject({ status: "accepted", arcDivision: UI, role: "manager" });
+    const secondKey = String(second.sessionKey);
+    expect(row(secondKey)).toMatchObject({ arcTeam: UI, role: "manager", arcTeamsLed: [UI] });
+    expect(findArcTeamLeadInTree({ sessionKey: MAIN, team: TOP })).toBe(leadKey);
+    expect(findArcTeamLeadInTree({ sessionKey: MAIN, team: UI })).toBe(secondKey);
+
+    // Each manager's starts join the division it leads, as workers.
+    const worker = await start(secondKey, {});
     expect(worker).toMatchObject({ status: "accepted", arcDivision: UI, role: "worker" });
     // arcTeam, the old name, still starts into the division: an arc built before divisions keeps working.
-    expect(await start(leadKey, { arcTeam: UI })).toMatchObject({ status: "accepted", arcDivision: UI });
+    expect(await start(leadKey, { arcTeam: TOP })).toMatchObject({ status: "accepted", arcDivision: TOP });
 
-    // A mis-copied id is refused with the one it leads; nothing is founded.
-    expect(await start(leadKey, { arcDivision: "team-ui-7c41d0e9" })).toMatchObject({
+    // An id the tree already has is refused under any other session.
+    expect(await start(leadKey, { arcDivision: UI })).toMatchObject({
       status: "error",
-      error: expect.stringContaining(`leads ${UI}`),
-    });
-    expect(row(leadKey)?.arcTeamsLed).toEqual([UI]);
-
-    // A second manager in the top team cannot found a team under the id the first leads.
-    const other = await start(MAIN, { role: "manager" });
-    expect(other).toMatchObject({ status: "accepted", arcDivision: TOP, role: "manager" });
-    expect(await start(String(other.sessionKey), { arcDivision: UI })).toMatchObject({
-      status: "error",
-      error: expect.stringContaining(`${UI} is already the id of a division in this tree, led by ${leadKey}`),
+      error: expect.stringContaining(`${UI} is already the id of a division in this tree, led by ${secondKey}`),
     });
 
-    // The journal stamps the worker's entry with its team and the team above, from the rows.
+    // The journal stamps the worker's entry with its division, from the rows.
     const workerKey = String(worker.sessionKey);
     await createJournalTool({ sessionKey: workerKey }).execute("call-w", {
       action: "write",
@@ -178,7 +174,7 @@ describe("arc teams through the registered tools and the session store", () => {
     const read = await createJournalTool({ sessionKey: MAIN }).execute("call-r", { action: "read", division: UI });
     expect(read.details).toMatchObject({
       scope: "tree",
-      entries: [{ session: workerKey, role: "worker", divisions: [UI, TOP] }],
+      entries: [{ session: workerKey, role: "worker", divisions: [UI] }],
     });
   });
 
@@ -188,26 +184,27 @@ describe("arc teams through the registered tools and the session store", () => {
   it("the team rows the web UI reads carry each session's label, role, team and the team it leads", async () => {
     const lead = await start(MAIN, { arcTeam: TOP, role: "manager", label: "arc1-ui-lead" });
     const leadKey = String(lead.sessionKey);
-    const worker = await start(leadKey, { arcTeam: UI, label: "arc1-ui-w1" });
+    const worker = await start(leadKey, { label: "arc1-ui-w1" });
     const workerKey = String(worker.sessionKey);
 
     const tree = new Map(readSessionTeamTree({ sessionKey: workerKey }).rows.map((entry) => [entry.key, entry]));
-    expect(tree.get(MAIN)).toMatchObject({ arcTeamsLed: [TOP] });
+    // The top chat founded the division and leads none: its manager does.
+    expect(tree.get(MAIN)).not.toHaveProperty("arcTeamsLed");
     expect(tree.get(MAIN)).not.toHaveProperty("sessionRole");
     expect(tree.get(leadKey)).toMatchObject({
       label: "arc1-ui-lead",
       sessionRole: "manager",
       arcTeam: TOP,
-      arcTeamsLed: [UI],
+      arcTeamsLed: [TOP],
     });
-    expect(tree.get(workerKey)).toMatchObject({ label: "arc1-ui-w1", sessionRole: "worker", arcTeam: UI });
+    expect(tree.get(workerKey)).toMatchObject({ label: "arc1-ui-w1", sessionRole: "worker", arcTeam: TOP });
     expect(tree.get(workerKey)).not.toHaveProperty("arcTeamsLed");
 
     // The slice for the lead's own chat: the chain above it, the chat, its helpers.
     const team = readSessionTeam({ sessionKey: leadKey });
-    expect(team.leads).toMatchObject([{ key: MAIN, arcTeamsLed: [TOP] }]);
-    expect(team.current).toMatchObject({ sessionRole: "manager", arcTeam: TOP, arcTeamsLed: [UI] });
-    expect(team.helpers.active).toMatchObject([{ key: workerKey, sessionRole: "worker", arcTeam: UI }]);
+    expect(team.leads).toMatchObject([{ key: MAIN }]);
+    expect(team.current).toMatchObject({ sessionRole: "manager", arcTeam: TOP, arcTeamsLed: [TOP] });
+    expect(team.helpers.active).toMatchObject([{ key: workerKey, sessionRole: "worker", arcTeam: TOP }]);
 
     // The operator's go-ahead rides on the main chat's row, for its information panel.
     expect(tree.get(MAIN)).not.toHaveProperty("arcApprovedAt");

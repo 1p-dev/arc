@@ -77,8 +77,9 @@ export type ArcMovePlan = {
   role?: string;
   /** The session's depth after the move; the branch below it follows. */
   depth: number;
-  /** A division the new manager comes to lead by this move. */
+  /** A division this move founds; the moved session leads it (`teamsLed`). */
   founds?: string;
+  teamsLed?: string[];
   /** The label it takes, its position, when one is given (the operator's adopting). */
   label?: string;
 };
@@ -135,15 +136,37 @@ export function decideArcMove(facts: ArcMoveFacts): { ok: true; plan: ArcMovePla
       `The branch would reach ${depth + facts.branchHeight} levels below the top, past the ${MAX_LINEAGE_DEPTH} an arc holds. Move it higher up, or flatten the branch first.`,
     );
   }
-  if (facts.arcDivision && session.arcTeamsLed?.includes(facts.arcDivision)) {
-    return refuse(
-      "division_refused",
-      `${nameOf(sessionKey, session)} leads ${facts.arcDivision}, so it cannot also be a member of it. Leave arcDivision out to join the division of the session it goes under.`,
-    );
+  const from = { manager: leadKeyOf(session), division: session.arcTeam ?? null };
+  // A division's manager stays its manager, in its own division: only who it
+  // reports to changes, and the division comes along with it.
+  if (session.arcTeamsLed?.length) {
+    if (facts.arcDivision && facts.arcDivision !== session.arcTeam) {
+      return refuse(
+        "division_refused",
+        `${nameOf(sessionKey, session)} leads ${session.arcTeamsLed.join(", ")} and keeps its own division when it moves. Leave arcDivision out.`,
+      );
+    }
+    if (facts.role && !isManagerRole(facts.role)) {
+      return refuse("division_refused", `${nameOf(sessionKey, session)} leads a division, so it stays a manager.`);
+    }
+    // As a start of a manager is: only under a manager or the top chat.
+    if (!isManagerRole(under.role) && leadKeyOf(under) !== null) {
+      return refuse(
+        "division_refused",
+        `A division's manager reports to a manager or the top chat, and ${underKey} is ${under.role ? `a ${under.role}` : "neither"}.`,
+      );
+    }
+    const role = facts.role ?? session.role;
+    return {
+      ok: true,
+      plan: { sessionKey, from, to: { manager: underKey, division: from.division }, ...(role ? { role } : {}), depth },
+    };
   }
-  // The division and role follow the start rules, as if the session were
-  // started under its new manager now: a named division, else the one that
-  // manager leads, else its own; founding only by a manager or the top chat.
+  // Any other session's division and role follow the start rules, as if it
+  // were started under its new manager now: a named division, else the one
+  // that manager leads, else its own. A new id founds a division that the
+  // moved session leads, as its manager; founding only under a manager or the
+  // top chat.
   const placed = decideArcStartTeam({
     ...(facts.arcDivision ? { team: facts.arcDivision } : {}),
     ...((facts.role ?? session.role) ? { role: facts.role ?? session.role } : {}),
@@ -156,11 +179,11 @@ export function decideArcMove(facts: ArcMoveFacts): { ok: true; plan: ArcMovePla
     ok: true,
     plan: {
       sessionKey,
-      from: { manager: leadKeyOf(session), division: session.arcTeam ?? null },
+      from,
       to: { manager: underKey, division: placed.value.team ?? null },
       ...(placed.value.role ? { role: placed.value.role } : {}),
       depth,
-      ...(placed.value.founds && placed.value.team ? { founds: placed.value.team } : {}),
+      ...(placed.value.founds && placed.value.team ? { founds: placed.value.team, teamsLed: [placed.value.team] } : {}),
     },
   };
 }
@@ -173,6 +196,7 @@ export function movedRowPatch(plan: ArcMovePlan, rootKey: string): Partial<Sessi
     role: plan.role,
     spawnDepth: plan.depth,
     rootSessionKey: rootKey,
+    ...(plan.teamsLed ? { arcTeamsLed: plan.teamsLed } : {}),
     ...(plan.label ? { label: plan.label } : {}),
   };
 }

@@ -1,11 +1,6 @@
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import {
-  findArcTeamLeadInTree,
-  readArcTeamEntryFromStore,
-  recordArcTeamLed,
-  writeArcTeam,
-} from "../../sessions/arc-team-store.js";
+import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
 import { isManagerRole } from "../../sessions/session-role.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
@@ -71,8 +66,6 @@ export type StartHarnessDeps = {
   arcTeams: {
     read: typeof readArcTeamEntryFromStore;
     write: typeof writeArcTeam;
-    recordLed: typeof recordArcTeamLed;
-    findLead: typeof findArcTeamLeadInTree;
   };
 };
 
@@ -84,8 +77,6 @@ const DEFAULT_DEPS: StartHarnessDeps = {
   arcTeams: {
     read: readArcTeamEntryFromStore,
     write: writeArcTeam,
-    recordLed: recordArcTeamLed,
-    findLead: findArcTeamLeadInTree,
   },
 };
 
@@ -153,10 +144,11 @@ export async function startHarnessTeammate(
     return refuse(decided.message);
   }
   const { founds, ...placed } = decided.value;
-  const lead = founds && placed.team ? deps.arcTeams.findLead({ sessionKey: starterKey, team: placed.team }) : null;
-  if (lead && lead !== starterKey) {
+  // A new id founds a division that the session started for it leads, and a
+  // harness leads nothing (`decideArcStartTeam`).
+  if (founds) {
     return refuse(
-      `${placed.team} is already the id of a team in this tree, led by ${lead}. Mint another id for your team. No session was created.`,
+      `${placed.team} is neither your division nor the one you lead, so naming it founds a division, led by the session started for it as its manager, which a harness cannot be. Name your division, or leave arcDivision out. Nothing was started.`,
     );
   }
 
@@ -191,10 +183,6 @@ export async function startHarnessTeammate(
     );
     if (spawned.status !== "accepted" || !spawned.childSessionKey) {
       return refuse(spawned.error ?? "The harness could not be started.", spawned.status);
-    }
-    // The first start into a team not the manager's own founds the team it leads; best effort, as a teammate start's.
-    if (founds && placed.team) {
-      await deps.arcTeams.recordLed({ sessionKey: starterKey, team: placed.team }).catch(() => undefined);
     }
     return {
       status: "accepted",

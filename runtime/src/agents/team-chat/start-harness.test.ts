@@ -46,8 +46,6 @@ function setup(overrides: Partial<StartHarnessDeps> = {}) {
         written.push(params);
         return true;
       },
-      recordLed: async () => {},
-      findLead: () => null,
     },
     ...overrides,
   };
@@ -107,6 +105,9 @@ describe("teammate start with harness", () => {
       [{ pinnedFiles: ["brief.md"] }, "pinnedFiles does not go with harness"],
       [{ role: "manager" }, "A harness is a worker"],
       [{ cwd: undefined }, "cwd is required with harness"],
+      // A new division is led by the session started for it, which a harness cannot be.
+      [{ arcDivision: "team-new1" }, "which a harness cannot be"],
+      [{ arcDivision: "team-new1", role: "worker" }, "a division is led by the session started for it"],
     ] as const) {
       const { deps } = setup();
       const answer = await startHarnessTeammate({ ...START, ...extra }, TURN, deps);

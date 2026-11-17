@@ -1535,7 +1535,8 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
       if (key === "unknown" || key === "global") {
         return false;
       }
-      return entry?.spawnedBy === spawnedBy;
+      // The session it reports to, as the SQL path reads it: a moved session is its new manager's child.
+      return leadKeyOf(entry) === spawnedBy;
     })
     .filter(([, entry]) => {
       if (!label) {

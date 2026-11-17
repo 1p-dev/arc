@@ -128,7 +128,6 @@ function harness(
           return true;
         }),
         findLead: vi.fn(() => null),
-        recordLed: vi.fn(async () => undefined),
       },
       teams: {
         list: listTeams,
@@ -403,7 +402,8 @@ describe("a start that names no agent", () => {
       starter: {},
       extra: { arcDivision: "team-arc", role: "manager" },
       agentId: "lex",
-      division: { team: "team-arc", role: "manager" },
+      // A new id founds a division the new session leads (the protocol, after test 5).
+      division: { team: "team-arc", role: "manager", teamsLed: ["team-arc"] },
     },
   ])("inside an arc, a start that $what is placed and joins the division", async (row) => {
     const { execute, created, placed, arcWrites } = harness({ starter: row.starter, fits: { lex: 0.9, dot: 0.8 } });

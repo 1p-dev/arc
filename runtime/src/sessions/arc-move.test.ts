@@ -78,19 +78,44 @@ describe("decideArcMove", () => {
     expect(decided.ok && decided.plan.to).toEqual({ manager: MANAGER_A, division: "div-a" });
   });
 
-  it("keeps a moved manager's role, and it joins its new manager's division while still leading its own", () => {
+  it("keeps a division's manager in its own division with its role: only who it reports to changes", () => {
     const decided = decideArcMove(facts({ callerKey: TOP, sessionKey: SUB, underKey: MANAGER_B, branchHeight: 2 }));
-    expect(decided.ok && decided.plan).toMatchObject({ role: "manager", to: { division: "div-b" }, depth: 2 });
+    expect(decided.ok && decided.plan).toMatchObject({ role: "manager", to: { division: "div-a" }, depth: 2 });
     if (!decided.ok) {
       throw new Error(decided.error);
     }
     expect(movedRowPatch(decided.plan, TOP)).toEqual({
       reportsTo: MANAGER_B,
-      arcTeam: "div-b",
+      arcTeam: "div-a",
       role: "manager",
       spawnDepth: 2,
       rootSessionKey: TOP,
     });
+  });
+
+  it("moves a division's manager only under a manager or the top chat, and keeps it a manager", () => {
+    expect(decideArcMove(facts({ callerKey: TOP, sessionKey: SUB, underKey: WORKER }))).toMatchObject({
+      ok: false,
+      status: "division_refused",
+    });
+    const demoted = facts({ callerKey: TOP, sessionKey: SUB, underKey: MANAGER_B, role: "worker" });
+    expect(decideArcMove(demoted)).toMatchObject({ ok: false, status: "division_refused" });
+    expect(decideArcMove(facts({ callerKey: TOP, sessionKey: SUB, underKey: TOP, underDepth: 0 })).ok).toBe(true);
+  });
+
+  it("founds a division the moved session leads when it is moved as a manager under a new id", () => {
+    const decided = decideArcMove(
+      facts({ callerKey: TOP, sessionKey: HELPER, underKey: MANAGER_B, arcDivision: "div-new", role: "manager" }),
+    );
+    expect(decided.ok && decided.plan).toMatchObject({
+      to: { manager: MANAGER_B, division: "div-new" },
+      role: "manager",
+      founds: "div-new",
+      teamsLed: ["div-new"],
+    });
+    if (decided.ok) {
+      expect(movedRowPatch(decided.plan, TOP)).toMatchObject({ arcTeam: "div-new", arcTeamsLed: ["div-new"] });
+    }
   });
 
   describe("hostile", () => {

@@ -48,33 +48,48 @@ describe("the team and role a new session takes", () => {
     expect(decideArcStartTeam({ manager: ROWS[WORKER] })).toEqual(placed({ team: "team-api", role: "worker" }));
   });
 
-  it("a manager that leads no team yet puts an unnamed start in its own team, and its first named one founds its team", () => {
+  // The protocol (Frank, 2026-11-17, after test 5): the manager of a division
+  // is the session started to lead it, not the session above that founded it.
+  it("a start naming a new id founds a division that the new session leads, as its manager", () => {
     const fresh = { arcTeam: "team-ui", role: "manager" as const };
     expect(decideArcStartTeam({ manager: fresh })).toEqual(placed({ team: "team-ui", role: "worker" }));
     expect(decideArcStartTeam({ manager: fresh, team: "team-forms" })).toEqual(
-      placed({ team: "team-forms", role: "worker" }, true),
+      placed({ team: "team-forms", role: "manager", teamsLed: ["team-forms"] }, true),
     );
-    // The operator's chat, before it founds the top team.
+    // The operator's chat, founding the top division by starting its manager.
     expect(decideArcStartTeam({ manager: {}, team: "team-arc", role: "manager" })).toEqual(
-      placed({ team: "team-arc", role: "manager" }, true),
+      placed({ team: "team-arc", role: "manager", teamsLed: ["team-arc"] }, true),
     );
   });
 
-  it("a session leads one team: a start naming a second is refused with the id it leads", () => {
-    // Review of arc teams, M1: one mis-copied id founded a second team for good.
-    expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui-apl" })).toEqual({
-      ok: false,
-      message: expect.stringMatching(
-        /^The session this one goes under leads team-ui-api, and a session leads one division, .*Leave arcDivision out to join team-ui-api, or name team-ui-api, or its own division team-ui\. No session was created\.$/,
-      ),
-    });
-    // Its own team, or the one it leads, is still a start like any other.
+  it("a session founds any number of divisions, each led by the session started for it", () => {
+    // Test 5's split: the top chat started one division's manager, then could start no second.
+    expect(decideArcStartTeam({ manager: {}, team: "festival-pack" })).toEqual(
+      placed({ team: "festival-pack", role: "manager", teamsLed: ["festival-pack"] }, true),
+    );
+    expect(decideArcStartTeam({ manager: {}, team: "getting-there" })).toEqual(
+      placed({ team: "getting-there", role: "manager", teamsLed: ["getting-there"] }, true),
+    );
+    // A manager that leads one already founds another below it the same way.
+    expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui-apl" })).toEqual(
+      placed({ team: "team-ui-apl", role: "manager", teamsLed: ["team-ui-apl"] }, true),
+    );
+    // Its own division, or the one it leads, is still a start like any other.
     expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui" })).toEqual(
       placed({ team: "team-ui", role: "worker" }),
     );
     expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-ui-api" })).toEqual(
       placed({ team: "team-ui-api", role: "worker" }),
     );
+  });
+
+  it("refuses to found a division with a session that is not its manager", () => {
+    expect(decideArcStartTeam({ manager: ROWS[UI], team: "team-new1", role: "worker" })).toEqual({
+      ok: false,
+      message: expect.stringMatching(
+        /^team-new1 is a new division, and a division is led by the session started for it as its manager, .*No session was created\.$/,
+      ),
+    });
   });
 
   it("gives no role outside an arc, and keeps one a start names there as written", () => {
@@ -105,7 +120,7 @@ describe("the team and role a new session takes", () => {
     });
     // A manager's role is read whatever its case.
     expect(decideArcStartTeam({ manager: { arcTeam: "team-api", role: " Manager " }, team: "team-new1" })).toEqual(
-      placed({ team: "team-new1", role: "worker" }, true),
+      placed({ team: "team-new1", role: "manager", teamsLed: ["team-new1"] }, true),
     );
   });
 
@@ -114,7 +129,7 @@ describe("the team and role a new session takes", () => {
     expect(decided).toMatchObject({ ok: false, message: expect.stringMatching(/^Only a manager or the main chat/) });
     // The main chat itself: in no team, with no role, before it founds the top team.
     expect(decideArcStartTeam({ manager: {}, team: "team-arc", managerInATeam: () => false })).toEqual(
-      placed({ team: "team-arc", role: "worker" }, true),
+      placed({ team: "team-arc", role: "manager", teamsLed: ["team-arc"] }, true),
     );
   });
 
@@ -162,6 +177,18 @@ describe("the team and role a new session takes", () => {
     );
     expect(decideArcStartTeam({ position, role: "worker", manager: ROWS[UI] })).toEqual(
       placed({ team: "team-ui-api", role: "worker", teamsLed: ["team-api"] }),
+    );
+  });
+
+  // Review of the founding fix: a replaced manager's division was taken for a
+  // new one under the replacement's manager, and refused as led by the holder.
+  it("a replacement of a division's manager takes its division over, under any manager, founding nothing", () => {
+    const position = { arcTeam: "team-e", role: "manager" as const, arcTeamsLed: ["team-e"] };
+    expect(decideArcStartTeam({ position, manager: ROWS[UI] })).toEqual(
+      placed({ team: "team-e", role: "manager", teamsLed: ["team-e"] }),
+    );
+    expect(decideArcStartTeam({ position, manager: {} })).toEqual(
+      placed({ team: "team-e", role: "manager", teamsLed: ["team-e"] }),
     );
   });
 
@@ -248,18 +275,17 @@ describe("a division id of a meaningful prefix and twelve hex characters", () =>
 
   it("the main chat founds a division under it, and a start into it joins it as any id does", () => {
     expect(decideArcStartTeam({ manager: {}, team: FRESH, role: "manager" })).toEqual(
-      placed({ team: FRESH, role: "manager" }, true),
+      placed({ team: FRESH, role: "manager", teamsLed: [FRESH] }, true),
     );
     expect(decideArcStartTeam({ manager: { arcTeam: FRESH, role: "manager" } })).toEqual(
       placed({ team: FRESH, role: "worker" }),
     );
-    // A manager that leads it puts an unnamed start there, and a second id is refused naming it.
+    // A manager that leads it puts an unnamed start there, and a second id founds one below it.
     const lead = { arcTeam: "div-a1b2", role: "manager" as const, arcTeamsLed: [FRESH] };
     expect(decideArcStartTeam({ manager: lead })).toEqual(placed({ team: FRESH, role: "worker" }));
-    expect(decideArcStartTeam({ manager: lead, team: "leaflet-000000000000" })).toMatchObject({
-      ok: false,
-      message: expect.stringContaining(`leads ${FRESH}, and a session leads one division`),
-    });
+    expect(decideArcStartTeam({ manager: lead, team: "leaflet-000000000000" })).toEqual(
+      placed({ team: "leaflet-000000000000", role: "manager", teamsLed: ["leaflet-000000000000"] }, true),
+    );
   });
 
   it("a division of the new form sits inside one of the old form, and the set of ids reads through both", () => {

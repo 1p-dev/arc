@@ -96,6 +96,26 @@ describe("who is above a session has one reader", () => {
     expect(ownerReads).toBeGreaterThan(0);
   });
 
+  // The SQL mirror of leadKeyOf is LEAD_SQL in sessions-db.ts: the children
+  // queries and the `spawnedBy` filter that tree visibility rides on read it,
+  // so a session moved under a manager is that manager's child in SQL too.
+  it("no SQL reads spawnedBy or parentSessionKey as a place: only sessions-db.ts names them, inside LEAD_SQL", async () => {
+    const OLD_FIELD = /'\$\.(spawnedBy|parentSessionKey)'/;
+    const COMPARED = /json_extract\(data_json, '\$\.(?:spawnedBy|parentSessionKey)'\)\)*\s*(?:=|IN\b|LIKE\b)/;
+    const CANONICAL_OLD = /lower\(trim\(json_extract\(data_json, '\$\.spawnedBy'\)\)\)/;
+    const named: string[] = [];
+    for (const full of await productionFiles(SRC_ROOT)) {
+      const file = path.relative(SRC_ROOT, full).split(path.sep).join("/");
+      const text = withoutComments(await readFile(full, "utf8"));
+      if (OLD_FIELD.test(text)) {
+        named.push(file);
+        expect(COMPARED.test(text), file).toBe(false);
+        expect(CANONICAL_OLD.test(text), file).toBe(false);
+      }
+    }
+    expect(named).toEqual(["config/sessions/sessions-db.ts"]);
+  });
+
   it("each read it lets through is still in the source", async () => {
     const all = new Set<string>();
     for (const full of await productionFiles(SRC_ROOT)) {

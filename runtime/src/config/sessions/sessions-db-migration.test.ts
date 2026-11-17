@@ -8,6 +8,7 @@ import {
   dbCountEntries,
   dbGetMeta,
   dbListEntriesWithAcp,
+  dbListCombinedEntriesPage,
   dbReadChildKeysByParents,
   dbReadEntriesByParent,
   dbReadEntriesByParents,
@@ -207,6 +208,109 @@ describe("sessions sqlite store", () => {
     expect(dbReadEntriesByParent([storePath], "agent:main:main").map((row) => row.sessionKey)).toContain(
       "agent:main:subagent:late",
     );
+  });
+
+  // The `spawnedBy` filter is the tree visibility a sandboxed agent's tools are
+  // held to: a session moved under a manager is that manager's child.
+  it("filters sessions.list's spawnedBy by who a row reports to, so a moved session is listed under its new manager", async () => {
+    const mainStore = agentStorePath(root, "main");
+    const oldManager = "agent:main:subagent:old-manager";
+    const newManager = "agent:main:subagent:new-manager";
+    await saveSessionStore(mainStore, {
+      "agent:main:subagent:moved": entry("moved", 3, { spawnedBy: oldManager, reportsTo: newManager }),
+      "agent:main:subagent:stayed": entry("stayed", 2, { spawnedBy: oldManager }),
+    });
+    const listed = (parent: string) =>
+      dbListCombinedEntriesPage({
+        namespaces: [{ namespace: "main", agentPrefix: "main" }],
+        spawnedBy: [parent],
+      }).rows.map((row) => row.sessionKey);
+    expect(listed(newManager)).toEqual(["agent:main:subagent:moved"]);
+    expect(listed(oldManager)).toEqual(["agent:main:subagent:stayed"]);
+  });
+
+  // Arc protocol test 5: the manager of a division is the session started to
+  // lead it, so an older build's founder gives the lead to that manager.
+  it("moves a division's lead from its founder to the one manager started for it, once", async () => {
+    const dbFile = path.join(root, "sessions.db");
+    const storePath = agentStorePath(root, "main");
+    await saveSessionStore(storePath, { "agent:main:seed": entry("s0", 1) });
+    closeSessionsDb();
+    const { DatabaseSync } = requireNodeSqlite();
+    const raw = (key: string, data: Record<string, unknown>) => {
+      const db = new DatabaseSync(dbFile);
+      db.prepare(`INSERT INTO sessions (agent_id, session_key, updated_at, data_json) VALUES ('main', ?, 1, ?)`).run(
+        key,
+        JSON.stringify(data),
+      );
+      db.close();
+    };
+    const db = new DatabaseSync(dbFile);
+    db.exec(`DELETE FROM sessions_meta WHERE key = 'division_leads_moved_to_started_managers'`);
+    db.close();
+    const TOP = "agent:main:main";
+    // Test 5's shape: the top chat founded festival-pack by starting its manager.
+    raw(TOP, { sessionId: "top", updatedAt: 1, arcTeamsLed: ["festival-pack"] });
+    raw("agent:main:subagent:fp", {
+      sessionId: "fp",
+      updatedAt: 1,
+      reportsTo: TOP,
+      role: "manager",
+      arcTeam: "festival-pack",
+    });
+    raw("agent:main:subagent:fp-w1", {
+      sessionId: "w1",
+      updatedAt: 1,
+      reportsTo: "agent:main:subagent:fp",
+      arcTeam: "festival-pack",
+      role: "worker",
+    });
+    // A founder with its own member in the division beside the one manager keeps it.
+    raw("agent:main:subagent:own", {
+      sessionId: "o",
+      updatedAt: 1,
+      arcTeamsLed: ["div-own"],
+      reportsTo: "agent:main:other",
+    });
+    raw("agent:main:subagent:own-m", {
+      sessionId: "om",
+      updatedAt: 1,
+      reportsTo: "agent:main:subagent:own",
+      role: "manager",
+      arcTeam: "div-own",
+    });
+    raw("agent:main:subagent:own-w", {
+      sessionId: "ow",
+      updatedAt: 1,
+      reportsTo: "agent:main:subagent:own",
+      role: "worker",
+      arcTeam: "div-own",
+    });
+    // The older canonical shape is left: the founder's own division, with a manager in it leading another.
+    raw("agent:main:subagent:lead", {
+      sessionId: "l",
+      updatedAt: 1,
+      arcTeamsLed: ["team-arc"],
+      reportsTo: "agent:main:other",
+    });
+    raw("agent:main:subagent:ui", {
+      sessionId: "u",
+      updatedAt: 1,
+      reportsTo: "agent:main:subagent:lead",
+      role: "manager",
+      arcTeam: "team-arc",
+      arcTeamsLed: ["team-ui"],
+    });
+
+    setSessionsDbPathForTests(dbFile);
+    expect(dbReadEntry(storePath, "agent:main:subagent:fp")?.arcTeamsLed).toEqual(["festival-pack"]);
+    expect(dbReadEntry(storePath, TOP)).not.toHaveProperty("arcTeamsLed");
+    expect(dbReadEntry(storePath, "agent:main:subagent:fp-w1")).not.toHaveProperty("arcTeamsLed");
+    expect(dbReadEntry(storePath, "agent:main:subagent:lead")?.arcTeamsLed).toEqual(["team-arc"]);
+    expect(dbReadEntry(storePath, "agent:main:subagent:ui")?.arcTeamsLed).toEqual(["team-ui"]);
+    expect(dbReadEntry(storePath, "agent:main:subagent:own")?.arcTeamsLed).toEqual(["div-own"]);
+    expect(dbReadEntry(storePath, "agent:main:subagent:own-m")).not.toHaveProperty("arcTeamsLed");
+    expect(dbGetMeta("division_leads_moved_to_started_managers")).toBeDefined();
   });
 
   it("imports a legacy sessions.json once, sets a marker, and backs up the file", async () => {
@@ -419,7 +523,7 @@ describe("sessions sqlite store", () => {
     const ver = check.prepare(`SELECT value_json FROM sessions_meta WHERE key = 'schema_version'`).get() as {
       value_json: string;
     };
-    expect(Number(JSON.parse(ver.value_json))).toBe(9);
+    expect(Number(JSON.parse(ver.value_json))).toBe(10);
 
     // v9: the lead index every children query reads.
     const leadIndex = check

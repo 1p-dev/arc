@@ -52,7 +52,6 @@ function harness(
   params: {
     rows?: Record<string, ArcTeamFields>;
     plan?: Plan;
-    recordLedFails?: boolean;
     /** The session in the tree that already leads the team a start founds. */
     leadInTree?: string;
     /** The team write finds no row. */
@@ -61,7 +60,6 @@ function harness(
 ) {
   const rows = params.rows ?? { [STARTER]: LEADS_ONE };
   const written: Array<{ sessionKey: string; team?: string; role?: string; teamsLed?: string[] }> = [];
-  const led: Array<{ sessionKey: string; team: string }> = [];
   const operations: string[] = [];
   const gateway = vi.fn(async (request: { method: string }) => {
     operations.push(request.method);
@@ -92,13 +90,6 @@ function harness(
           return !params.noRow;
         }),
         findLead: vi.fn(() => params.leadInTree ?? null),
-        recordLed: vi.fn(async (record) => {
-          operations.push("led");
-          if (params.recordLedFails) {
-            throw new Error("store busy");
-          }
-          led.push(record);
-        }),
       },
       // No core team in this project: those rules are `runtime.placement.test.ts`.
       teams: {
@@ -108,6 +99,9 @@ function harness(
       },
     },
   );
+  // Who leads each division a start founded: the new sessions that were written leading one.
+  const led = () =>
+    written.flatMap((write) => (write.teamsLed ?? []).map((team) => ({ sessionKey: write.sessionKey, team })));
   return { execute, written, led, operations };
 }
 
@@ -147,7 +141,7 @@ describe("teammate action=start puts the new session in a team", () => {
 
     expect(result.details).toMatchObject({ status: "accepted", arcDivision: "team-ui", role: "worker" });
     expect(written[0]).toMatchObject({ team: "team-ui", role: "worker" });
-    expect(led).toEqual([]);
+    expect(led()).toEqual([]);
   });
 
   it("a helper a worker starts joins the worker's own team", async () => {
@@ -156,37 +150,35 @@ describe("teammate action=start puts the new session in a team", () => {
 
     expect(result.details).toMatchObject({ status: "accepted", arcDivision: "team-ui", role: "worker" });
     expect(written[0]).toMatchObject({ team: "team-ui", role: "worker" });
-    expect(led).toEqual([]);
+    expect(led()).toEqual([]);
   });
 
-  it("a manager that leads none yet founds its team by naming it, and leads it from then on", async () => {
-    const { execute, written, led, operations } = harness({
+  // The protocol: the manager of a division is the session started to lead it.
+  it("a start naming a new id founds a division that the new session leads, and its starter leads nothing for it", async () => {
+    const { execute, written, led } = harness({
       rows: { [STARTER]: { arcTeam: "team-arc", role: "manager" } },
     });
     await execute(start({}));
     expect(written[0]).toMatchObject({ team: "team-arc" });
-    expect(led).toEqual([]);
+    expect(led()).toEqual([]);
 
-    await execute(start({ arcTeam: "team-ui" }));
-    expect(written[1]).toMatchObject({ team: "team-ui" });
-    expect(led).toEqual([{ sessionKey: STARTER, team: "team-ui" }]);
-    // Only once the session exists and holds its team.
-    expect(operations.lastIndexOf("led")).toBeGreaterThan(operations.lastIndexOf("arc-team"));
+    const result = await execute(start({ arcTeam: "team-ui" }));
+    expect(result.details).toMatchObject({ status: "accepted", arcDivision: "team-ui", role: "manager" });
+    expect(written[1]).toMatchObject({ team: "team-ui", role: "manager", teamsLed: ["team-ui"] });
+    expect(led()).toEqual([{ sessionKey: written[1]?.sessionKey, team: "team-ui" }]);
   });
 
-  it("a session leads one team: a start naming another is refused, with the id it leads, before anything is created", async () => {
-    const { execute, operations } = harness();
-    const result = await execute(start({ arcTeam: "team-uj" }));
+  it("a session founds any number of divisions, each led by the session started for it", async () => {
+    const { execute, written, led } = harness();
+    await execute(start({ arcTeam: "team-uj" }));
+    await execute(start({ arcTeam: "team-docs" }));
 
-    expect(result.details).toMatchObject({
-      status: "error",
-      error: expect.stringContaining("leads team-ui, and a session leads one division"),
-    });
-    expect(operations).not.toContain("sessions.create");
+    expect(written.map((write) => write.teamsLed)).toEqual([["team-uj"], ["team-docs"]]);
+    expect(led().map((entry) => entry.sessionKey)).not.toContain(STARTER);
   });
 
   it("an id another team in the tree already has is refused when a team is founded", async () => {
-    const { execute, operations, led } = harness({
+    const { execute, operations } = harness({
       rows: { [STARTER]: { arcTeam: "team-arc", role: "manager" } },
       leadInTree: "agent:main:subagent:docs-lead",
     });
@@ -197,7 +189,6 @@ describe("teammate action=start puts the new session in a team", () => {
       error: expect.stringContaining("team-docs is already the id of a division in this tree"),
     });
     expect(operations).not.toContain("sessions.create");
-    expect(led).toEqual([]);
   });
 
   it("a helper outside any arc gets no team and no role", async () => {
@@ -218,18 +209,8 @@ describe("teammate action=start puts the new session in a team", () => {
     expect(operations).toContain("sessions.delete");
   });
 
-  it("a led team that cannot be recorded does not undo the start", async () => {
-    const { execute } = harness({
-      rows: { [STARTER]: { arcTeam: "team-arc", role: "manager" } },
-      recordLedFails: true,
-    });
-    const result = await execute(start({ arcTeam: "team-forms", role: "manager" }));
-
-    expect(result.details).toMatchObject({ status: "accepted", arcDivision: "team-forms" });
-  });
-
   it("a replacement keeps its position's team, role and the teams it led, under its position's manager", async () => {
-    const { execute, written, led } = harness({
+    const { execute, written } = harness({
       rows: {
         [STARTER]: LEADS_ONE,
         [HOLDER_MANAGER]: { arcTeam: "team-arc", role: "manager", arcTeamsLed: ["team-ui"] },
@@ -240,7 +221,6 @@ describe("teammate action=start puts the new session in a team", () => {
 
     expect(result.details).toMatchObject({ status: "accepted", arcDivision: "team-ui", role: "manager" });
     expect(written[0]).toMatchObject({ team: "team-ui", role: "manager", teamsLed: ["team-forms"] });
-    expect(led).toEqual([]);
   });
 
   it("a replacement whose position had no team joins the team its position's manager leads", async () => {
@@ -256,7 +236,7 @@ describe("teammate action=start puts the new session in a team", () => {
   it("a replacement whose position led a team but had no team or role of its own still leads that team", async () => {
     // Re-check of arc teams, N1: a placement carrying only the led team was
     // never written, so the replacement led nothing.
-    const { execute, written, led } = harness({
+    const { execute, written } = harness({
       rows: { [STARTER]: LEADS_ONE, [HOLDER_MANAGER]: {} },
       plan: planned({ arcTeamsLed: ["team-arc"] }),
     });
@@ -264,7 +244,6 @@ describe("teammate action=start puts the new session in a team", () => {
 
     expect(result.details).toMatchObject({ status: "accepted" });
     expect(written).toEqual([{ sessionKey: expect.any(String), teamsLed: ["team-arc"] }]);
-    expect(led).toEqual([]);
   });
 
   it("a role is kept as the start wrote it, and a manager's start names arcDivision back", async () => {
@@ -277,7 +256,7 @@ describe("teammate action=start puts the new session in a team", () => {
   });
 
   it("only a manager or the main chat founds a team: a worker naming a new id is refused before anything is created", async () => {
-    const { execute, operations, led } = harness({ rows: { [STARTER]: { arcTeam: "team-ui", role: "worker" } } });
+    const { execute, operations } = harness({ rows: { [STARTER]: { arcTeam: "team-ui", role: "worker" } } });
     const result = await execute(start({ arcTeam: "team-side" }));
 
     expect(result.details).toMatchObject({
@@ -285,7 +264,6 @@ describe("teammate action=start puts the new session in a team", () => {
       error: expect.stringMatching(/^Only a manager or the main chat founds a division, .* No session was created\.$/),
     });
     expect(operations).not.toContain("sessions.create");
-    expect(led).toEqual([]);
   });
 
   it("a helper with no team of its own, below a team's lead, cannot found one either", async () => {
@@ -306,12 +284,12 @@ describe("teammate action=start puts the new session in a team", () => {
     expect(operations).not.toContain("sessions.create");
   });
 
-  it("the main chat, in no team and with no role, founds the top team", async () => {
-    const { execute, led } = harness({ rows: { [STARTER]: {} } });
+  it("the main chat, in no team and with no role, founds a division its new manager leads", async () => {
+    const { execute, written, led } = harness({ rows: { [STARTER]: {} } });
     const result = await execute(start({ arcTeam: "team-arc", role: "manager" }));
 
     expect(result.details).toMatchObject({ status: "accepted", arcDivision: "team-arc", role: "manager" });
-    expect(led).toEqual([{ sessionKey: STARTER, team: "team-arc" }]);
+    expect(led()).toEqual([{ sessionKey: written[0]?.sessionKey, team: "team-arc" }]);
   });
 
   it.each([

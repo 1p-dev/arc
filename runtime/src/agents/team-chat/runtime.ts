@@ -4,12 +4,7 @@ import { callGateway } from "../../gateway/call.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
-import {
-  findArcTeamLeadInTree,
-  readArcTeamEntryFromStore,
-  recordArcTeamLed,
-  writeArcTeam,
-} from "../../sessions/arc-team-store.js";
+import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
 import { narrowStatedOrigin, originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
@@ -195,7 +190,6 @@ export function createAgentChatRuntime(
     arcTeams: overrides?.arcTeams ?? {
       read: readArcTeamEntryFromStore,
       write: writeArcTeam,
-      recordLed: recordArcTeamLed,
       findLead: findArcTeamLeadInTree,
     },
     teams: overrides?.teams ?? START_TEAM_DEPS,
