@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { harnessEndpointArcModelName, harnessEndpointModelValue, harnessEndpointSpawn } from "./harness-endpoint.js";
+import { HARNESS_NAME_KEYS } from "../../../../src/catalog/catalogue-format.js";
+import {
+  CLAUDE_MODEL_NAMES,
+  harnessEndpointArcModelName,
+  harnessEndpointModelValue,
+  harnessEndpointSpawn,
+} from "./harness-endpoint.js";
 
 // What a routed Claude Code is told about models (roll 120 on mai, and a runner probe with Claude Code 2.1 behind a
 // 5.x-only stand-in, 2026-11-17): left to itself it runs its own release's default, which the endpoint does not serve.
@@ -57,6 +63,19 @@ describe("a routed Claude Code's models", () => {
     expect(harnessEndpointArcModelName("claude", ACCESS, "sonnet[1m]")).toBe("default");
     expect(harnessEndpointArcModelName("claude", ACCESS, "claude-opus-5-5")).toBe("opus");
     expect(harnessEndpointArcModelName("claude", ACCESS, "claude-fable-5[1m]")).toBe("claude-fable-5[1m]");
+  });
+
+  it("runs the session's model for an alias the endpoint serves no row for, never Claude Code's own id", () => {
+    const onlyOpus = { ...ACCESS, models: { main: "claude-opus-5-5", served: [MODELS.served[0]!] } };
+    expect(harnessEndpointSpawn("claude", onlyOpus)?.environment).toMatchObject({
+      ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-opus-5-5",
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-opus-5-5",
+    });
+  });
+
+  it("reads the catalogue's own harness-name keys", () => {
+    expect(HARNESS_NAME_KEYS).toContain(CLAUDE_MODEL_NAMES.arc);
+    expect(HARNESS_NAME_KEYS).toContain(CLAUDE_MODEL_NAMES.endpoint);
   });
 
   it("leaves a session on its own login, and another harness, exactly as they are", () => {

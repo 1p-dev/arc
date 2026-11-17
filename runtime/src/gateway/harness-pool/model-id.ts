@@ -9,12 +9,11 @@
  * harness's key is read in its pool's first provider, and the harness never has to know which provider or account
  * serves it. Any other caller, and any qualified id, is left exactly as sent.
  *
- * And a harness names models by its own release's names, which can be older than the rows the endpoint serves: Claude
- * Code 2.1 behind a gateway asks for `claude-opus-4-8`, `claude-sonnet-5` and `claude-haiku-4-5-20251001` (roll 120 on
- * mai and a runner probe, 2026-11-17). Told an id it does not know, it falls back to a profile whose `system`-role
- * message Anthropic refuses, so the ids it knows are the ones it must send. For a harness's key the endpoint reads such
- * an id as the row the catalogue says replaced it (`superseded`), when it serves that row: the harness keeps its own
- * handling of the model it asked for, as a client's `behavesAs` mapping would, and is served the current one.
+ * And a harness left to itself names models by its own release's names, which can be older than the rows the endpoint
+ * serves: Claude Code 2.1 behind a gateway asks for `claude-opus-4-8`, `claude-sonnet-5` and
+ * `claude-haiku-4-5-20251001` (roll 120 on mai and a runner probe, 2026-11-17). A routed harness is handed the served
+ * ids (the acpx plugin's `harness-endpoint.ts`); this is the backstop for any id it names all the same: for a harness's
+ * key the endpoint reads it as the row the catalogue says replaced it (`superseded`), when it serves that row.
  */
 
 import { curatedSuccessor } from "../../catalog/curated-models.js";

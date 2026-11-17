@@ -36,7 +36,7 @@ export type HarnessEndpointDeps = {
   /** The session has had an endpoint key: it started routed. */
   wasRouted: (sessionKey: string) => Promise<boolean>;
   /** The models the endpoint serves the harness, and its own when served (`gateway/harness-pool/served-models.ts`). */
-  servedModels: (params: { harness: string; cfg: PlayerOneConfig }) => Promise<HarnessEndpointModels>;
+  servedModels: (params: { harness: string; cfg: PlayerOneConfig; pinned?: string }) => Promise<HarnessEndpointModels>;
   /** The session's endpoint key, made when it has none, carrying the models it may name; false when none can be made. */
   ensureKey: (params: { sessionKey: string; harness: string; models?: HarnessEndpointModels }) => Promise<boolean>;
   /**
@@ -51,7 +51,7 @@ const loadRuntime = async () => await import("./harness-endpoint.runtime.js");
 export const DEFAULT_HARNESS_ENDPOINT_DEPS: HarnessEndpointDeps = {
   hasPlanAccount: async ({ harness, cfg }) => (await loadRuntime()).harnessPoolHasPlanAccount({ harness, cfg }),
   wasRouted: async (sessionKey) => (await loadRuntime()).harnessSessionWasRouted(sessionKey),
-  servedModels: async ({ harness, cfg }) => await (await loadRuntime()).readHarnessEndpointModels({ harness, cfg }),
+  servedModels: async (params) => await (await loadRuntime()).readHarnessEndpointModels(params),
   ensureKey: async (params) => (await (await loadRuntime()).ensureHarnessSessionKey(params)) !== undefined,
   endKey: async (sessionKey, reason) => {
     // Out of the registry now, before any await, so a start that comes next cannot be given this key; most sessions
@@ -74,6 +74,8 @@ export async function routeHarnessSession(params: {
   runtime: AcpRuntime;
   deps: HarnessEndpointDeps;
   starting?: { resumesOwnSession: boolean };
+  /** The model pinned on the session itself, when it has one. */
+  pinnedModel?: string;
 }): Promise<boolean> {
   const { sessionKey, deps } = params;
   const harness = params.agent.trim().toLowerCase();
@@ -82,25 +84,37 @@ export async function routeHarnessSession(params: {
     return false;
   }
   let routes: boolean;
-  let models: HarnessEndpointModels | undefined;
   try {
     routes = params.starting
       ? !params.starting.resumesOwnSession && (await deps.hasPlanAccount({ harness, cfg: params.cfg }))
       : heldHarnessSessionKey(sessionKey) !== undefined || (await deps.wasRouted(sessionKey));
-    if (routes) {
-      models = await deps.servedModels({ harness, cfg: params.cfg });
-      // A session that would start on a model the endpoint does not serve could not answer one turn (roll 120): it
-      // starts on its own login instead. One already routed keeps its route, and the models it was last given.
-      if (params.starting && models.main === undefined) {
-        log.info(`evt=harness-endpoint-model-unserved session=${sessionKey} harness=${harness}`);
-        routes = false;
-      }
-    }
   } catch (error) {
     // Unreadable now: a session that holds a key keeps it, one that does not keeps its own login.
     log.warn(`evt=harness-endpoint-route-unread session=${sessionKey} harness=${harness} error=${String(error)}`);
     routes = heldHarnessSessionKey(sessionKey)?.access !== undefined;
-    models = undefined;
+  }
+  let models: HarnessEndpointModels | undefined;
+  if (routes) {
+    try {
+      models = await deps.servedModels({
+        harness,
+        cfg: params.cfg,
+        ...(params.pinnedModel ? { pinned: params.pinnedModel } : {}),
+      });
+    } catch (error) {
+      // A session already routed keeps its route and the models it was last given; a new one keeps its own login.
+      log.warn(`evt=harness-endpoint-models-unread session=${sessionKey} harness=${harness} error=${String(error)}`);
+      models = undefined;
+      if (params.starting) {
+        routes = false;
+      }
+    }
+  }
+  // A session that would start on a model the endpoint does not serve could not answer one turn (roll 120): it starts
+  // on its own login instead. One already routed keeps its route.
+  if (routes && params.starting && models?.main === undefined) {
+    log.info(`evt=harness-endpoint-model-unserved session=${sessionKey} harness=${harness}`);
+    routes = false;
   }
   if (!routes) {
     await deps.endKey(sessionKey, "released");

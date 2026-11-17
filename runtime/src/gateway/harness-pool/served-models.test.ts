@@ -13,8 +13,10 @@ vi.mock("./providers.js", () => ({ readHarnessPoolProviders: () => ["anthropic"]
 
 const { readHarnessEndpointModels } = await import("./served-models.js");
 
-const listed = (...refs: string[]) => async () =>
-  refs.map((ref) => ({ model: { provider: ref.slice(0, ref.indexOf("/")), id: ref.slice(ref.indexOf("/") + 1) } }));
+const listed =
+  (...refs: string[]) =>
+  async () =>
+    refs.map((ref) => ({ model: { provider: ref.slice(0, ref.indexOf("/")), id: ref.slice(ref.indexOf("/") + 1) } }));
 
 describe("the models a routed harness may name", () => {
   it("are the endpoint's models of its model's provider, with the catalogue's names, and its own model when served", async () => {
@@ -30,9 +32,24 @@ describe("the models a routed harness may name", () => {
     expect(models.served[1]?.names).toMatchObject({ "claude-cli": "sonnet" });
   });
 
+  it("take the session's own pin over the harness's rule, a catalogue ref or a harness name alike", async () => {
+    route.model = "anthropic/claude-opus-5-5";
+    const list = listed("anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5");
+
+    expect((await readHarnessEndpointModels({ harness: "claude", listServed: list, pinned: "anthropic/claude-sonnet-5-5" })).main).toBe(
+      "claude-sonnet-5-5",
+    );
+    expect((await readHarnessEndpointModels({ harness: "claude", listServed: list, pinned: "sonnet" })).main).toBe(
+      "claude-sonnet-5-5",
+    );
+  });
+
   it("have no main model when the endpoint does not serve the harness's own", async () => {
     route.model = "anthropic/claude-opus-5-5";
-    const models = await readHarnessEndpointModels({ harness: "claude", listServed: listed("anthropic/claude-sonnet-5-5") });
+    const models = await readHarnessEndpointModels({
+      harness: "claude",
+      listServed: listed("anthropic/claude-sonnet-5-5"),
+    });
 
     expect(models.main).toBeUndefined();
     expect(models.served.map((model) => model.id)).toEqual(["claude-sonnet-5-5"]);
@@ -40,7 +57,10 @@ describe("the models a routed harness may name", () => {
 
   it("have no main model for a harness Arc picks no model for, read in its pool's provider", async () => {
     route.model = undefined;
-    const models = await readHarnessEndpointModels({ harness: "claude", listServed: listed("anthropic/claude-opus-5-5") });
+    const models = await readHarnessEndpointModels({
+      harness: "claude",
+      listServed: listed("anthropic/claude-opus-5-5"),
+    });
 
     expect(models.main).toBeUndefined();
     expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-5"]);

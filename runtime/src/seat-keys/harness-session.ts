@@ -175,7 +175,7 @@ async function ensureOnce(params: {
       return held.access;
     }
     releaseHeldHarnessSessionKey(params.sessionKey, held.keyId);
-    await endSeatKey(held.keyId, why, params.now);
+    await endSeatKey(held.keyId, why ?? "failed", params.now);
   }
   return await makeKey(params);
 }

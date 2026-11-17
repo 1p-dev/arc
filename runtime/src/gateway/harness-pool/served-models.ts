@@ -18,11 +18,34 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { readHarnessPoolProviders } from "./providers.js";
 
-/** The harness's model as `provider` and the id the endpoint serves it by, from its routing rule or the catalogue. */
-function harnessModelRef(harness: string, cfg: PlayerOneConfig | undefined): { provider: string; id: string } | undefined {
-  const ref = resolveHarnessRoute(harness, cfg ? { cfg } : undefined)?.model;
+/**
+ * The session's model as `provider` and the id the endpoint serves it by: the model pinned on the session when it has
+ * one (a `provider/model` ref, or a name in the harness's own vocabulary the catalogue knows), else its routing rule's
+ * or the catalogue's, the order the runtime controls ask in (`manager.runtime-controls.ts`).
+ */
+function harnessModelRef(
+  harness: string,
+  cfg: PlayerOneConfig | undefined,
+  pinned: string | undefined,
+): { provider: string; id: string } | undefined {
+  const pin = pinned?.trim();
+  if (pin && !pin.includes("/")) {
+    // A bare pin is read in the harness's pool: a row's id, or its name in a harness's vocabulary (`opus`).
+    const provider = readHarnessPoolProviders(harness, cfg)[0];
+    const row = provider
+      ? curatedRowsForProvider(provider).find(
+          (candidate) => candidate.id === pin || Object.values(candidate.harnessNames ?? {}).includes(pin),
+        )
+      : undefined;
+    if (provider && row) {
+      return { provider, id: row.id };
+    }
+  }
+  const ref = pin?.includes("/") ? pin : resolveHarnessRoute(harness, cfg ? { cfg } : undefined)?.model;
   const slash = ref?.indexOf("/") ?? -1;
-  return ref && slash > 0 ? { provider: normalizeProviderId(ref.slice(0, slash)), id: ref.slice(slash + 1) } : undefined;
+  return ref && slash > 0
+    ? { provider: normalizeProviderId(ref.slice(0, slash)), id: ref.slice(slash + 1) }
+    : undefined;
 }
 
 /**
@@ -33,10 +56,12 @@ function harnessModelRef(harness: string, cfg: PlayerOneConfig | undefined): { p
 export async function readHarnessEndpointModels(params: {
   harness: string;
   cfg?: PlayerOneConfig;
+  /** The model pinned on the session itself (its runtime options' `model`), which wins over the harness's rule. */
+  pinned?: string;
   /** The endpoint's model list (`listProtocolProxyModels`); the registered source by default. */
   listServed?: (cfg?: PlayerOneConfig) => Promise<Array<{ model: { provider: string; id: string } }>>;
 }): Promise<HarnessEndpointModels> {
-  const own = harnessModelRef(params.harness, params.cfg);
+  const own = harnessModelRef(params.harness, params.cfg, params.pinned);
   const provider = own?.provider ?? readHarnessPoolProviders(params.harness, params.cfg)[0];
   if (!provider) {
     return { served: [] };

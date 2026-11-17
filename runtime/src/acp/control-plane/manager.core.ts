@@ -670,6 +670,7 @@ export class AcpSessionManager {
         runtime,
         // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
         starting: { resumesOwnSession: Boolean(input.resumeSessionId?.trim()) },
+        ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
       });
       let handle: AcpRuntimeHandle;
       try {
@@ -1149,6 +1150,7 @@ export class AcpSessionManager {
           harness: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
           runtime,
           cwd: resolveAcpSessionCwd(meta),
+          ...(resolveRuntimeOptionsFromMeta(meta).model ? { pinnedModel: resolveRuntimeOptionsFromMeta(meta).model } : {}),
         });
         connectedToPlayerOneMcp = credentials.connected;
         routedThroughEndpoint = credentials.routed;
@@ -1877,7 +1879,13 @@ export class AcpSessionManager {
     const backend = await this.requireBackend(configuredBackend || undefined, params.sessionKey, params.backendWait);
     const runtime = backend.runtime;
     this.connectPlayerOneMcp({ cfg: params.cfg, sessionKey: params.sessionKey, agent, runtime });
-    await this.routeHarnessEndpoint({ cfg: params.cfg, sessionKey: params.sessionKey, agent, runtime });
+    await this.routeHarnessEndpoint({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      agent,
+      runtime,
+      ...(runtimeOptions.model ? { pinnedModel: runtimeOptions.model } : {}),
+    });
     const previousMeta = params.meta;
     const previousIdentity = resolveSessionIdentityFromMeta(previousMeta);
     const persistedResumeSessionId =
@@ -2439,6 +2447,8 @@ export class AcpSessionManager {
     harness: string;
     runtime: AcpRuntime;
     cwd: string | undefined;
+    /** The model pinned on the session itself, which its endpoint settings name over the harness's rule. */
+    pinnedModel?: string;
   }): Promise<{ connected: boolean; routed: boolean; keyFileNotice: string | undefined }> {
     const connected = this.connectPlayerOneMcp({
       cfg: params.cfg,
@@ -2453,6 +2463,7 @@ export class AcpSessionManager {
       sessionKey: params.sessionKey,
       agent: params.harness,
       runtime: params.runtime,
+      ...(params.pinnedModel ? { pinnedModel: params.pinnedModel } : {}),
     });
     // The keys it was started with are files for the whole session: written now
     // when it has none yet, kept as they are, removed for a withdrawn one. A key
@@ -2481,6 +2492,7 @@ export class AcpSessionManager {
     agent: string;
     runtime: AcpRuntime;
     starting?: { resumesOwnSession: boolean };
+    pinnedModel?: string;
   }): Promise<boolean> {
     try {
       return await routeHarnessSession({ ...params, deps: this.deps.harnessEndpoint });

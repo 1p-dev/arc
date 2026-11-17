@@ -721,7 +721,11 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
 
     expect(steps.slice(0, 2)).toEqual(["key", "runtime-ensure"]);
     expect(harnessEndpoint.ensureKey).toHaveBeenCalledTimes(3);
-    expect(harnessEndpoint.ensureKey).toHaveBeenCalledWith({ sessionKey: KEY, harness: "claude", models: SERVED_MODELS });
+    expect(harnessEndpoint.ensureKey).toHaveBeenCalledWith({
+      sessionKey: KEY,
+      harness: "claude",
+      models: SERVED_MODELS,
+    });
     expect(steps.filter((step) => step.startsWith("end"))).toEqual([]);
   });
 

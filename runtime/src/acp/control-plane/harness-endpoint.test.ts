@@ -20,7 +20,12 @@ const SERVED = {
 };
 
 function deps(
-  over: { plan?: boolean | Error; wasRouted?: boolean; ensured?: boolean; models?: typeof SERVED | { served: [] } } = {},
+  over: {
+    plan?: boolean | Error;
+    wasRouted?: boolean;
+    ensured?: boolean;
+    models?: typeof SERVED | { served: [] };
+  } = {},
 ) {
   return {
     hasPlanAccount: vi.fn(async () => {
@@ -109,7 +114,14 @@ describe("whether a harness session goes through Arc's endpoint", () => {
     const d = deps({ models: { served: [] } });
 
     expect(
-      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d, starting: START }),
+      await routeHarnessSession({
+        cfg,
+        sessionKey: SESSION,
+        agent: "claude",
+        runtime: routing,
+        deps: d,
+        starting: START,
+      }),
     ).toBe(false);
     expect(d.ensureKey).not.toHaveBeenCalled();
   });
@@ -123,11 +135,42 @@ describe("whether a harness session goes through Arc's endpoint", () => {
     expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude", models: { served: [] } });
   });
 
+  it("keeps a routed session routed when the endpoint's models cannot be read, its key let go or not", async () => {
+    const d = { ...deps({ wasRouted: true }), servedModels: vi.fn(async () => Promise.reject(new Error("no model source"))) };
+
+    expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(
+      true,
+    );
+    expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude" });
+  });
+
+  it("reads the models for the model pinned on the session itself", async () => {
+    const d = deps();
+    await routeHarnessSession({
+      cfg,
+      sessionKey: SESSION,
+      agent: "claude",
+      runtime: routing,
+      deps: d,
+      starting: START,
+      pinnedModel: "anthropic/claude-sonnet-5-5",
+    });
+
+    expect(d.servedModels).toHaveBeenCalledWith({ harness: "claude", cfg, pinned: "anthropic/claude-sonnet-5-5" });
+  });
+
   it("starts on its own login when the endpoint's models cannot be read", async () => {
     const d = { ...deps(), servedModels: vi.fn(async () => Promise.reject(new Error("no model source"))) };
 
     expect(
-      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d, starting: START }),
+      await routeHarnessSession({
+        cfg,
+        sessionKey: SESSION,
+        agent: "claude",
+        runtime: routing,
+        deps: d,
+        starting: START,
+      }),
     ).toBe(false);
   });
 

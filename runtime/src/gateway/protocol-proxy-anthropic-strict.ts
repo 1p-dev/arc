@@ -8,8 +8,8 @@ import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { anthropicErrorBody } from "./anthropic-wire.js";
 import { poolLimitAnswer, type PoolLimit } from "./harness-pool/answer.js";
-import type { Refusal } from "./harness-pool/limit-signal.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
+import type { Refusal } from "./harness-pool/limit-signal.js";
 import { servedSuccessorOf } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
 import { sendJson } from "./http-common.js";
