@@ -16,10 +16,12 @@ import {
   inputFromHarnessManager,
   teamChatFromHarnessManager,
 } from "../acp/harness-manager.js";
+import { harnessResumeOf, harnessResumeStillDue } from "../acp/harness-heartbeat.js";
 import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
 import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../acp/policy.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
+import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
   assertEngramEmbeddedRuntime,
@@ -1515,13 +1517,24 @@ async function agentCommandInternalAdmitted(
       // history, a harness never sees it, so a lock or a timer would set it
       // working again. Asked when the turn takes the session, since a notice
       // may have waited behind the turn the halt cut.
-      let skippedWhileHalted = false;
-      const skipNoticeWhileHalted = () => {
-        skippedWhileHalted = isSessionHalted(sessionKey);
-        if (skippedWhileHalted) {
-          log.info(`evt=harness-notice-skipped reason=halted session=${sessionKey}`);
+      //
+      // The heartbeat's resume (`gateway/harness-heartbeat.ts`) is asked again
+      // here too: it was queued for a session that was cut off, and a turn
+      // that ran since, its manager's message or boot's own resume, means it
+      // no longer is. Run then, it would be a second resume on top of the first.
+      let noticeSkipped = false;
+      const skipNotice = () => {
+        const resumeOf = systemEntries?.map((entry) => harnessResumeOf(entry.data)).find(Boolean);
+        const reason = isSessionHalted(sessionKey)
+          ? "halted"
+          : resumeOf && !harnessResumeStillDue(resumeOf, readAcpSessionEntry({ sessionKey, cfg })?.acp)
+            ? "overtaken"
+            : undefined;
+        noticeSkipped = reason !== undefined;
+        if (reason) {
+          log.info(`evt=harness-notice-skipped reason=${reason} session=${sessionKey}`);
         }
-        return skippedWhileHalted;
+        return noticeSkipped;
       };
       const startedAt = Date.now();
       registerAgentRunContext(runId, {
@@ -1642,7 +1655,7 @@ async function agentCommandInternalAdmitted(
           mode: systemEntries ? "steer" : "prompt",
           requestId: runId,
           signal: opts.abortSignal,
-          ...(systemEntries ? { skipTurn: skipNoticeWhileHalted } : {}),
+          ...(systemEntries ? { skipTurn: skipNotice } : {}),
           onEvent: (event) => {
             if (event.type === "done") {
               stopReason = event.stopReason;
@@ -1666,9 +1679,10 @@ async function agentCommandInternalAdmitted(
           },
         });
         sessionEntry = turnTranscript.sessionEntry;
-        // The harness itself reported a cancelled turn. A halted harness took
-        // no turn: its manager halted it and needs no word of the resume.
-        if (stopReason === "cancelled" || skippedWhileHalted) {
+        // The harness itself reported a cancelled turn. A skipped notice took
+        // no turn: its manager halted the harness and needs no word of the
+        // resume, or another turn got there first and has its own relay.
+        if (stopReason === "cancelled" || noticeSkipped) {
           teammateReply?.dispose();
           restartRelay?.dispose();
         }
@@ -1678,7 +1692,7 @@ async function agentCommandInternalAdmitted(
         if (
           stopReason !== "cancelled" &&
           !turnCancelled &&
-          !skippedWhileHalted &&
+          !noticeSkipped &&
           opts.abortSignal?.aborted !== true &&
           !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
           !turnTranscript.hasOutput()

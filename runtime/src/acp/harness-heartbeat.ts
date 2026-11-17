@@ -1,3 +1,5 @@
+import type { SessionAcpMeta } from "../config/sessions/types.js";
+
 /**
  * The heartbeat's decision for one coding harness session
  * (`gateway/harness-heartbeat.ts` reads the world and acts on it). Frank
@@ -27,7 +29,22 @@
  *    kill or a restart nothing resumed after. It is resumed once, when nothing
  *    has shown it alive for a while. Its own journal, its last report to its
  *    manager and its last request through the endpoint all count as signs.
+ *    Two orphans are not resumed. One whose end the end notice settled in this
+ *    process is left as it decided: boot recovery gave it up, or its manager
+ *    was already told it was not resumed. One cut off longer ago than boot
+ *    recovery's own limit is told to its manager once, in a line that wakes
+ *    nobody: after a day the work has moved on, and the first beat on an
+ *    installation must not set every old row working at once.
  * 6. `idle` is silence between turns, which is normal.
+ *
+ * The beat resumes at most `HARNESS_ORPHAN_RESUMES_PER_BEAT` orphans, the most
+ * recently cut off first; the rest wait for the next beat. A reset is not
+ * capped: accounts that reset together send their sessions on together.
+ *
+ * A resume is queued, so the session may have moved on by the time its turn
+ * takes the session: its manager wrote to it, or boot recovery resumed it.
+ * The entry carries what it was for (`HarnessResumeOf`), and
+ * `harnessResumeStillDue` asks the same question again then.
  */
 
 export const HARNESS_HEARTBEAT_INTERVAL_MS = 15 * 60_000;
@@ -39,6 +56,9 @@ export const HARNESS_HEARTBEAT_INTERVAL_MS = 15 * 60_000;
  * notes, is not mistaken for one.
  */
 export const HARNESS_QUIET_MS = 10 * 60_000;
+
+/** How many orphans one beat resumes; a reset's continue turn is not counted. */
+export const HARNESS_ORPHAN_RESUMES_PER_BEAT = 5;
 
 export type HarnessBeatFacts = {
   now: number;
@@ -52,12 +72,14 @@ export type HarnessBeatFacts = {
   liveTurn: boolean;
   /** Input is queued for the session and no turn has taken it. */
   queuedInput: boolean;
-  /** The manager's end notice already settled this session's failure in this process. */
-  errorSettled: boolean;
+  /** The manager's end notice decided about this session's end, in this process, since its state was written. */
+  endSettled: boolean;
   /** The newest of its last journal entry, last report to its manager and last endpoint request. */
   signalAt?: number;
   /** When this gateway process started. */
   processStartedAt: number;
+  /** An orphan cut off longer ago than this is not resumed: boot recovery's own limit (`gateway/active-runs.ts`). */
+  resumeMaxAgeMs: number;
 };
 
 export type HarnessBeatLeft =
@@ -67,7 +89,7 @@ export type HarnessBeatLeft =
   | "alive"
   | "idle"
   | "error-before-start"
-  | "error-settled";
+  | "end-settled";
 
 export type HarnessBeat =
   | { action: "leave"; why: HarnessBeatLeft }
@@ -76,7 +98,9 @@ export type HarnessBeat =
   /** The reset it waited for has come: send the continue turn. */
   | { action: "resume-reset"; until: number; since: number }
   /** In `error` and not yet told: tell its manager once. `since` is when it failed. */
-  | { action: "tell-error"; since: number };
+  | { action: "tell-error"; since: number }
+  /** An orphan too old to resume: tell its manager once, waking nobody. `since` is when the cut-off turn began. */
+  | { action: "tell-expired"; since: number };
 
 export function decideHarnessBeat(facts: HarnessBeatFacts): HarnessBeat {
   if (facts.liveTurn) {
@@ -94,15 +118,61 @@ export function decideHarnessBeat(facts: HarnessBeatFacts): HarnessBeat {
     if (facts.stateSince < facts.processStartedAt) {
       return { action: "leave", why: "error-before-start" };
     }
-    return facts.errorSettled
-      ? { action: "leave", why: "error-settled" }
+    return facts.endSettled
+      ? { action: "leave", why: "end-settled" }
       : { action: "tell-error", since: facts.stateSince };
   }
   if (facts.state === "running") {
-    const lastSign = Math.max(facts.stateSince, facts.signalAt ?? 0);
-    return facts.now - lastSign >= HARNESS_QUIET_MS
-      ? { action: "resume-orphan", since: facts.stateSince }
-      : { action: "leave", why: "alive" };
+    const quietFor = facts.now - Math.max(facts.stateSince, facts.signalAt ?? 0);
+    if (quietFor < HARNESS_QUIET_MS) {
+      return { action: "leave", why: "alive" };
+    }
+    if (facts.endSettled) {
+      return { action: "leave", why: "end-settled" };
+    }
+    return quietFor > facts.resumeMaxAgeMs
+      ? { action: "tell-expired", since: facts.stateSince }
+      : { action: "resume-orphan", since: facts.stateSince };
   }
   return { action: "leave", why: "idle" };
+}
+
+/**
+ * What a resume was for, carried in its entry's `data.resumeOf`: the orphaned
+ * turn by when it began (the row's `lastActivityAt`), or the wait by its own
+ * two times.
+ */
+export type HarnessResumeOf = { kind: "orphan"; since: number } | { kind: "reset"; until: number; since: number };
+
+/** The entry's `data.resumeOf`, or undefined when the entry is no heartbeat's resume. */
+export function harnessResumeOf(data: Record<string, unknown> | undefined): HarnessResumeOf | undefined {
+  const of = data?.resumeOf as Partial<Record<"kind" | "since" | "until", unknown>> | undefined;
+  if (!of || typeof of.since !== "number") {
+    return undefined;
+  }
+  if (of.kind === "orphan") {
+    return { kind: "orphan", since: of.since };
+  }
+  return of.kind === "reset" && typeof of.until === "number"
+    ? { kind: "reset", until: of.until, since: of.since }
+    : undefined;
+}
+
+/**
+ * Is the resume still wanted, now that its turn has the session? Only while
+ * the row is as the heartbeat found it: still `running` from the same moment,
+ * or still holding the same wait. Any turn that ran in between wrote the state
+ * and ended the wait, and the session is no longer cut off.
+ */
+export function harnessResumeStillDue(
+  of: HarnessResumeOf,
+  meta: Pick<SessionAcpMeta, "state" | "lastActivityAt" | "waiting"> | undefined,
+): boolean {
+  if (!meta) {
+    return false;
+  }
+  if (of.kind === "orphan") {
+    return meta.state === "running" && meta.lastActivityAt === of.since;
+  }
+  return meta.waiting?.until === of.until && meta.waiting.since === of.since;
 }

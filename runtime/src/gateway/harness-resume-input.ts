@@ -1,4 +1,5 @@
-import { buildHarnessResumeText, type HarnessResumeKind } from "../acp/harness-resume-brief.js";
+import type { HarnessResumeOf } from "../acp/harness-heartbeat.js";
+import { buildHarnessResumeText } from "../acp/harness-resume-brief.js";
 import type { SessionSystemInput } from "../agents/session-input/types.js";
 
 /**
@@ -14,27 +15,26 @@ import type { SessionSystemInput } from "../agents/session-input/types.js";
  * The key is what makes one orphaning one resume: it names the session and the
  * moment the cut-off turn began, or the wait and its reset, so the same cut-off
  * found on the next beat, or after a restart, finds its receipt in the queue.
+ * `data.resumeOf` carries the same facts to the turn, which asks again whether
+ * the session is still cut off when it takes it (`harnessResumeStillDue`).
  */
-export function buildHarnessResumeInput(params: {
-  kind: HarnessResumeKind;
-  sessionKey: string;
-  stamp: string;
-  at: number;
-}): {
+export function buildHarnessResumeInput(params: { sessionKey: string; of: HarnessResumeOf }): {
   idempotencyKey: string;
   input: SessionSystemInput;
   consumeOnClaim: true;
 } {
+  const { of } = params;
+  const stamp = of.kind === "reset" ? `${of.until}:${of.since}` : String(of.since);
   return {
-    idempotencyKey: `harness-heartbeat:${params.kind}:${params.sessionKey}:${params.stamp}`,
+    idempotencyKey: `harness-heartbeat:${of.kind}:${params.sessionKey}:${stamp}`,
     consumeOnClaim: true,
     input: {
       kind: "system",
       type: "gateway-restart",
       severity: "warn",
-      text: buildHarnessResumeText({ kind: params.kind, at: params.at }),
+      text: buildHarnessResumeText({ kind: of.kind, at: of.since }),
       rollupKey: "gateway-restart",
-      data: { interruptedAt: params.at, resumedBy: params.kind },
+      data: { interruptedAt: of.since, resumedBy: of.kind, resumeOf: of },
     },
   };
 }

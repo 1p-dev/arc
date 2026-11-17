@@ -68,9 +68,10 @@ const RESTART_LOOP_WARNING_AT = 3;
 /**
  * A turn interrupted longer ago than this is not resumed at boot (#813,
  * operator ruling): after a day the conversation has moved on in the user's
- * head, and the next message continues it instead.
+ * head, and the next message continues it instead. The coding harness
+ * heartbeat keeps the same limit (`gateway/harness-heartbeat.ts`).
  */
-const RESUME_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const RESUME_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** This runtime start's id. Entries with a different id are stale. */
 let currentInstanceId = randomUUID();

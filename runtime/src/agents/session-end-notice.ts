@@ -44,8 +44,13 @@ export type SessionEndOutcome = "ended" | "stopped" | "died" | "closed" | "resum
 /** Why the heartbeat resumed a harness: nothing was running for it, or the reset it waited for had come. */
 export type SessionResumption = "orphan" | "reset";
 
-/** How a run died: it failed, it timed out, or a gateway restart cut it short and recovery gave up. */
-export type SessionDeath = "run-failed" | "timed-out" | "restart";
+/**
+ * How a run died: it failed, it timed out, or a gateway restart cut it short
+ * and recovery gave up. The last two are the heartbeat's, for a coding harness
+ * it found cut off and did not send on: `not-resumed`, its resume started no
+ * turn; `too-old`, it was cut off more than a day before it was found.
+ */
+export type SessionDeath = "run-failed" | "timed-out" | "restart" | "not-resumed" | "too-old";
 
 /** What the notice reads of a session's row, and of its lead's. */
 export type SessionEndRow = Partial<
@@ -192,7 +197,9 @@ export function decideSessionEndNotice(input: {
   return {
     tell: true,
     leadKey,
-    wake: outcomeWaitsOnWork(facts.outcome) && !reported,
+    // A death found more than a day late is a line, not a turn: the manager
+    // has moved on, and a first beat may find many (`gateway/harness-heartbeat.ts`).
+    wake: outcomeWaitsOnWork(facts.outcome) && !reported && facts.died !== "too-old",
     text: buildSessionEndText({
       sessionKey: facts.sessionKey,
       label: row.label,
@@ -230,6 +237,8 @@ const DEATHS: Record<SessionDeath, string> = {
   "run-failed": "its run failed",
   "timed-out": "its run timed out",
   restart: "a gateway restart cut its run short, and it could not be resumed",
+  "not-resumed": "its run was cut off, and it could not be resumed",
+  "too-old": "its run was cut off more than a day ago, which is too long ago to resume it",
 };
 
 /**
