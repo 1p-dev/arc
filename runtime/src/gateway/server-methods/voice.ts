@@ -549,6 +549,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         transport: readVoiceParam(params, "transport") as string | undefined,
         sttProvider: resolvedSttProvider,
         sttModel,
+        // A reconnect of a call set_language switched keeps that language over these (buildRecord, call-language.ts).
         sttLanguage: withDefault(
           voiceLanguageTag(readVoiceParam(params, "sttLanguage", "stt_language")),
           voiceLanguageTag(agentVoice?.sttLanguage),

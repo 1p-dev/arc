@@ -185,6 +185,29 @@ async def run_voice_tool(
     return output
 
 
+async def report_voice_language(session: SessionDescriptor, language: str) -> None:
+    """Tell the runtime the call is in another language now (`control.language`), after set_language switched it.
+
+    The runtime keeps it on the live call's record, so a reconnect of the call
+    opens in it, for the rest of the call; never in the agent's voice config.
+    Sent only on a call the runtime marked for it (`language_report`). Raises
+    PlayerOneControlError as any control request does, and `not_sent` when the
+    session does not name its call and attempt, which the runtime requires.
+    """
+    if not session.call_id or not session.instance_id:
+        raise PlayerOneControlError("a language report names its call and attempt", 400, not_sent=True)
+    await _tunnel_request(
+        session,
+        "language",
+        {
+            "sessionKey": session.session_key,
+            "callId": session.call_id,
+            "instanceId": session.instance_id,
+            "language": language,
+        },
+    )
+
+
 async def update_voice_config(
     session: SessionDescriptor, patch: dict[str, Any],
 ) -> None:

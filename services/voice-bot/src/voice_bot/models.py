@@ -173,6 +173,11 @@ class SessionDescriptor(BaseModel):
     # whose voice-bot announced the capability; a runtime that predates it
     # never does, so its calls keep the runtime's written continuation.
     voice_resume: bool = False
+    # After a set_language switch this call tells the runtime (control.language,
+    # fast_voice_tools.py), which keeps the language for a reconnect of the call.
+    # Only the runtime sets it, on a call it offered set_language; a runtime that
+    # predates the report never does, so it is never sent one it would refuse.
+    language_report: bool = False
     # How long the caller may fall silent before the call takes their words as
     # finished (voice_bot/turn_end.py), from the runtime; the default when a
     # runtime that predates it sends none.
@@ -310,6 +315,7 @@ class SessionDescriptor(BaseModel):
             ),
             realtime_context=realtime_context_from_payload(_pick(data, "realtime_context", "realtimeContext")),
             voice_resume=_pick(data, "voice_resume", "voiceResume") is True,
+            language_report=_pick(data, "language_report", "languageReport") is True,
             turn_end_silence_ms=turn_end_silence_ms(_pick(data, "turn_end_silence_ms", "turnEndSilenceMs")),
         )
 

@@ -22,6 +22,8 @@ from pipecat.services.xai.realtime import events as grok_events
 from pipecat.services.xai.realtime.llm import GrokRealtimeLLMService
 
 from voice_bot.config import load_config
+from voice_bot.control import player_one
+from voice_bot.control.player_one import PlayerOneControlError, report_voice_language
 from voice_bot.fast_voice_tools import (
     LANGUAGE_NOT_SET_OUTPUT,
     SET_LANGUAGE,
@@ -288,6 +290,88 @@ class SetLanguageToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("fast voice tool set_language call=tc-1 outcome=ok language=fr", line)
         self.assertIn("fast voice tool set_language call=tc-1 outcome=not_set", line)
         self.assertNotIn("zebra", line)
+
+
+class LanguageReportTests(unittest.IsolatedAsyncioTestCase):
+    """The runtime is told of a switch, so a reconnect of the call opens in it (runtime/src/voice/call-language.ts).
+
+    Only the voice-bot's realtime session knew the call's new language, and a
+    call the browser reconnected came back in English.
+    """
+
+    def call(self, arguments):
+        return SimpleNamespace(
+            function_name=SET_LANGUAGE, tool_call_id="tc-1", arguments=arguments, result_callback=AsyncMock()
+        )
+
+    def marked_session(self, **overrides):
+        return openai_session(**{"call_id": "call-1", "instance_id": "attempt-1", "language_report": True, **overrides})
+
+    def tools_on_live_service(self, session, report):
+        service = live(build_realtime_service(session, app_config()))
+        tools = FastVoiceTools(session, run_tool=AsyncMock(), report_language=report)
+        tools.register(service)
+        return tools
+
+    async def test_a_switch_on_a_call_the_runtime_marked_is_reported_once_after_the_voice_has_its_answer(self):
+        order = []
+        session = self.marked_session()
+        report = AsyncMock(side_effect=lambda *_args: order.append("reported"))
+        tools = self.tools_on_live_service(session, report)
+        params = self.call({"language": "fr-CA"})
+        params.result_callback.side_effect = lambda *_args, **_kwargs: order.append("answered")
+        with self.assertLogs("voice_bot.fast_voice_tools", level=logging.INFO) as logs:
+            await tools._set_language(params)
+        report.assert_awaited_once_with(session, "fr")
+        self.assertEqual(order, ["answered", "reported"])
+        self.assertIn("the runtime keeps the call's language fr for a reconnect", "\n".join(logs.output))
+
+    async def test_nothing_is_reported_on_a_call_the_runtime_did_not_mark_or_for_a_code_the_call_does_not_take(self):
+        report = AsyncMock()
+        unmarked = openai_session(call_id="call-1", instance_id="attempt-1")
+        await self.tools_on_live_service(unmarked, report)._set_language(self.call({"language": "fr"}))
+        await self.tools_on_live_service(self.marked_session(), report)._set_language(self.call({"language": "klingon"}))
+        report.assert_not_awaited()
+
+    async def test_a_report_that_fails_leaves_the_tool_s_answer_and_the_switch_as_they_are(self):
+        refusals = (
+            PlayerOneControlError("unknown control action: language", 400),
+            PlayerOneControlError("Control request language timed out"),
+            RuntimeError("the tunnel went away"),
+        )
+        for refusal in refusals:
+            with self.subTest(refusal=str(refusal)):
+                report = AsyncMock(side_effect=refusal)
+                tools = self.tools_on_live_service(self.marked_session(), report)
+                params = self.call({"language": "fr"})
+                with self.assertLogs("voice_bot.fast_voice_tools", level=logging.WARNING) as logs:
+                    await tools._set_language(params)
+                params.result_callback.assert_awaited_once_with(language_set_output("French"))
+                report.assert_awaited_once()
+                self.assertIn("the runtime was not told the call is in fr", "\n".join(logs.output))
+
+    async def test_the_report_names_the_call_and_its_attempt_and_goes_as_control_language(self):
+        request = AsyncMock(return_value={"ok": True, "language": "fr"})
+        with patch.object(player_one, "_tunnel_request", request):
+            await report_voice_language(self.marked_session(), "fr")
+            for missing in ({"call_id": None}, {"instance_id": None}):
+                with self.subTest(missing=missing), self.assertRaises(PlayerOneControlError) as raised:
+                    await report_voice_language(self.marked_session(**missing), "fr")
+                self.assertTrue(raised.exception.not_sent)
+        request.assert_awaited_once()
+        _session, action, body = request.await_args.args
+        self.assertEqual(action, "language")
+        self.assertEqual(
+            body,
+            {"sessionKey": "agent:pip:voice:call-1", "callId": "call-1", "instanceId": "attempt-1", "language": "fr"},
+        )
+
+    def test_only_a_call_the_runtime_marked_reports(self):
+        base = {"agentId": "pip", "sessionKey": "agent:pip:voice:call-1", "callId": "call-1", "gatewayId": "gw"}
+        config = app_config()
+        self.assertTrue(SessionDescriptor.from_payload({**base, "languageReport": True}, config).language_report)
+        self.assertFalse(SessionDescriptor.from_payload(base, config).language_report)
+        self.assertFalse(SessionDescriptor.from_payload({**base, "languageReport": "yes"}, config).language_report)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
 import { attachSurface, detachSurface } from "../sessions/surface-presence.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type { FastVoiceTool } from "./fast-voice-tool-specs.js";
+import { FAST_VOICE_SET_LANGUAGE, type FastVoiceTool } from "./fast-voice-tool-specs.js";
 import { voiceLanguageTag } from "./language-tag.js";
 import type { RealtimeVoiceContext } from "./realtime-context.js";
 import {
@@ -64,6 +64,12 @@ export type VoiceSessionRecord = {
   sttProvider?: string;
   sttModel?: string;
   sttLanguage?: string;
+  /**
+   * The language `set_language` switched this call to, which the voice-bot reported (`call-language.ts`). It is the
+   * call's `sttLanguage` from then on, over the start's on every reconnect of the call (`buildRecord`), and goes with
+   * the record when the call ends: a new call starts as before. Never written to the agent's voice config.
+   */
+  switchedLanguage?: string;
   sttCredentialId?: string;
   ttsProvider?: string;
   ttsModel?: string;
@@ -77,6 +83,11 @@ export type VoiceSessionRecord = {
    */
   ttsSocket?: SpeechSocket;
   ttsCredentialId?: string;
+  /**
+   * The voice-bot reports a `set_language` switch (`control.language`, `call-language.ts`): set on a call offered
+   * set_language, so a voice-bot never reports to a runtime that predates the report and would refuse it.
+   */
+  languageReport?: boolean;
   /**
    * Fast voice: the call runs wholly on OpenAI Realtime. Decided by the
    * gateway from the agent's setting when the call is prepared, and kept on
@@ -404,7 +415,13 @@ function buildRecord(
     updatedAt: now,
     sttProvider: cleanString(input.sttProvider) ?? existing?.sttProvider,
     sttModel: cleanString(input.sttModel) ?? existing?.sttModel,
-    sttLanguage: voiceLanguageTag(input.sttLanguage) ?? voiceLanguageTag(existing?.sttLanguage),
+    // A reconnect of a call set_language switched stays in that language, over the browser's and the agent's
+    // config (voice.session.start) and the voice-bot's echo of the call's first one (control.start). `existing`
+    // is the live record on this chat, and only for the same call: startVoiceSession refuses a start that names
+    // another call or attempt, and the record goes when the call ends.
+    sttLanguage:
+      existing?.switchedLanguage ?? voiceLanguageTag(input.sttLanguage) ?? voiceLanguageTag(existing?.sttLanguage),
+    ...(existing?.switchedLanguage ? { switchedLanguage: existing.switchedLanguage } : {}),
     sttCredentialId: cleanString(input.sttCredentialId) ?? existing?.sttCredentialId,
     ttsProvider: cleanString(input.ttsProvider) ?? existing?.ttsProvider,
     ttsModel: cleanString(input.ttsModel) ?? existing?.ttsModel,
@@ -462,6 +479,7 @@ function realtimeFields(
   | "realtimeTools"
   | "realtimeOpening"
   | "realtimeContext"
+  | "languageReport"
 > {
   // Each kept on its own: a Realtime model on the session says the call COULD
   // run speech to speech; only `realtimeMode`, from the agent's switch, says it does.
@@ -485,6 +503,8 @@ function realtimeFields(
     ...(realtimeTools === undefined ? {} : { realtimeTools }),
     ...(realtimeOpening === undefined ? {} : { realtimeOpening }),
     ...(realtimeContext === undefined ? {} : { realtimeContext }),
+    // The gateway's tools decide it, never a peer's start: control.start drops the voice-bot's tools.
+    ...(realtimeTools?.some((tool) => tool.name === FAST_VOICE_SET_LANGUAGE) ? { languageReport: true } : {}),
   };
 }
 
@@ -673,6 +693,28 @@ export function updateVoiceSessionMetadata(
     ...existing,
     updatedAt: new Date().toISOString(),
     metadata: cleanMetadata({ ...existing.metadata, ...patch }) ?? existing.metadata,
+  };
+  return storeVoiceSession(updated);
+}
+
+/**
+ * Keep the language `set_language` switched the live call to (`call-language.ts`, which checks the report): the
+ * call's transcription language from now on, over the start's on a reconnect (`buildRecord`). Undefined when that
+ * attempt is no longer the live one on the chat.
+ */
+export function switchVoiceSessionLanguage(
+  call: Pick<VoiceSessionRecord, "sessionKey" | "instanceId">,
+  language: string,
+): VoiceSessionRecord | undefined {
+  const existing = sessionsBySessionKey.get(call.sessionKey);
+  if (!existing || existing.instanceId !== call.instanceId) {
+    return undefined;
+  }
+  const updated: VoiceSessionRecord = {
+    ...existing,
+    sttLanguage: language,
+    switchedLanguage: language,
+    updatedAt: new Date().toISOString(),
   };
   return storeVoiceSession(updated);
 }

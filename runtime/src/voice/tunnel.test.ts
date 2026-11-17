@@ -72,7 +72,8 @@ type FakeSocket = InstanceType<typeof FakeWebSocket>;
 
 vi.mock("ws", () => ({ default: FakeWebSocket }));
 
-const { sessions, credentials, config } = vi.hoisted(() => ({
+const { sessions, credentials, config, callLanguage } = vi.hoisted(() => ({
+  callLanguage: { keepVoiceCallLanguage: vi.fn() },
   sessions: {
     acknowledgeVoiceSessionPreparation: vi.fn(),
     armVoiceSessionPreparationLease: vi.fn(),
@@ -92,6 +93,7 @@ vi.mock("./connection.js", async (importOriginal) => ({
   resolveVoiceCallConnections: credentials.resolveVoiceCallConnections,
 }));
 vi.mock("./config.js", () => config);
+vi.mock("./call-language.js", () => callLanguage);
 
 const {
   deriveGatewayId,
@@ -486,6 +488,48 @@ describe("control requests", () => {
     const { socket } = connected();
     await control(socket, "control.update-config", { ttsVoiceId: "alloy" });
     expect(config.setAgentVoiceConfig).toHaveBeenCalledWith("main", { ttsVoiceId: "alloy" }, "/state");
+  });
+
+  it("keeps a Fast voice call's language switch on the call, never in the agent's voice config", async () => {
+    callLanguage.keepVoiceCallLanguage.mockReturnValue({ status: "kept", language: "fr" });
+    const { socket } = connected();
+    const result = await control(socket, "control.language", {
+      sessionKey: "k",
+      callId: "c",
+      instance_id: "i",
+      language: "fr",
+      agentId: "main",
+    });
+    expect(callLanguage.keepVoiceCallLanguage).toHaveBeenCalledWith({
+      sessionKey: "k",
+      callId: "c",
+      instanceId: "i",
+      language: "fr",
+    });
+    expect(result).toEqual({ status: 200, body: { ok: true, language: "fr" } });
+    expect(config.setAgentVoiceConfig).not.toHaveBeenCalled();
+  });
+
+  it("answers a refused language report 409 when the call is not live and 400 when the report is bad", async () => {
+    const { socket } = connected();
+    callLanguage.keepVoiceCallLanguage.mockReturnValue({
+      status: "refused",
+      reason: "not_realtime_call",
+      detail: "no live Fast voice call for this session",
+    });
+    await expect(control(socket, "control.language", { sessionKey: "k" })).resolves.toMatchObject({
+      status: 409,
+      body: { error: "not_realtime_call" },
+    });
+    callLanguage.keepVoiceCallLanguage.mockReturnValue({
+      status: "refused",
+      reason: "invalid_report",
+      detail: "the language is not a language tag",
+    });
+    await expect(control(socket, "control.language", { sessionKey: "k" })).resolves.toMatchObject({
+      status: 400,
+      body: { error: "invalid_report" },
+    });
   });
 
   it("400s an unknown control action and an unknown method family", async () => {

@@ -15,6 +15,7 @@ import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.j
  * model request when the caller interrupts its reply (`tunnel-requests.ts`).
  */
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { keepVoiceCallLanguage } from "./call-language.js";
 import { setAgentVoiceConfig } from "./config.js";
 import { liveCallUse, resolveVoiceCallConnections, voiceCallKeys } from "./connection.js";
 import { runFastVoiceTool } from "./fast-voice-tools.js";
@@ -391,7 +392,7 @@ export class VoiceTunnelClient {
   }
 
   /**
-   * Handle a control request (start/end/update-config) by dispatching to
+   * Handle a control request (start/ack/end/transcript/tool/language/update-config) by dispatching to
    * the existing voice session functions.
    */
   private async handleControlRequest(correlationId: string, method: string, body: any): Promise<void> {
@@ -544,6 +545,26 @@ export class VoiceTunnelClient {
         return;
       }
       this.sendResponse(correlationId, 200, { ok: true, output: result.output });
+      return;
+    }
+
+    if (action === "language") {
+      // A Fast voice call's set_language, which the voice-bot ran itself: kept on the live call's record so a
+      // reconnect of the call opens in it (`call-language.ts`). Never the agent's voice config.
+      const result = keepVoiceCallLanguage({
+        sessionKey: body?.sessionKey,
+        callId: body?.callId,
+        instanceId: body?.instanceId ?? body?.instance_id,
+        language: body?.language,
+      });
+      if (result.status === "refused") {
+        this.sendResponse(correlationId, result.reason === "not_realtime_call" ? 409 : 400, {
+          error: result.reason,
+          message: result.detail,
+        });
+        return;
+      }
+      this.sendResponse(correlationId, 200, { ok: true, language: result.language });
       return;
     }
 

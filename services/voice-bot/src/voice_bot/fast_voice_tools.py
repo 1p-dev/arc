@@ -50,7 +50,12 @@ from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.services.llm_service import FunctionCallParams, LLMService
 
-from voice_bot.control.player_one import TOOL_TIMEOUT_SECONDS, PlayerOneControlError, run_voice_tool
+from voice_bot.control.player_one import (
+    TOOL_TIMEOUT_SECONDS,
+    PlayerOneControlError,
+    report_voice_language,
+    run_voice_tool,
+)
 from voice_bot.models import SessionDescriptor, VoiceTool
 from voice_bot.realtime_language import REALTIME_LANGUAGE_LABELS
 
@@ -104,6 +109,8 @@ END_CALL_OUTPUT = "The call is ending now. Say nothing more."
 # The call's own language switch (runtime/src/voice/fast-voice-tool-specs.ts),
 # run here on the call's realtime service (providers._FastChatRealtimeMixin.set_language),
 # never over the tunnel. The model speaks once it has the result, in the new language.
+# Then the runtime is told (control.language, on a call it marked for it), so a
+# reconnect of the call opens in the language too (runtime/src/voice/call-language.ts).
 SET_LANGUAGE = "set_language"
 SET_LANGUAGE_ARGUMENT = "language"
 LANGUAGE_NOT_SET_OUTPUT = (
@@ -118,6 +125,7 @@ def language_set_output(label: str) -> str:
 
 
 RunTool = Callable[..., Awaitable[str]]
+ReportLanguage = Callable[[SessionDescriptor, str], Awaitable[None]]
 
 
 def tools_schema(tools: list[VoiceTool]) -> ToolsSchema:
@@ -138,9 +146,16 @@ def tools_schema(tools: list[VoiceTool]) -> ToolsSchema:
 class FastVoiceTools:
     """One call's tools: their schema, and the handlers that run them on the runtime."""
 
-    def __init__(self, session: SessionDescriptor, *, run_tool: RunTool | None = None):
+    def __init__(
+        self,
+        session: SessionDescriptor,
+        *,
+        run_tool: RunTool | None = None,
+        report_language: ReportLanguage | None = None,
+    ):
         self._session = session
         self._run_tool = run_tool or run_voice_tool
+        self._report_language = report_language or report_voice_language
         self._call_ended = False
         self._tools_down = False
         # When each failure in the current run of them ended; a success clears it.
@@ -187,6 +202,23 @@ class FastVoiceTools:
         )
         output = language_set_output(REALTIME_LANGUAGE_LABELS[language]) if language else LANGUAGE_NOT_SET_OUTPUT
         await params.result_callback(output)
+        # After the result, so a slow tunnel never holds the voice's reply in the new language.
+        if language and self._session.language_report:
+            await self._tell_runtime_language(language)
+
+    async def _tell_runtime_language(self, language: str) -> None:
+        """Report the switch, so a reconnect of the call opens in it. A failure leaves the call in the language."""
+        try:
+            await self._report_language(self._session, language)
+        except Exception as error:  # noqa: BLE001 - only a reconnect would lose the language; the call goes on
+            status = error.status_code if isinstance(error, PlayerOneControlError) else type(error).__name__
+            logger.warning(
+                "fast voice: the runtime was not told the call is in %s (status=%s); a reconnect opens as it began",
+                language,
+                status or "none",
+            )
+            return
+        logger.info("fast voice: the runtime keeps the call's language %s for a reconnect", language)
 
     async def _handle(self, params: FunctionCallParams) -> None:
         started = time.monotonic()
