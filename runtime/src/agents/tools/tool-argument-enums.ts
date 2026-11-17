@@ -21,6 +21,8 @@ const MAX_LISTED_VALUES = 24;
 const MAX_DEPTH = 6;
 /** The longest echo of the value that was sent. */
 const MAX_SENT_CHARS = 80;
+/** The most lines one refusal gets; the rest are counted. */
+const MAX_LINES = 8;
 
 function asRecord(value: unknown): SchemaRecord | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as SchemaRecord) : undefined;
@@ -50,7 +52,13 @@ function allowedValues(schema: SchemaRecord): unknown[] | undefined {
 }
 
 function quoted(value: unknown): string {
-  const text = JSON.stringify(value) ?? String(value);
+  let text: string;
+  try {
+    text = JSON.stringify(value) ?? String(value);
+  } catch {
+    // A value JSON cannot write (a BigInt, a cycle) is named as text.
+    text = String(value);
+  }
   return text.length > MAX_SENT_CHARS ? `${text.slice(0, MAX_SENT_CHARS)}...` : text;
 }
 
@@ -78,7 +86,7 @@ function walk(schema: SchemaRecord | undefined, value: unknown, path: string, de
   const record = asRecord(value);
   if (properties && record) {
     for (const [name, field] of Object.entries(properties)) {
-      if (name in record) {
+      if (Object.hasOwn(record, name)) {
         walk(asRecord(field), record[name], path ? `${path}.${name}` : name, depth + 1, lines);
       }
     }
@@ -97,5 +105,8 @@ function walk(schema: SchemaRecord | undefined, value: unknown, path: string, de
 export function describeEnumMismatches(schema: unknown, args: unknown): string[] {
   const lines: string[] = [];
   walk(asRecord(schema), args, "", 0, lines);
-  return lines;
+  if (lines.length <= MAX_LINES) {
+    return lines;
+  }
+  return [...lines.slice(0, MAX_LINES), `And ${lines.length - MAX_LINES} more values outside their fields' lists.`];
 }

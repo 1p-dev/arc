@@ -109,6 +109,14 @@ describe("a value outside its field's list", () => {
     expect(refusal.message).not.toContain("steps.0");
   });
 
+  it("names at most eight such values in one refusal, and counts the rest", () => {
+    const steps = Array.from({ length: 11 }, () => ({ kind: "delete" }));
+    const refusal = refusalOf(() => assertToolArguments(TIMER_LIKE, { steps }));
+    expect(refusal.message).toContain('steps.7.kind takes "read" or "write", not "delete".');
+    expect(refusal.message).not.toContain("steps.8.kind takes");
+    expect(refusal.message).toContain("And 3 more values outside their fields' lists.");
+  });
+
   it("adds nothing for a value the field takes when another field fails", () => {
     const refusal = refusalOf(() => assertToolArguments(TIMER_LIKE, { action: "set", delay_seconds: { soon: true } }));
     expect(refusal.message).toContain("delay_seconds");
