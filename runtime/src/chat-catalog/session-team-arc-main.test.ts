@@ -45,6 +45,16 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+/** One level below its lead, as the catalogue stamps it: a lead chain is as long as the chat's depth. */
+function depthBelow(leadKey: string | undefined): number {
+  if (!leadKey) {
+    return 0;
+  }
+  const sql = "SELECT depth FROM session_index WHERE sessionKey = ?";
+  const row = getChatCatalogDb().prepare(sql).get(leadKey) as { depth?: number } | undefined;
+  return Number(row?.depth ?? 0) + 1;
+}
+
 function seed(key: string, params: { leadKey?: string; agoMs?: number; deleted?: boolean } = {}): void {
   const stamp = new Date(NOW - (params.agoMs ?? 0)).toISOString();
   const rootKey = params.leadKey ? MAIN : key;
@@ -61,7 +71,7 @@ function seed(key: string, params: { leadKey?: string; agoMs?: number; deleted?:
       `title ${key}`,
       params.leadKey ?? null,
       rootKey,
-      params.leadKey ? 1 : 0,
+      depthBelow(params.leadKey),
       stamp,
       stamp,
       stamp,
