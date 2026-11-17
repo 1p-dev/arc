@@ -196,11 +196,7 @@ function entryText(data: VaultApprovalEntryData): string {
  */
 function fileEntryText(data: VaultApprovalEntryData, item: string): string {
   if (data.event === "requested") {
-    return [
-      `Vault file requested for ${data.recipientLabel}.`,
-      item,
-      "Approval is pending. End your turn cleanly. This chat resumes when it is decided, so do not poll and do not re-send this same request for this item. Do not tell the person where the request appears on screen -- you cannot see it, and outside Player One there is nothing rendered to point at.",
-    ].join("\n");
+    return [`Vault file requested for ${data.recipientLabel}.`, item, VAULT_REQUEST_PENDING_TEXT].join("\n");
   }
   if (data.decision === "deny") {
     return [

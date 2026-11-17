@@ -275,7 +275,7 @@ describe("vault approval entry data", () => {
       expect(approved).toContain("keys of the teammate start");
       const pending = vaultApprovalEntryTextForTests(build("requested"));
       expect(pending).toContain("Vault file requested for claude in project-a");
-      expect(pending).toContain("End your turn cleanly");
+      expect(pending).toContain(VAULT_REQUEST_PENDING_TEXT);
       const denied = vaultApprovalEntryTextForTests(build("resolved", "deny"));
       expect(denied).toContain("did NOT approve a Vault file");
     });
