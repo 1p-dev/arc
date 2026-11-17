@@ -289,6 +289,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "routable-keys-notice.json",
     "The accounts this instance's routable-keys notice already asked the operator to place; the target asks about its own.",
   ),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "call-answers-upgrade.json",
+    "Whether this instance's call-answers upgrade has run, and the bell lines it still owes; the target runs and announces its own, so a restored copy never stops it.",
+  ),
 
   // -------------------------------------------------------------------------
   // state/: databases
