@@ -110,13 +110,11 @@ describe("arc skill routes", () => {
       }
     });
 
-    // Written in the skills as recommended, and marked, until Frank answers.
-    it("marks each line that waits on Frank", () => {
-      const waits = (skill: string) => read(skill).match(/<!-- waits on Frank: /g)?.length ?? 0;
-      expect(waits("skill-data/arc-common")).toBe(1);
-      expect(waits("skill-data/arc-manager")).toBe(2);
-      expect(waits("skill-data/arc-review")).toBe(1);
-      expect(waits("skill-data/arc-setup")).toBe(2);
+    // Planning notes about what waits on Frank stay in the drafts: an HTML comment in a skill reaches the customer's prompt.
+    it("ships no note about what waits on Frank", () => {
+      for (const skill of protocolSkills) {
+        expect(read(skill), skill).not.toMatch(/<!--\s*waits on Frank/i);
+      }
     });
 
     // The ids of the earlier skills were `div-` and four hex with no command to make them.
