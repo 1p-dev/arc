@@ -192,10 +192,24 @@ function decidePlace(facts: ArcMoveFacts): { ok: true; plan: ArcMovePlan } | Arc
   }
   // A division the arc has is joined under its manager, or under a manager in
   // it; the tool puts the session under its manager when no manager is named.
+  // A manager is added to it from above instead: moved under a manager above
+  // the division's lead, it becomes one more manager of the division and
+  // reports to that main manager (`decideArcStartTeam`, `reaches`).
   // Skills run B: a move naming the writers' own division was refused as
   // founding "a new division".
   const { arcDivision, divisionLead } = facts;
-  if (arcDivision && divisionLead && divisionLead !== underKey && under.arcTeam !== arcDivision) {
+  const addsManagerFromAbove =
+    Boolean(arcDivision) &&
+    typeof divisionLead === "string" &&
+    isManagerRole(facts.role ?? session.role) &&
+    facts.isAbove(underKey, divisionLead);
+  if (
+    arcDivision &&
+    divisionLead &&
+    divisionLead !== underKey &&
+    under.arcTeam !== arcDivision &&
+    !addsManagerFromAbove
+  ) {
     // Its manager is where it can go, if that manager is in the caller's own branch.
     const reachable = divisionLead === callerKey || facts.isAbove(callerKey, divisionLead);
     const join = reachable
@@ -216,6 +230,7 @@ function decidePlace(facts: ArcMoveFacts): { ok: true; plan: ArcMovePlan } | Arc
     ...((facts.role ?? session.role) ? { role: facts.role ?? session.role } : {}),
     manager: under,
     ...(divisionLead !== undefined ? { leadOf: () => divisionLead } : {}),
+    reaches: (lead) => facts.isAbove(underKey, lead),
   });
   if (!placed.ok) {
     return refuse("division_refused", placed.message.replace(/ No session was created\.$/, " Nothing was moved."));

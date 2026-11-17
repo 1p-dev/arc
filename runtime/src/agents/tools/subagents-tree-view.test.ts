@@ -68,7 +68,7 @@ describe("the tree with divisions", () => {
         ],
       },
     });
-    // A manager is a member of its starter's team and leads its own: the line names both.
+    // A manager that founded a division is in its own and leads one below: the line names both.
     expect(text.split("\n")).toEqual([
       "you: arc1-ui-lead, manager in team-arc, leads team-ui",
       "",

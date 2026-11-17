@@ -3,11 +3,13 @@ import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { rebindHarnessSessionCredential } from "../../mcp-server/harness-session/credential.js";
+import { chooseDivisionManager, hasArcSessionEnded } from "../../sessions/arc-division-managers.js";
 import { moveArcSession, runArcMoveSerially, type ArcMoveDone } from "../../sessions/arc-move-store.js";
 import type { ArcMovePlan } from "../../sessions/arc-move.js";
-import { findArcTeamLeadInTree } from "../../sessions/arc-team-store.js";
+import { findArcTeamLeadInTree, listArcCoManagersInTree } from "../../sessions/arc-team-store.js";
 import { isA2aSessionKeyShape } from "../../sessions/session-key-utils.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
+import { isManagerRole } from "../../sessions/session-role.js";
 import { isSessionAncestor, listEverySessionBelow, MAX_SUBTREE_DEPTH } from "../../sessions/session-subtree.js";
 import { isEmbeddedPiRunActive } from "../pi-embedded-runner/runs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
@@ -39,6 +41,8 @@ export type TeammateMoveResult =
       to: { manager: string; division: string | null };
       below: number;
       running: boolean;
+      /** A reparent only: the division's other managers that moved with its lead. */
+      alsoMoved?: string[];
     }
   | {
       /** The session already reports where the move would put it: nothing was written or told. */
@@ -151,12 +155,16 @@ export async function runTeammateMove(
     return { status: under.status, error: under.error };
   }
   const sessionKey = session.key;
-  const namedUnderKey = under?.ok ? under.key : undefined;
+  const namedUnder = under?.ok ? { underKey: under.key } : undefined;
   const arcDivision = argument(input.arcDivision);
   const role = argument(input.role);
   return await runArcMoveSerially(async () => {
     const divisionLead = arcDivision ? findArcTeamLeadInTree({ sessionKey: callerKey, team: arcDivision }) : null;
-    const underKey = namedUnderKey ?? defaultUnder({ callerKey, sessionKey, arcDivision, divisionLead });
+    const placed = namedUnder ?? defaultUnder({ callerKey, sessionKey, arcDivision, divisionLead, role });
+    if ("error" in placed) {
+      return { status: "division_refused", error: placed.error };
+    }
+    const { underKey } = placed;
     const underClosed = closedManager(underKey, options);
     const moved = await moveArcSession({
       callerKey,
@@ -184,35 +192,59 @@ export async function runTeammateMove(
  * writers' own division and was told it was new). Otherwise the caller, as
  * before; a manager in a division it does not lead then moves a session into
  * its own division under itself.
+ *
+ * A division may have several managers, and a manager moved into it is one
+ * more of them: it goes under the caller, the manager above the division, and
+ * not under the division's first manager, so each manager of a division
+ * reports to the main manager. A worker goes under the division's lead, or,
+ * once the lead has ended, under a live manager of the division within the
+ * caller's reach. It never lands under a dead lead: with no live manager the
+ * move is refused and says how to add one.
  */
 function defaultUnder(params: {
   callerKey: string;
   sessionKey: string;
   arcDivision: string | undefined;
   divisionLead: string | null;
-}): string {
+  role: string | undefined;
+}): { underKey: string } | { error: string } {
   const { callerKey, sessionKey, arcDivision, divisionLead } = params;
   if (!arcDivision) {
-    return callerKey;
+    return { underKey: callerKey };
   }
   const row = loadSessionEntry(sessionKey).entry;
   const current = row?.arcTeam === arcDivision ? leadKeyOf(row) : null;
   if (current) {
-    return current;
+    return { underKey: current };
   }
-  const reachable =
-    divisionLead !== null &&
-    divisionLead !== sessionKey &&
-    (divisionLead === callerKey || isSessionAncestor({ ancestorKey: callerKey, sessionKey: divisionLead }));
-  return reachable ? divisionLead : callerKey;
+  const reaches = (key: string) => key === callerKey || isSessionAncestor({ ancestorKey: callerKey, sessionKey: key });
+  if (divisionLead === null || divisionLead === sessionKey || !reaches(divisionLead)) {
+    return { underKey: callerKey };
+  }
+  if (isManagerRole(params.role ?? row?.role)) {
+    return { underKey: callerKey };
+  }
+  const chosen = chooseDivisionManager({
+    team: arcDivision,
+    lead: divisionLead,
+    leadName: nameOf(divisionLead),
+    coManagers: () => listArcCoManagersInTree({ sessionKey: callerKey, team: arcDivision }),
+    isEnded: hasArcSessionEnded,
+    // Not the moved session, nor one below it (a loop), and within the caller's own branch.
+    canTake: (key) => key !== sessionKey && reaches(key) && !isSessionAncestor({ ancestorKey: sessionKey, sessionKey: key }),
+  });
+  return chosen.ok ? { underKey: chosen.key } : { error: chosen.error };
+}
+
+/** A session's label in quotes, or its key. */
+function nameOf(key: string): string {
+  const own = loadSessionEntry(key).entry?.label?.trim();
+  return own ? `"${own}"` : key;
 }
 
 /** A move to where the session already is, said as such rather than as a move. */
 function alreadyThere(plan: ArcMovePlan): Extract<TeammateMoveResult, { status: "already_there" }> {
-  const label = (key: string) => {
-    const own = loadSessionEntry(key).entry?.label?.trim();
-    return own ? `"${own}"` : key;
-  };
+  const label = nameOf;
   const division = plan.to.division ? ` in ${plan.to.division}` : "";
   return {
     status: "already_there",
@@ -278,11 +310,14 @@ export async function followArcMove(
 
 /**
  * `teammate action=reparent`: a division gets a new parent. A division has no
- * record of its own: its parent is wherever its lead sits, so this finds the
+ * record of its own: its parent is wherever its managers sit, so this finds the
  * session that leads it in the caller's arc and moves that one, and everything
- * inside comes along untouched. A division whose lead is not a live session is
- * moved by the "reports to" line in its own README in the arc-repo (arc-record,
- * arc-reorg), which this does not touch.
+ * below it comes along untouched. A division may have several managers
+ * (`sessions/arc-team.ts`), each reporting to the main manager above it, so the
+ * managers of the division that report to the same manager as its lead move too,
+ * and the division never splits across two parents. A division whose lead is
+ * not a live session is moved by the "reports to" line in its own README in the
+ * arc-repo (arc-record, arc-reorg), which this does not touch.
  */
 export async function runTeammateReparent(
   input: Record<string, unknown>,
@@ -308,5 +343,72 @@ export async function runTeammateReparent(
       error: `No session leads ${division} in this arc, so there is no one to move. Change the "reports to" line in its own README instead.`,
     };
   }
-  return await runTeammateMove({ sessionKey: lead, under: input.under }, options, idempotencyKey);
+  const companions = coManagersWithLead({ callerKey, division, lead });
+  const loop = companionLoop({ callerKey, under: argument(input.under), companions, division });
+  if (loop) {
+    return loop;
+  }
+  const moves: TeammateMoveResult[] = [];
+  for (const sessionKey of [lead, ...companions]) {
+    const result = await runTeammateMove({ sessionKey, under: input.under }, options, idempotencyKey);
+    if (result.status !== "moved" && result.status !== "already_there") {
+      return moves.length === 0
+        ? result
+        : {
+            status: result.status,
+            error: `${division} moved only in part (${moves.length} of ${companions.length + 1} managers): ${nameOf(sessionKey)} did not move. ${"error" in result ? result.error : ""}`.trim(),
+          };
+    }
+    moves.push(result);
+  }
+  const moved = moves.filter((move): move is Extract<TeammateMoveResult, { status: "moved" }> => move.status === "moved");
+  const [first, ...rest] = moved;
+  if (!first) {
+    return moves[0];
+  }
+  return rest.length > 0 ? { ...first, alsoMoved: rest.map((move) => move.sessionKey) } : first;
+}
+
+/**
+ * The managers of `division` that report to the same manager as its lead: the
+ * ones a reparent moves with it. Those below the lead come along in its branch,
+ * and one that reports elsewhere was put there on purpose.
+ */
+function coManagersWithLead(params: { callerKey: string; division: string; lead: string }): string[] {
+  const parent = leadKeyOf(loadSessionEntry(params.lead).entry);
+  if (!parent) {
+    return [];
+  }
+  return listArcCoManagersInTree({ sessionKey: params.callerKey, team: params.division }).filter(
+    (key) => key !== params.lead && leadKeyOf(loadSessionEntry(key).entry) === parent,
+  );
+}
+
+/**
+ * A reparent that would put a manager of the division under itself or below
+ * itself, found before the first manager moves so the division is not left in
+ * part. The lead's own loop is the move's to refuse.
+ */
+function companionLoop(params: {
+  callerKey: string;
+  under: string | undefined;
+  companions: string[];
+  division: string;
+}): { status: "cycle"; error: string } | undefined {
+  if (!params.under || params.companions.length === 0) {
+    return undefined;
+  }
+  const under = resolveNamed(params.callerKey, params.under);
+  if (!under.ok) {
+    return undefined;
+  }
+  const inside = params.companions.find(
+    (key) => key === under.key || isSessionAncestor({ ancestorKey: key, sessionKey: under.key }),
+  );
+  return inside
+    ? {
+        status: "cycle",
+        error: `${nameOf(under.key)} is, or is below, ${nameOf(inside)}, a manager of ${params.division}, so moving ${params.division} there would make a loop. Nothing was moved.`,
+      }
+    : undefined;
 }

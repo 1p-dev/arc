@@ -24,13 +24,16 @@ type SessionRole = keyof typeof ROLE_WORDS;
 /**
  * The role a session's pill names, in an arc only. A session's role is free
  * text (`sessionRole`, `runtime/src/sessions/session-role.ts`), and Arc reads
- * it one way: a manager leads and any other role is a worker. The main chat is
- * placed by nobody: it founds the top team, so it is the session that leads a
- * team, is a member of none and has no role (`runtime/src/sessions/arc-team.ts`:
- * "the main chat only leads"; the tree tool words it the same way, `leads
- * team-arc`). A member with no role says nothing. A chat outside an arc, a
- * member of no team and leading none, has no pill, whatever role it was
- * started with.
+ * it one way: a manager manages its division and any other role is a worker.
+ * A division may have several managers (`runtime/src/sessions/arc-team.ts`): the
+ * one started to found it leads it (`arcTeamsLed`), and each other manager is in
+ * the division with the manager role and leads nothing, so every one of them
+ * wears the Manager pill. The main chat is placed by nobody and has no role. A
+ * session that leads a division with no division of its own and no role is
+ * pilled Main: the shape an arc built before 17 Nov 2026 gave its top chat,
+ * which led the first division itself. A member with no role says nothing. A
+ * chat outside an arc, a member of no division and leading none, has no pill,
+ * whatever role it was started with.
  */
 function sessionRole(session: KnownSession | undefined): SessionRole | undefined {
   if (!session) return undefined;

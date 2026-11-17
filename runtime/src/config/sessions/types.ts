@@ -576,9 +576,14 @@ export type SessionEntry = {
    */
   role?: string;
   /**
-   * The team this session leads, founded by its first `teammate` start into a
-   * team not its own; never more than one. Written mid-run, so the live row
-   * owns it (`merge-load-state.ts`).
+   * The divisions this session leads: the ones it was started or moved to
+   * found, any number (a start naming a new id founds a division and the new
+   * session leads it), and the ones a replacement takes over with its position.
+   * A division's id is here on one row only, its first manager's, and that
+   * session's own `arcTeam` is the same id. The division's other managers have
+   * `arcTeam` and the manager role and no `arcTeamsLed` for it: they report to
+   * the manager above the division, its main manager (`sessions/arc-team.ts`).
+   * Written mid-run, so the live row owns it (`merge-load-state.ts`).
    */
   arcTeamsLed?: string[];
   /**

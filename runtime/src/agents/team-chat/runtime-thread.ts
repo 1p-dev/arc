@@ -12,7 +12,12 @@ import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { inheritSessionProjectId } from "../../projects/store.js";
 import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { findArcTeamLeadInTree, writeArcTeam } from "../../sessions/arc-team-store.js";
-import { decideArcStartTeam, readArcTeamPlace, type ArcTeamEntryReader } from "../../sessions/arc-team.js";
+import {
+  decideArcStartTeam,
+  divisionIdTakenRefusal,
+  readArcTeamPlace,
+  type ArcTeamEntryReader,
+} from "../../sessions/arc-team.js";
 import { originToRecord, originStamp, type MessageOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
@@ -80,6 +85,8 @@ export type TeamChatRuntimeDeps = {
     read: ArcTeamEntryReader;
     write: typeof writeArcTeam;
     findLead: typeof findArcTeamLeadInTree;
+    /** Is `ancestorKey` strictly above `sessionKey` by the stored links? Left out, no start adds a manager to a division (`decideArcStartTeam`). */
+    isAbove?: (ancestorKey: string, sessionKey: string) => boolean;
   };
   /**
    * Core teams on start (`start-team.ts`): the project's teams, the writer of
@@ -455,15 +462,26 @@ async function createTeamChatSession(params: {
   const parentKey = takeover.kind === "planned" ? takeover.parentKey : params.oriented.senderSessionKey;
   // Its division and role (arc): named, else its position's, else the division
   // its manager leads or, leading none, belongs to. A new id founds a division
-  // the new session leads, as its manager (`decideArcStartTeam`). Refused
-  // before anything exists, as is an id another division in this tree has.
+  // the new session leads, as its manager, or, from a session above a division
+  // that exists, the manager it adds to it (`decideArcStartTeam`). Refused
+  // before anything exists, as is a founding with an id another division in
+  // this tree has.
+  const leadsFound = new Map<string, string | null>();
+  const leadOf = (team: string): string | null => {
+    if (!leadsFound.has(team)) {
+      leadsFound.set(team, params.deps.arcTeams.findLead({ sessionKey: parentKey, team }));
+    }
+    return leadsFound.get(team) ?? null;
+  };
+  const isAbove = params.deps.arcTeams.isAbove;
   const decided = decideArcStartTeam({
     team: params.identity?.team,
     role: params.identity?.role,
     position: takesOver ? takeover.position : undefined,
     manager: params.deps.arcTeams.read(parentKey) ?? undefined,
     managerInATeam: () => Boolean(readArcTeamPlace(parentKey, params.deps.arcTeams.read)?.team),
-    leadOf: (team) => params.deps.arcTeams.findLead({ sessionKey: parentKey, team }),
+    leadOf,
+    ...(isAbove ? { reaches: (lead: string) => isAbove(parentKey, lead) } : {}),
   });
   if (!decided.ok) {
     throw new Error(decided.message);
@@ -482,12 +500,9 @@ async function createTeamChatSession(params: {
   // that team, so the chat is told only the team.
   const coreTeam = params.identity?.coreTeam;
   const coreTeamRole = !placed.team && memberRole && placed.role === memberRole ? memberRole : undefined;
-  const lead =
-    founds && placed.team ? params.deps.arcTeams.findLead({ sessionKey: parentKey, team: placed.team }) : null;
+  const lead = founds && placed.team ? leadOf(placed.team) : null;
   if (lead && lead !== parentKey) {
-    throw new Error(
-      `${placed.team} is already the id of a division in this tree, led by ${lead}. Mint another id for your division. No session was created.`,
-    );
+    throw new Error(`${divisionIdTakenRefusal(placed.team ?? "", lead)} No session was created.`);
   }
   let created = false;
   let pins: HandOverNotes | undefined;

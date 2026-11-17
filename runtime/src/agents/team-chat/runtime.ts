@@ -9,6 +9,7 @@ import { parseArcStart } from "../../sessions/arc-team.js";
 import { narrowStatedOrigin, originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { noticeOriginForSession } from "../../sessions/session-origin.js";
+import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import {
@@ -202,6 +203,7 @@ export function createAgentChatRuntime(
       read: readArcTeamEntryFromStore,
       write: writeArcTeam,
       findLead: findArcTeamLeadInTree,
+      isAbove: (ancestorKey, sessionKey) => isSessionAncestor({ ancestorKey, sessionKey }),
     },
     teams: overrides?.teams ?? START_TEAM_DEPS,
   };

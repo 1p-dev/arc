@@ -5,6 +5,7 @@ import { resolveGatewaySessionStoreTargets } from "../gateway/session-utils.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { decideArcMove, movedRowPatch, type ArcMoveFacts, type ArcMovePlan, type ArcMoveRefusal } from "./arc-move.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore } from "./arc-team-store.js";
+import { divisionIdTakenRefusal } from "./arc-team.js";
 import { forgetRootSessionKeys } from "./root-session-key.js";
 import { readLeadEntryFromStore } from "./session-lineage-stamp.js";
 import { isTeamExcludedSessionKey, leadKeyOf, MAX_LINEAGE_DEPTH, resolveLineageChain } from "./session-lineage.js";
@@ -119,11 +120,12 @@ export async function moveArcSession(
   }
   if (plan.founds) {
     // The moved session will lead it, so any lead already in the arc is another division with that id.
-    if (findArcTeamLeadInTree({ sessionKey: request.underKey, team: plan.founds })) {
+    const led = findArcTeamLeadInTree({ sessionKey: request.underKey, team: plan.founds });
+    if (led) {
       return {
         ok: false,
         status: "division_refused",
-        error: `${plan.founds} is led by another session in this arc. Name another id. Nothing was moved.`,
+        error: `${divisionIdTakenRefusal(plan.founds, led)} Nothing was moved.`,
       };
     }
   }

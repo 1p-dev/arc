@@ -76,12 +76,15 @@ export function decideArcAdopt(facts: ArcAdoptFacts): { ok: true; plan: ArcMoveP
     return refuse("not_adoptable", facts.closed);
   }
   if (facts.leads.length === 0 || !facts.under) {
-    return refuse("unknown_division", `No live session leads ${arcDivision}.`);
+    return refuse(
+      "unknown_division",
+      `${arcDivision} has no live manager: no session leads it, or its lead has ended and no other manager in it is running.`,
+    );
   }
   if (facts.leads.length > 1) {
     return refuse(
       "ambiguous_division",
-      `${arcDivision} is led in more than one arc (${facts.leads.join(", ")}); name the manager with under.`,
+      `${arcDivision} has more than one manager to go under (${facts.leads.join(", ")}): its id is led in more than one arc. Name the manager with under.`,
     );
   }
   const [underKey] = facts.leads;

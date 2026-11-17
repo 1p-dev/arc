@@ -4,6 +4,7 @@ import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 import { readArcTeamPlace, type ArcStartPlacement, type ArcTeamEntryReader, type ArcTeamPlace } from "./arc-team.js";
 import { lineageFromEntry } from "./session-lineage.js";
+import { MANAGER_ROLE } from "./session-role.js";
 import { listEverySessionBelow, MAX_SUBTREE_DEPTH } from "./session-subtree.js";
 
 /**
@@ -38,6 +39,12 @@ export async function writeArcTeam(params: { sessionKey: string } & ArcStartPlac
   return written !== null;
 }
 
+/** The top of `sessionKey`'s tree, which is an arc: team ids are kept apart within it. */
+function arcRootKeyOf(sessionKey: string): string {
+  const entry = readArcTeamEntryFromStore(sessionKey);
+  return lineageFromEntry(sessionKey, entry, readArcTeamEntryFromStore).rootKey;
+}
+
 /**
  * The session in `sessionKey`'s tree that already leads `team`, or null. Team
  * ids are kept apart within a tree, which is an arc: the session store holds
@@ -46,8 +53,7 @@ export async function writeArcTeam(params: { sessionKey: string } & ArcStartPlac
  * range (`listEverySessionBelow`), once, when a team is founded.
  */
 export function findArcTeamLeadInTree(params: { sessionKey: string; team: string }): string | null {
-  const entry = readArcTeamEntryFromStore(params.sessionKey);
-  const rootKey = lineageFromEntry(params.sessionKey, entry, readArcTeamEntryFromStore).rootKey;
+  const rootKey = arcRootKeyOf(params.sessionKey);
   if (readArcTeamEntryFromStore(rootKey)?.arcTeamsLed?.includes(params.team)) {
     return rootKey;
   }
@@ -58,4 +64,24 @@ export function findArcTeamLeadInTree(params: { sessionKey: string; team: string
     }
   }
   return null;
+}
+
+/**
+ * The managers of `team` in `sessionKey`'s tree that do not lead it: a
+ * division's co-managers, `arcTeam: team` and `role: manager` with no
+ * `arcTeamsLed` for it (a division may have several managers, the main manager
+ * above it giving each; `arc-team.ts`). Nearest the top first, so the first
+ * that is alive is the one a move into the division falls back to when its
+ * lead has ended.
+ */
+export function listArcCoManagersInTree(params: { sessionKey: string; team: string }): string[] {
+  const found: string[] = [];
+  for (const page of listEverySessionBelow({ sessionKey: arcRootKeyOf(params.sessionKey), maxDepth: MAX_SUBTREE_DEPTH })) {
+    for (const node of page) {
+      if (node.division === params.team && node.role === MANAGER_ROLE && !node.divisionsLed?.includes(params.team)) {
+        found.push(node.key);
+      }
+    }
+  }
+  return found;
 }

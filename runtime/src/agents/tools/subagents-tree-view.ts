@@ -110,8 +110,9 @@ type DivisionPlace = { role?: string; division?: string; divisionsLed?: readonly
 
 /**
  * Where a session sits among the divisions: `worker in div-ui`, `manager in
- * div-ui, leads div-forms`, or for the main chat `leads div-arc`. A manager
- * is a member of its starter's division and leads its own, so both are named.
+ * div-ui, leads div-ui` for the manager a division was started with, and
+ * `manager in div-ui` for another manager of it, which leads nothing. A manager
+ * that founds a division below it names that one too, as `leads div-forms`.
  */
 function divisionPhrase(node: DivisionPlace): string | undefined {
   const { role, division, divisionsLed } = node;

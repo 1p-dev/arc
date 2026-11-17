@@ -16,6 +16,14 @@ import { isManagerRole, MANAGER_ROLE, parseSessionRole } from "./session-role.js
  * chat founds a division (the-tree-2 decision). A start names its agent, a
  * team or nothing, in an arc as out of one (`agents/team-chat/start-team.ts`).
  *
+ * A division may have several managers (Frank, 2026-11-17: "the parent division
+ * was the main manager"). The manager above a division is its main manager, and
+ * it adds a manager to the division with a start or a move that names the
+ * division and the manager role: a co-manager is `arcTeam: X, role: manager`
+ * with no `arcTeamsLed`, it reports to the main manager that added it, and the
+ * division's id stays led by its one first manager (`arcTeamsLed` is that
+ * manager's alone, so every lookup of "who leads X" still has one answer).
+ *
  * Pure: the rules, and the walk up the stored parent chain with the row reader
  * handed in. The store reads and writes are `arc-team-store.ts`.
  *
@@ -125,6 +133,16 @@ function foundingRefused(team: string, role: string, leadOf: ((team: string) => 
   return `${team} is neither the division of the session this one goes under nor one it leads, so naming it founds a division, and a division is led by the session started for it as its manager: it cannot be founded with a ${role}. Start its manager with role manager, or name a division that exists. No session was created.`;
 }
 
+/**
+ * Why a start or a move cannot found a division whose id the tree already has
+ * (`lead` leads it). The two ways forward are named, so nobody who meant to add
+ * a manager to the division is told to mint another id: a manager above the
+ * lead adds one, or the caller founds a division of its own under a new id.
+ */
+export function divisionIdTakenRefusal(team: string, lead: string): string {
+  return `${team} is already a division in this tree, led by ${lead}, so it cannot be founded again. To add a manager to ${team}, a manager above ${lead} adds one (a start or a move into ${team} with role manager). To found a new division instead, use an id that no division here has.`;
+}
+
 /** What a new session is given: its division, its role, and the division it leads. */
 export type ArcStartPlacement = { team?: string; role?: string; teamsLed?: string[] };
 
@@ -147,6 +165,13 @@ export type ArcStartPlacement = { team?: string; role?: string; teamsLed?: strin
  * rows above, so a helper inside a division is not taken for one). A role
  * named by the start is kept as written, in an arc or not; else, in an arc, it
  * is the position's or `worker`.
+ *
+ * A start that names a division another session already leads, as a manager,
+ * from a session above that lead (`leadOf`, `reaches`), adds a manager to it:
+ * the new session is `arcTeam: X, role: manager` and leads nothing, so
+ * nothing is founded and it goes under the session that started it, the main
+ * manager above the division. From any other session the id is taken and the
+ * start is refused as a founding.
  */
 export function decideArcStartTeam(params: {
   team?: string;
@@ -161,6 +186,12 @@ export function decideArcStartTeam(params: {
    * a division that exists elsewhere from a new id.
    */
   leadOf?: (team: string) => string | null;
+  /**
+   * Whether the session it goes under is above `lead`, the session that
+   * leads the division the start names: only then does a manager start add a
+   * manager to that division rather than found it. Left out, none does.
+   */
+  reaches?: (lead: string) => boolean;
 }): { ok: true; value: ArcStartPlacement & { founds: boolean } } | Refusal {
   const { manager, position } = params;
   const led = manager?.arcTeamsLed?.[0];
@@ -171,11 +202,17 @@ export function decideArcStartTeam(params: {
     team !== undefined && (team === position?.arcTeam || position?.arcTeamsLed?.includes(team) === true);
   // Any division the manager leads, not only its first: a replacement can lead several.
   const leads = team !== undefined && manager?.arcTeamsLed?.includes(team) === true;
-  const founds = team !== undefined && team !== manager?.arcTeam && !leads && !positions;
+  const named = team !== undefined && team !== manager?.arcTeam && !leads && !positions;
+  const role = params.role ?? position?.role ?? (named ? MANAGER_ROLE : team ? "worker" : undefined);
+  // A manager started into a division another session leads is an added
+  // manager when the session it goes under is above that lead, a founding
+  // otherwise (and the id is taken).
+  const lead = named && team !== undefined && isManagerRole(role) ? params.leadOf?.(team) : undefined;
+  const addsFromAbove = typeof lead === "string" && params.reaches?.(lead) === true;
+  const founds = named && !addsFromAbove;
   if (founds && params.role !== undefined && !isManagerRole(params.role)) {
     return { ok: false, message: foundingRefused(team, params.role, params.leadOf) };
   }
-  const role = params.role ?? position?.role ?? (founds ? MANAGER_ROLE : team ? "worker" : undefined);
   // Only a manager or the main chat founds a division or adds a manager: a
   // worker that could start a manager would found divisions through it.
   const addsManager = team !== undefined && isManagerRole(role);

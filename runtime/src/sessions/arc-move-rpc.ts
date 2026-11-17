@@ -26,9 +26,12 @@ import { resolveGatewaySessionStoreTargets } from "../gateway/session-utils.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { adoptArcSession } from "./arc-adopt-store.js";
+import { chooseDivisionManager, hasArcSessionEnded } from "./arc-division-managers.js";
 import { runArcMoveSerially } from "./arc-move-store.js";
+import { listArcCoManagersInTree } from "./arc-team-store.js";
 import { isA2aSessionKeyShape } from "./session-key-utils.js";
 import { isTeamExcludedSessionKey } from "./session-lineage.js";
+import { isManagerRole } from "./session-role.js";
 
 export const ARC_MOVE_METHOD = "arc.move";
 
@@ -69,15 +72,23 @@ function notAdoptable(sessionKey: string): string | undefined {
 }
 
 /**
- * The sessions that lead a division. A division's id is kept apart within one
- * arc only, and the led division sits inside each row's document with no index
- * across the installation, so this reads every store once: the operator's own
- * action, and rare.
+ * The sessions a chat joining a division goes under. A division's id is kept
+ * apart within one arc only, and the led division sits inside each row's
+ * document with no index across the installation, so this reads every store
+ * once: the operator's own action, and rare.
+ *
+ * Named by the operator, `under` is the session that leads the division or one
+ * of its other managers (a division may have several, `arc-team.ts`). Otherwise
+ * it is each arc's lead of the division, or, when that lead has ended, the
+ * first manager of the division that still lives in its arc: never a dead lead.
+ * One answer per arc, so more than one means the id is in more than one arc.
  */
 function findDivisionLeads(division: string, under: string | undefined): string[] {
   if (under) {
     const row = loadSessionEntry(under);
-    return row.entry?.arcTeamsLed?.includes(division) ? [row.canonicalKey] : [];
+    const manages =
+      row.entry?.arcTeamsLed?.includes(division) || (row.entry?.arcTeam === division && isManagerRole(row.entry.role));
+    return manages ? [row.canonicalKey] : [];
   }
   const leads: string[] = [];
   for (const target of resolveGatewaySessionStoreTargets(loadConfig())) {
@@ -87,7 +98,17 @@ function findDivisionLeads(division: string, under: string | undefined): string[
       }
     });
   }
-  return leads;
+  return leads.flatMap((lead) => {
+    const chosen = chooseDivisionManager({
+      team: division,
+      lead,
+      leadName: lead,
+      coManagers: () => listArcCoManagersInTree({ sessionKey: lead, team: division }),
+      isEnded: hasArcSessionEnded,
+      canTake: () => true,
+    });
+    return chosen.ok ? [chosen.key] : [];
+  });
 }
 
 export function createArcMoveHandlers(): GatewayRequestHandlers {
