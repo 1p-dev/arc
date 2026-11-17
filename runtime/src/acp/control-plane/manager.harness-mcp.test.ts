@@ -85,6 +85,8 @@ let harnessManagerBrief: (managerName: string) => string;
 let harnessManagerIdentityBrief: (managerName: string) => string;
 let arcHarnessBrief: (skillPath: string) => string;
 let arcHarnessSkillPath: () => string;
+let harnessKeysBrief: (keys: ReadonlyArray<{ itemId: string; env: string; label: string }>) => string;
+let HARNESS_TURN_ENDS_BRIEF: string;
 
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 const KEY = "agent:claude:acp:55555555-5555-4555-8555-555555555555";
@@ -139,8 +141,15 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
   beforeEach(async () => {
     vi.resetModules();
     ({ AcpSessionManager } = await import("./manager.js"));
-    ({ MANAGER_RESPOND_BRIEF, harnessManagerBrief, harnessManagerIdentityBrief, arcHarnessBrief, arcHarnessSkillPath } =
-      await import("./harness-mcp.js"));
+    ({
+      MANAGER_RESPOND_BRIEF,
+      harnessManagerBrief,
+      harnessManagerIdentityBrief,
+      arcHarnessBrief,
+      arcHarnessSkillPath,
+      harnessKeysBrief,
+      HARNESS_TURN_ENDS_BRIEF,
+    } = await import("./harness-mcp.js"));
     hoisted.store.clear();
     hoisted.store.set(KEY, { spawnedBy: STARTER });
     hoisted.requireAcpRuntimeBackendMock.mockReset();
@@ -275,9 +284,41 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(sent[1]).toBe("now the docs");
   });
 
+  // Live on mai (2026-11-17): a keyed harness's first prompt said a command left running in the background ends with
+  // the turn and, two sentences later, that an agent left running keeps the file. A file lasts the session, across its
+  // turns, and goes on a close, a stop, a halt or a withdrawal; the prompt says that and nothing about what outlives a
+  // turn. Pinned as written, so a change to it fails here.
+  it("tells a keyed harness its file lasts the session across its turns and when it goes, and nothing its turn line contradicts", async () => {
+    const one = [{ itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" }];
+    hoisted.store.set(KEY, { spawnedBy: STARTER, harnessKeys: one });
+    const { sent } = createRuntime();
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+
+    const text = sent[0] ?? "";
+    expect(text).toContain(HARNESS_TURN_ENDS_BRIEF);
+    expect(text).toContain(harnessKeysBrief(one));
+    expect(text).not.toMatch(/leave running|keeps (it|them)/u);
+    expect(harnessKeysBrief(one)).toBe(
+      "You were started with a key you need, kept as a file. " +
+        "The environment variable below holds the path of each file: P1_KEY_FILE_DEPLOY_TOKEN (Deploy token). " +
+        "The file stays for your whole session, across your turns. " +
+        "It goes when your session is closed, stopped or halted, or when the key is withdrawn. " +
+        "After a stop or a halt your next turn has it again at a new path, so read the path from the variable each time; " +
+        "a turn that has no file for a key says so in its prompt. " +
+        "Give the path to the tool that needs the key. Never print, quote, copy or send what is inside a file, to anyone, in any message, your manager included.",
+    );
+    expect(harnessKeysBrief([...one, { itemId: "item-2", env: "P1_KEY_FILE_DOCS_TOKEN", label: "Docs token" }])).toContain(
+      "The files stay for your whole session, across your turns. " +
+        "A file goes when your session is closed, stopped or halted, or when its key is withdrawn. " +
+        "After a stop or a halt your next turn has them again at new paths, so read each path from its variable each time; ",
+    );
+  });
+
   it("asks for the session's key files before every turn, and adds what the gateway says about a withdrawn key to that turn only", async () => {
     keyFiles.ensure.mockResolvedValueOnce({
-      notice: "Player One: there is no file now for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token).",
+      notice: "Arc: there is no file now for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token): the operator has withdrawn it.",
     });
     const { sent } = createRuntime();
     const manager = new AcpSessionManager();
@@ -289,7 +330,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(keyFiles.ensure).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: KEY, harness: "claude" }));
     expect(
       sent[0]?.endsWith(
-        "fix the test\n\nPlayer One: there is no file now for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token).",
+        "fix the test\n\nArc: there is no file now for P1_KEY_FILE_DEPLOY_TOKEN (Deploy token): the operator has withdrawn it.",
       ),
     ).toBe(true);
     expect(sent[1]).toBe("now the docs");
@@ -323,7 +364,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(keyFiles.release).toHaveBeenCalledWith(KEY, "closed");
   });
 
-  it("keeps the key files when only the runtime's handle is replaced, so agents the harness left running keep them", async () => {
+  it("keeps the key files when only the runtime's handle is replaced: the same session keeps the same files", async () => {
     const { getStatus } = createRuntime();
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
