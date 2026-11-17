@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_MAIN_AGENT_NAME } from "../canon/default-names.js";
+import { PRODUCT_NAME } from "../canon/product-name.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
 import {
   __testing,
@@ -391,11 +392,11 @@ describe("settling the question's message", () => {
 
 describe("what the chat reads besides the question", () => {
   // The operator's rule (2026-09-16): the runtime puts no words of its own on
-  // a channel. Player One is the product's name, the same in every language.
+  // a channel. Arc is the product's name, the same in every language.
   it("has no words: the marks, and the line for a chat that gets no buttons", () => {
     for (const mark of Object.values(EXEC_APPROVAL_CHAT_MARKS)) {
       expect(mark).not.toMatch(/[A-Za-z]/);
     }
-    expect(EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE.replace("Player One", "")).not.toMatch(/[A-Za-z]/);
+    expect(EXEC_APPROVAL_WAITING_IN_PLAYER_ONE_LINE.replace(PRODUCT_NAME, "")).not.toMatch(/[A-Za-z]/);
   });
 });
