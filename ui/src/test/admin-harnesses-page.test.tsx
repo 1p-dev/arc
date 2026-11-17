@@ -191,7 +191,7 @@ describe("the pool", () => {
   });
 
   it("says so when the harness has no pool at all, with the way to Accounts", async () => {
-    answer(poolView({ rule: null, pools: [], sessions: [] }));
+    answer(poolView({ harness: "codex", scope: "harness:codex", rule: null, pools: [], sessions: [] }));
     open("/admin/harnesses/codex");
     expect(await screen.findByText("Codex has no accounts to run on")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open Accounts" }).getAttribute("href")).toBe("/admin/accounts");
@@ -304,6 +304,8 @@ describe("reading", () => {
     expect(codex.getAttribute("aria-current")).toBe("page");
     expect(screen.getByRole("link", { name: "Claude Code" }).getAttribute("href")).toBe("/admin/harnesses");
     expect(codex.getAttribute("href")).toBe("/admin/harnesses/codex");
+    // jsdom measures no widths, so the strip folds a tab it has no room for into "More tabs".
+    fireEvent.click(await screen.findByRole("button", { name: "More tabs" }));
     expect((await screen.findByRole("link", { name: "Gemini CLI" })).getAttribute("href")).toBe("/admin/harnesses/gemini");
   });
 });
