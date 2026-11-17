@@ -9,7 +9,13 @@ import { createTestRegistry } from "../../test-utils/channel-plugins.js";
 import type { TemplateContext } from "../templating.js";
 import { buildThreadingToolContext } from "./agent-runner-utils.js";
 import { applyReplyThreading } from "./reply-payloads.js";
-import { formatRunLabel, formatRunStatus, resolveSubagentLabel, sortSubagentRuns } from "./subagents-utils.js";
+import {
+  describeRunStatus,
+  formatRunLabel,
+  formatRunStatus,
+  resolveSubagentLabel,
+  sortSubagentRuns,
+} from "./subagents-utils.js";
 
 /**
  * Per-channel threading now lives in the channel plugins
@@ -384,6 +390,20 @@ describe("subagents utils", () => {
     expect(formatRunStatus({ ...baseRun })).toBe("running");
     expect(formatRunStatus({ ...baseRun, endedAt: 2000, outcome: { status: "ok" } })).toBe("done");
     expect(formatRunStatus({ ...baseRun, endedAt: 2000, outcome: { status: "timeout" } })).toBe("timeout");
+  });
+
+  it("formats a halted run as stopped, not as failed, in the operator's /subagents list too", () => {
+    const halted = {
+      ...baseRun,
+      endedAt: 2000,
+      outcome: { status: "error" as const, error: "killed" },
+      endedReason: "subagent-killed" as const,
+    };
+    expect(formatRunStatus(halted)).toBe("stopped");
+    expect(describeRunStatus(halted)).toBe("stopped");
+    expect(describeRunStatus({ ...baseRun, endedAt: 2000, outcome: { status: "error", error: "boom" } })).toBe(
+      "failed",
+    );
   });
 
   it("formats duration compact for seconds and minutes", () => {

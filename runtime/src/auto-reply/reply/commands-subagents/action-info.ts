@@ -2,12 +2,11 @@ import { countPendingDescendantRuns } from "../../../agents/subagent-registry.js
 import { getSessionEntry, resolveStorePath } from "../../../config/sessions.js";
 import { formatDurationCompact } from "../../../shared/subagents-format.js";
 import type { CommandHandlerResult } from "../commands-types.js";
-import { formatRunLabel } from "../subagents-utils.js";
+import { describeRunStatus, formatRunLabel } from "../subagents-utils.js";
 import {
   type SubagentsCommandContext,
   formatTimestampWithAge,
   loadSubagentSessionEntry,
-  resolveDisplayStatus,
   resolveSubagentEntryForToken,
   stopWithText,
 } from "./shared.js";
@@ -37,7 +36,7 @@ export function handleSubagentsInfoAction(ctx: SubagentsCommandContext): Command
 
   const lines = [
     "ℹ️ Subagent info",
-    `Status: ${resolveDisplayStatus(run, { pendingDescendants: countPendingDescendantRuns(run.childSessionKey) })}`,
+    `Status: ${describeRunStatus(run, { pendingDescendants: countPendingDescendantRuns(run.childSessionKey) })}`,
     `Label: ${formatRunLabel(run)}`,
     `Task: ${run.task}`,
     `Run: ${run.runId}`,

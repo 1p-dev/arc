@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { clearSessionQueues } from "../auto-reply/reply/queue.js";
 import {
+  describeRunStatus,
   resolveSubagentLabel,
   resolveSubagentTargetFromRuns,
   sortSubagentRuns,
@@ -351,25 +352,6 @@ export function isActiveSubagentRun(entry: SubagentRunRecord, pendingDescendantC
   return !entry.endedAt || pendingDescendantCount(entry.childSessionKey) > 0;
 }
 
-function resolveRunStatus(entry: SubagentRunRecord, options?: { pendingDescendants?: number }) {
-  const pendingDescendants = Math.max(0, options?.pendingDescendants ?? 0);
-  if (pendingDescendants > 0) {
-    const childLabel = pendingDescendants === 1 ? "child" : "children";
-    return `active (waiting on ${pendingDescendants} ${childLabel})`;
-  }
-  if (!entry.endedAt) {
-    return "running";
-  }
-  const status = entry.outcome?.status ?? "done";
-  if (status === "ok") {
-    return "done";
-  }
-  if (status === "error") {
-    return "failed";
-  }
-  return status;
-}
-
 function resolveModelRef(entry?: SessionEntry) {
   const model = typeof entry?.model === "string" ? entry.model.trim() : "";
   const provider = typeof entry?.modelProvider === "string" ? entry.modelProvider.trim() : "";
@@ -453,7 +435,7 @@ export function buildSubagentList(params: {
     const totalTokens = resolveTotalTokens(sessionEntry);
     const usageText = formatTokenUsageDisplay(sessionEntry);
     const pendingDescendants = pendingDescendantCount(entry.childSessionKey);
-    const status = resolveRunStatus(entry, {
+    const status = describeRunStatus(entry, {
       pendingDescendants,
     });
     const childSessions = Array.from(

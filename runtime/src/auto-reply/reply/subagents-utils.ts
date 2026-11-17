@@ -1,3 +1,4 @@
+import { SUBAGENT_ENDED_REASON_KILLED } from "../../agents/subagent-lifecycle-events.js";
 import type { SubagentRunRecord } from "../../agents/subagent-registry.js";
 import { truncateUtf16Safe } from "../../utils.js";
 
@@ -19,8 +20,25 @@ export function formatRunStatus(entry: SubagentRunRecord) {
   if (!entry.endedAt) {
     return "running";
   }
+  // A run its manager halted, or one stopped by its key, reads as stopped: the
+  // word the sessions list and the journal use for it. Its outcome is an error
+  // (`markSubagentRunTerminated`), which read here as "failed".
+  if (entry.endedReason === SUBAGENT_ENDED_REASON_KILLED) {
+    return "stopped";
+  }
   const status = entry.outcome?.status ?? "done";
   return status === "ok" ? "done" : status;
+}
+
+/** A run's status as the run lists print it: the agent's list and the operator's `/subagents`. */
+export function describeRunStatus(entry: SubagentRunRecord, options?: { pendingDescendants?: number }) {
+  const pendingDescendants = Math.max(0, options?.pendingDescendants ?? 0);
+  if (pendingDescendants > 0) {
+    const childLabel = pendingDescendants === 1 ? "child" : "children";
+    return `active (waiting on ${pendingDescendants} ${childLabel})`;
+  }
+  const status = formatRunStatus(entry);
+  return status === "error" ? "failed" : status;
 }
 
 export function sortSubagentRuns(runs: SubagentRunRecord[]) {

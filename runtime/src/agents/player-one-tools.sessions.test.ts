@@ -925,6 +925,52 @@ describe("sessions tools", () => {
     expect(details.text).toContain("recent (last 30m):");
   });
 
+  it("subagents list shows a halted run as stopped, the sessions list's word, and a failed run as failed", async () => {
+    // A halt ends the run with an error outcome (`markSubagentRunTerminated`),
+    // which the list printed as "failed" until 2026-11-17.
+    resetSubagentRegistryForTests();
+    const now = Date.now();
+    const ended = {
+      requesterSessionKey: "agent:main:main",
+      requesterDisplayKey: "main",
+      cleanup: "keep" as const,
+      createdAt: now - 10 * 60_000,
+      startedAt: now - 10 * 60_000,
+      endedAt: now - 60_000,
+    };
+    addSubagentRunForTests({
+      ...ended,
+      runId: "run-halted",
+      childSessionKey: "agent:main:subagent:halted",
+      task: "halted work",
+      outcome: { status: "error", error: "killed" },
+      endedReason: "subagent-killed",
+    });
+    addSubagentRunForTests({
+      ...ended,
+      runId: "run-failed",
+      childSessionKey: "agent:main:subagent:failed",
+      task: "failed work",
+      outcome: { status: "error", error: "provider down" },
+      endedReason: "subagent-error",
+    });
+
+    const tool = createPlayerOneTools({
+      agentSessionKey: "agent:main:main",
+    }).find((candidate) => candidate.name === "oc_subagents");
+    if (!tool) {
+      throw new Error("missing subagents tool");
+    }
+
+    const result = await tool.execute("call-subagents-list-halted", { action: "list" });
+    const recent = (result.details as { recent?: Array<{ runId?: string; status?: string }> }).recent ?? [];
+
+    expect(Object.fromEntries(recent.map((run) => [run.runId, run.status]))).toEqual({
+      "run-halted": "stopped",
+      "run-failed": "failed",
+    });
+  });
+
   it("subagents list keeps ended orchestrators active while descendants are pending", async () => {
     resetSubagentRegistryForTests();
     const now = Date.now();

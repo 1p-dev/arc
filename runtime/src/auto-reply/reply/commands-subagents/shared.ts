@@ -31,8 +31,8 @@ import {
 } from "../channel-context.js";
 import type { CommandHandler, CommandHandlerResult } from "../commands-types.js";
 import {
+  describeRunStatus,
   formatRunLabel,
-  formatRunStatus,
   resolveSubagentTargetFromRuns,
   type SubagentTargetResolution,
 } from "../subagents-utils.js";
@@ -116,16 +116,6 @@ function resolveModelDisplay(
   return combined;
 }
 
-export function resolveDisplayStatus(entry: SubagentRunRecord, options?: { pendingDescendants?: number }) {
-  const pendingDescendants = Math.max(0, options?.pendingDescendants ?? 0);
-  if (pendingDescendants > 0) {
-    const childLabel = pendingDescendants === 1 ? "child" : "children";
-    return `active (waiting on ${pendingDescendants} ${childLabel})`;
-  }
-  const status = formatRunStatus(entry);
-  return status === "error" ? "failed" : status;
-}
-
 export function formatSubagentListLine(params: {
   entry: SubagentRunRecord;
   index: number;
@@ -137,7 +127,7 @@ export function formatSubagentListLine(params: {
   const label = truncateLine(formatRunLabel(params.entry, { maxLength: 48 }), 48);
   const task = formatTaskPreview(params.entry.task);
   const runtime = formatDurationCompact(params.runtimeMs);
-  const status = resolveDisplayStatus(params.entry, {
+  const status = describeRunStatus(params.entry, {
     pendingDescendants: params.pendingDescendants,
   });
   return `${params.index}. ${label} (${resolveModelDisplay(params.sessionEntry, params.entry.model)}, ${runtime}${usageText ? `, ${usageText}` : ""}) ${status}${task.toLowerCase() !== label.toLowerCase() ? ` - ${task}` : ""}`;
