@@ -57,15 +57,17 @@ gateway.request = (async (method: string, p: Record<string, unknown> = {}): Prom
 installGrowthHook(gateway);
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-const PROSE = "prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed leading-relaxed";
+/** The reply's body as AssistantMessage draws it: its prose is each text segment's own, the card is a segment beside it. */
+const BODY = "pb-3 text-base text-foreground";
+const PARAGRAPH = "my-1 leading-relaxed";
 
 function Chat() {
   return (
     <div className="mx-auto w-full px-4 py-10" style={{ maxWidth: width }}>
-      <div data-section="chat" className={PROSE}>
-        <p>I have set the team up. Here it is, and it will fill in as I add the rest.</p>
+      <div data-section="chat" className={BODY}>
+        <p className={PARAGRAPH}>I have set the team up. Here it is, and it will fill in as I add the rest.</p>
         <TeamChatCard teamId={which} sessionKey="agent:main:gallery" />
-        <p>Two managers lead it; the workers are grouped by what they do.</p>
+        <p className={PARAGRAPH}>Two managers lead it; the workers are grouped by what they do.</p>
       </div>
     </div>
   );
