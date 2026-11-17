@@ -379,7 +379,11 @@ describe("the teams.* gateway methods", () => {
   it.each([
     ["teams.member.set", "/reportsTo", (id: string) => ({ teamId: id, agentId: "main", reportsTo: "scout" })],
     ["teams.member.set", "/reportsTo", (id: string) => ({ teamId: id, agentId: "main", reportsTo: null })],
-    ["teams.create", "/members/0/reportsTo", (_id: string) => ({ name: "Ops", members: [{ agentId: "main", reportsTo: "scout" }] })],
+    [
+      "teams.create",
+      "/members/0/reportsTo",
+      (_id: string) => ({ name: "Ops", members: [{ agentId: "main", reportsTo: "scout" }] }),
+    ],
   ])(
     "refuse a reportsTo on %s at %s with an error that says a team has no reporting lines, and write nothing",
     async (method, path, params) => {

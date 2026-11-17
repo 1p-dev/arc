@@ -256,7 +256,13 @@ describe("team_list shows a team to the person", () => {
     expect(payload.team.members).toHaveLength(TEAM_LIMITS.members);
     expect(text).not.toContain("member note");
     expect(result.details).toEqual({ shown: "chat", teamId: made.team.id });
-    const row = { role: "toolResult", toolCallId: "call-1", toolName: "team_list", content: result.content, details: result.details };
+    const row = {
+      role: "toolResult",
+      toolCallId: "call-1",
+      toolName: "team_list",
+      content: result.content,
+      details: result.details,
+    };
     expect(Buffer.byteLength(JSON.stringify(row))).toBeLessThan(CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES);
     expect(text.length).toBeLessThan(CHAT_HISTORY_TEXT_MAX_CHARS);
     const [reloaded] = sanitizeChatHistoryMessages([row]) as Array<{ content: Array<{ text: string }> }>;
