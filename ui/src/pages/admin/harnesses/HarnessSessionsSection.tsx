@@ -120,4 +120,3 @@ function SessionRow({ view, session, now }: { view: HarnessPoolView; session: Ha
     </li>
   );
 }
-
