@@ -15,7 +15,7 @@ import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { ensureHarnessKeyFiles, releaseHarnessKeyFiles } from "../../vault/harness-key-files.js";
 import { readHarnessKeyRefs, type HarnessKeyRef } from "../../vault/harness-key-refs.js";
 import { harnessManagerName } from "../harness-manager.js";
-import { buildHarnessWait } from "../harness-wait.js";
+import { buildHarnessWait, carryHarnessWait } from "../harness-wait.js";
 import { requireAcpBackendWhenReady } from "../runtime/backend-startup.js";
 import { AcpRuntimeError, toAcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import type { AcpRuntimeBackend } from "../runtime/registry.js";
@@ -222,7 +222,7 @@ export class AcpSessionManager {
   /**
    * Record that the session waits for an account to reset (`acp/harness-wait.ts`),
    * beside the state its cut turn left. False when the session has no ACP
-   * record. The next state write drops it.
+   * record. The next turn to start drops it, or a cancel.
    */
   async recordWait(params: {
     cfg: PlayerOneConfig;
@@ -1507,6 +1507,7 @@ export class AcpSessionManager {
           sessionKey,
           state: "idle",
           clearLastError: true,
+          endWait: true,
         });
       } catch (error) {
         const acpError = toAcpRuntimeError({
@@ -1788,11 +1789,12 @@ export class AcpSessionManager {
       await this.writeSessionMeta({
         cfg: params.cfg,
         sessionKey: params.sessionKey,
-        mutate: (_current, entry) => {
+        mutate: (current, entry) => {
           if (!entry) {
             return null;
           }
-          return nextMeta;
+          // The wait is the row's own, as it holds it now (`acp/harness-wait.ts`).
+          return { ...nextMeta, ...carryHarnessWait(current ?? entry.acp, nextMeta.state) };
         },
       });
     }
@@ -1892,6 +1894,7 @@ export class AcpSessionManager {
           lastActivityAt: Date.now(),
           ...(base.lastError ? { lastError: base.lastError } : {}),
           ...(base.currentModel ? { currentModel: base.currentModel } : {}),
+          ...carryHarnessWait(base, base.state),
           ...carryOperatorPromptPending(base),
         };
       },
@@ -2066,6 +2069,8 @@ export class AcpSessionManager {
     clearLastError?: boolean;
     /** The host rules' pending value after this write; left as it is when omitted. */
     operatorPromptPending?: boolean;
+    /** A cancel: whoever stopped the session does not want it sent on at the reset it waited for. */
+    endWait?: boolean;
   }): Promise<void> {
     await this.writeSessionMeta({
       cfg: params.cfg,
@@ -2078,9 +2083,9 @@ export class AcpSessionManager {
         if (!base) {
           return null;
         }
-        // Rebuilt field by field, so a `waiting` record (`acp/harness-wait.ts`)
-        // is dropped by any state write: the next write is a turn starting, and
-        // that ends the wait.
+        // Rebuilt field by field. A `waiting` record (`acp/harness-wait.ts`) is
+        // carried through the `idle` or `error` its cut turn ends in, and
+        // dropped when a turn starts, which ends the wait.
         const next: SessionAcpMeta = {
           backend: base.backend,
           agent: base.agent,
@@ -2093,6 +2098,7 @@ export class AcpSessionManager {
           lastActivityAt: Date.now(),
           ...(base.lastError ? { lastError: base.lastError } : {}),
           ...(base.currentModel ? { currentModel: base.currentModel } : {}),
+          ...(params.endWait ? {} : carryHarnessWait(base, params.state)),
           ...operatorPromptPendingField(params.operatorPromptPending ?? base.operatorPromptPending),
         };
         if (params.lastError?.trim()) {

@@ -98,8 +98,9 @@ export type SessionAcpMeta = {
   lastError?: string;
   /**
    * Set while the session waits for an account to reset (`SessionAcpWaiting`),
-   * beside the `idle` or `error` state its cut turn left. The next state
-   * write drops it: that write is the next turn starting, which ends the wait.
+   * beside the `idle` or `error` state its cut turn left. A turn starting
+   * drops it, and so does a cancel; every other write carries it
+   * (`carryHarnessWait`, `acp/harness-wait.ts`).
    */
   waiting?: SessionAcpWaiting;
   /**

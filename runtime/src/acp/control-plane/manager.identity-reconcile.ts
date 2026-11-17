@@ -1,5 +1,6 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
+import { carryHarnessWait } from "../harness-wait.js";
 import { withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import {
   createIdentityFromStatus,
@@ -154,6 +155,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
         lastActivityAt: now,
         ...(base.lastError ? { lastError: base.lastError } : {}),
         ...withCurrentModel(reportedModel ?? base.currentModel),
+        ...carryHarnessWait(base, base.state),
         ...carryOperatorPromptPending(base),
       };
     },

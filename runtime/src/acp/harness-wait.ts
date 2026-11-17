@@ -11,7 +11,9 @@ import type { SessionAcpMeta, SessionAcpWaiting } from "../config/sessions/types
  * through `AcpSessionManager.recordWait`, when a turn meets a limit that every
  * account of the harness's pool shares. The heartbeat reads it
  * (`gateway/harness-heartbeat.ts`) and sends the continue turn once `until` has
- * passed. The next state write, which is the next turn starting, drops it.
+ * passed. A turn starting ends the wait, and so does a cancel; every other
+ * write of the row carries it (`carryHarnessWait`), so the lane that records
+ * it need not write last.
  */
 
 /** A waiting session, with its key, as a reader sees it. */
@@ -41,4 +43,15 @@ export function buildHarnessWait(params: { until: number; now: number }): Sessio
 /** Has the reset the session waited for come? */
 export function harnessWaitIsOver(wait: Pick<SessionAcpWaiting, "until">, now: number): boolean {
   return wait.until <= now;
+}
+
+/**
+ * The `waiting` field for a row rebuilt field by field: the record as it is,
+ * until a turn starts. Spread it into the rebuilt meta beside the new state.
+ */
+export function carryHarnessWait(
+  base: Pick<SessionAcpMeta, "waiting"> | undefined,
+  state: SessionAcpMeta["state"],
+): Pick<SessionAcpMeta, "waiting"> {
+  return base?.waiting && state !== "running" ? { waiting: base.waiting } : {};
 }
