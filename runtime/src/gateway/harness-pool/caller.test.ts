@@ -81,15 +81,16 @@ describe("resolving a request's harness from its key", () => {
       "ak_seat1",
       deps([seat()], {
         "agent:main:acp:claude-7": {
-          acp: { agent: "claude", limitWait: { until: 99, since: 1, provider: "anthropic" } } as never,
+          acp: { agent: "claude", waiting: { until: 99, since: 1, reason: "all-accounts-resting" } } as never,
         },
       }),
     );
     expect(caller?.waitingUntil).toBe(99);
   });
 
-  it("resolves nothing for a key that is not a seat key, or for no key", () => {
+  it("resolves nothing for a key that is not a seat key, for a seat that ended, or for no key", () => {
     expect(resolveHarnessCaller("ak_ordinary", deps([seat()], {}))).toBeUndefined();
+    expect(resolveHarnessCaller("ak_seat1", deps([seat({ endedAt: 5 })], {}))).toBeUndefined();
     expect(resolveHarnessCaller(undefined, deps([seat()], {}))).toBeUndefined();
   });
 

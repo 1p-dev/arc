@@ -452,6 +452,34 @@ export type ProviderFetchUsageSnapshotContext = {
 };
 
 /**
+ * A refusal one of the provider's accounts was answered, handed to the provider to say what it means for that account.
+ *
+ * The caller (a model endpoint that forwards requests on the provider's own wire) has only the bytes: the status, the
+ * headers and the body as they came. How a usage limit is spelled in them is the provider's knowledge.
+ */
+export type ProviderAccountLimitContext = {
+  provider: string;
+  status: number;
+  headers: Headers;
+  body: string;
+  /** The time the refusal was read (ms), for a reset stated as a delay. */
+  now: number;
+};
+
+/**
+ * What a refusal says about the account that got it, in the runtime's terms:
+ *
+ * - `account`: a usage window that covers the whole account is spent, and the provider stated when it resets. `reason`
+ *   is the cooldown store's name for the window (`5h-limit`, `weekly-limit`, `usage-limit`).
+ * - `model`: the window is one model's, so the account still serves its other models and is not rested.
+ * - `unstated`: a usage limit on the account whose reset the refusal does not give; the runtime's burst rule decides.
+ */
+export type ProviderAccountLimit =
+  | { kind: "account"; until: number; reason: string }
+  | { kind: "model" }
+  | { kind: "unstated" };
+
+/**
  * Provider-owned auth-doctor hint input.
  *
  * Called when OAuth refresh fails and Player One wants a provider-specific repair
@@ -928,6 +956,14 @@ export type ProviderPlugin = {
   buildAuthDoctorHint?: (
     ctx: ProviderAuthDoctorHintContext,
   ) => string | Promise<string | null | undefined> | null | undefined;
+  /**
+   * Provider-owned reading of a usage limit off a refusal.
+   *
+   * Called by a model endpoint that forwarded a request on the provider's own wire and got a refusal back, so the
+   * account can be rested until the reset the provider stated. Return nothing when the refusal is not a usage limit
+   * this provider words in its own way: the runtime's generic reading of a rate limit then applies.
+   */
+  readAccountLimit?: (ctx: ProviderAccountLimitContext) => ProviderAccountLimit | null | undefined;
   onModelSelected?: (ctx: ProviderModelSelectedContext) => Promise<void>;
 };
 

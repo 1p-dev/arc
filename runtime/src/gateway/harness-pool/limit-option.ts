@@ -10,6 +10,9 @@ import { resolveRoute } from "../../agents/routing/router.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit } from "../../config/types.model-routing.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+
+const log = createSubsystemLogger("gateway/harness-pool");
 
 export function readHarnessOnLimit(harness: string | undefined, cfg?: PlayerOneConfig): RoutingOnLimit {
   if (!harness) {
@@ -21,7 +24,8 @@ export function readHarnessOnLimit(harness: string | undefined, cfg?: PlayerOneC
       return DEFAULT_ON_LIMIT;
     }
     return readRoutingTable().rules?.find((rule) => rule.id === route.matchedRuleId)?.onLimit ?? DEFAULT_ON_LIMIT;
-  } catch {
+  } catch (error) {
+    log.warn(`evt=harness-pool-on-limit-unread harness=${harness} error=${String(error)}`);
     return DEFAULT_ON_LIMIT;
   }
 }

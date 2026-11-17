@@ -12,6 +12,7 @@
  * the plain walk. A routing refinement never turns a request away.
  */
 
+import { harnessWaitOf } from "../../acp/harness-wait.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readSeatKeyRow } from "../../seat-keys/store.js";
@@ -33,7 +34,7 @@ export type HarnessCaller = {
   /** Where the session sits in the arc. */
   position?: { arcTeam?: string; role?: string; label?: string };
   projectId?: string;
-  /** The session's row says it is waiting for an account to come back (`acp.limitWait`). */
+  /** The session's row says it is waiting for an account to come back (`acp.waiting`, `acp/harness-wait.ts`). */
   waitingUntil?: number;
 };
 
@@ -56,11 +57,13 @@ export function resolveHarnessCaller(
   }
   try {
     const seat = deps.seatOf(keyId);
-    if (!seat) {
+    // A seat that ended names no session any more.
+    if (!seat || seat.endedAt !== undefined) {
       return undefined;
     }
     const entry = deps.entryOf(seat.sessionKey);
     const harness = entry?.acp?.agent?.trim().toLowerCase();
+    const waiting = harnessWaitOf(seat.sessionKey, entry?.acp);
     const position = {
       ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),
       ...(entry?.role ? { role: entry.role } : {}),
@@ -72,7 +75,7 @@ export function resolveHarnessCaller(
       ...(harness ? { harness } : {}),
       ...(Object.keys(position).length > 0 ? { position } : {}),
       ...(seat.projectId ? { projectId: seat.projectId } : {}),
-      ...(typeof entry?.acp?.limitWait?.until === "number" ? { waitingUntil: entry.acp.limitWait.until } : {}),
+      ...(waiting ? { waitingUntil: waiting.until } : {}),
     };
   } catch (error) {
     log.warn(`evt=harness-caller-unresolved key=${keyId} error=${String(error)}`);

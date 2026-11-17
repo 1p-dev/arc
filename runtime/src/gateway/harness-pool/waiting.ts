@@ -1,58 +1,51 @@
 /**
- * The session's own record that it is waiting for an account to come back.
+ * The session's record that it is waiting for an account to come back.
  *
- * Written on the harness's session row (`acp.limitWait`) when the endpoint answers it a limit, so the heartbeat that
- * resumes sessions knows this one is not an orphan and when to resume it: at or after `until`. Cleared when the
- * session's key is next served, since it is running again. Only a harness session has the record: a seat held by an
- * agent that runs its harness elsewhere has no `acp` block, and nothing here creates one.
+ * It is the shared one, `acp.waiting` on the harness's session row (`acp/harness-wait.ts`): written here through the
+ * session manager when the endpoint answers the session a limit, and read by the heartbeat, which sends the session on
+ * once `until` has passed. A harness that is answered a short wait retries inside its turn, so the record is ended
+ * here too, when the session's key is next served: nothing is left for the heartbeat to resume. Only a harness session
+ * has the record: a seat held by an agent that runs its harness elsewhere has no `acp` block, and nothing here creates
+ * one.
+ *
+ * Bookkeeping only: a write that fails is logged and the answer goes out as it was.
  */
 
-import { upsertAcpSessionMeta } from "../../acp/runtime/session-meta.js";
+import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { PoolLimit } from "./answer.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
-export async function recordSessionWaiting(sessionKey: string, limit: PoolLimit, now: number): Promise<void> {
+export async function recordSessionWaiting(params: {
+  sessionKey: string;
+  limit: PoolLimit;
+  now: number;
+  cfg?: PlayerOneConfig;
+}): Promise<void> {
+  const { sessionKey, limit, now } = params;
   try {
-    await upsertAcpSessionMeta({
+    const recorded = await getAcpSessionManager().recordWait({
+      cfg: params.cfg ?? loadConfig(),
       sessionKey,
-      mutate: (current) => {
-        // The endpoint answers every retry the harness makes: only a change of reset writes.
-        if (!current || current.limitWait?.until === limit.until) {
-          return undefined;
-        }
-        return {
-          ...current,
-          limitWait: {
-            until: limit.until,
-            since: current.limitWait?.since ?? now,
-            provider: limit.provider,
-            ...(limit.reason ? { reason: limit.reason } : {}),
-          },
-        };
-      },
+      until: limit.until,
+      now,
     });
-    log.info(
-      `evt=harness-pool-waiting session=${sessionKey} until=${new Date(limit.until).toISOString()} provider=${limit.provider}`,
-    );
+    if (recorded) {
+      log.info(
+        `evt=harness-pool-waiting session=${sessionKey} until=${new Date(limit.until).toISOString()} provider=${limit.provider} reason=${limit.reason ?? "-"}`,
+      );
+    }
   } catch (error) {
     log.warn(`evt=harness-pool-waiting-failed session=${sessionKey} error=${String(error)}`);
   }
 }
 
-export async function clearSessionWaiting(sessionKey: string): Promise<void> {
+export async function clearSessionWaiting(params: { sessionKey: string; cfg?: PlayerOneConfig }): Promise<void> {
+  const { sessionKey } = params;
   try {
-    await upsertAcpSessionMeta({
-      sessionKey,
-      mutate: (current) => {
-        if (!current?.limitWait) {
-          return undefined;
-        }
-        const { limitWait: _served, ...rest } = current;
-        return rest;
-      },
-    });
+    await getAcpSessionManager().clearWait({ cfg: params.cfg ?? loadConfig(), sessionKey });
     log.info(`evt=harness-pool-served-again session=${sessionKey}`);
   } catch (error) {
     log.warn(`evt=harness-pool-waiting-clear-failed session=${sessionKey} error=${String(error)}`);

@@ -1,69 +1,48 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionAcpMeta } from "../../config/sessions/types.js";
 
-// The record that a harness session is waiting for an account to come back (`acp.limitWait`).
+// The record that a harness session is waiting for an account to come back is the shared one (`acp.waiting`,
+// `acp/harness-wait.ts`): the pool writes and ends it through the session manager, and keeps no record of its own.
 
-const store = vi.hoisted(() => ({ current: undefined as SessionAcpMeta | undefined, writes: 0 }));
+const manager = vi.hoisted(() => ({ recordWait: vi.fn(), clearWait: vi.fn() }));
+const cfg = vi.hoisted(() => ({ loaded: { loaded: true } }));
 
-vi.mock("../../acp/runtime/session-meta.js", () => ({
-  upsertAcpSessionMeta: async (params: {
-    mutate: (current: SessionAcpMeta | undefined) => SessionAcpMeta | null | undefined;
-  }) => {
-    const next = params.mutate(store.current);
-    if (next !== undefined) {
-      store.writes += 1;
-      store.current = next ?? undefined;
-    }
-    return null;
-  },
-}));
+vi.mock("../../acp/control-plane/manager.js", () => ({ getAcpSessionManager: () => manager }));
+vi.mock("../../config/config.js", () => ({ loadConfig: () => cfg.loaded }));
 vi.mock("../../logging/subsystem.js", () => ({ createSubsystemLogger: () => ({ info: vi.fn(), warn: vi.fn() }) }));
 
-const harness = (): SessionAcpMeta =>
-  ({
-    backend: "acpx",
-    agent: "claude",
-    runtimeSessionName: "r",
-    mode: "persistent",
-    state: "error",
-    lastActivityAt: 1,
-  }) as SessionAcpMeta;
+const SESSION = "agent:main:acp:c";
 
 beforeEach(() => {
-  store.current = harness();
-  store.writes = 0;
+  manager.recordWait.mockReset().mockResolvedValue(true);
+  manager.clearWait.mockReset().mockResolvedValue(undefined);
 });
 
 describe("a session waiting for an account", () => {
-  it("records when the pool returns, and since when the session has waited", async () => {
+  it("records the reset on the session's row through the session manager", async () => {
     const { recordSessionWaiting } = await import("./waiting.js");
-    await recordSessionWaiting("agent:main:acp:c", { provider: "anthropic", until: 5_000, reason: "5h-limit" }, 1_000);
-    expect(store.current?.limitWait).toEqual({ until: 5_000, since: 1_000, provider: "anthropic", reason: "5h-limit" });
+    const given = { given: true } as never;
+    await recordSessionWaiting({
+      sessionKey: SESSION,
+      limit: { provider: "anthropic", until: 5_000, reason: "5h-limit" },
+      now: 1_000,
+      cfg: given,
+    });
+    expect(manager.recordWait).toHaveBeenCalledWith({ cfg: given, sessionKey: SESSION, until: 5_000, now: 1_000 });
   });
 
-  it("writes once for the retries the harness makes against the same reset, and keeps the first since", async () => {
-    const { recordSessionWaiting } = await import("./waiting.js");
-    await recordSessionWaiting("agent:main:acp:c", { provider: "anthropic", until: 5_000 }, 1_000);
-    await recordSessionWaiting("agent:main:acp:c", { provider: "anthropic", until: 5_000 }, 2_000);
-    expect(store.writes).toBe(1);
-    await recordSessionWaiting("agent:main:acp:c", { provider: "anthropic", until: 9_000 }, 3_000);
-    expect(store.current?.limitWait).toMatchObject({ until: 9_000, since: 1_000 });
+  it("ends the wait through the session manager when the session is served again", async () => {
+    const { clearSessionWaiting } = await import("./waiting.js");
+    await clearSessionWaiting({ sessionKey: SESSION });
+    expect(manager.clearWait).toHaveBeenCalledWith({ cfg: cfg.loaded, sessionKey: SESSION });
   });
 
-  it("makes no record for a session that is not a harness's", async () => {
-    store.current = undefined;
-    const { recordSessionWaiting } = await import("./waiting.js");
-    await recordSessionWaiting("agent:main:main", { provider: "anthropic", until: 5_000 }, 1_000);
-    expect(store.writes).toBe(0);
-  });
-
-  it("clears the record when the session is served again, and writes nothing when there is none", async () => {
-    const { clearSessionWaiting, recordSessionWaiting } = await import("./waiting.js");
-    await clearSessionWaiting("agent:main:acp:c");
-    expect(store.writes).toBe(0);
-    await recordSessionWaiting("agent:main:acp:c", { provider: "anthropic", until: 5_000 }, 1_000);
-    await clearSessionWaiting("agent:main:acp:c");
-    expect(store.current?.limitWait).toBeUndefined();
-    expect(store.current?.agent).toBe("claude");
+  it("never fails the answer: a write that throws is swallowed", async () => {
+    manager.recordWait.mockRejectedValue(new Error("store locked"));
+    manager.clearWait.mockRejectedValue(new Error("store locked"));
+    const { recordSessionWaiting, clearSessionWaiting } = await import("./waiting.js");
+    await expect(
+      recordSessionWaiting({ sessionKey: SESSION, limit: { provider: "anthropic", until: 5_000 }, now: 1_000 }),
+    ).resolves.toBeUndefined();
+    await expect(clearSessionWaiting({ sessionKey: SESSION })).resolves.toBeUndefined();
   });
 });

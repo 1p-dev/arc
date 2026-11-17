@@ -32,6 +32,11 @@ export function rememberStickyAccount(keyId: string, provider: string, profileId
   }
 }
 
+/** The key leaves its account: its next request takes the order's first usable one. */
+export function forgetStickyAccount(keyId: string, provider: string): void {
+  byKey.delete(slot(keyId, provider));
+}
+
 export function forgetStickyAccountsForTests(): void {
   byKey.clear();
 }

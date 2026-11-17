@@ -287,7 +287,8 @@ const USAGE_COOLDOWN_REASON_LABELS: Record<string, string> = {
   "rate-limit-burst": "rate limit",
 };
 
-function usageCooldownReasonLabel(reason: string | undefined): string {
+/** The words for a recorded cooldown reason ("5-hour usage limit", "rate limit"); "usage limit" for one it does not know. */
+export function usageCooldownReasonLabel(reason: string | undefined): string {
   return (reason && USAGE_COOLDOWN_REASON_LABELS[reason]) || "usage limit";
 }
 

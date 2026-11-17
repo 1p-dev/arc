@@ -8,13 +8,20 @@ import type { Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { __testing as usageTesting } from "../../agents/auth-profiles/usage.js";
+import {
+  resetCooldownCoordinatorForTests,
+  resetRateLimitLogForTests,
+  setAccountUsageProviderForTests,
+} from "../../agents/cooldown/index.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../usage-db/database.js";
 import { forgetStickyAccountsForTests } from "./sticky.js";
 
-// A harness's pool on the strict Anthropic endpoint, end to end: the real account walk, the real selector, the real
-// resting mark and the real limit reading, with the model catalogue, the credential bytes, the caller's key, the
-// routing rule and the session record doubled and `fetch` scripted. Each case is one rule of the pool.
+// A harness's pool on the strict Anthropic endpoint, end to end: the real account walk, the real selector and the real
+// resting mark, with the model catalogue, the credential bytes, the caller's key, the routing rule and the session
+// record doubled and `fetch` scripted. How a provider words a usage limit is its plugin's own reading, so that is
+// doubled too, with two headers of the test's own (Anthropic's are pinned in extensions/anthropic). Each case is one
+// rule of the pool.
 
 const HOUR = 60 * 60 * 1000;
 const inference = vi.hoisted(() => ({ list: vi.fn() }));
@@ -45,11 +52,24 @@ vi.mock("../../logging/subsystem.js", () => ({
 vi.mock("./caller.js", () => ({ resolveHarnessCaller: () => world.caller }));
 vi.mock("./limit-option.js", () => ({ readHarnessOnLimit: () => world.onLimit }));
 vi.mock("./waiting.js", () => ({
-  recordSessionWaiting: async (sessionKey: string, limit: { until: number }) => {
-    world.waiting.push({ sessionKey, until: limit.until });
+  recordSessionWaiting: async (params: { sessionKey: string; limit: { until: number } }) => {
+    world.waiting.push({ sessionKey: params.sessionKey, until: params.limit.until });
   },
-  clearSessionWaiting: async (sessionKey: string) => {
-    world.cleared.push(sessionKey);
+  clearSessionWaiting: async (params: { sessionKey: string }) => {
+    world.cleared.push(params.sessionKey);
+  },
+}));
+vi.mock("../../plugins/provider-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../plugins/provider-runtime.js")>()),
+  readProviderAccountLimitWithPlugin: (params: { context: { status: number; headers: Headers; now: number } }) => {
+    const window = params.context.headers.get("x-test-limit-window");
+    if (params.context.status !== 429 || !window) {
+      return undefined;
+    }
+    if (window === "one-model") {
+      return { kind: "model" };
+    }
+    return { kind: "account", until: Number(params.context.headers.get("x-test-limit-reset")), reason: window };
   },
 }));
 
@@ -126,18 +146,27 @@ type Reply = { status: number; headers?: Record<string, string>; body: string };
 const OK: Reply = { status: 200, body: JSON.stringify({ type: "message", content: [], usage: {} }) };
 const MIN_LIMIT_BODY = JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "limit" } });
 
-/** A subscription's usage-limit refusal, as Anthropic words it: plan-limit headers with the window's reset. */
-function planLimit(resetsInMs: number, claim = "five_hour"): Reply {
+/** A usage-limit refusal that states its window and the window's reset, in the test provider's own headers. */
+function planLimit(resetsInMs: number, window = "5h-limit"): Reply {
   return {
     status: 429,
     body: MIN_LIMIT_BODY,
-    headers: {
-      "anthropic-ratelimit-unified-status": "rejected",
-      "anthropic-ratelimit-unified-representative-claim": claim,
-      "anthropic-ratelimit-unified-reset": String(Math.floor((Date.now() + resetsInMs) / 1000)),
-    },
+    headers: { "x-test-limit-window": window, "x-test-limit-reset": String(Date.now() + resetsInMs) },
   };
 }
+
+/** A genuine rate limit that states no window: the runtime's burst rule decides what it means for the account. */
+const BURST: Reply = {
+  status: 429,
+  body: JSON.stringify({
+    type: "error",
+    error: { type: "rate_limit_error", message: "Rate limit exceeded: 30000 input tokens per minute" },
+  }),
+};
+const UNAUTHORIZED: Reply = {
+  status: 401,
+  body: JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }),
+};
 
 /** Each upstream call answered by the reply for the account it was made with. */
 function stubUpstream(byAccount: Record<string, Reply>): { accounts: string[] } {
@@ -160,10 +189,14 @@ function stubUpstream(byAccount: Record<string, Reply>): { accounts: string[] } 
   return { accounts };
 }
 
-async function call() {
-  const { handleProtocolProxyAnthropicForwardRequest } = await import("../protocol-proxy-anthropic-strict.js");
+async function call(route: "messages" | "count_tokens" = "messages") {
+  const strict = await import("../protocol-proxy-anthropic-strict.js");
+  const handle =
+    route === "messages"
+      ? strict.handleProtocolProxyAnthropicForwardRequest
+      : strict.handleProtocolProxyAnthropicCountTokensRequest;
   const res = makeRes();
-  await handleProtocolProxyAnthropicForwardRequest(makeReq(), res, { apiKey: { id: "ak_seat", name: "seat" } });
+  await handle(makeReq(), res, { apiKey: { id: "ak_seat", name: "seat" } });
   await res.settled;
   return res;
 }
@@ -178,6 +211,10 @@ beforeEach(() => {
   setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setUsageDbPathForTests(join(directory, "usage.db"));
   usageTesting.setDepsForTest({ updateAuthProfileStoreWithLock: async () => null });
+  // No usage meter to read: a limit with no stated window goes to the burst rule alone.
+  setAccountUsageProviderForTests(() => null);
+  resetRateLimitLogForTests();
+  resetCooldownCoordinatorForTests();
   const entry = { id: "anthropic/claude-sonnet-4-6", model: claudeModel(), apiKey: "x", stream: vi.fn() };
   inference.list.mockResolvedValue([entry]);
   world.store = makeStore();
@@ -190,6 +227,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   usageTesting.setDepsForTest(null);
+  setAccountUsageProviderForTests(null);
   closeUsageDb();
   closePlayerOneDb();
   setUsageDbPathForTests(null);
@@ -280,6 +318,18 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(second.statusCode).toBe(429);
     expect(upstream.accounts).toEqual(["anthropic-a"]);
     expect(Number(second.getHeader("retry-after"))).toBeGreaterThan(2 * 3600 - 10);
+    expect(JSON.parse(second.bodyText()).error.message).toMatch(/account this harness is on reached its 5-hour usage limit/);
+  });
+
+  it("keeps a waiting harness on the account that served it: a limit there is waited out, not walked past", async () => {
+    world.onLimit = "wait";
+    const replies: Record<string, Reply> = {};
+    const upstream = stubUpstream(replies);
+    await call();
+    replies["anthropic-a"] = planLimit(2 * HOUR);
+    const res = await call();
+    expect(res.statusCode).toBe(429);
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-a"]);
   });
 
   it("clears a waiting session's record when its key is served again", async () => {
@@ -294,10 +344,81 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(world.cleared).toEqual(["agent:main:acp:claude-1"]);
   });
 
-  it("rests nothing for a limit on one model: the account still serves the others", async () => {
-    stubUpstream({ "anthropic-a": planLimit(3 * HOUR, "seven_day_opus"), "anthropic-b": OK });
-    await call();
+  it("rests nothing for a limit on one model: the account still serves the others, and the next one serves this request", async () => {
+    const upstream = stubUpstream({ "anthropic-a": planLimit(3 * HOUR, "one-model"), "anthropic-b": OK });
+    const res = await call();
     expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownUntil).toBeUndefined();
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(res.statusCode).toBe(200);
+  });
+
+  it("moves a waiting harness off an account the operator parked: that account does not come back with time", async () => {
+    world.onLimit = "wait";
+    const upstream = stubUpstream({});
+    await call();
+    world.store.operatorDisabled = { "anthropic-a": { setAt: Date.now() } };
+    const res = await call();
+    expect(res.statusCode).toBe(200);
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+  });
+
+  it("moves a waiting harness off an account that refuses it for something that is not a limit", async () => {
+    world.onLimit = "wait";
+    const replies: Record<string, Reply> = {};
+    const upstream = stubUpstream(replies);
+    await call();
+    replies["anthropic-a"] = UNAUTHORIZED;
+    const second = await call();
+    const third = await call();
+    // The refusal sent the same request on to the next account, and the key stays there.
+    expect(second.statusCode).toBe(200);
+    expect(third.statusCode).toBe(200);
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-a", "anthropic-b", "anthropic-b"]);
+  });
+
+  it("rests no account and sets no session waiting for a token count that is refused", async () => {
+    stubUpstream({ "anthropic-a": planLimit(3 * HOUR), "anthropic-b": planLimit(2 * HOUR) });
+    const res = await call("count_tokens");
+    expect(res.statusCode).toBe(429);
+    expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownUntil).toBeUndefined();
+    expect(world.store.usageStats?.["anthropic-b"]?.usageCooldownUntil).toBeUndefined();
+    expect(world.waiting).toEqual([]);
+  });
+
+  it("counts a harness's rate limits toward the burst rule, and words the answer as a rate limit", async () => {
+    stubUpstream({ "anthropic-a": BURST, "anthropic-b": BURST });
+    await call();
+    await call();
+    // Two are under the rule's three: the provider's own refusal is relayed, and nothing rests.
+    expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownUntil).toBeUndefined();
+    const third = await call();
+    expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownReason).toBe("rate-limit-burst");
+    expect(world.store.usageStats?.["anthropic-b"]?.usageCooldownReason).toBe("rate-limit-burst");
+    expect(third.statusCode).toBe(429);
+    expect(JSON.parse(third.bodyText()).error.message).toMatch(/reached its rate limit/);
+  });
+
+  it("probes a pool that rests only on the runtime's own inference, since that reset is a guess", async () => {
+    world.store = makeStore({
+      usageStats: {
+        "anthropic-a": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "rate-limit-burst" },
+        "anthropic-b": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "rate-limit-burst" },
+      },
+    });
+    const upstream = stubUpstream({});
+    const res = await call();
+    expect(upstream.accounts).toEqual(["anthropic-a"]);
+    expect(res.statusCode).toBe(200);
+  });
+
+  it("does not count the rate limits of a caller that is not a harness toward the burst rule", async () => {
+    world.caller = undefined;
+    stubUpstream({ "anthropic-a": BURST, "anthropic-b": BURST });
+    for (let i = 0; i < 4; i += 1) {
+      await call();
+    }
+    expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownUntil).toBeUndefined();
+    expect(world.store.usageStats?.["anthropic-b"]?.usageCooldownUntil).toBeUndefined();
   });
 
   it("rests the account for a caller that is not a harness too, and gives it the plain answer", async () => {

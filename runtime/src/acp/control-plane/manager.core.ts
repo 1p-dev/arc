@@ -280,6 +280,26 @@ export class AcpSessionManager {
       return givenUp;
     });
   }
+
+  /**
+   * End the session's wait without a turn starting: the model endpoint served its key again (`gateway/harness-pool`),
+   * so the harness carried on inside the turn that met the limit and there is nothing to resume. Writes nothing when
+   * the session is not waiting.
+   */
+  async clearWait(params: { cfg: PlayerOneConfig; sessionKey: string }): Promise<void> {
+    await this.writeSessionMeta({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      mutate: (current, entry) => {
+        const base = current ?? entry?.acp;
+        if (!entry || !base?.waiting) {
+          return undefined;
+        }
+        const { waiting: _served, ...rest } = base;
+        return rest;
+      },
+    });
+  }
   private readonly turnLatencyStats: TurnLatencyStats = {
     completed: 0,
     failed: 0,

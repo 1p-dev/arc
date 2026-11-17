@@ -201,6 +201,21 @@ describe("a harness session that waits for an account to reset", () => {
     expect(carryHarnessWait(undefined)).toEqual({});
   });
 
+  it("ends the wait when the endpoint serves the session again, and leaves the rest of its record as it was", async () => {
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await manager.recordWait({ cfg, sessionKey: KEY, until: 5_000, now: 1_000 });
+    const { waiting: _waiting, ...before } = hoisted.store.get(KEY)?.acp ?? ({} as SessionAcpMeta);
+
+    await manager.clearWait({ cfg, sessionKey: KEY });
+
+    expect(hoisted.store.get(KEY)?.acp).toEqual(before);
+    // Nothing to end: no write.
+    const untouched = hoisted.store.get(KEY);
+    await manager.clearWait({ cfg, sessionKey: KEY });
+    expect(hoisted.store.get(KEY)).toBe(untouched);
+  });
+
   it("ignores a record that is not whole", () => {
     expect(harnessWaitOf(KEY, undefined)).toBeUndefined();
     expect(harnessWaitOf(KEY, {})).toBeUndefined();

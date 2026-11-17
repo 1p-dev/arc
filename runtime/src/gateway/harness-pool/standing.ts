@@ -12,14 +12,18 @@ import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
 import { storedProfileCanBill } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown, resolveProfileUnusableUntil } from "../../agents/auth-profiles/usage.js";
-import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
+import {
+  hasTerminalOAuthRefreshEvidence,
+  isOperatorDisableActive,
+  isUsageCooldownActive,
+} from "../../canon/availability.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 
 export type PoolAccount = {
   profileId: string;
   /** The account is a key that can add to a bill ("this key can bill"); a plan or subscription account is not. */
   canBill: boolean;
-  /** Set while the account is resting: when it is usable again, and why it rested (`5h-limit`, `weekly-limit`, ...). */
+  /** Set while the account is resting: when it is usable again, and what rested it (`5h-limit`, `rate-limit-burst`, ...). */
   restingUntil?: number;
   reason?: string;
 };
@@ -54,7 +58,10 @@ export function readPoolStanding(params: {
       profileId,
       canBill: storedProfileCanBill(store, profileId),
       ...(until && until > now ? { restingUntil: until } : {}),
-      ...(until && stats?.usageCooldownReason ? { reason: stats.usageCooldownReason } : {}),
+      // The reason is the usage cooldown's: an account resting on a transient failure alone has none to give.
+      ...(until && until > now && stats?.usageCooldownReason && isUsageCooldownActive(stats, now)
+        ? { reason: stats.usageCooldownReason }
+        : {}),
     });
   }
   const returns = accounts.map((account) => account.restingUntil);

@@ -25,6 +25,7 @@ let buildProviderAuthDoctorHintWithPlugin: typeof import("./provider-runtime.js"
 let buildProviderMissingAuthMessageWithPlugin: typeof import("./provider-runtime.js").buildProviderMissingAuthMessageWithPlugin;
 let formatProviderAuthProfileApiKeyWithPlugin: typeof import("./provider-runtime.js").formatProviderAuthProfileApiKeyWithPlugin;
 let prepareProviderExtraParams: typeof import("./provider-runtime.js").prepareProviderExtraParams;
+let readProviderAccountLimitWithPlugin: typeof import("./provider-runtime.js").readProviderAccountLimitWithPlugin;
 let resolveProviderBinaryThinking: typeof import("./provider-runtime.js").resolveProviderBinaryThinking;
 let resolveProviderBuiltInModelSuppression: typeof import("./provider-runtime.js").resolveProviderBuiltInModelSuppression;
 let resolveProviderDefaultThinkingLevel: typeof import("./provider-runtime.js").resolveProviderDefaultThinkingLevel;
@@ -73,6 +74,7 @@ describe("provider-runtime", () => {
       buildProviderMissingAuthMessageWithPlugin,
       formatProviderAuthProfileApiKeyWithPlugin,
       prepareProviderExtraParams,
+      readProviderAccountLimitWithPlugin,
       resolveProviderBinaryThinking,
       resolveProviderBuiltInModelSuppression,
       resolveProviderDefaultThinkingLevel,
@@ -176,6 +178,19 @@ describe("provider-runtime", () => {
         },
       }),
     ).resolves.toBeUndefined();
+  });
+
+  it("hands a refusal to the provider's own reader of a usage limit, and has no reading without one", () => {
+    resolveOwningPluginIdsForProviderMock.mockReturnValue(["demo"]);
+    const context = { provider: "demo", status: 429, headers: new Headers(), body: "{}", now: 1_000 };
+    resolvePluginProvidersMock.mockReturnValue([
+      { id: "demo", label: "Demo", auth: [], readAccountLimit: () => ({ kind: "model" as const }) },
+    ]);
+    expect(readProviderAccountLimitWithPlugin({ provider: "demo", context })).toEqual({ kind: "model" });
+
+    resetProviderRuntimeHookCacheForTest();
+    resolvePluginProvidersMock.mockReturnValue([{ id: "demo", label: "Demo", auth: [] }]);
+    expect(readProviderAccountLimitWithPlugin({ provider: "demo", context })).toBeUndefined();
   });
 
   it("dispatches runtime hooks for the matched provider", async () => {

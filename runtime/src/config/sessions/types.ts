@@ -123,14 +123,6 @@ export type SessionAcpMeta = {
    * otherwise, and always absent when no host rule can be read.
    */
   operatorPromptPending?: true;
-  /**
-   * The model endpoint answered this harness a limit: no account it may use is usable until `until` (ms), or, on a
-   * harness whose routing waits at a limit, the account it is on is not. `since` is when it began waiting. Written by
-   * the endpoint (`gateway/harness-pool/waiting.ts`) so the heartbeat that resumes harness sessions leaves this one
-   * alone and resumes it at or after `until`; the endpoint clears it when the session's key is next served. Absent
-   * while the session is not waiting for an account.
-   */
-  limitWait?: { until: number; since: number; provider: string; reason?: string };
 };
 
 export type AcpSessionRuntimeOptions = {

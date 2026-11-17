@@ -40,10 +40,17 @@ vi.mock("./protocol-proxy-anthropic-credentials.js", async (importOriginal) => {
         attempts: () => index,
         store: { version: 1, profiles: {} },
         agentDir: "/test/agent",
+        liftRestriction: () => {},
       };
     },
   };
 });
+// What a refusal says about its account is the provider plugin's reading (`harness-pool/limit-signal.ts`); these
+// pins are about the relay, so the provider has none.
+vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/provider-runtime.js")>()),
+  readProviderAccountLimitWithPlugin: () => undefined,
+}));
 vi.mock("../logging/subsystem.js", () => ({ createSubsystemLogger: () => logger }));
 
 function anthropicModel(over: Partial<Model<"anthropic-messages">> = {}): Model<"anthropic-messages"> {

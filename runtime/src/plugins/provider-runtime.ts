@@ -5,6 +5,8 @@ import { resolveCatalogueHookPluginIds, resolveOwningPluginIdsForProvider } from
 import { resolvePluginProviders } from "./providers.runtime.js";
 import { resolvePluginCacheInputs } from "./roots.js";
 import type {
+  ProviderAccountLimit,
+  ProviderAccountLimitContext,
   ProviderAuthDoctorHintContext,
   ProviderAugmentModelCatalogContext,
   ProviderBuildMissingAuthMessageContext,
@@ -314,6 +316,17 @@ export async function buildProviderAuthDoctorHintWithPlugin(params: {
   context: ProviderAuthDoctorHintContext;
 }) {
   return await resolveProviderRuntimePlugin(params)?.buildAuthDoctorHint?.(params.context);
+}
+
+/** What the provider's own plugin reads off a refusal about the account that got it; nothing when it has no reading. */
+export function readProviderAccountLimitWithPlugin(params: {
+  provider: string;
+  config?: PlayerOneConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+  context: ProviderAccountLimitContext;
+}): ProviderAccountLimit | undefined {
+  return resolveProviderRuntimePlugin(params)?.readAccountLimit?.(params.context) ?? undefined;
 }
 
 export function resolveProviderBinaryThinking(params: {
