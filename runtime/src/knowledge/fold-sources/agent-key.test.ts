@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { VaultRef, VaultStoredItem } from "../../vault/types.js";
 import type { FoldSourcesServiceDependencies as Deps, ManualFoldSourceRecord as SourceRecord } from "./service.js";
 
@@ -53,6 +53,11 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
   let sources: Map<string, SourceRecord>;
   let legacyKeys: Set<string>;
   let deps: Deps;
+  let spies: {
+    linkCredential: Mock<Deps["linkCredential"]>;
+    probeFoldProject: Mock<Deps["probeFoldProject"]>;
+    agentKeyRefusal: Mock<Deps["agentKeyRefusal"]>;
+  };
 
   beforeEach(() => {
     sources = new Map();
@@ -66,6 +71,22 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       }));
     const write = (source: Omit<SourceRecord, "custom" | "updatedAt">) =>
       sources.set(source.id, { ...source, custom: true, updatedAt: "2026-11-17T00:00:00.000Z" });
+    spies = {
+      linkCredential: vi.fn<Deps["linkCredential"]>(async () => ({ grantCreated: true })),
+      probeFoldProject: vi.fn<Deps["probeFoldProject"]>(async (input) => ({
+        id: input.foldProjectId,
+        slug: "handbook",
+        name: "Handbook",
+        provider: "github" as const,
+        root_path: "/srv/handbook",
+        memory_count: 1,
+        include: [],
+        exclude: [],
+        created_at: "2026-11-17T00:00:00.000Z",
+        updated_at: "2026-11-17T00:00:00.000Z",
+      })),
+      agentKeyRefusal: vi.fn<Deps["agentKeyRefusal"]>(foldSourceAgentKeyRefusal),
+    };
     deps = {
       resolveProject: async (value) => value,
       listProjects: async () => [{ id: PROJECT, name: "Testing" }],
@@ -83,24 +104,13 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       isResourceDerivedSource: async () => false,
       hasCredential: async (id) => legacyKeys.has(id),
       listCredentialSourceIds: async () => new Set<string>(),
-      linkCredential: vi.fn(async () => ({ grantCreated: true })),
+      linkCredential: spies.linkCredential, // secret-scan-ok: a mock, no value
       unlinkCredential: async () => undefined,
       deleteLegacyCredential: async () => undefined,
-      probeFoldProject: vi.fn(async (input) => ({
-        id: input.foldProjectId,
-        slug: "handbook",
-        name: "Handbook",
-        provider: "github" as const,
-        root_path: "/srv/handbook",
-        memory_count: 1,
-        include: [],
-        exclude: [],
-        created_at: "2026-11-17T00:00:00.000Z",
-        updated_at: "2026-11-17T00:00:00.000Z",
-      })),
+      probeFoldProject: spies.probeFoldProject,
       resolveInstanceFoldProject: async () => null,
       refuseSecondWayToSpace: async () => null,
-      agentKeyRefusal: vi.fn(foldSourceAgentKeyRefusal),
+      agentKeyRefusal: spies.agentKeyRefusal,
       probeFoldSpace: async (input) => ({ id: input.space, title: "A space" }),
       emitUpdated: async () => undefined,
     };
@@ -114,8 +124,8 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       { actor: "ui" },
     );
     const id = [...sources.keys()][0];
-    vi.mocked(deps.linkCredential).mockClear();
-    vi.mocked(deps.probeFoldProject).mockClear();
+    spies.linkCredential.mockClear();
+    spies.probeFoldProject.mockClear();
     return { id, key };
   }
 
@@ -173,8 +183,8 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       expect((refusal as Error).message).toMatch(/secret field in a form card/);
       expect((refusal as Error).message).toMatch(/Project Knowledge/);
     }
-    expect(deps.linkCredential).not.toHaveBeenCalled();
-    expect(deps.probeFoldProject).not.toHaveBeenCalled();
+    expect(spies.linkCredential).not.toHaveBeenCalled();
+    expect(spies.probeFoldProject).not.toHaveBeenCalled();
     expect([...sources.values()].map((s) => [s.endpointUrl, s.credentialRef?.id])).toEqual([[OWN, "team-key"]]);
   });
 
@@ -192,7 +202,7 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
     // Pointed at another project on the same server: the key stays where it goes.
     await service.update({ project: PROJECT, id, foldProjectId: OTHER_FOLD_PROJECT }, AGENT);
     await service.update({ project: PROJECT, id, foldProjectId: FOLD_PROJECT }, AGENT);
-    expect(deps.agentKeyRefusal).not.toHaveBeenCalled();
+    expect(spies.agentKeyRefusal).not.toHaveBeenCalled();
 
     // A second project on the same server, with the key that server already has, however the address is spelt.
     await service.create(
@@ -205,8 +215,8 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       },
       AGENT,
     );
-    expect(deps.agentKeyRefusal).toHaveBeenCalledTimes(1);
-    expect(deps.probeFoldProject).toHaveBeenLastCalledWith(
+    expect(spies.agentKeyRefusal).toHaveBeenCalledTimes(1);
+    expect(spies.probeFoldProject).toHaveBeenLastCalledWith(
       expect.objectContaining({ endpointUrl: OWN, foldProjectId: OTHER_FOLD_PROJECT, credentialRef: key }),
     );
 
@@ -235,7 +245,7 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       );
     const typed = vaultItem("typed-now", { sourceType: "user-prompt", consumers: ["main"] });
     await create(typed, FOLD_PROJECT);
-    expect(deps.linkCredential).toHaveBeenCalledWith(expect.any(String), typed, PROJECT);
+    expect(spies.linkCredential).toHaveBeenCalledWith(expect.any(String), typed, PROJECT);
 
     for (const key of [
       vaultItem("typed-for-other", { sourceType: "user-prompt", consumers: ["other"] }),
