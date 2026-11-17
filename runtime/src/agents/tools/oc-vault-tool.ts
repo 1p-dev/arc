@@ -55,6 +55,7 @@ import {
 } from "./oc-vault-tool.params.js";
 import {
   accessRequestQuestion,
+  harnessFileRequestText,
   useRequestQuestion,
   VAULT_AGENT_BINDING_SCOPE,
   VAULT_USE_HELP,
@@ -223,7 +224,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           type: "string",
           enum: ["use", "read", "owner", "block", "file"],
           description:
-            "use permits player-one-vault commands, read exposes secure-note text, owner permits local sharing, block explicitly denies all item access, and file (with principalType harness only) lets a coding harness read the key from a file that exists for one of its turns at a time.",
+            "use permits player-one-vault commands, read exposes secure-note text, owner permits local sharing, block explicitly denies all item access, and file (with principalType harness only) lets a coding harness read the key from a file that stays for as long as the harness's session lasts; the asker never gets the key.",
         },
         principalType: {
           type: "string",
@@ -691,9 +692,21 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             },
             dedupeKey: `vault-access:${requested.request.id}`,
           });
+          const target = requested.request.target;
           return jsonResult({
             ok: true,
             status: "pending_operator_approval",
+            // A harness's file, said in words ahead of the request's actions, which alone read as access for the asker.
+            ...(target.principalType === "harness" && target.principalId
+              ? {
+                  asks: harnessFileRequestText({
+                    harnessId: target.principalId,
+                    projectId: target.projectId,
+                    item: notificationItem,
+                    itemId: ref.id,
+                  }),
+                }
+              : {}),
             request: requested.request,
             notificationRequestId: notification.requestId,
             deduplicated: notification.deduplicated,

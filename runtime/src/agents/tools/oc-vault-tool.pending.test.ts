@@ -66,6 +66,8 @@ describe("oc_vault access_request, once it is pending", () => {
     // No word about ending the turn, carrying on, asking again or where the
     // request sits on screen: those are the agent's to judge or unknowable.
     expect(body.next).not.toMatch(/turn|again|repeat|screen|above|below|card|callback/iu);
+    // Only a request for a harness's file says what it asks for in words.
+    expect(body).not.toHaveProperty("asks");
     expect(notifyOperator).toHaveBeenCalledOnce();
   });
 });

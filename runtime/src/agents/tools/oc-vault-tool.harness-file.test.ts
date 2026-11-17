@@ -124,6 +124,28 @@ describe("oc_vault access_request for a coding harness", () => {
     expect(JSON.stringify(answer)).not.toContain("tool-test-secret");
   });
 
+  // Live on mai (2026-11-17): the result showed the asker only the request's actions, discover and use, and nothing
+  // about a file, so the agent told the operator to "check that before you approve it". It now says what the card says.
+  it("tells the asker in words that it asked for a file for the harness it named, which it never gets the key of", async () => {
+    const answer = await call(toolFor("main"), {
+      action: "access_request",
+      ref: ref(),
+      access: "file",
+      principalType: "harness",
+      principalId: "claude",
+    });
+
+    expect(answer.status).toBe("pending_operator_approval");
+    expect(answer.asks).toMatch(/^This request asks for a file for the coding harness claude in .+: “Deploy token”\. /u);
+    expect(answer.asks).toContain(
+      "The harness can read the file, and so can anything it runs. The file stays for as long as the harness's session lasts, and you, the agent that asked, never get the key. " +
+        "The request's actions, discover and use, are how the Vault gives a harness its file: they are the harness's, not yours.",
+    );
+    // Said ahead of the actions it explains.
+    const text = JSON.stringify(answer);
+    expect(text.indexOf('"asks"')).toBeLessThan(text.indexOf('"actions"'));
+  });
+
   it("names the harness and never takes the asker for it", async () => {
     const answer = await call(toolFor("main"), {
       action: "access_request",
