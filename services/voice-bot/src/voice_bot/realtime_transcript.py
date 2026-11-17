@@ -55,6 +55,12 @@ CALLER_HOLD_SECONDS = 10.0
 # A reply's slot is filled when the response ends or is interrupted, which
 # always happens; this only guards against a response the taps never saw end.
 REPLY_HOLD_SECONDS = 180.0
+# How long a caller's line waits after its latest transcription before it is
+# sent. xAI's realtime API finishes an item's transcription more than once,
+# each time with more of the line ("Can you speak with", then the whole
+# question): sent at the first, the chat kept a fragment (Pip's call on mai,
+# 2026-11-17). Each later one replaces the text until the line has settled.
+CALLER_SETTLE_SECONDS = 2.5
 
 
 # How many sent items the recorder remembers, to tell a repeated transcription from a new line.
@@ -72,6 +78,8 @@ class _Line:
     opened: float
     item_id: Optional[str] = None
     text: Optional[str] = None
+    # When the text was last set, on the recorder's clock.
+    updated: float = 0.0
 
     @property
     def filled(self) -> bool:
@@ -87,12 +95,14 @@ class RealtimeTranscriptRecorder:
         *,
         caller_hold: float = CALLER_HOLD_SECONDS,
         reply_hold: float = REPLY_HOLD_SECONDS,
+        caller_settle: float = CALLER_SETTLE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         now_ms: Callable[[], int] = _now_ms,
     ) -> None:
         self._send = send
         self._caller_hold = caller_hold
         self._reply_hold = reply_hold
+        self._caller_settle = caller_settle
         self._clock = clock
         self._now_ms = now_ms
         self._seq = 0
@@ -141,12 +151,14 @@ class RealtimeTranscriptRecorder:
     def caller_line(self, text: str, item_id: Optional[str] = None) -> None:
         """The caller's finished transcription, for the item it belongs to.
 
-        An item's transcription can finish twice (xAI's realtime API sent a
-        second `completed` for an item already transcribed, on Wanda's call on
-        mai, 2026-11-16). Before, the repeat found no open slot and went on
-        the end as a new line, dated when it came: every caller line was in
-        the chat twice, the copy after the reply. A repeat for a line already
-        sent is dropped, and one for a line still waiting replaces its text.
+        An item's transcription can finish more than once (xAI's realtime
+        API, each time with more of the line, the last sometimes repeated).
+        Before, each repeat found no open slot and went on the end as a new
+        line, dated when it came: Wanda's call on mai (2026-11-16) kept a
+        fragment, the whole line and a copy of it. A repeat for a line still
+        waiting replaces its text, and the line waits until its text has
+        settled (`CALLER_SETTLE_SECONDS`); one for a line already sent is
+        dropped.
         """
         words = (text or "").strip()
         if item_id and item_id in self._sent_items:
@@ -160,6 +172,8 @@ class RealtimeTranscriptRecorder:
             # A blank repeat never erases the words a line already has.
             if words:
                 waiting.text = words
+                waiting.updated = self._clock()
+                self._kick()
             return
         slot = next(
             (line for line in self._lines if line.role == "user" and not line.filled and line.item_id == item_id),
@@ -172,6 +186,7 @@ class RealtimeTranscriptRecorder:
             slot = _Line(role="user", at=at, opened=self._clock(), item_id=item_id)
             self._lines.append(slot)
         slot.text = (text or "").strip()
+        slot.updated = self._clock()
         self._kick()
 
     def reply_line(self, text: str) -> None:
@@ -204,10 +219,16 @@ class RealtimeTranscriptRecorder:
     def _deadline(self, line: _Line) -> float:
         return line.opened + (self._caller_hold if line.role == "user" else self._reply_hold)
 
+    def _settled_at(self, line: _Line) -> float:
+        """When a filled line may be sent: a caller's once its text has settled, a reply's at once."""
+        return line.updated + self._caller_settle if line.role == "user" else line.updated
+
     async def _send_ready(self) -> None:
         """Send the filled lines at the front; give up a front slot held too long."""
         while self._lines and not self._stopped:
             head = self._lines[0]
+            if head.filled and not self._closing and self._clock() < self._settled_at(head):
+                return
             if not head.filled:
                 if not self._closing and self._clock() < self._deadline(head):
                     return
@@ -247,7 +268,9 @@ class RealtimeTranscriptRecorder:
                 return
             timeout = None
             if self._lines:
-                timeout = max(0.0, self._deadline(self._lines[0]) - self._clock())
+                head = self._lines[0]
+                wake = self._settled_at(head) if head.filled else self._deadline(head)
+                timeout = max(0.0, wake - self._clock())
             try:
                 await asyncio.wait_for(self._changed.wait(), timeout)
             except asyncio.TimeoutError:

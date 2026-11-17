@@ -363,6 +363,19 @@ class RepeatedTranscriptionTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
 
+    async def test_an_item_transcribed_again_with_more_keeps_the_whole_line(self):
+        # Pip's call on mai (2026-11-17): xAI finished the item at "Can you speak with", then with the whole question.
+        await self.up(UserStartedSpeakingFrame())
+        self.service.item_created(caller_item("item_q1"))
+        await self.up(transcribed("Can you speak with", "item_q1"))
+        await self.up(transcribed("Can you ask Pip which accounts are connected here?", "item_q1"))
+        await self.reply_with("item_a1", "Let me ask Pip.")
+        await self.recorder.close()
+        self.assertEqual(
+            self.sent,
+            [("user", "Can you ask Pip which accounts are connected here?"), ("assistant", "Let me ask Pip.")],
+        )
+
     async def test_a_repeat_while_the_line_waits_replaces_its_text(self):
         await self.up(UserStartedSpeakingFrame())
         self.service.item_created(reply_item("item_a0"))
