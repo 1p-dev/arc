@@ -275,7 +275,11 @@ describe("a harness session that waits for an account to reset", () => {
       expect(other).toBe(false);
       expect(hoisted.store.get(KEY)?.acp?.waiting).toBeDefined();
 
-      const same = await manager.giveUpCutOff({ cfg, sessionKey: KEY, of: { kind: "reset", until: 5_000, since: 1_000 } });
+      const same = await manager.giveUpCutOff({
+        cfg,
+        sessionKey: KEY,
+        of: { kind: "reset", until: 5_000, since: 1_000 },
+      });
       expect(same).toBe(true);
       expect(hoisted.store.get(KEY)?.acp?.waiting).toBeUndefined();
       expect(hoisted.store.get(KEY)?.acp?.state).toBe("idle");

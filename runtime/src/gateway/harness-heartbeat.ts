@@ -165,11 +165,7 @@ export async function runHarnessHeartbeat(deps: HarnessHeartbeatDeps): Promise<H
   return summary;
 }
 
-async function beatOne(
-  deps: HarnessHeartbeatDeps,
-  session: HarnessBeatSession,
-  budget: BeatBudget,
-): Promise<BeatDone> {
+async function beatOne(deps: HarnessHeartbeatDeps, session: HarnessBeatSession, budget: BeatBudget): Promise<BeatDone> {
   const { sessionKey, acp } = session;
   const now = deps.now();
   const waiting = harnessWaitOf(sessionKey, acp);

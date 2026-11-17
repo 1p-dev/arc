@@ -104,7 +104,7 @@ describe("a harness turn resumed after a gateway restart", () => {
     });
 
     expect(relay).toBeDefined();
-    const text = (delivered.deliver.mock.calls.at(-1)?.[0] as { input: { text: string } }).input.text;
+    const text = (delivered.deliver.mock.calls.at(-1)?.[0] as { input: { text: string } } | undefined)?.input.text;
     expect(text).toBe("lc-harness-55b run failed: the account failed");
     relay?.dispose();
   });

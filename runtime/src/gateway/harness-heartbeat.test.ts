@@ -375,9 +375,7 @@ describe("many orphans at once", () => {
     const first = await runHarnessHeartbeat(w.deps);
 
     expect(first).toMatchObject({ resumed: HARNESS_ORPHANS_PER_BEAT, deferred: 2, failed: 0 });
-    expect(w.delivered.map((d) => d.sessionKey)).toEqual(
-      many(HARNESS_ORPHANS_PER_BEAT).map((s) => s.sessionKey),
-    );
+    expect(w.delivered.map((d) => d.sessionKey)).toEqual(many(HARNESS_ORPHANS_PER_BEAT).map((s) => s.sessionKey));
 
     const second = await runHarnessHeartbeat(w.deps);
 
