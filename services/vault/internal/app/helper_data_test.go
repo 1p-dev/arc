@@ -259,6 +259,9 @@ func TestPrepareVaultMaterialFilesUsesPrivateExactFilesAndCleansUp(t *testing.T)
 // The gateway's sweep (runtime/src/vault/material-dirs.ts) reads the launcher's
 // pid out of this name to decide whether the directory is still in use.
 func TestPrepareVaultMaterialFilesNamesTheDirectoryAfterItsLauncher(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("os.TempDir ignores TMPDIR on Windows, and the helper runs on Linux")
+	}
 	temporary := t.TempDir()
 	t.Setenv("TMPDIR", temporary)
 	environment, cleanup, err := prepareVaultMaterialFiles(
