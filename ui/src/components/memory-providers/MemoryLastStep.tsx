@@ -18,7 +18,7 @@ import { memoryKeptAt, memoryLeavesLine, memoryUseLine } from "@/lib/memory-prov
  * buttons saying that one use bills per use, and "Use it only when I pick it"
  * keeps it where it is. Closing early writes nothing, so the account's row
  * offers this step again. One that bills nothing is used automatically already
- * and has only Done.
+ * and has only "Use automatically".
  */
 export function MemoryLastStep({
   account,
@@ -33,7 +33,7 @@ export function MemoryLastStep({
   const gateway = useGateway();
   const refreshAccounts = useRefreshMemoryAccounts();
   const canBill = billingCanCost(account.bills);
-  // On where no plan covers Memory, which is always: the switch says what Done will do.
+  // On where no plan covers Memory, which is always: the switch says what "Use automatically" will do.
   const [on, setOn] = useState(true);
   const [saving, setSaving] = useState<"done" | "picked" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +120,7 @@ export function MemoryLastStep({
           disabled={saving !== null}
           onClick={() => (canBill ? void confirm("done") : onFinished())}
         >
-          {saving === "done" ? "Saving…" : canBill && on ? LAST_STEP_AUTOMATIC : "Done"}
+          {saving === "done" ? "Saving…" : LAST_STEP_AUTOMATIC}
         </Button>
       </DialogFooter>
     </div>

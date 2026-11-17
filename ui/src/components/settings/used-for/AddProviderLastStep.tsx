@@ -17,7 +17,7 @@ import {
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 import type { RoutingKind } from "@/lib/provider-kinds";
 import { UsedForList, UsedForRowLine } from "./UsedForRows";
-import { lastStepBillingLine, lastStepButtonLabel, usedForNote } from "./usedForWords";
+import { LAST_STEP_AUTOMATIC, lastStepBillingLine, usedForNote } from "./usedForWords";
 
 /**
  * The last step of adding a provider (routing experience, section 05, frame 2):
@@ -26,8 +26,8 @@ import { lastStepBillingLine, lastStepButtonLabel, usedForNote } from "./usedFor
  *
  * Nothing that can bill is used before the operator confirms: the page
  * connects with `holdBillingUses`, so the runtime holds every such use off
- * until this step is confirmed. "Use automatically" (plain "Done" when nothing
- * switched on can bill) writes the switches as they stand; "Use it only when I
+ * until this step is confirmed. "Use automatically" (always its words) writes
+ * the switches as they stand; "Use it only when I
  * pick it" writes every use that can bill as only when picked; and a line above
  * the buttons says how many uses will bill. Closing the dialog writes nothing,
  * so the held uses stay off and the account's row offers this step again.
@@ -176,7 +176,7 @@ export function AddProviderLastStep({ gateway, profileId, accountName, onFinishe
           </Button>
         ) : null}
         <Button type="button" className="[@media(pointer:coarse)]:min-h-11" disabled={saving !== null || answer === undefined} onClick={() => (answer ? void confirm("done") : onFinished())}>
-          {saving === "done" ? "Saving…" : lastStepButtonLabel(rows, on)}
+          {saving === "done" ? "Saving…" : LAST_STEP_AUTOMATIC}
         </Button>
       </DialogFooter>
     </div>

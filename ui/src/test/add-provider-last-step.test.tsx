@@ -4,7 +4,7 @@
  * The last step of adding a provider (routing experience, section 05, frame
  * 2). It shows what the account will be used for, each kind with its switch
  * set by the default the runtime proposes, and writes nothing until the
- * operator presses "Use automatically" (or Done where nothing can bill): the
+ * operator presses "Use automatically", which it always reads: the
  * runtime holds every use that can bill off until `providers.confirmPlaces`.
  */
 
@@ -12,7 +12,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { AddProviderLastStep } from "@/components/settings/used-for/AddProviderLastStep";
-import { lastStepBillingLine, lastStepButtonLabel } from "@/components/settings/used-for/usedForWords";
+import { lastStepBillingLine } from "@/components/settings/used-for/usedForWords";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
@@ -136,14 +136,15 @@ describe("the last step for a key added beside two subscriptions", () => {
 });
 
 describe("the last step for a sign-in", () => {
-  it("has the same rows, all in the plan, and one button", async () => {
+  it("has the same rows, all in the plan, and one button that reads Use automatically as every last step's does", async () => {
     const { gateway, onFinished } = renderStep(SIGN_IN_ROWS, "ChatGPT");
     expect(await screen.findByText("ChatGPT is connected")).toBeInTheDocument();
     expect(screen.getAllByText("In your plan")).toHaveLength(2);
-    const footer = screen.getByRole("button", { name: "Done" }).parentElement as HTMLElement;
+    const footer = screen.getByRole("button", { name: "Use automatically" }).parentElement as HTMLElement;
     expect(within(footer).getAllByRole("button")).toHaveLength(1);
     expect(screen.queryByText(/bills? per use|can cost extra/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Use automatically" }));
     await waitFor(() => expect(onFinished).toHaveBeenCalled());
     expect(gateway.request).toHaveBeenCalledWith("providers.confirmPlaces", {
       profileId: "openai:default",
@@ -155,7 +156,7 @@ describe("the last step for a sign-in", () => {
   });
 });
 
-describe("the primary button's words", () => {
+describe("the line above the buttons", () => {
   const row = (kind: UsedForRow["kind"], phrase: UsedForRow["phrase"], canBill: boolean): UsedForRow => ({
     kind,
     place: "not_routable",
@@ -164,13 +165,7 @@ describe("the primary button's words", () => {
     canBill,
   });
 
-  it("read Use automatically where a use that can bill is on, and Done where nothing is", () => {
-    const rows = [row("chat", "pay_per_use", true), row("pdf-reading", "in_your_plan", false)];
-    expect(lastStepButtonLabel(rows, { chat: true, "pdf-reading": true })).toBe("Use automatically");
-    expect(lastStepButtonLabel(rows, { chat: false, "pdf-reading": true })).toBe("Done");
-  });
-
-  it("count the uses on that can bill above the buttons, and say a plan's extra as such", () => {
+  it("counts the uses on that can bill, and says a plan's extra as such", () => {
     const key = [row("chat", "pay_per_use", true), row("embedding", "pay_per_use", true)];
     expect(lastStepBillingLine(key, { chat: true, embedding: false })).toBe("1 use bills per use.");
     expect(lastStepBillingLine(key, { chat: true, embedding: true })).toBe("2 uses bill per use.");

@@ -113,12 +113,11 @@ export function billingUsesLine(count: number, extra: boolean): string {
   return `${uses} ${count === 1 ? "bills" : "bill"} per use.`;
 }
 
-/** The last step's primary button: it switches the uses on, so it says so; "Done" when nothing switched on can bill. */
+/**
+ * The last step's primary button, always: beside "Use it only when I pick it" it says what it does, whether or not
+ * anything can bill (operator, 17 Nov: "Just write 'Use automatically'"). Only the line above the buttons changes.
+ */
 export const LAST_STEP_AUTOMATIC = "Use automatically";
-
-export function lastStepButtonLabel(rows: readonly UsedForRow[], on: Readonly<Partial<Record<RoutingKind, boolean>>>): string {
-  return billingUsesOn(rows, on).count === 0 ? "Done" : LAST_STEP_AUTOMATIC;
-}
 
 /**
  * The line above the last step's buttons that says what pressing "Use automatically" lets bill ("2 uses bill per
