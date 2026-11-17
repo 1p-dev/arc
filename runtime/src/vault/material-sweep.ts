@@ -116,7 +116,11 @@ function currentUid(): number | undefined {
   }
 }
 
-/** Signal 0 only asks whether the pid exists. A pid another user owns exists, and only ESRCH says it does not. A reused pid reads as alive, which keeps the directory. */
+/**
+ * Signal 0 only asks whether the pid exists in the gateway's pid namespace, which is the launcher's: it needs the
+ * broker's socket and a capability only the gateway's own container or host has. A pid another user owns exists,
+ * and only ESRCH says it does not. A reused pid reads as alive, which keeps the directory.
+ */
 function pidIsAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -147,17 +151,32 @@ function warnOncePerHour(fields: Record<string, unknown>, message: string): void
 
 let disabledNoticeLogged = false;
 
-/** The result of `work`, or undefined if it is not done in `ms`. The work is left to finish on its own; it only reads. */
-async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+/**
+ * The result of `work`, or undefined if it is not done in `ms`, when `onLate` is called so the work stops at
+ * its next step. A read already waiting on a stuck process cannot be cancelled, so `scanInFlight` below keeps the
+ * next run from starting another and using up the threads that every file read of the gateway shares.
+ */
+async function withDeadline<T>(work: Promise<T>, ms: number, onLate: () => void): Promise<T | undefined> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<undefined>((resolve) => {
-    timer = setTimeout(() => resolve(undefined), ms);
+    timer = setTimeout(() => {
+      onLate();
+      resolve(undefined);
+    }, ms);
   });
   try {
     return await Promise.race([work, late]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The scan of an earlier run that has not finished (a read stuck on a process that is itself stuck). */
+let scanInFlight: Promise<unknown> | undefined;
+
+/** Resolves when no scan is still running from an earlier run. For a test that left one stuck on purpose. */
+export function settleVaultMaterialScans(): Promise<unknown> {
+  return scanInFlight ?? Promise.resolve();
 }
 
 /**
@@ -225,9 +244,12 @@ async function openCandidate(
     // One open that refuses a symlink, a file or a pipe: what is read and deleted below is this directory, whatever the name is later made to point at.
     handle = await fsp.open(candidate, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
   } catch (error) {
-    if (errorCode(error) !== "ENOENT") {
-      result.skipped += 1;
+    const code = errorCode(error);
+    if (code === "ENOENT") {
+      return undefined;
     }
+    // A symlink (ELOOP), a file or pipe (ENOTDIR) or a directory it may not open is not the helper's to delete; anything else (out of descriptors) is a failure.
+    result[code === "ELOOP" || code === "ENOTDIR" || code === "EACCES" || code === "EPERM" ? "skipped" : "failed"] += 1;
     return undefined;
   }
   let keep = false;
@@ -245,7 +267,7 @@ async function openCandidate(
     result.failed += 1;
   } finally {
     if (!keep) {
-      await handle.close();
+      await handle.close().catch(() => undefined);
     }
   }
   return undefined;
@@ -296,14 +318,30 @@ async function judgeCandidates(
   context: Context,
   result: VaultMaterialSweepResult,
 ): Promise<number> {
-  const scan: ProcessScan | undefined = await withDeadline(
-    scanProcessesForMaterialDirs(new Set(candidates.map((candidate) => candidate.entryName)), {
-      procRoot: context.procRoot,
-      selfPid: process.pid,
-      uid: context.uid,
-    }),
-    context.scanDeadlineMs,
-  );
+  let scan: ProcessScan | undefined;
+  if (!scanInFlight) {
+    const signal = { cancelled: false };
+    const work = scanProcessesForMaterialDirs(
+      candidates.map((candidate) => ({
+        name: candidate.entryName,
+        launcherPid: candidate.name.kind === "launcher-pid" ? candidate.name.pid : undefined,
+      })),
+      { procRoot: context.procRoot, selfPid: process.pid, uid: context.uid, signal },
+    );
+    const inFlight = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    scanInFlight = inFlight;
+    void inFlight.then(() => {
+      if (scanInFlight === inFlight) {
+        scanInFlight = undefined;
+      }
+    });
+    scan = await withDeadline(work, context.scanDeadlineMs, () => {
+      signal.cancelled = true;
+    });
+  }
   if (!scan?.complete) {
     result.unverified += candidates.length;
     warnOncePerHour(
@@ -335,7 +373,7 @@ async function judgeCandidates(
  * behind. A normal exit removes its own, so what is found here is a launcher that
  * was killed (SIGKILL, the out-of-memory killer, a gateway or container restart).
  *
- * It deletes a directory only when it can find no use of it:
+ * It deletes a directory only when no process it can read shows a use of it:
  *
  * - a direct child of a root, named exactly as the helper names it, a real
  *   directory (never a symlink) of this user on the root's own filesystem, holding
@@ -344,9 +382,10 @@ async function judgeCandidates(
  *   with no pid in its name is a day old and no `player-one-vault file` launcher
  *   is running at all;
  * - and no process it can see has a descriptor on it, a mapping of it, or its name
- *   in its environment or arguments (the command the launcher started outlives a
- *   launcher that was killed), on a process table it could read without a failure
- *   (see `material-proc-scan.ts` for what it cannot see).
+ *   in its environment or arguments, and none is in the launcher's process group or
+ *   session (the command the launcher started outlives a launcher that was killed),
+ *   on a process table it could read without a failure (see `material-proc-scan.ts`
+ *   for what it cannot see).
  *
  * At most `VAULT_MATERIAL_SWEEP_MAX_REMOVALS` a run, and none when
  * `PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP` is set. Linux only, like the helper.

@@ -791,7 +791,7 @@ describe("startGatewayMaintenanceTimers", () => {
   it("counts a Vault key file directory it could not remove as a failed run, and says how many", async () => {
     vi.useFakeTimers();
     const { startGatewayMaintenanceTimers } = await import("./server-maintenance.js");
-    sweepStaleVaultMaterialDirsMock.mockResolvedValueOnce({ removed: 1, kept: 0, skipped: 0, failed: 2 });
+    sweepStaleVaultMaterialDirsMock.mockResolvedValueOnce({ ...defaultVaultSweepResult(), removed: 1, failed: 2 });
     const logError = vi.fn<(msg: string) => void>();
 
     const timers = startGatewayMaintenanceTimers({ ...createMaintenanceTimerDeps(), logHealth: { error: logError } });

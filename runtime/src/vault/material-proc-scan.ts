@@ -15,16 +15,20 @@ import path from "node:path";
  * - a file in it mapped into memory (`maps`),
  * - its name in its environment or its arguments (`environ`, `cmdline`): the
  *   path the launcher hands the command is `$NAME=<dir>/material-<n>`, and a
- *   child, a grandchild and a daemon it started all keep that.
+ *   child, a grandchild and a daemon it started all keep that,
+ * - the launcher's pid as its process group or session (`stat`, readable for
+ *   every process): the command inherits the launcher's group, and an orphan keeps
+ *   it after the launcher is gone, even when the process cannot be looked into.
+ *   A launcher that was not its group's leader leaves nothing to match.
  *
  * Linux only. It reads what each process points at, never a file's contents,
  * and follows no link (only `readlink`), so it cannot wait on a foreign mount.
  *
  * What it cannot see, and so does not claim to rule out: a process this user may
- * not look into (root's, another user's, one that cannot be dumped; those still
- * show their arguments, which are world-readable), a program that overwrites its
- * own environment and arguments and opens the path from memory, and a process in
- * a pid namespace that is not the caller's or a descendant of it.
+ * not look into (root's, another user's, one that cannot be dumped), unless its
+ * arguments or its group show the use (both world-readable); a program that
+ * overwrites its own environment and arguments and opens the path from memory;
+ * and a process in a pid namespace that is not the caller's or a descendant of it.
  */
 
 /** A name the helper makes, found in any text: the prefix, the pid and the random part. Greedy, so a longer name is never read as a shorter one. */
@@ -51,6 +55,13 @@ export type ProcessScan = {
   unseen: number;
 };
 
+export type ScanTarget = {
+  /** The directory's own name, as it appears under the root. */
+  name: string;
+  /** The launcher's pid, from the name, when the helper put it there. */
+  launcherPid?: number;
+};
+
 export type ScanDeps = {
   /** Where the process table is, so a test can build a small one. */
   procRoot?: string;
@@ -58,6 +69,8 @@ export type ScanDeps = {
   selfPid?: number;
   /** The caller's uid, to tell its own unreadable processes from other users'. */
   uid?: number;
+  /** Set to stop between processes: the run gave up on the scan, and it must not go on reading. */
+  signal?: { cancelled: boolean };
 };
 
 type Access = "gone" | "denied" | "failed";
@@ -69,7 +82,8 @@ function accessOf(error: unknown): Access {
   if (code === "ENOENT" || code === "ESRCH") {
     return "gone";
   }
-  return code === "EACCES" || code === "EPERM" ? "denied" : "failed";
+  // A working directory or descriptor deeper than PATH_MAX cannot be read back, which is no more a failure of the scan than a process it may not look into.
+  return code === "EACCES" || code === "EPERM" || code === "ENAMETOOLONG" ? "denied" : "failed";
 }
 
 function helperNamesIn(text: string, wanted: ReadonlySet<string>, found: Set<string>): void {
@@ -104,9 +118,16 @@ async function readText(file: string): Promise<Read> {
   }
 }
 
+/** The process group and session of a process, from `/proc/<pid>/stat` (`pid (comm) state ppid pgrp session ...`, where comm may hold spaces and parentheses). */
+function groupsOf(stat: string): number[] {
+  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  return [Number(fields[2]), Number(fields[3])].filter((id) => Number.isInteger(id) && id > 1);
+}
+
 async function scanProcess(
   base: string,
   wanted: ReadonlySet<string>,
+  namesByLauncher: ReadonlyMap<number, string[]>,
   scan: ProcessScan,
   failed: { value: boolean },
   ownUid: number | undefined,
@@ -114,6 +135,16 @@ async function scanProcess(
   const cmdline = await readText(path.join(base, "cmdline"));
   if (cmdline.state === "gone") {
     return;
+  }
+  const stat = await readText(path.join(base, "stat"));
+  if (stat.state === "text") {
+    for (const group of groupsOf(stat.text)) {
+      for (const name of namesByLauncher.get(group) ?? []) {
+        scan.inUse.add(name);
+      }
+    }
+  } else if (stat.state === "failed") {
+    failed.value = true;
   }
   let argv: string[] = [];
   if (cmdline.state === "text") {
@@ -174,7 +205,7 @@ async function scanProcess(
 
 /** Looks at every process the caller can see. `inUse` holds each name some process refers to. */
 export async function scanProcessesForMaterialDirs(
-  names: ReadonlySet<string>,
+  targets: readonly ScanTarget[],
   deps: ScanDeps = {},
 ): Promise<ProcessScan> {
   const procRoot = deps.procRoot ?? "/proc";
@@ -190,9 +221,19 @@ export async function scanProcessesForMaterialDirs(
     return scan;
   }
   const failed = { value: false };
+  const names = new Set(targets.map((target) => target.name));
+  const namesByLauncher = new Map<number, string[]>();
+  for (const target of targets) {
+    if (target.launcherPid !== undefined) {
+      namesByLauncher.set(target.launcherPid, [...(namesByLauncher.get(target.launcherPid) ?? []), target.name]);
+    }
+  }
   for (const entry of entries) {
+    if (deps.signal?.cancelled) {
+      return scan;
+    }
     if (/^\d+$/.test(entry) && Number(entry) !== deps.selfPid) {
-      await scanProcess(path.join(procRoot, entry), names, scan, failed, deps.uid);
+      await scanProcess(path.join(procRoot, entry), names, namesByLauncher, scan, failed, deps.uid);
     }
   }
   scan.complete = !failed.value;

@@ -7,7 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { sweepStaleVaultMaterialDirs, type VaultMaterialSweepDeps } from "./material-sweep.js";
+import { scanProcessesForMaterialDirs } from "./material-proc-scan.js";
+import { settleVaultMaterialScans, sweepStaleVaultMaterialDirs, type VaultMaterialSweepDeps } from "./material-sweep.js";
 
 // The helper, and so the sweep, runs on Linux only.
 const linuxOnly = describe.skipIf(process.platform !== "linux");
@@ -60,6 +61,11 @@ type FakeProcess = {
   fds?: string[];
   /** What `/proc/<pid>/exe` points at. */
   exe?: string;
+  /** Its process group and session, as `/proc/<pid>/stat` holds them. */
+  pgrp?: number;
+  session?: number;
+  /** The command name in `stat`, which may hold spaces and parentheses. */
+  comm?: string;
   /** The process is one this user may not look into (a process that cannot be dumped): its descriptors, environment and mappings answer EACCES. */
   hidden?: boolean;
   /** A read of the process fails in a way that is not "not yours" (here, the environment is a directory, EISDIR). */
@@ -75,6 +81,10 @@ function fakeProc(processes: Record<number, FakeProcess>): string {
     const base = path.join(table, pid);
     fs.mkdirSync(base);
     fs.writeFileSync(path.join(base, "cmdline"), (spec.cmdline ?? ["sleep", "1000"]).join("\0"));
+    fs.writeFileSync(
+      path.join(base, "stat"),
+      `${pid} (${spec.comm ?? "sleep"}) S 1 ${spec.pgrp ?? 0} ${spec.session ?? 0} 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 123456 1000000 100\n`,
+    );
     if (spec.broken) {
       fs.mkdirSync(path.join(base, "environ"));
     } else {
@@ -101,7 +111,7 @@ function fakeProc(processes: Record<number, FakeProcess>): string {
 }
 
 function sweep(deps: VaultMaterialSweepDeps = {}) {
-  return sweepStaleVaultMaterialDirs({ roots: [root], isPidAlive: () => false, procRoot: quietProc, ...deps });
+  return sweepStaleVaultMaterialDirs({ roots: [root], isPidAlive: () => false, procRoot: quietProc, env: {}, ...deps });
 }
 
 linuxOnly("sweeping the key files of a launcher that is gone", () => {
@@ -178,7 +188,7 @@ linuxOnly("what the sweep must not touch", () => {
     expect(fs.readFileSync(path.join(target, "material-1"), "utf8")).toBe(SECRET);
   });
 
-  it("does not follow a symlink inside a stale directory, does not rewrite what it points at, and leaves the directory", async () => {
+  it("does not follow a symlink inside a stale directory, leaves what it points at alone, and leaves the directory", async () => {
     const directory = launcherDir(DEAD, {});
     const target = path.join(outside, "precious-file");
     fs.writeFileSync(target, SECRET);
@@ -500,7 +510,7 @@ linuxOnly("when the sweep cannot see every process", () => {
     expect(fs.existsSync(directory)).toBe(true);
   });
 
-  it("deletes nothing when the process table is not read in time, and does not wait on it", async () => {
+  it("deletes nothing when the process table is not read in time, does not wait on it, and does not start a second scan on top of it", async () => {
     const directory = launcherDir(DEAD);
     const procRoot = fakeProc({ 1: {}, 409: {} });
     // A process whose arguments never come: a read of a pipe with no writer waits until someone writes.
@@ -512,6 +522,8 @@ linuxOnly("when the sweep cannot see every process", () => {
     try {
       await expect(sweep({ procRoot, scanDeadlineMs: 150 })).resolves.toEqual(counts({ unverified: 1 }));
       expect(Date.now() - startedAt).toBeLessThan(5_000);
+      // The next run finds the earlier scan still stuck and leaves it alone, so stuck reads cannot pile up on the threads every file read shares.
+      await expect(sweep({ procRoot: quietProc, scanDeadlineMs: 150 })).resolves.toEqual(counts({ unverified: 1 }));
     } finally {
       // Let the stuck read finish, so no thread is left waiting on it. The open of a pipe for writing succeeds once the reader is waiting.
       for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -522,9 +534,108 @@ linuxOnly("when the sweep cannot see every process", () => {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
       }
+      await settleVaultMaterialScans();
     }
 
     expect(fs.existsSync(directory)).toBe(true);
+    // With the stuck scan gone, the next run scans again and removes it.
+    await expect(sweep()).resolves.toEqual(counts({ removed: 1 }));
+  });
+});
+
+linuxOnly("a dead launcher whose command cannot be looked into", () => {
+  // A command that cannot be dumped answers EACCES for its environment and descriptors, but its group and session are readable, and it
+  // inherited the launcher's. The launcher's pid is its group when the launcher led its group, which it does when the shell ran it directly.
+  it.each([
+    ["its process group", { pgrp: 4242 }],
+    ["its session", { session: 4242 }],
+  ])("keeps the directory while a process is in the launcher's %s", async (_which, groups) => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({ 1: {}, 420: groups });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ kept: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+
+  notRoot("keeps it when that process cannot be looked into", async () => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({ 1: {}, 421: { hidden: true, session: 4242 } });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ kept: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+
+  it("reads the group of a process whose name holds spaces and parentheses", async () => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({ 1: {}, 422: { comm: "tmux: server) (x", pgrp: 4242 } });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ kept: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+
+  it("is not kept by a process in some other group, or by a group number that only resembles the pid", async () => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({
+      1: {},
+      423: { pgrp: 5000, session: 5000 },
+      424: { pgrp: 42420, session: 424 },
+    });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ removed: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(false);
+  });
+
+  it("does not use groups for a directory with no pid in its name, which has no launcher pid to match", async () => {
+    const directory = launcherDir(".player-one-vault-materials-381274619");
+    const procRoot = fakeProc({ 1: {}, 425: { pgrp: 381274619, session: 381274619 } });
+
+    await expect(sweep({ procRoot, nowMs: Date.now() + 2 * 24 * 60 * 60_000 })).resolves.toEqual(
+      counts({ removed: 1 }),
+    );
+
+    expect(fs.existsSync(directory)).toBe(false);
+  });
+});
+
+linuxOnly("the process scan on its own", () => {
+  const target = [{ name: DEAD, launcherPid: 4242 }];
+
+  it("is complete over a table with a process that went away while it was read", async () => {
+    const procRoot = fakeProc({ 1: {}, 430: {} });
+    // A process that is gone has nothing in it: the entry is there, the files are not.
+    fs.rmSync(path.join(procRoot, "430", "cmdline"));
+
+    const scan = await scanProcessesForMaterialDirs(target, { procRoot });
+
+    expect(scan).toMatchObject({ complete: true, fileLauncherRunning: false, unseen: 0 });
+    expect(scan.inUse.size).toBe(0);
+  });
+
+  notRoot("counts the processes of the caller's own user it may not look into, and only those", async () => {
+    const procRoot = fakeProc({ 1: {}, 431: { hidden: true }, 432: {} });
+    const mine = process.getuid?.() ?? 0;
+
+    await expect(scanProcessesForMaterialDirs(target, { procRoot, uid: mine })).resolves.toMatchObject({
+      complete: true,
+      unseen: 1,
+    });
+    await expect(scanProcessesForMaterialDirs(target, { procRoot, uid: mine + 1 })).resolves.toMatchObject({
+      complete: true,
+      unseen: 0,
+    });
+  });
+
+  it("stops reading when it is told to, and says it is not complete", async () => {
+    const procRoot = fakeProc({ 1: {}, 433: { environ: [`KEY_FILE=${root}/${DEAD}/material-1`] } });
+
+    const scan = await scanProcessesForMaterialDirs(target, { procRoot, signal: { cancelled: true } });
+
+    expect(scan.complete).toBe(false);
+    expect(scan.inUse.size).toBe(0);
   });
 });
 
@@ -639,7 +750,9 @@ linuxOnly("the switch that turns the sweep off", () => {
     const previous = process.env.PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP;
     process.env.PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP = "1";
     try {
-      await expect(sweep()).resolves.toEqual(counts({}));
+      await expect(
+        sweepStaleVaultMaterialDirs({ roots: [root], isPidAlive: () => false, procRoot: quietProc }),
+      ).resolves.toEqual(counts({}));
       expect(fs.existsSync(directory)).toBe(true);
     } finally {
       if (previous === undefined) {
