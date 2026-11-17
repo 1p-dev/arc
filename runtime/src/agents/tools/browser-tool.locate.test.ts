@@ -1202,7 +1202,7 @@ describe("a step the browser cut off (a password manager's frame took the tab)",
     expect(s.acts).toEqual(["type e10", "type e30"]);
     expect(s.asked, "typing is idempotent, so no question is asked").toEqual([]);
     const text = textOf(result);
-    expect(text).toMatch(/cut Player One off during this step/);
+    expect(text).toMatch(/cut Arc off during this step/);
     expect(result.details).toMatchObject({
       ok: true,
       steps: [{ outcome: "acted", ref: "e30", retriedAfterCutOff: true }],
@@ -1221,7 +1221,7 @@ describe("a step the browser cut off (a password manager's frame took the tab)",
     expect(s.acts).toEqual(["type e10", "type e30", "type e30"]);
     const text = textOf(result);
     expect(text).toContain("SIDEKICK_REOBSERVE_REQUIRED");
-    expect(text).toMatch(/cut Player One off again after 3 runs of this step, so it was not run again/);
+    expect(text).toMatch(/cut Arc off again after 3 runs of this step, so it was not run again/);
     expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed" }] });
   });
 

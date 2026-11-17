@@ -226,7 +226,7 @@ describe("what a channel cannot answer", () => {
     expect(projectCard(card)).toEqual({
       kind: "link",
       reason: "secret",
-      text: "**Connect Stripe**\n\nPaste the secret key.\n\n🔐 → Player One",
+      text: "**Connect Stripe**\n\nPaste the secret key.\n\n🔐 → Arc",
     });
     expect(cardPressAt(card, 0)).toBeNull();
   });
@@ -262,7 +262,7 @@ describe("what a channel cannot answer", () => {
     expect(projectCard(card)).toEqual({
       kind: "link",
       reason: "secret",
-      text: "**Deploy key**\n\nAdd the deploy key.\n\n🔐 → Player One",
+      text: "**Deploy key**\n\nAdd the deploy key.\n\n🔐 → Arc",
     });
     expect(cardPressAt(card, 0)).toBeNull();
   });

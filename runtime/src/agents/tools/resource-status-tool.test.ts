@@ -155,7 +155,7 @@ describe("resource status gateway memory attribution", () => {
     expect(readGatewayMemoryPayload()).toBeUndefined();
   });
 
-  it("tells the caller that shedding agent work cannot reclaim Player One's own memory", () => {
+  it("tells the caller that shedding agent work cannot reclaim Arc's own memory", () => {
     const base = withGateway();
     setResourceMonitorSnapshotForTests({
       ...base,
@@ -164,7 +164,7 @@ describe("resource status gateway memory attribution", () => {
     });
 
     const recommendation = (buildResourceStatusPayload(Date.now()) as { recommendation: string }).recommendation;
-    expect(recommendation).toContain("Player One itself");
+    expect(recommendation).toContain("Arc itself");
     expect(recommendation).toContain("will not reclaim it");
   });
 
@@ -177,7 +177,7 @@ describe("resource status gateway memory attribution", () => {
 
     const recommendation = (buildResourceStatusPayload(Date.now()) as { recommendation: string }).recommendation;
     expect(recommendation).toContain("chrome");
-    expect(recommendation).not.toContain("Player One itself");
+    expect(recommendation).not.toContain("Arc itself");
   });
 });
 
