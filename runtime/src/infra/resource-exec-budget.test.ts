@@ -175,7 +175,7 @@ describe("exec memory admission", () => {
     expect(memory.allowed).toBe(false);
     if (!memory.allowed) {
       expect(memory.reason).toContain("working set 5632 MiB of the 6144 MiB this instance can use");
-      expect(memory.reason).toContain("1536 MiB kept back for Player One itself");
+      expect(memory.reason).toContain("1536 MiB kept back for Arc itself");
       expect(memory.reason).toContain("real memory in use, not a reservation");
       expect(memory.reason).toContain("resource-guard");
       expect(memory.reason).not.toContain("heal-exec-reservation");
@@ -261,7 +261,7 @@ describe("exec memory admission", () => {
     expect(!admission.allowed && admission.reason).not.toContain("384 MiB command minimum");
   });
 
-  it("reserves 25% or 1 GiB for Player One and never inflates unsafe headroom to the floor", () => {
+  it("reserves 25% or 1 GiB for Arc and never inflates unsafe headroom to the floor", () => {
     const exactFloor = decide({ containerWorkingSetBytes: 4 * GIB });
     expect(exactFloor.allowed && exactFloor.budget?.memoryLimitBytes).toBe(512 * MIB);
 
