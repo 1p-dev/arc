@@ -1,5 +1,5 @@
 /**
- * Read one pinned file for the model, inside the session's workspace.
+ * Read one pinned file for the model, inside the session's workspace (or its project's).
  *
  * A pinned file is agent-writable (any session in the workspace can edit,
  * link, replace or grow it), so the read takes the same guards every
@@ -126,10 +126,32 @@ async function readAtMost(handle: FileHandle, limit: number): Promise<Buffer> {
  * (`session-pins.ts`), never a file left out.
  */
 export async function loadPinnedFiles(
-  params: { root: string; pins: readonly string[] },
+  params: { root: string; also?: readonly string[]; pins: readonly string[] },
   deps: PinnedFileReadDeps = {},
 ): Promise<PinnedFileRead[]> {
-  return await Promise.all(params.pins.map((pin) => readPinnedFile({ root: params.root, pin }, deps)));
+  const roots = [params.root, ...(params.also ?? [])];
+  return await Promise.all(params.pins.map((pin) => readFromFirstRootWithIt(roots, pin, deps)));
+}
+
+/**
+ * A pin is read from the first workspace that has it. Only "missing" goes on
+ * to the next: a link, a protected file or a file too large is the answer
+ * where it is found, so no workspace's refusal is read round by a later one.
+ */
+async function readFromFirstRootWithIt(
+  roots: readonly string[],
+  pin: string,
+  deps: PinnedFileReadDeps,
+): Promise<PinnedFileRead> {
+  let missing: PinnedFileRead | undefined;
+  for (const root of roots) {
+    const read = await readPinnedFile({ root, pin }, deps);
+    if (read.ok || read.failure !== "missing") {
+      return read;
+    }
+    missing ??= read;
+  }
+  return missing ?? { pin, ok: false, failure: "missing" };
 }
 
 /**

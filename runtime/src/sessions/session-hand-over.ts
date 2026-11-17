@@ -106,9 +106,9 @@ export function isEmptyHandOver(handOver: SessionHandOver): boolean {
 export const HAND_OVER_LEFT_UNDONE = "No session was created.";
 
 const FAILURE_WORDS: Record<PinnedFileFailure, string> = {
-  missing: "is not in the session's workspace",
+  missing: "is not in the session's workspace or its project's workspace",
   refused:
-    "cannot be pinned: it must be a regular file inside the session's workspace, not a link, and not a protected file",
+    "cannot be pinned: it must be a regular file inside the session's workspace or its project's workspace, not a link, and not a protected file",
   "too-large": `is larger than ${MAX_PIN_BYTES} bytes, more than a pin can hold`,
   "not-text": "is not UTF-8 text",
 };
@@ -142,7 +142,7 @@ export async function checkPinnedFiles(params: {
   if (!root.ok) {
     return { ok: false, message: pinnedFilesRootRefusal(root.reason) };
   }
-  const reads = await loadPinnedFiles({ root: root.root, pins: params.pins });
+  const reads = await loadPinnedFiles({ root: root.root, also: root.also, pins: params.pins });
   const failed = reads.flatMap((read) =>
     read.ok ? [] : [`${JSON.stringify(read.pin)} ${FAILURE_WORDS[read.failure]}`],
   );

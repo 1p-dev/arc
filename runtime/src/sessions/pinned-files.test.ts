@@ -157,7 +157,9 @@ describe("workspaceRelativePin: a full path inside the workspace is the same pin
   ])("an absolute path to %s is refused as outside, with what to do", (_case, pin) => {
     expect(workspaceRelativePin(pin, root)).toEqual({
       ok: false,
-      refusal: "is absolute and outside the session's workspace: name it relative to the workspace",
+      outside: true,
+      refusal:
+        "is absolute and outside the session's workspace and its project's workspace: name it relative to the workspace",
     });
   });
 

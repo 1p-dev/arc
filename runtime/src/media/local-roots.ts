@@ -45,6 +45,8 @@ export type SessionMediaLocalRoots = {
   workspaceDir?: string;
   /** The project's default workspace, when the session may read there. */
   projectWorkspaceDir?: string;
+  /** The agent's own workspace, which a spawned helper's inherited one overrides: where it is even in a project chat. */
+  agentWorkspaceDir?: string;
 };
 
 /**
@@ -103,7 +105,7 @@ export function resolveSessionMediaLocalRoots(params: {
       roots.push(dir);
     }
   }
-  return { roots, workspaceDir: projectWorkspaceDir ?? agentWorkspaceDir, projectWorkspaceDir };
+  return { roots, workspaceDir: projectWorkspaceDir ?? agentWorkspaceDir, projectWorkspaceDir, agentWorkspaceDir };
 }
 
 /** A workspace that cannot be resolved costs the caller that root, never its others. */

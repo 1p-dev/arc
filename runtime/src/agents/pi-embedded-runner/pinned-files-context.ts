@@ -156,7 +156,7 @@ export async function preparePinnedFiles(params: {
       root = { ok: false, reason: "no-workspace" };
     }
     if (root.ok) {
-      for (const read of await loadPinnedFiles({ root: root.root, pins: paths })) {
+      for (const read of await loadPinnedFiles({ root: root.root, also: root.also, pins: paths })) {
         reads.set(read.pin, read);
       }
     }

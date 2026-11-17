@@ -93,11 +93,11 @@ describe("checkPinnedFiles: a file that cannot be read is refused visibly", () =
   });
 
   it.each([
-    ["missing", "NOPE.md", "is not in the session's workspace"],
+    ["missing", "NOPE.md", "is not in the session's workspace or its project's workspace"],
     [
       "a link",
       "LINK.md",
-      "cannot be pinned: it must be a regular file inside the session's workspace, not a link, and not a protected file",
+      "cannot be pinned: it must be a regular file inside the session's workspace or its project's workspace, not a link, and not a protected file",
     ],
     ["past the process bound", "BIG.md", `is larger than ${MAX_PIN_BYTES} bytes, more than a pin can hold`],
   ])("refuses a file that is %s, naming it", async (_case, pin, words) => {
@@ -121,6 +121,28 @@ describe("checkPinnedFiles: a file that cannot be read is refused visibly", () =
   // Operator, 2026-11-10: no refusal on size; past 64 KB together is a warning.
   it("passes files that each fit, however large they are together", async () => {
     expect(await check(["HALF-A.md", "HALF-B.md"])).toMatchObject({ ok: true });
+  });
+
+  it("reads a file from the session's project's workspace when its own has none", async () => {
+    const project = await fs.realpath(await fs.mkdtemp(join(tmpdir(), "session-hand-over-project-")));
+    try {
+      await fs.writeFile(join(project, "ARC.md"), "The arc.\n");
+      rootMock.mockReturnValue({ ok: true, root: workspace, also: [project] });
+
+      expect(await check(["DIRECTIVE.md", "ARC.md"])).toMatchObject({
+        ok: true,
+        bytes: new Map([
+          ["DIRECTIVE.md", 9],
+          ["ARC.md", 9],
+        ]),
+      });
+      expect(await check(["NOPE.md"])).toEqual({
+        ok: false,
+        message: `"NOPE.md" is not in the session's workspace or its project's workspace.`,
+      });
+    } finally {
+      await fs.rm(project, { recursive: true, force: true });
+    }
   });
 
   it("resolves the root with the entry's inherited workspace", async () => {

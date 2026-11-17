@@ -144,6 +144,77 @@ describe("pins.add, pins.list and pins.remove", () => {
     expect(loadSessionEntry(WORKER).entry?.pins).toBeUndefined();
   });
 
+  // Skills run A2 (2026-11-17): the arc's folder is in the project's workspace, and the chat's own is another.
+  describe("a file in the project's workspace, beside the session's own", () => {
+    const projectDir = () => path.join(tempRoot, "project-workspace");
+
+    beforeEach(() => {
+      fs.mkdirSync(path.join(projectDir(), "choir-arc"), { recursive: true });
+      fs.writeFileSync(path.join(projectDir(), "choir-arc", "ARC.md"), "The arc.\n");
+      fs.mkdirSync(path.join(tempRoot, "another-project"), { recursive: true });
+      fs.writeFileSync(path.join(tempRoot, "another-project", "SECRET.md"), "Not this project's.\n");
+      fs.symlinkSync(
+        path.join(tempRoot, "another-project", "SECRET.md"),
+        path.join(projectDir(), "choir-arc", "LINK.md"),
+      );
+      rootMock.mockReturnValue({ ok: true, root: path.join(tempRoot, "workspace"), also: [projectDir()] });
+    });
+
+    it("pins, by its relative path or its full path, as one pin", async () => {
+      const relative = await call(M.add, { sessionKey: WORKER, kind: "file", value: "choir-arc/ARC.md" });
+      expect(relative.result).toMatchObject({ ok: true, pin: { kind: "file", value: "choir-arc/ARC.md" } });
+
+      const full = await call(M.add, {
+        sessionKey: WORKER,
+        kind: "file",
+        value: path.join(projectDir(), "choir-arc", "ARC.md"),
+      });
+      expect(full.result).toMatchObject({ ok: true, alreadyPinned: true });
+      expect(loadSessionEntry(WORKER).entry?.pins).toHaveLength(1);
+    });
+
+    it("a file in another project's workspace is refused", async () => {
+      const refused = await call(M.add, {
+        sessionKey: WORKER,
+        kind: "file",
+        value: path.join(tempRoot, "another-project", "SECRET.md"),
+      });
+      expect(refused.result).toMatchObject({
+        ok: false,
+        code: "refused",
+        message: expect.stringContaining("outside the session's workspace and its project's workspace"),
+      });
+      expect(loadSessionEntry(WORKER).entry?.pins).toBeUndefined();
+    });
+
+    it("a full path whose name the session's own workspace also has is refused, not stored as that other file", async () => {
+      fs.mkdirSync(path.join(tempRoot, "workspace", "choir-arc"), { recursive: true });
+      fs.writeFileSync(path.join(tempRoot, "workspace", "choir-arc", "ARC.md"), "Not the arc.\n");
+      // The project's is the first workspace here, so the one the name would be read from is the session's own.
+      rootMock.mockReturnValue({ ok: true, root: projectDir(), also: [path.join(tempRoot, "workspace")] });
+      const refused = await call(M.add, {
+        sessionKey: WORKER,
+        kind: "file",
+        value: path.join(tempRoot, "workspace", "choir-arc", "ARC.md"),
+      });
+
+      expect(refused.result).toMatchObject({
+        ok: false,
+        message: expect.stringContaining("has the same name as a file in the session's other workspace"),
+      });
+      expect(loadSessionEntry(WORKER).entry?.pins).toBeUndefined();
+    });
+
+    it("a link is refused", async () => {
+      const refused = await call(M.add, { sessionKey: WORKER, kind: "file", value: "choir-arc/LINK.md" });
+      expect(refused.result).toMatchObject({
+        ok: false,
+        message: expect.stringContaining("not a link, and not a protected file"),
+      });
+      expect(loadSessionEntry(WORKER).entry?.pins).toBeUndefined();
+    });
+  });
+
   it("a refusal is an answer with its message", async () => {
     const refused = await call(M.add, { sessionKey: WORKER, kind: "file", value: "../outside.md" });
     expect(refused.result).toMatchObject({ ok: false, code: "refused" });

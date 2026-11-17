@@ -185,6 +185,24 @@ describe("the pinned-files text", () => {
     expect(text).toContain("could not be read this time");
   });
 
+  // Skills run A2 (2026-11-17): a pin in the chat's project's workspace is delivered, as one in its own is.
+  it("reads a file from the project's workspace when the session's own has none, and still names one neither has", async () => {
+    const project = await fs.mkdtemp(join(tmpdir(), "pinned-files-project-"));
+    try {
+      await fs.mkdir(join(project, "choir-arc"));
+      await fs.writeFile(join(project, "choir-arc", "ARC.md"), "The arc, in the project.");
+      rootMock.mockReturnValue({ ok: true, root: workspace, also: [project] });
+
+      const text = await textFor([file("choir-arc/ARC.md"), file("choir-arc/GONE.md")]);
+      expect(text).toContain(
+        '<pinned-file path="choir-arc/ARC.md" by="your manager">\nThe arc, in the project.\n</pinned-file>',
+      );
+      expect(text).toContain('<pinned-file path="choir-arc/GONE.md" by="your manager" unreadable="missing" />');
+    } finally {
+      await fs.rm(project, { recursive: true, force: true });
+    }
+  });
+
   it("says nothing about unreadable files when every file read", async () => {
     expect(await textFor([file("arc/TONE.md")])).not.toContain("unreadable");
   });

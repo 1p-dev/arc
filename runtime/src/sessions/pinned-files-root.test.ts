@@ -38,3 +38,38 @@ describe("resolvePinnedFilesRoot: pins resolve in the session's own workspace", 
     expect(resolvePinnedFilesRoot({ sessionKey })).toEqual({ ok: false, reason: "no-workspace" });
   });
 });
+
+// Skills run A2: the management chat's own workspace is not its project's, and a
+// pin may be in either.
+describe("resolvePinnedFilesRoot: a pin may be in the session's own workspace or its project's", () => {
+  it("in a project chat, the project's workspace first and the agent's own after it", () => {
+    rootsMock.mockReturnValue({
+      roots: ["/tmp"],
+      workspaceDir: "/ws/project",
+      projectWorkspaceDir: "/ws/project",
+      agentWorkspaceDir: "/ws/main",
+    });
+    expect(resolvePinnedFilesRoot({ sessionKey })).toEqual({ ok: true, root: "/ws/project", also: ["/ws/main"] });
+  });
+
+  it("a jailed agent's chat has no project workspace to pin from, as the media roots leave it out", () => {
+    rootsMock.mockReturnValue({ roots: ["/tmp"], workspaceDir: "/ws/main", agentWorkspaceDir: "/ws/main" });
+    expect(resolvePinnedFilesRoot({ sessionKey })).toEqual({ ok: true, root: "/ws/main" });
+  });
+
+  it("a chat in no project has the one workspace", () => {
+    rootsMock.mockReturnValue({ roots: ["/tmp"], workspaceDir: "/ws/main", agentWorkspaceDir: "/ws/main" });
+    expect(resolvePinnedFilesRoot({ sessionKey })).toEqual({ ok: true, root: "/ws/main" });
+  });
+
+  it("a sandboxed session has neither, and the host workspaces are not even looked up", () => {
+    sandboxMock.mockReturnValue({ sandboxed: true });
+    expect(resolvePinnedFilesRoot({ sessionKey })).toEqual({ ok: false, reason: "sandboxed" });
+    expect(rootsMock).not.toHaveBeenCalled();
+  });
+
+  it("an agent with no local resources has neither, though its chat is filed in a project", () => {
+    rootsMock.mockReturnValue({ roots: ["/tmp"] });
+    expect(resolvePinnedFilesRoot({ sessionKey })).toEqual({ ok: false, reason: "no-workspace" });
+  });
+});

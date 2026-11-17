@@ -244,7 +244,7 @@ describe("teammate start's hand-over", () => {
 
     expect(applied).toEqual({
       ok: false,
-      message: `"arc/GONE.md" is not in the session's workspace. No session was created.`,
+      message: `"arc/GONE.md" is not in the session's workspace or its project's workspace. No session was created.`,
     });
   });
 
@@ -304,7 +304,7 @@ describe("teammate start's hand-over", () => {
 
       expect(applied).toEqual({
         ok: false,
-        message: `${JSON.stringify(outside)} is absolute and outside the session's workspace: name it relative to the workspace. No session was created.`,
+        message: `${JSON.stringify(outside)} is absolute and outside the session's workspace and its project's workspace: name it relative to the workspace. No session was created.`,
       });
       expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
     });
@@ -362,6 +362,64 @@ describe("teammate start's hand-over", () => {
       const applied = await handOver({ pinnedFiles: [full("arc", "DIRECTIVE.md")] });
 
       expect(!applied.ok && applied.message).toContain("the session has no workspace");
+    });
+  });
+
+  // Skills run A2 (2026-11-17): a management chat's own workspace is not its project's, and the arc's folder is in
+  // the project's. A start pins from either, by the relative or the full path, and from nothing else.
+  describe("a file in the project's workspace, beside the session's own", () => {
+    const projectDir = () => path.join(tempRoot, "project-workspace");
+    const elsewhereDir = () => path.join(tempRoot, "another-project-workspace");
+
+    async function inAProject() {
+      await setUp();
+      fs.mkdirSync(path.join(projectDir(), "choir-arc"), { recursive: true });
+      fs.writeFileSync(path.join(projectDir(), "choir-arc", "ARC.md"), "The arc.\n");
+      fs.mkdirSync(path.join(elsewhereDir(), "choir-arc"), { recursive: true });
+      fs.writeFileSync(path.join(elsewhereDir(), "choir-arc", "SECRET.md"), "Not this project's.\n");
+      fs.symlinkSync(
+        path.join(elsewhereDir(), "choir-arc", "SECRET.md"),
+        path.join(projectDir(), "choir-arc", "LINK.md"),
+      );
+      rootMock.mockReturnValue({ ok: true, root: path.join(tempRoot, "workspace"), also: [projectDir()] });
+    }
+
+    it("pins by its relative path, and is read from there", async () => {
+      await inAProject();
+      expect(await handOver({ pinnedFiles: ["choir-arc/ARC.md"] })).toEqual({ ok: true });
+
+      const entry = loadSessionEntry(NEW).entry;
+      expect(entry?.pins?.map((pin) => pin.value)).toEqual(["choir-arc/ARC.md"]);
+      expect((await preparePinnedFiles({ cfg, sessionKey: NEW, entry }))?.text).toContain("The arc.");
+    });
+
+    it("pins by its full path, stored in the relative form", async () => {
+      await inAProject();
+      expect(await handOver({ pinnedFiles: [path.join(projectDir(), "choir-arc", "ARC.md")] })).toEqual({ ok: true });
+
+      expect(loadSessionEntry(NEW).entry?.pins?.map((pin) => pin.value)).toEqual(["choir-arc/ARC.md"]);
+    });
+
+    it("a file in another project's workspace is refused, by either name, and nothing is pinned", async () => {
+      await inAProject();
+      const byFullPath = await handOver({ pinnedFiles: [path.join(elsewhereDir(), "choir-arc", "SECRET.md")] });
+      const byRelativePath = await handOver({ pinnedFiles: ["choir-arc/SECRET.md"] });
+
+      expect(!byFullPath.ok && byFullPath.message).toContain(
+        "outside the session's workspace and its project's workspace",
+      );
+      expect(!byRelativePath.ok && byRelativePath.message).toContain(
+        "is not in the session's workspace or its project's workspace",
+      );
+      expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
+    });
+
+    it("a link in the project's workspace is refused, though what it points at exists", async () => {
+      await inAProject();
+      const applied = await handOver({ pinnedFiles: ["choir-arc/LINK.md"] });
+
+      expect(!applied.ok && applied.message).toContain("not a link, and not a protected file");
+      expect(loadSessionEntry(NEW).entry?.pins).toBeUndefined();
     });
   });
 

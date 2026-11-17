@@ -3,12 +3,14 @@
  * session at all, their sizes as delivery reads them, and their writes to
  * the session's `pins`.
  */
+import fs from "node:fs";
+import path from "node:path";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { resolveSessionModelRef } from "../../gateway/session-utils.js";
 import { isAcpSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolvePinnedFilesRoot } from "../../sessions/pinned-files-root.js";
-import { isAbsolutePin, workspaceRelativePin } from "../../sessions/pinned-files.js";
+import { isAbsolutePin, type WorkspacePin, workspaceRelativePin } from "../../sessions/pinned-files.js";
 import { pinnedFilesRootRefusal } from "../../sessions/session-hand-over.js";
 import {
   isDeliveredPin,
@@ -42,12 +44,23 @@ export function deliveryRefusal(cfg: PlayerOneConfig, sessionKey: string, entry:
     : undefined;
 }
 
+/** Is there anything at `relative` in the workspace `root`, a link included? */
+function existsAt(root: string, relative: string): boolean {
+  try {
+    fs.lstatSync(path.join(root, relative));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The files and texts as they are stored: a file named by an absolute path
  * inside the session's workspace in its relative form, which is what skills
  * that write files by full path make a session pin. One outside the workspace
  * is refused, naming it. A session with no workspace to read from is refused
- * only when a path needs one.
+ * only when a path needs one. Inside either of the session's two workspaces,
+ * its own or its chat's project's, is inside.
  */
 export function placeFilePins(
   ctx: PinContext,
@@ -65,9 +78,26 @@ export function placeFilePins(
   if (!root.ok) {
     return { ok: false, message: pinnedFilesRootRefusal(root.reason) };
   }
+  // Inside either of the session's workspaces, its own or its project's: the first that holds the path.
+  const roots = [root.root, ...(root.also ?? [])];
+  const judge = (value: string): WorkspacePin => {
+    const judged = roots.map((workspace) => workspaceRelativePin(value, workspace));
+    const at = judged.findIndex((one) => one.ok);
+    const hit = judged[at];
+    // A relative pin is read from the first workspace that has the name, so one that an earlier workspace also
+    // has would be another file than the one named: refused, not stored as that other file.
+    if (hit?.ok && roots.slice(0, at).some((earlier) => existsAt(earlier, hit.pin))) {
+      return {
+        ok: false,
+        refusal:
+          "has the same name as a file in the session's other workspace, which a pin by that name would read instead",
+      };
+    }
+    return hit ?? judged.find((one) => !one.ok && !one.outside) ?? judged[0];
+  };
   const placed: DeliveredItem[] = [];
   for (const item of items) {
-    const file = item.kind === "file" ? workspaceRelativePin(item.value, root.root) : undefined;
+    const file = item.kind === "file" ? judge(item.value) : undefined;
     if (file && !file.ok) {
       return { ok: false, message: `${JSON.stringify(item.value.slice(0, 80))} ${file.refusal}.` };
     }

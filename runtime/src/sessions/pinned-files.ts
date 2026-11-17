@@ -132,7 +132,7 @@ function absolutePinRefusal(pin: string): string | undefined {
   return hasUnsafeSegment(pin.split(/[\\/]/).slice(1)) ? UNSAFE_SEGMENT : undefined;
 }
 
-export type WorkspacePin = { ok: true; pin: string } | { ok: false; refusal: string };
+export type WorkspacePin = { ok: true; pin: string } | { ok: false; refusal: string; outside?: true };
 
 /**
  * A pin in its stored form: a relative path is as written, and an absolute one
@@ -154,7 +154,12 @@ export function workspaceRelativePin(pin: string, root: string): WorkspacePin {
   // A drive path on a host with no drives names nothing here.
   const within = path.isAbsolute(pin) ? relativeWithin(root, pin) : null;
   if (within === null) {
-    return { ok: false, refusal: "is absolute and outside the session's workspace: name it relative to the workspace" };
+    return {
+      ok: false,
+      outside: true,
+      refusal:
+        "is absolute and outside the session's workspace and its project's workspace: name it relative to the workspace",
+    };
   }
   if (within === "") {
     return { ok: false, refusal: "is the workspace itself: name a file in it" };
