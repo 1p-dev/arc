@@ -922,7 +922,8 @@ export default function Jobs() {
   if (activeTab === "Team") {
     return (
       <div className="absolute inset-0 flex flex-col">
-        <div className="shrink-0 bg-background">
+        {/* The page's first header row, outside PageShell here, so it asks for the corner-clearing end gutter. */}
+        <div data-first-header-row className="shrink-0 bg-background">
           {stickyHeader}
         </div>
         <div className="flex-1 min-h-0">

@@ -421,8 +421,10 @@
      (--shell-corner-w, written on the page column by the corner, which counts the 12px inset) plus a 12px gap, the
      gap the bell alone always had, so refresh, add, a kebab or a destructive action at the row's end is never under
      either icon. The padding sits on the strip itself, which keeps its card and its border to the column's edge. The
-     corner writes nothing on a phone, where it stands in the frame's own top row, so there it is the gutter. */
-  [data-page-shell-sticky-header] {
+     corner writes nothing on a phone, where it stands in the frame's own top row, so there it is the gutter. A page that
+     draws its first header row outside PageShell (the job's Team tab) marks it `data-first-header-row` to get the same. */
+  [data-page-shell-sticky-header],
+  [data-first-header-row] {
     --page-gutter-end: max(var(--page-gutter), calc(var(--shell-corner-w, 0px) + 0.75rem));
   }
 

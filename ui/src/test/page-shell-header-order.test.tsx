@@ -45,11 +45,13 @@ describe("PageShell sticky header and the floating corner", () => {
     expect(inset).toBe(12);
     expect(read("components/shell/ShellCorner.tsx")).toContain('style.setProperty("--shell-corner-w"');
     const css = read("index.css");
-    expect(css).toMatch(/\[data-page-shell-sticky-header\] \{\s*--page-gutter-end: max\(var\(--page-gutter\), calc\(var\(--shell-corner-w, 0px\) \+ 0\.75rem\)\);/);
+    expect(css).toMatch(/\[data-page-shell-sticky-header\],\s*\[data-first-header-row\] \{\s*--page-gutter-end: max\(var\(--page-gutter\), calc\(var\(--shell-corner-w, 0px\) \+ 0\.75rem\)\);/);
     // Outside the band it is the gutter, so a strip in a dialog or a panel is unchanged.
     expect(css).toMatch(/--page-gutter-end: var\(--page-gutter\);/);
     expect(read("components/ui/responsive-tab-header.tsx")).toContain("pl-[var(--page-gutter)] pr-[var(--page-gutter-end)]");
     expect(read("components/PageShell.tsx")).toContain("pl-[var(--page-gutter)] pr-[var(--page-gutter-end)]");
+    // A first row drawn outside PageShell asks for the same by marking itself (the job's Team tab).
+    expect(read("pages/Jobs.tsx")).toContain("<div data-first-header-row ");
   });
 });
 
