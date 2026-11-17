@@ -87,6 +87,7 @@ import { useAddExisting } from "@/components/projects/AddExistingSheet";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { ConnectedMemoryCard } from "@/components/memory-providers/ConnectedMemoryCard";
 import { ConnectedMemoryManager } from "@/components/memory-providers/ConnectedMemories";
+import { CopySpaceAction } from "@/components/memory-providers/copy/CopySpaceAction";
 import { MemorySpaceFilters } from "@/components/memory-providers/MemorySpaceFilters";
 import { CHIP_BASE, CHIP_OUTLINE } from "@/components/chat/model-picker/pickerStyles";
 import { SpaceKindChip } from "@/components/memory-providers/SpaceKindChip";
@@ -2316,9 +2317,12 @@ function MemoryDetailContent({
               </div>
             </div>
           </div>
-          <Button variant="destructive" size="sm" onClick={() => setRemoveOpen(true)} className="shrink-0 self-start">
-            <Trash2 className="w-4 h-4 mr-2" /> Remove
-          </Button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2 self-start">
+            <CopySpaceAction slug={detail.slug} name={detail.title ?? detail.slug} />
+            <Button variant="destructive" size="sm" onClick={() => setRemoveOpen(true)} className="shrink-0 [@media(pointer:coarse)]:min-h-11">
+              <Trash2 className="w-4 h-4 mr-2" /> Remove
+            </Button>
+          </div>
         </div>
       </Card>
 
