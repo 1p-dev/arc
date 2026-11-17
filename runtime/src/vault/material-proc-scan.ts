@@ -17,28 +17,29 @@ import path from "node:path";
  *   path the launcher hands the command is `$NAME=<dir>/material-<n>`, and a
  *   child, a grandchild and a daemon it started all keep that.
  *
- * Linux only, and it never reads a file's contents, only what each process
- * points at.
+ * Linux only. It reads what each process points at, never a file's contents,
+ * and follows no link (only `readlink`), so it cannot wait on a foreign mount.
+ *
+ * What it cannot see, and so does not claim to rule out: a process this user may
+ * not look into (root's, another user's, one that cannot be dumped; those still
+ * show their arguments, which are world-readable), a program that overwrites its
+ * own environment and arguments and opens the path from memory, and a process in
+ * a pid namespace that is not the caller's or a descendant of it.
  */
 
 /** A name the helper makes, found in any text: the prefix, the pid and the random part. Greedy, so a longer name is never read as a shorter one. */
 const HELPER_NAME_IN_TEXT = /\.player-one-vault-materials-\d+(?:-\d+)?/g;
 
-export type ScanTarget = {
-  /** The directory's own name, as it appears under the root. */
-  name: string;
-  /** `device:inode` of the directory and of every file in it, to know them under any path. */
-  identities: ReadonlySet<string>;
-};
-
 export type ProcessScan = {
   /**
    * False when the process table could not be read in full: `/proc` is missing,
-   * or it hides other users' processes (`hidepid`), so pid 1 is not visible. A
-   * scan that is not complete proves nothing, and nothing may be deleted on it.
+   * it hides other users' processes (`hidepid`, where pid 1 cannot be read), or
+   * a read failed in a way that is not "that process is not mine to look at"
+   * (out of descriptors, an I/O error). A scan that is not complete proves
+   * nothing, and nothing may be deleted on it.
    */
   complete: boolean;
-  /** Names of the target directories some process refers to. */
+  /** Names of the directories some process refers to. */
   inUse: Set<string>;
   /**
    * A `player-one-vault file` launcher is running. A directory made by a helper
@@ -46,7 +47,7 @@ export type ProcessScan = {
    * so any such launcher keeps all of them.
    */
   fileLauncherRunning: boolean;
-  /** Processes of this user whose descriptors and environment it may not read (a process that cannot be dumped). Reported, not guessed at. */
+  /** Processes of the caller's own user whose descriptors or environment it may not read (a process that cannot be dumped). */
   unseen: number;
 };
 
@@ -55,18 +56,20 @@ export type ScanDeps = {
   procRoot?: string;
   /** Skipped: the sweep's own process holds the directories open while it works. */
   selfPid?: number;
+  /** The caller's uid, to tell its own unreadable processes from other users'. */
+  uid?: number;
 };
 
-function errorCode(error: unknown): string | undefined {
-  return typeof error === "object" && error !== null && "code" in error
-    ? String((error as { code: unknown }).code)
-    : undefined;
-}
+type Access = "gone" | "denied" | "failed";
 
-/** The process went away while it was being read, which is not a process that hides anything. */
-function vanished(error: unknown): boolean {
-  const code = errorCode(error);
-  return code === "ENOENT" || code === "ESRCH";
+/** What an error from reading a process means: it went away, it is not ours to look at, or the read itself failed. */
+function accessOf(error: unknown): Access {
+  const code =
+    typeof error === "object" && error !== null && "code" in error ? String((error as { code: unknown }).code) : "";
+  if (code === "ENOENT" || code === "ESRCH") {
+    return "gone";
+  }
+  return code === "EACCES" || code === "EPERM" ? "denied" : "failed";
 }
 
 function helperNamesIn(text: string, wanted: ReadonlySet<string>, found: Set<string>): void {
@@ -77,96 +80,101 @@ function helperNamesIn(text: string, wanted: ReadonlySet<string>, found: Set<str
   }
 }
 
-/** Whether the arguments are `player-one-vault file ...`, however the binary was reached. */
-function isFileLauncher(cmdline: string): boolean {
-  const [program, subcommand] = cmdline.split("\0");
-  return path.basename(program ?? "") === "player-one-vault" && subcommand === "file";
+/**
+ * Whether these are the arguments of a launcher that makes key-file directories:
+ * `player-one-vault file ...` or `player-one-vault helper file ...`, however the
+ * binary was reached.
+ */
+function isFileLauncher(argv: string[], exe: string | undefined): boolean {
+  const named = (value: string | undefined) =>
+    path.basename(value ?? "").replace(/ \(deleted\)$/, "") === "player-one-vault";
+  if (!named(argv[0]) && !named(exe)) {
+    return false;
+  }
+  return argv[1] === "file" || (argv[1] === "helper" && argv[2] === "file");
 }
 
-type Read = { state: "text"; text: string } | { state: "gone" } | { state: "denied" };
+type Read = { state: "text"; text: string } | { state: Access };
 
 async function readText(file: string): Promise<Read> {
   try {
     return { state: "text", text: (await fsp.readFile(file)).toString("latin1") };
   } catch (error) {
-    return { state: vanished(error) ? "gone" : "denied" };
-  }
-}
-
-async function identityOf(link: string): Promise<string | undefined> {
-  try {
-    const stats = await fsp.stat(link);
-    return `${stats.dev}:${stats.ino}`;
-  } catch {
-    return undefined;
+    return { state: accessOf(error) };
   }
 }
 
 async function scanProcess(
   base: string,
   wanted: ReadonlySet<string>,
-  identities: ReadonlySet<string>,
   scan: ProcessScan,
-  matchedIdentities: Set<string>,
+  failed: { value: boolean },
+  ownUid: number | undefined,
 ): Promise<void> {
   const cmdline = await readText(path.join(base, "cmdline"));
   if (cmdline.state === "gone") {
     return;
   }
+  let argv: string[] = [];
   if (cmdline.state === "text") {
-    if (isFileLauncher(cmdline.text)) {
-      scan.fileLauncherRunning = true;
-    }
+    argv = cmdline.text.split("\0");
     helperNamesIn(cmdline.text, wanted, scan.inUse);
+  } else if (cmdline.state === "failed") {
+    failed.value = true;
   }
-  const environ = await readText(path.join(base, "environ"));
-  if (environ.state === "text") {
-    helperNamesIn(environ.text, wanted, scan.inUse);
-  }
-  const maps = await readText(path.join(base, "maps"));
-  if (maps.state === "text") {
-    helperNamesIn(maps.text, wanted, scan.inUse);
+  let denied = false;
+  for (const file of ["environ", "maps"]) {
+    const read = await readText(path.join(base, file));
+    if (read.state === "text") {
+      helperNamesIn(read.text, wanted, scan.inUse);
+    } else if (read.state === "failed") {
+      failed.value = true;
+    } else if (read.state === "denied") {
+      denied = true;
+    }
   }
 
   const links: string[] = [path.join(base, "cwd"), path.join(base, "root")];
-  let fdListed = true;
   try {
     for (const fd of await fsp.readdir(path.join(base, "fd"))) {
       links.push(path.join(base, "fd", fd));
     }
   } catch (error) {
-    if (vanished(error)) {
+    const access = accessOf(error);
+    if (access === "gone") {
       return;
     }
-    fdListed = false;
+    denied ||= access === "denied";
+    failed.value ||= access === "failed";
   }
   for (const link of links) {
-    let target: string;
     try {
-      target = await fsp.readlink(link);
-    } catch {
-      continue;
-    }
-    helperNamesIn(target, wanted, scan.inUse);
-    // A path that does not say the name (a second link to the key file, the directory mounted elsewhere) still names the same inode.
-    if (target.startsWith("/")) {
-      const identity = await identityOf(link);
-      if (identity !== undefined && identities.has(identity)) {
-        matchedIdentities.add(identity);
-      }
+      helperNamesIn(await fsp.readlink(link), wanted, scan.inUse);
+    } catch (error) {
+      failed.value ||= accessOf(error) === "failed";
     }
   }
-  if (!fdListed || environ.state === "denied" || maps.state === "denied") {
-    scan.unseen += 1;
+  let exe: string | undefined;
+  try {
+    exe = await fsp.readlink(path.join(base, "exe"));
+  } catch {
+    // Another user's process: its arguments are all there is to go on.
+  }
+  if (isFileLauncher(argv, exe)) {
+    scan.fileLauncherRunning = true;
+  }
+  if (denied && ownUid !== undefined) {
+    try {
+      scan.unseen += (await fsp.stat(base)).uid === ownUid ? 1 : 0;
+    } catch {
+      // Gone since.
+    }
   }
 }
 
-/**
- * Looks at every process the caller can see. `inUse` holds each target a
- * process refers to by name or by inode.
- */
+/** Looks at every process the caller can see. `inUse` holds each name some process refers to. */
 export async function scanProcessesForMaterialDirs(
-  targets: readonly ScanTarget[],
+  names: ReadonlySet<string>,
   deps: ScanDeps = {},
 ): Promise<ProcessScan> {
   const procRoot = deps.procRoot ?? "/proc";
@@ -174,24 +182,19 @@ export async function scanProcessesForMaterialDirs(
   let entries: string[];
   try {
     entries = await fsp.readdir(procRoot);
-    // pid 1 is what hidepid hides from another user, and what a /proc that is not this machine's lacks.
-    await fsp.stat(path.join(procRoot, "1"));
   } catch {
     return scan;
   }
-  scan.complete = true;
-  const pids = entries.filter((entry) => /^\d+$/.test(entry) && Number(entry) !== deps.selfPid);
-
-  const wanted = new Set(targets.map((target) => target.name));
-  const identities = new Set(targets.flatMap((target) => [...target.identities]));
-  const matchedIdentities = new Set<string>();
-  for (const pid of pids) {
-    await scanProcess(path.join(procRoot, pid), wanted, identities, scan, matchedIdentities);
+  // Pid 1 is what hidepid=2 hides from another user and hidepid=1 lists but does not let be read, and a /proc that is not this machine's lacks it.
+  if ((await readText(path.join(procRoot, "1", "cmdline"))).state !== "text") {
+    return scan;
   }
-  for (const target of targets) {
-    if ([...target.identities].some((identity) => matchedIdentities.has(identity))) {
-      scan.inUse.add(target.name);
+  const failed = { value: false };
+  for (const entry of entries) {
+    if (/^\d+$/.test(entry) && Number(entry) !== deps.selfPid) {
+      await scanProcess(path.join(procRoot, entry), names, scan, failed, deps.uid);
     }
   }
+  scan.complete = !failed.value;
   return scan;
 }

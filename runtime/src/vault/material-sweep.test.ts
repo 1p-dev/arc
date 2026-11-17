@@ -11,6 +11,8 @@ import { sweepStaleVaultMaterialDirs, type VaultMaterialSweepDeps } from "./mate
 
 // The helper, and so the sweep, runs on Linux only.
 const linuxOnly = describe.skipIf(process.platform !== "linux");
+// Root reads every file, so a fixture that is "not yours to read" cannot be built as root.
+const notRoot = it.skipIf(process.getuid?.() === 0);
 
 const DEAD = ".player-one-vault-materials-4242-381274619";
 const SECRET = "test fixture standing in for a key\nsecond line\n";
@@ -33,6 +35,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // A fixture a user may not read has no permissions; give them back so it can be removed.
+  spawnSync("chmod", ["-R", "u+rwx", scratch]);
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -54,8 +58,14 @@ type FakeProcess = {
   cwd?: string;
   /** Where each open descriptor points. */
   fds?: string[];
-  /** The process is one this user may not look into: its descriptor list cannot be read. */
+  /** What `/proc/<pid>/exe` points at. */
+  exe?: string;
+  /** The process is one this user may not look into (a process that cannot be dumped): its descriptors, environment and mappings answer EACCES. */
   hidden?: boolean;
+  /** A read of the process fails in a way that is not "not yours" (here, the environment is a directory, EISDIR). */
+  broken?: boolean;
+  /** The process's arguments cannot be read (what hidepid=1 does to other users' processes). */
+  noCmdline?: boolean;
 };
 
 /** A process table with the given processes in it, so a test decides who is running and what they hold. */
@@ -65,15 +75,26 @@ function fakeProc(processes: Record<number, FakeProcess>): string {
     const base = path.join(table, pid);
     fs.mkdirSync(base);
     fs.writeFileSync(path.join(base, "cmdline"), (spec.cmdline ?? ["sleep", "1000"]).join("\0"));
-    fs.writeFileSync(path.join(base, "environ"), (spec.environ ?? ["HOME=/nowhere"]).join("\0"));
+    if (spec.broken) {
+      fs.mkdirSync(path.join(base, "environ"));
+    } else {
+      fs.writeFileSync(path.join(base, "environ"), (spec.environ ?? ["HOME=/nowhere"]).join("\0"));
+    }
     fs.writeFileSync(path.join(base, "maps"), spec.maps ?? "");
     fs.symlinkSync(spec.cwd ?? "/", path.join(base, "cwd"));
     fs.symlinkSync("/", path.join(base, "root"));
+    if (spec.exe) {
+      fs.symlinkSync(spec.exe, path.join(base, "exe"));
+    }
+    fs.mkdirSync(path.join(base, "fd"));
+    (spec.fds ?? []).forEach((target, index) => fs.symlinkSync(target, path.join(base, "fd", String(index + 3))));
     if (spec.hidden) {
-      fs.writeFileSync(path.join(base, "fd"), "");
-    } else {
-      fs.mkdirSync(path.join(base, "fd"));
-      (spec.fds ?? []).forEach((target, index) => fs.symlinkSync(target, path.join(base, "fd", String(index + 3))));
+      for (const file of ["environ", "maps", "fd"]) {
+        fs.chmodSync(path.join(base, file), 0o000);
+      }
+    }
+    if (spec.noCmdline) {
+      fs.chmodSync(path.join(base, "cmdline"), 0o000);
     }
   }
   return table;
@@ -116,15 +137,15 @@ linuxOnly("sweeping the key files of a launcher that is gone", () => {
     expect(fs.existsSync(theirs)).toBe(false);
   });
 
-  it("writes zeros over a file before it unlinks it", async () => {
+  it("unlinks a file without rewriting it, so a reader the sweep missed still has its key", async () => {
     const directory = launcherDir(DEAD);
     const held = fs.openSync(path.join(directory, "material-1"), "r");
     try {
       await sweep();
-      // The inode outlives its name while a descriptor holds it, so it shows what was left in it.
+      // The inode outlives its name while a descriptor holds it.
       const left = Buffer.alloc(SECRET.length);
       expect(fs.readSync(held, left, 0, left.length, 0)).toBe(SECRET.length);
-      expect(left.every((byte) => byte === 0)).toBe(true);
+      expect(left.toString("utf8")).toBe(SECRET);
     } finally {
       fs.closeSync(held);
     }
@@ -449,9 +470,96 @@ linuxOnly("when the sweep cannot see every process", () => {
     expect(fs.existsSync(directory)).toBe(true);
   });
 
-  it("goes on when a process cannot be looked into, and says how many", async () => {
+  notRoot("goes on when a process of this user cannot be looked into: its arguments are still read", async () => {
     const directory = launcherDir(DEAD);
     const procRoot = fakeProc({ 1: {}, 405: { hidden: true } });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ removed: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(false);
+  });
+
+  notRoot("still keeps a directory named in the arguments of a process it cannot look into", async () => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({
+      1: {},
+      406: { hidden: true, cmdline: ["tool", "--key", `${directory}/material-1`] },
+    });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ kept: 1 }));
+  });
+
+  notRoot("deletes nothing when the process table lists pids but will not show their arguments (hidepid=1)", async () => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({ 1: { noCmdline: true }, 407: {} });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ unverified: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+
+  it("deletes nothing when a read of a process fails in a way that is not 'not yours'", async () => {
+    const directory = launcherDir(DEAD);
+    // A process whose environment cannot be read for a reason other than permission (out of descriptors, an I/O error) is a process the scan was blind to.
+    const procRoot = fakeProc({ 1: {}, 408: { broken: true } });
+
+    await expect(sweep({ procRoot })).resolves.toEqual(counts({ unverified: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+
+  it("deletes nothing when the process table is not read in time, and does not wait on it", async () => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({ 1: {}, 409: {} });
+    // A process whose arguments never come: a read of a pipe with no writer waits until someone writes.
+    const stuck = path.join(procRoot, "409", "cmdline");
+    fs.rmSync(stuck);
+    expect(spawnSync("mkfifo", [stuck]).status).toBe(0);
+
+    const startedAt = Date.now();
+    try {
+      await expect(sweep({ procRoot, scanDeadlineMs: 150 })).resolves.toEqual(counts({ unverified: 1 }));
+      expect(Date.now() - startedAt).toBeLessThan(5_000);
+    } finally {
+      // Let the stuck read finish, so no thread is left waiting on it. The open of a pipe for writing succeeds once the reader is waiting.
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        try {
+          fs.closeSync(fs.openSync(stuck, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK));
+          break;
+        } catch {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }
+    }
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+});
+
+linuxOnly("which processes are a launcher that makes key-file directories", () => {
+  const PRE_PID = ".player-one-vault-materials-381274619";
+  const DAY_MS = 24 * 60 * 60_000;
+
+  it.each([
+    ["`helper file`", { cmdline: ["player-one-vault", "helper", "file", "KEY=vault:{a}", "--", "sleep", "9"] }],
+    ["an absolute path", { cmdline: ["/usr/local/bin/player-one-vault", "file", "KEY=vault:{a}", "--", "sleep", "9"] }],
+    ["a renamed link to the binary", { cmdline: ["pov", "file", "KEY=vault:{a}", "--", "sleep", "9"], exe: "/opt/bin/player-one-vault" }],
+    ["a binary that was replaced since it started", { cmdline: ["pov", "file", "K=vault:{a}", "--", "sleep", "9"], exe: "/usr/local/bin/player-one-vault (deleted)" }],
+  ])("keeps a directory with no pid in its name while one runs as %s", async (_form, spec) => {
+    const directory = launcherDir(PRE_PID);
+    const procRoot = fakeProc({ 1: {}, 410: spec });
+
+    await expect(sweep({ procRoot, nowMs: Date.now() + 2 * DAY_MS })).resolves.toEqual(counts({ kept: 1 }));
+
+    expect(fs.existsSync(directory)).toBe(true);
+  });
+
+  it("does not let a launcher keep the directory of a launcher whose pid is dead: that one is judged by its own pid", async () => {
+    const directory = launcherDir(DEAD);
+    const procRoot = fakeProc({
+      1: {},
+      411: { cmdline: ["player-one-vault", "file", "KEY=vault:{a}", "--", "sleep", "9"] },
+    });
 
     await expect(sweep({ procRoot })).resolves.toEqual(counts({ removed: 1 }));
 
@@ -481,12 +589,24 @@ linuxOnly("how many directories one run removes", () => {
     for (let n = 1; n <= 12; n += 1) {
       launcherDir(`.player-one-vault-materials-5${n}00-${n}`);
     }
+    const open = () => fs.readdirSync("/proc/self/fd").length;
+    const before = open();
+    let peak = before;
 
-    const result = await sweep({ maxRemovals: 2 });
+    const result = await sweep({
+      maxRemovals: 2,
+      isPidAlive: () => {
+        peak = Math.max(peak, open());
+        return false;
+      },
+    });
 
     expect(result.removed).toBe(2);
     expect(result.removed + result.overCap).toBe(12);
     expect(fs.readdirSync(root)).toHaveLength(10);
+    // At most 2 x the cap held, plus the root being read and the one being opened; all twelve would be at least 12.
+    expect(peak - before).toBeLessThanOrEqual(2 * 2 + 3);
+    expect(open()).toBe(before);
   });
 
   it("does not count a directory that is kept against the cap", async () => {

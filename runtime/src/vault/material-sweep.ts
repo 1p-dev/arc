@@ -5,7 +5,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { parseBooleanValue } from "../utils/boolean.js";
 import { parseVaultMaterialDirName, vaultMaterialSweepRoots, type VaultMaterialDirName } from "./material-dirs.js";
-import { scanProcessesForMaterialDirs, type ProcessScan, type ScanTarget } from "./material-proc-scan.js";
+import { scanProcessesForMaterialDirs, type ProcessScan } from "./material-proc-scan.js";
 
 /** How often the gateway looks, besides once at boot. A key file should not outlive its launcher by long. */
 export const VAULT_MATERIAL_SWEEP_INTERVAL_MS = 10 * 60_000;
@@ -18,8 +18,8 @@ export const VAULT_MATERIAL_SWEEP_DISABLE_ENV = "PLAYER_ONE_DISABLE_VAULT_MATERI
 
 /**
  * A directory made by a helper that did not yet put the launcher's pid in its name
- * is not judged by age alone: it must also be a day old, and no process may use it
- * (see `material-proc-scan.ts`) and no `player-one-vault file` launcher may be
+ * is not judged by age alone: it must also be a day old, no process may use it
+ * (see `material-proc-scan.ts`), and no `player-one-vault file` launcher may be
  * running that it could belong to. A key file is written once, at the start of the
  * run, so a day is well past the run of a normal command, and the process scan
  * is what keeps one that is still running. Dirs from a current helper never use this.
@@ -33,8 +33,12 @@ export const VAULT_MATERIAL_PRE_PID_MAX_AGE_MS = 24 * 60 * 60_000;
  */
 export const VAULT_MATERIAL_SWEEP_MAX_REMOVALS = 50;
 
-/** A key is small. Anything larger is not one, and is removed without being rewritten. */
-const MAX_OVERWRITE_BYTES = 1024 * 1024;
+/**
+ * How long a run waits for the process table. Every read is of `/proc` and none
+ * follows a link, so this is for a process that is stuck, not a slow one; a scan
+ * that is not done by then proves nothing and the run deletes nothing.
+ */
+export const VAULT_MATERIAL_SWEEP_SCAN_DEADLINE_MS = 20_000;
 
 /** What the helper calls its key files (`material-<n>`, at most 32 of them). Nothing else in the directory is the sweep's to delete. */
 const HELPER_FILE_NAME = /^material-\d{1,3}$/;
@@ -45,7 +49,7 @@ const REPEAT_WARNING_MS = 60 * 60_000;
 const log = createTaggedLogger(createSubsystemLogger("vault/material-sweep"), "vault-material-sweep");
 
 export type VaultMaterialSweepResult = {
-  /** Stale directories deleted, with every file in them. */
+  /** Directories deleted, with every file in them. */
   removed: number;
   /** Directories left because the launcher is still running, a process still uses them, or they are not yet old enough to judge. */
   kept: number;
@@ -53,7 +57,7 @@ export type VaultMaterialSweepResult = {
   skipped: number;
   /** Directories that could not be deleted, or a root that could not be read. */
   failed: number;
-  /** Stale by name and age, left because the process table could not be read in full (no /proc, or hidepid), so no one could say nothing uses them. */
+  /** Left because the process table could not be read in full (no /proc, hidepid, a failed read, too slow), so nothing could be said about who uses them. */
   unverified: number;
   /** Left because this run had already removed, or taken on, the most it does in one run. */
   overCap: number;
@@ -66,6 +70,7 @@ export type VaultMaterialSweepDeps = {
   nowMs?: number;
   prePidMaxAgeMs?: number;
   maxRemovals?: number;
+  scanDeadlineMs?: number;
   env?: NodeJS.ProcessEnv;
   isPidAlive?: (pid: number) => boolean;
   /** The device a directory is on, so a test can put one on another filesystem. */
@@ -79,6 +84,7 @@ type Context = {
   nowMs: number;
   prePidMaxAgeMs: number;
   maxRemovals: number;
+  scanDeadlineMs: number;
   isPidAlive: (pid: number) => boolean;
   deviceOf: (stats: fs.Stats) => number;
   procRoot: string | undefined;
@@ -141,31 +147,17 @@ function warnOncePerHour(fields: Record<string, unknown>, message: string): void
 
 let disabledNoticeLogged = false;
 
-/** Zeros over the bytes first, on the file the descriptor names and never through a link, then the unlink that matters. */
-async function overwriteThenUnlink(file: string, uid: number): Promise<void> {
+/** The result of `work`, or undefined if it is not done in `ms`. The work is left to finish on its own; it only reads. */
+async function withDeadline<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
   try {
-    // O_NONBLOCK: a pipe swapped in for the file since the lstat would otherwise hold this open until something reads it, and the sweep with it.
-    const handle = await fsp.open(file, fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
-    try {
-      const stats = await handle.stat();
-      // A second link to the inode would put the zeros in a file that is not ours to change.
-      if (
-        stats.isFile() &&
-        stats.uid === uid &&
-        stats.nlink === 1 &&
-        stats.size > 0 &&
-        stats.size <= MAX_OVERWRITE_BYTES
-      ) {
-        await handle.write(Buffer.alloc(stats.size));
-        await handle.datasync();
-      }
-    } finally {
-      await handle.close();
-    }
-  } catch {
-    // The overwrite is a courtesy on top of the unlink. A file that cannot be opened for writing still gets unlinked.
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
   }
-  await fsp.unlink(file);
 }
 
 /**
@@ -186,23 +178,11 @@ async function helperFilesOnly(directory: string, uid: number): Promise<string[]
   return names;
 }
 
-/** `device:inode` for the directory and each file in it: how a process holding one open is recognised under any path. */
-async function identitiesOf(candidate: Candidate): Promise<Set<string>> {
-  const identities = new Set<string>();
-  try {
-    const stats = await candidate.handle.stat();
-    identities.add(`${stats.dev}:${stats.ino}`);
-    const directory = `/proc/self/fd/${candidate.handle.fd}`;
-    for (const name of await fsp.readdir(directory)) {
-      const file = await fsp.lstat(`${directory}/${name}`);
-      identities.add(`${file.dev}:${file.ino}`);
-    }
-  } catch {
-    // What could not be read is not matched by inode; the name is still looked for.
-  }
-  return identities;
-}
-
+/**
+ * Unlinks each key file and removes the directory, the way the launcher's own cleanup does. The
+ * bytes are not rewritten first: a process this sweep failed to see that still has the file open or
+ * mapped keeps its key through an unlink, and would read zeros after a rewrite.
+ */
 async function removeCandidate(
   candidate: Candidate,
   context: Context,
@@ -214,7 +194,7 @@ async function removeCandidate(
       return "skipped";
     }
     for (const name of names) {
-      await overwriteThenUnlink(`${directory}/${name}`, context.uid);
+      await fsp.unlink(`${directory}/${name}`);
     }
     await fsp.rmdir(candidate.path);
     return "removed";
@@ -308,26 +288,27 @@ async function collectRoot(
 /**
  * Every directory in `candidates` has a dead (or unknown, and old) launcher. The
  * last question is whether anything else uses it, and the answer is only trusted
- * when the whole process table was readable.
+ * when the whole process table was read. Returns how many of this user's own
+ * processes it was not allowed to look into.
  */
 async function judgeCandidates(
   candidates: Candidate[],
   context: Context,
   result: VaultMaterialSweepResult,
 ): Promise<number> {
-  const targets: ScanTarget[] = [];
-  for (const candidate of candidates) {
-    targets.push({ name: candidate.entryName, identities: await identitiesOf(candidate) });
-  }
-  const scan: ProcessScan = await scanProcessesForMaterialDirs(targets, {
-    procRoot: context.procRoot,
-    selfPid: process.pid,
-  });
-  if (!scan.complete) {
+  const scan: ProcessScan | undefined = await withDeadline(
+    scanProcessesForMaterialDirs(new Set(candidates.map((candidate) => candidate.entryName)), {
+      procRoot: context.procRoot,
+      selfPid: process.pid,
+      uid: context.uid,
+    }),
+    context.scanDeadlineMs,
+  );
+  if (!scan?.complete) {
     result.unverified += candidates.length;
     warnOncePerHour(
       { unverified: candidates.length },
-      "left stale-looking key-file directories alone: the process table could not be read in full (no /proc, or hidepid), so it cannot be known that nothing uses them",
+      "left stale-looking key-file directories alone: the process table could not be read in full (no /proc, hidepid, a failed read, or too slow), so it cannot be said that nothing uses them",
     );
     return 0;
   }
@@ -354,7 +335,7 @@ async function judgeCandidates(
  * behind. A normal exit removes its own, so what is found here is a launcher that
  * was killed (SIGKILL, the out-of-memory killer, a gateway or container restart).
  *
- * It deletes only when it is certain that nothing uses the directory:
+ * It deletes a directory only when it can find no use of it:
  *
  * - a direct child of a root, named exactly as the helper names it, a real
  *   directory (never a symlink) of this user on the root's own filesystem, holding
@@ -362,9 +343,10 @@ async function judgeCandidates(
  * - whose launcher is not running: its pid in the name is dead, or a directory
  *   with no pid in its name is a day old and no `player-one-vault file` launcher
  *   is running at all;
- * - and no process has a descriptor on it, a mapping of it, or its name in its
- *   environment or arguments (the command the launcher started outlives a launcher
- *   that was killed), judged on a process table that was read in full.
+ * - and no process it can see has a descriptor on it, a mapping of it, or its name
+ *   in its environment or arguments (the command the launcher started outlives a
+ *   launcher that was killed), on a process table it could read without a failure
+ *   (see `material-proc-scan.ts` for what it cannot see).
  *
  * At most `VAULT_MATERIAL_SWEEP_MAX_REMOVALS` a run, and none when
  * `PLAYER_ONE_DISABLE_VAULT_MATERIAL_SWEEP` is set. Linux only, like the helper.
@@ -390,6 +372,7 @@ export async function sweepStaleVaultMaterialDirs(
     nowMs: deps.nowMs ?? Date.now(),
     prePidMaxAgeMs: deps.prePidMaxAgeMs ?? VAULT_MATERIAL_PRE_PID_MAX_AGE_MS,
     maxRemovals: deps.maxRemovals ?? VAULT_MATERIAL_SWEEP_MAX_REMOVALS,
+    scanDeadlineMs: deps.scanDeadlineMs ?? VAULT_MATERIAL_SWEEP_SCAN_DEADLINE_MS,
     isPidAlive: deps.isPidAlive ?? pidIsAlive,
     deviceOf: deps.deviceOf ?? ((stats) => stats.dev),
     procRoot: deps.procRoot,
@@ -415,7 +398,7 @@ export async function sweepStaleVaultMaterialDirs(
   if (result.overCap > 0) {
     log.warn(
       { evt: "vault-material-sweep", removed: result.removed, overCap: result.overCap },
-      `more than ${context.maxRemovals} stale key-file directories in one run; the rest wait for the next run. Look at what is making them`,
+      `more than ${context.maxRemovals} key-file directories to look at in one run; the rest wait for the next run. Look at what is making them`,
     );
   }
   return result;
