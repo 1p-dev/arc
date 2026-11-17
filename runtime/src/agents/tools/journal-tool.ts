@@ -89,8 +89,8 @@ export const JournalInput = Type.Object(
     ),
     note: Type.Optional(
       Type.String({
-        maxLength: JOURNAL_LIMITS.noteChars,
-        description: "write (required): what you are doing or have done, in a line or two.",
+        maxLength: JOURNAL_LIMITS.noteInputChars,
+        description: `write (required): what you are doing or have done, in a line or two: at most ${JOURNAL_LIMITS.eventNoteChars} characters for an event, ${JOURNAL_LIMITS.noteChars} for a status. A longer note is written cut to fit, with a warning.`,
       }),
     ),
     taskId: Type.Optional(
@@ -280,6 +280,7 @@ async function act(
       at: new Date(written.at).toISOString(),
       who: written.identity.who,
       ...(written.duplicate ? { duplicate: true } : {}),
+      ...(written.warning ? { warning: written.warning } : {}),
     });
   }
   const result = queryJournal({ readerSessionKey: sessionKey, raw: params, maxBytes: JOURNAL_TOOL_MAX_BYTES }, deps);

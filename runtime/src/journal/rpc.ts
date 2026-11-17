@@ -135,6 +135,7 @@ export function createJournalHandlers(deps?: () => JournalServiceDeps): GatewayR
         divisions: identity.teams,
         arc: identity.arc,
         project: identity.project,
+        ...(result.warning ? { warning: result.warning } : {}),
       });
     }),
 

@@ -190,7 +190,7 @@ describe("the journal tool", () => {
         scale: "task",
         urgency: "routine",
         status: "active",
-        note: "x".repeat(JOURNAL_LIMITS.noteChars + 1),
+        note: "x".repeat(JOURNAL_LIMITS.noteInputChars + 1),
       },
     ],
     [

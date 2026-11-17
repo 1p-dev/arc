@@ -31,7 +31,7 @@ describe("a journal write", () => {
     ["status", { status: "done" }],
     ["status", { status: "ACTIVE" }],
     ["status", { status: ["active"] }],
-    ["note", { note: "x".repeat(JOURNAL_LIMITS.noteChars + 1) }],
+    ["note", { note: "x".repeat(JOURNAL_LIMITS.noteInputChars + 1) }],
     ["note", { note: `ok\u0000${MARKER}` }],
     ["note", { note: `ok\u001b[31m${MARKER}` }],
     ["note", { note: `ok\u009b${MARKER}` }],
@@ -65,6 +65,7 @@ describe("a journal write", () => {
         note: "ok",
         taskId: null,
         files: ["../../../etc/passwd", "/etc/shadow", "C:\\Users\\x\\.env", "%2e%2e%2fsecret"],
+        warning: null,
       },
     });
   });

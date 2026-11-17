@@ -52,6 +52,8 @@ export const JOURNAL_LIMITS = {
   noteChars: 1_000,
   /** An event is one short plaintext line. */
   eventNoteChars: 300,
+  /** The most a write may send as its note before it is trimmed to its limit; past it, refused. */
+  noteInputChars: 20_000,
   files: 20,
   pathChars: 512,
   taskIdChars: 128,
@@ -77,6 +79,8 @@ export type JournalWriteFields = {
   note: string;
   taskId: string | null;
   files: string[];
+  /** What the writer is told when its note was trimmed to fit; null when it fitted. */
+  warning: string | null;
 };
 
 export type JournalCursor = { at: number; id: number };
@@ -238,15 +242,15 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
     return refuse("note", "note must be a string.");
   }
   const note = raw.note.trim();
-  const noteMax = kind.value === "event" ? JOURNAL_LIMITS.eventNoteChars : JOURNAL_LIMITS.noteChars;
-  if (note.length > noteMax) {
-    return refuse("note", `note is longer than ${noteMax} characters${kind.value === "event" ? " for an event" : ""}.`);
+  if (note.length > JOURNAL_LIMITS.noteInputChars) {
+    return refuse("note", `note is longer than ${JOURNAL_LIMITS.noteInputChars} characters: a note is a line or two.`);
   }
   // An event is one plaintext line: no line break or tab either.
   if (hasJournalControlCharacter(note, kind.value === "event" ? new Set() : NOTE_KEEPS)) {
     return refuse("note", `note contains a control character${kind.value === "event" ? " or a line break" : ""}.`);
   }
-  const masked = redactSensitiveText(note);
+  // Masked before it is cut, so no part of a secret is kept by the cut.
+  const fitted = fitNote(redactSensitiveText(note), kind.value);
   const taskId = optionalText(raw.taskId, "taskId", JOURNAL_LIMITS.taskIdChars);
   if (!taskId.ok) {
     return taskId;
@@ -262,9 +266,34 @@ export function parseJournalWrite(raw: Record<string, unknown>): Parsed<JournalW
       scale: scale.value,
       urgency: urgency.value,
       status: parsedStatus.value,
-      note: masked,
+      note: fitted.note,
       taskId: taskId.value,
       files: parsedFiles.value,
+      warning: fitted.warning,
     },
+  };
+}
+
+/**
+ * A note past its limit is kept, cut to the limit with "…" at its end, and
+ * its writer told: a refusal lost the only record of a decision (protocol
+ * test 5, 2026-11-16: a manager's 300-plus-character event about a split was
+ * refused, and nothing recorded the split). Entries have no field for the
+ * rest, so the warning says where detail belongs.
+ */
+function fitNote(note: string, kind: JournalKind): { note: string; warning: string | null } {
+  const max = kind === "event" ? JOURNAL_LIMITS.eventNoteChars : JOURNAL_LIMITS.noteChars;
+  if (note.length <= max) {
+    return { note, warning: null };
+  }
+  let cut = note.slice(0, max - 1);
+  // Never half of a character a surrogate pair spells.
+  const last = cut.charCodeAt(cut.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) {
+    cut = cut.slice(0, -1);
+  }
+  return {
+    note: `${cut.trimEnd()}…`,
+    warning: `The note was longer than ${max} characters${kind === "event" ? " for an event" : ""}, so it was written cut to fit, ending with "…". Keep a note to a line or two, and put the detail in a file whose path you name in files.`,
   };
 }

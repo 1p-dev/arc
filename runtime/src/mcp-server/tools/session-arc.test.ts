@@ -228,7 +228,9 @@ describe("a harness session's lock on the MCP", () => {
     expect(lock.safeParse(claimFor(15)).success).toBe(true);
     expect(lock.safeParse(claimFor(0)).success).toBe(false);
     const journal = z.object(SESSION_JOURNAL_TOOL.inputSchema);
-    expect(journal.safeParse({ action: "write", note: "x".repeat(JOURNAL_LIMITS.noteChars + 1) }).success).toBe(false);
+    expect(journal.safeParse({ action: "write", note: "x".repeat(JOURNAL_LIMITS.noteInputChars + 1) }).success).toBe(
+      false,
+    );
     expect(journal.safeParse({ action: "write", status: "maybe" }).success).toBe(false);
   });
 });

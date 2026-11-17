@@ -57,7 +57,9 @@ describe("writing the new fields", () => {
     const event = { ...WRITE, kind: "event" };
     expect(parseJournalWrite({ ...event, note: "Handed the store to w2" })).toMatchObject({ ok: true });
     expect(parseJournalWrite({ ...event, note: "two\nlines" })).toMatchObject({ ok: false, field: "note" });
-    expect(parseJournalWrite({ ...event, note: "x".repeat(301) })).toMatchObject({ ok: false, field: "note" });
+    // Past its length it is kept, cut to 300 characters (note-trim.test.ts).
+    const long = parseJournalWrite({ ...event, note: "x".repeat(301) });
+    expect(long.ok && long.value.note).toHaveLength(300);
     // A status entry keeps its longer, multi-line note.
     expect(parseJournalWrite({ ...WRITE, note: `${"x".repeat(400)}\nmore` })).toMatchObject({ ok: true });
   });

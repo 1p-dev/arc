@@ -63,7 +63,15 @@ export type JournalRefusal = {
 };
 
 export type JournalAppendResult =
-  | { ok: true; id: number; at: number; duplicate: boolean; identity: JournalIdentity }
+  | {
+      ok: true;
+      id: number;
+      at: number;
+      duplicate: boolean;
+      identity: JournalIdentity;
+      /** Its note was trimmed to fit, and this says so (`fields.ts`). */
+      warning?: string;
+    }
   | JournalRefusal;
 
 export type JournalQueryResult =
@@ -117,7 +125,7 @@ type WriteParams = { sessionKey: string; raw: Record<string, unknown>; idemKey: 
 function entryOf(
   params: WriteParams,
   deps: JournalServiceDeps,
-): { ok: true; entry: NewJournalEntry; identity: JournalIdentity } | JournalRefusal {
+): { ok: true; entry: NewJournalEntry; identity: JournalIdentity; warning: string | null } | JournalRefusal {
   const fields = parseJournalWrite(params.raw);
   if (!fields.ok) {
     return { ok: false, code: "invalid_field", field: fields.field, message: fields.message };
@@ -146,7 +154,7 @@ function entryOf(
     project: identity.project,
     runtime: false,
   };
-  return { ok: true, entry, identity };
+  return { ok: true, entry, identity, warning: fields.value.warning };
 }
 
 /** Write one entry as `sessionKey`. `raw` is the caller's fields; nothing in it can name the writer. */
@@ -159,7 +167,7 @@ export async function appendJournalEntry(
     return made;
   }
   const written = await deps.store.append(made.entry);
-  return { ok: true, ...written, identity: made.identity };
+  return { ok: true, ...written, identity: made.identity, ...(made.warning ? { warning: made.warning } : {}) };
 }
 
 /**
