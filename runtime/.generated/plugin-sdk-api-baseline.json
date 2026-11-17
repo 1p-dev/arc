@@ -415,7 +415,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 1057,
+            "line": 1066,
             "path": "src/plugins/types.ts"
           }
         },
@@ -433,7 +433,7 @@
           "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
-            "line": 1417,
+            "line": 1426,
             "path": "src/plugins/types.ts"
           }
         },
@@ -541,7 +541,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 1027,
+            "line": 1036,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3459,7 +3459,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 1057,
+            "line": 1066,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3477,7 +3477,7 @@
           "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
-            "line": 1417,
+            "line": 1426,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3486,7 +3486,7 @@
           "exportName": "PlayerOnePluginCommandDefinition",
           "kind": "type",
           "source": {
-            "line": 1172,
+            "line": 1181,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3504,7 +3504,7 @@
           "exportName": "PlayerOnePluginDefinition",
           "kind": "type",
           "source": {
-            "line": 1401,
+            "line": 1410,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3513,7 +3513,7 @@
           "exportName": "PlayerOnePluginService",
           "kind": "type",
           "source": {
-            "line": 1390,
+            "line": 1399,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3522,7 +3522,7 @@
           "exportName": "PlayerOnePluginServiceContext",
           "kind": "type",
           "source": {
-            "line": 1382,
+            "line": 1391,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3549,7 +3549,7 @@
           "exportName": "PluginCommandContext",
           "kind": "type",
           "source": {
-            "line": 1072,
+            "line": 1081,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3558,7 +3558,7 @@
           "exportName": "PluginInteractiveTelegramHandlerContext",
           "kind": "type",
           "source": {
-            "line": 1201,
+            "line": 1210,
             "path": "src/plugins/types.ts"
           }
         },
@@ -3864,7 +3864,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 1027,
+            "line": 1036,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4428,7 +4428,7 @@
           "exportName": "MediaUnderstandingProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 1057,
+            "line": 1066,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4446,7 +4446,7 @@
           "exportName": "PlayerOnePluginApi",
           "kind": "type",
           "source": {
-            "line": 1417,
+            "line": 1426,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4455,7 +4455,7 @@
           "exportName": "PlayerOnePluginCommandDefinition",
           "kind": "type",
           "source": {
-            "line": 1172,
+            "line": 1181,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4473,7 +4473,7 @@
           "exportName": "PlayerOnePluginDefinition",
           "kind": "type",
           "source": {
-            "line": 1401,
+            "line": 1410,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4482,7 +4482,7 @@
           "exportName": "PlayerOnePluginService",
           "kind": "type",
           "source": {
-            "line": 1390,
+            "line": 1399,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4491,7 +4491,7 @@
           "exportName": "PlayerOnePluginServiceContext",
           "kind": "type",
           "source": {
-            "line": 1382,
+            "line": 1391,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4500,7 +4500,7 @@
           "exportName": "PluginCommandContext",
           "kind": "type",
           "source": {
-            "line": 1072,
+            "line": 1081,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4509,7 +4509,7 @@
           "exportName": "PluginInteractiveTelegramHandlerContext",
           "kind": "type",
           "source": {
-            "line": 1201,
+            "line": 1210,
             "path": "src/plugins/types.ts"
           }
         },
@@ -4797,7 +4797,7 @@
           "exportName": "SpeechProviderPlugin",
           "kind": "type",
           "source": {
-            "line": 1027,
+            "line": 1036,
             "path": "src/plugins/types.ts"
           }
         }
