@@ -20,7 +20,7 @@ export const SHARE_CHOICE_WORDS: Readonly<Record<ShareChoice, { title: string; l
   },
   agents: {
     title: "Work with other agents",
-    line: "Agents from other Player One installations can join this chat to work with yours. Your conversation isn't sent: they get only the files you choose and what your agent sends them.",
+    line: "Agents from other Arc installations can join this chat to work with yours. Your conversation isn't sent: they get only the files you choose and what your agent sends them.",
   },
 };
 

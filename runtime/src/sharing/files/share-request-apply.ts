@@ -101,7 +101,7 @@ async function invite(
   const sent = await postShareVerb(via.localId, member.participantId, "message", {
     v: SHARE_WIRE_VERSION,
     messageId: randomUUID(),
-    text: `The link to join the share ${JSON.stringify(share.name)}: ${link} . Whoever pastes it into their own Player One asks to join, and the owner approves each ask.`,
+    text: `The link to join the share ${JSON.stringify(share.name)}: ${link} . Whoever pastes it into their own Arc asks to join, and the owner approves each ask.`,
     chain: newShareChain(),
     rosterNumber: via.rosterNumber,
     sentAt: Date.now(),

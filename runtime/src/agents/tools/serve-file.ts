@@ -403,7 +403,7 @@ export async function serveAgentFile(
       `'${requestedPath}' leads outside its workspace. serve publishes workspace files only.`,
     );
   }
-  // Bytes another Player One sent are never served: an `index.html` from a
+  // Bytes another Arc sent are never served: an `index.html` from a
   // share member's incoming send or the A2A transfer inbox, opened signed in,
   // would run on the gateway origin, the door hosting closed in finding 17
   // (sharing security code review FB-A2). Measured on the real path from the
@@ -413,7 +413,7 @@ export async function serveAgentFile(
   if (isCrossedContentPath(fromWorkspace)) {
     throw new ServeFileRefusal(
       "protected_path",
-      "Files another Player One sent (a share's incoming folder, the transfer inbox) are never served.",
+      "Files another Arc sent (a share's incoming folder, the transfer inbox) are never served.",
     );
   }
   return serveFilePath(realPath, {

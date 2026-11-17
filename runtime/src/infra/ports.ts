@@ -56,7 +56,7 @@ export async function handlePortError(
       runtime.error(details);
       if (/player-one|src\/index\.ts|dist\/index\.js/.test(details)) {
         runtime.error(
-          warn("It looks like another Player One instance is already running. Stop it or pick a different port."),
+          warn("It looks like another Arc instance is already running. Stop it or pick a different port."),
         );
       }
     }

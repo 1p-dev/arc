@@ -28,7 +28,7 @@ This means 'it has no data unless a tool is built' is not accurate. It can alrea
 
 It can answer users from the information it is allowed to read, ask the user for missing details, notify the human operator, keep a conversation TODO and record write-only suggestions for its owner to review.
 
-Shared with another Player One instance, it answers that side with `remote_send`, and its owner can talk to it privately in the same chat.
+Shared with another Arc instance, it answers that side with `remote_send`, and its owner can talk to it privately in the same chat.
 
 Reads from or actions in external business systems require a narrow owner-authored `sandbox_*` tool built and assigned for that exact purpose. Credentials stay outside the sandbox, fixed inputs and destinations limit the action, and only approved response fields return to the agent.
 

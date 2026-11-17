@@ -257,7 +257,7 @@ export type A2aManagementToolArgs = {
  * fails when a tab is renamed or re-addressed under it.
  *
  * PATHS, NEVER URLS. Half of the sentences that use these are read by the
- * person on the OTHER instance, who opens the path on their own Player One; this
+ * person on the OTHER instance, who opens the path on their own Arc; this
  * instance's origin in front of it would send them to a machine they cannot
  * sign in to.
  */
@@ -365,7 +365,7 @@ export function a2aToolCopyBoxLine(box: A2aToolCopyBox): string {
  */
 export const A2A_TOOL_HUMAN_ONLY_REFUSAL =
   "a2a_human_confirmation_required: entering a pairing code is the one step a person takes, and no tool does it. " +
-  `The person who owns the agent enters it on their own Player One, under ${a2aConnectionsTabPhrase("requests")}.`;
+  `The person who owns the agent enters it on their own Arc, under ${a2aConnectionsTabPhrase("requests")}.`;
 
 // ---------------------------------------------------------------------------
 // The pairing wire

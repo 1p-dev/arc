@@ -1,7 +1,7 @@
 ---
 name: backup-move
 parent: backup-router
-description: "Moving to another Player One by code: Move to another Player One on the old instance, Pull from another Player One on the new one, the code's hour and Revoke, every move and pull state and refusal with its fix, and stopping the old instance before Go live."
+description: "Moving to another Arc by code: Move to another Arc on the old instance, Pull from another Arc on the new one, the code's hour and Revoke, every move and pull state and refusal with its fix, and stopping the old instance before Go live."
 tier: deferred
 tags: [move, move-code, pull, transfer, migrate, new-instance, old-instance, revoke, expired, already-used, own-code, unreachable, no-public-address, part-too-large, too-new, waiting, sending, pulling, claimed, stop-old-instance, go-live]
 metadata:
@@ -10,18 +10,18 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Moving to another Player One by code
+# Moving to another Arc by code
 
 The old instance prepares one backup and hands out a one-time code. The new instance pastes it, shows what is coming, and moves nothing until the operator starts the pull; then it pulls the parts straight from the old one, resuming by itself after a network break or a restart, so the operator's computer carries nothing and the page can be closed. When the parts are in, the restore is the same as a dropped backup: the `backup-restore` skill.
 
 ## On the old instance
 
-Backup tab (`/admin/backups`), **Back up now**, choose **Move to another Player One**, then **Get a move code**, which can be pressed straight away, while the size is still being measured. It asks the operator to confirm it is them (their password, or a fresh sign-in where the installation signs in with Player One), shows "Preparing your backup…" until the code is there, starts preparing the backup with the secrets and passphrase chosen in that area, and shows the code at once with a copy button, when it expires, and **Revoke**. The new instance can use the code while the backup is still being prepared.
+Backup tab (`/admin/backups`), **Back up now**, choose **Move to another Arc**, then **Get a move code**, which can be pressed straight away, while the size is still being measured. It asks the operator to confirm it is them (their password, or a fresh sign-in where the installation signs in with Player One), shows "Preparing your backup…" until the code is there, starts preparing the backup with the secrets and passphrase chosen in that area, and shows the code at once with a copy button, when it expires, and **Revoke**. The new instance can use the code while the backup is still being prepared.
 
 - **The code** is one long string starting `player-one-move-1.`, made to be copied and pasted, never typed. It holds the old instance's address and a secret that allows pulling this one backup. It never holds the passphrase, which the operator types on the new instance.
 - **One hour, one instance.** It must be used within an hour, and the first instance to pull claims it; nobody else can use it after that. Once claimed, each part stays available to that instance for up to 12 hours, so a slow or interrupted pull still finishes.
 - **It is a key.** Anyone holding it within its hour can pull the backup; an encrypted one stays unreadable without the passphrase. It goes straight from one instance's page to the other's. If it went anywhere else, **Revoke** it and issue a new one.
-- **A move needs this instance to have a public HTTPS address.** Without one, which is usual when self-hosted, the **Move to another Player One** choice is shown off and says to download a backup instead: **Download a backup**, then restore from files.
+- **A move needs this instance to have a public HTTPS address.** Without one, which is usual when self-hosted, the **Move to another Arc** choice is shown off and says to download a backup instead: **Download a backup**, then restore from files.
 - **Getting a code prepares the backup first**, so it can be refused for the same reasons as a download, before any code exists: `too_many_files` (more than 500,000 files and items, with the folders holding the most named) and `wont_fit` (not enough free space). The `ui-backups` skill has each fix.
 
 The move's state, which the `backup_status` tool reports as the backup's `move.state`:
@@ -40,7 +40,7 @@ Each part is `waiting`, `sending`, `confirmed` (arrived on the new instance and 
 
 ## On the new instance
 
-Restore tab (`/admin/backups/restore`), **Pull from another Player One**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the old instance's address, taken from the code, its Arc version, the size once restored, encrypted or not, whether it is the whole instance). For the whole instance, when nothing blocks the pull (a fresh instance), it also lists which of this instance's built-in items the restore will replace with the backup's (its built-in agents with their settings and files, the core Memory Spaces, the contacts in the Main list, the Default and Memory systems Workspaces), and that Engram stays as it is; while a check blocks, the screen shows the blockers instead. The review after the pull lists them again, narrowed to what the backup holds. **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
+Restore tab (`/admin/backups/restore`), **Pull from another Arc**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the old instance's address, taken from the code, its Arc version, the size once restored, encrypted or not, whether it is the whole instance). For the whole instance, when nothing blocks the pull (a fresh instance), it also lists which of this instance's built-in items the restore will replace with the backup's (its built-in agents with their settings and files, the core Memory Spaces, the contacts in the Main list, the Default and Memory systems Workspaces), and that Engram stays as it is; while a check blocks, the screen shows the blockers instead. The review after the pull lists them again, narrowed to what the backup holds. **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
 
 - `too_new`: the backup is from a newer Arc; update this instance first.
 - `wont_fit`: not enough free space for the restored data and the parts; free space, or ask the provider for more storage.
@@ -80,7 +80,7 @@ The pull's state, which the `backup_status` tool reports as `pullState` on an im
 
 A pasted string that cannot be read as a code is refused before anything is sent: `not_a_move_code` (it does not start `player-one-move-1.`), `too_long`, `malformed` (cut short or altered while copying), `insecure_origin` (the address inside is not HTTPS), `bad_export_id`, `bad_peer_id` or `bad_secret`. To the operator they all mean one thing: copy the whole code again with the copy button, or ask for a new one.
 
-`reauth_unavailable` on **Move to another Player One** or **Pull** means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this.
+`reauth_unavailable` on **Move to another Arc** or **Pull** means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this.
 
 After the pull the restore can still stop for its own reasons (not fresh, no room, the passphrase): the `backup-restore` skill has those.
 

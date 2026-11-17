@@ -1,4 +1,4 @@
-// "Pull from another Player One" on the Restore tab: paste the code from the old
+// "Pull from another Arc" on the Restore tab: paste the code from the old
 // instance, see what is coming, confirm, and watch the parts arrive. The
 // panel reports its half to lane 5's restore reducer (`pull/*`); once the parts
 // are here the import's own phases are the tab's. Mounted by `move-mount.tsx`,
@@ -74,7 +74,7 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
     }
     setInputError(null);
     const reauth = await askReauth({
-      title: "Pull from another Player One",
+      title: "Pull from another Arc",
       description: "The backup comes straight from the old instance into this one.",
       confirmLabel: "Pull",
     });

@@ -251,7 +251,7 @@ export const ADMIN_NAV: NavNode[] = [
       { key: "admin-site", to: "/admin/branding", label: "Branding", icon: Globe, description: "How this installation looks to everyone: its name, logo and app icon" },
       { key: "admin-user", to: "/admin/user", label: "User", icon: UserRound, description: "Your name and picture as your contact card has them, with the way to the card, and the light or dark theme for this browser", keywords: ["account", "profile", "avatar"] },
       { key: "admin-usage", to: "/admin/usage", label: "Usage", description: "Token and cost usage across providers, agents and sessions: where the spend is going", keywords: ["billing", "money"], icon: BarChart3, common: true, tileLine: "Where the token and cost spend is going" },
-      { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Back up everything, restore a backup, move to another Player One, or export chosen items", keywords: ["migrate", "transfer"], icon: Archive },
+      { key: "admin-backups", to: "/admin/backups", label: "Backups", description: "Back up everything, restore a backup, move to another Arc, or export chosen items", keywords: ["migrate", "transfer"], icon: Archive },
     ],
   },
 ];

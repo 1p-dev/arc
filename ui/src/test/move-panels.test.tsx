@@ -1,9 +1,9 @@
 /** @vitest-environment jsdom */
 
 /**
- * The two move panels: "Move to another Player One" on the Backup tab (the code,
+ * The two move panels: "Move to another Arc" on the Backup tab (the code,
  * its copy and revoke, the move part by part from this side) and "Pull from
- * another Player One" on the Restore tab (paste, the claimed summary and its
+ * another Arc" on the Restore tab (paste, the claimed summary and its
  * blockers, confirm, progress, every refusal in plain words), driven through
  * lane 5's own restore reducer.
  */
@@ -166,7 +166,7 @@ describe("the move view", () => {
   });
 });
 
-describe("Move to another Player One", () => {
+describe("Move to another Arc", () => {
   it("can be pressed at once, while the size is still being measured, and goes straight to Preparing", async () => {
     let issue: (value: unknown) => void = () => undefined;
     state.gateway = fakeGateway({
@@ -344,7 +344,7 @@ function checksPassed(): NonNullable<ImportStatusResponse["preview"]> {
   };
 }
 
-describe("Pull from another Player One", () => {
+describe("Pull from another Arc", () => {
   it("refuses what is not a move code before asking anything", async () => {
     state.gateway = fakeGateway({});
     render(<PullHarness confirm={async () => undefined} cancel={async () => undefined} />);

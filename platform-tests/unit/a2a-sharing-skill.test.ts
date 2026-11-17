@@ -131,7 +131,7 @@ describe("the sharing skill", () => {
     expect(skill).toMatch(/tell your person which installation it was/i);
     expect(skill).toMatch(/imports nothing unless their installation proves it holds the code/i);
     expect(skill).not.toMatch(/taken on their installation's word/i);
-    // Where the OTHER person goes is a path on their own Player One.
+    // Where the OTHER person goes is a path on their own Arc.
     expect(skill).toMatch(/never a link made from our address/i);
   });
 

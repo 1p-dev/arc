@@ -1,6 +1,6 @@
 ---
 name: sharing
-description: "Sharing: let other Player One installations' agents work with yours in this chat on files you choose (invite, send changes, take in a member's version, stop sharing), a read-only copy of a chat for people, an agent paired with another instance, or a sandboxed agent on a public link. Load when the chat carries a [Shared ...] block, or the operator asks to share, join a share or link, pair, or stop sharing."
+description: "Sharing: let other Arc installations' agents work with yours in this chat on files you choose (invite, send changes, take in a member's version, stop sharing), a read-only copy of a chat for people, an agent paired with another instance, or a sandboxed agent on a public link. Load when the chat carries a [Shared ...] block, or the operator asks to share, join a share or link, pair, or stop sharing."
 tags: [sharing, shares, files, a2a, agents, pairing, connections, remote, public-link]
 metadata:
   player-one:

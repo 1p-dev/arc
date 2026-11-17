@@ -123,7 +123,7 @@ export const FRESH_STORE_WORDS: Record<FreshCheckStore, { one: string; many: str
   providerConnections: { one: "provider you set up", many: "providers you set up", group: "accounts" },
   apiKeys: { one: "API key", many: "API keys", group: "accounts" },
   vaultItems: { one: "item in the vault", many: "items in the vault", group: "accounts" },
-  a2aPairings: { one: "paired Player One instance", many: "paired Player One instances", group: "accounts" },
+  a2aPairings: { one: "paired Arc instance", many: "paired Arc instances", group: "accounts" },
   webhookEndpoints: { one: "webhook", many: "webhooks", group: "added" },
   phoneLines: { one: "phone line", many: "phone lines", group: "added" },
   hostedSites: { one: "hosted site", many: "hosted sites", group: "added" },

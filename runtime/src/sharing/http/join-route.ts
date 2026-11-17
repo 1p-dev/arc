@@ -44,7 +44,7 @@ export const SHARE_JOIN_ROUTE_PREFIX = SHARE_JOIN_PATH_PREFIX.replace(/\/$/, "")
 const NEUTRAL_LINK_BODY = JSON.stringify({
   v: SHARE_WIRE_VERSION,
   kind: "player-one-share",
-  say: "This is a Player One share link. Paste it into your own Player One to ask to join.",
+  say: "This is an Arc share link. Paste it into your own Arc to ask to join.",
 });
 
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,256}$/;

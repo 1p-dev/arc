@@ -42,7 +42,7 @@ const TeammateToolSchema = Type.Object({
       minLength: 1,
       maxLength: 64,
       description:
-        "In a chat another Player One instance started, send needs no sessionKey; `to` names whom it is for, by the handle in their tag (like c-7kq2), and is needed only when the chat has more than one other side.",
+        "In a chat another Arc instance started, send needs no sessionKey; `to` names whom it is for, by the handle in their tag (like c-7kq2), and is needed only when the chat has more than one other side.",
     }),
   ),
   label: Type.Optional(

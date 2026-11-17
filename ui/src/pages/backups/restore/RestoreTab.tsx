@@ -53,7 +53,7 @@ const RESTORE_ASSIST_DEF = defineAssist({
       "The assistant explains, reads the state with the read-only backup_status tool and links to the exact tab or import.",
   },
   summary:
-    "Backups › Restore: pull a backup from another Player One by code, or drop the backup files here. A full backup " +
+    "Backups › Restore: pull a backup from another Arc by code, or drop the backup files here. A full backup " +
     "restores only into a new, empty instance, restarts Player One once and arrives paused until Go live; a backup " +
     "dropped on an instance in use goes to Import chosen items, the merge review.",
   skills: ["ui-backups"],
@@ -255,7 +255,7 @@ function numberFrom(detail: Record<string, unknown> | null, key: string): number
 }
 
 /**
- * The Restore tab: Pull from another Player One first (lane 6's panel), Restore from
+ * The Restore tab: Pull from another Arc first (lane 6's panel), Restore from
  * files second, then everything after the parts arrive, whichever way they
  * came. `intent="chosen"` is Import chosen items: the same arrival, then the
  * merge review, and never a full restore.
@@ -333,9 +333,9 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
       {showPull ? (
         <section aria-labelledby="restore-pull-heading" className="space-y-3">
           <div>
-            <h2 id="restore-pull-heading" className="text-lg font-semibold">Pull from another Player One</h2>
+            <h2 id="restore-pull-heading" className="text-lg font-semibold">Pull from another Arc</h2>
             <p className="text-xs text-muted-foreground">
-              Paste the code from Move to another Player One on the old instance. The backup comes straight across; nothing goes through this computer.
+              Paste the code from Move to another Arc on the old instance. The backup comes straight across; nothing goes through this computer.
             </p>
           </div>
           <PullMount

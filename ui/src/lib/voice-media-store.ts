@@ -485,7 +485,7 @@ function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
       settled = true;
       reject(new VoiceMediaStorageError(
         "blocked",
-        "Voice recording storage is busy in another Player One tab. Close the other tab and try again.",
+        "Voice recording storage is busy in another Arc tab. Close the other tab and try again.",
       ));
     });
     request.addEventListener("error", () => {

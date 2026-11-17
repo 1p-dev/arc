@@ -1,4 +1,4 @@
-// Mount points for "Move to another Player One" (Backup tab) and "Pull from another
+// Mount points for "Move to another Arc" (Backup tab) and "Pull from another
 // Player One" (Restore tab). Their panels are lane 6's, under ./move/ (MovePanel.tsx
 // and PullPanel.tsx); this file is where they plug in. The tabs draw each
 // section's heading and one-line description and put the panel under them, so

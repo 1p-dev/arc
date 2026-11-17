@@ -145,7 +145,7 @@ describe("where a pairing notice sends a person", () => {
     // The code a request this instance made is under Pairing since the fold.
     expect(made).toContain(`${A2A_CONNECTIONS_PAGE_LABEL} > ${A2A_CONNECTIONS_TAB_LABELS.pairing}`);
     // And the other person's step is said to be on THEIR Player One.
-    expect(made).toMatch(/on their own Player One/);
+    expect(made).toMatch(/on their own Arc/);
     const opened = a2aPairingNoticeTextForTests(
       notice({ kind: "approved", grantId: "grant-1", direction: "export", grantee: "open" } as never),
     );

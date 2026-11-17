@@ -139,7 +139,7 @@ const HOW_TO_SHOW_IT =
  * page's own tab address, never a literal here.
  */
 const WHERE_THE_OWNER_ENTERS_IT =
-  `The person who owns the agent enters it on THEIR OWN Player One, under ${a2aConnectionsTabPhrase("requests")}: ` +
+  `The person who owns the agent enters it on THEIR OWN Arc, under ${a2aConnectionsTabPhrase("requests")}: ` +
   "that is a path on their address, never a link to this one.";
 
 /** How a code is shown. One answer, so `request` and `code` cannot drift. */
@@ -267,7 +267,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
     name: TOOL_NAME,
     label: "A2A Connections",
     description:
-      "Manage pairings with agents on other Player One instances. Public links (a sandboxed agent anyone may talk to) and chat invites (another installation joining a chat hosted here) are shares: make, rotate and end them, and join a chat from an invite link, with the `share` tool. " +
+      "Manage pairings with agents on other Arc instances. Public links (a sandboxed agent anyone may talk to) and chat invites (another installation joining a chat hosted here) are shares: make, rotate and end them, and join a chat from an invite link, with the `share` tool. " +
       "`list` shows peers, published agents, imports and pending pairings; `inspect` shows one in full. " +
       "`publish` offers one of this instance's agents and returns the URL to send someone; `unpublish` stops it and ends its access. " +
       "`request` starts a pairing from a URL somebody sent and answers with the code to show your person; it reaches public addresses only, so a link naming this machine's own network is refused and the person has to paste it themselves. " +
@@ -466,7 +466,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           const opaque = result.reason === "destination_not_allowed" || result.reason === "peer_refused";
           return text(
             opaque
-              ? `This instance would not make that call. If it is genuinely another Player One instance, ask the operator to paste the link themselves, under ${a2aConnectionsTabPhrase("pairing")}.`
+              ? `This instance would not make that call. If it is genuinely another Arc instance, ask the operator to paste the link themselves, under ${a2aConnectionsTabPhrase("pairing")}.`
               : `Could not ask: ${result.reason}${result.detail ? `. ${result.detail}` : ""}`,
           );
         }

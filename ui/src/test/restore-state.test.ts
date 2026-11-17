@@ -467,7 +467,7 @@ describe("restore-state: after the parts arrive", () => {
   });
 });
 
-describe("restore-state: pull from another Player One", () => {
+describe("restore-state: pull from another Arc", () => {
   const summary = {
     sourceRuntimeVersion: "0.3.280",
     sourceInstanceLabel: "old",

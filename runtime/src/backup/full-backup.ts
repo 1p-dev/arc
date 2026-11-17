@@ -6,7 +6,7 @@
 // and starts the export with the estimate's summary. `startFullBackup` is the
 // full backup the Backup tab's two buttons prepare: the `instance` scope, every
 // type, with workspace files and agent skills. Lane 6 binds it as
-// `prepareFullBackup`, so "Move to another Player One" prepares exactly what
+// `prepareFullBackup`, so "Move to another Arc" prepares exactly what
 // "Download backup" does.
 //
 // The password re-check comes before either is called (the RPC handler's, or

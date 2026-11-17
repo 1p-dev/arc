@@ -50,17 +50,17 @@ const PATH_WORDS: Record<BackupPath, { title: string; card: string; area: string
     area: "Player One prepares the backup as files to download to this computer, now or later. A broken download resumes where it stopped.",
   },
   move: {
-    title: "Move to another Player One",
-    card: "Copy everything straight to another Player One, using a move code.",
-    area: "Player One prepares the backup and gives you a one-time code. On the other Player One, open Backups, then Restore, and paste the code under Pull from another Player One. The backup goes straight across; nothing passes through this computer.",
+    title: "Move to another Arc",
+    card: "Copy everything straight to another Arc, using a move code.",
+    area: "Player One prepares the backup and gives you a one-time code. On the other Arc, open Backups, then Restore, and paste the code under Pull from another Arc. The backup goes straight across; nothing passes through this computer.",
   },
 };
 
-const NO_PUBLIC_ADDRESS = "This instance has no public address, so another Player One can't pull from it. Download a backup instead.";
+const NO_PUBLIC_ADDRESS = "This instance has no public address, so another Arc can't pull from it. Download a backup instead.";
 
 /**
  * The Backup tab: Back up now, then one of two plain choices, Download a
- * backup or Move to another Player One. Choosing one shows only that way's area;
+ * backup or Move to another Arc. Choosing one shows only that way's area;
  * Change goes back to the choice. Past backups sit below, folded away.
  */
 export default function BackupTab() {

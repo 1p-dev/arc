@@ -1,5 +1,5 @@
 // The Restore tab's one state machine, shared by both ways a backup arrives:
-// files dropped on the drop zone (DropZone.tsx) and a pull from another Player One
+// files dropped on the drop zone (DropZone.tsx) and a pull from another Arc
 // (lane 6's PullPanel, mounted through move-mount.tsx). Pure: no fetches, no
 // timers. The controller (useRestoreFlow.ts) turns RPC answers and browser
 // events into actions; the tab renders `state.phase`.
@@ -45,7 +45,7 @@ export type RestorePhase =
   | "twoBackups"
   | "damagedPart"
   | "uploading"
-  // Pull from another Player One
+  // Pull from another Arc
   | "pullChecking"
   | "pullRefused"
   | "pullOwnCode"

@@ -1295,7 +1295,7 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             if (await crossedContentInWorkspace(ws.localPath, mountRoot)) {
               return fail(
                 "protected_path",
-                "Files another Player One sent (a share's incoming folder, the transfer inbox) are never hosted.",
+                "Files another Arc sent (a share's incoming folder, the transfer inbox) are never hosted.",
               );
             }
             const protectedReason = await protectedFromServing(mountRoot);

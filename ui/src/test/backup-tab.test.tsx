@@ -2,7 +2,7 @@
 
 /**
  * The Backup tab: Back up now with two choices, Download a backup or Move to
- * another Player One, each opening only its own area, Change going back, and Past
+ * another Arc, each opening only its own area, Change going back, and Past
  * backups folded below. In each area: Include secrets and Protect with a
  * passphrase, the estimate, the password re-check, one prepared backup of the
  * whole instance, and its download view in both modes, with what the backup
@@ -214,7 +214,7 @@ async function enterPassword(value = "hunter2", confirm = "Prepare backup") {
   fireEvent.click(within(dialog).getByRole("button", { name: confirm }));
 }
 
-function choice(name: "Download a backup" | "Move to another Player One") {
+function choice(name: "Download a backup" | "Move to another Arc") {
   return screen.getByRole("button", { name: new RegExp(`^${name}`) });
 }
 
@@ -224,9 +224,9 @@ async function openDownload() {
   return screen.findByRole("button", { name: "Download backup" });
 }
 
-/** Back up now, then Move to another Player One. */
+/** Back up now, then Move to another Arc. */
 async function openMove() {
-  fireEvent.click(await screen.findByRole("button", { name: /^Move to another Player One/ }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Move to another Arc/ }));
   return screen.findByRole("button", { name: /Get a move code/ });
 }
 
@@ -235,9 +235,9 @@ describe("Back up now", () => {
     renderTab();
     expect(screen.getByRole("heading", { name: "Back up now" })).toBeInTheDocument();
     const download = choice("Download a backup");
-    const moveCard = choice("Move to another Player One");
+    const moveCard = choice("Move to another Arc");
     expect(download).toHaveTextContent("Save the whole instance as files on this computer.");
-    expect(moveCard).toHaveTextContent("Copy everything straight to another Player One, using a move code.");
+    expect(moveCard).toHaveTextContent("Copy everything straight to another Arc, using a move code.");
     expect(download.compareDocumentPosition(moveCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await waitFor(() => expect(moveCard).toBeEnabled());
     // Neither way's controls show until one is chosen.
@@ -264,15 +264,15 @@ describe("Back up now", () => {
     expect(screen.getByRole("checkbox", { name: /Include secrets/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
     expect(screen.queryByRole("button", { name: /Get a move code/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Pull from another Player One/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Move to another Player One/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pull from another Arc/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move to another Arc/ })).not.toBeInTheDocument();
   });
 
   it("choosing Move shows only the move controls: how to use the code, the options, the size and Get a move code", async () => {
     renderTab();
     const get = await openMove();
-    expect(screen.getByRole("heading", { name: "Move to another Player One" })).toHaveFocus();
-    expect(screen.getByText(/open Backups, then Restore, and paste the code under Pull from another Player One/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Move to another Arc" })).toHaveFocus();
+    expect(screen.getByText(/open Backups, then Restore, and paste the code under Pull from another Arc/)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Include secrets/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/Size to send: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
     await waitFor(() => expect(get).toBeEnabled());
@@ -291,7 +291,7 @@ describe("Back up now", () => {
 
     await openMove();
     fireEvent.click(screen.getByRole("button", { name: /Change/ }));
-    expect(choice("Move to another Player One")).toHaveFocus();
+    expect(choice("Move to another Arc")).toHaveFocus();
     expect(screen.queryByRole("button", { name: /Get a move code/ })).not.toBeInTheDocument();
   });
 
@@ -316,7 +316,7 @@ describe("Back up now", () => {
     expect(screen.queryByRole("button", { name: /Revoke code/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Change/ }));
-    fireEvent.click(choice("Move to another Player One"));
+    fireEvent.click(choice("Move to another Arc"));
     expect(await screen.findByRole("textbox", { name: /Your move code/ })).toHaveValue(CODE);
     expect(screen.queryByRole("button", { name: "Download backup" })).not.toBeInTheDocument();
   });
@@ -324,8 +324,8 @@ describe("Back up now", () => {
   it("shows Move off, with the reason and the download instead, when this instance has no public address", async () => {
     install({ moveAvailable: false });
     renderTab();
-    await waitFor(() => expect(choice("Move to another Player One")).toBeDisabled());
-    expect(choice("Move to another Player One")).toHaveTextContent(/has no public address.*Download a backup instead/);
+    await waitFor(() => expect(choice("Move to another Arc")).toBeDisabled());
+    expect(choice("Move to another Arc")).toHaveTextContent(/has no public address.*Download a backup instead/);
     expect(choice("Download a backup")).toBeEnabled();
   });
 
@@ -364,7 +364,7 @@ describe("Back up now", () => {
     install({ latest: fullBackup({ exportId: "e1", status: "ready", expiresAt: FUTURE }), move: moveStatus() });
     renderTab();
     expect(await screen.findByText(/^Waiting for the new instance\./)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Move to another Player One" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Move to another Arc" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Backup parts" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Download all" })).not.toBeInTheDocument();
     // The move's backup stays folded away under Past backups.

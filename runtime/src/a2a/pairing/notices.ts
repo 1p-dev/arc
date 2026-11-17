@@ -161,7 +161,7 @@ function noticeText(notice: A2aPairingNotice, cfg?: PlayerOneConfig): string {
   if (notice.kind === "requested") {
     return notice.direction === "export"
       ? `${notice.peerLabel} asked to use ${agentLabel}. Open ${a2aConnectionsTabName("requests")} to review it and enter the code they give you. If you were not expecting it, enter nothing.`
-      : `Access to ${agentLabel} on ${notice.peerLabel} has been requested. The code to give them is under ${a2aConnectionsTabName("pairing")}, and your agent can show it. They enter it on their own Player One, under ${a2aConnectionsTabName("requests")}.`;
+      : `Access to ${agentLabel} on ${notice.peerLabel} has been requested. The code to give them is under ${a2aConnectionsTabName("pairing")}, and your agent can show it. They enter it on their own Arc, under ${a2aConnectionsTabName("requests")}.`;
   }
   if (notice.kind === "approved") {
     if (notice.grantee === "open") {

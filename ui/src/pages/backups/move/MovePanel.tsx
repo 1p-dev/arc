@@ -1,4 +1,4 @@
-// "Move to another Player One" on the Backup tab: prepare a backup of the whole
+// "Move to another Arc" on the Backup tab: prepare a backup of the whole
 // instance, ask the operator to confirm it's them, and show a one-time code to paste on
 // the new instance; then the move from this side, part by part, with Revoke.
 // Mounted by lane 5's `move-mount.tsx`, which draws the section's heading.
@@ -130,7 +130,7 @@ export default function MovePanel({
       return;
     }
     const reauth = await askReauth({
-      title: "Move to another Player One",
+      title: "Move to another Arc",
       description: includeSecrets
         ? "Player One prepares a backup of this whole instance, with every password, key and sign-in, and gives you a one-time code for the new instance."
         : "Player One prepares a backup of this whole instance and gives you a one-time code for the new instance.",
@@ -189,7 +189,7 @@ export default function MovePanel({
           Get a move code
         </Button>
         <p className="text-xs text-muted-foreground">
-          This instance has no public address, so another Player One can't pull from it. Download the
+          This instance has no public address, so another Arc can't pull from it. Download the
           backup instead.
         </p>
       </div>
@@ -237,7 +237,7 @@ export default function MovePanel({
       {issued.code && !ended ? (
         <div className="space-y-1.5">
           <label htmlFor="move-code" className="text-xs text-muted-foreground">
-            Your move code. Paste it on the new instance under Restore, Pull from another Player One.
+            Your move code. Paste it on the new instance under Restore, Pull from another Arc.
           </label>
           <div className="flex gap-2">
             <Input

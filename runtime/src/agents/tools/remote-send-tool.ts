@@ -56,7 +56,7 @@ const RemoteSendToolSchema = Type.Object({
 
 /** Every chat that is not a connection chat another instance opened. */
 const NOT_A_CONNECTION_CHAT =
-  "remote_send only works in a chat another Player One instance opened with you, and this chat is not one. Answer here as usual.";
+  "remote_send only works in a chat another Arc instance opened with you, and this chat is not one. Answer here as usual.";
 
 export type RemoteSendToolOptions = {
   /** The run's own session key: the only route this tool can take. */
@@ -70,7 +70,7 @@ export function createRemoteSendTool(options: RemoteSendToolOptions = {}, deps?:
     label: "Remote send",
     name: REMOTE_SEND_TOOL_NAME,
     description:
-      "Send a message to the other side of this chat: whoever on another Player One instance is in it. Only what you send with this reaches them; your ordinary reply stays here with your operator. With one other side there is nothing to name; with several, name who with to.",
+      "Send a message to the other side of this chat: whoever on another Arc instance is in it. Only what you send with this reaches them; your ordinary reply stays here with your operator. With one other side there is nothing to name; with several, name who with to.",
     parameters: RemoteSendToolSchema,
     execute: async (_toolCallId, rawArgs) => {
       const params = (rawArgs ?? {}) as Record<string, unknown>;

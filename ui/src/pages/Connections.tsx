@@ -55,7 +55,7 @@ import { cn } from "@/lib/utils";
  */
 /** The page's own line, under its title on every tab: the sections below say what each block is for. */
 const SHARING_PAGE_DESCRIPTION =
-  "What you share with other Player One installations and the public: files other agents work on with yours, " +
+  "What you share with other Arc installations and the public: files other agents work on with yours, " +
   "chat invites, public links and agents paired for good, and who has asked to join.";
 
 /** What the help button beside the title asks, on each tab. */
