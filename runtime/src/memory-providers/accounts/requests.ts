@@ -6,9 +6,17 @@
  * approved one here.
  */
 
-import type { MemoryRequestChange } from "../../canon/permission-requests-memory.js";
+import type {
+  MemoryMemberChange,
+  MemoryPlaceChange,
+  MemoryRequestChange,
+} from "../../canon/permission-requests-memory.js";
+import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import { describeMemberTarget, type MemberTarget } from "../member-facts.js";
 import { addableProvider } from "../registry.js";
-import type { AddableProvider, MemoryMeter } from "../types.js";
+import type { SpaceHeld, SpaceLevel } from "../space-facts.js";
+import type { AddableProvider, MemoryMeter, MembersPart } from "../types.js";
+import { accountAccess } from "./open.js";
 import { setMemoryAccountPlace } from "./service.js";
 import { readStoredMemoryAccount, type StoredMemoryAccount } from "./store.js";
 import { hostOf } from "./views.js";
@@ -36,7 +44,7 @@ export function memoryPlaceChange(
   account: StoredMemoryAccount,
   provider: AddableProvider,
   connected: number,
-): MemoryRequestChange {
+): MemoryPlaceChange {
   const noun = connected === 1 ? provider.spaces.noun.one : provider.spaces.noun.many;
   const meters = provider.declares.meters.map((meter) => METER_WORDS[meter]);
   const uses =
@@ -55,12 +63,58 @@ export function memoryPlaceChange(
   };
 }
 
+/** The card for giving a level, or raising one: who, the level, and who pays for what they do there. */
+export function memoryMemberChange(input: {
+  account: StoredMemoryAccount;
+  provider: AddableProvider;
+  space: string;
+  spaceLabel: string;
+  target: MemberTarget;
+  level: SpaceLevel;
+  held?: SpaceHeld;
+}): MemoryMemberChange {
+  const counts = input.provider.declares.meters.map((meter) => METER_WORDS[meter]);
+  const what = counts.length > 0 ? `: their ${list(counts)}` : "";
+  return {
+    kind: "memory",
+    action: "member",
+    account: input.account.id,
+    space: input.space,
+    spaceLabel: input.spaceLabel,
+    target: input.target,
+    who: describeMemberTarget(input.target),
+    level: input.level,
+    pays:
+      input.held?.payer === "you"
+        ? `Your organisation owns the space, so it pays for what they do in it${what}.`
+        : `The space's owner pays for what they do in it${what}.`,
+  };
+}
+
+/** The account's provider's member operations, or the refusal that says it shares nothing itself. */
+export function membersOf(account: StoredMemoryAccount): { provider: AddableProvider; members: MembersPart } {
+  const provider = addableProvider(account.provider);
+  if (!provider?.members) {
+    throw new FoldSourcesError(
+      "provider_shares_nothing",
+      `${provider?.name ?? "That provider"} does not share its spaces itself, so a space there has no members to give.`,
+    );
+  }
+  return { provider, members: provider.members };
+}
+
 /** Writes what an approved card asked for, as the page writes it, or says why nothing was changed. */
 export async function applyMemoryRequest(change: MemoryRequestChange): Promise<void> {
   const account = readStoredMemoryAccount(change.account);
   const provider = account ? addableProvider(account.provider) : null;
   if (!account || !provider) {
-    throw new Error(`Nothing was changed: the memory account ${change.label} is no longer connected.`);
+    throw new Error(`Nothing was changed: the memory account ${change.account} is no longer connected.`);
+  }
+  if (change.action === "member") {
+    // The provider's own operation, with the account's key: it checks the holder may share the space.
+    const { members } = membersOf(account);
+    await members.set(accountAccess(account.id, account), change.space, change.target, change.level);
+    return;
   }
   if (provider.added.bills !== change.phrase) {
     throw new Error(`Nothing was changed: ${change.label} changed since this was asked. Ask again.`);

@@ -17,7 +17,8 @@ import type { BillingPhrase } from "../canon/billing-phrase.js";
 import type { ContextSource } from "../context-sources/service.js";
 import type { SourceBackend, SourceBackendKind } from "../context-sources/source-backend.js";
 import type { SaveSystem } from "../memory-save/types.js";
-import type { AccountSpace } from "./space-facts.js";
+import type { MemberTarget, SpaceMember } from "./member-facts.js";
+import type { AccountSpace, SpaceLevel } from "./space-facts.js";
 
 export type { AccountSpace, SpaceLevel, SpacePayer } from "./space-facts.js";
 
@@ -106,6 +107,16 @@ export type SpacesPart = {
   list(account: AccountAccess): Promise<AccountSpace[]>;
 };
 
+/** A provider's own member operations, for one space, with the account's key. The
+ *  provider checks the holder may share the space, and its refusal says why. */
+export type MembersPart = {
+  list(account: AccountAccess, space: string): Promise<SpaceMember[]>;
+  /** Gives the target this level, or moves it there. */
+  set(account: AccountAccess, space: string, target: MemberTarget, level: SpaceLevel): Promise<void>;
+  /** Takes every grant the target holds on the space away. */
+  remove(account: AccountAccess, space: string, target: MemberTarget): Promise<void>;
+};
+
 /** One space opened for search and reads, or why it cannot be. */
 export type SpaceOpening = { backend: SourceBackend } | { unavailable: string };
 
@@ -130,6 +141,8 @@ export type MemoryProvider = {
   save?: SaveSystem;
   /** Listing an added account's spaces. Absent: an account connects none. */
   spaces?: SpacesPart;
+  /** The provider's own member operations. Absent: it shares nothing itself. */
+  members?: MembersPart;
 };
 
 /** Whether agents can save to an account's memories from Player One now:

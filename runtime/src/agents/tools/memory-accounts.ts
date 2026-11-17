@@ -27,6 +27,7 @@ import {
   requireStoredMemoryAccount,
 } from "../../memory-providers/accounts/views.js";
 import { agentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
+import { listMembers, removeMember, setMember } from "./memory-accounts-members.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
@@ -44,6 +45,9 @@ const ACTIONS = [
   "test",
   "disconnect",
   "remove",
+  "members",
+  "set_member",
+  "remove_member",
 ] as const;
 type Action = (typeof ACTIONS)[number];
 
@@ -191,6 +195,19 @@ async function run(action: Action, ctx: MemoryAccountsToolContext, agentId: stri
       return ok(await rpc("memory_accounts.disconnect", { source: params.source }));
     case "remove":
       return ok(await rpc("memory_accounts.remove", { id: params.account }));
+    case "members":
+      return await listMembers(params);
+    case "set_member":
+      return await setMember(
+        {
+          agentId,
+          ...(typeof ctx.sessionKey === "string" ? { sessionKey: ctx.sessionKey } : {}),
+          ...(ctx.operatorDeviceTurn ? { operatorDeviceTurn: ctx.operatorDeviceTurn } : {}),
+        },
+        params,
+      );
+    case "remove_member":
+      return await removeMember(params);
   }
 }
 
@@ -209,6 +226,7 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
       "action=connect (account, space: its id, projects: project ids, or everyProject: true; access: use or update where the provider takes saves; title). A space already reached here another way is refused with the one step that clears it: take that step, then connect. " +
       "action=update (source, projects, everyProject, access). action=use_automatically (account, reason: one sentence): an account that can bill asks the operator on a card in this chat, showing what it is used for, how it bills and what leaves the instance, and nothing changes until Allow; never move it up any other way. " +
       "action=set_place (account, place: when-picked) moves one down, which is yours to do; say you did. action=test (account): lists what the key reaches, as Test on the Accounts page. action=disconnect (source): nothing at the provider is deleted. action=remove (account). " +
+      "MEMBERS of a space its provider shares itself (Fold), by source (a connected memory) or account and space: action=members lists who holds it at what level; action=set_member (person: a 1p id, email, team or organisation: true; level: Viewer, Contributor, Editor or Admin; reason) gives or raises a level only after the operator's Allow on a card, which says who pays, and moves a level down at once; action=remove_member takes every grant away at once. Report a change you made without a card. Sharing is usually done on the space's Members tab in Fold; a person not in the organisation is invited in 1p's console first; the account's holder must be the space's Admin. " +
       "For a repository or documents on a Fold server rather than a memory, use fold_sources. Main and owner only.",
     parameters: {
       type: "object",
@@ -237,9 +255,17 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
         projects: { type: "array", items: { type: "string" }, description: "connect, update: project ids." },
         everyProject: { type: "boolean", description: "connect, update: every project uses it." },
         access: { type: "string", enum: ["use", "update"], description: "connect, update: use, or use and update." },
-        source: { type: "string", description: "update, disconnect: the connected memory's source id." },
+        source: {
+          type: "string",
+          description: "update, disconnect, members, set_member, remove_member: the connected memory's source id.",
+        },
         place: { type: "string", enum: ["when-picked"], description: "set_place: only down, to when-picked." },
-        reason: { type: "string", description: "use_automatically: why, one sentence for the card." },
+        reason: { type: "string", description: "use_automatically, set_member: why, one sentence for the card." },
+        person: { type: "string", description: "set_member, remove_member: the person's 1p id." },
+        email: { type: "string", description: "set_member: the email the organisation lists for them." },
+        team: { type: "string", description: "set_member, remove_member: the team's id on 1p." },
+        organisation: { type: "boolean", description: "set_member, remove_member: everyone in the organisation." },
+        level: { type: "string", description: "set_member: Viewer, Contributor, Editor or Admin." },
       },
       required: [],
     },

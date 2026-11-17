@@ -10,6 +10,7 @@ import { NO_FOLD_CLIENT } from "../fold-community/index.js";
 import type { AddableProvider, SpaceProvider } from "../types.js";
 import { createFoldSpacesBackend, foldSpaceSourceConfig } from "./backend.js";
 import { FOLD_CLOUD_ID, foldCloudDeclares } from "./declares.js";
+import { foldCloudMembers } from "./members.js";
 import { foldCloudSpaces } from "./spaces.js";
 
 export const foldCloudProvider: SpaceProvider & AddableProvider = {
@@ -27,6 +28,7 @@ export const foldCloudProvider: SpaceProvider & AddableProvider = {
     accountName: () => "Fold",
   },
   spaces: foldCloudSpaces,
+  members: foldCloudMembers,
   sourceBackend: "fold-spaces",
   async open(space) {
     const config = foldSpaceSourceConfig(space.config);

@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   askForAccess: vi.fn(),
   item: null as null | Record<string, unknown>,
   jailed: false,
+  membersList: vi.fn(),
+  membersSet: vi.fn(),
+  membersRemove: vi.fn(),
   existing: null as null | Record<string, unknown>,
   account: {
     id: "fold-cloud:1",
@@ -28,6 +31,9 @@ vi.mock("../../gateway/loopback/client.js", () => ({
     use({ request: mocks.request }),
 }));
 vi.mock("./permission-request-tool.js", () => ({ askForAccess: mocks.askForAccess }));
+vi.mock("../../memory-providers/fold-cloud/members.js", () => ({
+  foldCloudMembers: { list: mocks.membersList, set: mocks.membersSet, remove: mocks.membersRemove },
+}));
 vi.mock("../policy/local-resource-principal.js", () => ({ agentHasLocalResourcePrincipal: () => !mocks.jailed }));
 vi.mock("../../knowledge/fold-source-credentials.js", () => ({
   readFoldSourceCredentialItem: async () => mocks.item,
@@ -67,6 +73,9 @@ beforeEach(() => {
   mocks.account = { ...mocks.account, place: "when-picked", confirmed: true };
   mocks.request.mockResolvedValue({ account: { id: "fold-cloud:1", place: "when-picked" }, spaces: [] });
   mocks.askForAccess.mockResolvedValue({ ok: true, message: "Asked.", requestId: "req-1", question: "Main asks" });
+  mocks.membersList.mockResolvedValue([{ kind: "person", id: "u-kit", email: "kit@example.org", level: "edit" }]);
+  mocks.membersSet.mockResolvedValue(undefined);
+  mocks.membersRemove.mockResolvedValue(undefined);
 });
 
 describe("adding a memory account from chat", () => {
@@ -209,6 +218,49 @@ describe("using a paying account automatically", () => {
     expect(mocks.request).toHaveBeenCalledWith("memory_accounts.set_place", {
       id: "fold-cloud:1",
       place: "when-picked",
+    });
+  });
+});
+
+describe("a space's members through Fold", () => {
+  const SPACE = { account: "fold-cloud:1", space: "docs-a1b2" };
+
+  it("raises a level only after the operator's Allow on a card that says who pays", async () => {
+    const result = await run({ action: "set_member", ...SPACE, email: "kit@example.org", level: "Admin" });
+    expect(result).toMatchObject({ status: "ok", pending: true });
+    expect(mocks.askForAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        change: expect.objectContaining({
+          kind: "memory",
+          action: "member",
+          target: { email: "kit@example.org" },
+          level: "admin",
+          pays: expect.stringContaining("pays for what they do in it"),
+        }),
+      }),
+    );
+    expect(mocks.membersSet).not.toHaveBeenCalled();
+  });
+
+  it("gives a new person a level only after the card too", async () => {
+    await run({ action: "set_member", ...SPACE, email: "new@example.org", level: "Viewer" });
+    expect(mocks.askForAccess).toHaveBeenCalled();
+    expect(mocks.membersSet).not.toHaveBeenCalled();
+  });
+
+  it("moves a level down at once, which is the agent's to do", async () => {
+    const result = await run({ action: "set_member", ...SPACE, email: "kit@example.org", level: "Viewer" });
+    expect(result).toMatchObject({ status: "ok", changed: true });
+    expect(mocks.membersSet).toHaveBeenCalledWith(expect.anything(), "docs-a1b2", { email: "kit@example.org" }, "read");
+    expect(mocks.askForAccess).not.toHaveBeenCalled();
+  });
+
+  it("removes a member at once, and names exactly one target", async () => {
+    await run({ action: "remove_member", ...SPACE, person: "u-kit" });
+    expect(mocks.membersRemove).toHaveBeenCalledWith(expect.anything(), "docs-a1b2", { person: "u-kit" });
+    expect(await run({ action: "remove_member", ...SPACE, person: "u-kit", team: "bakers" })).toMatchObject({
+      status: "error",
+      error: "member_target_invalid",
     });
   });
 });

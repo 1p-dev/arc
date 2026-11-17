@@ -53,3 +53,36 @@ describe("the memory card", () => {
     expect(normalizePermissionRequestChange({ ...PLACE, ...override })).toMatchObject({ ok: false });
   });
 });
+
+describe("the memory card for a space's member", () => {
+  const MEMBER = {
+    kind: "memory",
+    action: "member",
+    account: "fold-cloud:1b2c",
+    space: "docs-a1b2",
+    spaceLabel: "Launch notes",
+    target: { email: "kit@example.org" },
+    who: "kit@example.org",
+    level: "contribute",
+    pays: "The space's owner pays for what they do in it.",
+  };
+
+  it("asks to give a person a level on the space", () => {
+    const parsed = normalizePermissionRequestChange(MEMBER);
+    if (!parsed.ok) {
+      throw new Error(parsed.reason);
+    }
+    expect(describePermissionRequest({ requester: "Nova", target: "Nova", self: true }, parsed.change)).toBe(
+      "Nova asks to give kit@example.org Contributor on the memory space Launch notes",
+    );
+  });
+
+  it.each([
+    ["two ways to name who", { target: { email: "kit@example.org", person: "u-kit" } }],
+    ["a path in a team's id", { target: { team: "../other" } }],
+    ["a level Fold does not have", { level: "owner" }],
+    ["no line on who pays", { pays: "" }],
+  ])("refuses %s", (_label, override) => {
+    expect(normalizePermissionRequestChange({ ...MEMBER, ...override })).toMatchObject({ ok: false });
+  });
+});

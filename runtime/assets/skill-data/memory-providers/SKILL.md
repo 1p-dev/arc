@@ -1,8 +1,8 @@
 ---
 name: memory-providers
 parent: memory-router
-description: "Memory kept by a provider other than this instance's own Memory Spaces: Fold (1p's cloud memory, fold spaces) and a Fold Community server the operator runs, added as memory accounts and connected to projects as Use or Use and update. The guide to the memory_accounts tool: adding an account from chat with the key from the Vault, the spaces it reaches with the level held and who pays, connecting them, a space connected once, and using a paying account automatically on a card. Load when the operator asks to add Fold or a Fold server, connect a fold space or a Fold project, why a connected memory was not searched, what leaves the instance, or what a memory account costs."
-tags: [memory, memory-providers, memory-account, memory_accounts, fold, fold-cloud, fold-spaces, fold-space, fold-community, connect, connected-once, accounts, billing, only-when-you-pick-it, pay-per-use, card, vault, search, save]
+description: "Memory kept by a provider other than this instance's own Memory Spaces: Fold (1p's cloud memory, fold spaces) and a Fold Community server the operator runs, added as memory accounts and connected to projects as Use or Use and update. The guide to the memory_accounts tool: adding an account from chat with the key from the Vault, the spaces it reaches with the level held and who pays, connecting them, a space connected once, using a paying account automatically on a card, and a fold space's members through Fold. Load when the operator asks to add Fold or a Fold server, connect a fold space or a Fold project, why a connected memory was not searched, what leaves the instance, or what a memory account costs."
+tags: [memory, memory-providers, memory-account, memory_accounts, fold, fold-cloud, fold-spaces, fold-space, fold-community, connect, connected-once, accounts, billing, only-when-you-pick-it, pay-per-use, card, vault, search, save, share, sharing, members, member, viewer, contributor, editor, admin]
 metadata:
   player-one:
     emoji: "\U0001F5C4"
@@ -40,6 +40,18 @@ A space's identity is its provider and the id the provider gave it, not the addr
 - Connecting a space from an account while a plain Fold source (or another account's memory) reaches it is refused, naming that source and the one step that removes it. If it is a plain source you or another agent made, take the step (`fold_sources action=delete`), then connect the space from the account. A source the operator made: ask them first.
 - Making a plain Fold source for a space a memory account holds, or that an account's key reaches, is refused the same way: connect it from the account instead.
 - An instance that already has both shows it on the memory's card (`doubledBy`, with the step). Search still shows each note once.
+
+## Sharing a space
+
+A space backed by Fold is shared in Fold, as Fold shares it: a grant gives a whole space to a person, a team or everyone in the organisation, as Viewer, Contributor, Editor or Admin, and the space's owner pays for what each does in it. It is usually done on the space's Members tab in Fold's web app. Arc builds no sharing of its own and keeps no list of members.
+
+When the operator asks you to, `memory_accounts` calls Fold's own member operations with the account's key, by `source` (a connected memory) or `account` and `space`:
+
+- `members` lists who holds the space and at what level.
+- `set_member` with `person` (a 1p id), `email`, `team` or `organisation: true`, and a `level`. Giving a level, or raising one, waits for the operator's Allow on a card that says who pays; moving a level down happens at once. Say what you did.
+- `remove_member` takes every grant a person or team holds away, at once; say that you did.
+
+Fold checks that the account's holder is an Admin of the space, and says so when not; pass that on with the level the account holds. A person not yet in the operator's organisation is invited in 1p's console first, then given the level. A team or the whole organisation answers "not yet" until 1p can hold those grants: give people their levels one by one. Who may use a space on this instance stays Arc's own rule, which Fold's level only narrows.
 
 ## Accounts
 
