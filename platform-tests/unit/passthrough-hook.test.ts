@@ -72,7 +72,7 @@ describe("passthrough missing-model notification", () => {
         "Passthrough has no valid model. Fold indexing and other background services are failing. Fix its model routing now.",
       prompt:
         "Generic passthrough requests with no model specified are failing because the resolved route has no available model. Fix passthrough model routing now: inspect the available models and routing rules, route generic passthrough requests to a working model, save the change, and verify a generic passthrough request succeeds so Fold indexing resumes. Leave requests with an explicitly selected model unchanged.",
-      buttonLabel: "Fix with Player One",
+      buttonLabel: "Fix with Arc",
       dedupeKey: "system:passthrough-missing-model",
       source: {
         kind: "agent",

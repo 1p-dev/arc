@@ -1275,7 +1275,7 @@ export default function OperatorInbox({ status }: { status?: BellStatus } = {}) 
                               title="Open Help and send this repair request"
                             >
                               <MessageSquarePlus className="h-3 w-3" />
-                              {action.label || "Fix with Player One"}
+                              {action.label || "Fix with Arc"}
                             </button>
                           </div>
                           <button

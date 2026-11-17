@@ -80,7 +80,7 @@ export function installPassthroughHook(api: PlayerOnePluginApi): void {
       await notifySiteAssist({
         message: PASSTHROUGH_MODEL_ALERT_MESSAGE,
         prompt: PASSTHROUGH_MODEL_ALERT_PROMPT,
-        buttonLabel: "Fix with Player One",
+        buttonLabel: "Fix with Arc",
         dedupeKey: PASSTHROUGH_MODEL_ALERT_DEDUPE_KEY,
         source: {
           kind: "agent",

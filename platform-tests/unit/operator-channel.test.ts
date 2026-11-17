@@ -792,7 +792,7 @@ describe("operator-channel: deduplicated Site Assist notifications", () => {
     const params = {
       message: "Passthrough has no valid model.",
       prompt: "Fix passthrough model routing now.",
-      buttonLabel: "Fix with Player One",
+      buttonLabel: "Fix with Arc",
       dedupeKey: "system:passthrough-missing-model",
     };
 
