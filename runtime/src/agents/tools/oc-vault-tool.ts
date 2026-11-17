@@ -56,6 +56,7 @@ import {
 import {
   accessRequestQuestion,
   harnessFileRequestText,
+  harnessFileShareText,
   useRequestQuestion,
   VAULT_AGENT_BINDING_SCOPE,
   VAULT_USE_HELP,
@@ -631,6 +632,17 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             });
           }
           const service = await getVaultService();
+          // The item as the asker may see it, for the words: none when it may not.
+          const itemForText = () =>
+            service
+              .checkItemAccess(authorization, { itemId: ref.id, mode: "use" })
+              .then((result) => result.item)
+              .catch((error) => {
+                if (error instanceof VaultAccessDeniedError) {
+                  return undefined;
+                }
+                throw error;
+              });
           if (raw.action === "share") {
             const grant = await service.grantItem(authorization, {
               itemId: ref.id,
@@ -640,17 +652,26 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
               effect: access.effect,
               actions: access.actions,
             });
-            return jsonResult({ ok: true, status: "shared", grant, help: VAULT_USE_HELP });
-          }
-          const notificationItem = await service
-            .checkItemAccess(authorization, { itemId: ref.id, mode: "use" })
-            .then((result) => result.item)
-            .catch((error) => {
-              if (error instanceof VaultAccessDeniedError) {
-                return undefined;
-              }
-              throw error;
+            return jsonResult({
+              ok: true,
+              status: "shared",
+              // A harness's file, said in words ahead of the grant's actions, as a request for one says it.
+              ...(principalType === "harness"
+                ? {
+                    shares: harnessFileShareText({
+                      harnessId: principalId,
+                      projectId: grant.projectId,
+                      item: await itemForText(),
+                      itemId: ref.id,
+                      actions: grant.actions,
+                    }),
+                  }
+                : {}),
+              grant,
+              help: VAULT_USE_HELP,
             });
+          }
+          const notificationItem = await itemForText();
           const requested = await service.requestAccess(authorization, {
             itemId: ref.id,
             target: { principalType, principalId, projectId },

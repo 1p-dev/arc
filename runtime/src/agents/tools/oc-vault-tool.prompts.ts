@@ -126,20 +126,40 @@ export function capabilityRequestQuestion(input: {
  * access for the asker: on mai (2026-11-17) Pip saw only those, nothing about a
  * file, and told the operator to "check that before you approve it".
  */
-export function harnessFileRequestText(input: {
+export function harnessFileRequestText(input: HarnessFileTextInput): string {
+  return (
+    `This request asks for ${harnessFileOf(input)}. ${HARNESS_FILE_READERS_TEXT} ` +
+    `The request gives you nothing: its actions, ${input.actions.join(" and ")}, are how the Vault gives the harness its file, and the grant is the harness's alone.`
+  );
+}
+
+/**
+ * What an agent that shared an item with a harness reads first in the tool's
+ * result, in the words its request would have had: the grant's actions alone,
+ * discover and use, say nothing about a file (Pip on mai, 2026-11-17).
+ */
+export function harnessFileShareText(input: HarnessFileTextInput): string {
+  return (
+    `You shared ${harnessFileOf(input)}. ${HARNESS_FILE_READERS_TEXT} ` +
+    `The grant's actions, ${input.actions.join(" and ")}, are how the Vault gives the harness its file, and the grant is the harness's alone.`
+  );
+}
+
+type HarnessFileTextInput = {
   harnessId: string;
   projectId?: string;
   item?: VaultSearchResult;
   itemId: string;
   actions: readonly VaultAction[];
-}): string {
+};
+
+const HARNESS_FILE_READERS_TEXT =
+  "The harness can read the file, and so can anything it runs, for as long as the harness's session lasts.";
+
+function harnessFileOf(input: HarnessFileTextInput): string {
   const project = input.projectId ? ` in ${projectDisplayName(input.projectId)}` : "";
   const harness = compactDisplayText(input.harnessId, "coding");
-  return (
-    `This request asks for a file for the coding harness ${harness}${project}: ${itemDisplayName(input.item, input.itemId)}. ` +
-    "The harness can read the file, and so can anything it runs, for as long as the harness's session lasts. " +
-    `The request gives you nothing: its actions, ${input.actions.join(" and ")}, are how the Vault gives the harness its file, and the grant is the harness's alone.`
-  );
+  return `a file for the coding harness ${harness}${project}: ${itemDisplayName(input.item, input.itemId)}`;
 }
 
 export function accessRequestQuestion(input: {
