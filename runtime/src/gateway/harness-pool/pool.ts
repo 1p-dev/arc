@@ -43,6 +43,8 @@ export type PoolWalkOptions = {
    * not: the pool says when it returns instead. A rest the runtime only inferred is probed for any caller.
    */
   probeStatedRest: boolean;
+  /** A harness session's own: accounts that cannot bill first (`protocol-proxy-account-walk.ts`). */
+  planFirst?: boolean;
 };
 
 /** What the endpoint does when a harness's account met a limit and the harness stays on it. */
@@ -135,6 +137,9 @@ export function openHarnessPool(params: {
         ...(sticky ? { preferredProfile: sticky } : {}),
         ...(waits && sticky ? { restrictTo: sticky } : {}),
         probeStatedRest: false,
+        // A harness session reaches a key that bills only when no plan account can serve it (the pool still lists it,
+        // with "this key can bill").
+        ...(caller.harness ? { planFirst: true } : {}),
       },
       limitMet: (profileId, rest) => {
         if (!waits) {

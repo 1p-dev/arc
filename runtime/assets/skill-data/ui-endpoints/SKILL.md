@@ -51,6 +51,7 @@ A seat key is a model key an agent had made for a seat it holds on a machine, so
 - Each row shows the machine, the agent and session holding the seat, its division (the arc division the holder was in, when it was in an arc) and task, when it was made and expires, and **Revoke**. An ended one says why it stopped.
 - Seat keys are not listed among the operator's own model keys, and none can be reissued: revoke it, and the agent has a new one made.
 - Turning the switch off stops every seat key at once. Only the operator changes it; an agent's config write that touches it is refused.
+- A coding harness Arc runs on this instance (Claude Code, Codex) has a model key of its own for its session, made by Arc, not by an agent, so it is not listed here and the switch does not govern it. It opens the LLM endpoints and nothing else, lasts the session, and stops when the session is closed or halted and when Arc restarts. The session and the account it is on are on Admin, Harnesses.
 - What a seat key spent is in the call log under its key, like any key.
 
 ## Harness access (MCP), the MCP tab (`/admin/api-keys/mcp`)

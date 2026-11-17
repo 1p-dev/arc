@@ -574,6 +574,8 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     const { DEFAULT_DEPS } = await import("./manager.types.js");
     const harnessEndpoint = {
       hasPlanAccount: vi.fn(async () => opts.planAccount !== false),
+      // A session that started routed stays so: here, whenever its start found a plan account.
+      wasRouted: vi.fn(async () => opts.planAccount !== false),
       ensureKey: vi.fn(async () => {
         steps.push("key");
         return true;
@@ -582,8 +584,14 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
         steps.push(`end:${reason}`);
       }),
     };
-    return { manager: new AcpSessionManager({ ...DEFAULT_DEPS, harnessEndpoint }), harnessEndpoint };
+    return { manager: new AcpSessionManager({ ...DEFAULT_DEPS, harnessEndpoint }), harnessEndpoint, runtime };
   }
+
+  const settle = async () => {
+    for (let i = 0; i < 3; i += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
 
   it("is asked for before the session's runtime starts, and again before every turn", async () => {
     const { manager, harnessEndpoint } = await routedManager();
@@ -602,18 +610,45 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     await turn(manager, "one");
     await manager.closeSession({ cfg, sessionKey: KEY, reason: "test" });
-    await new Promise((resolve) => setImmediate(resolve));
+    await settle();
 
     const close = steps.indexOf("runtime-close");
     expect(close).toBeGreaterThan(-1);
     expect(steps.indexOf("end:released")).toBeGreaterThan(close);
   });
 
+  it("ends when the session is closed even if its runtime's close fails", async () => {
+    const { manager, runtime } = await routedManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    runtime.close = vi.fn(async () => {
+      steps.push("runtime-close");
+      throw new Error("close failed");
+    });
+    await expect(manager.closeSession({ cfg, sessionKey: KEY, reason: "test" })).rejects.toThrow();
+    await settle();
+
+    expect(steps).toContain("end:released");
+  });
+
+  it("ends when the session's runtime cannot start", async () => {
+    const { manager, runtime } = await routedManager();
+    runtime.ensureSession = vi.fn(async () => {
+      steps.push("runtime-ensure");
+      throw new Error("adapter missing");
+    });
+    await expect(
+      manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" }),
+    ).rejects.toThrow();
+    await settle();
+
+    expect(steps).toEqual(["key", "runtime-ensure", "end:released"]);
+  });
+
   it("ends with a one-shot session's turn, which is its whole session", async () => {
     const { manager } = await routedManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "oneshot" });
     await turn(manager, "only");
-    await new Promise((resolve) => setImmediate(resolve));
+    await settle();
 
     expect(steps).toContain("end:released");
   });

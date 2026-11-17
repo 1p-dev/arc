@@ -55,6 +55,10 @@ export function renderCodexEndpointConfig(baseUrl: string): string {
 export async function installCodexEndpointHome(params: { baseUrl: string; stateDir?: string }): Promise<string> {
   const home = codexEndpointHome(params.stateDir);
   await fs.mkdir(home, { recursive: true, mode: 0o700 });
+  // The folder is Arc's own: a link put in its place is not followed.
+  if ((await fs.lstat(home)).isSymbolicLink()) {
+    throw new Error(`Codex's endpoint home ${home} is a link; Arc writes only into a folder of its own.`);
+  }
   await fs.chmod(home, 0o700);
   const target = path.join(home, "config.toml");
   // A fresh name, created exclusively, then renamed over the target: a reader never sees half a file, and a link left

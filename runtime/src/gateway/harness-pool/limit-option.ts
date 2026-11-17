@@ -9,6 +9,7 @@
  */
 
 import { resolveRoute } from "../../agents/routing/router.js";
+import { harnessRoutingScope } from "../../agents/harness-scope.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit, type RoutingRule } from "../../config/types.model-routing.js";
@@ -30,7 +31,7 @@ function namesScope(rule: RoutingRule, scope: string): boolean {
  * Undefined when there is none. Throws when the table cannot be read; `readHarnessOnLimit` turns that into the default.
  */
 export function findHarnessRule(harness: string, cfg?: PlayerOneConfig): RoutingRule | undefined {
-  const scope = `harness:${harness}`;
+  const scope = harnessRoutingScope(harness);
   const rules = readRoutingTable().rules ?? [];
   const route = resolveRoute({ cfg, context: { scope } });
   return route.source === "rule" && route.matchedRuleId

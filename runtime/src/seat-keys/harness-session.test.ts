@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveApiKeyByToken } from "../gateway/api-keys-store.js";
 import { sweepSeatKeys } from "./boot.js";
 import { endAllSeatKeys } from "./end.js";
-import { endHarnessSessionKey, ensureHarnessSessionKey } from "./harness-session.js";
+import { endHarnessSessionKey, ensureHarnessSessionKey, harnessSessionWasRouted } from "./harness-session.js";
 import { resetHarnessSessionKeysForTests } from "./harness-session-registry.js";
 import { HARNESS_SESSION_KEY_LIMITS } from "./harness-session-seat.js";
 import {
@@ -22,7 +22,7 @@ import { countLiveSeatKeys, listLiveSeatKeys, readSeatKeyRow } from "./store.js"
  */
 
 const SESSION = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
-const deps = { listenerPort: async () => 4321 };
+const deps = { listenerPort: async () => 4321, inGateway: () => true };
 
 async function ensure(sessionKey = SESSION, harness = "claude") {
   const access = await ensureHarnessSessionKey({ sessionKey, harness, deps });
@@ -148,6 +148,7 @@ describe("a harness session's endpoint key", () => {
       sessionKey: SESSION,
       harness: "claude",
       deps: {
+        ...deps,
         listenerPort: async () => {
           throw new Error("no port");
         },
@@ -156,5 +157,44 @@ describe("a harness session's endpoint key", () => {
 
     expect(access).toBeUndefined();
     expect(listLiveSeatKeys()).toEqual([]);
+  });
+
+  it("is made only in the gateway process, the one place its check is wired", async () => {
+    const access = await ensureHarnessSessionKey({
+      sessionKey: SESSION,
+      harness: "claude",
+      deps: { ...deps, inGateway: () => false },
+    });
+
+    expect(access).toBeUndefined();
+    expect(listLiveSeatKeys()).toEqual([]);
+  });
+
+  it("is not made for a session halted as it is made, and the row it got is ended", async () => {
+    seatKeyWorld().halts.set(SESSION, Date.now());
+
+    expect(await ensureHarnessSessionKey({ sessionKey: SESSION, harness: "claude", deps })).toBeUndefined();
+    expect(listLiveSeatKeys()).toEqual([]);
+  });
+
+  it("is made after a restart even before the boot sweep ended the last gateway's row for the session", async () => {
+    const before = await ensure();
+    const beforeId = keyIdOf(before.token);
+    // A restart: the registry is gone, the row is still live.
+    resetHarnessSessionKeysForTests();
+    const after = await ensure();
+
+    expect(after.token).not.toBe(before.token);
+    expect(readSeatKeyRow(beforeId)).toMatchObject({ endReason: "seat-gone" });
+    expect(listLiveSeatKeys({ sessionKey: SESSION })).toHaveLength(1);
+  });
+
+  it("leaves a record that the session started routed, which outlives its keys", async () => {
+    expect(harnessSessionWasRouted(SESSION)).toBe(false);
+    await ensure();
+    await endHarnessSessionKey(SESSION, "released");
+
+    expect(harnessSessionWasRouted(SESSION)).toBe(true);
+    expect(harnessSessionWasRouted("agent:claude:acp:someone-else")).toBe(false);
   });
 });

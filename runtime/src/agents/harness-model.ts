@@ -10,6 +10,7 @@ import {
 import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveCanonicalCliHarness } from "./claude-cli-provision.js";
+import { harnessRoutingScope } from "./harness-scope.js";
 import { modelKey, type ThinkLevel } from "./model-selection.js";
 import { readChatRowJudge } from "./routing/chat-row-routability.js";
 import { resolveRoute } from "./routing/router.js";
@@ -94,7 +95,7 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
     //    matches an explicit scope rule (no agent/surface/session predicates set), and
     //    `harness:<name>` is intentionally not a known role, so it never triggers the
     //    generic coding capability fallback (which would be cross-provider).
-    const route = resolveRoute({ cfg: opts?.cfg, context: { scope: `harness:${harness}` } });
+    const route = resolveRoute({ cfg: opts?.cfg, context: { scope: harnessRoutingScope(harness) } });
     if (route.source === "rule" && route.primary) {
       // route.primary is the rule's first model (a ModelRef); route.fallbacks holds
       // ONLY the rest of the chain (chain.raw.slice(1)), so a single-model rule has

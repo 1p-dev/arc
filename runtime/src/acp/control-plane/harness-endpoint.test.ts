@@ -5,71 +5,126 @@ import type { AcpRuntime } from "../runtime/types.js";
 import { type HarnessEndpointDeps, routeHarnessSession } from "./harness-endpoint.js";
 
 /**
- * The rule that decides whether a harness session goes through Arc's endpoint (`harness-endpoint.ts`): when its
- * backend can route that harness and Arc holds a plan account in its pool. Otherwise the harness keeps its own login,
- * and a key the session held is ended.
+ * The rule that decides whether a harness session goes through Arc's endpoint (`harness-endpoint.ts`): decided as the
+ * session starts, when its backend can route that harness and Arc holds a plan account for it, and kept for the
+ * session's life. Otherwise the harness keeps its own login.
  */
 
 const cfg = {} as PlayerOneConfig;
 const SESSION = "agent:claude:acp:22222222-2222-4222-8222-222222222222";
+const START = { resumesOwnSession: false };
 
-function deps(hasPlanAccount: HarnessEndpointDeps["hasPlanAccount"]) {
+function deps(over: { plan?: boolean | Error; wasRouted?: boolean; ensured?: boolean } = {}) {
   return {
-    hasPlanAccount: vi.fn(hasPlanAccount),
-    ensureKey: vi.fn(async () => true),
+    hasPlanAccount: vi.fn(async () => {
+      if (over.plan instanceof Error) {
+        throw over.plan;
+      }
+      return over.plan ?? true;
+    }),
+    wasRouted: vi.fn(async () => over.wasRouted ?? false),
+    ensureKey: vi.fn(async () => over.ensured ?? true),
     endKey: vi.fn(async () => {}),
-  };
+  } satisfies HarnessEndpointDeps;
 }
 
 function runtime(routes?: (agent: string) => boolean): AcpRuntime {
-  return { ...(routes ? { routesThroughEndpoint: ({ agent }: { agent: string }) => routes(agent) } : {}) } as AcpRuntime;
+  return (routes ? { routesThroughEndpoint: ({ agent }: { agent: string }) => routes(agent) } : {}) as AcpRuntime;
 }
+
+const routing = runtime(() => true);
 
 afterEach(() => {
   resetHarnessSessionKeysForTests();
 });
 
 describe("whether a harness session goes through Arc's endpoint", () => {
-  it("does when its backend routes the harness and Arc holds a plan account for it: the session's key is made", async () => {
-    const d = deps(async () => true);
-    const routed = await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "Claude", runtime: runtime(() => true), deps: d });
+  it("does, from its start, when its backend routes the harness and Arc holds a plan account for it", async () => {
+    const d = deps();
+    const routed = await routeHarnessSession({
+      cfg,
+      sessionKey: SESSION,
+      agent: "Claude",
+      runtime: routing,
+      deps: d,
+      starting: START,
+    });
 
     expect(routed).toBe(true);
     expect(d.hasPlanAccount).toHaveBeenCalledWith({ harness: "claude", cfg });
     expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude" });
-    expect(d.endKey).not.toHaveBeenCalled();
   });
 
-  it("does not when Arc holds no plan account for it: the harness keeps its own login, and a key it held ends", async () => {
-    const d = deps(async () => false);
-    const routed = await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: runtime(() => true), deps: d });
+  it("does not, from its start, when Arc holds no plan account: the harness keeps its own login", async () => {
+    const d = deps({ plan: false });
 
-    expect(routed).toBe(false);
+    expect(
+      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d, starting: START }),
+    ).toBe(false);
     expect(d.ensureKey).not.toHaveBeenCalled();
-    expect(d.endKey).toHaveBeenCalledWith(SESSION, "released");
   });
 
-  it("does not for a harness its backend cannot point at the endpoint, without reading the accounts", async () => {
+  it("does not for a session started to resume the harness's own session, where that session is", async () => {
+    const d = deps();
+
+    expect(
+      await routeHarnessSession({
+        cfg,
+        sessionKey: SESSION,
+        agent: "claude",
+        runtime: routing,
+        deps: d,
+        starting: { resumesOwnSession: true },
+      }),
+    ).toBe(false);
+    expect(d.hasPlanAccount).not.toHaveBeenCalled();
+  });
+
+  it("keeps a session that started routed on the endpoint at every later start and turn, whatever the accounts say", async () => {
+    const d = deps({ plan: false, wasRouted: true });
+
+    expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(true);
+    expect(d.hasPlanAccount).not.toHaveBeenCalled();
+    expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude" });
+  });
+
+  it("keeps a session that started on its own login there, a plan account connected since included", async () => {
+    const d = deps({ plan: true, wasRouted: false });
+
+    expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(false);
+    expect(d.ensureKey).not.toHaveBeenCalled();
+  });
+
+  it("never routes a harness its backend cannot point at the endpoint, and reads no accounts for it", async () => {
     for (const backend of [runtime(), runtime((agent) => agent === "codex")]) {
-      const d = deps(async () => true);
-      expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: backend, deps: d })).toBe(false);
+      const d = deps({ wasRouted: true });
+      expect(
+        await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: backend, deps: d, starting: START }),
+      ).toBe(false);
       expect(d.hasPlanAccount).not.toHaveBeenCalled();
       expect(d.endKey).toHaveBeenCalledWith(SESSION, "released");
     }
   });
 
-  it("is false when no key can be made, so the harness keeps its own login", async () => {
-    const d = { ...deps(async () => true), ensureKey: vi.fn(async () => false) };
+  it("is false when no key can be made, so the harness keeps its own login for that start", async () => {
+    const d = deps({ ensured: false });
 
-    expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: runtime(() => true), deps: d })).toBe(false);
+    expect(
+      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d, starting: START }),
+    ).toBe(false);
   });
 
   it("keeps the session as it is when the accounts cannot be read, never ending a key it holds", async () => {
-    const failing = deps(async () => {
-      throw new Error("store busy");
-    });
+    const failing = deps({ plan: new Error("store busy") });
     expect(
-      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: runtime(() => true), deps: failing }),
+      await routeHarnessSession({
+        cfg,
+        sessionKey: SESSION,
+        agent: "claude",
+        runtime: routing,
+        deps: failing,
+        starting: START,
+      }),
     ).toBe(false);
 
     holdHarnessSessionKey({
@@ -79,7 +134,14 @@ describe("whether a harness session goes through Arc's endpoint", () => {
       access: { token: "ek_held", endpoints: {} }, // secret-scan-ok: a test fixture
     });
     expect(
-      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: runtime(() => true), deps: failing }),
+      await routeHarnessSession({
+        cfg,
+        sessionKey: SESSION,
+        agent: "claude",
+        runtime: routing,
+        deps: failing,
+        starting: START,
+      }),
     ).toBe(true);
     expect(failing.endKey).not.toHaveBeenCalled();
   });

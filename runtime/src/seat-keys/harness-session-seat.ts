@@ -11,25 +11,30 @@
  * process that made it ever does. The rules are pure functions here; `harness-session.ts` makes and ends the keys.
  */
 
+import { HARNESS_SCOPE_PREFIX, harnessRoutingScope } from "../agents/harness-scope.js";
 import type { SeatKeyEndReason, SeatKeyRow } from "./types.js";
 
-/** A harness session's seat names its harness the way the routing scope does: `harness:<name>`. */
-export const HARNESS_SESSION_SEAT_PREFIX = "harness:";
 
 /** The claim id a harness session's seat is recorded under: one live key per session (the live-claim index). */
 const HARNESS_SESSION_CLAIM_PREFIX = "harness-session:";
 
+/** The claim id of a session's seat: every key the session has had is recorded under it. */
+export function harnessSessionClaimId(sessionKey: string): string {
+  return `${HARNESS_SESSION_CLAIM_PREFIX}${sessionKey.trim().toLowerCase()}`;
+}
+
+/** A harness session's seat names its harness the way its routing scope does: `harness:<name>`. */
 export function harnessSessionSeatResource(harness: string): string {
-  return `${HARNESS_SESSION_SEAT_PREFIX}${harness}`;
+  return harnessRoutingScope(harness);
 }
 
 export function isHarnessSessionSeat(seat: Pick<SeatKeyRow, "resource">): boolean {
-  return seat.resource.startsWith(HARNESS_SESSION_SEAT_PREFIX);
+  return seat.resource.startsWith(HARNESS_SCOPE_PREFIX);
 }
 
 /** The harness a harness session's seat is for, or undefined for any other seat. */
 export function harnessOfSeat(seat: Pick<SeatKeyRow, "resource">): string | undefined {
-  return isHarnessSessionSeat(seat) ? seat.resource.slice(HARNESS_SESSION_SEAT_PREFIX.length) : undefined;
+  return isHarnessSessionSeat(seat) ? seat.resource.slice(HARNESS_SCOPE_PREFIX.length) : undefined;
 }
 
 export const HARNESS_SESSION_KEY_LIMITS = {
@@ -58,7 +63,7 @@ export function harnessSessionSeatRowFor(params: {
 }): SeatKeyRow {
   return {
     keyId: params.keyId,
-    claimId: `${HARNESS_SESSION_CLAIM_PREFIX}${params.sessionKey.trim().toLowerCase()}`,
+    claimId: harnessSessionClaimId(params.sessionKey),
     resource: harnessSessionSeatResource(params.harness),
     sessionKey: params.sessionKey,
     agentId: params.agentId,

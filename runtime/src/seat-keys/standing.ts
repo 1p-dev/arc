@@ -14,7 +14,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { decideSeatKeyStanding, type SeatKeyStanding } from "./decide.js";
 import { seatKeyDeps } from "./deps.js";
 import { endAllSeatKeys, endSeatKey } from "./end.js";
-import { holdsHarnessSessionKey } from "./harness-session-registry.js";
+import { holdsHarnessSessionKey, releaseHarnessSessionKeyById } from "./harness-session-registry.js";
 import { decideHarnessSessionSeatStanding, isHarnessSessionSeat } from "./harness-session-seat.js";
 import { seatKeysAllowed } from "./switch.js";
 import type { SeatKeyRow } from "./types.js";
@@ -59,6 +59,10 @@ export function checkSeatKeyStanding(seat: SeatKeyRow, now: number): boolean {
     return true;
   }
   log.info(`evt=seat-key-refused key=${seat.keyId} resource=${seat.resource} reason=${verdict.reason}`);
+  // A harness session's ended key is not handed to its next process: the session's next start makes a new one.
+  if (isHarnessSessionSeat(seat)) {
+    releaseHarnessSessionKeyById(seat.keyId);
+  }
   // The switch is the installation's, not this key's: seeing it off once ends
   // every seat key, so none survives to work again if it is turned back on.
   const ending =

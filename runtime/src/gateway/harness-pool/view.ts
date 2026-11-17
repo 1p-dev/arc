@@ -12,6 +12,7 @@
 import { harnessWaitOf } from "../../acp/harness-wait.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import { harnessRoutingScope } from "../../agents/harness-scope.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { listRefModels } from "../../agents/routing/list-ref.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
@@ -144,7 +145,7 @@ export async function readHarnessPoolView(harness: string, deps: HarnessPoolView
     .toSorted((a, b) => b.lastActivityAt - a.lastActivityAt);
   return {
     harness,
-    scope: `harness:${harness}`,
+    scope: harnessRoutingScope(harness),
     rule: rule ?? null,
     onLimit: rule?.onLimit ?? DEFAULT_ON_LIMIT,
     pools,

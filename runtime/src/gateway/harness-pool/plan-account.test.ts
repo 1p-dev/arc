@@ -46,6 +46,14 @@ describe("a harness's plan account", () => {
   it("is none for a pool with no accounts, or a provider the harness's pool does not name", () => {
     expect(has(store({}))).toBe(false);
     expect(has(store({ "anthropic:work": signIn }), ["openai-codex"])).toBe(false);
+    expect(has(store({ "anthropic:work": signIn }), [])).toBe(false);
+  });
+
+  it("is read in the provider the harness's model comes from, not in a later one of its rule", () => {
+    // A rule whose first model is another provider's: the harness calls that provider, so a sign-in further down the
+    // chain does not route it.
+    expect(has(store({ "anthropic:work": signIn }), ["openai", "anthropic"])).toBe(false);
+    expect(has(store({ "anthropic:work": signIn }), ["anthropic", "openai"])).toBe(true);
   });
 
   it("is not an account the operator parked", () => {

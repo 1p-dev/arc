@@ -5,6 +5,7 @@ import type { PlayerOneConfig } from "../../config/types.player-one.js";
 import { ensureChannelContact, OPERATOR_VERIFIER } from "../../flowdown/runtime/contacts.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { endAllSeatKeys, endSeatKey } from "../../seat-keys/end.js";
+import { isHarnessSessionSeat } from "../../seat-keys/harness-session-seat.js";
 import { listSeatKeyRows, readSeatKeyRow } from "../../seat-keys/store.js";
 import {
   applySeatKeySwitch,
@@ -193,11 +194,16 @@ export const apiKeysHandlers: GatewayRequestHandlers = {
     try {
       const seats = new Map(listSeatKeyRows().map((seat) => [seat.keyId, seat]));
       const now = Date.now();
-      // A seat key long ended leaves the page; its rows keep the call log's names.
+      // A seat key long ended leaves the page; its rows keep the call log's names. A harness session's own key is the
+      // gateway's, made and ended with the session like its MCP credential, and is not listed: the page lists the keys
+      // the operator made and the ones agents had made for seats on machines (`seat-keys/harness-session-seat.ts`).
       const keys = listApiKeys().flatMap((key) => {
         const seat = seats.get(key.id);
         if (!seat) {
           return [key];
+        }
+        if (isHarnessSessionSeat(seat)) {
+          return [];
         }
         return seatKeyListed(seat, key, now) ? [{ ...key, seat: seatKeyView(seat) }] : [];
       });

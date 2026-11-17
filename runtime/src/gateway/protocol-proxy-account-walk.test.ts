@@ -209,6 +209,63 @@ describe("the account walk, on Anthropic's accounts", () => {
   });
 });
 
+describe("a harness session's walk, plan accounts first", () => {
+  // A harness session asks for plan accounts first (`planFirst`): a key that bills by the token is offered only when
+  // no account that cannot bill is left to try, so a session never lands on one while a sign-in can serve it.
+  function mixedStore(over: Partial<AuthProfileStore> = {}): AuthProfileStore {
+    return store({
+      // The operator put the key first, for chat.
+      order: { anthropic: ["anthropic-key", "anthropic-first", "anthropic-second"] },
+      profiles: {
+        ...store().profiles,
+        "anthropic-key": { type: "api_key", provider: "anthropic", key: "sk-ant-api-fixture" }, // secret-scan-ok: test fixture
+      },
+      ...over,
+    });
+  }
+
+  it("hands out every sign-in before the key that bills, whatever the order", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const walk = createAccountWalk({ provider: "anthropic", store: mixedStore(), agentDir: "/test/agent", planFirst: true });
+
+    expect(await drain(walk)).toEqual(["anthropic-first", "anthropic-second", "anthropic-key"]);
+  });
+
+  it("offers the key that bills before probing a resting sign-in, once every sign-in rests", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const until = Date.now() + HOUR;
+    const resting = mixedStore({
+      usageStats: {
+        "anthropic-first": { usageCooldownUntil: until, usageCooldownReason: "5h-limit" },
+        "anthropic-second": { usageCooldownUntil: until, usageCooldownReason: "5h-limit" },
+      },
+    });
+    const walk = createAccountWalk({ provider: "anthropic", store: resting, agentDir: "/test/agent", planFirst: true });
+
+    expect(await walk.next()).toMatchObject({ profileId: "anthropic-key", isProbe: false });
+  });
+
+  it("goes back to a sign-in from the key it was kept on, once a sign-in can serve", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const walk = createAccountWalk({
+      provider: "anthropic",
+      store: mixedStore(),
+      agentDir: "/test/agent",
+      planFirst: true,
+      preferredProfile: "anthropic-key",
+    });
+
+    expect((await walk.next())?.profileId).toBe("anthropic-first");
+  });
+
+  it("is the plain walk for any other caller: the operator's order, the key first", async () => {
+    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+    const walk = createAccountWalk({ provider: "anthropic", store: mixedStore(), agentDir: "/test/agent" });
+
+    expect((await walk.next())?.profileId).toBe("anthropic-key");
+  });
+});
+
 describe("whether a refusal is worth another account", () => {
   it("reads the canon reason policy, not a status list of its own", async () => {
     const { shouldTryNextAccount } = await import("./protocol-proxy-account-walk.js");

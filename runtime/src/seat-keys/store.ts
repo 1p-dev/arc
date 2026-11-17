@@ -91,6 +91,11 @@ export function readLiveSeatKeyForClaim(claimId: string): SeatKeyRow | undefined
   return row ? fromRow(row) : undefined;
 }
 
+/** Whether any key, live or ended, was ever made for `claimId`. */
+export function hasSeatKeyRowForClaim(claimId: string): boolean {
+  return getPlayerOneDb().prepare("SELECT 1 FROM seat_keys WHERE claim_id = ? LIMIT 1").get(claimId) !== undefined;
+}
+
 /** Name the vault item a key's secret went into, once it is there. */
 export async function setSeatKeyVaultItem(keyId: string, vaultItemId: string): Promise<void> {
   const db = getPlayerOneDb();

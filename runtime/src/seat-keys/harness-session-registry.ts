@@ -48,6 +48,27 @@ export function holdHarnessSessionKey(held: HeldHarnessSessionKey): void {
   registry.set(slot(held.sessionKey), held);
 }
 
+/**
+ * Takes the session's key out of the registry and answers it, at once and before anything else runs, so no process
+ * spawned from here on is handed it and no start that comes after is given it again.
+ */
+export function takeHeldHarnessSessionKey(sessionKey: string): HeldHarnessSessionKey | undefined {
+  const held = registry.get(slot(sessionKey));
+  if (held) {
+    registry.delete(slot(sessionKey));
+  }
+  return held;
+}
+
+/** Forgets the key `keyId`, whichever session holds it: it ended, and its token must not be handed out again. */
+export function releaseHarnessSessionKeyById(keyId: string): void {
+  for (const [key, held] of registry) {
+    if (held.keyId === keyId) {
+      registry.delete(key);
+    }
+  }
+}
+
 /** Forgets the session's key, only when it is still the one the caller means. */
 export function releaseHeldHarnessSessionKey(sessionKey: string, keyId: string): void {
   if (registry.get(slot(sessionKey))?.keyId === keyId) {

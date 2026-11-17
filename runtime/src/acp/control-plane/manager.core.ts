@@ -597,7 +597,14 @@ export class AcpSessionManager {
       // backend starts for the session is handed it. So does the endpoint key:
       // a harness reads its endpoint settings as its session starts.
       this.connectPlayerOneMcp({ cfg: input.cfg, sessionKey, agent, runtime });
-      await this.routeHarnessEndpoint({ cfg: input.cfg, sessionKey, agent, runtime });
+      await this.routeHarnessEndpoint({
+        cfg: input.cfg,
+        sessionKey,
+        agent,
+        runtime,
+        // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
+        starting: { resumesOwnSession: Boolean(input.resumeSessionId?.trim()) },
+      });
       let handle: AcpRuntimeHandle;
       try {
         handle = await withAcpRuntimeErrorBoundary({
@@ -1677,10 +1684,12 @@ export class AcpSessionManager {
           this.clearCachedRuntimeState(sessionKey);
           runtimeNotice = acpError.message;
         } else {
+          this.endHarnessEndpointKey(sessionKey);
           throw acpError;
         }
       }
       // Its endpoint key goes once the runtime is closed, since closing it may start the harness's process once more.
+      // A session used again later makes a new one: it started routed, and stays so.
       this.endHarnessEndpointKey(sessionKey);
 
       let metaCleared = false;
@@ -2103,6 +2112,9 @@ export class AcpSessionManager {
           logVerbose(
             `acp-manager: idle eviction close failed for ${candidate.state.handle.sessionKey}: ${String(error)}`,
           );
+        } finally {
+          // After the close, which may start the harness once more.
+          this.endHarnessEndpointKey(cached.handle.sessionKey);
         }
       });
     }
@@ -2348,8 +2360,8 @@ export class AcpSessionManager {
       agent: params.harness,
       runtime: params.runtime,
     });
-    // The session's endpoint key lasts the session, so its account holds across its turns; asked again each turn so
-    // a plan account connected or removed applies now (`harness-endpoint.ts`).
+    // The session's endpoint key lasts the session, so its account holds across its turns; asked for again each turn,
+    // so a key a restart, a halt or its backstop ended is made again (`harness-endpoint.ts`).
     const routed = await this.routeHarnessEndpoint({
       cfg: params.cfg,
       sessionKey: params.sessionKey,
@@ -2371,7 +2383,6 @@ export class AcpSessionManager {
   private endHarnessSessionCredentials(sessionKey: string, why: string): void {
     disconnectHarnessSessionMcp(sessionKey);
     this.releaseKeyFiles(sessionKey, why);
-    this.endHarnessEndpointKey(sessionKey);
   }
 
   /**
@@ -2383,12 +2394,13 @@ export class AcpSessionManager {
     sessionKey: string;
     agent: string;
     runtime: AcpRuntime;
+    starting?: { resumesOwnSession: boolean };
   }): Promise<boolean> {
     try {
       return await routeHarnessSession({ ...params, deps: this.deps.harnessEndpoint });
     } catch (error) {
       log.warn(
-        `evt=harness_endpoint_route_failed session=${params.sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
+        `evt=harness-endpoint-route-failed session=${params.sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
       );
       return false;
     }
@@ -2398,7 +2410,7 @@ export class AcpSessionManager {
   private endHarnessEndpointKey(sessionKey: string): void {
     void this.deps.harnessEndpoint.endKey(sessionKey, "released").catch((error: unknown) => {
       log.warn(
-        `evt=harness_endpoint_key_end_failed session=${sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
+        `evt=harness-endpoint-key-end-failed session=${sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
       );
     });
   }
