@@ -27,12 +27,7 @@ vi.mock("../agents/subagent-registry.js", () => ({
 vi.mock("../agents/session-input/system-delivery.runtime.js", () => ({ deliverSystemSessionInput: mocks.deliver }));
 vi.mock("./system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.append }));
 
-import {
-  endSettledSince,
-  managerToldSince,
-  noteManagerTold,
-  resetSessionToldForTest,
-} from "../agents/session-told.js";
+import { endSettledSince, managerToldSince, noteManagerTold, resetSessionToldForTest } from "../agents/session-told.js";
 import {
   gatewaySessionEndDeps,
   isTeammateSession,
@@ -180,7 +175,7 @@ describe("a coding harness's run that ends without a resume", () => {
       deps(),
     );
 
-    const text = (mocks.deliver.mock.calls[0]?.[0] as { input: { text: string } }).input.text;
+    const text = (mocks.deliver.mock.calls[0]?.[0] as { input: { text: string } } | undefined)?.input.text;
     expect(text).toBe(
       `The session "coder" (${HARNESS}), below you, died at ${new Date(200).toISOString()}: its run failed. It sent you no message in that run.`,
     );

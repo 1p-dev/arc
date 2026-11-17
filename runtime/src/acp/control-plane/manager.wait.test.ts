@@ -123,7 +123,7 @@ describe("a harness session that waits for an account to reset", () => {
       id: "acpx",
       runtime: runtimeWith(async function* () {
         await manager.recordWait({ cfg, sessionKey: KEY, until: 5_000, now: 1_000 });
-        throw new Error("every account is resting");
+        yield { type: "error" as const, message: "every account is resting" };
       }),
     });
 
