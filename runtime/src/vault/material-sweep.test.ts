@@ -253,7 +253,9 @@ linuxOnly("what the sweep must not touch", () => {
   it("does nothing off Linux, where the helper does not run", async () => {
     const directory = launcherDir(DEAD);
 
-    await expect(sweep({ platform: "darwin" })).resolves.toEqual(counts({ removed: 0, kept: 0, skipped: 0, failed: 0 }));
+    await expect(sweep({ platform: "darwin" })).resolves.toEqual(
+      counts({ removed: 0, kept: 0, skipped: 0, failed: 0 }),
+    );
 
     expect(fs.existsSync(directory)).toBe(true);
   });
@@ -331,13 +333,22 @@ linuxOnly("a dead launcher whose command is still running", () => {
   // A launcher killed by SIGKILL does not take its child with it. The child has the key file's path and may read it again.
   it.each([
     ["in its environment", (directory: string): FakeProcess => ({ environ: [`KEY_FILE=${directory}/material-1`] })],
-    ["in its arguments", (directory: string): FakeProcess => ({ cmdline: ["ssh", "-i", `${directory}/material-1`, "host"] })],
+    [
+      "in its arguments",
+      (directory: string): FakeProcess => ({ cmdline: ["ssh", "-i", `${directory}/material-1`, "host"] }),
+    ],
     ["as an open file", (directory: string): FakeProcess => ({ fds: [`${directory}/material-1`] })],
-    ["as an open file that has been unlinked", (directory: string): FakeProcess => ({ fds: [`${directory}/material-1 (deleted)`] })],
+    [
+      "as an open file that has been unlinked",
+      (directory: string): FakeProcess => ({ fds: [`${directory}/material-1 (deleted)`] }),
+    ],
     ["as its working directory", (directory: string): FakeProcess => ({ cwd: directory })],
-    ["mapped into memory", (directory: string): FakeProcess => ({
-      maps: `7f0000000000-7f0000001000 r--s 00000000 08:01 4242 ${directory}/material-1\n`,
-    })],
+    [
+      "mapped into memory",
+      (directory: string): FakeProcess => ({
+        maps: `7f0000000000-7f0000001000 r--s 00000000 08:01 4242 ${directory}/material-1\n`,
+      }),
+    ],
   ])("keeps the directory when the command has it %s", async (_way, processFor) => {
     const directory = launcherDir(DEAD);
     const procRoot = fakeProc({ 1: {}, 400: processFor(directory) });
@@ -384,7 +395,10 @@ linuxOnly("a dead launcher whose command is still running", () => {
 
   it("keeps the directory of a real process that has the path in its environment, and removes it when that process ends", async () => {
     const directory = launcherDir(DEAD);
-    const child = spawn("sleep", ["60"], { env: { ...process.env, KEY_FILE: `${directory}/material-1` }, stdio: "ignore" });
+    const child = spawn("sleep", ["60"], {
+      env: { ...process.env, KEY_FILE: `${directory}/material-1` },
+      stdio: "ignore",
+    });
     try {
       await new Promise<void>((resolve, reject) => {
         child.once("spawn", () => resolve());

@@ -165,7 +165,10 @@ async function scanProcess(
  * Looks at every process the caller can see. `inUse` holds each target a
  * process refers to by name or by inode.
  */
-export async function scanProcessesForMaterialDirs(targets: readonly ScanTarget[], deps: ScanDeps = {}): Promise<ProcessScan> {
+export async function scanProcessesForMaterialDirs(
+  targets: readonly ScanTarget[],
+  deps: ScanDeps = {},
+): Promise<ProcessScan> {
   const procRoot = deps.procRoot ?? "/proc";
   const scan: ProcessScan = { complete: false, inUse: new Set(), fileLauncherRunning: false, unseen: 0 };
   let entries: string[];

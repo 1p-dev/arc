@@ -203,7 +203,10 @@ async function identitiesOf(candidate: Candidate): Promise<Set<string>> {
   return identities;
 }
 
-async function removeCandidate(candidate: Candidate, context: Context): Promise<"removed" | "skipped" | "failed" | "gone"> {
+async function removeCandidate(
+  candidate: Candidate,
+  context: Context,
+): Promise<"removed" | "skipped" | "failed" | "gone"> {
   try {
     const directory = `/proc/self/fd/${candidate.handle.fd}`;
     const names = await helperFilesOnly(directory, context.uid);
