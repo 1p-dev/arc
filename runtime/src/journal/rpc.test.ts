@@ -219,7 +219,8 @@ describe("journal.append and journal.query", () => {
     });
     expect(written.result).toMatchObject({ ok: true, warning: expect.stringMatching(/cut to fit/) });
     const read = await call(M.query, {});
-    expect((read.result?.entries as Array<{ note: string }>)[0]?.note).toHaveLength(300);
+    const entries = (read.result?.entries ?? []) as Array<{ note: string }>;
+    expect(entries[0]?.note).toHaveLength(300);
   });
 
   it("query without a session reads everything; with one, its branch; and pages with a cursor", async () => {
