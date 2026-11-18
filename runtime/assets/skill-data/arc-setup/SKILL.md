@@ -63,7 +63,7 @@ Building
 - [ ] Each arc-repo given its README, `AGENTS.md` and `CLAUDE.md` when it is made (`arc-record`), so whoever opens it from outside the arc knows what it is and how to ask
 - [ ] Each division's folder primed (`arc-record`): its README, goal, roles and each position's directive naming the memory spaces it saves to and searches, and the plan as the interview left it; each division's memory space made on the main agent (`memory_system_create`)
 - [ ] Agents that had to be designed created, each with a memory of its own
-- [ ] Each agent given an avatar before it is used (`avatar-pool`)
+- [ ] Each agent given an avatar before it is used, set from the main agent (`avatar-pool`)
 - [ ] The operator's standing word in `managers.md` and `workers.md`, each absent or very short: their tone, what they keep, and the model plan
 - [ ] `ARC.md`: the repos, the arc's memory space, each division's line, the ombudsman's label, and how the arc reaches them; where colleagues work on it, the name the arc's team goes by
 
