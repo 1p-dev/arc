@@ -63,7 +63,7 @@ describe("the content address", () => {
     for (const publicUrl of [
       CONTENT,
       `${CONTENT}:443`,
-      `${CONTENT.toUpperCase().replace("HTTPS", "https")}`,
+      CONTENT.toUpperCase().replace("HTTPS", "https"),
       `${CONTENT}.`,
     ]) {
       expect(
