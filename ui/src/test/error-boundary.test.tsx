@@ -38,4 +38,31 @@ describe("ErrorBoundary", () => {
     expect(screen.getByText("fallback shown")).toBeTruthy();
     spy.mockRestore();
   });
+
+  it("tries its children again when resetKey changes, and not before", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const Child = ({ fail }: { fail: boolean }) => (fail ? <Boom /> : <div>drawn</div>);
+    const { rerender } = render(
+      <ErrorBoundary resetKey="a" fallback={<div>fallback shown</div>}>
+        <Child fail />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("fallback shown")).toBeTruthy();
+
+    // The children are fine now, but the key has not moved: the fallback holds.
+    rerender(
+      <ErrorBoundary resetKey="a" fallback={<div>fallback shown</div>}>
+        <Child fail={false} />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("fallback shown")).toBeTruthy();
+
+    rerender(
+      <ErrorBoundary resetKey="b" fallback={<div>fallback shown</div>}>
+        <Child fail={false} />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("drawn")).toBeTruthy();
+    spy.mockRestore();
+  });
 });
