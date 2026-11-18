@@ -16,6 +16,8 @@ Welcome to the team. Your job is to set up an arc so that it starts right, then 
 - **Know Arc before you ask anything.** Read `arc-router` in depth, then the skill for each part you shape, one at a time: you have to judge a shape from the operator's needs, and from the mechanics alone every arc comes out the same.
 - **Ask about their work, never about Arc's mechanics,** and tell them what an arc can do in plain words, as choices.
 - **Judge from the answers, not from a count.** For one piece of work, say plainly that a chat is enough and can grow later. Otherwise propose the layout, and build only once they confirm it: a layout built before agreement is undone.
+- **Decide the team before anything that needs it:** the divisions, their positions and the agent filling each, settled before you start any process that needs agents.
+- **Follow `arc-manager` on context and subagents,** loaded by name: you hand work to helpers too, and its rules hold here.
 - **Bring in what they already have,** from other tools and other ways of working. A helper reads their tracker, repo or board and lists what is there; you and the operator decide what becomes a project, a plan, a division, a task, a decision or a `TODO.md` line, and what is left behind.
 - **Make a division for each part now,** even one not built yet, so that all the plans are in one managed place. An idle division costs nothing, and needs no live manager until something touches its work.
 - **Start none of the staff.** The management chat starts them on its first turn, from each `roles.md`: it cannot take over sessions you started, so what lasts is what a fresh session can start from.
@@ -61,6 +63,7 @@ Building
 - [ ] Each arc-repo given its README, `AGENTS.md` and `CLAUDE.md` when it is made (`arc-record`), so whoever opens it from outside the arc knows what it is and how to ask
 - [ ] Each division's folder primed (`arc-record`): its README, goal, roles and each position's directive naming the memory spaces it saves to and searches, and the plan as the interview left it; each division's memory space made on the main agent (`memory_system_create`)
 - [ ] Agents that had to be designed created, each with a memory of its own
+- [ ] Each agent given an avatar before it is used, set from the main agent (`avatar-pool`)
 - [ ] The operator's standing word in `managers.md` and `workers.md`, each absent or very short: their tone, what they keep, and the model plan
 - [ ] `ARC.md`: the repos, the arc's memory space, each division's line, the ombudsman's label, and how the arc reaches them; where colleagues work on it, the name the arc's team goes by
 
