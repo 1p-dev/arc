@@ -11,6 +11,8 @@ import type { ThinkLevel } from "../auto-reply/thinking.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { runProtocolProxyModel } from "../gateway/protocol-proxy-inference.js";
 import { buildPlayerOneCompactorRequest, runPlayerOneCompactorCall } from "./compactor-call.js";
+import { ensureCustomApiRegistered } from "./custom-api-registry.js";
+import { createConfiguredOllamaStreamFn } from "./ollama-stream.js";
 import { completeSimple, getBuiltInApiProvider, streamSimple } from "./pi-api-registry.js";
 import { __testing as extraParamsTesting, applyExtraParamsToAgent } from "./pi-embedded-runner/extra-params.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
@@ -197,6 +199,10 @@ export const toolContext: Context = {
  */
 export async function compaction(handle: ModelHandle): Promise<void> {
   const model = modelOf(handle);
+  if (model.api === "ollama") {
+    // Compaction runs on the registration compact.ts makes for Ollama.
+    ensureCustomApiRegistered(model.api, createConfiguredOllamaStreamFn({ model }));
+  }
   await runPlayerOneCompactorCall({
     request: buildPlayerOneCompactorRequest({
       systemInstruction: "Summarise.",

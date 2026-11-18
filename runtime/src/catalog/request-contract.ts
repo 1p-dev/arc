@@ -35,7 +35,7 @@ import type {
   ThinkingOffType,
 } from "./catalogue-format.js";
 import { clampEffortLevel, isEffortAdjustable } from "./effort-ladder.js";
-import { isJsonObject, type Json, openAiEffortOf, REQUEST_WIRES, setAt, valueAt } from "./request-wires.js";
+import { isJsonObject, type Json, requestWire, setAt, valueAt } from "./request-wires.js";
 
 /** What a request to one row may carry, on the wire the request is built for. */
 export interface RequestContract {
@@ -81,38 +81,41 @@ export function rowListsWireEffort(spec: EffortSpec, value: string): boolean {
   return level !== "adaptive" && (spec.levels as readonly string[]).includes(level);
 }
 
-function holdOpenAiEffort(spec: EffortSpec, r: Json, changes: ContractChange[]): void {
-  const value = openAiEffortOf(r);
-  if (typeof value !== "string") {
-    return;
-  }
-  const adjustable = isEffortAdjustable(spec);
-  if (adjustable && rowListsWireEffort(spec, value)) {
-    return;
-  }
+/** Where an OpenAI-shaped request carries its effort: Chat Completions' top level, and the `reasoning` object. */
+export const OPENAI_EFFORT_PATHS: readonly (readonly string[])[] = [["reasoning_effort"], ["reasoning", "effort"]];
+
+/** The effort a row is sent in place of `value`, a wire effort it does not list; undefined to leave the effort out. */
+function effortInPlaceOf(spec: EffortSpec, value: string): string | undefined {
   // A row that lists no rung takes no effort, and `adaptive` (the model's own
   // depth, where a clamp can land) is a level no wire value names: both are
   // sent with the effort left out.
-  const target = adjustable ? clampEffortLevel(levelOfWireEffort(value) as EffortLevel, spec) : "adaptive";
-  const wire = target === "adaptive" ? undefined : target === "off" ? "none" : target;
-  if (wire === value) {
-    return;
-  }
-  if (r.reasoning_effort !== undefined) {
-    setAt(r, ["reasoning_effort"], wire);
-  }
-  if (isJsonObject(r.reasoning) && r.reasoning.effort !== undefined) {
-    setAt(r, ["reasoning", "effort"], wire);
-    if (Object.keys(r.reasoning as Json).length === 0) {
+  const target = isEffortAdjustable(spec)
+    ? clampEffortLevel(levelOfWireEffort(value) as EffortLevel, spec)
+    : "adaptive";
+  return target === "adaptive" ? undefined : target === "off" ? "none" : target;
+}
+
+function holdOpenAiEffort(spec: EffortSpec, r: Json, changes: ContractChange[]): void {
+  for (const path of OPENAI_EFFORT_PATHS) {
+    const value = valueAt(r, path);
+    if (typeof value !== "string" || (isEffortAdjustable(spec) && rowListsWireEffort(spec, value))) {
+      continue;
+    }
+    const wire = effortInPlaceOf(spec, value);
+    if (wire === value) {
+      continue;
+    }
+    setAt(r, path, wire);
+    if (isJsonObject(r.reasoning) && Object.keys(r.reasoning).length === 0) {
       delete r.reasoning;
     }
+    changes.push({ field: "effort", detail: wire ? `${value} sent as ${wire}` : `${value} left out` });
   }
-  changes.push({ field: "effort", detail: wire ? `${value} sent as ${wire}` : `${value} left out` });
 }
 
 /** Holds a built request to the contract, in place, and says what it changed. */
 export function holdRequest(contract: RequestContract, request: unknown): ContractChange[] {
-  const wire = REQUEST_WIRES[contract.api];
+  const wire = requestWire(contract.api);
   if (!wire || !isJsonObject(request)) {
     return [];
   }
@@ -144,11 +147,23 @@ export function holdRequest(contract: RequestContract, request: unknown): Contra
   return changes;
 }
 
-/** Anthropic's thinking budget must stay below `max_tokens`, so a lowered cap lowers a budget at or above it. */
+/** Anthropic's smallest thinking budget. */
+const MIN_THINKING_BUDGET = 1024;
+
+/**
+ * Anthropic's thinking budget must stay below `max_tokens`, so a lowered cap
+ * lowers a budget at or above it; under a cap too small for the smallest
+ * budget the request goes without thinking rather than for a 400.
+ */
 function keepThinkingBudgetUnder(request: Json, cap: number): void {
   const budget = valueAt(request, ["thinking", "budget_tokens"]);
-  if (typeof budget === "number" && budget >= cap) {
-    setAt(request, ["thinking", "budget_tokens"], Math.max(1024, cap - 1));
+  if (typeof budget !== "number" || budget < cap) {
+    return;
+  }
+  if (cap - 1 >= MIN_THINKING_BUDGET) {
+    setAt(request, ["thinking", "budget_tokens"], cap - 1);
+  } else {
+    delete request.thinking;
   }
 }
 
@@ -161,11 +176,23 @@ export interface ContractOptions {
   toolChoice?: unknown;
 }
 
-/** A forced tool choice as stream options spell it on any api: `required`, `any`, or one named tool. */
-const isForcedToolChoiceOption = (choice: unknown): boolean =>
-  choice === "required" ||
-  choice === "any" ||
-  (isJsonObject(choice) && choice.type !== "auto" && choice.type !== "none");
+/**
+ * A forced tool choice as stream options spell it on any api: `required`,
+ * `any`, one named tool, or a list of allowed tools in required mode.
+ */
+function isForcedToolChoiceOption(choice: unknown): boolean {
+  if (choice === "required" || choice === "any") {
+    return true;
+  }
+  if (!isJsonObject(choice)) {
+    return false;
+  }
+  return "mode" in choice ? choice.mode === "required" : choice.type !== "auto" && choice.type !== "none";
+}
+
+/** The same choice unforced: auto, keeping a list of allowed tools in auto mode. */
+const relaxedToolChoiceOption = (choice: unknown): unknown =>
+  isJsonObject(choice) && "mode" in choice ? { ...choice, mode: "auto" } : "auto";
 
 /** The options with the contract held, a copy when anything changed, and what changed. */
 export function holdOptions<T extends ContractOptions>(
@@ -191,7 +218,7 @@ export function holdOptions<T extends ContractOptions>(
     held.maxTokens = cap;
   }
   if (!contract.forcedToolChoice && isForcedToolChoiceOption(held.toolChoice)) {
-    held.toolChoice = "auto";
+    held.toolChoice = relaxedToolChoiceOption(held.toolChoice);
     changes.push({ field: "tool_choice", detail: "forced choice sent as auto" });
   }
   return changes.length > 0 ? { options: held as T, changes } : { options, changes };

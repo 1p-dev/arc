@@ -192,14 +192,19 @@ export async function runPlayerOneCompactorCall(params: {
   const invoke = params.complete ?? (completeSimple as CompleteSimpleLike);
   const reasoning = resolveCompactorReasoningLevel(params.model);
   // The request is shaped from the row at the compactor's level, as every
-  // other one-shot call's is (simple-completion-transport.ts), on every
-  // provider: pi-ai alone sends an adaptive Claude row a thinking budget, which
-  // Opus 5.5 and the Fable rows refuse on Anthropic's API as on Bedrock. On
-  // Bedrock the Converse shaper also drops the models.json marker a SigV4
-  // host's registry hands back as its "key", pins the request to its
-  // endpoint's region and refuses a key bound for any other host; on Ollama
-  // the level is the request's `think`.
-  const sendModel = prepareModelForSimpleCompletion({ model: params.model, thinking: reasoning as ThinkLevel });
+  // other one-shot call's is (simple-completion-transport.ts): pi-ai alone
+  // sends an adaptive Claude row a thinking budget, which Opus 5.5 and the
+  // Fable rows refuse on Anthropic's API as on Bedrock. On Bedrock the Converse
+  // shaper also drops the models.json marker a SigV4 host's registry hands back
+  // as its "key", pins the request to its endpoint's region and refuses a key
+  // bound for any other host. Ollama is left on the registration compaction
+  // makes for it (compact.ts), which carries the provider's configured URL: the
+  // simple route would build its URL from the model's alone, and Ollama never
+  // took a budget. The request contract holds every route at the seam.
+  const sendModel =
+    params.model.api === "ollama"
+      ? params.model
+      : prepareModelForSimpleCompletion({ model: params.model, thinking: reasoning as ThinkLevel });
   // Ask for the target, bounded only by what the model can physically emit.
   //
   // This used to shrink the answer by subtracting our ESTIMATE of the source

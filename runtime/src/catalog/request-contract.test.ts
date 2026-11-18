@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
 import type { CuratedModel, EffortSpec } from "./catalogue-format.js";
+import { curatedRequestContract } from "./curated-models.js";
 import { requestViolations, sweepRowRequestContract } from "./request-contract-check.js";
 import { holdOptions, holdRequest, type RequestContract, requestContractOf } from "./request-contract.js";
 
@@ -60,6 +61,12 @@ describe("reasoning effort on the OpenAI-shaped wires", () => {
     holdRequest(contract("openai-responses"), request);
     expect(reasoning.effort).toBe("none");
     expect(request.reasoning).toEqual({ effort: "low" });
+  });
+
+  it("holds each place an effort is written, not only the first", () => {
+    const request = { reasoning_effort: "high", reasoning: { effort: "none" } };
+    holdRequest(contract("openai-completions"), request);
+    expect(request).toEqual({ reasoning_effort: "high", reasoning: { effort: "low" } });
   });
 
   it("leaves effort on the other wires to their own shapers", () => {
@@ -131,6 +138,12 @@ describe("the output cap", () => {
     expect(request).toEqual({ max_tokens: 64_000, thinking: { type: "enabled", budget_tokens: 63_999 } });
   });
 
+  it("leaves out thinking under a cap too small for the smallest budget", () => {
+    const request = { max_tokens: 99_999, thinking: { type: "enabled", budget_tokens: 2_048 } };
+    holdRequest(contract("anthropic-messages", { maxOutputTokens: 1_000 }), request);
+    expect(request).toEqual({ max_tokens: 1_000 });
+  });
+
   it("is left alone under the cap, and where the row gives none", () => {
     const under = { max_tokens: 512 };
     expect(holdRequest(contract("anthropic-messages", { maxOutputTokens: 64_000 }), under)).toEqual([]);
@@ -161,6 +174,24 @@ describe("a forced tool choice, where the row refuses one", () => {
   ])("is sent as auto on %s", (api, request, expected) => {
     holdRequest(contract(api, { forcedToolChoice: false }), request);
     expect(request).toEqual(expected);
+  });
+
+  it("keeps a list of allowed tools, in auto mode", () => {
+    const tools = [{ type: "function", name: "lookup" }];
+    const required = { tool_choice: { type: "allowed_tools", mode: "required", tools } };
+    holdRequest(contract("openai-responses", { forcedToolChoice: false }), required);
+    expect(required.tool_choice).toEqual({ type: "allowed_tools", mode: "auto", tools });
+    const auto = { tool_choice: { type: "allowed_tools", mode: "auto", tools } };
+    expect(holdRequest(contract("openai-responses", { forcedToolChoice: false }), auto)).toEqual([]);
+    const option = holdOptions(contract("openai-responses", { forcedToolChoice: false }), {
+      toolChoice: { type: "allowed_tools", mode: "required", tools },
+    });
+    expect(option.options?.toolChoice).toEqual({ type: "allowed_tools", mode: "auto", tools });
+    expect(
+      holdOptions(contract("openai-responses", { forcedToolChoice: false }), {
+        toolChoice: { type: "allowed_tools", mode: "auto", tools },
+      }).changes,
+    ).toEqual([]);
   });
 
   it("is sent as asked where the row takes one, and auto is never touched", () => {
@@ -205,6 +236,15 @@ describe("adaptive Claude thinking, as the Anthropic shaper writes it", () => {
       [],
     );
     expect(requestViolations(adaptive("disabled"), { thinking: { type: "disabled" } })).toEqual([]);
+  });
+});
+
+describe("the contract a request is held to (curatedRequestContract)", () => {
+  it("is its wire's, and the row's own wire's on one of the runtime's route names", () => {
+    const { provider, id, row } = realCatalogue.recommended("anthropic");
+    expect(curatedRequestContract(provider, id, "openai-completions")?.api).toBe("openai-completions");
+    expect(curatedRequestContract(provider, id, "player-one-anthropic-vertex-simple:default")?.api).toBe(row.api);
+    expect(curatedRequestContract("custom", "uncurated-model", "openai-completions")).toBeUndefined();
   });
 });
 

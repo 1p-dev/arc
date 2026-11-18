@@ -158,6 +158,7 @@ import {
 } from "./catalogue-holder.js";
 import { isEffortRung } from "./effort-ladder.js";
 import { type RequestContract, requestContractOf } from "./request-contract.js";
+import { requestWire } from "./request-wires.js";
 
 export type {
   AuthoredModelGrades,
@@ -2185,13 +2186,19 @@ export function curatedRequestShape(provider: string, id: string): CuratedReques
 /**
  * What a request to this model may carry on `api`, the wire it is built for
  * (request-contract.ts): its effort ladder, the parameters it refuses, its
- * output cap and whether it takes a forced tool choice. Undefined for an
- * uncurated id, whose request goes out as its caller built it. Read by the
- * transport seam (agents/request-contract.ts), the one place it is held.
+ * output cap and whether it takes a forced tool choice. An `api` that names no
+ * wire is one of the runtime's own route names (a shaped simple-completion
+ * route, simple-completion-transport.ts), whose stream builds the row's own
+ * wire, so the contract is the row's api's. Undefined for an uncurated id,
+ * whose request goes out as its caller built it. Read by the transport seam
+ * (agents/request-contract.ts), the one place it is held.
  */
 export function curatedRequestContract(provider: string, id: string, api: string): RequestContract | undefined {
   const row = findCuratedRowFuzzy(provider, id);
-  return row ? requestContractOf(row, effectiveEffortSpec(row), api) : undefined;
+  if (!row) {
+    return undefined;
+  }
+  return requestContractOf(row, effectiveEffortSpec(row), requestWire(api) || !row.api ? api : row.api);
 }
 
 /**

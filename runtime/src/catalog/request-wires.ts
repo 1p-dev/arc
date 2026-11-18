@@ -7,7 +7,7 @@
 // Pure, with no import but the catalogue format, so the publish gate loads it
 // as the runtime does.
 
-import type { RefusableRequestParam } from "./catalogue-format.js";
+import type { CuratedModelApi, RefusableRequestParam } from "./catalogue-format.js";
 
 export type Json = Record<string, unknown>;
 type Path = readonly string[];
@@ -65,11 +65,17 @@ export interface Wire {
 
 const top = (...keys: string[]): Path[] => keys.map((key) => [key]);
 
+/**
+ * A forced choice is "required", one named tool, or a list of allowed tools in
+ * required mode; the list is kept when it is relaxed, in auto mode.
+ */
 const OPENAI_TOOL_CHOICE: NonNullable<Wire["toolChoice"]> = {
-  // "required", one named tool, or a list of allowed tools in required mode.
-  forced: (r) => r.tool_choice === "required" || (isJsonObject(r.tool_choice) && r.tool_choice.mode !== "auto"),
+  forced: (r) =>
+    r.tool_choice === "required" ||
+    (isJsonObject(r.tool_choice) && ("mode" in r.tool_choice ? r.tool_choice.mode === "required" : true)),
   relax: (r) => {
-    r.tool_choice = "auto";
+    r.tool_choice =
+      isJsonObject(r.tool_choice) && "mode" in r.tool_choice ? { ...r.tool_choice, mode: "auto" } : "auto";
   },
   force: (r) => {
     r.tool_choice = "required";
@@ -88,8 +94,12 @@ const OPENAI_RESPONSES: Wire = {
   toolChoice: OPENAI_TOOL_CHOICE,
 };
 
-/** The wires the contract knows, by api. A row on any other api fails the publish gate. */
-export const REQUEST_WIRES: Readonly<Record<string, Wire>> = {
+/**
+ * The wires the contract knows: every api a row can name (so a new one in the
+ * format is a compile error until it has a wire here), and Azure's Responses
+ * wire, which a configured provider can use.
+ */
+const WIRES: Readonly<Record<CuratedModelApi | "azure-openai-responses", Wire>> = {
   "openai-completions": {
     openAiEffort: true,
     params: {
@@ -162,7 +172,7 @@ export const REQUEST_WIRES: Readonly<Record<string, Wire>> = {
   },
 };
 
-/** The effort an OpenAI-shaped request carries, in either shape. */
-export function openAiEffortOf(request: Json): unknown {
-  return request.reasoning_effort ?? (isJsonObject(request.reasoning) ? request.reasoning.effort : undefined);
+/** How requests on `api` carry the contract's fields; undefined for an api the contract does not know. */
+export function requestWire(api: string): Wire | undefined {
+  return Object.hasOwn(WIRES, api) ? WIRES[api as keyof typeof WIRES] : undefined;
 }

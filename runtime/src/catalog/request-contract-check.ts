@@ -12,20 +12,31 @@
 
 import type { CuratedModel, EffortSpec } from "./catalogue-format.js";
 import { isEffortAdjustable } from "./effort-ladder.js";
-import { holdRequest, type RequestContract, requestContractOf, rowListsWireEffort } from "./request-contract.js";
-import { isJsonObject, type Json, openAiEffortOf, REQUEST_WIRES, setAt, valueAt } from "./request-wires.js";
+import {
+  holdRequest,
+  OPENAI_EFFORT_PATHS,
+  type RequestContract,
+  requestContractOf,
+  rowListsWireEffort,
+} from "./request-contract.js";
+import { isJsonObject, type Json, requestWire, setAt, valueAt } from "./request-wires.js";
 
 function effortViolations(spec: EffortSpec, request: Json): string[] {
-  const value = openAiEffortOf(request);
-  if (value === undefined) {
-    return [];
+  const found: string[] = [];
+  for (const path of OPENAI_EFFORT_PATHS) {
+    const value = valueAt(request, path);
+    if (value === undefined) {
+      continue;
+    }
+    if (!isEffortAdjustable(spec)) {
+      found.push(`reasoning effort ${JSON.stringify(value)}, where the row takes no effort`);
+    } else if (!(typeof value === "string" && rowListsWireEffort(spec, value))) {
+      found.push(
+        `reasoning effort ${JSON.stringify(value)}, which is not on the row's levels (${spec.levels.join(", ")})`,
+      );
+    }
   }
-  if (!isEffortAdjustable(spec)) {
-    return [`reasoning effort ${JSON.stringify(value)}, where the row takes no effort`];
-  }
-  return typeof value === "string" && rowListsWireEffort(spec, value)
-    ? []
-    : [`reasoning effort ${JSON.stringify(value)}, which is not on the row's levels (${spec.levels.join(", ")})`];
+  return found;
 }
 
 /** An adaptive Claude row's thinking, as its shaper writes it (agents/pi-embedded-runner/anthropic-request-shape.ts). */
@@ -51,7 +62,7 @@ function adaptiveThinkingViolations(contract: RequestContract, request: Json): s
 
 /** Each thing `request` carries that the contract says its model refuses; empty when it is clean. */
 export function requestViolations(contract: RequestContract, request: unknown): string[] {
-  const wire = REQUEST_WIRES[contract.api];
+  const wire = requestWire(contract.api);
   if (!wire || !isJsonObject(request)) {
     return [];
   }
@@ -91,7 +102,10 @@ const UNBOUNDED_OUTPUT = 2 ** 31 - 1;
  * an OpenAI-shaped wire each effort value in each place it is written.
  */
 function worstCaseRequests(api: string): Json[] {
-  const wire = REQUEST_WIRES[api];
+  const wire = requestWire(api);
+  if (!wire) {
+    return [];
+  }
   const base: Json = {};
   for (const path of Object.values(wire.params).flat()) {
     if (path.length > 1 && !isJsonObject(base[path[0]])) {
@@ -128,7 +142,7 @@ export function sweepRowRequestContract(provider: string, row: CuratedModel): st
     return [];
   }
   const ref = `${provider}/${row.id}`;
-  if (!REQUEST_WIRES[row.api]) {
+  if (!requestWire(row.api)) {
     return [
       `${ref}: api "${row.api}" has no request contract (src/catalog/request-contract.ts), so nothing holds its requests to the row`,
     ];
