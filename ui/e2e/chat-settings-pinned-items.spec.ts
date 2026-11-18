@@ -1,14 +1,15 @@
 /**
- * The chat settings modal's Pinned items tab in a real browser (operator, 2026-11-13: "where is the pins management
- * list?"): the chat's pinned files and texts in the order the model reads them, with each one's size and the total,
- * then its skills and tools; a file picked from the chat's workspace is added and removed again; a path the runtime
- * refuses is said in its words; Escape closes the file list and not the dialog; a text is added; past 64 KB the tab
- * says so; a read-only chat sees the list and changes nothing; on a 390px phone nothing runs past the sheet.
+ * The chat settings modal's Pinned items section in a real browser (operator, 2026-11-13: "where is the pins
+ * management list?"). It has two pages, Pinned and Add ("pinned is split into what's pinned, and adding new pins",
+ * 8a9ec56782): Pinned lists the chat's files and texts in the order the model reads them, with each one's size and
+ * the total, then its skills and tools, and removes one; Add takes a file picked from the chat's workspace or a text.
+ * A path the runtime refuses is said in its words; Escape closes the file list and not the dialog; past 64 KB the
+ * page says so; a read-only chat sees the list and changes nothing; on a 390px phone nothing runs past the sheet.
  *
- * Gateway-agnostic: the page is the chat settings gallery (ui/dev-cards/gallery-chat-settings.tsx) opened on the tab
- * (`?settings=pinned-items`), whose pins stand-in (gallery-chat-settings-pins.ts) answers `pins.*` and
- * `workspace.files.search` in the runtime's shapes. With PINNED_SHOTS_DIR set, the last test shoots the tab light and
- * dark, on a desktop and at 390px. From ui/:
+ * Gateway-agnostic: the page is the chat settings gallery (ui/dev-cards/gallery-chat-settings.tsx) opened on a page
+ * (`?settings=pinned` or `?settings=pinned/add`), whose pins stand-in (gallery-chat-settings-pins.ts) answers `pins.*`
+ * and `workspace.files.search` in the runtime's shapes. With PINNED_SHOTS_DIR set, the last test shoots the pages
+ * light and dark, on a desktop and at 390px. From ui/:
  *
  *   npx playwright test --project=chromium chat-settings-pinned-items.spec.ts
  */
@@ -17,11 +18,24 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const GALLERY = "/dev-cards/gallery-chat-settings.html";
 
-async function openTab(page: Page, query: Record<string, string> = {}): Promise<Locator> {
-  await page.goto(`${GALLERY}?${new URLSearchParams({ settings: "pinned-items", ...query })}`);
+/** The section's two pages: what is pinned (the section's address alone), and the form that adds to it. */
+const PAGES = {
+  pinned: { settings: "pinned", heading: "Files and texts" },
+  add: { settings: "pinned/add", heading: "Add an item" },
+} as const;
+
+async function openTab(page: Page, query: Record<string, string> = {}, which: keyof typeof PAGES = "pinned"): Promise<Locator> {
+  await page.goto(`${GALLERY}?${new URLSearchParams({ settings: PAGES[which].settings, ...query })}`);
   const dialog = page.locator("[data-chat-settings-dialog]");
-  await expect(dialog.getByRole("heading", { name: "Files and texts" })).toBeVisible({ timeout: 60_000 });
+  await expect(dialog.getByRole("heading", { name: PAGES[which].heading })).toBeVisible({ timeout: 60_000 });
   return dialog;
+}
+
+/** Go to the section's other page, by its button in the page strip under the title. */
+async function goTo(dialog: Locator, which: keyof typeof PAGES): Promise<void> {
+  const label = which === "add" ? "Add" : "Pinned";
+  await dialog.getByRole("navigation", { name: "Pinned items pages" }).getByRole("button", { name: label, exact: true }).click();
+  await expect(dialog.getByRole("heading", { name: PAGES[which].heading })).toBeVisible();
 }
 
 /**
@@ -52,8 +66,7 @@ test("lists the files and texts in the order the model reads them, with sizes an
 });
 
 test("adds a file picked from the workspace, then removes it, and the list and total follow", async ({ page }) => {
-  const dialog = await openTab(page);
-  const files = section(dialog, "Files and texts");
+  const dialog = await openTab(page, {}, "add");
   const field = dialog.getByRole("combobox", { name: "File path" });
   await field.click();
   await field.fill("style");
@@ -62,10 +75,15 @@ test("adds a file picked from the workspace, then removes it, and the list and t
   await expect(dialog.getByRole("listbox")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Add file" }).click();
 
+  // The Add page says what the add did and the total it came to, and clears the field for the next one.
+  await expect(dialog.locator("[data-pinned-status]")).toHaveText(/^Added\./);
+  await expect(dialog.locator("[data-pinned-total]")).toHaveText("Total 15.6 KB of 150 KB");
+  await expect(field).toHaveValue("");
+
+  await goTo(dialog, "pinned");
+  const files = section(dialog, "Files and texts");
   await expect.poll(() => rowIds(files)).toEqual(["file:3fa1c2d0", "text:9b2e7a11", "file:c40d5e8f", "file:10000001"]);
   await expect(dialog.locator("[data-pinned-total]")).toHaveText("Total 15.6 KB of 150 KB");
-  await expect(dialog.locator("[data-pinned-status]")).toHaveText(/^Added\./);
-  await expect(field).toHaveValue("");
 
   await dialog.getByRole("button", { name: "Remove notes/style-guide.md" }).click();
   await expect.poll(() => rowIds(files)).toEqual(["file:3fa1c2d0", "text:9b2e7a11", "file:c40d5e8f"]);
@@ -76,17 +94,18 @@ test("adds a file picked from the workspace, then removes it, and the list and t
 });
 
 test("a path outside the workspace is refused in the runtime's words, and what was typed stays", async ({ page }) => {
-  const dialog = await openTab(page);
+  const dialog = await openTab(page, {}, "add");
   const field = dialog.getByRole("combobox", { name: "File path" });
   await field.fill("../secrets.md");
   await field.press("Enter");
   await expect(dialog.locator("[data-pinned-problem]")).toHaveText('"../secrets.md" has an empty, "." or ".." segment.');
   await expect(field).toHaveValue("../secrets.md");
+  await goTo(dialog, "pinned");
   expect(await rowIds(section(dialog, "Files and texts"))).toHaveLength(3);
 });
 
 test("Escape closes the list of files and leaves the dialog open; with no list, Escape closes the dialog", async ({ page }) => {
-  const dialog = await openTab(page);
+  const dialog = await openTab(page, {}, "add");
   const field = dialog.getByRole("combobox", { name: "File path" });
   await field.click();
   await field.fill("time");
@@ -109,9 +128,12 @@ test("past 64 KB the total turns to the warning's tone and the tab says why it m
 test("adds a text", async ({ page }) => {
   const dialog = await openTab(page, { pins: "empty" });
   await expect(dialog.getByText(/Nothing is pinned to this chat yet/)).toBeVisible();
+  await goTo(dialog, "add");
   await dialog.getByRole("radio", { name: "Text" }).click();
   await dialog.getByRole("textbox", { name: "Text" }).fill("Keep the kiln log in metric.");
   await dialog.getByRole("button", { name: "Add text" }).click();
+  await expect(dialog.locator("[data-pinned-status]")).toHaveText(/^Added\./);
+  await goTo(dialog, "pinned");
   const files = section(dialog, "Files and texts");
   await expect(files.locator("[data-pinned-item]")).toHaveCount(1);
   await expect(files.locator("[data-pinned-item]")).toContainText("Keep the kiln log in metric.");
@@ -152,7 +174,8 @@ test.describe("on a 390px phone", () => {
 
 test("shots: light and dark, on a desktop and a 390px phone", async ({ browser }) => {
   const dir = process.env.PINNED_SHOTS_DIR;
-  test.skip(!dir, "set PINNED_SHOTS_DIR to shoot the tab");
+  test.skip(!dir, "set PINNED_SHOTS_DIR to shoot the pages");
+  test.slow(); // two themes, two sizes, three pages each
   for (const theme of ["light", "dark"]) {
     for (const [name, viewport] of [
       ["desktop", { width: 1280, height: 860 }],
@@ -164,14 +187,19 @@ test("shots: light and dark, on a desktop and a 390px phone", async ({ browser }
       await pressAsAPointerDoes(dialog);
       await page.waitForTimeout(400);
       await dialog.screenshot({ path: path.join(dir as string, `pinned-items-${name}-${theme}.png`) });
+      // The Add page, on its own address, with the file picker open on a desktop.
+      const adding = await openTab(page, { theme }, "add");
+      await pressAsAPointerDoes(adding);
+      await page.waitForTimeout(400);
+      await adding.screenshot({ path: path.join(dir as string, `pinned-items-add-${name}-${theme}.png`) });
       if (name === "desktop") {
-        const field = dialog.getByRole("combobox", { name: "File path" });
+        const field = adding.getByRole("combobox", { name: "File path" });
         await field.click();
         await field.fill("time");
-        await expect(dialog.getByRole("option").first()).toBeVisible();
-        await dialog.getByRole("tabpanel").evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
+        await expect(adding.getByRole("option").first()).toBeVisible();
+        await adding.getByRole("tabpanel").evaluate((node) => node.scrollTo({ top: node.scrollHeight }));
         await page.waitForTimeout(250);
-        await dialog.screenshot({ path: path.join(dir as string, `pinned-items-picker-${theme}.png`) });
+        await adding.screenshot({ path: path.join(dir as string, `pinned-items-picker-${theme}.png`) });
         const readOnly = await openTab(page, { theme, readonly: "1" });
         await pressAsAPointerDoes(readOnly);
         await page.waitForTimeout(400);
