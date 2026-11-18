@@ -35,7 +35,7 @@ Four public addresses, no credential needed. When someone wants to read for them
 | What Arc is, and something to show a colleague | **https://1p.dev** |
 | Submitting a help ticket themselves, when you have not filed it for them | **https://1p.dev/help** |
 | The customer documentation: the first hour, guides, recipes, the glossary, troubleshooting | **https://docs.1p.dev** |
-| The Sidekick download | **https://sidekick.1p.dev** |
+| The Sidekick download | **https://1p.dev/downloads/** |
 
 Read a docs page yourself when you need the wording a customer will have seen.
 
@@ -216,7 +216,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 
 ### Work on a real computer through Sidekick
 
-> Sidekick is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Arc may do there: nothing, look only, change things, or everything. The download is **sidekick.1p.dev**. Route through `sidekick-router`.
+> Sidekick is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Arc may do there: nothing, look only, change things, or everything. The download is **https://1p.dev/downloads/**. Route through `sidekick-router`.
 
 - **See what is on a computer's screen** -- "what's on my screen?", "screenshot the office PC", "which windows are open?"
   Keywords: *sidekick, screen capture, window list, observe only*
@@ -227,7 +227,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 - **Read or write the folders they shared** -- "list my Documents", "save this into Projects on my PC".
   Keywords: *sidekick, files, folder grants, fs read write*
 - **Get Sidekick installed and connected**, or wake a computer that is paired but not running -- "connect my computer", "install Sidekick", "my PC isn't showing".
-  Keywords: *sidekick setup, install, pair, sign in with browser, sidekick.1p.dev*
+  Keywords: *sidekick setup, install, pair, sign in with browser, 1p.dev/downloads*
 
 ### Generate images, capture web content
 

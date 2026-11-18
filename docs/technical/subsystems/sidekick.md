@@ -1,6 +1,6 @@
 # Sidekick companion
 
-Sidekick is the native desktop companion that pairs a customer's Windows PC or Mac with their installation and gives agents locally gated access to it. Player One keeps the models, sessions, tools and memory; the companion supplies observation and action on the machine, behind a mode gate its owner controls. It lives in its own repository (`sidekick`), and the gateway and web-UI halves it needs live in this one. The customer-facing description is [Sidekick](https://docs.1p.dev/parts/sidekick/); the plan of record and its rulings are under `private-repo/1p/plans/sidekick/`.
+Sidekick is the native desktop companion that pairs a customer's Windows PC or Mac with their installation and gives agents locally gated access to it. Player One keeps the models, sessions, tools and memory; the companion supplies observation and action on the machine, behind a mode gate its owner controls. It lives in its own repository (`sidekick`), and the gateway and web-UI halves it needs live in this one. The customer-facing description is [Sidekick](https://1p.dev/docs/parts/sidekick/); the plan of record and its rulings are under `private-repo/1p/plans/sidekick/`.
 
 ## Shape
 

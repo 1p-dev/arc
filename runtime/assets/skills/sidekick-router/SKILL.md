@@ -53,7 +53,7 @@ A person chatting from the Sidekick app is in its side panel at the edge of thei
 | Need | Load |
 |---|---|
 | Every parameter, the output limits and paging, the Vault rules, what bites per Windows app, the worked examples, managing pairings, what is different on a Linux server (sudo, no terminal, restarts, upgrades, refusals), and everything that is different in a person's own browser | `sidekick-use` |
-| Getting the app from **sidekick.1p.dev**, installing it, installing the browser extension, signing in, pairing, and choosing the access and its ticks; a Linux server's package, `sidekick login` and removal | `sidekick-setup` |
+| Getting the app from **https://1p.dev/downloads/**, installing it, installing the browser extension, signing in, pairing, and choosing the access and its ticks; a Linux server's package, `sidekick login` and removal | `sidekick-setup` |
 | A refusal, a computer that will not connect or has gone, a missing OS permission, a stale pairing, an instance too old to sign a browser in, a snapshot that came back blank; on a Linux server a stopped service, a forgotten or removed sign-in, a pause, the ceiling, sudo, a refused code | `sidekick-troubleshoot` |
 | Where a control is in the app itself: the menu, the Connections and Connection pages, the Access section and its tick boxes, the take control prompt, the setup wizard and the Mac's Permissions card, updates | `ui-sidekick-app` |
 | The side panel and chat windows the app opens, where a Sidekick person chats with you: the agent chips and picker, the chat list, the pin, Open in browser, where a link or a preview opens | `ui-sidekick-panel` |

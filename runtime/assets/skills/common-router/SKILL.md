@@ -30,7 +30,7 @@ REPEAT, if you see a keyword here LOAD THE ROUTE. DO NOT IMPROVISE, agentic syst
 - Make or process media — generate an image, render / animate a video, voiceover / TTS, extract frames, a GIF → `media-production-router`.
 - Make sense of an input — read / analyse / extract from / summarise / transcribe a document, screenshot, audio, web page, or dataset → `understand-router`.
 - Browser work — authenticated sites, persistent profiles, clicking / forms, screenshots, scraping, headless Playwright, requested view-only observation, or a person needs noVNC control to sign in → `playwright`; it keeps routine work unobserved and points to `browser-login` for human control.
-- See or act on any computer that has Sidekick installed (the user's own, or another they have paired: its desktop, screen, files, apps), or on the browser its extension paired (the page or tab in front of them), or get, install or connect Sidekick (the download is sidekick.1p.dev) → `sidekick-router`.
+- See or act on any computer that has Sidekick installed (the user's own, or another they have paired: its desktop, screen, files, apps), or on the browser its extension paired (the page or tab in front of them), or get, install or connect Sidekick (the download is https://1p.dev/downloads/) → `sidekick-router`.
 - Make or change a document FILE — PDF work → `pdf`; PowerPoint, PPTX, slides, or decks → `presentations`; collaborative prose still being written in chat → `editing-documents`.
 - 3D models and CAD — show, convert or open an STL, STEP, IGES, OBJ, GLB or other 3D file → `3d-models`; make or change a model → `3d-editing`; anything in Blender or a `.blend` → `blender`.
 - To explain what a sandboxed / customer-facing agent is or can do → `agent-sandboxed-explain`.
