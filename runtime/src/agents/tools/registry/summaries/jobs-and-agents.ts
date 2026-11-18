@@ -132,7 +132,7 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
 
   // ── Machines ──────────────────────────────────────────────────────────
   machines:
-    "The places work can run: this machine and servers over SSH, with what is installed and signed in (Claude Code, Codex), room, and who holds a seat. Gives the command to run something on one; adds, updates and removes servers.",
+    "The places work can run: this machine, servers over SSH and the operator's paired computers, with harnesses installed, memory and who holds a seat. Says how to run work on one, makes a seat's key for a harness there, adds and removes them.",
 
   // ── Every session ─────────────────────────────────────────────────────
   pins: "Pins files, texts, skills and tools to this session or one below it so they stay through every compaction, and lists or removes them with who pinned each and when.",

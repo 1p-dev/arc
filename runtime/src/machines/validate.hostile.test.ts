@@ -17,6 +17,7 @@ import {
   readMachineFilters,
   readMachineName,
   readMachineUpdate,
+  readNodeId,
   readNotes,
   readPort,
   readRoomReport,
@@ -461,6 +462,7 @@ describe("an add", () => {
   it("takes a server, with the default port and a canonical address", () => {
     expect(readMachineAdd({ action: "add", ...GOOD, host: "Build.Example.COM", key_ref: "vault:{abc-123}" })).toEqual({
       name: "runner-host",
+      kind: "ssh",
       address: { host: "build.example.com", port: 22, user: "deploy", keyRef: "vault:abc-123" },
     });
     expect(
@@ -472,11 +474,59 @@ describe("an add", () => {
     });
   });
 
-  it("refuses the installation's own machine as an add, and every kind but ssh", () => {
+  it("refuses the installation's own machine as an add, and every kind but ssh and sidekick", () => {
     expect(refused(readMachineAdd({ ...GOOD, name: "local" }))).toBe(true);
     expect(refused(readMachineAdd({ ...GOOD, name: "LOCAL" }))).toBe(true);
-    for (const kind of ["local", "paired", "rdp", "", 0]) {
+    for (const kind of ["local", "paired", "rdp", "Sidekick", "", 0]) {
       expect(refused(readMachineAdd({ ...GOOD, kind }))).toBe(true);
+    }
+  });
+
+  it("takes a paired computer by the node it names, with no address, and refuses one with any part of an address", () => {
+    expect(readMachineAdd({ kind: "sidekick", name: "Studio", node: " Sam's PC ", notes: "fast" })).toEqual({
+      name: "studio",
+      kind: "sidekick",
+      node: "Sam's PC",
+      notes: "fast",
+    });
+    expect(refused(readMachineAdd({ kind: "sidekick", name: "studio" }))).toBe(true);
+    expect(refused(readMachineAdd({ kind: "sidekick", name: "local", node: "pc" }))).toBe(true);
+    const address = { host: "h.example", port: 22, user: "u", key_ref: "vault:k" };
+    for (const [field, value] of Object.entries(address)) {
+      expect(refused(readMachineAdd({ kind: "sidekick", name: "studio", node: "pc", [field]: value })), field).toBe(
+        true,
+      );
+    }
+    // A node on a server add is a paired computer asked for by the wrong kind.
+    expect(refused(readMachineAdd({ ...GOOD, node: "pc" }))).toBe(true);
+    for (const node of ["a\nb", "x".repeat(129), "\u202e", "", "   ", 7, ["pc"], { id: "pc" }]) {
+      expect(refused(readMachineAdd({ kind: "sidekick", name: "studio", node })), JSON.stringify(node)).toBe(true);
+    }
+    const hostile = JSON.parse('{"kind":"sidekick","name":"studio","node":"pc","__proto__":{"nodeId":"evil"}}');
+    expect(readMachineAdd(hostile)).toEqual({ name: "studio", kind: "sidekick", node: "pc" });
+    expect(Object.prototype).not.toHaveProperty("nodeId");
+  });
+
+  it("reads a stored node id exactly, and refuses one a shell or a path could read", () => {
+    expect(readNodeId("5f3c9a".repeat(10) + "abcd")).toBe("5f3c9a".repeat(10) + "abcd");
+    expect(readNodeId("mac-studio.local:1")).toBe("mac-studio.local:1");
+    for (const bad of [
+      " abc",
+      "abc ",
+      "-abc",
+      ".abc",
+      "a;b",
+      "a b",
+      "$(id)",
+      "../x",
+      "a/b",
+      "a\\b",
+      "x".repeat(129),
+      "é",
+      "",
+      1,
+    ]) {
+      expect(refused(readNodeId(bad)), JSON.stringify(bad)).toBe(true);
     }
   });
 
@@ -496,7 +546,11 @@ describe("an add", () => {
       '{"name":"box","host":"h.example","user":"u","key_ref":"vault:k","__proto__":{"host":"-oProxyCommand=x"},"constructor":{"prototype":{"user":"root"}}}',
     );
     const read = readMachineAdd(hostile);
-    expect(read).toEqual({ name: "box", address: { host: "h.example", port: 22, user: "u", keyRef: "vault:k" } });
+    expect(read).toEqual({
+      name: "box",
+      kind: "ssh",
+      address: { host: "h.example", port: 22, user: "u", keyRef: "vault:k" },
+    });
     expect(Object.prototype).not.toHaveProperty("host");
     expect(Object.prototype).not.toHaveProperty("user");
   });

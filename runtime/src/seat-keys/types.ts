@@ -48,6 +48,12 @@ export type SeatKeyRow = {
   agentId: string;
   arcTeam?: string;
   task?: string;
+  /**
+   * The coding harness a key on a machine was made for (`claude`, `codex`, ...), when its maker named one: the
+   * endpoint serves the key from that harness's own account list. Absent on a harness session's own key, whose
+   * `resource` names its harness.
+   */
+  harness?: string;
   /** The project the vault item belongs to. */
   projectId: string;
   vaultItemId: string;

@@ -69,7 +69,8 @@ function toolFor(turn: Turn) {
     sandboxed: "sandboxed" in turn ? turn.sandboxed : false,
     ...(withRun ? { runId } : {}),
     senderIsOwner: turn.senderIsOwner,
-    deps: { now: () => Date.parse("2026-11-12T09:00:00Z") },
+    // No paired computers: the node list is the gateway's, which a unit test does not run.
+    deps: { now: () => Date.parse("2026-11-12T09:00:00Z"), listNodes: async () => [] },
   });
 }
 

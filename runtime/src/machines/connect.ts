@@ -112,6 +112,7 @@ export function sshCommand(address: SshAddress, knownHosts: MachineKnownHosts): 
 export type MachineConnection =
   | { how: "local"; note: string; skill: string }
   | { how: "ssh"; command: string; appendRemoteCommand: string; notes: string[]; skill: string }
+  | { how: "sidekick-exec"; node: string; notes: string[]; skill: string }
   | { how: "damaged"; note: string; skill: string };
 
 function damagedConnection(machine: DamagedMachine): MachineConnection {
@@ -127,6 +128,18 @@ export function connectionFor(machine: MachineRecord, options: { knownHosts?: Ma
       how: "local",
       note: "This is the installation's own machine: run commands with exec, and start a harness the way acp-router says.",
       skill: "acp-router",
+    };
+  }
+  if (machine.kind === "sidekick") {
+    return {
+      how: "sidekick-exec",
+      node: machine.nodeId,
+      notes: [
+        `Run commands there with exec, host node and node ${machine.nodeId}, in that computer's own shell (PowerShell on Windows, the login shell on a Mac, bash on Linux).`,
+        "A vault:{id} reference goes straight into the command or an env value: the computer puts the value in just before the command starts and hides it in the output. There is no player-one-vault there.",
+        `Take a seat first and give it back after: lock, kind shared, resource ${machineSeatResource(machine.name)}.`,
+      ],
+      skill: "machines-sidekick",
     };
   }
   if (!options.knownHosts) {

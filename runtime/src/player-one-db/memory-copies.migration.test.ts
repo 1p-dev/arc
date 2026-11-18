@@ -14,11 +14,12 @@ import { describe, expect, it } from "vitest";
 import { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb } from "./schema.js";
 
 describe("the memory_copies schema version", () => {
-  it("is a named constant chained after memory accounts, never a literal, and its columns' step is the head", () => {
+  it("is a named constant chained after memory accounts, never a literal, and the next version chains after its columns' step", () => {
     const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
     expect(source).toMatch(/const MEMORY_COPIES_SCHEMA_VERSION = MEMORY_ACCOUNTS_SCHEMA_VERSION \+ 1;/);
     expect(source).toMatch(/const MEMORY_COPIES_REPORT_SCHEMA_VERSION = TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION \+ 1;/);
-    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_COPIES_REPORT_SCHEMA_VERSION;/);
+    // The next version chains after this one: paired computers in the machines list (`machines.migration.test.ts`).
+    expect(source).toMatch(/MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION = MEMORY_COPIES_REPORT_SCHEMA_VERSION \+ 1;/);
   });
 });
 

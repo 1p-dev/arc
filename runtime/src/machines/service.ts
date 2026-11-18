@@ -148,7 +148,7 @@ export async function addMachine(
   if ("error" in built) {
     return { ok: false, code: "refused", message: built.error };
   }
-  return changeMachine<MachineResult<{ machine: MachineRecord }>>(input.name, (current, { servers }) => {
+  return changeMachine<MachineResult<{ machine: MachineRecord }>>(input.name, (current, { servers, nodeOwner }) => {
     if (current) {
       return {
         result: {
@@ -161,12 +161,22 @@ export async function addMachine(
         },
       };
     }
+    const owner = input.kind === "sidekick" ? nodeOwner(input.nodeId) : undefined;
+    if (owner) {
+      return {
+        result: {
+          ok: false,
+          code: "exists",
+          message: `That computer is already in the list as ${owner}. Use that name, or remove it first to give the computer another.`,
+        },
+      };
+    }
     if (servers >= MAX_MACHINES) {
       return {
         result: {
           ok: false,
           code: "full",
-          message: `The list holds ${MAX_MACHINES} servers, the most it takes. Remove one that is no longer used, then add this one.`,
+          message: `The list holds ${MAX_MACHINES} servers and computers, the most it takes. Remove one that is no longer used, then add this one.`,
         },
       };
     }

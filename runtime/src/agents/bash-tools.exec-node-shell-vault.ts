@@ -40,6 +40,22 @@ export type NodeShellSecrets = {
   forget: () => void;
 };
 
+/**
+ * Why a command bound for a paired computer was refused before it went: it
+ * asked for a way of using the Vault that runs only on this installation's own
+ * machine. The sentence says what to write instead, since the agent's next
+ * attempt is the fix (2026-11-18: an agent wrapped a harness in
+ * `player-one-vault env` on a paired computer and the old refusal led with
+ * "Connected tool use is local-only", which named nothing it had written).
+ */
+export function nodeVaultWrapperRefusal(usedLauncher: boolean): string {
+  const instead =
+    'write the reference straight into the command, or into an env value such as env: { OPENAI_API_KEY: "vault:{id}" }: the computer puts the value in just before the command starts and hides it in the output.';
+  return usedLauncher
+    ? `Not run: a paired computer has no player-one-vault launcher, so a command that starts with it cannot run there. Drop player-one-vault and ${instead}`
+    : `Not run: vaultBinding, connectionRef and vaultImport work only on this installation's own machine, not on a paired computer. To use a secret on the computer, ${instead}`;
+}
+
 export function declaresVaultSubstitute(node: NodeListNode): boolean {
   return Array.isArray(node.caps) && node.caps.includes(VAULT_SUBSTITUTE_CAP);
 }

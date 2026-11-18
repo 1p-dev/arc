@@ -12,7 +12,11 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb } from "./schema.js";
+import {
+  MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION,
+  PLAYER_ONE_DB_SCHEMA_VERSION,
+  migratePlayerOneDb,
+} from "./schema.js";
 
 // Built from parts so this file holds no private key block for the secret scan to flag.
 const PEM_BEGIN = ["-----BEGIN", "OPENSSH", "PRIVATE", "KEY-----"].join(" ");
@@ -150,6 +154,7 @@ describe("the machines table", () => {
         "created_at",
         "updated_by",
         "updated_at",
+        "node_id",
       ]);
     } finally {
       db.close();
@@ -230,6 +235,87 @@ describe("the machines table", () => {
       ).toThrow(/CHECK/);
       insertMachine(db, { name: "local", kind: "local", host: null, port: null, user: null, key_ref: null });
       expect(db.prepare("SELECT COUNT(*) AS count FROM machines").get()).toEqual({ count: 2 });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+/** The table as schema version 63 made it, before paired computers: no node_id and two kinds. */
+const TABLE_BEFORE_PAIRED = `
+  CREATE TABLE machines (
+    name TEXT PRIMARY KEY CHECK (length(name) BETWEEN 1 AND 32 AND name = lower(name) AND name NOT GLOB '*[^a-z0-9-]*'),
+    kind TEXT NOT NULL CHECK (kind IN ('local', 'ssh')),
+    host TEXT, port INTEGER, user TEXT, key_ref TEXT,
+    setup_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(setup_json)),
+    room_json TEXT CHECK (room_json IS NULL OR json_valid(room_json)),
+    notes TEXT NOT NULL DEFAULT '',
+    created_by TEXT NOT NULL, created_at INTEGER NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL,
+    CHECK ((kind = 'local' AND host IS NULL AND port IS NULL AND user IS NULL AND key_ref IS NULL)
+      OR (kind = 'ssh' AND host IS NOT NULL AND port IS NOT NULL AND user IS NOT NULL AND key_ref IS NOT NULL))
+  )`;
+
+describe("paired computers in the machines table", () => {
+  const NODE = "5f3c9a".repeat(10) + "abcd";
+  const paired = { kind: "sidekick", host: null, port: null, user: null, key_ref: null };
+
+  it("is its own schema version, chained after the memory copies' report, never a literal", () => {
+    const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
+    expect(source).toMatch(/MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION = MEMORY_COPIES_REPORT_SCHEMA_VERSION \+ 1;/);
+    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION;/);
+  });
+
+  it("holds a computer by its node id alone, once, and refuses one with an address, a hostile id or none", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      insertMachine(db, { name: "studio", ...paired, node_id: NODE });
+      expect(() => insertMachine(db, { name: "studio-2", ...paired, node_id: NODE })).toThrow(/UNIQUE/);
+      expect(() => insertMachine(db, { name: "p1", ...paired, node_id: null })).toThrow(/CHECK/);
+      expect(() => insertMachine(db, { name: "p2", ...paired, node_id: "b".repeat(64), host: "h.example" })).toThrow(
+        /CHECK/,
+      );
+      expect(() => insertMachine(db, { name: "p3", node_id: "c".repeat(64) })).toThrow(/CHECK/);
+      for (const [i, node_id] of ["a;b", "a b", "-a", "../a", "a/b", "é", "a".repeat(129), ""].entries()) {
+        expect(() => insertMachine(db, { name: `n${i}`, ...paired, node_id }), JSON.stringify(node_id)).toThrow(
+          /CHECK/,
+        );
+      }
+      expect(() => insertMachine(db, { name: "local", ...paired, node_id: "d".repeat(64) })).toThrow(/CHECK/);
+      expect(db.prepare("SELECT name, kind, node_id FROM machines").all()).toEqual([
+        { name: "studio", kind: "sidekick", node_id: NODE },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("rebuilds a table made before them once, keeping every row with its row number, and leaves a second boot alone", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      db.exec("DROP TABLE machines");
+      db.exec(TABLE_BEFORE_PAIRED);
+      insertMachine(db, { name: "runner-host" });
+      insertMachine(db, { name: "local", kind: "local", host: null, port: null, user: null, key_ref: null });
+      insertMachine(db, { name: "spare", host: "spare.example.com", notes: "kept" });
+      // A damaged record is named by its row number, so the rebuild must keep the numbers.
+      const before = db.prepare("SELECT rowid AS rowid, * FROM machines ORDER BY rowid").all();
+      db.prepare("UPDATE player_one_meta SET value = ? WHERE key = 'schema_version'").run(
+        String(MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION - 1),
+      );
+
+      migratePlayerOneDb(db);
+      const after = db.prepare("SELECT rowid AS rowid, * FROM machines ORDER BY rowid").all() as Array<
+        Record<string, unknown>
+      >;
+      expect(after).toEqual(before.map((row) => ({ ...(row as Record<string, unknown>), node_id: null })));
+      expect(tableNames(db)).not.toContain("machines_next");
+      insertMachine(db, { name: "studio", ...paired, node_id: NODE });
+
+      migratePlayerOneDb(db);
+      expect(db.prepare("SELECT COUNT(*) AS count FROM machines").get()).toEqual({ count: 4 });
+      expect(schemaVersion(db)).toEqual({ value: String(PLAYER_ONE_DB_SCHEMA_VERSION) });
     } finally {
       db.close();
     }

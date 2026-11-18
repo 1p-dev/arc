@@ -45,26 +45,28 @@ export function mergeRoom(current: Room | undefined, report: RoomReport, stamp: 
   };
 }
 
-/** A new ssh machine, with whatever findings its adder brought. */
+/** A new server or paired computer, with whatever findings its adder brought. */
 export function buildMachine(input: MachineAddInput, stamp: Stamp): MachineRecord | MachineRefusal {
   const setup = mergeSetup([], input.setup ?? [], stamp);
   if ("error" in setup) {
     return setup;
   }
-  return {
+  const common = {
     name: input.name,
-    kind: "ssh",
-    address: input.address,
     setup,
     ...(input.room ? { room: mergeRoom(undefined, input.room, stamp) } : {}),
     notes: input.notes ?? "",
     provenance: { createdBy: stamp.by, createdAt: stamp.at, updatedBy: stamp.by, updatedAt: stamp.at },
   };
+  return input.kind === "sidekick"
+    ? { ...common, kind: "sidekick", nodeId: input.nodeId }
+    : { ...common, kind: "ssh", address: input.address };
 }
 
 /**
  * The record after an update. The connection of an ssh machine may change;
- * the installation's own machine has none, so a request to change it is
+ * the installation's own machine and a paired computer have none to change
+ * (a paired computer is reached by its node), so a request to change it is
  * refused rather than dropped.
  */
 export function applyMachineUpdate(
@@ -78,6 +80,11 @@ export function applyMachineUpdate(
   const touchesAddress = Object.keys(input.address).length > 0;
   if (current.kind === "local" && touchesAddress) {
     return { error: `${current.name} is this installation's own machine and has no host, port, user or key to change` };
+  }
+  if (current.kind === "sidekick" && touchesAddress) {
+    return {
+      error: `${current.name} is a paired computer, reached through Sidekick: it has no host, port, user or key to change`,
+    };
   }
   const setup = input.setup ? mergeSetup(current.setup, input.setup, stamp) : current.setup;
   if ("error" in setup) {
@@ -95,8 +102,11 @@ export function applyMachineUpdate(
       updatedAt: stamp.at,
     },
   };
-  return current.kind === "local"
-    ? { ...common, kind: "local" }
+  if (current.kind === "local") {
+    return { ...common, kind: "local" };
+  }
+  return current.kind === "sidekick"
+    ? { ...common, kind: "sidekick", nodeId: current.nodeId }
     : { ...common, kind: "ssh", address: { ...current.address, ...input.address } };
 }
 

@@ -72,6 +72,7 @@ describe("the seat_keys table", () => {
         "ended_at",
         "end_reason",
         "vault_removed_at",
+        "harness",
       ]);
       const indexes = (db.prepare("PRAGMA index_list(seat_keys)").all() as Array<{ name: string }>).map((i) => i.name);
       expect(indexes).toEqual(expect.arrayContaining(["idx_seat_keys_live_claim", "idx_seat_keys_session"]));
@@ -97,6 +98,25 @@ describe("the seat_keys table", () => {
       expect(db.prepare("SELECT key_id FROM seat_keys").all()).toEqual([{ key_id: "ak_1" }]);
       migratePlayerOneDb(db);
       expect(db.prepare("SELECT COUNT(*) AS n FROM seat_keys").get()).toEqual({ n: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("takes the harness a key is for as a nullable column on a table made before it, and keeps its rows", () => {
+    const db = freshDb();
+    try {
+      migratePlayerOneDb(db);
+      db.exec("ALTER TABLE seat_keys DROP COLUMN harness");
+      insertSeatKey(db);
+      migratePlayerOneDb(db);
+      expect(db.prepare("SELECT key_id, harness FROM seat_keys").all()).toEqual([{ key_id: "ak_1", harness: null }]);
+      insertSeatKey(db, { key_id: "ak_2", claim_id: "claim-2", harness: "kimi" });
+      migratePlayerOneDb(db);
+      expect(db.prepare("SELECT key_id, harness FROM seat_keys ORDER BY key_id").all()).toEqual([
+        { key_id: "ak_1", harness: null },
+        { key_id: "ak_2", harness: "kimi" },
+      ]);
     } finally {
       db.close();
     }

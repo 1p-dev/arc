@@ -27,9 +27,10 @@ export type HarnessCaller = {
   /** The session the key was issued to. */
   sessionKey: string;
   /**
-   * The harness that session runs (`acp.agent`: `claude`, `codex`, ...), as the `harness:<name>` routing scope names
-   * it. Absent when the key's holder is not a harness session itself, for instance an agent that started a harness on
-   * a server with the seat's key: its pool is then the default one.
+   * The harness the key serves, as the `harness:<name>` routing scope names it: the one a key on a machine was made
+   * for (`seat_key` with `harness`, for a harness on a server or a paired computer), else the harness its session runs
+   * (`acp.agent`: `claude`, `codex`, ...). Absent when neither names one, for instance a key on a machine made with no
+   * harness named: its pool is then the default one.
    */
   harness?: string;
   /** Where the session sits in the arc. */
@@ -67,16 +68,18 @@ export function resolveHarnessCaller(
     const seatHarness = seat.resource.startsWith(HARNESS_SCOPE_PREFIX)
       ? seat.resource.slice(HARNESS_SCOPE_PREFIX.length).trim().toLowerCase() || undefined
       : undefined;
+    // A key made for a harness on a machine names it on its row: its holder is the starter, not a harness session.
+    const madeFor = seat.harness?.trim().toLowerCase() || undefined;
     let entry: SessionEntry | undefined;
     try {
       entry = deps.entryOf(seat.sessionKey);
     } catch (error) {
-      if (!seatHarness) {
+      if (!seatHarness && !madeFor) {
         throw error;
       }
       log.warn(`evt=harness-caller-session-unread key=${keyId} error=${String(error)}`);
     }
-    const harness = entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
+    const harness = madeFor || entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
     const waiting = harnessWaitOf(seat.sessionKey, entry?.acp);
     const position = {
       ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),

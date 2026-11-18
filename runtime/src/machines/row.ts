@@ -10,6 +10,8 @@
  * `DamagedMachine`, which has no address, builds no command and shows no stored
  * text. The free fields are read the same way and dropped when they fail, so a
  * row cannot put an oversized or invisible-character string in front of a model.
+ * A paired computer's row is read the same way: its node id must come out of
+ * `readNodeId` unchanged and it carries no address, or it is damaged too.
  */
 
 import { readA2aPeerText } from "../a2a/peer-text.js";
@@ -31,6 +33,7 @@ import {
   readHost,
   readKeyRef,
   readMachineName,
+  readNodeId,
   readNotes,
   readPort,
   readSetupName,
@@ -46,6 +49,8 @@ export type Row = {
   port: number | null;
   user: string | null;
   key_ref: string | null;
+  /** A paired computer's node id; null (or, in a row built by hand, absent) for every other kind. */
+  node_id?: string | null;
   setup_json: string;
   room_json: string | null;
   notes: string;
@@ -69,11 +74,12 @@ export const COLUMNS = [
   "created_at",
   "updated_by",
   "updated_at",
+  "node_id",
 ] as const;
 
 /** What a damaged row says of itself: fixed words, since anything stored in it is not to be trusted. */
 export const DAMAGED_SENTENCE =
-  "This record's name, address or key reference no longer pass the checks (a restore or an edit outside Arc can do that), so it is not used. Remove it and add the machine again.";
+  "This record's name, address, key reference or computer no longer pass the checks (a restore or an edit outside Arc can do that), so it is not used. Remove it and add the machine again.";
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -152,8 +158,25 @@ function parseRoom(json: string | null): Room | undefined {
   };
 }
 
+/** Whether a row carries none of an ssh address's four parts. */
+function addressless(row: Row): boolean {
+  return row.host === null && row.port === null && row.user === null && row.key_ref === null;
+}
+
+/** A paired computer's node id, read back through its reader, or undefined when it does not come out unchanged. */
+function readStoredNodeId(row: Row): string | undefined {
+  if (row.node_id === null || row.node_id === undefined || !addressless(row)) {
+    return undefined;
+  }
+  const nodeId = readNodeId(row.node_id);
+  return isMachineRefusal(nodeId) || nodeId !== row.node_id ? undefined : nodeId;
+}
+
 /** The address of an ssh row, read back through the readers, or undefined when any part does not come out unchanged. */
 function readAddress(row: Row): SshAddress | undefined {
+  if (row.node_id !== null && row.node_id !== undefined) {
+    return undefined;
+  }
   if (row.host === null || row.port === null || row.user === null || row.key_ref === null) {
     return undefined;
   }
@@ -200,12 +223,16 @@ export function fromRow(row: Row): MachineRecord {
     return damaged();
   }
   if (row.kind === "local") {
-    const bare = row.host === null && row.port === null && row.user === null && row.key_ref === null;
+    const bare = addressless(row) && (row.node_id === null || row.node_id === undefined);
     return row.name === LOCAL_MACHINE_NAME && bare ? { ...common, kind: "local" } : damaged();
   }
   if (row.kind === "ssh" && row.name !== LOCAL_MACHINE_NAME) {
     const address = readAddress(row);
     return address ? { ...common, kind: "ssh", address } : damaged();
+  }
+  if (row.kind === "sidekick" && row.name !== LOCAL_MACHINE_NAME) {
+    const nodeId = readStoredNodeId(row);
+    return nodeId ? { ...common, kind: "sidekick", nodeId } : damaged();
   }
   return damaged();
 }
@@ -233,5 +260,6 @@ export function values(record: MachineRecord): Array<string | number | null> {
     provenance.createdAt,
     provenance.updatedBy,
     provenance.updatedAt,
+    record.kind === "sidekick" ? record.nodeId : null,
   ];
 }

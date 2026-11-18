@@ -40,6 +40,9 @@ function add(over: Record<string, unknown> = {}): MachineAddInput {
   if ("error" in read) {
     throw new Error(read.error);
   }
+  if (read.kind !== "ssh") {
+    throw new Error("expected a server");
+  }
   return read;
 }
 

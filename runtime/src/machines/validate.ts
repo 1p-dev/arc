@@ -17,6 +17,9 @@
  *   word, a second destination (`user@host`, `host:22`) or a path passes.
  * - A user is an account name that begins with a letter or underscore.
  * - A key reference is a `vault:<item-id>`, never the key.
+ * - A paired computer's node id is letters, digits and `._:-`; the computer an
+ *   add names is found by the tool among the paired ones (`machines-tool.ts`),
+ *   so what an agent sends for it is only ever compared, never stored.
  * - Names, notes and setup entries are bounded text.
  * - Every object an agent sends is read field by field: an unknown key is
  *   refused, so `__proto__` or any other key rides nowhere.
@@ -40,6 +43,8 @@ export const MACHINE_LIMITS = {
   setupNameChars: 40,
   versionChars: 64,
   filterChars: 64,
+  /** A computer's shown name is at most 64 characters (`DEVICE_LABEL_MAX_CHARS`) and a node id 128. */
+  nodeQueryChars: 128,
   taskFilterChars: 200,
   /** 100 TB of memory, 1 PB of disk, 100,000 cores: past any real figure, short of a number that overflows. */
   maxMemoryMb: 100_000_000,
@@ -223,6 +228,35 @@ export function readKeyRef(value: unknown): string | MachineRefusal {
   return id ? `vault:${id}` : refuse("key_ref must be a vault reference, vault:<item-id>, never the key itself");
 }
 
+// -- a paired computer ---------------------------------------------------
+
+const NODE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+/**
+ * The node id a paired computer's record holds: the id its pairing gave it,
+ * which `exec`'s `node` takes as it is. Never trimmed or folded, since an id
+ * is matched exactly; a stored one that does not come out of here unchanged
+ * makes the row damaged (`row.ts`).
+ */
+export function readNodeId(value: unknown): string | MachineRefusal {
+  return typeof value === "string" && NODE_ID.test(value)
+    ? value
+    : refuse("a paired computer's node id is letters, digits, dot, colon, underscore and hyphen, at most 128");
+}
+
+/** What an add names the computer by: its node id or the name its Sidekick line shows, one line of text. */
+export function readNodeQuery(value: unknown): string | MachineRefusal {
+  if (typeof value !== "string" || !value.trim()) {
+    return refuse(
+      "node is required for a paired computer: the name on its Sidekick line, or its node id (oc_nodes devices lists them)",
+    );
+  }
+  return (
+    readA2aPeerText(value.trim(), MACHINE_LIMITS.nodeQueryChars) ??
+    refuse(`node must be one line of at most ${MACHINE_LIMITS.nodeQueryChars} characters`)
+  );
+}
+
 // -- text, setup and room ------------------------------------------------
 
 /** One paragraph of notes, bounded. An empty string clears them. */
@@ -357,13 +391,19 @@ export function readRoomReport(value: unknown): RoomReport | MachineRefusal {
 
 // -- requests ------------------------------------------------------------
 
-export type MachineAddInput = {
-  name: string;
-  address: SshAddress;
-  notes?: string;
-  setup?: SetupReport[];
-  room?: RoomReport;
-};
+/** What an add or an update may carry besides the address. */
+export type MachineFindings = { notes?: string; setup?: SetupReport[]; room?: RoomReport };
+
+/** A server to add, or a paired computer to add by its node id once the tool has found it among the paired ones. */
+export type MachineAddInput = MachineFindings & { name: string } & (
+    | { kind: "ssh"; address: SshAddress }
+    | { kind: "sidekick"; nodeId: string }
+  );
+
+/** An add as an agent asked for it: a paired computer is named by `node`, which the tool resolves. */
+export type MachineAddRequest =
+  | Extract<MachineAddInput, { kind: "ssh" }>
+  | (MachineFindings & { name: string; kind: "sidekick"; node: string });
 
 export type MachineUpdateInput = {
   name: string;
@@ -374,9 +414,7 @@ export type MachineUpdateInput = {
 };
 
 /** The findings an add or an update may carry, read the same way for both. */
-function readFindings(
-  params: Record<string, unknown>,
-): Pick<MachineAddInput, "notes" | "setup" | "room"> | MachineRefusal {
+function readFindings(params: Record<string, unknown>): MachineFindings | MachineRefusal {
   const notes = absent(params.notes) ? undefined : readNotes(params.notes);
   if (isMachineRefusal(notes)) {
     return notes;
@@ -396,7 +434,28 @@ function readFindings(
   };
 }
 
-export function readMachineAdd(params: Record<string, unknown>): MachineAddInput | MachineRefusal {
+const SSH_FIELDS = ["host", "port", "user", "key_ref"] as const;
+
+/** A paired computer to add: its name here, the computer it is, and what was found there. */
+function readPairedAdd(name: string, params: Record<string, unknown>): MachineAddRequest | MachineRefusal {
+  const sshField = SSH_FIELDS.find((field) => !absent(params[field]));
+  if (sshField) {
+    return refuse(
+      `a paired computer is reached through Sidekick and has no ${sshField}; name it by node, the name on its Sidekick line`,
+    );
+  }
+  const node = readNodeQuery(params.node);
+  if (isMachineRefusal(node)) {
+    return node;
+  }
+  const findings = readFindings(params);
+  if (isMachineRefusal(findings)) {
+    return findings;
+  }
+  return { name, kind: "sidekick", node, ...findings };
+}
+
+export function readMachineAdd(params: Record<string, unknown>): MachineAddRequest | MachineRefusal {
   const name = readMachineName(params.name);
   if (isMachineRefusal(name)) {
     return name;
@@ -412,12 +471,18 @@ export function readMachineAdd(params: Record<string, unknown>): MachineAddInput
     );
   }
   const kind = params.kind ?? "ssh";
+  if (kind === "sidekick") {
+    return readPairedAdd(name, params);
+  }
   if (kind !== "ssh") {
     return refuse(
       kind === "local"
-        ? "the installation's own machine is always in the list; add takes kind ssh"
-        : "kind must be ssh in this version",
+        ? "the installation's own machine is always in the list; add takes kind ssh or sidekick"
+        : "kind must be ssh (a server) or sidekick (a paired computer)",
     );
+  }
+  if (!absent(params.node)) {
+    return refuse("node names a paired computer: add it with kind sidekick");
   }
   const host = readHost(params.host);
   if (isMachineRefusal(host)) {
@@ -439,13 +504,18 @@ export function readMachineAdd(params: Record<string, unknown>): MachineAddInput
   if (isMachineRefusal(findings)) {
     return findings;
   }
-  return { name, address: { host, port, user, keyRef }, ...findings };
+  return { name, kind: "ssh", address: { host, port, user, keyRef }, ...findings };
 }
 
 export function readMachineUpdate(params: Record<string, unknown>): MachineUpdateInput | MachineRefusal {
   const name = readMachineName(params.name);
   if (isMachineRefusal(name)) {
     return name;
+  }
+  if (!absent(params.node)) {
+    return refuse(
+      "a paired computer's node is set when it is added: to point the name at another computer, remove it and add it again",
+    );
   }
   const address: Partial<SshAddress> = {};
   if (!absent(params.host)) {

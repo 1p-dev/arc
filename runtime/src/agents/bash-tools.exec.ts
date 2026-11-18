@@ -71,6 +71,7 @@ import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { enforceProcessInspectionGrant, processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { elevatedNodeHostRefusal, resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
+import { nodeVaultWrapperRefusal } from "./bash-tools.exec-node-shell-vault.js";
 import { describeExecNulByte } from "./bash-tools.exec-nul-bytes.js";
 import { resolveRequestedOutputFile } from "./bash-tools.exec-output-file.js";
 import {
@@ -902,12 +903,7 @@ export function createExecTool(
 
       if (host === "node") {
         if (isolatedConnectionRequested) {
-          throw new Error(
-            "Connected tool use is local-only; remote node and SSH commands need a separately trusted runtime." +
-              (vaultCommandRefs.length > 0
-                ? " The player-one-vault launcher does not exist on a paired computer: on a Sidekick computer, drop the player-one-vault wrapper and write vault:{id} directly in the command instead."
-                : ""),
-          );
+          throw new Error(nodeVaultWrapperRefusal(vaultCommandRefs.length > 0));
         }
         return executeNodeHostCommand({
           command: params.command,

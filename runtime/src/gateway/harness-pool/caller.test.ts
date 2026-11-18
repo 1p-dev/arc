@@ -115,3 +115,29 @@ describe("resolving a request's harness from its key", () => {
     ).toBeUndefined();
   });
 });
+
+describe("a key made on a machine for a harness", () => {
+  it("names the harness it was made for, though its holder is the starter and runs no harness itself", () => {
+    const rows = [seat({ keyId: "ak_pc", resource: "machine:studio", sessionKey: "agent:main:main", harness: "Kimi" })];
+    expect(resolveHarnessCaller("ak_pc", deps(rows, { "agent:main:main": {} }))).toMatchObject({
+      sessionKey: "agent:main:main",
+      harness: "kimi",
+    });
+  });
+
+  it("stays held to its harness's list when the starter's row cannot be read", () => {
+    const rows = [seat({ keyId: "ak_pc", resource: "machine:studio", sessionKey: "agent:main:main", harness: "pi" })];
+    const unreadable: HarnessCallerDeps = {
+      seatOf: (keyId) => rows.find((row) => row.keyId === keyId),
+      entryOf: () => {
+        throw new Error("session store unavailable");
+      },
+    };
+    expect(resolveHarnessCaller("ak_pc", unreadable)?.harness).toBe("pi");
+  });
+
+  it("is served as a chat is when it was made with no harness named", () => {
+    const rows = [seat({ keyId: "ak_pc", resource: "machine:studio", sessionKey: "agent:main:main" })];
+    expect(resolveHarnessCaller("ak_pc", deps(rows, { "agent:main:main": {} }))?.harness).toBeUndefined();
+  });
+});

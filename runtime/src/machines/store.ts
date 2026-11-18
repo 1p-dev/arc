@@ -64,14 +64,24 @@ export function listMachines(): MachineRecord[] {
 /** What a change decides: a record to store, or the record's removal, and what to answer. */
 export type MachineChange<R> = { write?: MachineRecord; remove?: true; result: R };
 
-/** What `decide` is told besides the record: how many servers are stored now (the local machine is not one). */
-export type MachineChangeContext = { servers: number };
+/**
+ * What `decide` is told besides the record: how many servers and paired computers are stored now (the local machine
+ * is not one), and which record, if any, already holds a paired computer's node id.
+ */
+export type MachineChangeContext = { servers: number; nodeOwner: (nodeId: string) => string | undefined };
 
 function serverCount(): number {
   const row = getPlayerOneDb()
     .prepare(`SELECT COUNT(*) AS count FROM ${MACHINES_TABLE} WHERE name <> ?`)
     .get(LOCAL_MACHINE_NAME) as { count: number };
   return Number(row.count);
+}
+
+function nodeOwner(nodeId: string): string | undefined {
+  const row = getPlayerOneDb().prepare(`SELECT name FROM ${MACHINES_TABLE} WHERE node_id = ?`).get(nodeId) as
+    | { name: string }
+    | undefined;
+  return row?.name;
 }
 
 /**
@@ -89,7 +99,7 @@ export async function changeMachine<R>(
     db.exec("BEGIN IMMEDIATE");
     try {
       const current = readMachine(name);
-      const change = decide(current, { servers: serverCount() });
+      const change = decide(current, { servers: serverCount(), nodeOwner });
       if (change.write) {
         db.prepare(
           `INSERT INTO ${MACHINES_TABLE} (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map(() => "?").join(", ")}) ON CONFLICT(name) DO UPDATE SET ${COLUMNS.slice(

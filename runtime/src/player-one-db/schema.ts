@@ -210,7 +210,16 @@ export const TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION = MEMORY_COPIES_SCHEMA_VERS
  * Columns only. Chained after teams without reporting lines, never a literal.
  */
 const MEMORY_COPIES_REPORT_SCHEMA_VERSION = TEAMS_NO_REPORTING_LINES_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_COPIES_REPORT_SCHEMA_VERSION;
+/**
+ * Paired computers in the machines list (private-repo/1p/plans/machines/
+ * PLAN.md, phase 3): `machines` takes the kind `sidekick` and its `node_id`, a
+ * one-time rebuild of the table since a CHECK cannot change in place
+ * (`ensureMachinesSchema`), and `seat_keys` the harness a key was made for
+ * (`ensureSeatKeysSchema`), a nullable column. Chained after the memory copies'
+ * report, never a literal.
+ */
+export const MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION = MEMORY_COPIES_REPORT_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {

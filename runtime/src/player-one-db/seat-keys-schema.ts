@@ -26,6 +26,14 @@ import type { DatabaseSync } from "node:sqlite";
  *
  * The end reasons are not a CHECK, so a later image can add one without a
  * table rebuild; `seat-keys/store.ts` reads an unknown one as an ended key.
+ *
+ * `harness` (schema version 69) is the coding harness a key on a machine was
+ * made for, when its maker named one (`claude`, `codex`, ...): the endpoint
+ * then serves the key from that harness's own account list, as it serves a
+ * harness session's (`gateway/harness-pool/caller.ts`). Null for a key made
+ * without one, and for a harness session's own key, whose `resource`
+ * (`harness:<name>`) names its harness. Added as a nullable column, so no row
+ * changes.
  */
 export function ensureSeatKeysSchema(db: DatabaseSync): void {
   db.exec(`
@@ -47,6 +55,10 @@ export function ensureSeatKeysSchema(db: DatabaseSync): void {
       CHECK ((ended_at IS NULL) = (end_reason IS NULL))
     )
   `);
+  const columns = db.prepare("PRAGMA table_info(seat_keys)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "harness")) {
+    db.exec("ALTER TABLE seat_keys ADD COLUMN harness TEXT");
+  }
   // One live key for each claim: a second request for the same seat is given the first.
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_seat_keys_live_claim ON seat_keys(claim_id) WHERE ended_at IS NULL");
   // How many a session made lately, and its live keys when it is halted.

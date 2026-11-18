@@ -4,9 +4,14 @@
  * (`player-one-db/machines-schema.ts`). The list is a catalogue and nothing
  * more: it installs nothing, starts nothing and holds no seat of its own. A
  * seat on a machine is a shared claim in the lock pool on `machine:<name>`.
+ *
+ * Three kinds: the installation's own machine (`local`), a server reached over
+ * SSH (`ssh`), and a computer paired through Sidekick (`sidekick`), reached by
+ * `exec` with `host: "node"` and the node id its record holds (phase 3 of the
+ * plan, "Paired computers").
  */
 
-export const MACHINE_KINDS = ["local", "ssh"] as const;
+export const MACHINE_KINDS = ["local", "ssh", "sidekick"] as const;
 export type MachineKind = (typeof MACHINE_KINDS)[number];
 
 /**
@@ -102,12 +107,21 @@ export function isReservedName(name: string): boolean {
   return /^damaged-\d/.test(name);
 }
 
+/**
+ * A paired computer: the Sidekick node it is, by the node id the pairing gave
+ * it (the device id), which is what `exec`'s `node` takes. Its name, its
+ * connection and what its hardware is are the pairing's and the live
+ * connection's to say, read when the list is, never stored here.
+ */
+export type SidekickMachine = MachineCommon & { kind: "sidekick"; nodeId: string };
+
 export type MachineRecord =
   | (MachineCommon & { kind: "local" })
   | (MachineCommon & { kind: "ssh"; address: SshAddress })
+  | SidekickMachine
   | DamagedMachine;
 
-/** The most servers the list holds (the local machine is not counted), so a list answer stays a bounded read. */
+/** The most servers and paired computers the list holds (the local machine is not counted), so a list answer stays a bounded read. */
 export const MAX_MACHINES = 50;
 
 /** The local machine as it stands before anyone has recorded anything about it. */

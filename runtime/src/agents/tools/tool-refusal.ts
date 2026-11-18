@@ -595,6 +595,18 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "no_project",
   "rate_limited",
   "installation_limit",
+  // ...and the seat already has a key, made for another harness; the sentence says to give the seat back and take it again.
+  "other_harness",
+  // `machines` seat_key names no harness, and a seat's key is only ever for one; the sentence lists them.
+  "harness_required",
+  // `machines` on a paired computer (machines-sidekick): no paired computer answers to the name an add gave, the turn
+  // may not reach the operator's computers (the operator-device rule, its own sentence), or the record's computer is
+  // not paired here, is not a computer that runs commands, or is not connected now; each sentence says what to do.
+  "computer_not_found",
+  "operator_devices_only",
+  "computer_not_paired",
+  "not_a_computer",
+  "computer_offline",
   // ── Census pass, 2026-09-15: the codes the scan itself could not see.
   //
   // The 2026-09-10 pass ruled every code the census showed it and emptied the
@@ -697,6 +709,10 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "seat_listener_unavailable",
   // `machines` seat_key outside the running gateway (a CLI `agent --local` run): no listener would outlive the run.
   "seat_key_needs_gateway",
+  // `machines` seat_key on a paired computer: the paired computers could not be read, or the installation does not
+  // know its own public address, so a harness there would have nowhere to call; no key is made either way.
+  "computers_unavailable",
+  "no_public_address",
   "no_agent",
   "load_failed",
   "vault_unavailable",

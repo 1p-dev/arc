@@ -18,6 +18,8 @@ type Row = {
   agent_id: string;
   arc_team: string | null;
   task: string | null;
+  /** Absent on a row read from a table made before the column (a test's own), which reads as none. */
+  harness?: string | null;
   project_id: string;
   vault_item_id: string;
   created_at: number;
@@ -36,6 +38,7 @@ function fromRow(row: Row): SeatKeyRow {
     agentId: row.agent_id,
     ...(row.arc_team === null ? {} : { arcTeam: row.arc_team }),
     ...(row.task === null ? {} : { task: row.task }),
+    ...(typeof row.harness === "string" && row.harness ? { harness: row.harness } : {}),
     projectId: row.project_id,
     vaultItemId: row.vault_item_id,
     createdAt: Number(row.created_at),
@@ -57,9 +60,9 @@ export async function insertSeatKeyRow(row: SeatKeyRow): Promise<void> {
     db
       .prepare(
         `INSERT INTO seat_keys
-           (key_id, claim_id, resource, session_key, agent_id, arc_team, task, project_id, vault_item_id,
+           (key_id, claim_id, resource, session_key, agent_id, arc_team, task, harness, project_id, vault_item_id,
             created_at, expires_at, ended_at, end_reason, vault_removed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
       )
       .run(
         row.keyId,
@@ -69,6 +72,7 @@ export async function insertSeatKeyRow(row: SeatKeyRow): Promise<void> {
         row.agentId,
         row.arcTeam ?? null,
         row.task ?? null,
+        row.harness ?? null,
         row.projectId,
         row.vaultItemId,
         row.createdAt,

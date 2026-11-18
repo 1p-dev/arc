@@ -1,8 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+
+const log = createSubsystemLogger("db");
 
 /**
- * Machines in 1p.db (schema version 63; private-repo/1p/plans/machines/
- * PLAN.md, "A machine's record"). Called once from `migratePlayerOneDb`, the
+ * Machines in 1p.db (schema version 63, paired computers at 69;
+ * private-repo/1p/plans/machines/PLAN.md, "A machine's record"). Called once from `migratePlayerOneDb`, the
  * one migration owner, after `ensureLocksSchema`. A new table only, so a fresh
  * database and a migrated one take the same path and no existing row is
  * touched. `machines/store.ts` is the only module that reads or writes it.
@@ -10,10 +13,13 @@ import type { DatabaseSync } from "node:sqlite";
  * A row is one place work can run. `name` is a lower-case slug and the row's
  * key; its seat resource in the lock pool is `machine:<name>`. `kind` is
  * `local` (the installation's own machine, which has no row until somebody
- * records what they found there) or `ssh`, which carries `host`, `port`, `user`
- * and `key_ref`, a `vault:<item-id>` reference and never a key. A `local` row
- * carries none of the four, and an `ssh` row carries all four: the CHECKs make
- * a half-described server impossible to store.
+ * records what they found there), `ssh`, which carries `host`, `port`, `user`
+ * and `key_ref`, a `vault:<item-id>` reference and never a key, or `sidekick`,
+ * a computer paired through Sidekick, which carries only `node_id`, the node
+ * id its pairing gave it. A `local` row carries none of the five, an `ssh` row
+ * the four of its address and a `sidekick` row its node id alone: the CHECKs
+ * make a half-described machine impossible to store. One computer is one
+ * record, so a node id is unique among the rows that have one.
  *
  * `setup_json` is what was found installed there (a list), `room_json` what
  * was last measured (an object, or NULL before anyone measured), `notes` a
@@ -35,10 +41,18 @@ import type { DatabaseSync } from "node:sqlite";
  * that name. A name that begins `damaged-` and a digit is reserved: it is how a
  * record the store cannot read is called (`damaged-<rowid>`), so a machine is
  * never mistaken for one.
+ *
+ * Paired computers came with schema version 69 (`MACHINES_PAIRED_COMPUTERS_
+ * SCHEMA_VERSION`). SQLite cannot change a CHECK in place, so a table made
+ * before then, which has no `node_id`, is rebuilt once: the new table is made
+ * beside it, every row is copied with its row number (a damaged record's
+ * handle is its row number), and the old one is dropped, in one transaction.
+ * A row that broke the old CHECKs, which only a bypassed CHECK can leave, is
+ * not copied: the new CHECKs refuse it for the same reason, and it was read as
+ * damaged and used for nothing. The boot takes its pre-migration copy of 1p.db
+ * before any of this runs.
  */
-export function ensureMachinesSchema(db: DatabaseSync): void {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS machines (
+const MACHINES_COLUMNS = `
       name        TEXT PRIMARY KEY CHECK (
         length(name) BETWEEN 1 AND 32
         AND name = lower(name)
@@ -46,7 +60,7 @@ export function ensureMachinesSchema(db: DatabaseSync): void {
         AND name NOT GLOB '-*'
         AND name NOT GLOB 'damaged-[0-9]*'
       ),
-      kind        TEXT NOT NULL CHECK (kind IN ('local', 'ssh')),
+      kind        TEXT NOT NULL CHECK (kind IN ('local', 'ssh', 'sidekick')),
       host        TEXT CHECK (
         host IS NULL OR (
           length(host) BETWEEN 1 AND 253
@@ -78,13 +92,83 @@ export function ensureMachinesSchema(db: DatabaseSync): void {
       created_at  INTEGER NOT NULL,
       updated_by  TEXT NOT NULL,
       updated_at  INTEGER NOT NULL,
-      CHECK (
-        (kind = 'local' AND host IS NULL AND port IS NULL AND user IS NULL AND key_ref IS NULL)
-        OR (kind = 'ssh' AND host IS NOT NULL AND port IS NOT NULL AND user IS NOT NULL AND key_ref IS NOT NULL)
+      node_id     TEXT CHECK (
+        node_id IS NULL OR (
+          length(node_id) BETWEEN 1 AND 128
+          AND node_id GLOB '[A-Za-z0-9]*'
+          AND node_id NOT GLOB '*[^A-Za-z0-9._:-]*'
+        )
       ),
-      -- The installation's own machine is the one row named local, and no server may take that name.
+      CHECK (
+        (kind = 'local' AND host IS NULL AND port IS NULL AND user IS NULL AND key_ref IS NULL AND node_id IS NULL)
+        OR (kind = 'ssh' AND host IS NOT NULL AND port IS NOT NULL AND user IS NOT NULL AND key_ref IS NOT NULL
+          AND node_id IS NULL)
+        OR (kind = 'sidekick' AND host IS NULL AND port IS NULL AND user IS NULL AND key_ref IS NULL
+          AND node_id IS NOT NULL)
+      ),
+      -- The installation's own machine is the one row named local, and no other machine may take that name.
       CHECK (kind <> 'local' OR name = 'local'),
       CHECK (name <> 'local' OR kind = 'local')
-    )
-  `);
+`;
+
+/** The columns a table made before paired computers has, in its order: what the rebuild copies. */
+const COLUMNS_BEFORE_PAIRED = [
+  "name",
+  "kind",
+  "host",
+  "port",
+  "user",
+  "key_ref",
+  "setup_json",
+  "room_json",
+  "notes",
+  "created_by",
+  "created_at",
+  "updated_by",
+  "updated_at",
+].join(", ");
+
+function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
+  return (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).some(
+    (row) => row.name === column,
+  );
+}
+
+function tableExists(db: DatabaseSync, table: string): boolean {
+  return db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== undefined;
+}
+
+/** The one-time rebuild of a table made before paired computers, in one transaction. */
+function rebuildForPairedComputers(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec("DROP TABLE IF EXISTS machines_next");
+    db.exec(`CREATE TABLE machines_next (${MACHINES_COLUMNS})`);
+    // OR IGNORE skips only a row the old CHECKs should have refused (see the header); every other row is copied whole.
+    db.exec(
+      `INSERT OR IGNORE INTO machines_next (rowid, ${COLUMNS_BEFORE_PAIRED}) SELECT rowid, ${COLUMNS_BEFORE_PAIRED} FROM machines`,
+    );
+    const count = (table: string) =>
+      Number((db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
+    const before = count("machines");
+    const copied = count("machines_next");
+    db.exec("DROP TABLE machines");
+    db.exec("ALTER TABLE machines_next RENAME TO machines");
+    db.exec("COMMIT");
+    log.info(
+      `evt=machines-table-rebuilt rows=${copied}${before > copied ? ` skipped=${before - copied}` : ""} reason=paired-computers`,
+    );
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export function ensureMachinesSchema(db: DatabaseSync): void {
+  if (tableExists(db, "machines") && !hasColumn(db, "machines", "node_id")) {
+    rebuildForPairedComputers(db);
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS machines (${MACHINES_COLUMNS})`);
+  // One computer, one record: two names for one paired computer would be two lists of seats for one machine.
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_machines_node ON machines(node_id) WHERE node_id IS NOT NULL");
 }

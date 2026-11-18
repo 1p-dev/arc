@@ -90,6 +90,7 @@ export function machineForModel(machine: MachineRecord, options: { withKeyRef: b
           ...(options.withKeyRef ? { keyRef: machine.address.keyRef } : {}),
         }
       : {}),
+    ...(machine.kind === "sidekick" ? { node: machine.nodeId } : {}),
     setup: machine.setup.map(setupForModel),
     ...(machine.room ? { room: roomForModel(machine.room) } : {}),
     ...(machine.notes ? { notes: machine.notes } : {}),
@@ -122,6 +123,7 @@ export function shortViewForModel(view: MachineView, now: number) {
     ...(machine.kind === "ssh"
       ? { host: machine.address.host, port: machine.address.port, user: machine.address.user }
       : {}),
+    ...(machine.kind === "sidekick" ? { node: machine.nodeId } : {}),
     setup: machine.setup.map(shortSetup),
     ...(room
       ? {
