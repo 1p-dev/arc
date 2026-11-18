@@ -127,6 +127,17 @@ function importedAgentName(publication: A2aPublishedAgent): string {
   return publication.displayName?.trim() || A2A_NEUTRAL_SHARE_NAME;
 }
 
+/**
+ * An imported agent's `external` card, made with the share's name when it has
+ * none. True when this call made it, so a caller that finds a card already
+ * there announces nothing. The one place that says what an import's card is.
+ */
+function ensureImportedAgentCard(localAgentId: string, publication: A2aPublishedAgent): boolean {
+  const hadCard = readAgentCardName(localAgentId) !== undefined;
+  ensureAgentCard({ agentId: localAgentId, name: importedAgentName(publication), kind: "external" });
+  return !hadCard;
+}
+
 export type RegisterImportedAgentResult = {
   registration: A2aImportedAgent;
   /** True when this call created the roster row rather than finding it. */
@@ -137,7 +148,9 @@ export type RegisterImportedAgentResult = {
  * Register an approved import, or return the registration it already has.
  *
  * Keyed on the GRANT, so a retried claim, a reconnect or a second poll all land
- * on the same row and the same local id. The config write comes first: if it
+ * on the same row and the same local id. A registration that is found is still
+ * given its card when it has none, which is how a claim whose first attempt
+ * failed before the card was made finishes. The config write comes first: if it
  * fails there is no mapping either, which is the recoverable order -- the
  * reverse would leave a mapping pointing at an agent the roster does not have.
  *
@@ -157,6 +170,16 @@ export async function registerImportedAgent(params: {
 }): Promise<RegisterImportedAgentResult> {
   const existing = getA2aImportedAgentByGrant(params.grantId);
   if (existing) {
+    // A FOUND REGISTRATION MAY STILL LACK ITS CARD. The card is made last, after
+    // the config entry and the mapping, with nothing spanning the three: a first
+    // claim that threw there, or a gateway that stopped between them, left a
+    // registration with no card, and nothing else makes it (the migration ran
+    // once; a picture write would make a `team` card). So a retry completes it.
+    // `ensureAgentCard` keeps a card that exists, so this re-registers and
+    // rewrites nothing.
+    if (ensureImportedAgentCard(existing.localAgentId, params.publication)) {
+      emitAgentsUpdated({ action: "a2a_import_registered", agentId: existing.localAgentId });
+    }
     return { registration: existing, created: false };
   }
 
@@ -215,7 +238,7 @@ export async function registerImportedAgent(params: {
     throw error;
   }
   // Its name (and, once the caller stores it, its picture) on its own card.
-  ensureAgentCard({ agentId: localAgentId, name: importedAgentName(params.publication), kind: "external" });
+  ensureImportedAgentCard(localAgentId, params.publication);
   // The roster just changed, so it is announced the way every other agent
   // mutation announces it -- `agents.create`, `agent.delete` and the forge all
   // call this one publisher, and the open pages refetch from it. Without it the
