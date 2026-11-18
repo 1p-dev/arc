@@ -318,6 +318,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "oc_sessions_restore_from_archive",
       "oc_sessions_find_reset_stubs",
       "oc_session_index_repair",
+      "trash",
     ],
   },
   {
