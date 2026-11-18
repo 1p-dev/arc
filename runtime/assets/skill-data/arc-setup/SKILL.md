@@ -57,7 +57,7 @@ Reaching the operator, and what only they can do
 Building
 - [ ] A source they keep using linked, with nothing copied; one being retired moved in once, with a pointer left in the old place, so every fact has one home
 - [ ] A chat they already work in left as it is: bringing it into a division is theirs to do
-- [ ] Each arc-repo a repository of its own, `git init` where there is no remote, checked with `git -C <arc>/arc-repos/<name> rev-parse --show-toplevel`
+- [ ] Each arc-repo a repository of its own, `git init` where there is no remote, checked with `git -C <arc>/arc-repos/<name> rev-parse --show-toplevel`; one that serves a code repository is best named after it with `-arc` on the end, as `nameofrepo` and `nameofrepo-arc`, so a list of repositories shows the two side by side, and one that already has a name keeps it
 - [ ] Each division's folder primed (`arc-record`): its README, goal, roles and each position's directive naming the memory spaces it saves to and searches, and the plan as the interview left it; each division's memory space made on the main agent (`memory_system_create`)
 - [ ] Agents that had to be designed created, each with a memory of its own
 - [ ] The operator's standing word in `managers.md` and `workers.md`, each absent or very short: their tone, what they keep, and the model plan
