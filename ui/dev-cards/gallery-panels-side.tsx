@@ -81,9 +81,22 @@ function tabsFor(n: number): PanelTab[] {
   }));
 }
 
+/** Says in the console when the part it stands in mounts and unmounts, so a flip's remounts can be read (the shooter does). */
+function MountProbe({ name }: { name: string }) {
+  useEffect(() => {
+    console.info(`gallery: ${name} mounted`);
+    return () => console.info(`gallery: ${name} unmounted`);
+  }, [name]);
+  return null;
+}
+
 /** The split as ChatArtifactWorkspace lays it out: the tabs first on the left, the chat first on the right. */
 function Split() {
   const side = usePanelsSideValue();
+  useEffect(() => {
+    console.info("gallery: split mounted");
+    return () => console.info("gallery: split unmounted");
+  }, []);
   const { requestHide, setPreviewActive } = useSidebarCollapse();
   const [tabs, setTabs] = useState(() => tabsFor(count));
   const [activeTabId, setActive] = useState<string | null>(tabs[0]?.id ?? null);
@@ -138,6 +151,7 @@ function Split() {
       className="min-w-0 overflow-hidden"
     >
       <div className="h-full">
+        <MountProbe name="tabs" />
         <PanelHost panels={panels} side={side} sessionKey={GALLERY_SESSION_KEY} />
       </div>
     </ResizablePanel>
@@ -151,6 +165,7 @@ function Split() {
             {/* The workspace gives the chat 60 and then sets the tabs' share exactly; here the chat is what is left of it. */}
             <ResizablePanel id="chat" order={side === "left" ? 2 : 1} defaultSize={100 - readPanelsSplit(CHAT_SPLIT)} minSize={15} className="min-w-0">
               <div className="flex h-full min-h-0 flex-col">
+                <MountProbe name="chat" />
                 <Thread
                   squeezed
                   tabsSide={side}

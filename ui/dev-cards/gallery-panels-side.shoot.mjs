@@ -112,6 +112,8 @@ for (const theme of ["light", "dark"]) {
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(`flip: ${String(e).slice(0, 300)}`));
   page.on("console", (m) => m.type() === "error" && errors.push(`flip: ${m.text().slice(0, 300)}`));
+  let mounts = [];
+  page.on("console", (m) => m.text().startsWith("gallery:") && mounts.push(m.text().slice(9)));
   await page.goto(`${base}/dev-cards/gallery-panels-side.html?theme=light&side=right&tabs=3`, { waitUntil: "load", timeout: 60_000 });
   await page.waitForSelector("body[data-gallery-ready]", { timeout: 60_000 });
   await page.waitForSelector("[data-panels-band]", { timeout: 30_000 });
@@ -125,8 +127,10 @@ for (const theme of ["light", "dark"]) {
   for (const next of ["left", "right", "left"]) steps.push([`flipped to ${next}`, next]);
   for (const [label, next] of steps) {
     if (next) {
+      mounts = [];
       await page.evaluate((side) => window.__setPanelsSide(side), next);
       await sleep(700);
+      console.log(`flip: ${label}: mounts and unmounts = ${JSON.stringify(mounts)}`);
     }
     const mark = JSON.stringify(await page.evaluate((selectors) => selectors.map((sel) => document.querySelector(sel)?.getAttribute("data-flip-mark") ?? "gone"), MARKED));
     const tabsRect = await page.evaluate(host);
