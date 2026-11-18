@@ -67,10 +67,11 @@ describe("the harness tabs", () => {
     expect(harnessPath("codex")).toBe("/admin/harnesses/codex");
   });
 
-  it("always has Claude Code and Codex, then the harnesses the table names, then the open one", () => {
-    expect(harnessTabs([], "claude")).toEqual(["claude", "codex"]);
-    expect(harnessTabs(["gemini", "codex"], "claude")).toEqual(["claude", "codex", "gemini"]);
-    expect(harnessTabs(["gemini"], "opencode")).toEqual(["claude", "codex", "gemini", "opencode"]);
+  it("always has the harnesses Arc runs through its endpoint, then the ones the table names, then the open one", () => {
+    const always = ["claude", "codex", "kimi", "opencode", "pi"];
+    expect(harnessTabs([], "claude")).toEqual(always);
+    expect(harnessTabs(["gemini", "codex"], "claude")).toEqual([...always, "gemini"]);
+    expect(harnessTabs(["gemini"], "aider")).toEqual([...always, "gemini", "aider"]);
   });
 });
 

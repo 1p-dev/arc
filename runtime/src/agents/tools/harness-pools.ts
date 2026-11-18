@@ -223,8 +223,8 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
     label: "Harness account pools",
     ownerOnly: true,
     description:
-      "The accounts each coding harness may use (its pool), in the order it tries them, as Admin, Harnesses shows them: harness is the harness's routing name, claude (Claude Code) or codex (Codex). " +
-      "A harness's own family's plan accounts are in it by themselves (Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's), a new sign-in too; anything else (a key that bills, another family's account) is in it only once added. " +
+      "The accounts each coding harness may use (its pool), in the order it tries them, as Admin, Harnesses shows them: harness is the harness's routing name, claude (Claude Code), codex (Codex), kimi (Kimi Code), opencode (OpenCode) or pi (Pi). " +
+      "A harness's own family's plan accounts are in it by themselves (Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's, Kimi Code keys in Kimi Code's), a new sign-in too; anything else (a key that bills, another family's account) is in it only once added. OpenCode and Pi have no family: their lists start empty. " +
       "action=list (harness): the list with how each bills, where each stands (ready, cooling until, parked, signed-out, needs-ok) and whether the harness's models come from its provider, and the accounts that could be added. " +
       "action=add (harness, profileId, position: from 0, the end when left out; reason: one sentence for the card): an account that cannot bill goes in at once; one that can bill raises a card in this chat showing the account and how it bills, and goes in only on the operator's yes; never put one in any other way. " +
       "action=remove (harness, profileId): out at once, and it stays out, a plan account of the family included, until added again. " +
@@ -234,7 +234,11 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
       type: "object",
       properties: {
         action: { type: "string", enum: [...ACTIONS], description: "What to do. Defaults to list." },
-        harness: { type: "string", description: "The harness's routing name: claude (Claude Code) or codex (Codex)." },
+        harness: {
+          type: "string",
+          description:
+            "The harness's routing name: claude (Claude Code), codex (Codex), kimi (Kimi Code), opencode (OpenCode) or pi (Pi).",
+        },
         profileId: { type: "string", description: "add, remove: the account's id, from action=list." },
         position: {
           type: "integer",
@@ -260,7 +264,10 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
       }
       const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
       if (!HARNESS_NAME_PATTERN.test(harness)) {
-        return err("invalid_params", "harness is the harness's routing name: claude (Claude Code) or codex (Codex).");
+        return err(
+          "invalid_params",
+          "harness is the harness's routing name: claude (Claude Code), codex (Codex), kimi (Kimi Code), opencode (OpenCode) or pi (Pi).",
+        );
       }
       try {
         return await run(action, ctx, agentId, harness, params);

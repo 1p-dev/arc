@@ -115,13 +115,13 @@ Do not confuse the ordinary `scope=coding` workload lane with a coding harness. 
 
 ## Coding-harness model selection (`scope = harness:<name>`)
 
-A coding harness (Claude Code, Codex, Gemini CLI, or any future acpx harness)
-runs its OWN turns on its OWN provider's models — it bypasses Arc's router for
-the LLM call. The runtime still decides which of that provider's models the
-harness uses, and injects it. It picks, in order:
+A coding harness (Claude Code, Codex, Kimi Code, OpenCode, Pi, Gemini CLI, or
+any other acpx harness) runs its OWN turns — it bypasses Arc's router for the
+LLM call. The runtime still decides which model the harness uses, and injects
+it. It picks, in order:
 
 1. **An operator rule on `scope = harness:<name>`** (e.g. `harness:codex`,
-   `harness:claude`, `harness:gemini`, or a future `harness:kimi`). This is the
+   `harness:claude`, `harness:kimi`, `harness:opencode`, `harness:pi`). This is the
    text-keyed override — it works for ANY harness by name, no code change. Set it
    like any rule: `routing set_rule when:[{provider:"scope",value:"harness:codex"}]
    models:["<a model from that harness's provider>"] role:"coding"`. A level
@@ -130,9 +130,12 @@ harness uses, and injects it. It picks, in order:
    high, the platform's resting effort for autonomous work.
 2. **Else the catalogue's recommended coding model** for the harness's own
    provider — but **only for subscription-billed harnesses** (Claude Code on the
-   Anthropic OAuth account, Codex on the ChatGPT account; both plan-quota). A
+   Anthropic OAuth account, Codex on the ChatGPT account, Kimi Code on its Kimi
+   Code membership; all plan-quota). A
    **per-token harness (Gemini on the Google API key) gets NO silent default** —
-   route `harness:gemini` explicitly to opt into that spend.
+   route `harness:gemini` explicitly to opt into that spend. OpenCode and Pi have
+   no provider of their own: only a rule gives them a model, and without one
+   they run on their own login.
 3. **Else** the harness keeps its own built-in default.
 
 **What a harness does at an account's usage limit** is an option on the same rule: `onLimit` is `fallover` (the default) or `wait`, set with `set_rule ... onLimit:"wait"` and kept when the rule is rewritten without it. A harness whose calls go through Arc's model endpoint keeps to one account of its own list (its pool, managed with the `harness_pools` tool, `ui-harnesses`: its family's plan accounts by themselves, anything else only once added) until that account reaches a limit. With `fallover` it then moves to the next account, and the limit rests the account for everyone (chat, jobs and the other harnesses skip it until its reset). With `wait` it stays on its account and waits for the reset, which suits a provider whose five-hour window is better waited out than spent across accounts. In both, when no account can serve until one returns, the harness is answered a plain limit with the time of the earliest reset, and its session is recorded as waiting until then. An account that bills per token is in a harness's pool only when the operator put it in that harness's list (placing it for chat does not), and is marked as one that can bill.

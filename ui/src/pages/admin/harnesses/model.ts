@@ -25,8 +25,11 @@ import { catalogueRouteLabel } from "@/gateway/routing";
 /** The harness the bare `/admin/harnesses` opens. */
 export const DEFAULT_HARNESS = "claude";
 
-/** The harnesses the page always has a tab for; others appear once the routing table has a rule for them. */
-export const ALWAYS_HARNESSES = ["claude", "codex"] as const;
+/**
+ * The harnesses the page always has a tab for: the ones Arc runs through its own endpoint, whose list and model are set
+ * here. Others (Gemini CLI) appear once the routing table has a rule for them.
+ */
+export const ALWAYS_HARNESSES = ["claude", "codex", "kimi", "opencode", "pi"] as const;
 
 export const HARNESSES_ROUTE = "/admin/harnesses";
 
@@ -41,7 +44,7 @@ export function harnessPath(harness: string): string {
   return harness === DEFAULT_HARNESS ? HARNESSES_ROUTE : `${HARNESSES_ROUTE}/${harness}`;
 }
 
-/** Every tab, in order: the two the page always has, then the harnesses the routing table names, then the open one. */
+/** Every tab, in order: the ones the page always has, then the harnesses the routing table names, then the open one. */
 export function harnessTabs(inTable: readonly string[], open: string): string[] {
   const tabs: string[] = [...ALWAYS_HARNESSES];
   for (const name of [...inTable, open]) if (!tabs.includes(name)) tabs.push(name);

@@ -1,6 +1,6 @@
 ---
 name: opencode-setup
-description: "Installing and setting up OpenCode as a coding harness on this instance: the opencode CLI, the ACP runtime and a provider login. Only when the user asks to install or enable it; the same setup for Claude Code is `claude-code-setup`, for Codex `codex-setup`."
+description: "Install and set up OpenCode as a coding harness on this instance: the opencode CLI, the ACP runtime with oc_acpx_setup, and either accounts and a model the operator picks for it on Admin, Harnesses, which run it through Arc's own endpoint, or a provider login of its own; verify. Also starts it on another machine (a server in machines) with no sign-in there, through this installation's LLM endpoint with the seat's key. For install, set up, connect or headless opencode run requests; launching sessions on a working harness is acp-router. Sibling of pi-setup; the same setup for Claude Code is claude-code-setup, for Codex codex-setup."
 metadata:
   player-one:
     emoji: "⌥"
@@ -11,39 +11,28 @@ disable-model-invocation: true
 
 # OpenCode setup
 
-Get OpenCode working on this instance, on demand. It is **off until set up** —
-nothing is installed or enabled until the user asks.
-
-Same shape as `claude-code-setup` / `codex-setup`, with one difference in how it
-**authenticates**: OpenCode keeps its **own native provider logins** in its isolated
-harness home (its `auth.json`). There is no OAuth projection from a platform account
-and no key copying from another harness — `oc_acp_test` is the authoritative check.
-
-OpenCode is multi-provider: unlike Claude Code / Codex / Gemini it isn't tied to one
-vendor, so step 3 is about whichever provider the user wants it to run on.
+Get OpenCode working on this instance, on demand. It is **off until set up**: nothing is installed or enabled until the user asks. OpenCode is tied to no provider, so it runs on whichever accounts and model it is given; same shape as `pi-setup`.
 
 ## What "working" needs (three things)
 
-1. **The CLI is present** — the `opencode` binary.
-2. **The ACP runtime is enabled** — the bundled `acpx` plugin + `acp` config.
-3. **A provider is connected** — via OpenCode's own `opencode auth login`, stored in
-   its own auth file.
+1. **The CLI is present**: the `opencode` binary (`opencode-ai`).
+2. **The ACP runtime is enabled**: the bundled `acpx` plugin and the `acp` config.
+3. **Something to run on**, one of:
+   - **Arc's own endpoint** (usual): an account in OpenCode's list on **Admin, Harnesses, OpenCode** and a model chosen there. OpenCode then signs in to nothing; Arc hands it its settings for each session.
+   - **OpenCode's own login** (`opencode auth login`, kept in its own `auth.json`), used when Arc holds no account for it.
 
-acpx (the shared ACP layer) is **baked into the image**, so you never install it.
-You install only the `opencode` CLI, sudo-free.
+acpx is baked into the image, so you never install it.
 
 ## The flow
 
 ### 1. Install the `opencode` CLI (if missing)
 
-Persistent and sudo-free. It lands in the configured tools directory and survives restarts:
+Persistent and sudo-free, in the configured tools directory (`toolbox`):
 
 ```bash
 command -v opencode || npm i -g opencode-ai
 opencode --version
 ```
-
-(See `toolbox`.) Skip if `opencode --version` already works.
 
 ### 2. Enable the ACP runtime
 
@@ -51,57 +40,58 @@ opencode --version
 oc_acpx_setup({ agent: "opencode" })
 ```
 
-Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
-hand-edit `1p.json`). **Read its `nextStep`** — it says exactly what's left.
-A first-time enable needs a runtime restart, which the runtime schedules itself and
-defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means
-"written, waiting for that restart", and ACP spawns fail until it lands. Wait for it
-(re-run setup until `backendRegistered: true`) before telling the user it works.
+It turns on the acpx runtime and `acp` config through the sanctioned writer (never hand-edit `1p.json`). Read its `nextStep`. A first-time enable needs a runtime restart, which the runtime schedules itself and defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means "written, waiting for that restart". Re-run until `backendRegistered: true` before telling the user it works.
 
-### 3. Connect a provider — ASK PERMISSION FIRST
+### 3. Give it accounts and a model: ASK PERMISSION FIRST
 
-OpenCode runs on whichever model provider the user gives it. **Always ask permission
-before wiring an account or key into the coding harness.** Tell, don't quiz:
+Ask before wiring an account into a coding harness, even one already connected for chat:
 
-> To let OpenCode run here, it needs a model provider of your choice (for example an
-> Anthropic or OpenAI API key) connected through its own login. Which provider should
-> it use — and shall I set that up? (yes/no)
+> To let OpenCode run here, it needs a model and an account to run it on. I can let it use one of your connected accounts through Arc, for example your Claude or ChatGPT sign-in. Which one, and shall I set that up? (yes/no)
 
-On **yes**: use OpenCode's own `opencode auth login` flow for that provider. The
-credential lives in OpenCode's isolated harness home and persists on the durable disk.
-Don't proceed without a yes, and never copy credentials in from another harness or
-from the platform's provider slots — isolation is the contract.
+On **yes**, through Arc (the usual way), two things, both on **Admin, Harnesses, OpenCode** or with the tools:
 
-### 4. Verify (the gate)
+- **The model**: the routing rule for scope `harness:opencode` (the `routing` tool's `set_rule`, or the tab's Model section). OpenCode has no model of Arc's choosing, so without one it does not run through Arc.
+- **The account**: put it in OpenCode's list (`harness_pools` `add`, harness `opencode`, or the tab's Add account). OpenCode's list starts empty: no account joins it by itself, since no provider is OpenCode's own family. It must be an account of the provider the model comes from. A sign-in or a key on a plan goes in at once; a key that bills raises a card in the chat and goes in only on the operator's yes (`ui-harnesses` says how to ask).
 
-```
-oc_acp_test({ agent: "opencode" })
-```
+Or with OpenCode's own login: `opencode auth login` for the provider they pick, kept in its own home. Never copy a key in from another harness or from the platform's provider slots.
 
-- **PASS** (`ok: true`: a normal model reply AND `backendRegistered: true`) → done.
-  Tell the user OpenCode is ready.
-- **`backendRegistered: false`** → the login works but the runtime has not loaded the
-  ACP runtime yet (the restart from step 2 has not landed). Wait, then re-test. Not a pass.
-- **Auth error** → no valid provider login; redo step 3 and re-test.
-- **acpx not found / CLI missing** → go back to step 1/2 (the `nextStep` from
-  `oc_acpx_setup` says which).
+### 4. Verify
+
+- **Through Arc:** start a one-line session (`acp-router`, `agentId: "opencode"`) and check it answers. On **Admin, Harnesses, OpenCode** the session shows on its account. `oc_acp_test` checks only OpenCode's own login, so it fails for an OpenCode that has none even when sessions run through Arc.
+- **On its own login:** `oc_acp_test({ agent: "opencode" })`. PASS is a normal model reply and `backendRegistered: true`; an auth error means no valid login, so redo step 3.
 
 ## After setup
 
-Route OpenCode work through the ACP runtime (`coding-router` → `acp-router`,
-`agentId: "opencode"`) — it applies the runtime's isolation, streaming and permission
-policy. The acpx adapter command (`opencode acp`) is built in.
+- An OpenCode session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds an account for it in OpenCode's list for the provider its model comes from, with a key of its own for that session, and keeps that for the session's life. Arc hands it an inline config (`OPENCODE_CONFIG_CONTENT`, which outranks a project's own `opencode.json`) with one provider, the models the endpoint serves from that provider, the session's model as its model and its small model (the one it titles a session with), and every other provider off, so its `task` subagents run on those models too. At an account's limit Arc moves the session to the next or waits for the reset, as the rule's `onLimit` says. With no such account, OpenCode uses its own login, as before. The operator's own OpenCode settings and logins are left alone.
+- A key that bills reaches OpenCode only from its list, with the operator's yes for it.
+- Route OpenCode work through `coding-router` → `acp-router` (`agentId: "opencode"`). The acpx adapter command (`opencode acp`) is built in.
 
 ## On another machine
 
-On a server in `machines`, OpenCode signs in to nothing: it is pointed at this installation's LLM endpoint with a key made for your seat there (`machines-ssh` has how to add the server, take the seat, have the key made and start a command there). That needs the operator's switch **Let agents make seat keys** on **Admin > API keys** (`gateway.apiKeys.seatKeys`). When it is off, `machines seat_key` answers `switch_off`: tell the operator that to run OpenCode on that machine you need a key for your seat there, and ask them to turn the switch on; it lets agents make a key that works only while they hold a seat, and for a day at most. Do not look for another key. Its setup there is not written yet: it would use an OpenAI-compatible provider at `$P1_ENDPOINT/proxy/openai/v1`, with `$P1_SEAT_KEY` as its key.
+On a server in `machines` (`machines-ssh`), OpenCode signs in to nothing: it is pointed at this installation's LLM endpoint with the key made for your seat there.
+
+- **The operator's switch must be on:** **Let agents make seat keys** on **Admin > API keys** (`gateway.apiKeys.seatKeys`). When it is off, `machines seat_key` answers `switch_off`: tell the operator you need a key for your seat on that machine and ask them to turn the switch on. Do not look for another key.
+- **Install it there** sudo-free with `PATH` set in each command (Node 18 or later first, as `claude-code-setup` "On another machine" shows): `'export PATH="$HOME/.local/node/bin:$PATH"; npm i -g --no-fund --no-audit opencode-ai && opencode --version'`.
+- **Choose the model** from the endpoint's own list (`GET /proxy/openai/v1/models`): a qualified `provider/model` id, the catalogue's coding pick for real work.
+- **Give it the config Arc gives a local session,** in `OPENCODE_CONFIG_CONTENT`, with `P1_SEAT_KEY="$P1_SEAT_KEY"` beside it (the command `machines seat_key` gives). OpenCode substitutes `{env:...}` when it reads the config, so the key is in no file:
+
+```json
+{ "model": "arc/<provider/model>", "small_model": "arc/<provider/model>", "enabled_providers": ["arc"],
+  "autoupdate": false, "share": "disabled",
+  "provider": { "arc": { "npm": "@ai-sdk/openai-compatible", "name": "Arc",
+    "options": { "baseURL": "<$P1_ENDPOINT>/proxy/openai/v1", "apiKey": "{env:P1_SEAT_KEY}" },
+    "models": { "<provider/model>": { "limit": { "context": <its context>, "output": <its output limit> } } } } } }
+```
+
+  The endpoint's port is the seat's own on each run, so put the run's `$P1_ENDPOINT` in it as you start OpenCode. Then `opencode run "<the task>"` in a working folder for the task runs it once.
+- **When it is done,** give the seat back (`lock` release): the key stops at once.
 
 ## Do not
 
-- **Don't hand-edit `1p.json`** — use `oc_acpx_setup`.
-- **Don't connect a provider without an explicit yes** this turn.
-- **Don't install acpx** — it's baked. Only the `opencode` CLI installs on demand.
-- **Don't copy credentials between harnesses** — OpenCode's logins are its own.
+- **Don't hand-edit `1p.json`**: use `oc_acpx_setup`.
+- **Don't put an account in OpenCode's list or connect a provider without an explicit yes** this turn.
+- **Don't install acpx**: it's baked. Only the `opencode` CLI installs on demand.
+- **Don't copy credentials between harnesses.**
 
 ## Linked skills
 
@@ -109,4 +99,6 @@ On a server in `machines`, OpenCode signs in to nothing: it is pointed at this i
 |---|---|
 | Decide whether a coding job belongs here at all | `coding-router` |
 | Launch OpenCode once it's set up | `acp-router` |
+| Put accounts in its list, or choose its model and what it does at a limit | `ui-harnesses` |
+| Run it on a server in `machines`, with the seat's key | `machines-ssh` |
 | Understand persistent installs | `toolbox` |

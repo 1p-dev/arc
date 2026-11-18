@@ -30,8 +30,8 @@ import { useDeadlineTick } from "./harnesses/use-deadline-tick";
 import { harnessFromPath, harnessLabel, harnessPath, harnessTabs, nextDeadline } from "./harnesses/model";
 
 /**
- * Admin > AI Providers > Harnesses (`/admin/harnesses`): the coding harnesses Arc runs (Claude Code, Codex and any
- * other with a rule of its own), a tab each, at its own address. Each tab is that harness's own list of accounts (the
+ * Admin > AI Providers > Harnesses (`/admin/harnesses`): the coding harnesses Arc runs (Claude Code, Codex, Kimi Code,
+ * OpenCode and Pi, and any other with a rule of its own), a tab each, at its own address. Each tab is that harness's own list of accounts (the
  * operator adds, takes out and orders them) and where each stands, what it does at a limit, its model, and its live
  * sessions. It reads `harnesses.pool.get`, edits the list through `harnesses.pool.add`, `.remove` and `.order`, and
  * writes the harness's routing rule (scope `harness:<name>`) through the routing write, as Advanced Routing does.

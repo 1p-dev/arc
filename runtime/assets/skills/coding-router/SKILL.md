@@ -137,7 +137,7 @@ session:
 | Choose where a harness or heavy work runs (this machine or a server), take a seat, see what is running where | `machines` |
 | Add a server, or start a harness on one with the seat's key | `machines-ssh` |
 | Launch an external harness (Claude Code, Codex, Gemini, …) | `acp-router` |
-| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` |
+| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` / `pi-setup` |
 | Want the Claude Code working method on Arc | `claudeish` |
 | Want the Codex working method on Arc | `codexish` |
 | Want the Gemini CLI working method on Arc | `geminish` |

@@ -1,48 +1,38 @@
 ---
 name: kimi-setup
-description: "Install and set up the Kimi Code CLI (Moonshot AI) as a coding harness: the binary, the ACP runtime, and a Kimi or Moonshot sign-in. Applies only when the user asks to set up, install or enable Kimi here."
+description: "Install and set up the Kimi Code CLI (Moonshot AI) as a coding harness: the kimi binary, the ACP runtime with oc_acpx_setup, and either the operator's Kimi Code membership key in Arc, which routes Kimi through Arc's own endpoint, or Kimi's own login; verify. Also starts it on another machine (a server in machines) with no sign-in there, through this installation's LLM endpoint with the seat's key. For install, set up, connect or headless kimi -p requests; launching sessions on a working harness is acp-router. Sibling of claude-code-setup and codex-setup."
 metadata:
   player-one:
     emoji: "🌙"
 tier: deferred
-tags: [coding, kimi, moonshot, setup, install, acp, acpx, onboarding, harness]
+tags: [coding, kimi, kimi-code, moonshot, setup, install, acp, acpx, onboarding, harness]
 disable-model-invocation: true
 ---
 
 # Kimi setup
 
-Get the Kimi Code CLI (Moonshot AI) working on this instance, on demand. It is
-**off until set up** — nothing is installed or enabled until the user asks.
-
-Same shape as `claude-code-setup` / `codex-setup`, with one difference in how it
-**authenticates**: Kimi keeps its **own native login** inside its isolated harness
-home. There is no OAuth projection from a platform account and no key copying from
-another harness — the login belongs to Kimi itself, and `oc_acp_test` is the
-authoritative check of its state.
+Get the Kimi Code CLI working on this instance, on demand. It is **off until set up**: nothing is installed or enabled until the user asks. Same four steps as `claude-code-setup` and `codex-setup`: Kimi Code's own family is the Kimi Code membership, as Claude sign-ins are Claude Code's.
 
 ## What "working" needs (three things)
 
-1. **The CLI is present** — the `kimi` binary.
-2. **The ACP runtime is enabled** — the bundled `acpx` plugin + `acp` config.
-3. **Kimi is signed in** — the user's Kimi account (Kimi Code OAuth) or a Moonshot
-   Open Platform API key, held in Kimi's own login store.
+1. **The CLI is present**: the `kimi` binary (`@moonshot-ai/kimi-code`, the Node distribution; the legacy Python `kimi-cli` is unmaintained, so don't install that one).
+2. **The ACP runtime is enabled**: the bundled `acpx` plugin and the `acp` config.
+3. **An account to run on**, one of:
+   - **A Kimi Code membership key connected in Arc** (Accounts, the Kimi Code provider). It is in Kimi Code's list by itself, and a Kimi session then runs through Arc's own endpoint with no login of its own.
+   - **Kimi's own login** (`/login` inside the CLI), used when Arc holds no account for it.
 
-acpx (the shared ACP layer) is **baked into the image**, so you never install it.
-You install only the `kimi` CLI, sudo-free.
+acpx is baked into the image, so you never install it.
 
 ## The flow
 
 ### 1. Install the `kimi` CLI (if missing)
 
-Persistent and sudo-free. It lands in the configured tools directory and survives restarts:
+Persistent and sudo-free, in the configured tools directory (`toolbox`):
 
 ```bash
 command -v kimi || npm i -g @moonshot-ai/kimi-code
 kimi --version
 ```
-
-(See `toolbox`.) Kimi Code CLI is the **Node** distribution (`@moonshot-ai/kimi-code`,
-binary `kimi`); the legacy Python/uv `kimi-cli` is unmaintained — don't install that one.
 
 ### 2. Enable the ACP runtime
 
@@ -50,57 +40,62 @@ binary `kimi`); the legacy Python/uv `kimi-cli` is unmaintained — don't instal
 oc_acpx_setup({ agent: "kimi" })
 ```
 
-Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
-hand-edit `1p.json`). **Read its `nextStep`** — it says exactly what's left.
-A first-time enable needs a runtime restart, which the runtime schedules itself and
-defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means
-"written, waiting for that restart", and ACP spawns fail until it lands. Wait for it
-(re-run setup until `backendRegistered: true`) before telling the user it works.
+It turns on the acpx runtime and `acp` config through the sanctioned writer (never hand-edit `1p.json`). Read its `nextStep`. A first-time enable needs a runtime restart, which the runtime schedules itself and defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means "written, waiting for that restart". Re-run until `backendRegistered: true` before telling the user it works.
 
-### 3. Sign in to Kimi — ASK PERMISSION FIRST
+### 3. Connect the account: ASK PERMISSION FIRST
 
-Kimi runs on the user's own Kimi/Moonshot account or API key. **Always ask permission
-before wiring an account into the coding harness.** Tell, don't quiz:
+Kimi runs on the user's Kimi Code membership. Ask before wiring an account into a coding harness, even one already connected for chat:
 
-> To let Kimi run here, it needs to sign in to your Kimi (Moonshot) account — either
-> the Kimi Code login or a Moonshot API key. Shall I set that up? (yes/no)
+> To let Kimi Code run here, I'll use your Kimi Code membership. It draws on your plan's quota. Shall I set that up? (yes/no)
 
-On **yes**: run Kimi's own login (`/login` inside the CLI offers Kimi Code OAuth or an
-API key). The login lives in Kimi's isolated harness home and persists on the durable
-disk. Don't proceed without a yes, and never copy credentials in from another harness
-or provider slot — isolation is the contract.
+On **yes**:
+- If their Kimi Code key is not connected in Arc, have them connect it on Accounts (the key comes from the Kimi Code console). It joins Kimi Code's list by itself, and every Kimi session then goes through Arc.
+- If it is already connected, confirm it shows in **Admin, Harnesses, Kimi Code**.
+- A Moonshot Open Platform key bills per token: it serves Kimi only once the operator puts it in Kimi Code's list with their yes (the `harness_pools` card), and only for a Moonshot model chosen for Kimi. `ui-harnesses` says how to ask.
+- Without an account in Arc, Kimi's own `/login` works as before. Never copy a key in from another harness or provider slot.
 
-### 4. Verify (the gate)
+### 4. Verify
 
-```
-oc_acp_test({ agent: "kimi" })
-```
-
-- **PASS** (`ok: true`: a normal model reply AND `backendRegistered: true`) → done.
-  Tell the user Kimi is ready.
-- **`backendRegistered: false`** → the login works but the runtime has not loaded the
-  ACP runtime yet (the restart from step 2 has not landed). Wait, then re-test. Not a pass.
-- **Auth error** → the Kimi login isn't valid; redo step 3 and re-test.
-- **acpx not found / CLI missing** → go back to step 1/2 (the `nextStep` from
-  `oc_acpx_setup` says which).
+- **Through Arc:** start a one-line session (`acp-router`, `agentId: "kimi"`) and check it answers. On **Admin, Harnesses, Kimi Code** the session shows on its account. `oc_acp_test` checks only Kimi's own login, so it fails for a Kimi that has none even when sessions run through Arc.
+- **On its own login:** `oc_acp_test({ agent: "kimi" })`. PASS is a normal model reply and `backendRegistered: true`; an auth error means the login is not valid, so redo step 3.
 
 ## After setup
 
-Route Kimi work through the ACP runtime (`coding-router` → `acp-router`,
-`agentId: "kimi"`) — it applies the runtime's isolation, streaming and permission
-policy. The acpx adapter command is `kimi acp` (built in — never override it to bare
-`kimi`, which bypasses ACP mode).
+- A Kimi session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds an account for it in Kimi Code's list for the provider its model comes from, with a key of its own for that session, and keeps that for the session's life. Its model is the routing rule for scope `harness:kimi`, else the catalogue's Kimi Code coding model. Arc gives it a Kimi home of its own (`KIMI_CODE_HOME`, inside the state folder, so its sessions persist) whose config lists only the models the endpoint serves from that provider, the session's model as the default, so its subagents run on it too. At an account's limit Arc moves the session to the next or waits for the reset, as the rule's `onLimit` says (Admin, Harnesses). With no such account, Kimi uses its own login in `~/.kimi-code`, as before.
+- Route Kimi work through `coding-router` → `acp-router` (`agentId: "kimi"`). The acpx adapter command is `kimi acp`, built in: never override it to bare `kimi`, which bypasses ACP mode.
 
 ## On another machine
 
-On a server in `machines`, Kimi CLI signs in to nothing: it is pointed at this installation's LLM endpoint with a key made for your seat there (`machines-ssh` has how to add the server, take the seat, have the key made and start a command there). That needs the operator's switch **Let agents make seat keys** on **Admin > API keys** (`gateway.apiKeys.seatKeys`). When it is off, `machines seat_key` answers `switch_off`: tell the operator that to run Kimi CLI on that machine you need a key for your seat there, and ask them to turn the switch on; it lets agents make a key that works only while they hold a seat, and for a day at most. Do not look for another key. Its setup there is not written yet: it would use the OpenAI-compatible surface, `$P1_ENDPOINT/proxy/openai/v1`, with `$P1_SEAT_KEY` as its key.
+On a server in `machines` (`machines-ssh`), Kimi signs in to nothing: it is pointed at this installation's LLM endpoint with the key made for your seat there.
+
+- **The operator's switch must be on:** **Let agents make seat keys** on **Admin > API keys** (`gateway.apiKeys.seatKeys`). When it is off, `machines seat_key` answers `switch_off`: tell the operator you need a key for your seat on that machine and ask them to turn the switch on. Do not look for another key.
+- **Install it there** sudo-free with `PATH` set in each command (Node 18 or later first, as `claude-code-setup` "On another machine" shows): `'export PATH="$HOME/.local/node/bin:$PATH"; npm i -g --no-fund --no-audit @moonshot-ai/kimi-code && kimi --version'`.
+- **Choose the model** from the endpoint's own list (`GET /proxy/openai/v1/models`): a qualified id such as `kimi/<model>`.
+- **Give it a home of its own** with the config Arc writes for a local session, and start it with `KIMI_CODE_HOME` naming that folder and `P1_SEAT_KEY="$P1_SEAT_KEY"` (the command `machines seat_key` gives). `api_key_env` names the variable Kimi reads the key from on each request, so the key is in no file. Kimi refuses a model with no `max_context_size`. The endpoint's port is the seat's own on each run, so write `config.toml` with the run's `$P1_ENDPOINT` in the same command that starts Kimi:
+
+```toml
+default_model = "<provider/model>"
+
+[providers.arc]
+type = "openai"
+base_url = "<$P1_ENDPOINT>/proxy/openai/v1"
+api_key_env = "P1_SEAT_KEY"
+
+[models."<provider/model>"]
+provider = "arc"
+model = "<provider/model>"
+max_context_size = <its context>
+```
+
+  Then `kimi -p "<the task>" --auto` in a working folder for the task runs it once (`--auto` decides everything itself; `-y` asks only for risky actions).
+- **When it is done,** give the seat back (`lock` release): the key stops at once.
 
 ## Do not
 
-- **Don't hand-edit `1p.json`** — use `oc_acpx_setup`.
-- **Don't sign in without an explicit yes** this turn.
-- **Don't install acpx** — it's baked. Only the `kimi` CLI installs on demand.
-- **Don't copy credentials between harnesses** — Kimi's login is its own.
+- **Don't hand-edit `1p.json`**: use `oc_acpx_setup`.
+- **Don't connect an account or sign in without an explicit yes** this turn.
+- **Don't install acpx**: it's baked. Only the `kimi` CLI installs on demand.
+- **Don't copy credentials between harnesses.**
 
 ## Linked skills
 
@@ -108,4 +103,6 @@ On a server in `machines`, Kimi CLI signs in to nothing: it is pointed at this i
 |---|---|
 | Decide whether a coding job belongs here at all | `coding-router` |
 | Launch Kimi once it's set up | `acp-router` |
+| Put accounts in its list, or choose its model and what it does at a limit | `ui-harnesses` |
+| Run it on a server in `machines`, with the seat's key | `machines-ssh` |
 | Understand persistent installs | `toolbox` |
