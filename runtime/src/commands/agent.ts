@@ -43,6 +43,7 @@ function ttTag(key: string | undefined): string {
   return s.length > 28 ? `…${s.slice(-28)}` : s;
 }
 
+import { isOperatorStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
 import {
   listAgentIds,
   resolveAgentDir,
@@ -175,7 +176,7 @@ import {
   assertPassthroughSessionGenerationIdentity,
   establishPassthroughSessionGenerationIdentity,
 } from "../gateway/passthrough-session-identity.js";
-import { isSessionHalted } from "../gateway/session-lifecycle-state.js";
+import { isSessionHalted, resolveTurnSenderSession } from "../gateway/session-lifecycle-state.js";
 import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup.js";
 import { appendModelFitRefusalSystemEntry } from "../gateway/system-entry.js";
 import {
@@ -184,6 +185,8 @@ import {
   deferAgentTerminalError,
   emitAgentEvent,
   registerAgentRunContext,
+  TURN_CUT_LIFECYCLE_FIELD,
+  type TurnCut,
 } from "../infra/agent-events.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
@@ -427,6 +430,35 @@ async function persistExternalTurnTranscript(params: {
     announceExternalTurnTranscript(sessionFile, params.sessionKey);
   }
   return sessionEntry;
+}
+
+/**
+ * Who a prompt to a coding harness is from, for a turn of it the prompt cuts
+ * short (`AcpRunTurnInput.sentBy`): the operator for a person's message in the
+ * chat, else the session whose message it is. Nobody for a notice, a timer, a
+ * restart's resume or another installation's agent, whose cut names no one.
+ */
+function harnessPromptSender(opts: Pick<AgentCommandOpts, "inputProvenance" | "teamChat">): string | undefined {
+  if (opts.inputProvenance?.kind === "external_user") {
+    return "operator";
+  }
+  return resolveTurnSenderSession({ teamChat: opts.teamChat, inputProvenance: opts.inputProvenance });
+}
+
+/**
+ * Who cut a harness's turn short, when its end can name them: the operator's
+ * Stop (the turn's own signal, aborted by `chat.abort`), or a newer prompt and
+ * its sender. A newer prompt counts first, since only the first cut aborts the
+ * turn and a Stop pressed after it finds it already ending.
+ */
+function harnessTurnCut(params: { supersededBy?: string; signal?: AbortSignal }): TurnCut | undefined {
+  if (params.supersededBy) {
+    return { by: params.supersededBy, why: "new-message" };
+  }
+  const signal = params.signal;
+  return signal?.aborted && isOperatorStopAbortReason(readAbortReason(signal.reason))
+    ? { by: "operator", why: "stop" }
+    : undefined;
 }
 
 /**
@@ -1597,6 +1629,8 @@ async function agentCommandInternalAdmitted(
       });
       let stopReason: string | undefined;
       let turnCancelled = false;
+      // The sender of a newer prompt that cut this turn short (cancel and send).
+      let supersededBy: string | undefined;
       // A teammate's message to this harness is answered to its sender: the
       // harness cannot call `teammate(send)`, so the run's final reply is
       // relayed back (acp-teammate-reply.ts). Loaded here because the relay
@@ -1669,6 +1703,9 @@ async function agentCommandInternalAdmitted(
             log.warn(`ACP restart relay unavailable for ${sessionKey}: ${String(relayError)}`);
           }
         }
+        // Who this prompt is from, for a turn of the harness it cuts short:
+        // the operator typing in the chat, or the session whose message it is.
+        const sentBy = harnessPromptSender(opts);
         await acpManager.runTurn({
           cfg,
           sessionKey,
@@ -1679,6 +1716,7 @@ async function agentCommandInternalAdmitted(
           mode: systemEntries ? "steer" : "prompt",
           requestId: runId,
           signal: opts.abortSignal,
+          ...(sentBy ? { sentBy } : {}),
           skipTurn,
           onEvent: (event) => {
             if (event.type === "done") {
@@ -1687,12 +1725,13 @@ async function agentCommandInternalAdmitted(
             turnTranscript.onEvent(event);
           },
           onTurnStart: () => turnTranscript.start(),
-          onTurnSettled: ({ failed, cancelled }) => {
+          onTurnSettled: ({ failed, cancelled, supersededBy: cutBy }) => {
             // A turn cut short on purpose (a newer message, Stop) is not an
             // answer, and the harness may report its end or a failure as it
             // stops: the sender hears from the turn that replaced it.
             if (cancelled) {
               turnCancelled = true;
+              supersededBy = cutBy;
               teammateReply?.dispose();
               restartRelay?.dispose();
             }
@@ -1790,6 +1829,12 @@ async function agentCommandInternalAdmitted(
       // and the spawn's relay, which watches it from another module, does not
       // tell its manager it completed.
       const cutShort = turnCancelled || turnSkipped || stopReason === "cancelled";
+      // And who cut it, when the end can name them: the operator's Stop, or a
+      // newer message from the operator or another session. The manager that
+      // gave the turn its task is woken with a short notice of it, unless it
+      // cut the turn itself (`gateway/session-end-notices.ts`). A halt, the
+      // Trash and the gateway name nobody here: they tell their own story.
+      const cutBy = cutShort && !turnSkipped ? harnessTurnCut({ supersededBy, signal: opts.abortSignal }) : undefined;
       emitAgentEvent({
         runId,
         stream: "lifecycle",
@@ -1797,6 +1842,7 @@ async function agentCommandInternalAdmitted(
           phase: "end",
           endedAt: Date.now(),
           ...(cutShort ? { [CUT_SHORT_LIFECYCLE_FIELD]: true } : {}),
+          ...(cutBy ? { [TURN_CUT_LIFECYCLE_FIELD]: cutBy } : {}),
         },
       });
 

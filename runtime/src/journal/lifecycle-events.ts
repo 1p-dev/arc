@@ -5,6 +5,7 @@ import {
   type AbortReason,
 } from "../agents/abort-reason.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { turnCutOf, type TurnCutWhy } from "../infra/agent-events.js";
 import { logWarn } from "../logger.js";
 import type { JournalStatus } from "./fields.js";
 import { JOURNAL_RUNTIME_NOTES as NOTES } from "./runtime-notes.js";
@@ -40,7 +41,7 @@ import { appendRuntimeTaskEvent, type JournalServiceDeps } from "./service.js";
 
 export type LifecycleEventLike = {
   runId?: string;
-  data?: { phase?: unknown; aborted?: unknown; stopReason?: unknown; abortReason?: unknown };
+  data?: { phase?: unknown; aborted?: unknown; stopReason?: unknown; abortReason?: unknown; [key: string]: unknown };
 };
 
 type TaskEvent = {
@@ -90,7 +91,7 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
 /** What a run's end is for the session's manager (`agents/session-end-notice.ts`). */
 export type LifecycleEnd =
   | { outcome: "ended" }
-  | { outcome: "stopped"; stoppedBy?: "operator" }
+  | { outcome: "stopped"; stoppedBy?: string; cut?: TurnCutWhy }
   | { outcome: "died"; died: "run-failed" | "timed-out" };
 
 /**
@@ -99,8 +100,16 @@ export type LifecycleEnd =
  * hand-off and a run cut short by a restart, a newer message or a dropped
  * caller are none of these. A manager's stop is not told from here: its halt
  * tells it, knowing who stopped it (`agents/session-branch-halt.ts`).
+ *
+ * A coding harness's turn that someone cut short (`commands/agent.ts`: the
+ * operator's Stop, or a newer message from the operator or another session)
+ * is a stop by them, and its end says who.
  */
 export function lifecycleEndOf(event: LifecycleEventLike): LifecycleEnd | null {
+  const cut = turnCutOf(event.data);
+  if (cut) {
+    return { outcome: "stopped", stoppedBy: cut.by, cut: cut.why };
+  }
   const task = taskEventOf(event);
   switch (task?.status) {
     case "completed":

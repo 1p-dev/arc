@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   deliver: vi.fn(async (_params: Record<string, unknown>) => ({ deliveryId: "d1", status: "queued" })),
   append: vi.fn(async (_params: Record<string, unknown>) => ({ ok: true }) as { ok: boolean; error?: string }),
   lifecycle: vi.fn(async () => {}),
+  trashed: new Set<string>(),
 }));
 
 vi.mock("./session-utils.js", () => ({
@@ -28,6 +29,9 @@ vi.mock("../agents/subagent-registry.js", () => ({
 vi.mock("../agents/session-input/system-delivery.runtime.js", () => ({ deliverSystemSessionInput: mocks.deliver }));
 vi.mock("./system-entry.js", () => ({ appendSystemEntryInSessionLane: mocks.append }));
 vi.mock("../journal/lifecycle-events.js", () => ({ writeLifecycleTaskEvent: mocks.lifecycle }));
+vi.mock("../trash/store.js", () => ({
+  isChatGenerationTrashed: (key: string) => mocks.trashed.has(key),
+}));
 
 import type { SessionEndRow } from "../agents/session-end-notice.js";
 import { endSettledSince, managerToldSince, noteManagerTold, resetSessionToldForTest } from "../agents/session-told.js";
@@ -56,6 +60,7 @@ beforeEach(() => {
   mocks.rows = { [LEAD]: {}, [WORKER]: ROW };
   mocks.append.mockResolvedValue({ ok: true });
   mocks.lifecycle.mockResolvedValue(undefined);
+  mocks.trashed.clear();
 });
 
 describe("telling the manager", () => {
@@ -211,6 +216,69 @@ describe("a coding harness's run that ends without a resume", () => {
         data: expect.objectContaining({ outcome: "stopped" }),
       }),
     );
+  });
+
+  describe("whose task someone else cut short", () => {
+    // The relay says nothing of a cut turn; the end notice tells it, and the
+    // wait before it is the Trash's (`settleCut`), stood in for here.
+    const cutDeps = () => ({ ...deps(), settleCut: async () => {} });
+    const ROW_WITH_ID: SessionEndRow = { ...HARNESS_ROW, sessionId: "s1" };
+    const cut = (runId: string, why: "stop" | "new-message") => ({
+      sessionKey: HARNESS,
+      outcome: "stopped" as const,
+      stoppedBy: "operator",
+      cut: why,
+      at: 200,
+      runId,
+      startedBy: { sessionKey: LEAD },
+      row: ROW_WITH_ID,
+    });
+
+    it.each([
+      ["the operator's Stop", "stop" as const],
+      ["the operator's new message", "new-message" as const],
+    ])("wakes the manager once, past its queue, for %s", async (_case, why) => {
+      const runId = nextRun();
+      await noticeGatewaySessionEnd(cut(runId, why), cutDeps());
+      await noticeGatewaySessionEnd(cut(runId, why), cutDeps());
+
+      expect(mocks.append).not.toHaveBeenCalled();
+      expect(mocks.deliver).toHaveBeenCalledTimes(1);
+      expect(mocks.deliver.mock.calls[0]?.[0]).toMatchObject({
+        sessionKey: LEAD,
+        steerMode: "interrupt",
+        input: {
+          kind: "system",
+          type: "session-end",
+          rollupKey: `session-end:${HARNESS}`,
+          data: { sessionKey: HARNESS, outcome: "stopped", stoppedBy: "operator", cut: why },
+        },
+      });
+    });
+
+    it("marks the manager told and the end settled, so a death of that run is not told as well", async () => {
+      await noticeGatewaySessionEnd(cut(nextRun(), "stop"), cutDeps());
+      mocks.deliver.mockClear();
+
+      expect(managerToldSince(HARNESS, 100)).toBe(true);
+      expect(endSettledSince(HARNESS, 0)).toBe(true);
+      await noticeGatewaySessionEnd(
+        { sessionKey: HARNESS, outcome: "died", died: "run-failed", at: 250, runId: nextRun(), row: HARNESS_ROW },
+        deps(),
+      );
+      expect(mocks.deliver).not.toHaveBeenCalled();
+      expect(mocks.append).not.toHaveBeenCalled();
+    });
+
+    it("says nothing once its chat is in the Trash: the Trash stops it first, and its closed line tells it", async () => {
+      mocks.trashed.add(HARNESS);
+
+      await noticeGatewaySessionEnd(cut(nextRun(), "stop"), cutDeps());
+
+      expect(mocks.deliver).not.toHaveBeenCalled();
+      expect(mocks.append).not.toHaveBeenCalled();
+      expect(endSettledSince(HARNESS, 0)).toBe(true);
+    });
   });
 
   it("does not tell it again when the spawn's relay already told this failure", async () => {

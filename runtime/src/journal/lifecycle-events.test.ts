@@ -73,6 +73,19 @@ describe("what a run's end is for its manager", () => {
       END({ aborted: true, abortReason: "request_timeout" }),
       { outcome: "died", died: "timed-out" },
     ],
+    // A coding harness's turn someone cut short (`commands/agent.ts`) says who.
+    [
+      "the operator's Stop of a harness's turn stopped it",
+      END({ cutShort: true, cutBy: { by: "operator", why: "stop" } }),
+      { outcome: "stopped", stoppedBy: "operator", cut: "stop" },
+    ],
+    [
+      "another session's new message to a harness stopped it",
+      END({ cutShort: true, cutBy: { by: "agent:main:main", why: "new-message" } }),
+      { outcome: "stopped", stoppedBy: "agent:main:main", cut: "new-message" },
+    ],
+    // Its manager's halt or the Trash cut it, and they tell it: no end of its work.
+    ["a harness's turn cut with nobody named", END({ cutShort: true }), { outcome: "ended" }],
   ])("%s", (_name, event, end) => {
     expect(lifecycleEndOf(event)).toEqual(end);
   });

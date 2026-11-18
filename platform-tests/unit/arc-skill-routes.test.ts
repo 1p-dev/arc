@@ -482,11 +482,12 @@ describe("arc skill routes", () => {
       );
     });
 
-    // Built 5cba6da4af..0a40465b94: one line to the lead, a wake only for an end or a death with no word to it.
+    // Built 5cba6da4af..0a40465b94: one line to the lead, a wake only for an end or a death with no word to it,
+    // and (Frank, 18 Nov) for a harness's task someone else cut short.
     it("says a manager is told when a session below it ends, and replaces it under its label from the files", () => {
       pins(
         "skill-data/arc-recovery",
-        "**You are told in a line when a session that reports to you finishes, dies, is stopped or is closed,** except one you stopped yourself, and woken only for one that ended without a word to you.",
+        "**You are told in a line when a session that reports to you finishes, dies, is stopped or is closed,** except one you stopped yourself, and woken only for one that ended without a word to you, or for a coding harness whose task from you someone else cut short.",
         "**A replacement takes the same position, under the same label,**",
         "A start under a label is accepted only once its holder has ended, and never from a coding harness, which keeps its label",
         "- [ ] The new holder carries on from the files, with no hand-over",

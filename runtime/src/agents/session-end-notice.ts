@@ -1,4 +1,5 @@
 import type { SessionEntry } from "../config/sessions/types.js";
+import type { TurnCutWhy } from "../infra/agent-events.js";
 import { isTeamExcludedSessionKey, leadKeyOf } from "../sessions/session-lineage.js";
 import { quoteSessionName } from "./session-branch-halt.js";
 import type { PendingReason } from "./session-pending-work.js";
@@ -33,6 +34,17 @@ import type { PendingReason } from "./session-pending-work.js";
  * heartbeat's own (`gateway/harness-heartbeat.ts`): it found a harness that had
  * died without anyone knowing, or one past the reset it waited for, and sent it
  * on again. It wakes nobody; the line is the manager's news.
+ *
+ * One stop wakes the manager: a coding harness's task that someone else cut
+ * short, the operator with Stop or a new message, or another session with a
+ * message of its own (`cut`, from the turn's end, `commands/agent.ts`). The
+ * task the manager gave it will bring no answer, and the harness keeps its
+ * session, so the manager has something to do about it (Frank, 18 Nov: "it
+ * should cause a turn"). It is told to the manager that gave that task only,
+ * never to one that cut it, and it interrupts as the harness's own report of
+ * a finished task would have. A harness moved to the Trash is told by its
+ * closed line alone, as any session is: it takes no turn there, so there is
+ * nothing to send it on with.
  *
  * The journal's lifecycle event stays the record (`journal/lifecycle-events.ts`);
  * this is the telling. Pure decisions here; the gateway's reads and writes are
@@ -87,6 +99,8 @@ export type SessionEndFacts = {
   died?: SessionDeath;
   /** For `resumed`: why. `at` is then when it was orphaned, or when the reset it waited for came. */
   resumed?: SessionResumption;
+  /** For `stopped`: a harness's running task cut short by `stoppedBy`, by a stop or by a new message. */
+  cut?: TurnCutWhy;
   startedBy?: RunStarter;
   /** The row as it was, when the caller has it already or it is gone by now (a close). */
   row?: SessionEndRow;
@@ -104,6 +118,7 @@ export type SessionEndSkip =
   | "lead-halted"
   | "work-pending"
   | "waiting-for-reset"
+  | "in-the-trash"
   | "already-told";
 
 export type SessionEndNotice = {
@@ -114,6 +129,8 @@ export type SessionEndNotice = {
   /** One line per session in the lead's context: a newer one about it supersedes the older. */
   rollupKey: string;
   data: Record<string, unknown>;
+  /** The wake joins the lead's running turn, past its queue, as a harness's report of its task would. */
+  interrupt?: true;
 };
 
 export type SessionEndDecision = { tell: false; skip: SessionEndSkip } | ({ tell: true } & SessionEndNotice);
@@ -144,8 +161,13 @@ export function sessionEndReceiver(
   if (facts.outcome !== "closed" && starter && "outside" in starter) {
     return { skip: "an-outside-turn" };
   }
-  // A sibling's question answered is between the two of them.
-  if (facts.outcome === "ended" && starter && "sessionKey" in starter && starter.sessionKey !== leadKey) {
+  // A sibling's question answered, or cut short, is between the two of them.
+  if (
+    (facts.outcome === "ended" || facts.cut) &&
+    starter &&
+    "sessionKey" in starter &&
+    starter.sessionKey !== leadKey
+  ) {
     return { skip: "another-sessions-turn" };
   }
   if (facts.stoppedBy === leadKey) {
@@ -194,12 +216,15 @@ export function decideSessionEndNotice(input: {
     return { tell: false, skip: "waiting-for-reset" };
   }
   const reported = reportedInRun(row);
+  const cut = facts.outcome === "stopped" ? facts.cut : undefined;
   return {
     tell: true,
     leadKey,
     // A death found more than a day late is a line, not a turn: the manager
     // has moved on, and a first beat may find many (`gateway/harness-heartbeat.ts`).
-    wake: outcomeWaitsOnWork(facts.outcome) && !reported && facts.died !== "too-old",
+    // A task someone else cut short always wakes it: no answer is coming.
+    wake: cut !== undefined || (outcomeWaitsOnWork(facts.outcome) && !reported && facts.died !== "too-old"),
+    ...(cut ? { interrupt: true as const } : {}),
     text: buildSessionEndText({
       sessionKey: facts.sessionKey,
       label: row.label,
@@ -208,6 +233,7 @@ export function decideSessionEndNotice(input: {
       ...(facts.stoppedBy ? { stopper: describeStopper(facts.stoppedBy, input.stopperLabel) } : {}),
       ...(facts.died ? { died: facts.died } : {}),
       ...(facts.resumed ? { resumed: facts.resumed } : {}),
+      ...(cut ? { cut } : {}),
       reported,
     }),
     idempotencyKey: sessionEndIdempotencyKey(facts),
@@ -218,6 +244,7 @@ export function decideSessionEndNotice(input: {
       ...(facts.runId ? { runId: facts.runId } : {}),
       ...(facts.stoppedBy ? { stoppedBy: facts.stoppedBy } : {}),
       ...(facts.resumed ? { resumed: facts.resumed } : {}),
+      ...(cut ? { cut } : {}),
       reported,
     },
   };
@@ -254,6 +281,8 @@ export function buildSessionEndText(params: {
   stopper?: string;
   died?: SessionDeath;
   resumed?: SessionResumption;
+  /** For `stopped`: the task it was given was cut short, by a stop or by a new message. */
+  cut?: TurnCutWhy;
   reported: boolean;
 }): string {
   const at = Number.isFinite(params.at) ? new Date(params.at).toISOString() : "an unknown time";
@@ -263,9 +292,16 @@ export function buildSessionEndText(params: {
     params.resumed === "reset"
       ? `waited for an account limit to reset until ${at}. Player One sent it a continue turn, and it carries on from where it stopped.`
       : `was marked as running since ${at}, but nothing was running for it: its process had gone, by a crash, a kill or a restart. Player One resumed it once, and it carries on from where it stopped.`;
+  const stopper = params.stopper ?? "someone";
+  const stopped =
+    params.cut === "stop"
+      ? `was stopped by ${stopper} at ${at}, before it finished the task you gave it. It keeps its context, and a message from you sends it on; the stop was deliberate, so ask ${stopper} first unless you know the task is still wanted.`
+      : params.cut === "new-message"
+        ? `was sent a new message by ${stopper} at ${at}, which cut short the task you gave it, and it works on that message now. A message from you would cut that turn short in turn, so wait until it is idle, or ask ${stopper} first.`
+        : `was stopped${params.stopper ? ` by ${params.stopper}` : ""} at ${at}.`;
   const what: Record<SessionEndOutcome, string> = {
     ended: `finished its run at ${at}, with nothing left running, queued or scheduled.`,
-    stopped: `was stopped${params.stopper ? ` by ${params.stopper}` : ""} at ${at}.`,
+    stopped,
     died: `died at ${at}: ${DEATHS[params.died ?? "run-failed"]}.`,
     closed: `was closed at ${at}: it was moved to the Trash.`,
     resumed,
@@ -295,12 +331,25 @@ export type SessionEndNoticeDeps = {
   write: (notice: SessionEndNotice) => Promise<void>;
   /** Deliver the line as the lead's input: a turn when it is idle, a line in the turn it is in. */
   wake: (notice: SessionEndNotice) => Promise<void>;
+  /**
+   * For a harness's task cut short (`cut`): wait before telling it. The chat's
+   * Trash stops each chat with the operator's own Stop before it moves it
+   * (`ui/src/lib/chat-trash.ts`), so a harness moved there mid-task first
+   * reads as stopped by the operator; told at once, its manager would be woken
+   * for a stop and then told it was closed.
+   */
+  settleCut?: () => Promise<void>;
+  /** Is the session's chat in the Trash now? Its closed line is then its news. */
+  inTrash?: (sessionKey: string, row: SessionEndRow) => boolean;
 };
 
 export async function noticeSessionEnd(
   facts: SessionEndFacts,
   deps: SessionEndNoticeDeps,
 ): Promise<SessionEndDecision> {
+  if (facts.cut) {
+    await deps.settleCut?.();
+  }
   const row = facts.row ?? deps.readRow(facts.sessionKey);
   const receiver = sessionEndReceiver(
     facts,
@@ -309,6 +358,9 @@ export async function noticeSessionEnd(
   );
   if ("skip" in receiver || !row) {
     return { tell: false, skip: "skip" in receiver ? receiver.skip : "no-row" };
+  }
+  if (facts.cut && deps.inTrash?.(facts.sessionKey, row)) {
+    return { tell: false, skip: "in-the-trash" };
   }
   const stopperLabel =
     facts.stoppedBy && facts.stoppedBy !== "operator" ? deps.readRow(facts.stoppedBy)?.label : undefined;

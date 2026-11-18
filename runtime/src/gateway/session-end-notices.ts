@@ -21,6 +21,7 @@ import { getPlayerOneDb } from "../player-one-db/database.js";
 import { isAcpSessionKey } from "../routing/session-key.js";
 import { isTeamExcludedSessionKey, leadKeyOf } from "../sessions/session-lineage.js";
 import { listSessionsBelow, MAX_SUBTREE_DEPTH } from "../sessions/session-subtree.js";
+import { isChatGenerationTrashed } from "../trash/store.js";
 import { gatewaySessionWakes } from "./session-run-stop.js";
 import { loadSessionEntry } from "./session-utils.js";
 import { appendSystemEntryInSessionLane } from "./system-entry.js";
@@ -43,6 +44,14 @@ function log() {
   taggedLog ??= createTaggedLogger(createSubsystemLogger("gateway/session-end"), "session-end");
   return taggedLog;
 }
+
+/**
+ * How long a harness's task cut short waits before its manager is told
+ * (`SessionEndNoticeDeps.settleCut`). The Trash's own Stop and its move are a
+ * request or two apart, and a harness takes longer than that to stop, so the
+ * move has landed well before this.
+ */
+export const CUT_SETTLE_MS = 3_000;
 
 /** Keys told in this process, newest last; the lead's queue and transcript dedupe across a restart. */
 const TOLD_MAX = 2_000;
@@ -164,6 +173,12 @@ export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
       told.delete(key);
     },
     write: writeLine,
+    settleCut: () =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, CUT_SETTLE_MS).unref?.();
+      }),
+    inTrash: (sessionKey, row) =>
+      readSafely(() => Boolean(row.sessionId) && isChatGenerationTrashed(sessionKey, row.sessionId ?? ""), false),
     wake: async (notice: SessionEndNotice) => {
       try {
         // Loaded on the first wake: the queue's delivery brings the whole plugin
@@ -172,6 +187,7 @@ export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
         await deliverSystemSessionInput({
           sessionKey: notice.leadKey,
           idempotencyKey: notice.idempotencyKey,
+          ...(notice.interrupt ? { steerMode: "interrupt" as const } : {}),
           input: {
             kind: "system",
             type: "session-end",

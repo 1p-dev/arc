@@ -77,7 +77,14 @@ export type AcpRunTurnInput = {
    * even when the harness reported its end or failed as it stopped.
    */
   onTurnStart?: () => Promise<void> | void;
-  onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void> | void;
+  /** `supersededBy`: the `sentBy` of the newer prompt that cut this turn short, when one did. */
+  onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean; supersededBy?: string }) => Promise<void> | void;
+  /**
+   * Who sends this prompt: `"operator"`, or the key of the session whose
+   * message it is. A running turn this prompt cuts short (cancel and send)
+   * records it, so that turn's end can say who cut it.
+   */
+  sentBy?: string;
   /**
    * Asked when the turn takes the session, before `onTurnStart`: true leaves
    * the turn unrun, with no hook called. For a check that must see the
@@ -141,8 +148,8 @@ export type ActiveTurnState = {
   handle: AcpRuntimeHandle;
   abortController: AbortController;
   cancelPromise?: Promise<void>;
-  /** Set when a newer prompt or a cancel aborted this turn (the settled hook reports it). */
-  cancelState?: { cancelled: boolean };
+  /** Set when a newer prompt or a cancel aborted this turn (the settled hook reports it), with the newer prompt's sender. */
+  cancelState?: { cancelled: boolean; supersededBy?: string };
 };
 
 export type TurnLatencyStats = {

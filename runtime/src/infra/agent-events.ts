@@ -159,13 +159,39 @@ export function isTerminalLifecycleEvent(event: { stream: string; data: Record<s
  * message, its chat moved to the Trash) or never ran (`commands/agent.ts`, a
  * coding harness's turn). Such an end is no answer, so a relay that reports
  * the run to another session says nothing of it: whoever cut it says what
- * happened (`agents/acp-spawn-parent-stream.ts`).
+ * happened (`agents/acp-spawn-parent-stream.ts`), or the end notice does for
+ * them (`TURN_CUT_LIFECYCLE_FIELD`).
  */
 export const CUT_SHORT_LIFECYCLE_FIELD = "cutShort";
 
 /** The run's `end`, for a turn cut short on purpose (`CUT_SHORT_LIFECYCLE_FIELD`). */
 export function isCutShortLifecycleEnd(event: { stream: string; data: Record<string, unknown> }): boolean {
   return event.stream === "lifecycle" && event.data.phase === "end" && event.data[CUT_SHORT_LIFECYCLE_FIELD] === true;
+}
+
+/** How a harness's running turn was cut short by someone: their stop, or a new message of theirs. */
+export type TurnCutWhy = "stop" | "new-message";
+
+/**
+ * Beside `cutShort`, when the turn was cut by someone the end can name: who
+ * (`"operator"`, or the key of the session whose message cut it) and how. The
+ * manager that gave the turn its task is told and woken by the end notice
+ * (`gateway/session-end-notices.ts`), unless it cut the turn itself. Absent
+ * for a cut its manager's halt, the Trash or the gateway made: those tell
+ * their own story.
+ */
+export const TURN_CUT_LIFECYCLE_FIELD = "cutBy";
+
+export type TurnCut = { by: string; why: TurnCutWhy };
+
+/** The cut a lifecycle `end`'s data names (`TURN_CUT_LIFECYCLE_FIELD`), if it is a cut short turn's. */
+export function turnCutOf(data: Record<string, unknown> | undefined): TurnCut | undefined {
+  if (data?.phase !== "end" || data[CUT_SHORT_LIFECYCLE_FIELD] !== true) {
+    return undefined;
+  }
+  const cut = data[TURN_CUT_LIFECYCLE_FIELD] as { by?: unknown; why?: unknown } | undefined;
+  const by = typeof cut?.by === "string" ? cut.by.trim() : "";
+  return by && (cut?.why === "stop" || cut?.why === "new-message") ? { by, why: cut.why } : undefined;
 }
 
 /**

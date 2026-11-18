@@ -3,6 +3,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import * as acpManagerModule from "../acp/control-plane/manager.js";
+import { makeAbortReason } from "../agents/abort-reason.js";
 import { AcpRuntimeError } from "../acp/runtime/errors.js";
 import { startAcpSpawnParentStreamRelay } from "../agents/acp-spawn-parent-stream.js";
 import * as embeddedModule from "../agents/pi-embedded.js";
@@ -144,6 +145,8 @@ function mockAcpManager(params: {
   runTurn: (params: unknown) => Promise<void>;
   /** What the control plane reports when the turn was cut short on purpose (a newer message, Stop). */
   cancelled?: boolean;
+  /** The sender of the newer prompt that cut it, as the control plane reports it. */
+  supersededBy?: string;
   resolveSession?: (params: {
     cfg: PlayerOneConfig;
     sessionKey: string;
@@ -156,7 +159,11 @@ function mockAcpManager(params: {
       const hooks = input as {
         skipTurn?: () => boolean;
         onTurnStart?: () => Promise<void> | void;
-        onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void> | void;
+        onTurnSettled?: (outcome: {
+          failed: boolean;
+          cancelled: boolean;
+          supersededBy?: string;
+        }) => Promise<void> | void;
       };
       if (hooks.skipTurn?.()) {
         return;
@@ -167,7 +174,11 @@ function mockAcpManager(params: {
         await params.runTurn(input);
         failed = false;
       } finally {
-        await hooks.onTurnSettled?.({ failed, cancelled: params.cancelled === true });
+        await hooks.onTurnSettled?.({
+          failed,
+          cancelled: params.cancelled === true,
+          ...(params.supersededBy ? { supersededBy: params.supersededBy } : {}),
+        });
       }
     },
     resolveSession:
@@ -683,6 +694,16 @@ describe("agentCommand ACP runtime routing", () => {
         { message: "Run the sleep", sessionKey: "agent:codex:acp:test", runId: "acp-spawn-run", deliver: false },
         runtime,
       );
+    /** The data of each lifecycle end the run emits. */
+    function recordEnds(runId: string) {
+      const data: Record<string, unknown>[] = [];
+      const stop = onAgentEvent((event) => {
+        if (event.runId === runId && event.stream === "lifecycle" && event.data.phase === "end") {
+          data.push(event.data);
+        }
+      });
+      return { data, stop };
+    }
 
     it("tells nothing of a turn its chat's move to the Trash cut, or a stop", async () => {
       await withAcpSessionEnv(async () => {
@@ -726,10 +747,102 @@ describe("agentCommand ACP runtime routing", () => {
       await withAcpSessionEnv(async () => {
         const runTurn = createRunTurnFromTextDeltas(["Slept and done."]);
         mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
-        await runUnderSpawnRelay(spawnTask);
+        const ends = recordEnds("acp-spawn-run");
+        try {
+          await runUnderSpawnRelay(spawnTask);
+        } finally {
+          ends.stop();
+        }
         expect(relayed()).toHaveLength(1);
         expect(relayed()[0]?.input.text).toContain("codex run completed.");
         expect(relayed()[0]?.input.text).toContain("Slept and done.");
+        expect(ends.data).toEqual([expect.not.objectContaining({ cutShort: true })]);
+      });
+    });
+
+    // The end notice tells the manager who cut its task, from the end
+    // (`gateway/session-end-notices.ts`); the relay itself still says nothing.
+    describe("names who cut the turn on its end, for the end notice", () => {
+      async function cutTask(params: { supersededBy?: string; abortWith?: Parameters<typeof makeAbortReason>[0] }) {
+        const controller = new AbortController();
+        mockAcpManager({
+          cancelled: true,
+          ...(params.supersededBy ? { supersededBy: params.supersededBy } : {}),
+          runTurn: async () => {
+            if (params.abortWith) {
+              controller.abort(makeAbortReason(params.abortWith));
+            }
+          },
+        });
+        const ends = recordEnds("acp-spawn-run");
+        try {
+          await runUnderSpawnRelay(() =>
+            agentCommand(
+              {
+                message: "Run the sleep",
+                sessionKey: "agent:codex:acp:test",
+                runId: "acp-spawn-run",
+                deliver: false,
+                abortSignal: controller.signal,
+              },
+              runtime,
+            ),
+          );
+        } finally {
+          ends.stop();
+        }
+        return ends.data;
+      }
+
+      it("the operator's Stop", async () => {
+        await withAcpSessionEnv(async () => {
+          expect(await cutTask({ abortWith: "user_stop" })).toEqual([
+            expect.objectContaining({ cutShort: true, cutBy: { by: "operator", why: "stop" } }),
+          ]);
+          expect(relayed()).toEqual([]);
+        });
+      });
+
+      it("the operator's new message, typed while the task ran", async () => {
+        await withAcpSessionEnv(async () => {
+          expect(await cutTask({ supersededBy: "operator" })).toEqual([
+            expect.objectContaining({ cutShort: true, cutBy: { by: "operator", why: "new-message" } }),
+          ]);
+          expect(relayed()).toEqual([]);
+        });
+      });
+
+      it("nobody, for its manager's own stop: the halt tells that, and not to the manager", async () => {
+        await withAcpSessionEnv(async () => {
+          const [end] = await cutTask({ abortWith: "manager_stop" });
+          expect(end).toMatchObject({ cutShort: true });
+          expect(end).not.toHaveProperty("cutBy");
+        });
+      });
+    });
+
+    it("tells the control plane who a prompt is from, for a turn it cuts short", async () => {
+      await withAcpSessionEnv(async () => {
+        const sentBy: unknown[] = [];
+        mockAcpManager({
+          runTurn: async (input: unknown) => {
+            sentBy.push((input as { sentBy?: unknown }).sentBy);
+            await createRunTurnFromTextDeltas(["ok"])(input);
+          },
+        });
+        const send = (inputProvenance: Record<string, unknown>) =>
+          agentCommand(
+            {
+              message: "Change of plan",
+              sessionKey: "agent:codex:acp:test",
+              deliver: false,
+              inputProvenance: inputProvenance as never,
+            },
+            runtime,
+          );
+        await send({ kind: "external_user" });
+        await send({ kind: "inter_session", sourceSessionKey: "agent:pip:main" });
+        expect(sentBy).toEqual(["operator", "agent:pip:main"]);
       });
     });
   });

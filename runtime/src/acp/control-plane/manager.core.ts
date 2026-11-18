@@ -1056,7 +1056,7 @@ export class AcpSessionManager {
     const stillWanted = () => this.workEndCount(actorKey) === workEnds;
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
     if (input.mode === "prompt" && !input.signal?.aborted) {
-      this.cancelTurnForNewPrompt(input.cfg, sessionKey);
+      this.cancelTurnForNewPrompt(input.cfg, sessionKey, input.sentBy);
     }
     await this.withSessionActor(
       sessionKey,
@@ -1071,13 +1071,16 @@ export class AcpSessionManager {
         }
         await runTurnHook(sessionKey, "start", () => input.onTurnStart?.());
         let failed = true;
-        const cancelState = { cancelled: false };
+        const cancelState: { cancelled: boolean; supersededBy?: string } = { cancelled: false };
         try {
           await this.runTurnInActor(input, sessionKey, cancelState, stillWanted);
           failed = false;
         } finally {
           const cancelled = cancelState.cancelled || input.signal?.aborted === true;
-          await runTurnHook(sessionKey, "settled", () => input.onTurnSettled?.({ failed, cancelled }));
+          const supersededBy = cancelState.supersededBy;
+          await runTurnHook(sessionKey, "settled", () =>
+            input.onTurnSettled?.({ failed, cancelled, ...(supersededBy ? { supersededBy } : {}) }),
+          );
         }
       },
       input.signal,
@@ -1088,7 +1091,7 @@ export class AcpSessionManager {
   private async runTurnInActor(
     input: AcpRunTurnInput,
     sessionKey: string,
-    cancelState: { cancelled: boolean },
+    cancelState: { cancelled: boolean; supersededBy?: string },
     stillWanted: () => boolean,
   ): Promise<void> {
     const diskAdmission = checkDiskSafeguardAdmission({
@@ -1621,8 +1624,13 @@ export class AcpSessionManager {
    * Left as it is: a prompt that arrives before the running turn has taken
    * the session finds no turn to cancel and waits for it, and a third prompt
    * that arrives while the second waits runs after the second.
+   *
+   * The cut turn records who sent the prompt that cut it (`sentBy`), and its
+   * settled hook reports it, so its end can tell the manager that gave it its
+   * task who cut it (`commands/agent.ts`). Only the first cut counts: a turn
+   * already aborted is not cut again.
    */
-  private cancelTurnForNewPrompt(cfg: PlayerOneConfig, sessionKey: string): void {
+  private cancelTurnForNewPrompt(cfg: PlayerOneConfig, sessionKey: string, sentBy?: string): void {
     const activeTurn = this.activeTurnBySession.get(normalizeActorKey(sessionKey));
     if (!activeTurn || activeTurn.abortController.signal.aborted) {
       return;
@@ -1634,6 +1642,9 @@ export class AcpSessionManager {
     logVerbose(`acp-manager: a new prompt cancels the running turn: session=${sessionKey}`);
     if (activeTurn.cancelState) {
       activeTurn.cancelState.cancelled = true;
+      if (sentBy) {
+        activeTurn.cancelState.supersededBy = sentBy;
+      }
     }
     activeTurn.abortController.abort(makeAbortReason("superseded"));
   }
