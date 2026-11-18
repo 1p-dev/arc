@@ -17,7 +17,7 @@ import {
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { isSessionRunQueued } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { rewriteTranscriptEntriesInSessionFile } from "../../agents/pi-embedded-runner/transcript-rewrite.js";
-import { aliasGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
+import { aliasGatewayEntry, dropGatewayEntry, markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import { sessionModelChosenBy } from "../../agents/routing/chosen-by.js";
 import { isAuthorizedSessionAgent } from "../../agents/session-agent-authority.js";
 import { hasQueuedSessionInput } from "../../agents/session-input/store.js";
@@ -2051,6 +2051,8 @@ export const chatHandlers: GatewayRequestHandlers = {
             },
             onAccepted: () => {
               steerAccepted = true;
+              // The message joined the running turn and starts no run: its entry mark is not the next run's.
+              dropGatewayEntry(sessionKey);
               traceChat("chat.steer.accepted", {
                 sessionKey,
                 requestedSessionKey: rawSessionKey,

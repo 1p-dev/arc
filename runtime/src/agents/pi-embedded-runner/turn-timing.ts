@@ -80,6 +80,22 @@ export function markGatewayEntry(sessionKey: string | undefined): void {
   entryFor(sessionKey).gatewayEntryAt = Date.now();
 }
 
+/**
+ * Drop a gateway-entry mark whose message started no run of its own: one that joined the session's running turn (a
+ * mid-turn steer, withdrawn or drained). Left in place, it was read by the session's next run as that run's own, so the
+ * turn after a steer logged the time since the steer's send (roll 133 on mai: 35,019 ms and 115,868 ms for turns that
+ * started within a second).
+ */
+export function dropGatewayEntry(sessionKey: string | undefined): void {
+  if (!turnTimingEnabled() || !sessionKey) {
+    return;
+  }
+  const e = getMarks().get(sessionKey);
+  if (e) {
+    delete e.gatewayEntryAt;
+  }
+}
+
 /** Re-key a gateway-entry mark once the canonical session key is known. */
 export function aliasGatewayEntry(rawKey: string | undefined, canonicalKey: string | undefined): void {
   if (!turnTimingEnabled() || !rawKey || !canonicalKey || rawKey === canonicalKey) {

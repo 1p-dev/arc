@@ -8,6 +8,7 @@ import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import type { ModelPinRefusal } from "../../agents/model-selection.js";
 import { readQueuedRun } from "../../agents/pi-embedded-runner/queued-runs.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
+import { markGatewayEntry } from "../../agents/pi-embedded-runner/turn-timing.js";
 import type { AgentModelNotInCatalogueRefusal } from "../../agents/session-model-authority.js";
 import {
   resolveSessionOwnerAuthority,
@@ -1192,6 +1193,9 @@ export const agentHandlers: GatewayRequestHandlers = {
         });
         return;
       }
+      // This request starts a run of its own: its turn's timing starts here (turn-timing.ts), not at an earlier
+      // message's entry.
+      markGatewayEntry(canonicalKey);
       cfgForAgent = cfg;
       isNewSession = !entry;
       const now = Date.now();
