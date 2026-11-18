@@ -1,9 +1,12 @@
 /**
  * Two admin rows a live check found uneven (2026-11-13), measured in a real browser.
  *
- * - Embedding Models: the two Test buttons of a row stay level whatever the result line under one of them does. Each
- *   card and its footer were one flex column, so a result line under one button made that cell taller, the grid row
- *   grew, and the neighbouring card stretched and pushed its own button 24px down.
+ * - Embedding Models: a Test button stays where it is when its result arrives. The page was a grid of cards, each
+ *   with its Test button under it, and a result line under one button made the grid row taller and pushed the
+ *   neighbouring card's button 24px down. Since f2ad7a0b0f and d6e875e4ac (14 Nov) the page is a kind's routing list:
+ *   Test sits in each row's own controls, in one column down the right, and its answer goes on the row's status line
+ *   under the name. So the row pressed grows by that line, and nothing else about any row may change: every Test
+ *   button keeps its column, its size and its place in its own row, and the result stays inside its own row.
  * - Providers: a Cooling pill stays on one line, as tall as the pills beside it, and the week bars stay in one
  *   column. Its slot was a fixed 7.5rem, which broke "Cooling 2h 44m" onto two lines spilling out of the 28px pill.
  *
@@ -36,40 +39,49 @@ function collectErrors(page: Page): string[] {
 }
 
 test.describe("Embedding Models", () => {
-  const testButton = (page: Page, model: string) => page.getByRole("button", { name: new RegExp(`^Test ${model},`) });
+  const testButton = (row: Locator) => row.locator("button[data-model-test]");
+  const rowOf = (page: Page, model: string) =>
+    page.locator("[data-routing-row]").filter({ has: page.getByRole("button", { name: new RegExp(`^Test ${model},`) }) });
+  /** A row's Test button as its row holds it: where it stands from the row's left and top, and its size. */
+  async function placeOf(row: Locator) {
+    const [frame, button] = [await box(row), await box(testButton(row))];
+    return { left: button.x - frame.x, top: button.y - frame.y, width: button.width, height: button.height };
+  }
 
-  for (const { row, press, other, name } of [
-    { row: "OpenAI", press: "Text Embedding 3 Small", other: "Text Embedding 3 Large", name: "embedding-openai-row" },
-    { row: "Gemini", press: "Gemini Embedding 2", other: "Gemini Embedding", name: "embedding-gemini-row" },
+  for (const { press, other, name } of [
+    { press: "Text Embedding 3 Small", other: "Text Embedding 3 Large", name: "embedding-openai-row" },
+    { press: "Gemini Embedding 2", other: "Gemini Embedding", name: "embedding-gemini-row" },
   ]) {
-    test(`the ${row} row's Test buttons stay level when ${press} shows its result`, async ({ page }) => {
+    test(`pressing Test on ${press} answers on its own row and leaves every Test button where it was`, async ({ page }) => {
       const errors = collectErrors(page);
       await page.goto(`${GALLERY}?page=embedding`);
-      const pressed = testButton(page, press);
-      const neighbour = testButton(page, other);
-      await expect(pressed).toBeVisible({ timeout: 15_000 });
-      await expect(neighbour).toBeVisible();
-      const group = page.getByRole("region", { name: row, exact: true });
+      const buttons = page.locator("button[data-model-test]");
+      await expect(buttons).toHaveCount(5, { timeout: 15_000 });
+      const pressedRow = rowOf(page, press);
+      const neighbourRow = rowOf(page, other);
 
-      const before = [await box(pressed), await box(neighbour)];
-      expect(before[0].y, "level before a test").toBe(before[1].y);
+      const column = await Promise.all((await buttons.all()).map(box));
+      expect(new Set(column.map((button) => button.x)).size, "the Test buttons stand in one column").toBe(1);
+      expect(new Set(column.map((button) => button.height)).size, "and share one height").toBe(1);
+      const before = [await placeOf(pressedRow), await placeOf(neighbourRow)];
 
-      await pressed.click();
-      const result = group.locator('[data-model-test="ok"]');
+      await testButton(pressedRow).click();
+      const result = pressedRow.locator('[data-model-test-result="ok"]');
       await expect(result).toHaveCount(1);
       await expect(result).toContainText("dimensions");
-      await shoot(group, name);
+      await expect(page.locator("[data-model-test-result]"), "no other row answers").toHaveCount(1);
+      await shoot(pressedRow, name);
 
-      const after = [await box(pressed), await box(neighbour)];
-      expect(after[1].y, "the neighbour's button stays level with the pressed one").toBe(after[0].y);
-      expect(after[1].height, "one height").toBe(after[0].height);
-      // The cards of the row keep one height too: neither stretches over the other's result.
-      const cards = [page.getByRole("button", { name: `${press}, ${row}`, exact: true }), page.getByRole("button", { name: `${other}, ${row}`, exact: true })];
-      const cardBoxes = [await box(cards[0]), await box(cards[1])];
-      expect(cardBoxes[1].height, "the row's cards keep one height").toBe(cardBoxes[0].height);
-      // The result line is cut short inside its own card's width, never run on under the neighbour.
-      const line = await box(result);
-      expect(line.x + line.width, "the result line stays inside its card's width").toBeLessThanOrEqual(cardBoxes[0].x + cardBoxes[0].width + 1);
+      // Nothing about a button moves in its row: the answer is a line under the name, not a shove on the controls.
+      expect(await placeOf(pressedRow), "the pressed row's button stays in its place").toEqual(before[0]);
+      expect(await placeOf(neighbourRow), "the neighbouring row's button stays in its place").toEqual(before[1]);
+      const after = await Promise.all((await buttons.all()).map(box));
+      expect(new Set(after.map((button) => button.x)).size, "still one column").toBe(1);
+      // The line is cut short inside its own row, never run on past it.
+      const [frame, line] = [await box(pressedRow), await box(result)];
+      expect(line.x, "the result starts inside its row").toBeGreaterThanOrEqual(frame.x);
+      expect(line.x + line.width, "and ends inside it").toBeLessThanOrEqual(frame.x + frame.width + 1);
+      expect(line.y + line.height, "and sits above its row's lower edge").toBeLessThanOrEqual(frame.y + frame.height + 1);
       expect(errors).toEqual([]);
     });
   }

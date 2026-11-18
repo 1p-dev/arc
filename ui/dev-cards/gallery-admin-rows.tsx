@@ -5,9 +5,10 @@
  * `/dev-cards/gallery-admin-rows.html`.
  *
  * Query parameters:
- * - `page=embedding` (the default): Admin > Embedding Models (`MemoryModelsSection`), OpenAI's three models and
- *   Gemini's two, each card with its Test button. `embedding.probe` answers a pass with the model's length, so a
- *   result line shows under the button pressed.
+ * - `page=embedding` (the default): Admin > Embedding Models (`MemoryModelsSection`), the order of the embedding
+ *   models as a kind's routing list: OpenAI's three models and Gemini's two, each row with its Test button.
+ *   `embedding.probe` answers a pass with the model's length, so a result line shows on the status line of the row
+ *   pressed.
  * - `page=providers`: Admin > Accounts (`ProvidersSection`), several Claude sign-ins in one group, each with its week
  *   bar. Three are cooling down, for 3 days, 2h 44m and 23h 59m (the longest label a cooldown can have), and one is
  *   not.
@@ -26,6 +27,7 @@ import { TooltipProvider } from "../src/components/ui/tooltip";
 import type { GatewayClient } from "../src/gateway/client";
 import { GatewayContext } from "../src/gateway/store";
 import type { ResponseFrame } from "../src/gateway/types";
+import type { PurposeListRow } from "../src/gateway/modelPurposesApi";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { createShellGateway } from "./gallery-shell-gateway";
 
@@ -69,6 +71,13 @@ const EMBEDDING = {
   ],
 };
 
+/** The kind's one list, as `models.purposes` gives the page its rows: every model the two connected providers offer, in the order the runtime would use them. */
+const EMBEDDING_ROWS: PurposeListRow[] = ["text-embedding-3-small", "text-embedding-3-large", "gemini-embedding-2", "gemini-embedding-001", "text-embedding-ada-002"].map((id) => {
+  const provider = EMBEDDING.providers.find((candidate) => candidate.rows.some((row) => row.id === id));
+  const model = provider?.rows.find((row) => row.id === id);
+  return { key: `${provider?.provider}/${id}`, provider: provider?.provider ?? "", id, name: model?.name ?? id, accountKind: "api", usable: true, placed: false };
+});
+
 const DIMENSIONS: Record<string, number> = Object.fromEntries(
   EMBEDDING.providers.flatMap((provider) => provider.rows.map((row) => [row.id, row.dimensions])),
 );
@@ -84,7 +93,7 @@ const CLAUDE: Array<[string, string, string, number | null, number]> = [
 function answer(method: string, params: Record<string, unknown>): unknown {
   switch (method) {
     case "models.purposes":
-      return { revision: 1, purposes: { embedding: EMBEDDING } };
+      return { revision: 1, purposes: { embedding: { ...EMBEDDING, lists: { routable: EMBEDDING_ROWS, notRoutable: [], customised: false } } } };
     case "config.get":
       return { config: {} };
     case "embedding.probe": {
