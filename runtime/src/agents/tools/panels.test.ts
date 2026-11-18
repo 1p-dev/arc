@@ -4,7 +4,10 @@ import { EMPTY_PANELS_STATE, type PanelsState, type PanelTab } from "../../panel
 import { createPanelsTool, PANELS_TOOL_NAME } from "./panels.js";
 import { PanelsInput } from "./registry/tool-schemas.js";
 
-const side = vi.hoisted(() => ({ current: "right" as "right" | "left", refusal: undefined as undefined | "reach" | "outside" }));
+const side = vi.hoisted(() => ({
+  current: "right" as "right" | "left",
+  refusal: undefined as undefined | "reach" | "outside",
+}));
 vi.mock("../../panels/side.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../panels/side.js")>()),
   readPanelsSide: () => side.current,
@@ -132,7 +135,9 @@ describe("the panels tool", () => {
 
     it("refuses a word that is not a side, and changes nothing", async () => {
       const tool = createPanelsTool({ sessionKey: "agent:main:aa:x" }, fakeService);
-      expect(payload(await tool.execute("c", { action: "side", side: "top" }))).toMatchObject({ error: "invalid_side" });
+      expect(payload(await tool.execute("c", { action: "side", side: "top" }))).toMatchObject({
+        error: "invalid_side",
+      });
       expect(side.current).toBe("right");
     });
 
