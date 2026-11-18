@@ -37,6 +37,16 @@ vi.mock("../logging/subsystem.js", () => ({
   createSubsystemLogger: () => logger,
 }));
 
+// Which harness session a key belongs to, read from its seat-key row in the real module; a double here, so a case can
+// make a key a harness session's without a seat store.
+const harnessCaller = vi.hoisted(() => ({ of: vi.fn((_keyId: string | undefined): unknown => undefined) }));
+vi.mock("./harness-pool/caller.js", () => ({ resolveHarnessCaller: harnessCaller.of }));
+// Which account of a harness's list serves it is `translated.test.ts`'s; here every call is served as it resolved, as
+// the real one serves any key that is no harness session's.
+vi.mock("./harness-pool/translated.js", () => ({
+  servedFromHarnessList: async ({ resolved: model }: { resolved: unknown }) => model,
+}));
+
 const rawModel: Model<"openai-completions"> = {
   provider: "test-provider",
   id: "test-model",
@@ -182,6 +192,7 @@ function parseSseData(body: string): Array<Record<string, unknown>> {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  harnessCaller.of.mockReturnValue(undefined);
   inference.resolve.mockResolvedValue(resolved);
   inference.list.mockResolvedValue([resolved]);
   inference.run.mockReturnValue(eventStream({ result: assistant() }));
@@ -920,5 +931,41 @@ describe("raw proxy spend attribution", () => {
     // accounting was lost.
     setUsageDbPathForTests(join(directory, "usage.db"));
     expect(await ledgerRows()).toEqual([]);
+  });
+});
+
+describe("a harness session's key on the chat-completions route", () => {
+  // Kimi Code, OpenCode and Pi speak chat completions (2026-11-18): an id the endpoint does not serve, named by a harness
+  // session's key on its session model's provider, is served as the session's model, as on the Responses route.
+  afterEach(async () => {
+    const { resetHarnessSessionKeysForTests } = await import("../seat-keys/harness-session-registry.js");
+    resetHarnessSessionKeysForTests();
+  });
+
+  it("serves an unserved id as the session's model, and leaves any other key's 404 standing", async () => {
+    const { holdHarnessSessionKey } = await import("../seat-keys/harness-session-registry.js");
+    holdHarnessSessionKey({
+      keyId: "ak_harness",
+      sessionKey: "agent:kimi:acp:s1",
+      harness: "kimi",
+      access: {
+        token: "ek_harness", // secret-scan-ok: a test fixture
+        endpoints: {},
+        models: { main: "test-model", provider: "test-provider", served: [{ id: "test-model", names: {} }] },
+      },
+    });
+    inference.resolve.mockImplementation(async ({ requested }: { requested: string }) =>
+      requested === resolved.id ? resolved : undefined,
+    );
+    const body = { model: "test-provider/old-model", messages: [{ role: "user", content: "hi" }] };
+
+    harnessCaller.of.mockReturnValue({ keyId: "ak_harness", sessionKey: "agent:kimi:acp:s1", harness: "kimi" });
+    const routed = await runChat(body, undefined, { id: "ak_harness", name: "Harness key" });
+    expect(routed.res.statusCode).toBe(200);
+    expect(inference.resolve).toHaveBeenLastCalledWith(expect.objectContaining({ requested: resolved.id }));
+
+    harnessCaller.of.mockReturnValue(undefined);
+    const other = await runChat(body, undefined, { id: "ak_app", name: "An app's key" });
+    expect(other.res.statusCode).toBe(404);
   });
 });
