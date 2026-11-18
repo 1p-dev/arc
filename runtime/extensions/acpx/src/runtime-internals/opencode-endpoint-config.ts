@@ -9,9 +9,11 @@ import { qualifiedEndpointModels } from "./endpoint-models.js";
  * and every other provider turned off, so nothing it names is outside this list. The key is not in it: OpenCode
  * substitutes `{env:...}` from its environment when it reads its config.
  *
- * It goes in `OPENCODE_CONFIG_CONTENT`, the source OpenCode reads last, so a project's own `opencode.json` in the
- * session's working folder cannot point the session at a model of another provider; the operator's own OpenCode
- * config and logins are left alone.
+ * It goes in `OPENCODE_CONFIG_CONTENT`, the source OpenCode reads last, so it outranks a project's own `opencode.json`
+ * in the session's working folder for every field it sets (the model, the small model, the providers turned on; seen
+ * with the real binary, 2026-11-18). OpenCode merges the rest, so a project can still add a model of its own under
+ * `arc`, which the endpoint serves only from the harness's own list. The operator's own OpenCode config and logins are
+ * left alone.
  */
 
 export const OPENCODE_PROVIDER_ID = "arc";

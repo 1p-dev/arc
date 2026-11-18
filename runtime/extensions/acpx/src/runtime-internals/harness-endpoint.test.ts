@@ -129,6 +129,16 @@ describe("a routed Kimi Code, OpenCode and Pi's models", () => {
     });
   });
 
+  it("name a served id the endpoint lists with a slash in it by its last part, as Arc does", () => {
+    // `openrouter/anthropic/x` is served as `anthropic/x`; Arc's model control sends `x` (`harnessModelIdFor`).
+    const slashed = {
+      ...QUALIFIED,
+      models: { main: "anthropic/x", provider: "openrouter", served: [{ id: "anthropic/x", names: {} }] },
+    };
+    expect(harnessEndpointModelValue("opencode", slashed, "x")).toBe("arc/openrouter/anthropic/x");
+    expect(harnessEndpointArcModelName("opencode", slashed, "arc/openrouter/anthropic/x")).toBe("x");
+  });
+
   it("go through no endpoint for a session the gateway handed no OpenAI surface", () => {
     expect(harnessEndpointSpawn("kimi", { ...QUALIFIED, endpoints: {} })).toBeUndefined();
   });

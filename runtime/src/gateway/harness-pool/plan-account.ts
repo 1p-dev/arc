@@ -16,6 +16,7 @@
  */
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { harnessProviderOf } from "../../agents/harness-model.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -47,7 +48,11 @@ export function harnessPoolHasRoutingAccount(params: {
   )(params.harness, store, params.cfg);
   // A listed entry that bills is usable only with the operator's yes for it as it bills now (`needsOk` is left out).
   const listed = usableListedAccounts(list, provider);
-  const ownFamily = (params.familyHarnessesOf ?? pluginFamilyReader(params.cfg))(provider).includes(params.harness);
+  // The harness's own provider is its family whatever its plugin answers: a plugin that cannot be read names no family,
+  // and that must not let a key that bills start Claude Code or Codex on their own family's model.
+  const ownFamily =
+    harnessProviderOf(params.harness) === provider ||
+    (params.familyHarnessesOf ?? pluginFamilyReader(params.cfg))(provider).includes(params.harness);
   return readPoolStanding({ store, provider, cfg: params.cfg, now, listed }).accounts.some(
     (account) => !account.canBill || !ownFamily,
   );

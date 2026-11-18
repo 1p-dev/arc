@@ -70,7 +70,7 @@ describe("a harness's key naming a model the endpoint does not serve", () => {
     expect(named.id).toBe("kimi/k3");
   });
 
-  it("keeps its 404 for another provider's model, another key, and a key this gateway holds no session for", async () => {
+  it("keeps its 404 for another provider's model, a key this gateway holds no session for, and a caller no harness is", async () => {
     holdKimi();
     const refused = (model: string, keyId: string, by = caller) =>
       resolveHarnessRequestModel({ request: { model }, caller: by, keyId, cfg: undefined, resolve: resolver([]) });

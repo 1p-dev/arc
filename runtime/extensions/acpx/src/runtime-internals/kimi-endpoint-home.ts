@@ -1,5 +1,8 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import type { HarnessEndpointModels } from "../../runtime-api.js";
-import { ENDPOINT_KEY_ENV, harnessEndpointHome, installEndpointHome } from "./endpoint-home.js";
+import { ENDPOINT_KEY_ENV, harnessEndpointHome, installEndpointHome, providerFolder } from "./endpoint-home.js";
 import { qualifiedEndpointModels } from "./endpoint-models.js";
 
 /**
@@ -11,15 +14,20 @@ import { qualifiedEndpointModels } from "./endpoint-models.js";
  *
  * Kimi's subagents run on the caller's model when no `[secondary_model]` pool is set, so the one default covers them,
  * and it lists no models of its own for a provider of type `openai`: nothing it names is outside this list.
+ *
+ * One home per provider (`<state>/kimi/arc-endpoint/<provider>`): sessions that start together write the config at
+ * once, and sessions on two providers' models would otherwise read each other's list. Sessions on one provider share a
+ * home and differ only in the default model, which Arc's model control sets for each, as Codex's do. A session whose
+ * model moves to another provider starts afresh in that provider's home.
  */
 
 const PROVIDER_ID = "arc";
 
-/** Kimi refuses a model with no context size; one the endpoint states none for is given Kimi's usual size. */
+/** Kimi refuses a model with no context size; one the endpoint states none for is given this conservative one. */
 const FALLBACK_CONTEXT_WINDOW = 131_072;
 
-export function kimiEndpointHome(stateDir?: string): string {
-  return harnessEndpointHome("kimi", stateDir);
+export function kimiEndpointHome(provider: string | undefined, stateDir?: string): string {
+  return harnessEndpointHome("kimi", stateDir, providerFolder(provider));
 }
 
 /** JSON's string form is a valid TOML basic string. */
@@ -60,7 +68,40 @@ export async function installKimiEndpointHome(params: {
 }): Promise<string> {
   return await installEndpointHome({
     harness: "kimi",
+    part: providerFolder(params.models?.provider),
     files: { "config.toml": renderKimiEndpointConfig(params.baseUrl, params.models) },
     ...(params.stateDir ? { stateDir: params.stateDir } : {}),
   });
+}
+
+/**
+ * The providers an older build named in Kimi's own config, the one in the gateway user's home
+ * (`~/.kimi-code/config.toml`), which it rewrote whole before every Kimi start with a 24-hour key of Arc's:
+ * `player-one-proxy`, and before the rename `easy-proxy` (the canon's legacy provider ids, pinned by this file's test).
+ */
+export const OLD_KIMI_PROXY_PROVIDERS: readonly string[] = ["player-one-proxy", "easy-proxy"];
+
+/**
+ * Remove that file when it is all Arc's old proxy config: Arc no longer writes it and its key lapsed within a day, so a
+ * Kimi session on its own login would read a provider that refuses every call. A file naming any other provider (Kimi's
+ * own sign-in adds one) is left alone, as is a link. Answers whether it was removed. Compatibility with the file builds
+ * before 4.0.38 wrote; it can go once no instance has one left.
+ */
+export async function retireOldKimiProxyConfig(homeDir: string = os.homedir()): Promise<boolean> {
+  const file = path.join(homeDir, ".kimi-code", "config.toml");
+  try {
+    if (!(await fs.lstat(file)).isFile()) {
+      return false;
+    }
+    const text = await fs.readFile(file, "utf8");
+    const providers = [...text.matchAll(/^\s*\[providers\.("?)([^"\]]+)\1\]\s*$/gmu)].map((match) => match[2]);
+    if (providers.length === 0 || !providers.every((name) => OLD_KIMI_PROXY_PROVIDERS.includes(name ?? ""))) {
+      return false;
+    }
+    await fs.rm(file);
+    return true;
+  } catch {
+    // No such file, or one that cannot be read: nothing of Arc's to take away.
+    return false;
+  }
 }

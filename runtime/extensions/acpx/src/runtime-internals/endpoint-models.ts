@@ -47,12 +47,12 @@ export type EndpointModelNaming = {
 
 /**
  * A harness that knows a served model by a name built from its qualified id (`prefix` + `provider/model`: OpenCode and
- * Pi put their provider's name first), and that Arc names by the bare id, as it names any model of a harness whose
- * names the catalogue does not keep.
+ * Pi put their provider's name first), and that Arc names by the id's last part, as it names any model of a harness
+ * whose names the catalogue does not keep (`harnessModelIdFor`: `openrouter`'s `anthropic/x` is `x`).
  */
 export function qualifiedModelNaming(prefix = ""): EndpointModelNaming {
   return {
-    arc: (model) => model.id,
+    arc: (model) => model.id.slice(model.id.lastIndexOf("/") + 1),
     harness: (model, provider) => (provider ? `${prefix}${provider}/${model.id}` : undefined),
   };
 }

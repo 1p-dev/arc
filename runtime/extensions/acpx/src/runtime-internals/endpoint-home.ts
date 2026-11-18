@@ -16,9 +16,22 @@ export const ENDPOINT_KEY_ENV = "P1_SEAT_KEY";
  * gets a folder of its own instead of a rewrite of that one. Inside the state dir, so it is durable on k8s and the
  * backup census carries it (`backup/census.ts`).
  */
-export function harnessEndpointHome(harness: string, stateDir: string = resolveStateDir()): string {
-  return path.join(stateDir, harness, "arc-endpoint");
+export function harnessEndpointHome(
+  harness: string,
+  stateDir: string = resolveStateDir(),
+  /** A folder inside it, for a harness that keeps settings apart by the provider they name (`providerFolder`). */
+  part?: string,
+): string {
+  return path.join(stateDir, harness, "arc-endpoint", ...(part ? [part] : []));
 }
+
+/** A provider's folder name inside a harness's home: its id when that is a plain name, else one shared folder. */
+export function providerFolder(provider: string | undefined): string {
+  return provider && /^[a-z0-9][a-z0-9._-]{0,63}$/u.test(provider) && provider !== SESSIONS_FOLDER ? provider : "other";
+}
+
+/** Where a harness that keeps settings by provider keeps its sessions, beside them, so a provider change keeps them. */
+export const SESSIONS_FOLDER = "sessions";
 
 /**
  * Write the files into the harness's folder, before each start, since what they name can change (the endpoint's port
@@ -31,14 +44,19 @@ export async function installEndpointHome(params: {
   /** File name in the folder, and its content. */
   files: Readonly<Record<string, string>>;
   stateDir?: string;
+  /** The folder inside the harness's home to write into (`harnessEndpointHome`'s `part`). */
+  part?: string;
 }): Promise<string> {
-  const home = harnessEndpointHome(params.harness, params.stateDir);
+  const root = harnessEndpointHome(params.harness, params.stateDir);
+  const home = harnessEndpointHome(params.harness, params.stateDir, params.part);
   await fs.mkdir(home, { recursive: true, mode: 0o700 });
-  // The folder is Arc's own: a link put in its place is not followed.
-  if ((await fs.lstat(home)).isSymbolicLink()) {
-    throw new Error(`The ${params.harness} endpoint home ${home} is a link; Arc writes only into a folder of its own.`);
+  // The folders are Arc's own: a link put in the place of either is not followed.
+  for (const folder of home === root ? [root] : [root, home]) {
+    if ((await fs.lstat(folder)).isSymbolicLink()) {
+      throw new Error(`The ${params.harness} endpoint home ${folder} is a link; Arc writes only into a folder of its own.`);
+    }
+    await fs.chmod(folder, 0o700);
   }
-  await fs.chmod(home, 0o700);
   for (const [name, content] of Object.entries(params.files)) {
     if (path.basename(name) !== name) {
       throw new Error(`An endpoint home file is named by itself, not by a path: ${name}`);

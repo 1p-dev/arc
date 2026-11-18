@@ -98,6 +98,17 @@ describe("a harness's plan account", () => {
     expect(has(keyStore, ["anthropic"], withYes, "opencode")).toBe(true);
     // The same yes on Claude Code's own family's model routes nothing: it would move Claude Code off its own login.
     expect(has(keyStore, ["anthropic"], withYes, "claude")).toBe(false);
+    // Not even when the provider's plugin cannot be read and names no family: Claude Code's own provider is its family.
+    expect(
+      harnessPoolHasRoutingAccount({
+        harness: "claude",
+        store: keyStore,
+        now: NOW,
+        readProviders: () => ["anthropic"],
+        readList: (name, st) => harnessPoolList({ harness: name, record: withYes, store: st, familyHarnessesOf: () => [] }),
+        familyHarnessesOf: () => [],
+      }),
+    ).toBe(false);
     // Not without the yes: the list holds it as needing the operator's OK, and it serves nothing.
     expect(has(store({ "anthropic:key": apiKey }), ["anthropic"], { accounts: [{ profileId: "anthropic:key" }] }, "opencode")).toBe(false);
     // And nothing by itself: a family-less harness's list is empty until someone fills it.
