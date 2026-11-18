@@ -1,6 +1,6 @@
 ---
 name: kimi-setup
-description: "Install and set up the Kimi Code CLI (Moonshot AI) as a coding harness: the kimi binary, the ACP runtime with oc_acpx_setup, and either the operator's Kimi Code membership key in Arc, which routes Kimi through Arc's own endpoint, or Kimi's own login; verify. Also starts it on another machine (a server in machines) with no sign-in there, through this installation's LLM endpoint with the seat's key. For install, set up, connect or headless kimi -p requests; launching sessions on a working harness is acp-router. Sibling of claude-code-setup and codex-setup."
+description: "Install and set up the Kimi Code CLI (Moonshot AI) as a coding harness: the kimi binary, the ACP runtime with oc_acpx_setup, and either the operator's Kimi Code membership key in Arc, which routes Kimi through Arc's own endpoint, or Kimi's own login; verify. Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), through this installation's LLM endpoint with the seat's key. For install, set up, connect or headless kimi -p requests; launching sessions on a working harness is acp-router. Sibling of claude-code-setup and codex-setup."
 metadata:
   player-one:
     emoji: "🌙"
@@ -90,6 +90,14 @@ max_context_size = <its context>
   Then `kimi -p "<the task>"` in a working folder for the task runs it once and prints the answer (it takes no `--auto` beside `-p`).
 - **When it is done,** give the seat back (`lock` release): the key stops at once.
 
+## On a paired computer
+
+On one of the operator's own computers paired through Sidekick, Kimi signs in to nothing either: it calls this installation's public endpoint with your seat's key, served from Kimi Code's list on Admin > Harnesses. `machines-sidekick` has the flow (the computer, the seat, `machines seat_key` with `harness: "kimi"`, the run and its end); this is Kimi's part of it.
+
+- **Install it, with the person's ok,** by Moonshot's installer for that system: in PowerShell on Windows, `irm https://code.kimi.com/kimi-code/install.ps1 | iex`, which puts `kimi` in `%USERPROFILE%\.kimi-code\bin`; on a Mac or Linux, `curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash`, which puts it in `~/.kimi-code/bin`. Anywhere with Node, `npm i -g @moonshot-ai/kimi-code` does too. `kimi --version` checks it.
+- **Give it a home of its own,** a folder such as `.kimi-code-arc` in the person's home, named by `KIMI_CODE_HOME` in the exec's `env` as an absolute path (`C:\Users\<them>\.kimi-code-arc`, `/home/<them>/.kimi-code-arc`: an `env` value is not expanded, so `~` and `%USERPROFILE%` do not work there), so the person's own `~/.kimi-code` is left as it is. Its `config.toml` is the one "On another machine" shows, with `base_url` set to the answer's `publicEndpoints.openai`, which stays the same, so write it once; give it a `[models."<id>"]` table, with its `max_context_size`, for each listed model it may use. Kimi reads the key from `P1_SEAT_KEY`, which the exec's `env` sets, so it is in no file.
+- **Run it** in a folder for the task: `kimi -p "<the task>"`.
+
 ## Do not
 
 - **Don't hand-edit `1p.json`**: use `oc_acpx_setup`.
@@ -105,4 +113,5 @@ max_context_size = <its context>
 | Launch Kimi once it's set up | `acp-router` |
 | Put accounts in its list, or choose its model and what it does at a limit | `ui-harnesses` |
 | Run it on a server in `machines`, with the seat's key | `machines-ssh` |
+| Run it on one of the operator's own computers paired through Sidekick | `machines-sidekick` |
 | Understand persistent installs | `toolbox` |

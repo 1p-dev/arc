@@ -1,6 +1,6 @@
 ---
 name: opencode-setup
-description: "Install and set up OpenCode as a coding harness on this instance: the opencode CLI, the ACP runtime with oc_acpx_setup, and either accounts and a model the operator picks for it on Admin, Harnesses, which run it through Arc's own endpoint, or a provider login of its own; verify. Also starts it on another machine (a server in machines) with no sign-in there, through this installation's LLM endpoint with the seat's key. For install, set up, connect or headless opencode run requests; launching sessions on a working harness is acp-router. Sibling of pi-setup; the same setup for Claude Code is claude-code-setup, for Codex codex-setup."
+description: "Install and set up OpenCode as a coding harness on this instance: the opencode CLI, the ACP runtime with oc_acpx_setup, and either accounts and a model the operator picks for it on Admin, Harnesses, which run it through Arc's own endpoint, or a provider login of its own; verify. Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), through this installation's LLM endpoint with the seat's key. For install, set up, connect or headless opencode run requests; launching sessions on a working harness is acp-router. Sibling of pi-setup; the same setup for Claude Code is claude-code-setup, for Codex codex-setup."
 metadata:
   player-one:
     emoji: "⌥"
@@ -86,6 +86,14 @@ On a server in `machines` (`machines-ssh`), OpenCode signs in to nothing: it is 
   The endpoint's port is the seat's own on each run, so put the run's `$P1_ENDPOINT` in it as you start OpenCode. Then `opencode run "<the task>"` in a working folder for the task runs it once.
 - **When it is done,** give the seat back (`lock` release): the key stops at once.
 
+## On a paired computer
+
+On one of the operator's own computers paired through Sidekick, OpenCode signs in to nothing either: it calls this installation's public endpoint with your seat's key, served from OpenCode's list on Admin > Harnesses. `machines-sidekick` has the flow (the computer, the seat, `machines seat_key` with `harness: "opencode"`, the run and its end); this is OpenCode's part of it.
+
+- **Install it, with the person's ok:** on a Mac or Linux, OpenCode's installer, `curl -fsSL https://opencode.ai/install | bash`, which puts `opencode` in `~/.opencode/bin`; anywhere with Node, Windows included, `npm i -g opencode-ai`. `opencode --version` checks it.
+- **Give it its config in `OPENCODE_CONFIG_CONTENT`** in the exec's `env`: the JSON "On another machine" shows, with `baseURL` set to the answer's `publicEndpoints.openai`. Nothing is written on the computer, and `enabled_providers` keeps it to Arc whatever the person's own `~/.config/opencode` holds. OpenCode reads the key from `P1_SEAT_KEY`, which the exec's `env` sets.
+- **Run it** in a folder for the task: `opencode run "<the task>"`.
+
 ## Do not
 
 - **Don't hand-edit `1p.json`**: use `oc_acpx_setup`.
@@ -101,5 +109,6 @@ On a server in `machines` (`machines-ssh`), OpenCode signs in to nothing: it is 
 | Launch OpenCode once it's set up | `acp-router` |
 | Put accounts in its list, or choose its model and what it does at a limit | `ui-harnesses` |
 | Run it on a server in `machines`, with the seat's key | `machines-ssh` |
+| Run it on one of the operator's own computers paired through Sidekick | `machines-sidekick` |
 | Connect the operator's own OpenCode Desktop app to Arc instead | `opencode-desktop-connect` |
 | Understand persistent installs | `toolbox` |

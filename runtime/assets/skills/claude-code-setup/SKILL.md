@@ -1,6 +1,6 @@
 ---
 name: claude-code-setup
-description: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, enable the ACP runtime with oc_acpx_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). Also installs and starts it on another machine (a server in machines) with no sign-in there, pointed at this installation's LLM endpoint with the seat's key, which needs the operator's switch Let agents make seat keys. For install, set up, connect, not-authenticated or headless claude --print requests; launching sessions on a working harness is acp-router. Sibling of codex-setup."
+description: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, enable the ACP runtime with oc_acpx_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), pointed at this installation's LLM endpoint with the seat's key, which needs the operator's switch Let agents make seat keys. For install, set up, connect, not-authenticated or headless claude --print requests; launching sessions on a working harness is acp-router. Sibling of codex-setup."
 metadata:
   player-one:
     emoji: "🧰"
@@ -162,6 +162,20 @@ Everything above is for this machine. On a server in `machines` (`machines-ssh`)
 - **Where the server has bubblewrap** (`command -v bwrap`), add `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` beside the token: Claude Code then keeps the token out of the commands its tools run. Without bubblewrap, or if Claude Code then refuses to start ("bubblewrap is required for subprocess env scrubbing"), leave it out.
 - **When it is done,** give the seat back (`lock` release): the key stops at once. Ending the command ends Claude Code on the server, at once on a clean close and, after a network break, once the server notices (`machines-ssh`).
 
+## On a paired computer
+
+On one of the operator's own computers paired through Sidekick, Claude Code signs in to nothing either: it calls this installation's public endpoint with your seat's key, served from Claude Code's list on Admin > Harnesses. `machines-sidekick` has the flow (the computer, the seat, `machines seat_key` with `harness: "claude"`, the run and its end); this is Claude Code's part of it.
+
+- **Install it, with the person's ok,** by Anthropic's installer for that system: on a Mac, Linux or WSL, `curl -fsSL https://claude.ai/install.sh | bash`, which puts `claude` in `~/.local/bin`; in PowerShell on Windows, `irm https://claude.ai/install.ps1 | iex`, which puts it in `%USERPROFILE%\.local\bin`. On Windows Claude Code needs Git for Windows for its shell tool. `claude --version` checks it.
+- **It reads everything from its environment,** so it all goes in the exec's `env` and the person's own `~/.claude` is left as it is; the token outranks a sign-in saved there:
+  - `ANTHROPIC_BASE_URL`: the answer's `publicEndpoints.anthropic`.
+  - `ANTHROPIC_AUTH_TOKEN`: the seat key's `vault:{id}`, in place of the answer's `P1_SEAT_KEY`.
+  - `ANTHROPIC_MODEL`: a plain Anthropic id the endpoint lists (`GET <publicEndpoints.anthropic>/v1/models` with the key as a bearer token).
+  - `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL`: the listed id of each family, or the main model for a family the list does not have. *Why: Claude Code picks these by itself for subagents and background calls, and behind a gateway its own defaults are ids the endpoint does not serve.*
+  - `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`.
+- **Run it** in a folder for the task: `claude -p "<the task>" --setting-sources project --permission-mode acceptEdits`, the prompt straight after `-p` as above. *Why `--setting-sources project`: an `env` block in the person's own `~/.claude/settings.json` outranks the process environment, so a base URL or token set there sends the run to their own endpoint and account instead; the flag leaves their user settings out of this run and keeps the folder's own.*
+- **On Linux with bubblewrap** (`command -v bwrap`), add `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, as "On another machine" says, so the token stays out of the commands Claude Code's tools run.
+
 ## After setup
 
 - Use Claude Code in chat via the streaming `claude --print` recipe above, or route
@@ -189,5 +203,6 @@ Everything above is for this machine. On a server in `machines` (`machines-ssh`)
 | Decide whether a coding job belongs here at all | `coding-router` |
 | Launch Claude Code once it's set up | `acp-router` |
 | Run it on a server in `machines`, with the seat's key | `machines-ssh` |
+| Run it on one of the operator's own computers paired through Sidekick | `machines-sidekick` |
 | Work *like* Claude Code (method/craft) | `claudeish` |
 | Understand persistent installs | `toolbox` |

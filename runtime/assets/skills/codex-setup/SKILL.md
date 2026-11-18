@@ -1,6 +1,6 @@
 ---
 name: codex-setup
-description: "Install and set up OpenAI Codex on this instance as a coding harness: install the codex CLI, enable the ACP runtime with oc_acpx_setup, connect the operator's OpenAI or Codex account with their permission, verify with oc_acp_test; then run it headless with codex exec (write sandbox, streaming through cli_mirror, model choice). Also installs and starts it on another machine (a server in machines) with no sign-in there, through this installation's LLM endpoint with the seat's key and Codex's own tools (patch tool, team, search) intact, which needs the operator's switch Let agents make seat keys. For install, set up, connect or headless codex exec requests; launching sessions on a working harness is acp-router. Sibling of claude-code-setup."
+description: "Install and set up OpenAI Codex on this instance as a coding harness: install the codex CLI, enable the ACP runtime with oc_acpx_setup, connect the operator's OpenAI or Codex account with their permission, verify with oc_acp_test; then run it headless with codex exec (write sandbox, streaming through cli_mirror, model choice). Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), through this installation's LLM endpoint with the seat's key and Codex's own tools (patch tool, team, search) intact, which needs the operator's switch Let agents make seat keys. For install, set up, connect or headless codex exec requests; launching sessions on a working harness is acp-router. Sibling of claude-code-setup."
 metadata:
   player-one:
     emoji: "⌁"
@@ -150,6 +150,20 @@ enabled = false
 - **Codex's sandbox** needs unprivileged user namespaces, which Ubuntu 24.04 refuses by default (`kernel.apparmor_restrict_unprivileged_userns = 1`); then every command Codex runs fails ("the shell wrapper failed"). In an account kept for this work, run with `--sandbox danger-full-access` instead, and say so to the operator.
 - **When it is done,** give the seat back (`lock` release): the key stops at once. Ending the command ends Codex on the server, at once on a clean close and, after a network break, once the server notices (`machines-ssh`).
 
+## On a paired computer
+
+On one of the operator's own computers paired through Sidekick, Codex signs in to nothing either: it calls this installation's public endpoint with your seat's key, served from Codex's list on Admin > Harnesses. `machines-sidekick` has the flow (the computer, the seat, `machines seat_key` with `harness: "codex"`, the run and its end); this is Codex's part of it.
+
+- **Install it, with the person's ok:** `npm i -g @openai/codex` on any system with Node 18 or later; on a Mac `brew install --cask codex` does too. `codex --version` checks it.
+- **Give it the provider on its command line,** so the person's own settings and sign-in in `~/.codex` (`%USERPROFILE%\.codex` on Windows) are left as they are; Codex still keeps its session logs there. Codex reads the key from `P1_SEAT_KEY`, which the exec's `env` sets. No value needs quotes, so the command is the same in PowerShell and in bash:
+
+```
+codex exec -m <endpoint model id> -c model_provider=p1 -c model_providers.p1.name=Arc -c model_providers.p1.base_url=<publicEndpoints.openai> -c model_providers.p1.env_key=P1_SEAT_KEY -c model_providers.p1.wire_api=responses -c analytics.enabled=false --skip-git-repo-check --sandbox workspace-write "<the task>"
+```
+
+- **The model** is one the endpoint lists, chosen as "On another machine" says: one Codex bundles.
+- **Codex's sandbox** keeps it to the task's folder. Where it cannot start on that computer (every command Codex runs fails), run with `--sandbox danger-full-access` in a folder made for the task, with the person's ok.
+
 ## After setup
 
 - A Codex session Arc starts is connected to Player One's MCP and told on its first prompt: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter." Nothing to set up; `acp-router` says how its starter answers.
@@ -170,5 +184,6 @@ enabled = false
 | Decide whether a coding job belongs here at all | `coding-router` (Step 4 = harness models) |
 | Launch Codex once it's set up | `acp-router` |
 | Run it on a server in `machines`, with the seat's key | `machines-ssh` |
+| Run it on one of the operator's own computers paired through Sidekick | `machines-sidekick` |
 | Work *like* Codex (method/craft) | `codexish` |
 | Understand persistent installs | `toolbox` |

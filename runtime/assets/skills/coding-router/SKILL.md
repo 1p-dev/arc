@@ -1,6 +1,6 @@
 ---
 name: coding-router
-description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose, or, when they are away, chosen for them without a question. Anything bigger than a small script gets a git repository before a coder starts, named in its brief, and follow-on work goes to a warm coding session on the same repository before a new one. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
+description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose, or, when they are away, chosen for them without a question, with its heavy work on a remote machine with memory (a paired computer or a server, through machines). Anything bigger than a small script gets a git repository before a coder starts, named in its brief, and follow-on work goes to a warm coding session on the same repository before a new one. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
 metadata:
   player-one:
     emoji: "🧰"
@@ -41,7 +41,7 @@ The platform's value is that everything lives in one place — your context, mem
   - **Codex** → launch via `acp-router` (`agentId: "codex"`).
   - **Stay inline** → proceed here with `claudeish` / `codexish` craft and a coding-scoped worker (Step 3). Honour this if the user prefers to keep it in-platform.
 
-  Where a chosen harness runs is a second choice: this machine, or a server the operator has added. Load `machines` before you launch one; it lists the machines, says how to take a seat, and has you ask, the first time, whether to run it here or set up a remote server together. A harness on a server runs through this installation's LLM endpoint with a key made for the seat (`machines-ssh`), which needs the operator's switch **Let agents make seat keys** on **Admin > API keys**; when it is off, ask the operator to turn it on rather than looking for another key.
+  Where a chosen harness runs is a second choice: one of the operator's own computers paired through Sidekick, a server they have added, or this machine. Recommend a remote machine with memory for its heavy work (full suites, builds, browsers, big installs never run in this instance's own container: `machines`, Heavy work), and help them set one up when they have none. Load `machines` before you launch one; it lists the machines, says how to take a seat, and has you ask, the first time, where to run it. A harness on another machine runs through this installation's LLM endpoint with a key made for the seat and the harness (`machines-sidekick` for a paired computer, `machines-ssh` for a server), never its own login or a raw provider key; that needs the operator's switch **Let agents make seat keys** on **Admin > API keys**, and when it is off, ask the operator to turn it on rather than looking for another key.
 
   Frame it as a recommendation the user can override, not a refusal. Example wording: *"This is a sizeable, multi-part change. A dedicated coding tool like Claude Code or Codex will usually do this better than me working in chat — want me to hand it to one, or shall I take it on here?"*
 
@@ -134,7 +134,8 @@ session:
 
 | When you... | Read |
 |---|---|
-| Choose where a harness or heavy work runs (this machine or a server), take a seat, see what is running where | `machines` |
+| Choose where a harness or heavy work runs (a paired computer, a server or this machine), take a seat, see what is running where | `machines` |
+| Install, run or test a harness on the operator's own computer, PC, Mac or Linux server paired through Sidekick | `machines-sidekick` |
 | Add a server, or start a harness on one with the seat's key | `machines-ssh` |
 | Launch an external harness (Claude Code, Codex, Gemini, …) | `acp-router` |
 | Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` / `pi-setup` |

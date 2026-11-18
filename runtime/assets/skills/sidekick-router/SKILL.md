@@ -1,6 +1,6 @@
 ---
 name: sidekick-router
-description: "Router for the operator's own PC or Mac, their own Linux server, or their own browser tab, paired through Sidekick: run a command on their machine or server, see or screenshot their screen, click and type in their apps, read or write their files, act on the page they have open; plus installing, pairing and removing Sidekick on a PC, a Mac or a Linux server, or its browser extension, a computer or server that will not connect, and where things are in the Sidekick app. Maps 'on my machine', 'my screen', 'my server', 'on the server', 'on web-01', 'this page' to sidekick-use, sidekick-setup, sidekick-troubleshoot or the ui-sidekick-* skills. Operator's own chats only; the instance's managed browser is `playwright`."
+description: "Router for the operator's own PC or Mac, their own Linux server, or their own browser tab, paired through Sidekick: run a command on their machine or server, see or screenshot their screen, click and type in their apps, read or write their files, act on the page they have open; plus installing, pairing and removing Sidekick on a PC, a Mac or a Linux server, or its browser extension, a computer or server that will not connect, and where things are in the Sidekick app. Maps 'on my machine', 'my screen', 'my server', 'on the server', 'on web-01', 'this page' to sidekick-use, sidekick-setup, sidekick-troubleshoot or the ui-sidekick-* skills, and installing, running or testing a coding harness on one of those computers to machines-sidekick. Operator's own chats only; the instance's managed browser is `playwright`."
 tier: core
 tags: [sidekick, desktop, computer, my-machine, my-computer, pc, mac, laptop, screen, local, server, my-server, linux, headless, ssh, systemd, root, sudo, install, connect, node, nas, office-pc, locally, apps, files, side-panel, setup, troubleshooting, manual, browser, extension, my-browser, this-page, tab, chrome, brave, edge]
 metadata:
@@ -62,6 +62,7 @@ A person chatting from the Sidekick app is in its side panel at the edge of thei
 
 ## Related
 
+- **A coding harness on one of these computers** (install, run or test Claude Code, Codex, Kimi Code, OpenCode or Pi there), and heavy work such as a full test suite or a build: `machines-sidekick`. The harness calls this installation's endpoint with a key made for your seat, never its own login or a provider key from the Vault.
 - A managed browser of Arc's own, for work that runs unattended in a persistent profile, is `playwright` and `browser-login`.
 - Commands on this instance, the agent's own machine, are ordinary `exec` with no `host`.
 - A port on a paired computer that this instance or anyone else must reach over the network (a local model, SSH, a dev server) is `cloudflare-quick-tunnel`.
