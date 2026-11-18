@@ -312,7 +312,8 @@
     "claude-fable-5": "claude-fable-5-2",
     // Fable 5.1 (2026-09-01) -> Fable 5.2 (2026-11-09) on anthropic-vertex: $10/$50 down to $8/$40 and the newer model, the same
     // context, output and inputs, and no newer runtime needed for this row (the Anthropic rows are gated, so Fable 5.1
-    // stays there). "claude-fable-5-1": "claude-fable-5-2",
+    // stays there).
+    "claude-fable-5-1": "claude-fable-5-2",
     "claude-sonnet-4-0": "claude-sonnet-5-5",
     "claude-sonnet-4-1": "claude-sonnet-5-5",
     // Haiku 4.5 -> Haiku 5.5 (2026-10-07): $1 / $5 down to the global $0.10 / $0.50 (a prompt over 100K tokens bills

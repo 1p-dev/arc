@@ -71,7 +71,13 @@ describe("the catalogue answers xhigh; nobody hardcodes model ids", () => {
   it("answers xhigh for the models in use, from the catalogue alone", () => {
     // No plugin registry is active here, so this is the plugin-less answer:
     // whatever a bare install would do.
-    for (const modelId of ["gpt-6-sol", "gpt-6-astra"]) {
+    // The OpenAI rows that list xhigh, found by what they are, never by id.
+    const xhighIds = realCatalogue
+      .all()
+      .filter((handle) => handle.provider === "openai" && handle.row.effort?.levels.includes("xhigh"))
+      .map((handle) => handle.id);
+    expect(xhighIds.length).toBeGreaterThan(0);
+    for (const modelId of xhighIds) {
       expect({ modelId, xhigh: supportsXHighThinking("openai", modelId) }).toEqual({
         modelId,
         xhigh: true,

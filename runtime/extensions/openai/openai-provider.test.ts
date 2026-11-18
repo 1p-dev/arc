@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import { describe, expect, it } from "vitest";
 import { supportsXHighThinking } from "../../src/auto-reply/thinking.js";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { buildOpenAICodexProviderPlugin } from "./openai-codex-provider.js";
 import { buildOpenAIProvider } from "./openai-provider.js";
 
@@ -105,7 +106,13 @@ describe("buildOpenAIProvider", () => {
     // they named. Assert the capability where it actually lives, so this keeps
     // testing the behaviour rather than a hook that moved.
     expect(provider.supportsXHighThinking).toBeUndefined();
-    for (const modelId of ["gpt-6-astra", "gpt-6-sol"]) {
+    // The OpenAI rows that list xhigh, found by what they are, never by id.
+    const xhighIds = realCatalogue
+      .all()
+      .filter((handle) => handle.provider === "openai" && handle.row.effort?.levels.includes("xhigh"))
+      .map((handle) => handle.id);
+    expect(xhighIds.length).toBeGreaterThan(0);
+    for (const modelId of xhighIds) {
       expect(supportsXHighThinking("openai", modelId)).toBe(true);
     }
     expect(supportsXHighThinking("openai", "gpt-4o")).toBe(false);

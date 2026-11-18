@@ -265,23 +265,24 @@
       // "June 1, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-terra)
       "knowledgeCutoff": "2026-06-01",
     },
-    // Closed: the OpenAI endpoint at OpenAI's price. No "none" among its efforts (OpenAI's page), so no off.
+    // GPT-6.2 Sol (17 Nov 2026), in place of GPT-6.1 Sol (see `superseded`). Closed: the OpenAI endpoint at OpenAI's
+    // price (https://openrouter.ai/api/v1/models, read 2026-11-18: 1,050,000 context, 128,000 completion tokens, input
+    // text, image and file; $2/$10, $0.10 cache reads, $2.50 cache writes, and over 272K prompt tokens $4/$15, a tier
+    // the flat shape cannot hold). Reasoning is mandatory and "none" is not among its efforts (low through max), so no
+    // off.
     {
-      "id": "openai/gpt-6.1-sol",
-      "name": "GPT-6.1 Sol",
-      "family": "gpt-6.1-sol",
+      "id": "openai/gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1050000,
       "maxTokens": 128000,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
-      // No Artificial Analysis measurement yet (we hold no API key for it), so both grades are estimates, read
-      // 2026-10-27: GPT-6 Sol's (power 8, index 42.8; speed 5, 7.22 s for 500 tokens on OpenAI), because nothing
-      // measures 6.1 Sol. Epoch AI's capability index puts it higher, at 168.37 against GPT-6 Astra's 168.81 (power 9)
-      // and GPT-6 Sol's 163.73 (epoch.ai/data/benchmark_data.zip, eci_scores.csv, read 2026-10-27), so expect a 9; it
-      // is held at 8 because power is Artificial Analysis's to grade and Epoch is this catalogue's source for global
-      // grades only. Replace both when a measurement arrives.
+      // No Artificial Analysis measurement read (we hold no AA key), so both grades are estimates, read 2026-11-18:
+      // GPT-6.1 Sol's held grades (power 8, speed 5), which this row replaces at the same price. It is the newer Sol, so
+      // expect a rise when a measurement arrives.
       "grades": { "power": 8, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "openrouter-openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -291,13 +292,48 @@
         "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; thinking cannot be switched off.",
       },
-      // GPT-6.1 Sol's public release, as openai.jsonc records it.
-      "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1, through OpenRouter",
-      "description": "GPT-6.1 Sol through OpenRouter: OpenAI's near-Astra model for complex coding, computer use and professional work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes. Thinking cannot be switched off.",
-      "docs": "https://openrouter.ai/openai/gpt-6.1-sol",
-      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-sol)
-      "knowledgeCutoff": "2026-04-30",
+      // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog).
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's everyday GPT-6.2 for coding and agents, through OpenRouter",
+      "description": "GPT-6.2 Sol through OpenRouter: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, writing and multistep agent work, the successor to GPT-6.1 Sol, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes. Thinking cannot be switched off.",
+      "docs": "https://openrouter.ai/openai/gpt-6.2-sol",
+      // "Jun 01, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-sol)
+      "knowledgeCutoff": "2026-06-01",
+    },
+    // GPT-6.2 Astra (17 Nov 2026), new on this file. Closed: the OpenAI endpoint at OpenAI's price
+    // (https://openrouter.ai/api/v1/models, read 2026-11-18: 1,050,000 context, 128,000 completion tokens, input text,
+    // image and file; $8/$40, $0.40 cache reads, $10 cache writes, and over 272K prompt tokens $16/$60, a tier the flat
+    // shape cannot hold). Reasoning is mandatory and "none" is not among its efforts (low through max): it always
+    // thinks. The `-pro` variant (reasoning.mode pro) is not a row.
+    {
+      "id": "openai/gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10 },
+      // No Artificial Analysis measurement read (we hold no AA key), so both grades are estimates, read 2026-11-18:
+      // GPT-6 Astra's measured grades on OpenAI (power 9, high index 50.9; speed 4 at low, 14.21 s for 500 tokens),
+      // carried to the model that replaces it there. Replace both when a measurement arrives.
+      "grades": { "power": 9, "speed": 4, "speedBasis": "estimate" },
+      "tokenizerFamily": "openrouter-openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "medium",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter.",
+      },
+      // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog).
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price, through OpenRouter",
+      "description": "GPT-6.2 Astra through OpenRouter: OpenAI's frontier GPT-6.2 model for the hardest reasoning, coding, professional and scientific work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. At four times GPT-6.2 Sol's price, route it at work that earns it. $8/$40 per 1M tokens, $0.40 cache reads, $10 cache writes.",
+      "docs": "https://openrouter.ai/openai/gpt-6.2-astra",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-astra)
+      "knowledgeCutoff": "2026-05-18",
     },
     // Closed: Google's endpoints. OpenRouter lists $0.75/$3.75 with a 0.5 `discount` on every Google endpoint, a
     // promotion; the row carries the durable rate, $1.50/$7.50 ($0.15 cache reads, $0.083 cache writes), which is
@@ -843,6 +879,10 @@
     // OpenRouter (https://openrouter.ai/api/v1/models, read 2026-09-28; Sonnet 5.5's reads fell to $0.10 on
     // 2026-10-07), and the newer model.
     "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
+    // GPT-6.1 Sol -> GPT-6.2 Sol, 2026-11-18: the same $2/$10, $0.10 cache reads and $2.50 cache writes on OpenRouter,
+    // the newer model, the same context, output, inputs and efforts (https://openrouter.ai/api/v1/models, read
+    // 2026-11-18). GPT-6 Sol stays: it can switch thinking off.
+    "openai/gpt-6.1-sol": "openai/gpt-6.2-sol",
   },
   "removed": [],
   "disabled": [],

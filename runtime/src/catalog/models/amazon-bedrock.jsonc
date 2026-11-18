@@ -757,7 +757,8 @@
     "global.anthropic.claude-fable-5": "global.anthropic.claude-fable-5-2",
     // Fable 5.1 (2026-09-01) -> Fable 5.2 (2026-11-09) on amazon-bedrock: $10/$50 down to $8/$40 and the newer model, the same
     // context, output and inputs, and no newer runtime needed for this row (the Anthropic rows are gated, so Fable 5.1
-    // stays there). "global.anthropic.claude-fable-5-1": "global.anthropic.claude-fable-5-2",
+    // stays there).
+    "global.anthropic.claude-fable-5-1": "global.anthropic.claude-fable-5-2",
   },
   "removed": [],
   "disabled": [],

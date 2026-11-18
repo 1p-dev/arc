@@ -233,26 +233,23 @@
       // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
       "knowledgeCutoff": "2026-05-18",
     },
-    // GPT on the Responses API. GPT-6.1 Sol only: the Zen model list and pricing page (opencode.ai/docs/zen, read
-    // 2026-10-27) carry no GPT-6.1 Terra. $2/$10, cache reads $0.10, cache writes $2.50 up to 272K tokens ($4/$15,
-    // $0.20 and $5 above), which the flat cost shape cannot hold. OpenAI's page lists effort low through max with no
-    // "none", so no off.
+    // GPT on the Responses API. GPT-6.2 Sol (17 Nov 2026), in place of GPT-6.1 Sol (see `superseded`): the Zen model
+    // list (https://opencode.ai/zen/v1/models, read 2026-11-18) gives $2/$10, cache reads $0.10, cache writes $2.50 up
+    // to 272K tokens ($4/$15, $0.20 and $5 above), which the flat cost shape cannot hold; a 1.05M context, 922K of it
+    // input, 128K output; text, image and PDF input; effort low through max with no "none", so no off.
     {
-      "id": "gpt-6.1-sol",
-      "name": "GPT-6.1 Sol",
-      "family": "gpt-6.1-sol",
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1050000,
       "maxTokens": 128000,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
-      // No Artificial Analysis measurement yet (we hold no API key for it), so both grades are estimates, read
-      // 2026-10-27: GPT-6 Sol's (power 8, index 42.8; speed 5, 7.22 s for 500 tokens on OpenAI), because nothing
-      // measures 6.1 Sol. Epoch AI's capability index puts it higher, at 168.37 against GPT-6 Astra's 168.81 (power 9)
-      // and GPT-6 Sol's 163.73 (epoch.ai/data/benchmark_data.zip, eci_scores.csv, read 2026-10-27), so expect a 9; it
-      // is held at 8 because power is Artificial Analysis's to grade and Epoch is this catalogue's source for global
-      // grades only. Replace both when a measurement arrives.
+      // No Artificial Analysis measurement read (we hold no AA key), so both grades are estimates, read 2026-11-18:
+      // GPT-6.1 Sol's held grades (power 8, speed 5), which this row replaces at the same price. It is the newer Sol, so
+      // expect a rise when a measurement arrives.
       "grades": { "power": 8, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "opencode-openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -261,29 +258,31 @@
         "native": "medium",
         "default": "high",
       },
-      // GPT-6.1 Sol's public release, as openai.jsonc records it.
-      "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1, through Zen",
-      "description": "GPT-6.1 Sol through OpenCode Zen: OpenAI's near-Astra model for complex coding, computer use and professional work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens up to 272K tokens, double input above. Thinking cannot be switched off.",
-      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-sol)
-      "knowledgeCutoff": "2026-04-30",
+      // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog); Zen's release_date agrees.
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's everyday GPT-6.2 for coding and agents, through Zen",
+      "description": "GPT-6.2 Sol through OpenCode Zen: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, writing and multistep agent work, the successor to GPT-6.1 Sol, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens up to 272K tokens, double input above. Thinking cannot be switched off.",
+      // "Jun 01, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-sol)
+      "knowledgeCutoff": "2026-06-01",
     },
-    // GPT on the Responses API. $10/$50, cache reads $1, cache writes $12.50 up to 272K tokens ($20/$75 above). Effort
-    // low through max with no "none" (models.dev): it always thinks. It is the old GPT-5.4 Pro row brought up to date,
-    // as openai.jsonc supersedes it.
+    // GPT on the Responses API. GPT-6.2 Astra (17 Nov 2026), in place of GPT-6 Astra (see `superseded`): the Zen model
+    // list (https://opencode.ai/zen/v1/models, read 2026-11-18) gives $8/$40, cache reads $0.40, cache writes $10 up to
+    // 272K tokens ($16/$60, $0.80 and $20 above); a 1.05M context, 922K of it input, 128K output; text, image and PDF
+    // input; effort low through max with no "none": it always thinks.
     {
-      "id": "gpt-6-astra",
-      "name": "GPT-6 Astra",
-      "family": "gpt-6-astra",
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
       "api": "openai-responses",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1050000,
       "maxTokens": 128000,
-      "cost": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 9, GPT-6 Astra high index 50.9; speed 4 at low,
-      // 14.21 s for 500 tokens on OpenAI.
-      "grades": { "power": 9, "speed": 4 },
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10 },
+      // No Artificial Analysis measurement read (we hold no AA key), so both grades are estimates, read 2026-11-18:
+      // GPT-6 Astra's measured grades on OpenAI (power 9, high index 50.9; speed 4 at low, 14.21 s for 500 tokens),
+      // carried to the model that replaces it. Replace both when a measurement arrives.
+      "grades": { "power": 9, "speed": 4, "speedBasis": "estimate" },
       "tokenizerFamily": "opencode-openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -292,12 +291,12 @@
         "default": "high",
         "note": "Always thinks; reasoning cannot be switched off.",
       },
-      // GPT-6 Astra's public release, as openai.jsonc records it.
-      "releasedAt": "2026-09-03",
-      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Zen",
-      "description": "GPT-6 Astra through OpenCode Zen: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens up to 272K tokens.",
-      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-astra)
-      "knowledgeCutoff": "2026-04-30",
+      // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog); Zen's release_date agrees.
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price, through Zen",
+      "description": "GPT-6.2 Astra through OpenCode Zen: OpenAI's frontier GPT-6.2 model for the hardest reasoning, coding, professional and scientific work, the successor to GPT-6 Astra at a lower price, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. At four times GPT-6.2 Sol's price, route it at work that earns it. $8/$40 per 1M tokens up to 272K tokens.",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-astra)
+      "knowledgeCutoff": "2026-05-18",
     },
     // Gemini on Google's API. $1.50/$7.50, cache reads $0.15: Zen lists Google's standard rate. Effort low, medium and
     // high (models.dev), with medium as Google's default (google.jsonc).
@@ -484,7 +483,8 @@
     "claude-fable-5": "claude-fable-5-2",
     // Fable 5.1 (2026-09-01) -> Fable 5.2 (2026-11-09) on opencode: $10/$50 down to $8/$40 and the newer model, the same
     // context, output and inputs, and no newer runtime needed for this row (the Anthropic rows are gated, so Fable 5.1
-    // stays there). "claude-fable-5-1": "claude-fable-5-2",
+    // stays there).
+    "claude-fable-5-1": "claude-fable-5-2",
     // Claude Sonnet 4, 4.5 and 4.6 ($3/$15) -> Sonnet 5 ($2/$10).
     "claude-sonnet-4": "claude-sonnet-5",
     "claude-sonnet-4-5": "claude-sonnet-5",
@@ -498,9 +498,17 @@
     "gpt-5.4-mini": "gpt-6-luna",
     "gpt-5.4-nano": "gpt-6-luna",
     "gpt-5.6-luna": "gpt-6-luna",
-    // GPT-5.4 Pro and GPT-5.5 Pro ($30/$180) -> GPT-6 Astra ($10/$50).
-    "gpt-5.4-pro": "gpt-6-astra",
-    "gpt-5.5-pro": "gpt-6-astra",
+    // GPT-5.4 Pro and GPT-5.5 Pro ($30/$180) went to GPT-6 Astra ($10/$50), so they go one step on, to GPT-6.2 Astra.
+    "gpt-5.4-pro": "gpt-6.2-astra",
+    "gpt-5.5-pro": "gpt-6.2-astra",
+    // GPT-6 Astra ($10/$50, $1 cache reads, $12.50 cache writes) -> GPT-6.2 Astra ($8/$40, $0.40, $10), 2026-11-18:
+    // cheaper on every rate, the newer model, the same context, output, inputs and effort list on Zen
+    // (https://opencode.ai/zen/v1/models, read 2026-11-18).
+    "gpt-6-astra": "gpt-6.2-astra",
+    // GPT-6.1 Sol -> GPT-6.2 Sol, 2026-11-18: the same $2/$10, $0.10 cache reads and $2.50 cache writes, the newer model,
+    // the same context, output, inputs and effort list on Zen (https://opencode.ai/zen/v1/models, read 2026-11-18).
+    // GPT-6 Sol stays: it can switch thinking off.
+    "gpt-6.1-sol": "gpt-6.2-sol",
     // Gemini 3.5 Flash ($1.50/$9), 3.6 and 3.7 Flash ($1.50/$7.50) -> 3.8 Flash ($1.50/$7.50).
     "gemini-3.5-flash": "gemini-3.8-flash",
     "gemini-3.6-flash": "gemini-3.8-flash",

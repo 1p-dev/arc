@@ -295,8 +295,8 @@
     },
     // Anonymized: proxied to OpenAI (https://api.venice.ai/api/v1/models, read 2026-10-27: availableContextTokens
     // 1050000, maxCompletionTokens 128000). Venice bills at OpenAI's own rates now; above 272K input tokens Terra is
-    // $2/$7.50 ($0.10 cache read, $2.50 write) and Sol $4/$15 ($0.20, $5) (pricing.extended). Its list also carries an
-    // "openai-gpt-61-sol-ultrafast" id, which is not a row.
+    // $2/$7.50 ($0.10 cache read, $2.50 write) (pricing.extended). GPT-6.1 Sol, which this comment once covered too,
+    // went to GPT-6.2 Sol on 2026-11-18 (see `superseded`); Venice's "openai-gpt-61-sol-ultrafast" id is not a row.
     {
       "id": "openai-gpt-61-terra",
       "name": "GPT-6.1 Terra",
@@ -329,22 +329,23 @@
       // "June 1, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-terra)
       "knowledgeCutoff": "2026-06-01",
     },
+    // GPT-6.2 Sol (17 Nov 2026), in place of GPT-6.1 Sol (see `superseded`). Anonymized: proxied to OpenAI
+    // (https://api.venice.ai/api/v1/models, read 2026-11-18: availableContextTokens 1050000, maxCompletionTokens 128000;
+    // $2 in, $10 out, $0.10 cache read, $2.50 cache write, and above 272K input tokens $4/$15, $0.20 and $5
+    // (pricing.extended)). Its list also carries an "openai-gpt-62-sol-pro" id (pro reasoning mode), which is not a row.
     {
-      "id": "openai-gpt-61-sol",
-      "name": "GPT-6.1 Sol",
-      "family": "gpt-6.1-sol",
+      "id": "openai-gpt-62-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1050000,
       "maxTokens": 128000,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
-      // No Artificial Analysis measurement yet (we hold no API key for it), so both grades are estimates, read
-      // 2026-10-27: GPT-6 Sol's (power 8, index 42.8; speed 5, 7.22 s for 500 tokens on OpenAI), because nothing
-      // measures 6.1 Sol. Epoch AI's capability index puts it higher, at 168.37 against GPT-6 Astra's 168.81 (power 9)
-      // and GPT-6 Sol's 163.73 (epoch.ai/data/benchmark_data.zip, eci_scores.csv, read 2026-10-27), so expect a 9; it
-      // is held at 8 because power is Artificial Analysis's to grade and Epoch is this catalogue's source for global
-      // grades only. Replace both when a measurement arrives.
+      // No Artificial Analysis measurement read (we hold no AA key), so both grades are estimates, read 2026-11-18:
+      // GPT-6.1 Sol's held grades (power 8, speed 5), which this row replaces at the same price. It is the newer Sol, so
+      // expect a rise when a measurement arrives.
       "grades": { "power": 8, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "venice-openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -355,13 +356,48 @@
         "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high; thinking cannot be switched off.",
       },
-      // GPT-6.1 Sol's public release, as openai.jsonc records it.
-      "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1, through Venice",
-      "description": "GPT-6.1 Sol on Venice: OpenAI's near-Astra model for complex coding, computer use and professional work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2/$10 per 1M tokens, $0.10 cache reads; requests above 272K input tokens are billed at $4/$15. Thinking cannot be switched off.",
-      "docs": "https://venice.ai/models/openai-gpt-61-sol",
-      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-sol)
-      "knowledgeCutoff": "2026-04-30",
+      // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog).
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's everyday GPT-6.2 for coding and agents, through Venice",
+      "description": "GPT-6.2 Sol on Venice: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, writing and multistep agent work, the successor to GPT-6.1 Sol, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2/$10 per 1M tokens, $0.10 cache reads; requests above 272K input tokens are billed at $4/$15. Thinking cannot be switched off.",
+      "docs": "https://venice.ai/models/openai-gpt-62-sol",
+      // "Jun 01, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-sol)
+      "knowledgeCutoff": "2026-06-01",
+    },
+    // GPT-6.2 Astra (17 Nov 2026), new on this file. Anonymized: proxied to OpenAI (https://api.venice.ai/api/v1/models,
+    // read 2026-11-18: availableContextTokens 1050000, maxCompletionTokens 128000; $8 in, $40 out, $0.40 cache read,
+    // $10 cache write, and above 272K input tokens $16/$60, $0.80 and $20 (pricing.extended)). Its list also carries an
+    // "openai-gpt-62-astra-pro" id (pro reasoning mode), which is not a row.
+    {
+      "id": "openai-gpt-62-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10 },
+      // No Artificial Analysis measurement read (we hold no AA key), so both grades are estimates, read 2026-11-18:
+      // GPT-6 Astra's measured grades on OpenAI (power 9, high index 50.9; speed 4 at low, 14.21 s for 500 tokens),
+      // carried to the model that replaces it there. Replace both when a measurement arrives.
+      "grades": { "power": 9, "speed": 4, "speedBasis": "estimate" },
+      "tokenizerFamily": "venice-openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // https://api.venice.ai/api/v1/models: reasoningEffortOptions low to max, no none; defaultReasoningEffort high.
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "high",
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or high; it always thinks.",
+      },
+      // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog).
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price, through Venice",
+      "description": "GPT-6.2 Astra on Venice: OpenAI's frontier GPT-6.2 model for the hardest reasoning, coding, professional and scientific work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. At four times GPT-6.2 Sol's price, route it at work that earns it. $8/$40 per 1M tokens, $0.40 cache reads; requests above 272K input tokens are billed at $16/$60.",
+      "docs": "https://venice.ai/models/openai-gpt-62-astra",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-astra)
+      "knowledgeCutoff": "2026-05-18",
     },
     // Private. On Venice's own recommendation list; the cheapest current row that beats Venice's older GLMs.
     {
@@ -539,6 +575,11 @@
     // GPT-5.4: $2.50/$15, $0.25 cache read, no write price. GPT-6 Sol is $2/$10, $0.20 read; its $2.50 write is no
     // more than 5.4's own input rate for the same tokens.
     "openai-gpt-54": "openai-gpt-6-sol",
+    // GPT-6.1 Sol -> GPT-6.2 Sol, 2026-11-18: at Venice's list both are $2 in, $10 out, $0.10 cache read and $2.50
+    // cache write, with the same extended rates above 272K, the same 1.05M context, 128K output, vision and efforts (low
+    // to max, no none), and 6.2 is the newer model (https://api.venice.ai/api/v1/models, read 2026-11-18). GPT-6 Sol
+    // stays: it is a separate row.
+    "openai-gpt-61-sol": "openai-gpt-62-sol",
     // GPT-4o ($2.50/$10) and GPT-4o mini ($0.15/$0.60, $0.075 read), both 128K. GPT-6 Luna is $0.10/$0.50, $0.01
     // read, $0.125 write, with a 1.05M context and reasoning.
     "openai-gpt-4o-2024-11-20": "openai-gpt-6-luna",

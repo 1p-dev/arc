@@ -14,10 +14,25 @@
 // (2026-07-12). The coding harness runs `npx -y @agentclientprotocol/codex-acp` (unpinned, so latest: 1.13.1 on
 // 2026-09-23).
 //
+// GPT-6.2 Astra and Sol (17 Nov 2026) sit BESIDE GPT-6 Astra and Sol here since 2026-11-18, and gpt-6-sol stays the
+// codex `recommended` default. They are not a straightforward replacement on this surface: OpenAI names "Plus, Pro,
+// Enterprise, and Edu" for GPT-6.2 (its announcement, community.openai.com/t/1417531), not Business, which GPT-6 Sol
+// serves, so superseding GPT-6 Sol or moving the default would move a Business workspace's saved choices, harness
+// default and image host model to a model its plan may not serve. Moving them waits for Business to be confirmed or
+// for the operator's ruling. mai's ChatGPT account list (GET /backend-api/codex/models, read 2026-11-18 through the
+// vault credential, profile `default`) names both, visibility "list", at low through max (plus Codex's Ultra subagent
+// mode), 872k at most, with a Fast tier ("priority", 2x speed, increased usage). The list hides models by
+// `client_version`: at 0.156.1 it shows no GPT-6.1 or 6.2, at 0.169.1 it shows both, and at 0.120.0 or 0.140.0 it
+// hides even gpt-6-sol, which the runtime (pi-ai sends no client version) has served daily on mai since September; so
+// the request path does not gate on the version the list does. A one-token request on 2026-11-18 met the account's
+// usage limit (429 "The usage limit has been reached"), not a model refusal, so a turn on each is the roll's live
+// check.
+//
 // Window: 872,000 is the GPT-6 input window on this surface. The live /backend-api/codex/models reading on mai
 // (2026-09-23, through the vault credential) gives the GPT-6 line 272k by default and 872k at most; the operator
 // ruled for the maximum on 2026-09-24. It replaced the 372k measured for GPT-5.6 in July. The API serves 1.05M (922k
-// input); ChatGPT serves the GPT-6 line at most 872k. The output reserve is 128k.
+// input); ChatGPT serves the GPT-6 line at most 872k. The output reserve is 128k. GPT-6.2 Astra and Sol read the same
+// maximum (2026-11-18), with defaults of 272k and 500k; learn.chatgpt.com/docs/models says "up to 1 million tokens".
 //
 // Every chat row here shares four facts. tokenizerFamily openai-o200k, the same tokenizer as the OpenAI API rows (see
 // openai.jsonc). compat.supportsToolSearch, the same gpt-5.4+ tool_search gate as the API rows (every codex row is
@@ -104,7 +119,7 @@
       "fast": { "kind": "service-tier", "tier": "priority" },
       "compat": { "supportsToolSearch": true },
       "releasedAt": "2026-09-03",
-      "tagline": "GPT-6 frontier tier on the ChatGPT subscription",
+      "tagline": "The first GPT-6 Astra, on the ChatGPT subscription",
       "description": "GPT-6 Astra (3 Sep 2026) on the ChatGPT subscription surface: OpenAI's first GPT-6 model, a generational step above the GPT-5.6 tiers for the hardest reasoning, coding and agentic work. Plan-gated: confirmed for Pro, Business and Enterprise plans, and OpenAI's own pages disagree on Plus. The rollout is phased over days, so an eligible account may not see it immediately. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-astra",
       // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-astra)
@@ -175,6 +190,73 @@
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
       // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
       "knowledgeCutoff": "2026-05-18",
+    },
+    // GPT-6.2 Astra and Sol on the ChatGPT subscription (17 Nov 2026): "GPT-6.2 Astra and GPT-6.2 Sol are now available
+    // in ChatGPT Work and Codex" (learn.chatgpt.com/docs/changelog, 17 Nov), "for Plus, Pro, Enterprise, and Edu users"
+    // (OpenAI's announcement, community.openai.com/t/1417531); `codex -m gpt-6.2-astra` and `model = "gpt-6.2-sol"`
+    // (learn.chatgpt.com/docs/models). Listed on mai's account; not `recommended` and not successors (see the header).
+    {
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
+      "api": "openai-codex-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      // The API serves 1.05M (922k input); ChatGPT serves at most 872k (see the header).
+      "contextWindow": 872000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Estimates, as openai.jsonc's gpt-6.2-astra row says: GPT-6 Astra's measured grades on OpenAI's API (power 9,
+      // speed 4), carried until a measurement of 6.2 Astra arrives.
+      "grades": { "power": 9, "speed": 4, "speedBasis": "estimate" },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // The account list's supported_reasoning_levels: low through max (Ultra is a subagent mode, not an effort), with
+      // no "none", as on the API. Its account default is low; Player One's row default is high.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true },
+      "releasedAt": "2026-11-17",
+      "tagline": "GPT-6.2 frontier tier on the ChatGPT subscription",
+      "description": "GPT-6.2 Astra (17 Nov 2026) on the ChatGPT subscription surface: OpenAI's frontier model for the hardest reasoning, coding, professional and scientific work. On Plus, Pro, Enterprise and Edu plans in ChatGPT Work and Codex. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price; it draws on the plan fastest.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-astra)
+      "knowledgeCutoff": "2026-05-18",
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
+      "api": "openai-codex-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 872000,
+      "maxTokens": 128000,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // Estimates, as openai.jsonc's gpt-6.2-sol row says (power 8, speed 5).
+      "grades": { "power": 8, "speed": 5, "speedBasis": "estimate" },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // The account list's supported_reasoning_levels: low through max (Ultra is a subagent mode). Its account default
+      // is low; Player One's row default is high.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "toggles": { "verbosity": true },
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      "compat": { "supportsToolSearch": true },
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's go-to GPT-6.2 for coding and everyday work",
+      "description": "GPT-6.2 Sol (17 Nov 2026) on the ChatGPT subscription surface: OpenAI's go-to model for everyday coding, writing and multistep work, nearly matching GPT-6.2 Astra on real coding changes, and it completes more tasks on the same plan than GPT-6.1 Sol. On Plus, Pro, Enterprise and Edu plans in ChatGPT Work and Codex. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      // "Jun 01, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-sol)
+      "knowledgeCutoff": "2026-06-01",
     },
     // Image-generation specialist on the ChatGPT subscription. Display-only in the same way as openai/gpt-image-2 (no
     // `api`/`cost`, `chat: "unsupported"`), so it reaches the Images selector without ever entering chat dispatch.

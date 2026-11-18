@@ -305,22 +305,23 @@
       // "June 1, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-terra)
       "knowledgeCutoff": "2026-06-01",
     },
+    // GPT-6.2 Sol (17 Nov 2026), in place of GPT-6.1 Sol (see `superseded`). Vercel serves it through OpenAI, Azure and
+    // Bedrock at OpenAI's price (https://ai-gateway.vercel.sh/v1/models and .../v1/models/openai/gpt-6.2-sol/endpoints,
+    // read 2026-11-18): context_window 1050000, max_tokens 128000, input text, image and pdf, effort low through max
+    // with no "none"; $2/$10, $0.10 cache reads, $2.50 cache writes, double input and 1.5x output above 272K.
     {
-      "id": "openai/gpt-6.1-sol",
-      "name": "GPT-6.1 Sol",
-      "family": "gpt-6.1-sol",
+      "id": "openai/gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1050000,
       "maxTokens": 128000,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
-      // No Artificial Analysis measurement yet (we hold no API key for it), so both grades are estimates, read
-      // 2026-10-27: GPT-6 Sol's (power 8, index 42.8; speed 5, 7.22 s for 500 tokens on OpenAI), because nothing
-      // measures 6.1 Sol. Epoch AI's capability index puts it higher, at 168.37 against GPT-6 Astra's 168.81 (power 9)
-      // and GPT-6 Sol's 163.73 (epoch.ai/data/benchmark_data.zip, eci_scores.csv, read 2026-10-27), so expect a 9; it
-      // is held at 8 because power is Artificial Analysis's to grade and Epoch is this catalogue's source for global
-      // grades only. Replace both when a measurement arrives.
+      // No Artificial Analysis measurement read (we hold no AA key), so both grades are estimates, read 2026-11-18:
+      // GPT-6.1 Sol's held grades (power 8, speed 5), which this row replaces at the same price. It is the newer Sol, so
+      // expect a rise when a measurement arrives.
       "grades": { "power": 8, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "vercel-openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -330,30 +331,33 @@
         "default": "medium",
         "note": "Effort is low, medium or high on Vercel; thinking cannot be switched off.",
       },
-      // GPT-6.1 Sol's public release, as openai.jsonc records it.
-      "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1, through Vercel",
-      "description": "GPT-6.1 Sol through Vercel AI Gateway: OpenAI's near-Astra model for complex coding, computer use and professional work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes. Thinking cannot be switched off.",
-      "docs": "https://vercel.com/ai-gateway/models/gpt-6.1-sol",
-      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-sol)
-      "knowledgeCutoff": "2026-04-30",
+      // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog).
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's everyday GPT-6.2 for coding and agents, through Vercel",
+      "description": "GPT-6.2 Sol through Vercel AI Gateway: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, writing and multistep agent work, the successor to GPT-6.1 Sol, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes. Thinking cannot be switched off.",
+      "docs": "https://vercel.com/ai-gateway/models/gpt-6.2-sol",
+      // "Jun 01, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-sol)
+      "knowledgeCutoff": "2026-06-01",
     },
-    // Closed: OpenAI, Azure and Bedrock serve it at OpenAI's price. Vercel lists efforts low through max with no
-    // "none": it always thinks. It is the old GPT-5.4 Pro row brought up to date, as openai.jsonc supersedes it.
+    // GPT-6.2 Astra (17 Nov 2026), in place of GPT-6 Astra (see `superseded`). Vercel serves it through OpenAI, Azure and
+    // Bedrock at OpenAI's price (https://ai-gateway.vercel.sh/v1/models and .../v1/models/openai/gpt-6.2-astra/endpoints,
+    // read 2026-11-18): context_window 1050000, max_tokens 128000, input text, image and pdf, effort low through max
+    // with no "none": it always thinks.
     {
-      "id": "openai/gpt-6-astra",
-      "name": "GPT-6 Astra",
-      "family": "gpt-6-astra",
+      "id": "openai/gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1050000,
       "maxTokens": 128000,
-      // $10/$50; cache reads $1; Vercel lists cache writes at $12.50.
-      "cost": { "input": 10, "output": 50, "cacheRead": 1, "cacheWrite": 12.5 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 9, GPT-6 Astra high index 50.9; speed 4 at low,
-      // 14.21 s for 500 tokens on OpenAI.
-      "grades": { "power": 9, "speed": 4 },
+      // $8/$40; cache reads $0.40; Vercel lists cache writes at $10. Double input and 1.5x output above 272K.
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10 },
+      // No Artificial Analysis measurement read (we hold no AA key), so both grades are estimates, read 2026-11-18:
+      // GPT-6 Astra's measured grades on OpenAI (power 9, high index 50.9; speed 4 at low, 14.21 s for 500 tokens),
+      // carried to the model that replaces it. Replace both when a measurement arrives.
+      "grades": { "power": 9, "speed": 4, "speedBasis": "estimate" },
       "tokenizerFamily": "vercel-openai-o200k",
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": {
@@ -362,13 +366,13 @@
         "default": "medium",
         "note": "Always thinks; effort is low, medium or high on Vercel.",
       },
-      // GPT-6 Astra's public release, as openai.jsonc records it.
-      "releasedAt": "2026-09-03",
-      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Vercel",
-      "description": "GPT-6 Astra through Vercel AI Gateway: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens, $1 cache reads.",
-      "docs": "https://vercel.com/ai-gateway/models/gpt-6-astra",
-      // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-astra)
-      "knowledgeCutoff": "2026-04-30",
+      // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog).
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price, through Vercel",
+      "description": "GPT-6.2 Astra through Vercel AI Gateway: OpenAI's frontier GPT-6.2 model for the hardest reasoning, coding, professional and scientific work, the successor to GPT-6 Astra at a lower price, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. At four times GPT-6.2 Sol's price, route it at work that earns it. $8/$40 per 1M tokens, $0.40 cache reads, $10 cache writes.",
+      "docs": "https://vercel.com/ai-gateway/models/gpt-6.2-astra",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-astra)
+      "knowledgeCutoff": "2026-05-18",
     },
     // Closed: Google and Vertex. Vercel lists $0.75/$3.75 with no discount flag, but that is Google's introductory
     // price, which runs to 31 Dec 2026 and then doubles (google.jsonc), so the row carries the durable $1.50/$7.50
@@ -687,7 +691,8 @@
     "anthropic/claude-fable-5": "anthropic/claude-fable-5.2",
     // Fable 5.1 (2026-09-01) -> Fable 5.2 (2026-11-09) on vercel-ai-gateway: $10/$50 down to $8/$40 and the newer model, the same
     // context, output and inputs, and no newer runtime needed for this row (the Anthropic rows are gated, so Fable 5.1
-    // stays there). "anthropic/claude-fable-5.1": "anthropic/claude-fable-5.2",
+    // stays there).
+    "anthropic/claude-fable-5.1": "anthropic/claude-fable-5.2",
     // Claude Sonnet 5 -> Sonnet 5.5 (2026-09-28): the same $2/$10, $0.20 cache reads and $2.50 cache writes, and the
     // newer model. Claude Sonnet 4, 4.5 and 4.6 ($3/$15) went to Sonnet 5, so they go one step on, to Sonnet 5.5.
     "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
@@ -704,9 +709,18 @@
     "openai/gpt-5.4-mini": "openai/gpt-6-luna",
     "openai/gpt-5.4-nano": "openai/gpt-6-luna",
     "openai/gpt-5.6-luna": "openai/gpt-6-luna",
-    // GPT-5.4 Pro ($30/$180) and GPT-5.5 Pro ($30/$180) -> GPT-6 Astra ($10/$50).
-    "openai/gpt-5.4-pro": "openai/gpt-6-astra",
-    "openai/gpt-5.5-pro": "openai/gpt-6-astra",
+    // GPT-5.4 Pro ($30/$180) and GPT-5.5 Pro ($30/$180) went to GPT-6 Astra ($10/$50), so they go one step on, to
+    // GPT-6.2 Astra.
+    "openai/gpt-5.4-pro": "openai/gpt-6.2-astra",
+    "openai/gpt-5.5-pro": "openai/gpt-6.2-astra",
+    // GPT-6 Astra ($10/$50, $1 cache reads, $12.50 cache writes) -> GPT-6.2 Astra ($8/$40, $0.40, $10), 2026-11-18:
+    // cheaper on every rate, the newer model, the same context, output, inputs and effort list on Vercel
+    // (https://ai-gateway.vercel.sh/v1/models, read 2026-11-18).
+    "openai/gpt-6-astra": "openai/gpt-6.2-astra",
+    // GPT-6.1 Sol -> GPT-6.2 Sol, 2026-11-18: the same $2/$10, $0.10 cache reads and $2.50 cache writes, the newer model,
+    // the same context, output, inputs and effort list on Vercel (https://ai-gateway.vercel.sh/v1/models, read
+    // 2026-11-18). GPT-6 Sol stays: it is a separate row.
+    "openai/gpt-6.1-sol": "openai/gpt-6.2-sol",
     // Gemini 3.5, 3.6 and 3.7 Flash -> 3.8 Flash, which google.jsonc prices as 3.7 and 3.6 Flash and below 3.5 Flash,
     // with the same capabilities.
     "google/gemini-3.7-flash": "google/gemini-3.8-flash",

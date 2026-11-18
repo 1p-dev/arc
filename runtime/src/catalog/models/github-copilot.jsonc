@@ -273,8 +273,8 @@
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "medium" },
       "releasedAt": "2026-09-03",
-      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's rate",
-      "description": "GPT-6 Astra on GitHub Copilot: OpenAI's frontier GPT-6 model for the hardest long-horizon coding and agentic work. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, five times GPT-6 Sol, so route it at work that earns it.",
+      "tagline": "The first GPT-6 Astra, at 5x GPT-6 Sol's rate",
+      "description": "GPT-6 Astra on GitHub Copilot: OpenAI's first GPT-6 Astra, for long-horizon coding and agentic work. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, five times GPT-6 Sol. GPT-6.2 Astra is newer and draws less, at $8/$40.",
       // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-astra)
       "knowledgeCutoff": "2026-04-30",
     },
@@ -354,8 +354,8 @@
       "capabilities": { "agentic": "native", "coding": "native" },
       "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "medium" },
       "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1 for coding, on your Copilot plan",
-      "description": "GPT-6.1 Sol on GitHub Copilot: OpenAI's near-Astra model for complex coding, computer use and professional work. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, the same as GPT-6 Sol. Thinking cannot be switched off.",
+      "tagline": "The previous Sol, GPT-6.1, on your Copilot plan",
+      "description": "GPT-6.1 Sol on GitHub Copilot: OpenAI's GPT-6.1 model for complex coding, computer use and professional work. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, the same as GPT-6 Sol and GPT-6.2 Sol, which is the newer Sol. Thinking cannot be switched off.",
       // "Apr 30, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-sol)
       "knowledgeCutoff": "2026-04-30",
     },
@@ -381,6 +381,62 @@
       "tagline": "OpenAI's fast GPT-6.1, on your Copilot plan",
       "description": "GPT-6.1 Terra on GitHub Copilot: a fast, efficient OpenAI model for visual reasoning, precise computer use and clear, natural writing. Draws your plan's AI credits at $1/$5 per 1M tokens in/out, half of GPT-6 Sol.",
       // "June 1, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.1-terra)
+      "knowledgeCutoff": "2026-06-01",
+    },
+    // GPT-6.2 Astra and Sol (17 Nov 2026): "available to Copilot Pro+, Max, Business, and Enterprise users", "billed at
+    // provider list pricing under usage-based billing" (github.blog/changelog/2026-11-17-openais-gpt-6-2-astra-and-gpt-6-2-sol-now-available,
+    // read 2026-11-18); models page: GA, 1M context and configurable reasoning
+    // (docs.github.com/en/copilot/reference/ai-models/supported-models, read 2026-11-18). Rates up to 272K input, from the
+    // models-and-pricing page (read 2026-11-18): Astra $8 in, $0.40 cached, $10 cache write, $40 out ($16/$60 above);
+    // Sol $2, $0.10, $2.50, $10 ($4/$15 above). Ids gpt-6.2-astra and gpt-6.2-sol: unconfirmed, no Copilot account to
+    // verify, as for the GPT-6 rows. So they sit BESIDE GPT-6 Astra and GPT-6.1 Sol and supersede neither: a successor on
+    // a plan-gated surface is confirmed before it supersedes (models runbook), and GitHub's pages name no ids.
+    {
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 8, "output": 40, "cacheRead": 0.4, "cacheWrite": 10 },
+      // No Artificial Analysis measurement read (we hold no AA key), so both grades are estimates, read 2026-11-18:
+      // GPT-6 Astra's measured grades on OpenAI (power 9, high index 50.9; speed 4 at low, 14.21 s for 500 tokens),
+      // carried to its successor. Replace both when a measurement arrives.
+      "grades": { "power": 9, "speed": 4, "speedBasis": "estimate" },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "medium" },
+      // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog), the same day as Copilot.
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's rate",
+      "description": "GPT-6.2 Astra on GitHub Copilot: OpenAI's frontier GPT-6.2 model for the hardest coding, code review and agentic work, on Copilot Pro+, Max, Business and Enterprise. Draws your plan's AI credits at $8/$40 per 1M tokens in/out, less than GPT-6 Astra and four times GPT-6.2 Sol, so route it at work that earns it.",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-astra)
+      "knowledgeCutoff": "2026-05-18",
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
+      // No Artificial Analysis measurement read (we hold no AA key), so both grades are estimates, read 2026-11-18:
+      // GPT-6.1 Sol's held grades (power 8, speed 5), at the same rate. It is the newer Sol, so expect a rise when a
+      // measurement arrives.
+      "grades": { "power": 8, "speed": 5, "speedBasis": "estimate" },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": { "levels": ["low", "medium", "high"], "native": "medium", "default": "medium" },
+      // 2026-11-17: GPT-6.2 Astra and Sol released (developers.openai.com/api/docs/changelog), the same day as Copilot.
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's everyday GPT-6.2 for coding, on your Copilot plan",
+      "description": "GPT-6.2 Sol on GitHub Copilot: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, code review and agent work, on Copilot Pro+, Max, Business and Enterprise. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, the same as GPT-6.1 Sol. Thinking cannot be switched off.",
+      // "Jun 01, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6.2-sol)
       "knowledgeCutoff": "2026-06-01",
     },
     // Models page: GA; GitHub's suggested alternative for every retired Gemini. Not in the configurable-reasoning

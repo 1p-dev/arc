@@ -11,8 +11,8 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 217,
-  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed**, on the Kimi API: a post-trained Kimi K3, cheaper than K3, with a 1M-token context.\\n- **Gemini Decision 1**, Google's decision model, on Google, OpenRouter and Vercel AI Gateway: it answers typed questions with probabilities and writes no text. Choose it under Admin, Models, Decision Models.\\n- **Jev 1.13, Perplexity Decider 1.2, Microsoft Decision-1 and GPT-6 Luna Decisions**, decision models on OpenRouter: they answer typed questions with probabilities and write no text. Choose one under Admin, Models, Decision Models.\\n- **Gemini 4 Carbon** and **Gemini 4 Argon**, on Google, OpenRouter, Vercel AI Gateway, OpenCode Zen and GitHub Copilot.\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Gemini Nano Banana 2.1**, an image model, on Google and OpenRouter.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **GPT-6.1 Sol**, on OpenAI, OpenRouter, Venice, Vercel AI Gateway and OpenCode Zen.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Brave Search, Exa, Tavily and Firecrawl**, the web search providers, now connect under Providers like any other provider. Web search runs on its provider's connection: Gemini search on Google's, Kimi's on the Kimi API's, Perplexity's on Perplexity's, and OpenRouter has a search of its own, so connecting one of them is all web search needs.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Kimi K2.7 Code and K2.7 Code HighSpeed move to Kimi K3.1 Pro and K3.1 Pro HighSpeed, on the Kimi API: Moonshot no longer offers the K2 series to new accounts and retires it by the end of December.\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### Starting effort\\n\\nA chat now starts a model at its middle effort level, not its highest: medium where the model offers low, medium and high, and high where it goes up to xhigh or max. Gemini 4 Carbon and Argon start at medium too. A level you chose in a chat, or set for a model, stays.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Decision Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
+  "revision": 218,
+  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **GPT-6.2 Astra** and **GPT-6.2 Sol**, on OpenAI, OpenAI Codex, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed**, on the Kimi API: a post-trained Kimi K3, cheaper than K3, with a 1M-token context.\\n- **Gemini Decision 1**, Google's decision model, on Google, OpenRouter and Vercel AI Gateway: it answers typed questions with probabilities and writes no text. Choose it under Admin, Models, Decision Models.\\n- **Jev 1.13, Perplexity Decider 1.2, Microsoft Decision-1 and GPT-6 Luna Decisions**, decision models on OpenRouter: they answer typed questions with probabilities and write no text. Choose one under Admin, Models, Decision Models.\\n- **Gemini 4 Carbon** and **Gemini 4 Argon**, on Google, OpenRouter, Vercel AI Gateway, OpenCode Zen and GitHub Copilot.\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Gemini Nano Banana 2.1**, an image model, on Google and OpenRouter.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Brave Search, Exa, Tavily and Firecrawl**, the web search providers, now connect under Providers like any other provider. Web search runs on its provider's connection: Gemini search on Google's, Kimi's on the Kimi API's, Perplexity's on Perplexity's, and OpenRouter has a search of its own, so connecting one of them is all web search needs.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- GPT-6 Astra moves to GPT-6.2 Astra on OpenAI, OpenCode Zen and Vercel AI Gateway, and GPT-6.1 Sol moves to GPT-6.2 Sol on OpenAI, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- Kimi K2.7 Code and K2.7 Code HighSpeed move to Kimi K3.1 Pro and K3.1 Pro HighSpeed, on the Kimi API: Moonshot no longer offers the K2 series to new accounts and retires it by the end of December.\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6.2 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### Starting effort\\n\\nA chat now starts a model at its middle effort level, not its highest: medium where the model offers low, medium and high, and high where it goes up to xhigh or max. Gemini 4 Carbon and Argon start at medium too. A level you chose in a chat, or set for a model, stays.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Decision Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
     {
@@ -27,13 +27,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "32bf0ad49e4fa5b7ba9cdd2c33bb2c56a36f51d6d3863211ebc1f78e7b31bff5",
-      "url": "openai.32bf0ad49e4fa5b7.json"
+      "sha256": "2cd4b2000aa00c44761b0a33f5d1b933563ca3cb68cb33c851b72a3f0594ed6e",
+      "url": "openai.2cd4b2000aa00c44.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "b7ac0ced3456f984574cc6047539d5f5257325aa429a2fa839ee77a2efc54cd9",
-      "url": "openai-codex.b7ac0ced3456f984.json"
+      "sha256": "585f00daf75bc139e09ea3d03cc3e4f25bd2a61af3cb218b093ba37652e6e568",
+      "url": "openai-codex.585f00daf75bc139.json"
     },
     {
       "id": "xai",
@@ -77,8 +77,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "745128c37fda28a0cdc78fd8d3e8657723a350a323dc61f8b71e324eff89215a",
-      "url": "venice.745128c37fda28a0.json"
+      "sha256": "a208628f4dd86324e3bb928d1ff8d70421da29744fedb32cfa0c0b25edd2cd86",
+      "url": "venice.a208628f4dd86324.json"
     },
     {
       "id": "xiaomi",
@@ -127,13 +127,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "2535ae39e2c27519c98dac55004c77933f9bc25b6125be7550ec50eb7589bbc9",
-      "url": "openrouter.2535ae39e2c27519.json"
+      "sha256": "8a204517eb29703515ba1e211ed04e9d572ea1a64a268a39379c090105f51d17",
+      "url": "openrouter.8a204517eb297035.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "2833a962be0649a5bbff5bcebb4c1085419510a6018176f665a2aeb66b3c0012",
-      "url": "anthropic-vertex.2833a962be0649a5.json"
+      "sha256": "d45a98b649eeafb29332de80f4602d07501eedc994afc928923cfb6d48d7c48f",
+      "url": "anthropic-vertex.d45a98b649eeafb2.json"
     },
     {
       "id": "volcengine-plan",
@@ -142,8 +142,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "5eafd38f966f2e1235f8bb1e6e5ea09b554b64b56c775e0846648be1c68fa4d1",
-      "url": "vercel-ai-gateway.5eafd38f966f2e12.json"
+      "sha256": "ab3238e215efe8efb2f6fb7a14787a293558acdc466017b02e26167f12cd22de",
+      "url": "vercel-ai-gateway.ab3238e215efe8ef.json"
     },
     {
       "id": "minimax",
@@ -162,8 +162,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "opencode",
-      "sha256": "17403b415e8cb4cfbdce9de1aa32b9bccc56969bbdd096a44dcb77cac0d07fa4",
-      "url": "opencode.17403b415e8cb4cf.json"
+      "sha256": "b9c9cdea9a2298586d81b9cc008b8c51725e1ee7ca14a85d7ef6ce7cef3fda57",
+      "url": "opencode.b9c9cdea9a229858.json"
     },
     {
       "id": "opencode-go",
@@ -177,13 +177,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "ad3d81b95fa88f60260a504b4544d4d357a32696654e8bc5f63e978110e9d197",
-      "url": "github-copilot.ad3d81b95fa88f60.json"
+      "sha256": "767de8149917b9c61e8fee0eb902520cc8cf32fc782f376da47cfd7bac77e56a",
+      "url": "github-copilot.767de8149917b9c6.json"
     },
     {
       "id": "amazon-bedrock",
-      "sha256": "b540d033de4ba32af680ac12864a36c8e38de5bf3844739ce468026c61dc3834",
-      "url": "amazon-bedrock.b540d033de4ba32a.json"
+      "sha256": "9c9c987100eeb75b70bb40898566d1be2375f2a9941f8c70ef4c5a4780093065",
+      "url": "amazon-bedrock.9c9c987100eeb75b.json"
     },
     {
       "id": "elevenlabs",
@@ -508,7 +508,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "coding": 8
       },
       "evidence": "independent",
-      "reference": "openai/gpt-6-astra"
+      "listPrice": {
+        "input": 10,
+        "output": 50,
+        "cacheRead": 1
+      }
     },
     "gpt-6-sol": {
       "name": "GPT-6 Sol",
@@ -520,11 +524,23 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     "gpt-6.1-sol": {
       "name": "GPT-6.1 Sol",
-      "reference": "openai/gpt-6.1-sol"
+      "listPrice": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1
+      }
     },
     "gpt-6.1-terra": {
       "name": "GPT-6.1 Terra",
       "reference": "openai/gpt-6.1-terra"
+    },
+    "gpt-6.2-astra": {
+      "name": "GPT-6.2 Astra",
+      "reference": "openai/gpt-6.2-astra"
+    },
+    "gpt-6.2-sol": {
+      "name": "GPT-6.2 Sol",
+      "reference": "openai/gpt-6.2-sol"
     },
     "gpt-oss-120b": {
       "name": "gpt-oss-120b",
@@ -1516,9 +1532,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "judgementApi": "openai-decisions",
   "models": [
     {
-      "id": "gpt-6-astra",
-      "name": "GPT-6 Astra",
-      "family": "gpt-6-astra",
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -1528,15 +1544,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1050000,
       "maxTokens": 128000,
       "cost": {
-        "input": 10,
-        "output": 50,
-        "cacheRead": 1,
-        "cacheWrite": 0
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
       },
       "grades": {
         "power": 9,
         "speed": 4,
-        "cost": 10
+        "speedBasis": "estimate",
+        "cost": 9
       },
       "tokenizerFamily": "openai-o200k",
       "capabilities": {
@@ -1562,11 +1579,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsToolSearch": true,
         "supportsExplicitPromptCacheMode": true
       },
-      "releasedAt": "2026-09-03",
-      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price",
-      "description": "GPT-6 Astra (3 Sep 2026): OpenAI's first GPT-6 model and a generational step above the GPT-5.6 line for the hardest reasoning, coding and agentic work. 1.05M-token context (922k of it input), 128k-token output cap, and reasoning effort from low through max that cannot be switched off. At $10/$50 per 1M tokens it is five times GPT-6 Sol, so route it at work that earns it. Rollout is phased and began with OpenAI's cybersecurity access programme, so an account outside it may not resolve the id yet.",
-      "docs": "https://developers.openai.com/api/docs/models/gpt-6-astra",
-      "knowledgeCutoff": "2026-04-30"
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price",
+      "description": "GPT-6.2 Astra (17 Nov 2026): OpenAI's frontier model for the hardest reasoning, coding, professional and scientific work, cheaper than GPT-6 Astra. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from low through max that cannot be switched off. $8/$40 per 1M tokens, double input and 1.5 times output above 272K prompt tokens. At four times GPT-6.2 Sol's price, route it at work that earns it.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+      "knowledgeCutoff": "2026-05-18"
     },
     {
       "id": "gpt-6-sol",
@@ -1621,7 +1638,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsExplicitPromptCacheMode": true
       },
       "releasedAt": "2026-09-22",
-      "tagline": "Workhorse GPT-6 for coding and everyday work",
+      "tagline": "The GPT-6 Sol that can switch thinking off",
       "description": "GPT-6 Sol (22 Sep 2026): built for complex coding and agentic workflows, bringing much of GPT-6 Astra's strengths into a faster, cheaper model. OpenAI reports about half as many mistakes as GPT-5.6 Sol, with stronger factual reliability and clearer communication. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $2/$10 per 1M tokens.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-sol",
       "knowledgeCutoff": "2026-04-20"
@@ -1748,9 +1765,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06-01"
     },
     {
-      "id": "gpt-6.1-sol",
-      "name": "GPT-6.1 Sol",
-      "family": "gpt-6.1-sol",
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
       "alias": "gpt",
       "recommended": true,
       "api": "openai-responses",
@@ -1800,11 +1817,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsToolSearch": true,
         "supportsExplicitPromptCacheMode": true
       },
-      "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1 for complex coding, at GPT-6 Sol's price",
-      "description": "GPT-6.1 Sol (29 Sep 2026): near-Astra performance for complex coding, computer use and professional work, at a lower cost than GPT-6 Astra. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from low through max; unlike GPT-6 Sol it cannot be switched to none. $2/$10 per 1M tokens, double input and 1.5 times output above 272K prompt tokens.",
-      "docs": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
-      "knowledgeCutoff": "2026-04-30"
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's go-to GPT-6.2 for coding and everyday work",
+      "description": "GPT-6.2 Sol (17 Nov 2026): OpenAI's go-to model for everyday work, from complex coding to agents at scale, nearly matching GPT-6.2 Astra on real coding changes at a quarter of its price. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from low through max; unlike GPT-6 Sol it cannot be switched to none. $2/$10 per 1M tokens, double input and 1.5 times output above 272K prompt tokens.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "knowledgeCutoff": "2026-06-01"
     },
     {
       "id": "gpt-image-2",
@@ -1838,9 +1855,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "gpt-5.4": "gpt-6-sol",
     "gpt-5.4-mini": "gpt-6-luna",
     "gpt-5.4-nano": "gpt-6-luna",
-    "gpt-5.4-pro": "gpt-6-astra",
+    "gpt-5.4-pro": "gpt-6.2-astra",
     "gpt-5.5": "gpt-6-sol",
-    "gpt-5.5-pro": "gpt-6-astra",
+    "gpt-5.5-pro": "gpt-6.2-astra",
+    "gpt-6-astra": "gpt-6.2-astra",
+    "gpt-6.1-sol": "gpt-6.2-sol",
     "gpt-image-1": "gpt-image-2",
     "gpt-5.6-sol": "gpt-6-sol",
     "gpt-5.6-terra": "gpt-6.1-terra",
@@ -2198,7 +2217,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsToolSearch": true
       },
       "releasedAt": "2026-09-03",
-      "tagline": "GPT-6 frontier tier on the ChatGPT subscription",
+      "tagline": "The first GPT-6 Astra, on the ChatGPT subscription",
       "description": "GPT-6 Astra (3 Sep 2026) on the ChatGPT subscription surface: OpenAI's first GPT-6 model, a generational step above the GPT-5.6 tiers for the hardest reasoning, coding and agentic work. Plan-gated: confirmed for Pro, Business and Enterprise plans, and OpenAI's own pages disagree on Plus. The rollout is phased over days, so an eligible account may not see it immediately. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-astra",
       "knowledgeCutoff": "2026-04-30"
@@ -2313,6 +2332,115 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "GPT-6 Luna (22 Sep 2026) on the ChatGPT subscription surface: OpenAI's most efficient model for focused, high-volume tasks, including summarisation, extraction and focused coding. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, and in the desktop app for Free and Go. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
       "knowledgeCutoff": "2026-05-18"
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
+      "api": "openai-codex-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 872000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 9,
+        "speed": 4,
+        "speedBasis": "estimate",
+        "cost": 0
+      },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "medium",
+        "default": "high"
+      },
+      "fast": {
+        "kind": "service-tier",
+        "tier": "priority"
+      },
+      "compat": {
+        "supportsToolSearch": true
+      },
+      "releasedAt": "2026-11-17",
+      "tagline": "GPT-6.2 frontier tier on the ChatGPT subscription",
+      "description": "GPT-6.2 Astra (17 Nov 2026) on the ChatGPT subscription surface: OpenAI's frontier model for the hardest reasoning, coding, professional and scientific work. On Plus, Pro, Enterprise and Edu plans in ChatGPT Work and Codex. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price; it draws on the plan fastest.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+      "knowledgeCutoff": "2026-05-18"
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
+      "api": "openai-codex-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 872000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "speedBasis": "estimate",
+        "cost": 0
+      },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "medium",
+        "default": "high",
+        "toggles": {
+          "verbosity": true
+        }
+      },
+      "fast": {
+        "kind": "service-tier",
+        "tier": "priority"
+      },
+      "compat": {
+        "supportsToolSearch": true
+      },
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's go-to GPT-6.2 for coding and everyday work",
+      "description": "GPT-6.2 Sol (17 Nov 2026) on the ChatGPT subscription surface: OpenAI's go-to model for everyday coding, writing and multistep work, nearly matching GPT-6.2 Astra on real coding changes, and it completes more tasks on the same plan than GPT-6.1 Sol. On Plus, Pro, Enterprise and Edu plans in ChatGPT Work and Codex. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "knowledgeCutoff": "2026-06-01"
     },
     {
       "id": "gpt-image-2",
@@ -5382,9 +5510,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06-01"
     },
     {
-      "id": "openai-gpt-61-sol",
-      "name": "GPT-6.1 Sol",
-      "family": "gpt-6.1-sol",
+      "id": "openai-gpt-62-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -5420,11 +5548,56 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "medium",
         "note": "Effort is reasoning_effort low, medium or high; thinking cannot be switched off."
       },
-      "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1, through Venice",
-      "description": "GPT-6.1 Sol on Venice: OpenAI's near-Astra model for complex coding, computer use and professional work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2/$10 per 1M tokens, $0.10 cache reads; requests above 272K input tokens are billed at $4/$15. Thinking cannot be switched off.",
-      "docs": "https://venice.ai/models/openai-gpt-61-sol",
-      "knowledgeCutoff": "2026-04-30"
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's everyday GPT-6.2 for coding and agents, through Venice",
+      "description": "GPT-6.2 Sol on Venice: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, writing and multistep agent work, the successor to GPT-6.1 Sol, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $2/$10 per 1M tokens, $0.10 cache reads; requests above 272K input tokens are billed at $4/$15. Thinking cannot be switched off.",
+      "docs": "https://venice.ai/models/openai-gpt-62-sol",
+      "knowledgeCutoff": "2026-06-01"
+    },
+    {
+      "id": "openai-gpt-62-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "grades": {
+        "power": 9,
+        "speed": 4,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "venice-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "medium",
+        "note": "Effort is reasoning_effort low, medium or high; it always thinks."
+      },
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price, through Venice",
+      "description": "GPT-6.2 Astra on Venice: OpenAI's frontier GPT-6.2 model for the hardest reasoning, coding, professional and scientific work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. At four times GPT-6.2 Sol's price, route it at work that earns it. $8/$40 per 1M tokens, $0.40 cache reads; requests above 272K input tokens are billed at $16/$60.",
+      "docs": "https://venice.ai/models/openai-gpt-62-astra",
+      "knowledgeCutoff": "2026-05-18"
     },
     {
       "id": "z-ai-glm-5-3-flash",
@@ -5646,6 +5819,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-sonnet-4-5": "claude-sonnet-5-5",
     "claude-sonnet-4-6": "claude-sonnet-5-5",
     "openai-gpt-54": "openai-gpt-6-sol",
+    "openai-gpt-61-sol": "openai-gpt-62-sol",
     "openai-gpt-4o-2024-11-20": "openai-gpt-6-luna",
     "openai-gpt-4o-mini-2024-07-18": "openai-gpt-6-luna",
     "zai-org-glm-4.6": "z-ai-glm-5-3-flash",
@@ -8254,9 +8428,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06-01"
     },
     {
-      "id": "openai/gpt-6.1-sol",
-      "name": "GPT-6.1 Sol",
-      "family": "gpt-6.1-sol",
+      "id": "openai/gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -8292,11 +8466,56 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "medium",
         "note": "Effort is low, medium or high on OpenRouter; thinking cannot be switched off."
       },
-      "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1, through OpenRouter",
-      "description": "GPT-6.1 Sol through OpenRouter: OpenAI's near-Astra model for complex coding, computer use and professional work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes. Thinking cannot be switched off.",
-      "docs": "https://openrouter.ai/openai/gpt-6.1-sol",
-      "knowledgeCutoff": "2026-04-30"
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's everyday GPT-6.2 for coding and agents, through OpenRouter",
+      "description": "GPT-6.2 Sol through OpenRouter: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, writing and multistep agent work, the successor to GPT-6.1 Sol, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes. Thinking cannot be switched off.",
+      "docs": "https://openrouter.ai/openai/gpt-6.2-sol",
+      "knowledgeCutoff": "2026-06-01"
+    },
+    {
+      "id": "openai/gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "grades": {
+        "power": 9,
+        "speed": 4,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "openrouter-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "medium",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter."
+      },
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price, through OpenRouter",
+      "description": "GPT-6.2 Astra through OpenRouter: OpenAI's frontier GPT-6.2 model for the hardest reasoning, coding, professional and scientific work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. At four times GPT-6.2 Sol's price, route it at work that earns it. $8/$40 per 1M tokens, $0.40 cache reads, $10 cache writes.",
+      "docs": "https://openrouter.ai/openai/gpt-6.2-astra",
+      "knowledgeCutoff": "2026-05-18"
     },
     {
       "id": "google/gemini-3.8-flash",
@@ -9088,7 +9307,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   ],
   "superseded": {
     "auto": "anthropic/claude-opus-5.5",
-    "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5"
+    "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
+    "openai/gpt-6.1-sol": "openai/gpt-6.2-sol"
   },
   "removed": [],
   "disabled": []
@@ -9413,6 +9633,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-sonnet-4-5": "claude-sonnet-5-5",
     "claude-sonnet-4-6": "claude-sonnet-5-5",
     "claude-fable-5": "claude-fable-5-2",
+    "claude-fable-5-1": "claude-fable-5-2",
     "claude-sonnet-4-0": "claude-sonnet-5-5",
     "claude-sonnet-4-1": "claude-sonnet-5-5",
     "claude-haiku-4-5": "claude-haiku-5-5",
@@ -10349,9 +10570,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06-01"
     },
     {
-      "id": "openai/gpt-6.1-sol",
-      "name": "GPT-6.1 Sol",
-      "family": "gpt-6.1-sol",
+      "id": "openai/gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -10387,16 +10608,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "medium",
         "note": "Effort is low, medium or high on Vercel; thinking cannot be switched off."
       },
-      "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1, through Vercel",
-      "description": "GPT-6.1 Sol through Vercel AI Gateway: OpenAI's near-Astra model for complex coding, computer use and professional work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes. Thinking cannot be switched off.",
-      "docs": "https://vercel.com/ai-gateway/models/gpt-6.1-sol",
-      "knowledgeCutoff": "2026-04-30"
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's everyday GPT-6.2 for coding and agents, through Vercel",
+      "description": "GPT-6.2 Sol through Vercel AI Gateway: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, writing and multistep agent work, the successor to GPT-6.1 Sol, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes. Thinking cannot be switched off.",
+      "docs": "https://vercel.com/ai-gateway/models/gpt-6.2-sol",
+      "knowledgeCutoff": "2026-06-01"
     },
     {
-      "id": "openai/gpt-6-astra",
-      "name": "GPT-6 Astra",
-      "family": "gpt-6-astra",
+      "id": "openai/gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -10406,15 +10627,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1050000,
       "maxTokens": 128000,
       "cost": {
-        "input": 10,
-        "output": 50,
-        "cacheRead": 1,
-        "cacheWrite": 12.5
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
       },
       "grades": {
         "power": 9,
         "speed": 4,
-        "cost": 10
+        "speedBasis": "estimate",
+        "cost": 9
       },
       "tokenizerFamily": "vercel-openai-o200k",
       "capabilities": {
@@ -10431,11 +10653,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "medium",
         "note": "Always thinks; effort is low, medium or high on Vercel."
       },
-      "releasedAt": "2026-09-03",
-      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Vercel",
-      "description": "GPT-6 Astra through Vercel AI Gateway: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens, $1 cache reads.",
-      "docs": "https://vercel.com/ai-gateway/models/gpt-6-astra",
-      "knowledgeCutoff": "2026-04-30"
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price, through Vercel",
+      "description": "GPT-6.2 Astra through Vercel AI Gateway: OpenAI's frontier GPT-6.2 model for the hardest reasoning, coding, professional and scientific work, the successor to GPT-6 Astra at a lower price, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. At four times GPT-6.2 Sol's price, route it at work that earns it. $8/$40 per 1M tokens, $0.40 cache reads, $10 cache writes.",
+      "docs": "https://vercel.com/ai-gateway/models/gpt-6.2-astra",
+      "knowledgeCutoff": "2026-05-18"
     },
     {
       "id": "google/gemini-3.8-flash",
@@ -10901,6 +11123,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "anthropic/claude-opus-4.8": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-5": "anthropic/claude-opus-5.5",
     "anthropic/claude-fable-5": "anthropic/claude-fable-5.2",
+    "anthropic/claude-fable-5.1": "anthropic/claude-fable-5.2",
     "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
     "anthropic/claude-sonnet-4": "anthropic/claude-sonnet-5.5",
     "anthropic/claude-sonnet-4.5": "anthropic/claude-sonnet-5.5",
@@ -10912,8 +11135,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "openai/gpt-5.4-mini": "openai/gpt-6-luna",
     "openai/gpt-5.4-nano": "openai/gpt-6-luna",
     "openai/gpt-5.6-luna": "openai/gpt-6-luna",
-    "openai/gpt-5.4-pro": "openai/gpt-6-astra",
-    "openai/gpt-5.5-pro": "openai/gpt-6-astra",
+    "openai/gpt-5.4-pro": "openai/gpt-6.2-astra",
+    "openai/gpt-5.5-pro": "openai/gpt-6.2-astra",
+    "openai/gpt-6-astra": "openai/gpt-6.2-astra",
+    "openai/gpt-6.1-sol": "openai/gpt-6.2-sol",
     "google/gemini-3.7-flash": "google/gemini-3.8-flash",
     "google/gemini-3.6-flash": "google/gemini-3.8-flash",
     "google/gemini-3.5-flash": "google/gemini-3.8-flash"
@@ -11730,9 +11955,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-05-18"
     },
     {
-      "id": "gpt-6.1-sol",
-      "name": "GPT-6.1 Sol",
-      "family": "gpt-6.1-sol",
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -11769,15 +11994,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "medium",
         "default": "high"
       },
-      "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1, through Zen",
-      "description": "GPT-6.1 Sol through OpenCode Zen: OpenAI's near-Astra model for complex coding, computer use and professional work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens up to 272K tokens, double input above. Thinking cannot be switched off.",
-      "knowledgeCutoff": "2026-04-30"
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's everyday GPT-6.2 for coding and agents, through Zen",
+      "description": "GPT-6.2 Sol through OpenCode Zen: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, writing and multistep agent work, the successor to GPT-6.1 Sol, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $2/$10 per 1M tokens up to 272K tokens, double input above. Thinking cannot be switched off.",
+      "knowledgeCutoff": "2026-06-01"
     },
     {
-      "id": "gpt-6-astra",
-      "name": "GPT-6 Astra",
-      "family": "gpt-6-astra",
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -11787,15 +12012,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1050000,
       "maxTokens": 128000,
       "cost": {
-        "input": 10,
-        "output": 50,
-        "cacheRead": 1,
-        "cacheWrite": 12.5
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
       },
       "grades": {
         "power": 9,
         "speed": 4,
-        "cost": 10
+        "speedBasis": "estimate",
+        "cost": 9
       },
       "tokenizerFamily": "opencode-openai-o200k",
       "capabilities": {
@@ -11814,10 +12040,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Always thinks; reasoning cannot be switched off."
       },
-      "releasedAt": "2026-09-03",
-      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's price, through Zen",
-      "description": "GPT-6 Astra through OpenCode Zen: OpenAI's frontier GPT-6 model for the hardest reasoning, coding and agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. At five times GPT-6 Sol's price, route it at work that earns it. $10/$50 per 1M tokens up to 272K tokens.",
-      "knowledgeCutoff": "2026-04-30"
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's price, through Zen",
+      "description": "GPT-6.2 Astra through OpenCode Zen: OpenAI's frontier GPT-6.2 model for the hardest reasoning, coding, professional and scientific work, the successor to GPT-6 Astra at a lower price, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. At four times GPT-6.2 Sol's price, route it at work that earns it. $8/$40 per 1M tokens up to 272K tokens.",
+      "knowledgeCutoff": "2026-05-18"
     },
     {
       "id": "gemini-3.8-flash",
@@ -12085,6 +12311,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
     "claude-fable-5": "claude-fable-5-2",
+    "claude-fable-5-1": "claude-fable-5-2",
     "claude-sonnet-4": "claude-sonnet-5",
     "claude-sonnet-4-5": "claude-sonnet-5",
     "claude-sonnet-4-6": "claude-sonnet-5",
@@ -12095,8 +12322,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "gpt-5.4-mini": "gpt-6-luna",
     "gpt-5.4-nano": "gpt-6-luna",
     "gpt-5.6-luna": "gpt-6-luna",
-    "gpt-5.4-pro": "gpt-6-astra",
-    "gpt-5.5-pro": "gpt-6-astra",
+    "gpt-5.4-pro": "gpt-6.2-astra",
+    "gpt-5.5-pro": "gpt-6.2-astra",
+    "gpt-6-astra": "gpt-6.2-astra",
+    "gpt-6.1-sol": "gpt-6.2-sol",
     "gemini-3.5-flash": "gemini-3.8-flash",
     "gemini-3.6-flash": "gemini-3.8-flash",
     "gemini-3.7-flash": "gemini-3.8-flash",
@@ -13056,8 +13285,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "medium"
       },
       "releasedAt": "2026-09-03",
-      "tagline": "OpenAI's GPT-6 frontier tier, at 5x GPT-6 Sol's rate",
-      "description": "GPT-6 Astra on GitHub Copilot: OpenAI's frontier GPT-6 model for the hardest long-horizon coding and agentic work. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, five times GPT-6 Sol, so route it at work that earns it.",
+      "tagline": "The first GPT-6 Astra, at 5x GPT-6 Sol's rate",
+      "description": "GPT-6 Astra on GitHub Copilot: OpenAI's first GPT-6 Astra, for long-horizon coding and agentic work. Draws your plan's AI credits at $10/$50 per 1M tokens in/out, five times GPT-6 Sol. GPT-6.2 Astra is newer and draws less, at $8/$40.",
       "knowledgeCutoff": "2026-04-30"
     },
     {
@@ -13183,8 +13412,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "medium"
       },
       "releasedAt": "2026-09-29",
-      "tagline": "Near-Astra GPT-6.1 for coding, on your Copilot plan",
-      "description": "GPT-6.1 Sol on GitHub Copilot: OpenAI's near-Astra model for complex coding, computer use and professional work. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, the same as GPT-6 Sol. Thinking cannot be switched off.",
+      "tagline": "The previous Sol, GPT-6.1, on your Copilot plan",
+      "description": "GPT-6.1 Sol on GitHub Copilot: OpenAI's GPT-6.1 model for complex coding, computer use and professional work. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, the same as GPT-6 Sol and GPT-6.2 Sol, which is the newer Sol. Thinking cannot be switched off.",
       "knowledgeCutoff": "2026-04-30"
     },
     {
@@ -13228,6 +13457,92 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "releasedAt": "2026-10-26",
       "tagline": "OpenAI's fast GPT-6.1, on your Copilot plan",
       "description": "GPT-6.1 Terra on GitHub Copilot: a fast, efficient OpenAI model for visual reasoning, precise computer use and clear, natural writing. Draws your plan's AI credits at $1/$5 per 1M tokens in/out, half of GPT-6 Sol.",
+      "knowledgeCutoff": "2026-06-01"
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6.2-astra",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": {
+        "input": 8,
+        "output": 40,
+        "cacheRead": 0.4,
+        "cacheWrite": 10
+      },
+      "grades": {
+        "power": 9,
+        "speed": 4,
+        "speedBasis": "estimate",
+        "cost": 9
+      },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "medium"
+      },
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's GPT-6.2 frontier tier, at 4x GPT-6.2 Sol's rate",
+      "description": "GPT-6.2 Astra on GitHub Copilot: OpenAI's frontier GPT-6.2 model for the hardest coding, code review and agentic work, on Copilot Pro+, Max, Business and Enterprise. Draws your plan's AI credits at $8/$40 per 1M tokens in/out, less than GPT-6 Astra and four times GPT-6.2 Sol, so route it at work that earns it.",
+      "knowledgeCutoff": "2026-05-18"
+    },
+    {
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6.2-sol",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.1,
+        "cacheWrite": 2.5
+      },
+      "grades": {
+        "power": 8,
+        "speed": 5,
+        "speedBasis": "estimate",
+        "cost": 7
+      },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "medium"
+      },
+      "releasedAt": "2026-11-17",
+      "tagline": "OpenAI's everyday GPT-6.2 for coding, on your Copilot plan",
+      "description": "GPT-6.2 Sol on GitHub Copilot: OpenAI's efficient, versatile GPT-6.2 model for everyday coding, code review and agent work, on Copilot Pro+, Max, Business and Enterprise. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, the same as GPT-6.1 Sol. Thinking cannot be switched off.",
       "knowledgeCutoff": "2026-06-01"
     },
     {
@@ -14193,7 +14508,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "global.anthropic.claude-sonnet-4-6": "global.anthropic.claude-sonnet-5-5",
     "global.anthropic.claude-sonnet-5": "global.anthropic.claude-sonnet-5-5",
     "global.anthropic.claude-haiku-4-5-20251001-v1:0": "global.anthropic.claude-haiku-5-5",
-    "global.anthropic.claude-fable-5": "global.anthropic.claude-fable-5-2"
+    "global.anthropic.claude-fable-5": "global.anthropic.claude-fable-5-2",
+    "global.anthropic.claude-fable-5-1": "global.anthropic.claude-fable-5-2"
   },
   "removed": [],
   "disabled": []
