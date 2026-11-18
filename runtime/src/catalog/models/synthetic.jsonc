@@ -104,8 +104,8 @@
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's open-weight flagship, on Synthetic",
-      "description": "Kimi K3 on Synthetic: Moonshot AI's open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads.",
+      "tagline": "Moonshot's previous open-weight flagship, on Synthetic",
+      "description": "Kimi K3 on Synthetic: Moonshot AI's previous open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads.",
     },
     // Z.ai's cheap, strong GLM, which Z.ai's own benchmarks put above GLM-5.2 (zai.jsonc). Z.ai's default effort is
     // max (zai.jsonc).

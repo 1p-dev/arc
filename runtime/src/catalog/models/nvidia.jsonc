@@ -200,7 +200,7 @@
         "note": "Always thinks, at the endpoint's default effort.",
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 2.8T multimodal flagship, free trial",
+      "tagline": "Moonshot's previous 2.8T multimodal flagship, free trial",
       "description": "Kimi K3 (16 Jul 2026) on NVIDIA: Moonshot AI's 2.8T-parameter multimodal mixture-of-experts for long-horizon coding and agentic tool use, with a 1M-token context and always-on thinking. Free on NVIDIA's trial API.",
       "docs": "https://build.nvidia.com/moonshotai/kimi-k3",
     },

@@ -20,6 +20,15 @@
 // thinking". So `off` is offered only on kimi-for-coding, where it is the same model without thinking; on the K3 and
 // HighSpeed rows it would be a silent model swap, and on the K3.1 Pro rows a refusal. Kimi Code publishes no output cap
 // for any row, and says nothing on sampling parameters.
+// What reaches Kimi (not yet probed live): these rows have no request shaper, so pi-ai writes Anthropic budget thinking
+// for a level (low 2048 tokens; high and max both 16384, pi-ai holding max to high), and Kimi documents its mapping for
+// effort values only, so whether low, high and max differ on this wire is unproven. A one-shot completion sent with no
+// level at all goes as `thinking: {type: "disabled"}` (pi-ai's streamSimple): served by K2.8 Preview without thinking
+// on the K3, K2.8 and K2.7 rows, refused with a 400 on the K3.1 Pro rows. Chat turns, compaction and helper chats always
+// send a level, the protocol proxies send no thinking field without one, and the account Test, which sends none, picks
+// kimi-for-coding (the oldest id), so that refusal is limited to such a completion (a title route's fallback, a caller
+// naming the model with no level). The runtime fix is to drop `disabled` on a row with no `off`, as
+// moonshot-stream-wrappers.ts does for the Kimi API.
 {
   "provider": "kimi",
   // The provider's own pages, read 2026-09-25 (research/l9-links.md). Kimi Code runs two services with separate
@@ -41,7 +50,7 @@
     "dataUse": "https://www.kimi.ai/user/agreement/userPrivacy?version=v2",
     "modelsEndpoint": { "url": "https://api.kimi.ai/coding/v1/models", "auth": "key" },
   },
-  // Billing: the quota and Extra Usage wording is from www.kimi.com/code/docs (verified 2026-08-12, above).
+  // Billing: the quota and Extra Usage wording is from www.kimi.com/code/docs (verified 2026-08-12).
   "account": {
     // https://www.kimi.com/en/help/kimi-code/membership-guide (read 2026-09-24): "Kimi Code is an AI programming service
     // for coding scenarios"; its benefits "can be used in mainstream Coding Agents, such as Claude Code, Roo Code, and
@@ -74,7 +83,7 @@
     // plan rows (the smaller window wins, selectProviderTestModel in canon/test-model.ts) to kimi-for-coding-highspeed,
     // which needs a Pro or Allegretto plan, so the Test could fail on Plus, Andante and Moderato accounts. Raise it once
     // the Test's pick no longer turns on the window, or on the operator's word. Output: Kimi publishes no cap for K2.8
-    // Preview; 32768 is the cap this id served as K2.7 Code, and the move needed "no configuration changes".
+    // Preview, so the row keeps 32768, the cap it carried as K2.7 Code.
     {
       "id": "kimi-for-coding",
       "name": "Kimi for Coding",

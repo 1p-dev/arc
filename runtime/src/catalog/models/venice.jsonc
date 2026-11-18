@@ -96,8 +96,8 @@
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship, run privately by Venice",
-      "description": "Kimi K3 on Venice: Moonshot AI's open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Private: Venice runs it on its own inference and does not log it. $3.75/$18.75 per 1M tokens, $0.375 cache reads.",
+      "tagline": "Moonshot's previous 1M-context flagship, run privately by Venice",
+      "description": "Kimi K3 on Venice: Moonshot AI's previous open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Private: Venice runs it on its own inference and does not log it. $3.75/$18.75 per 1M tokens, $0.375 cache reads.",
       "docs": "https://venice.ai/models/kimi-k3",
     },
     // Anonymized: proxied to Anthropic. Venice's price is 1.2x Anthropic's own $4/$20.

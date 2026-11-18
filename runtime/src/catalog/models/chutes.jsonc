@@ -97,8 +97,8 @@
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship in a confidential enclave",
-      "description": "Kimi K3 on Chutes: Moonshot AI's open-weight flagship with a 1M-token context, image and video input and 65K output, run in a trusted execution environment. One of Chutes' two featured models. $3/$15 per 1M tokens, $0.30 cached.",
+      "tagline": "Moonshot's previous 1M-context flagship in a confidential enclave",
+      "description": "Kimi K3 on Chutes: Moonshot AI's previous open-weight flagship with a 1M-token context, image and video input and 65K output, run in a trusted execution environment. One of Chutes' two featured models. $3/$15 per 1M tokens, $0.30 cached.",
       "docs": "https://chutes.ai/app/chute/0bb5d4c2-b5da-587d-b88e-62b4839028ec",
     },
     {

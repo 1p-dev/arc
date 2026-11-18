@@ -513,8 +513,8 @@
       "forcedToolChoice": false,
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's open-weight flagship: 1M context, vision, reasoning",
-      "description": "Kimi K3 on Amazon Bedrock, through the Global cross-Region inference profile: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context, for long-running coding and knowledge work. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3/$15 per 1M tokens.",
+      "tagline": "Moonshot's previous open-weight flagship: 1M context, vision, reasoning",
+      "description": "Kimi K3 on Amazon Bedrock, through the Global cross-Region inference profile: Moonshot AI's previous 2.8T-parameter open-weight flagship with native vision and a 1M-token context, for long-running coding and knowledge work. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3/$15 per 1M tokens.",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html",
     },
     // Kimi K3 through the US Geo cross-Region inference profile, us.moonshotai.kimi-k3 (operator, 2026-10-19). The
@@ -599,8 +599,8 @@
       // As on the Global row: Converse's ToolChoice reference names `tool` only for Claude 3 and Nova.
       "forcedToolChoice": false,
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's open-weight flagship, kept in Bedrock's US geography",
-      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. This profile caches prompts on its own: most of a new prompt is billed as a cache write ($4.125 per 1M tokens), and most of one sent again soon after, as a cache read ($0.33 per 1M).",
+      "tagline": "Moonshot's previous open-weight flagship, kept in Bedrock's US geography",
+      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's previous 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. This profile caches prompts on its own: most of a new prompt is billed as a cache write ($4.125 per 1M tokens), and most of one sent again soon after, as a cache read ($0.33 per 1M).",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html",
     },
     // https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-2-lite.html (read 2026-10-15): Nova 2

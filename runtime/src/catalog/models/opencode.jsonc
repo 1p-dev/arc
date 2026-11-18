@@ -409,8 +409,8 @@
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship, through Zen",
-      "description": "Kimi K3 through OpenCode Zen: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. $3/$15 per 1M tokens, $0.30 cache reads.",
+      "tagline": "Moonshot's previous 1M-context flagship, through Zen",
+      "description": "Kimi K3 through OpenCode Zen: Moonshot's previous open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. $3/$15 per 1M tokens, $0.30 cache reads.",
     },
     // Open, on Chat Completions. $1.40/$4.40, cache reads $0.26, Z.ai's own list price (zai.jsonc). 1M context, 131K
     // output (models.dev). Effort low, high and max (models.dev), with max as Z.ai's default (zai.jsonc).

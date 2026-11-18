@@ -498,8 +498,8 @@
       "params": { "providerOptions": { "gateway": { "order": ["moonshotai"] } } },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship, from Moonshot via Vercel",
-      "description": "Kimi K3 through Vercel AI Gateway, routed to Moonshot AI's own endpoint: the open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price.",
+      "tagline": "Moonshot's previous 1M-context flagship, from Moonshot via Vercel",
+      "description": "Kimi K3 through Vercel AI Gateway, routed to Moonshot AI's own endpoint: the previous open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price.",
       "docs": "https://vercel.com/ai-gateway/models/kimi-k3",
     },
     // Open: pinned to Z.ai's own endpoint (`zai`), at its price, which is Z.ai's list price (zai.jsonc). That endpoint

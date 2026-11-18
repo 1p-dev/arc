@@ -94,8 +94,8 @@
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship on Together",
-      "description": "Kimi K3 on Together: Moonshot AI's 2.8T-parameter open-weight flagship with a 1M-token context and vision, built for long-horizon coding, knowledge work and deep reasoning. Together's recommended pick for chat and reasoning. $3/$15 per 1M tokens, $0.30 cached, flat across the window.",
+      "tagline": "Moonshot's previous 1M-context flagship on Together",
+      "description": "Kimi K3 on Together: Moonshot AI's previous 2.8T-parameter open-weight flagship with a 1M-token context and vision, built for long-horizon coding, knowledge work and deep reasoning. Together's recommended pick for chat and reasoning. $3/$15 per 1M tokens, $0.30 cached, flat across the window.",
       "docs": "https://www.together.ai/models/kimi-k3",
     },
     // Together's recommended pick for coding agents. https://docs.together.ai/docs/glm-5.3-quickstart: "Thinking

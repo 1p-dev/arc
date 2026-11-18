@@ -124,8 +124,8 @@
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship on the Go plan",
-      "description": "Kimi K3 on OpenCode Go: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. Covered by the Go subscription, with a $15 monthly limit (about 490 requests a month).",
+      "tagline": "Moonshot's previous 1M-context flagship on the Go plan",
+      "description": "Kimi K3 on OpenCode Go: Moonshot's previous open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. Covered by the Go subscription, with a $15 monthly limit (about 490 requests a month).",
     },
     // 1M context, 131K output (models.dev). $15 monthly limit, about 1,080 requests a month. Effort low, high and max
     // (models.dev), with max as Z.ai's default (zai.jsonc).

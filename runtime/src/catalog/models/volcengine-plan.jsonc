@@ -414,9 +414,9 @@
       "contextWindow": 1024000,
       "maxTokens": 1024000,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.8 Preview reasoning (no effort label)
-      // index 25.8 (a sibling); speed 1 at its own default, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort
-      // label) timing).
+      // Grades are its sibling Kimi K2.7 Code's Artificial Analysis readings (v4.3.2, 2026-09-24): power 5, reasoning
+      // (no effort label) index 25.8; speed 1 at its own default, 46.55 s for 500 tokens on Kimi. Artificial Analysis
+      // lists no K2.8 Preview (https://artificialanalysis.ai/providers/kimi, read 2026-11-18).
       "grades": { "power": 5, "speed": 1 },
       "tokenizerFamily": "kimi-k2.8-preview",
       "capabilities": { "agentic": "native" },
@@ -457,8 +457,8 @@
       },
       // The model's public release, as the other providers' rows of the family record it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's K3 flagship, heavy on plan quota",
-      "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only.",
+      "tagline": "Moonshot's previous flagship, heavy on plan quota",
+      "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's previous flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only.",
     },
   ],
   "superseded": {

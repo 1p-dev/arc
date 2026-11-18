@@ -12,7 +12,7 @@
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
   "revision": 221,
-  "news": "## Kimi Code\\n\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed** are now on Kimi Code. HighSpeed needs a Pro or Allegretto plan or higher.\\n- **Kimi for Coding**, the Kimi Code default, now runs **Kimi K2.8 Preview** in place of Kimi K2.7 Code.",
+  "news": "## Kimi Code\\n\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed** are now on Kimi Code. K3.1 Pro needs a Plus or Moderato plan or higher, and HighSpeed a Pro or Allegretto plan or higher.\\n- **Kimi for Coding**, the Kimi Code default, now runs **Kimi K2.8 Preview** in place of Kimi K2.7 Code.",
   "newsHistory": [
     {
       "revision": 219,
@@ -86,8 +86,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "a208628f4dd86324e3bb928d1ff8d70421da29744fedb32cfa0c0b25edd2cd86",
-      "url": "venice.a208628f4dd86324.json"
+      "sha256": "a61136666646c371391ad544ed1af908450fc29b67c2aabf3dbf72217953f0f9",
+      "url": "venice.a61136666646c371.json"
     },
     {
       "id": "xiaomi",
@@ -101,13 +101,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "together",
-      "sha256": "9d7ec8e5954a8a3ff8791e0a40ade8e66718cbdcdb04750935866f29dc61ae4a",
-      "url": "together.9d7ec8e5954a8a3f.json"
+      "sha256": "01ede3c10e2f16d21e82962efe2b56d31901f56d0f08dda1583ab5a20f8799b2",
+      "url": "together.01ede3c10e2f16d2.json"
     },
     {
       "id": "chutes",
-      "sha256": "a308148116df7604406e4e926f3c57e23d4dbb19bbc7d59d15f2e7e3c4900c7e",
-      "url": "chutes.a308148116df7604.json"
+      "sha256": "eb50247661a2f2a80772d32262e0a624565d356601f2d20895f886fba26e1212",
+      "url": "chutes.eb50247661a2f2a8.json"
     },
     {
       "id": "mistral",
@@ -131,13 +131,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "nvidia",
-      "sha256": "73d37a942322e395a8da2c39f2e8f22e720fc8172da7228e9dc2da3757d3cad7",
-      "url": "nvidia.73d37a942322e395.json"
+      "sha256": "ec54885b00b84362281146b5e0ec8d2d3bd6ecbbfd84719464a056e2ffb28af0",
+      "url": "nvidia.ec54885b00b84362.json"
     },
     {
       "id": "openrouter",
-      "sha256": "8a204517eb29703515ba1e211ed04e9d572ea1a64a268a39379c090105f51d17",
-      "url": "openrouter.8a204517eb297035.json"
+      "sha256": "96e777135dce7b34442c9493b91b48ce6dea15998439a68d5c8b88d147a28f28",
+      "url": "openrouter.96e777135dce7b34.json"
     },
     {
       "id": "anthropic-vertex",
@@ -146,13 +146,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "volcengine-plan",
-      "sha256": "9fefdf6e57ce6c7902ab735bbc4b02ea4a717fdf7cd5e7d019d01dd77ef5a450",
-      "url": "volcengine-plan.9fefdf6e57ce6c79.json"
+      "sha256": "904b6f14e857694db9240515e2a2d81dbe876c03e39e1977576549a364c9193c",
+      "url": "volcengine-plan.904b6f14e857694d.json"
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "ab3238e215efe8efb2f6fb7a14787a293558acdc466017b02e26167f12cd22de",
-      "url": "vercel-ai-gateway.ab3238e215efe8ef.json"
+      "sha256": "4066e49367039652e7f12436c87e43b3957a205ef9647196fa3ef9de9a4d8547",
+      "url": "vercel-ai-gateway.4066e49367039652.json"
     },
     {
       "id": "minimax",
@@ -171,28 +171,28 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "opencode",
-      "sha256": "b9c9cdea9a2298586d81b9cc008b8c51725e1ee7ca14a85d7ef6ce7cef3fda57",
-      "url": "opencode.b9c9cdea9a229858.json"
+      "sha256": "4fb70177825a9b8d4c825f76c9d821551c60963b98674960bd0dabd9fc348694",
+      "url": "opencode.4fb70177825a9b8d.json"
     },
     {
       "id": "opencode-go",
-      "sha256": "bda7d95778410ad264b908a785046d11005742a1f20ae277b607caaa5b3bb6ae",
-      "url": "opencode-go.bda7d95778410ad2.json"
+      "sha256": "aec082e111c7cdf695cc6b57754496e0e004279d1f28fb34d9314c5f700f3025",
+      "url": "opencode-go.aec082e111c7cdf6.json"
     },
     {
       "id": "huggingface",
-      "sha256": "25bffc0829729d5f27969d4cb7840bc646d3bc954e36c31b85f0cd7e7c89c785",
-      "url": "huggingface.25bffc0829729d5f.json"
+      "sha256": "bf7edf52380ea6fe16a73136bc3f75da755fd4e9ca0a71803afac8e1ff5aac1e",
+      "url": "huggingface.bf7edf52380ea6fe.json"
     },
     {
       "id": "github-copilot",
-      "sha256": "767de8149917b9c61e8fee0eb902520cc8cf32fc782f376da47cfd7bac77e56a",
-      "url": "github-copilot.767de8149917b9c6.json"
+      "sha256": "3f65882fd177f1a8091b6eb26397dcb45c79d4eb6bab74fe49b8502503101c9a",
+      "url": "github-copilot.3f65882fd177f1a8.json"
     },
     {
       "id": "amazon-bedrock",
-      "sha256": "9c9c987100eeb75b70bb40898566d1be2375f2a9941f8c70ef4c5a4780093065",
-      "url": "amazon-bedrock.9c9c987100eeb75b.json"
+      "sha256": "0f94c4d886f20b34c21c405776bf701eec96035c981544df3ca2235e3fd19e46",
+      "url": "amazon-bedrock.0f94c4d886f20b34.json"
     },
     {
       "id": "elevenlabs",
@@ -216,13 +216,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "synthetic",
-      "sha256": "2bd33871ddedf8e53ab4da1d9f8dd5efe7c13aab84cbb533a57b978426ddb45c",
-      "url": "synthetic.2bd33871ddedf8e5.json"
+      "sha256": "c91652108d716a9e7bf844763c57d071b3d2dc1ed965d07544677bea61cac172",
+      "url": "synthetic.c91652108d716a9e.json"
     },
     {
       "id": "perplexity",
-      "sha256": "c822510edf244634c6cecbaecd2f24711e6716c848b3ac2af63d8bbec8c86110",
-      "url": "perplexity.c822510edf244634.json"
+      "sha256": "afaa30d320c52081bb4ad942ca8ed85cdaf618ef246a1bb2756776bcfccc5d93",
+      "url": "perplexity.afaa30d320c52081.json"
     },
     {
       "id": "brave",
@@ -5334,8 +5334,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low or high. Venice's own default is max."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship, run privately by Venice",
-      "description": "Kimi K3 on Venice: Moonshot AI's open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Private: Venice runs it on its own inference and does not log it. $3.75/$18.75 per 1M tokens, $0.375 cache reads.",
+      "tagline": "Moonshot's previous 1M-context flagship, run privately by Venice",
+      "description": "Kimi K3 on Venice: Moonshot AI's previous open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Private: Venice runs it on its own inference and does not log it. $3.75/$18.75 per 1M tokens, $0.375 cache reads.",
       "docs": "https://venice.ai/models/kimi-k3"
     },
     {
@@ -6306,8 +6306,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "On thinks at Kimi K3's own default depth (max); off skips thinking."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship on Together",
-      "description": "Kimi K3 on Together: Moonshot AI's 2.8T-parameter open-weight flagship with a 1M-token context and vision, built for long-horizon coding, knowledge work and deep reasoning. Together's recommended pick for chat and reasoning. $3/$15 per 1M tokens, $0.30 cached, flat across the window.",
+      "tagline": "Moonshot's previous 1M-context flagship on Together",
+      "description": "Kimi K3 on Together: Moonshot AI's previous 2.8T-parameter open-weight flagship with a 1M-token context and vision, built for long-horizon coding, knowledge work and deep reasoning. Together's recommended pick for chat and reasoning. $3/$15 per 1M tokens, $0.30 cached, flat across the window.",
       "docs": "https://www.together.ai/models/kimi-k3"
     },
     {
@@ -6607,8 +6607,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Chutes documents no reasoning control; the model thinks at its own depth."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship in a confidential enclave",
-      "description": "Kimi K3 on Chutes: Moonshot AI's open-weight flagship with a 1M-token context, image and video input and 65K output, run in a trusted execution environment. One of Chutes' two featured models. $3/$15 per 1M tokens, $0.30 cached.",
+      "tagline": "Moonshot's previous 1M-context flagship in a confidential enclave",
+      "description": "Kimi K3 on Chutes: Moonshot AI's previous open-weight flagship with a 1M-token context, image and video input and 65K output, run in a trusted execution environment. One of Chutes' two featured models. $3/$15 per 1M tokens, $0.30 cached.",
       "docs": "https://chutes.ai/app/chute/0bb5d4c2-b5da-587d-b88e-62b4839028ec"
     },
     {
@@ -8045,7 +8045,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks, at the endpoint's default effort."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 2.8T multimodal flagship, free trial",
+      "tagline": "Moonshot's previous 2.8T multimodal flagship, free trial",
       "description": "Kimi K3 (16 Jul 2026) on NVIDIA: Moonshot AI's 2.8T-parameter multimodal mixture-of-experts for long-horizon coding and agentic tool use, with a 1M-token context and always-on thinking. Free on NVIDIA's trial API.",
       "docs": "https://build.nvidia.com/moonshotai/kimi-k3"
     },
@@ -8845,8 +8845,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship, from Moonshot via OpenRouter",
-      "description": "Kimi K3 through OpenRouter, routed to Moonshot AI's own endpoint: the open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price.",
+      "tagline": "Moonshot's previous 1M-context flagship, from Moonshot via OpenRouter",
+      "description": "Kimi K3 through OpenRouter, routed to Moonshot AI's own endpoint: the previous open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price.",
       "docs": "https://openrouter.ai/moonshotai/kimi-k3"
     },
     {
@@ -10318,8 +10318,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; thinking cannot be turned off on this plan."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's K3 flagship, heavy on plan quota",
-      "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only."
+      "tagline": "Moonshot's previous flagship, heavy on plan quota",
+      "description": "Kimi K3 as served on Volcengine's Coding Plan: Moonshot AI's previous flagship with native vision, a 1M-token context and always-on thinking. It draws the plan's quota fastest, so Volcengine advises it for Pro subscribers only."
     }
   ],
   "superseded": {
@@ -10943,8 +10943,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         }
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship, from Moonshot via Vercel",
-      "description": "Kimi K3 through Vercel AI Gateway, routed to Moonshot AI's own endpoint: the open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price.",
+      "tagline": "Moonshot's previous 1M-context flagship, from Moonshot via Vercel",
+      "description": "Kimi K3 through Vercel AI Gateway, routed to Moonshot AI's own endpoint: the previous open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens, $0.30 cache reads; if Moonshot's endpoint is down another provider serves it at its own price.",
       "docs": "https://vercel.com/ai-gateway/models/kimi-k3"
     },
     {
@@ -12317,8 +12317,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks at max effort on Zen."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship, through Zen",
-      "description": "Kimi K3 through OpenCode Zen: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. $3/$15 per 1M tokens, $0.30 cache reads."
+      "tagline": "Moonshot's previous 1M-context flagship, through Zen",
+      "description": "Kimi K3 through OpenCode Zen: Moonshot's previous open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. $3/$15 per 1M tokens, $0.30 cache reads."
     },
     {
       "id": "glm-5.3",
@@ -12547,8 +12547,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks at max effort on Go."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship on the Go plan",
-      "description": "Kimi K3 on OpenCode Go: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. Covered by the Go subscription, with a $15 monthly limit (about 490 requests a month)."
+      "tagline": "Moonshot's previous 1M-context flagship on the Go plan",
+      "description": "Kimi K3 on OpenCode Go: Moonshot's previous open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. It always thinks at max effort here. Covered by the Go subscription, with a $15 monthly limit (about 490 requests a month)."
     },
     {
       "id": "glm-5.3",
@@ -12968,8 +12968,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Thinks at the model's own depth; effort is not configurable on Hugging Face."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship, served by Together via Hugging Face",
-      "description": "Kimi K3 through Hugging Face, served by Together: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens.",
+      "tagline": "Moonshot's previous 1M-context flagship, served by Together via Hugging Face",
+      "description": "Kimi K3 through Hugging Face, served by Together: Moonshot's previous open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens.",
       "docs": "https://huggingface.co/moonshotai/Kimi-K3"
     },
     {
@@ -13858,8 +13858,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; its effort setting is not wired on this endpoint yet."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's open flagship, on your Copilot plan",
-      "description": "Kimi K3 on GitHub Copilot: Moonshot AI's open-weight flagship for multi-step agent work across large codebases, always thinking. Draws your plan's AI credits at $3/$15 per 1M tokens in/out."
+      "tagline": "Moonshot's previous open flagship, on your Copilot plan",
+      "description": "Kimi K3 on GitHub Copilot: Moonshot AI's previous open-weight flagship for multi-step agent work across large codebases, always thinking. Draws your plan's AI credits at $3/$15 per 1M tokens in/out."
     }
   ],
   "superseded": {
@@ -14371,8 +14371,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's open-weight flagship: 1M context, vision, reasoning",
-      "description": "Kimi K3 on Amazon Bedrock, through the Global cross-Region inference profile: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context, for long-running coding and knowledge work. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3/$15 per 1M tokens.",
+      "tagline": "Moonshot's previous open-weight flagship: 1M context, vision, reasoning",
+      "description": "Kimi K3 on Amazon Bedrock, through the Global cross-Region inference profile: Moonshot AI's previous 2.8T-parameter open-weight flagship with native vision and a 1M-token context, for long-running coding and knowledge work. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3/$15 per 1M tokens.",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html"
     },
     {
@@ -14432,8 +14432,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "forcedToolChoice": false,
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's open-weight flagship, kept in Bedrock's US geography",
-      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. This profile caches prompts on its own: most of a new prompt is billed as a cache write ($4.125 per 1M tokens), and most of one sent again soon after, as a cache read ($0.33 per 1M).",
+      "tagline": "Moonshot's previous open-weight flagship, kept in Bedrock's US geography",
+      "description": "Kimi K3 on Amazon Bedrock, through the US Geo cross-Region inference profile, which routes requests only among US Regions (and, from Canada, the Canadian Region they start in) rather than worldwide: Moonshot AI's previous 2.8T-parameter open-weight flagship with native vision and a 1M-token context. It reasons by default, with effort from off to max. No PDF or HTML attachments on this route. $3.30/$16.50 per 1M tokens, 1.1 times the Global price. This profile caches prompts on its own: most of a new prompt is billed as a cache write ($4.125 per 1M tokens), and most of one sent again soon after, as a cache read ($0.33 per 1M).",
       "docs": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-moonshot-ai-kimi-k3.html"
     },
     {
@@ -15026,8 +15026,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low, high or max, and Kimi K3's own default is max."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's open-weight flagship, on Synthetic",
-      "description": "Kimi K3 on Synthetic: Moonshot AI's open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads."
+      "tagline": "Moonshot's previous open-weight flagship, on Synthetic",
+      "description": "Kimi K3 on Synthetic: Moonshot AI's previous open-weight flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work, served with a 512K-token context and 64K output. $3/$15 per 1M tokens, $0.45 cache reads."
     },
     {
       "id": "hf:zai-org/GLM-5.3-Flash",
@@ -15373,8 +15373,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning.effort low, medium, high or max (Perplexity maps minimal to low and xhigh to max)."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship, hosted by Perplexity",
-      "description": "Kimi K3 on Perplexity's Agent API: Moonshot AI's open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Perplexity hosts it. $3/$15 per 1M tokens, $0.30 cache reads, and reasoning tokens bill as output.",
+      "tagline": "Moonshot's previous 1M-context flagship, hosted by Perplexity",
+      "description": "Kimi K3 on Perplexity's Agent API: Moonshot AI's previous open-weight 1M-context flagship with vision and always-on reasoning, strong on long-horizon coding and agentic work. Perplexity hosts it. $3/$15 per 1M tokens, $0.30 cache reads, and reasoning tokens bill as output.",
       "docs": "https://huggingface.co/moonshotai/Kimi-K3"
     },
     {

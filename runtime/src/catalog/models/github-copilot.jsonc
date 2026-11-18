@@ -597,8 +597,8 @@
         "note": "Always thinks; its effort setting is not wired on this endpoint yet.",
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's open flagship, on your Copilot plan",
-      "description": "Kimi K3 on GitHub Copilot: Moonshot AI's open-weight flagship for multi-step agent work across large codebases, always thinking. Draws your plan's AI credits at $3/$15 per 1M tokens in/out.",
+      "tagline": "Moonshot's previous open flagship, on your Copilot plan",
+      "description": "Kimi K3 on GitHub Copilot: Moonshot AI's previous open-weight flagship for multi-step agent work across large codebases, always thinking. Draws your plan's AI credits at $3/$15 per 1M tokens in/out.",
     },
   ],
   // Keys: the ids the provider offered until now (the extension's old default list and pi-ai's bundled Copilot

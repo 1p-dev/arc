@@ -113,8 +113,8 @@
       },
       // Kimi K3's public release, as moonshot.jsonc records it.
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 1M-context flagship, served by Together via Hugging Face",
-      "description": "Kimi K3 through Hugging Face, served by Together: Moonshot's open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens.",
+      "tagline": "Moonshot's previous 1M-context flagship, served by Together via Hugging Face",
+      "description": "Kimi K3 through Hugging Face, served by Together: Moonshot's previous open-weight 1M-context flagship with vision, strong on long-horizon coding and agentic work. $3/$15 per 1M tokens.",
       "docs": "https://huggingface.co/moonshotai/Kimi-K3",
     },
     // Pinned to Novita: $0.95/$4, Moonshot's own list price (moonshot.jsonc). 256K context; output 32,768, Moonshot's

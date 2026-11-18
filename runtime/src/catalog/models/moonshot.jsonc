@@ -106,7 +106,8 @@
       // Grades from Artificial Analysis (https://artificialanalysis.ai/models/kimi-k3-1-pro, read 2026-11-13): power 8,
       // Intelligence Index 46 on v5.0.1 ("the reasoning version", effort not stated), divided by 5.5; the other rows
       // grade on v4.3.2, where K3, its base, is 8 too. Speed 0: 171.75 s to the first answer token plus 500 tokens at
-      // 31 tok/s on Kimi's API, about 188 s.
+      // 31 tok/s on Kimi's API, about 188 s. Re-read 2026-11-18 (https://artificialanalysis.ai/providers/kimi): still
+      // 46, and 152.96 s to the first answer token, so both grades stand.
       "grades": { "power": 8, "speed": 0 },
       "tokenizerFamily": "moonshot",
       "capabilities": { "agentic": "native", "coding": "native" },
@@ -126,7 +127,8 @@
     // 5-minute cache write (pricing page). Moonshot states its limits and controls for K3.1 Pro only; they are taken as
     // the same model's. Grades: power 8, as K3.1 Pro (AA lists it at 46 too); speed 0: 71.68 s to the first answer
     // token on Kimi's API (https://artificialanalysis.ai/providers/kimi), plus 500 tokens at 2 to 3 times K3.1 Pro's 31
-    // tok/s, about 78 s. Like the K2.7 Code HighSpeed it replaces, it stays out of the coding route, so the 2x-priced
+    // tok/s, about 78 s (re-read 2026-11-18: 74.79 s to the first answer token, so still 0). Like the K2.7 Code
+    // HighSpeed it replaces, it stays out of the coding route, so the 2x-priced
     // twin never becomes a silent fallback. Released with K3.1 Pro on 2026-10-23: "We also launched K3.1 Pro Highspeed"
     // (https://www.kimi.com/code/docs/en/kimi-code/whats-new.html, read 2026-11-18).
     {
