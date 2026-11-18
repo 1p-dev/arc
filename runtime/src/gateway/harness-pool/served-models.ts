@@ -13,7 +13,7 @@
 import { resolveHarnessRoute } from "../../agents/harness-model.js";
 import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
-import { curatedRowsForProvider } from "../../catalog/curated-models.js";
+import { curatedEffortSpec, curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { readHarnessPoolProviders } from "./providers.js";
@@ -60,6 +60,12 @@ function sizesOf(model: { contextWindow?: number; maxTokens?: number } | undefin
   return { ...(contextWindow ? { contextWindow } : {}), ...(maxTokens ? { maxTokens } : {}) };
 }
 
+/** A served model's effort as its row gives it, when the catalogue has a row for it. */
+function effortOf(provider: string, id: string): { effort?: { levels: string[]; default: string } } {
+  const spec = curatedEffortSpec(provider, id);
+  return spec ? { effort: { levels: [...spec.levels], default: spec.default } } : {};
+}
+
 /**
  * The endpoint's models for the harness, and its own model when the endpoint serves it. `main` is undefined when the
  * harness has no model of Arc's choosing or the endpoint does not serve it: the caller then does not route a new
@@ -94,6 +100,7 @@ export async function readHarnessEndpointModels(params: {
     id,
     names: { ...rows.find((row) => row.id === id)?.harnessNames },
     ...sizesOf(byId.get(id)),
+    ...effortOf(provider, id),
   }));
   return {
     ...(own && ids.includes(own.id) ? { main: own.id } : {}),

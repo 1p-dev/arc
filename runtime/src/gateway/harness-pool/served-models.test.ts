@@ -82,7 +82,19 @@ describe("the models a routed harness may name", () => {
 
     expect(models.served).toEqual([
       expect.objectContaining({ id: "claude-opus-5-5", contextWindow: 1_000_000, maxTokens: 128_000 }),
-      { id: "claude-sonnet-5-5", names: expect.any(Object) },
+      { id: "claude-sonnet-5-5", names: expect.any(Object), effort: expect.any(Object) },
     ]);
+  });
+
+  it("carry each model's effort as its row gives it, for a harness told which efforts its models take", async () => {
+    // Codex treats a model it has no metadata for as unknown, with no efforts (roll 133 on mai).
+    route.model = "openai-codex/gpt-6.2-sol";
+    const models = await readHarnessEndpointModels({
+      harness: "codex",
+      listServed: listed("openai-codex/gpt-6.2-sol", "openai-codex/not-a-row"),
+    });
+
+    expect(models.served[0]?.effort).toEqual({ levels: ["low", "medium", "high", "xhigh", "max"], default: "high" });
+    expect(models.served[1]).toEqual({ id: "not-a-row", names: {} });
   });
 });

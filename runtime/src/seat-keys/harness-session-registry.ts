@@ -24,6 +24,11 @@ export type HarnessEndpointModel = {
   /** Its context window and output limit in tokens, as the endpoint serves it: a harness that is told its models' sizes. */
   contextWindow?: number;
   maxTokens?: number;
+  /**
+   * Its reasoning effort as the catalogue gives it (the row's levels, in its order, and the level a fresh session starts
+   * on): a harness that is told which efforts its models take (Codex's model catalogue).
+   */
+  effort?: { levels: string[]; default?: string };
 };
 
 /** The models a harness behind the endpoint may name (`gateway/harness-pool/served-models.ts`). */

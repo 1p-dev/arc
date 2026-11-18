@@ -1,3 +1,6 @@
+import path from "node:path";
+import type { HarnessEndpointModels } from "../../runtime-api.js";
+import { CODEX_MODEL_CATALOG_FILE, readCodexBundledCatalogue, renderCodexModelCatalog } from "./codex-model-catalog.js";
 import { ENDPOINT_KEY_ENV, harnessEndpointHome, installEndpointHome } from "./endpoint-home.js";
 
 /**
@@ -14,6 +17,9 @@ import { ENDPOINT_KEY_ENV, harnessEndpointHome, installEndpointHome } from "./en
  *
  * Nothing in it turns a Codex tool off: the endpoint forwards an OpenAI account's request untouched, so Codex's patch
  * tool, its team and its reasoning work as they do on its own login.
+ *
+ * Beside it, when the endpoint serves a model Codex's release does not know, a model catalogue that adds it to Codex's
+ * own, with its window and efforts from its row (`model_catalog_json`, `codex-model-catalog.ts`).
  */
 
 const PROVIDER_ID = "p1";
@@ -27,12 +33,14 @@ function tomlString(value: string): string {
   return JSON.stringify(value);
 }
 
-export function renderCodexEndpointConfig(baseUrl: string, model?: string): string {
+export function renderCodexEndpointConfig(baseUrl: string, model?: string, catalogPath?: string): string {
   return [
     "# Written by Arc for Codex sessions it routes through its own model endpoint, before each start.",
     "# Edits here are replaced. The key is not here: Codex reads it from the variable env_key names.",
     // The session's model as the endpoint serves it, so Codex never starts on one the endpoint does not list.
     ...(model ? [`model = ${tomlString(model)}`] : []),
+    // Codex's own catalogue with the served models it does not know added, each with its window and efforts.
+    ...(catalogPath ? [`model_catalog_json = ${tomlString(catalogPath)}`] : []),
     `model_provider = ${tomlString(PROVIDER_ID)}`,
     "",
     `[model_providers.${PROVIDER_ID}]`,
@@ -50,13 +58,23 @@ export function renderCodexEndpointConfig(baseUrl: string, model?: string): stri
 /** Write the config; answers the Codex home to start Codex with. Throws when it cannot be written. */
 export async function installCodexEndpointHome(params: {
   baseUrl: string;
-  /** The session's model, the bare id the endpoint serves it by. */
-  model?: string;
+  /** The models the endpoint serves the session, by the bare ids it serves them by, and the session's own. */
+  models?: HarnessEndpointModels;
   stateDir?: string;
+  /** Codex's bundled catalogue; the process's reading from the pinned codex-acp's Codex by default. */
+  readBundled?: () => ReturnType<typeof readCodexBundledCatalogue>;
 }): Promise<string> {
+  const read = params.readBundled ?? readCodexBundledCatalogue;
+  const bundled = params.models?.served.length ? await read() : undefined;
+  const catalog = renderCodexModelCatalog(params.models, bundled);
+  const catalogPath = catalog ? path.join(codexEndpointHome(params.stateDir), CODEX_MODEL_CATALOG_FILE) : undefined;
   return await installEndpointHome({
     harness: "codex",
-    files: { "config.toml": renderCodexEndpointConfig(params.baseUrl, params.model) },
+    // The catalogue first: the config that names it is written after it.
+    files: {
+      ...(catalog ? { [CODEX_MODEL_CATALOG_FILE]: catalog } : {}),
+      "config.toml": renderCodexEndpointConfig(params.baseUrl, params.models?.main, catalogPath),
+    },
     ...(params.stateDir ? { stateDir: params.stateDir } : {}),
   });
 }
