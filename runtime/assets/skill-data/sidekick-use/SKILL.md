@@ -245,7 +245,7 @@ Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ti
 
 **The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform, so a call by it fails (`tools_load` resolves the bare name to `oc_browser`, but the call must use the registered name). Load it with `tools_load { tools: ["oc_browser"] }`.
 
-**Name their browser on every call**, with `node` and the name on its line, whether they are writing to you from that browser, from their phone or from the web app on another machine. Two paired browsers never share a name (a second Brave is "Brave on Windows (2)"), so the line's name is always enough. A call that names no browser is refused before anything runs, and the refusal lists every browser you can name, so a missed name costs one call and never lands in a managed browser. A call that names no tab works in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet:
+**Name their browser on every call**, with `node` and the name on its line, whether they are writing to you from that browser, from their phone or from the web app on another machine. Two paired browsers never share a name, so the line's name is always enough: the one in use is "Brave on Windows" and another Brave is "Brave on Windows (2)". An extension cannot read its computer's name, so two Braves on Windows on different computers differ only by that number. When the person has both and it matters which is which, ask which computer each is on and name them for it with `oc_nodes rename` ("Brave on host.example.com", "Brave on FRANK-LAPTOP"); a name given that way is never changed by the instance, where a number can be when a device pairs again. A call that names no browser is refused before anything runs, and the refusal lists every browser you can name, so a missed name costs one call and never lands in a managed browser. A call that names no tab works in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet:
 
 ```
 oc_browser { action: "act", node: "Brave on Windows", kind: "click", find: "the Save button" }
@@ -336,11 +336,11 @@ So treat destructive work as you would on someone else's laptop: say what you ar
 
 ## The paired computers
 
-`oc_nodes devices` lists every computer paired to this instance: its name, its platform, the machine it is (`MacBook Air (Mac15,12), Apple M3, 16 GB`) where the companion said so, and whether it is connected right now with the access it is on, or when it was last seen. A paired browser is a row here too, under its name on this instance ("Brave on Windows", or "Brave on Windows (2)" for a second one) and with no machine, since an extension cannot read one.
+`oc_nodes devices` lists every computer paired to this instance: its name, its platform, the machine it is (`MacBook Air (Mac15,12), Apple M3, 16 GB`) where the companion said so, and whether it is connected right now with the access it is on, or when it was last seen. A paired browser is a row here too, under its name on this instance ("Brave on Windows" for the one in use, "Brave on Windows (2)" for another) and with no machine, since an extension cannot read one.
 
 `oc_nodes forget <device>` removes one pairing, immediately for a computer that is offline, and for a connected one only after the owner confirms a prompt.
 
-`oc_nodes rename` with `node` and `name` names a computer or browser when the person asks: the answer is the name its standing line and `node` use from then on, a name another device already shows is refused, and an empty `name` gives it its own name back.
+`oc_nodes rename` with `node` and `name` names a computer or browser when the person asks, or when two browsers need telling apart: the answer is the name its standing line and `node` use from then on, a name another device already shows is refused, and an empty `name` gives it its own name back, numbered when another device shows it.
 
 Offer to clean up entries that have not been seen for a long time, since a re-install or a new sign-in can leave a second row for the same machine. Never forget a connected computer unless the user asks for that computer by name.
 
