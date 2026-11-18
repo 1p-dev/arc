@@ -10,7 +10,7 @@
  */
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const HOUR_MS = 60 * 60_000;
 
@@ -485,27 +485,43 @@ describe("providers: the busy tag carries weight (operator ruling)", () => {
     expect(wrapper?.className).toContain("text-destructive-foreground");
   });
 
-  it("says why an account is cooling in plain words, on the tag and in the menu, never as the runtime's code", async () => {
-    state.cooldowns = {
-      [PROFILE_ID]: {
-        profileId: PROFILE_ID,
-        provider: "openai-codex",
-        label: "default",
-        reason: "weekly-limit",
-        until: Date.now() + 5 * 60 * 60_000,
-      },
-    };
+  // The clock is frozen, at a local hour, because when the account is back
+  // reads differently by time of day: five hours from the morning is "in 5
+  // hours", five hours from the evening is tomorrow at a time. Left on the real
+  // clock this case failed from 19:00 local ("Back tomorrow at 2:02 AM").
+  it.each([
+    { at: "in the morning", hour: 9, said: /^Weekly usage limit reached\. Back in 5 hours\.$/ },
+    { at: "in the evening", hour: 21, said: /^Weekly usage limit reached\. Back tomorrow at 0?2:00(\s?AM)?\.$/ },
+  ])(
+    "says why an account is cooling in plain words, on the tag and in the menu, never as the runtime's code ($at)",
+    async ({ hour, said }) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      vi.setSystemTime(new Date(2026, 10, 18, hour, 0, 0));
+      state.cooldowns = {
+        [PROFILE_ID]: {
+          profileId: PROFILE_ID,
+          provider: "openai-codex",
+          label: "default",
+          reason: "weekly-limit",
+          until: Date.now() + 5 * HOUR_MS,
+        },
+      };
 
-    render(<ProvidersSection />);
+      render(<ProvidersSection />);
 
-    const tag = (await screen.findByText(/^Cooling/)).parentElement as HTMLElement;
-    expect(tag.getAttribute("title")).toMatch(/^Weekly usage limit reached\. Back in \d+ hours\. Routing is skipping this account\.$/);
-    fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
-    const clear = await screen.findByRole("button", { name: "Clear cooldown" });
-    expect(clear.getAttribute("title")).toMatch(/^Weekly usage limit reached\. Back in \d+ hours\.$/);
-    expect(document.body.innerHTML).not.toContain("weekly-limit");
-    expect(document.body.innerHTML).not.toContain("Rate-limited");
-  });
+      const tag = (await screen.findByText(/^Cooling/)).parentElement as HTMLElement;
+      fireEvent.click(await screen.findByRole("button", { name: /account actions$/ }));
+      const clear = await screen.findByRole("button", { name: "Clear cooldown" });
+      const sentence = clear.getAttribute("title") ?? "";
+      expect(sentence).toMatch(said);
+      expect(tag.getAttribute("title")).toBe(`${sentence} Routing is skipping this account.`);
+      expect(document.body.innerHTML).not.toContain("weekly-limit");
+      expect(document.body.innerHTML).not.toContain("Rate-limited");
+    },
+  );
 
   it("leaves the operator's own Off tag exactly as it was", async () => {
     state.disabled = { until: null, setAt: Date.now() };
