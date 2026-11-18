@@ -94,9 +94,10 @@ max_context_size = <its context>
 
 On one of the operator's own computers paired through Sidekick, Kimi signs in to nothing either: it calls this installation's public endpoint with your seat's key, served from Kimi Code's list on Admin > Harnesses. `machines-sidekick` has the flow (the computer, the seat, `machines seat_key` with `harness: "kimi"`, the run and its end); this is Kimi's part of it.
 
+- **The operator's switch:** seat keys need **Let agents make seat keys** on **Admin > API keys**; when it is off, ask the operator as `machines-sidekick` says.
 - **Install it, with the person's ok,** by Moonshot's installer for that system: in PowerShell on Windows, `irm https://code.kimi.com/kimi-code/install.ps1 | iex`, which puts `kimi` in `%USERPROFILE%\.kimi-code\bin`; on a Mac or Linux, `curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash`, which puts it in `~/.kimi-code/bin`. Anywhere with Node, `npm i -g @moonshot-ai/kimi-code` does too. `kimi --version` checks it.
 - **Give it a home of its own,** a folder such as `.kimi-code-arc` in the person's home, named by `KIMI_CODE_HOME` in the exec's `env` as an absolute path (`C:\Users\<them>\.kimi-code-arc`, `/home/<them>/.kimi-code-arc`: an `env` value is not expanded, so `~` and `%USERPROFILE%` do not work there), so the person's own `~/.kimi-code` is left as it is. Its `config.toml` is the one "On another machine" shows, with `base_url` set to the answer's `publicEndpoints.openai`, which stays the same, so write it once; give it a `[models."<id>"]` table, with its `max_context_size`, for each listed model it may use. Kimi reads the key from `P1_SEAT_KEY`, which the exec's `env` sets, so it is in no file.
-- **Run it** in a folder for the task: `kimi -p "<the task>"`.
+- **Run it** in a folder for the task, stdin closed (`machines-sidekick`): `kimi -p "<the task>"`.
 
 ## Do not
 

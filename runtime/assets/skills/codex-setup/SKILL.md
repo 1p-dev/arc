@@ -154,8 +154,9 @@ enabled = false
 
 On one of the operator's own computers paired through Sidekick, Codex signs in to nothing either: it calls this installation's public endpoint with your seat's key, served from Codex's list on Admin > Harnesses. `machines-sidekick` has the flow (the computer, the seat, `machines seat_key` with `harness: "codex"`, the run and its end); this is Codex's part of it.
 
+- **The operator's switch:** seat keys need **Let agents make seat keys** on **Admin > API keys**; when it is off, ask the operator as `machines-sidekick` says.
 - **Install it, with the person's ok:** `npm i -g @openai/codex` on any system with Node 18 or later; on a Mac `brew install --cask codex` does too. `codex --version` checks it.
-- **Give it the provider on its command line,** so the person's own settings and sign-in in `~/.codex` (`%USERPROFILE%\.codex` on Windows) are left as they are; Codex still keeps its session logs there. Codex reads the key from `P1_SEAT_KEY`, which the exec's `env` sets. No value needs quotes, so the command is the same in PowerShell and in bash:
+- **Give it the provider on its command line,** so the person's own settings and sign-in in `~/.codex` (`%USERPROFILE%\.codex` on Windows) are left as they are; Codex still keeps its session logs there. Codex reads the key from `P1_SEAT_KEY`, which the exec's `env` sets. No value needs quotes, so the command is the same in PowerShell and in bash; run it with stdin closed (`machines-sidekick`):
 
 ```
 codex exec -m <endpoint model id> -c model_provider=p1 -c model_providers.p1.name=Arc -c model_providers.p1.base_url=<publicEndpoints.openai> -c model_providers.p1.env_key=P1_SEAT_KEY -c model_providers.p1.wire_api=responses -c analytics.enabled=false --skip-git-repo-check --sandbox workspace-write "<the task>"

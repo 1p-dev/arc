@@ -31,6 +31,8 @@ A computer the operator paired through Sidekick (their PC, Mac or Linux server) 
 
 Look for it in that computer's own shell (`Get-Command kimi` in PowerShell, `command -v kimi` elsewhere) and write what you found with `machines update` (`setup`, `signedIn: false`, since it signs in to nothing). Installing changes the person's computer, so ask before you install, in a line naming the harness and where it goes. Then use the harness's official installer for that system: its setup skill's "On a paired computer" section has it, with where the harness reads its settings on each system and the variables it takes.
 
+Look too for a provider or login the harness already has there (a provider in its own config, a sign-in, a key in its settings), and tell the person what you found. Arc's settings take its place for the run, a folder, flags or variables of the harness's own as its setup skill says, so check the one-turn answer came from Arc's endpoint. *Why: a harness that falls back to an old provider bills an account nobody chose for this, and can fail on it (on one computer an old Kimi provider answered "suspended due to insufficient balance").*
+
 An installer that adds itself to PATH does so for new shells only: in the same shell, call the harness by its full path or put its folder on `$env:Path` (PowerShell) or `PATH` for that command.
 
 ## 3. Take a seat, and have its key made
@@ -49,9 +51,11 @@ Refusals: `switch_off` means the operator has to turn on **Let agents make seat 
 
 ## 5. Run it, and check one turn first
 
+**Close the harness's stdin on every one-shot run:** `'' | pi -p "..."` in PowerShell, `pi -p "..." </dev/null` in sh. *Why: an exec on a paired computer has no terminal, and a one-shot harness left waiting on stdin does its work but never answers or exits until the timeout ends the shell.*
+
 Run the harness with `exec` and the answer's `connect.exec` (its `env` with the variables the setup skill names added; for Claude Code the key goes as `ANTHROPIC_AUTH_TOKEN` in place of `P1_SEAT_KEY`), a `workdir` that is a folder for the task, and the harness's one-shot command (`claude -p`, `codex exec`, `kimi -p`, `opencode run`, `pi -p`). Its output is the run's: `process poll` and `process log` read it, and its exit comes back to this chat as an "Exec completed" event, so there is nothing to poll for.
 
-Before real work, one turn: a prompt such as "Reply with the single word pong". It proves the install, the settings, the key and the model in one go. A 401 is the key (the seat ended, or the switch went off); a 404 naming the model is an id the endpoint does not serve; an answer that no account can serve means the harness's list on Admin > Harnesses has no account for that model's provider (OpenCode's and Pi's lists start empty), which the operator adds (`ui-harnesses`); a connection error is the public URL from that computer.
+Before real work, one turn, stdin closed the same way: a prompt such as "Reply with the single word pong". It proves the install, the settings, the key and the model in one go. A 401 is the key (the seat ended, or the switch went off); a 404 naming the model is an id the endpoint does not serve; an answer that no account can serve means the harness's list on Admin > Harnesses has no account for that model's provider (OpenCode's and Pi's lists start empty), which the operator adds (`ui-harnesses`); a connection error is the public URL from that computer.
 
 ## 6. End it
 

@@ -90,9 +90,10 @@ On a server in `machines` (`machines-ssh`), OpenCode signs in to nothing: it is 
 
 On one of the operator's own computers paired through Sidekick, OpenCode signs in to nothing either: it calls this installation's public endpoint with your seat's key, served from OpenCode's list on Admin > Harnesses. `machines-sidekick` has the flow (the computer, the seat, `machines seat_key` with `harness: "opencode"`, the run and its end); this is OpenCode's part of it.
 
+- **The operator's switch:** seat keys need **Let agents make seat keys** on **Admin > API keys**; when it is off, ask the operator as `machines-sidekick` says.
 - **Install it, with the person's ok:** on a Mac or Linux, OpenCode's installer, `curl -fsSL https://opencode.ai/install | bash`, which puts `opencode` in `~/.opencode/bin`; anywhere with Node, Windows included, `npm i -g opencode-ai`. `opencode --version` checks it.
 - **Give it its config in `OPENCODE_CONFIG_CONTENT`** in the exec's `env`: the JSON "On another machine" shows, with `baseURL` set to the answer's `publicEndpoints.openai`. Nothing is written on the computer, and `enabled_providers` keeps it to Arc whatever the person's own `~/.config/opencode` holds. OpenCode reads the key from `P1_SEAT_KEY`, which the exec's `env` sets.
-- **Run it** in a folder for the task: `opencode run "<the task>"`.
+- **Run it** in a folder for the task, stdin closed (`machines-sidekick`): `opencode run "<the task>"`.
 
 ## Do not
 
