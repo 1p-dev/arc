@@ -79,8 +79,8 @@ test.describe("Providers", () => {
   test("each Cooling pill is one line, as tall as the pills beside it, with the week bars in one column", async ({ page }) => {
     const errors = collectErrors(page);
     await page.goto(`${GALLERY}?page=providers`);
-    // The pills name what they are in their title: "Rate-limited (rate-limit); routing is skipping this account...".
-    const pills = page.locator('span[title^="Rate-limited"]');
+    // The pills say why and when in their title, in plain words, ending "Routing is skipping this account.".
+    const pills = page.locator('span[title$="Routing is skipping this account."]');
     await expect(pills).toHaveCount(3, { timeout: 15_000 });
     await expect(pills.filter({ hasText: "Cooling 3d" })).toHaveCount(1);
     const bars = page.getByRole("meter");
