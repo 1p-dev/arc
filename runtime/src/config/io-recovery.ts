@@ -21,6 +21,7 @@
 // in any process (explicit operator opt-in).
 
 import path from "node:path";
+import { replaceByRenameSync } from "../infra/replace-by-rename.js";
 import { CONFIG_BACKUP_COUNT } from "./backup-rotation.js";
 
 export const RECOVERY_LOG_BASENAME = "config-recovery.log";
@@ -292,7 +293,7 @@ export function recoverConfigFromBackupRing(
       try {
         assertConfigRecoverySourceUnchanged(configPath, expectedSource, deps);
         opts.assertOwned?.();
-        deps.fs.renameSync(tmpPath, configPath);
+        replaceByRenameSync(tmpPath, configPath, (from, to) => deps.fs.renameSync(from, to));
       } catch (renameErr) {
         const code = (renameErr as { code?: string }).code;
         if (code !== "EPERM" && code !== "EEXIST") {

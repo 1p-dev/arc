@@ -1,8 +1,8 @@
 import path from "node:path";
+import { AGENTS_BACKUP_BASENAME, AGENTS_BACKUP_PENDING_BASENAME } from "./agent-files-backup-names.js";
 import { hashConfigSourceRaw } from "./write-transaction.js";
 
-export const AGENTS_BACKUP_BASENAME = "player-one-agents-backup.json";
-export const AGENTS_BACKUP_PENDING_BASENAME = `${AGENTS_BACKUP_BASENAME}.pending`;
+export { AGENTS_BACKUP_BASENAME, AGENTS_BACKUP_PENDING_BASENAME };
 export const AGENTS_BACKUP_FORMAT = "player-one-agents-backup-v2";
 
 export type AgentsListStandingBackupArtifact = {

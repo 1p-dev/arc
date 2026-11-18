@@ -10,6 +10,7 @@ import { findIntroducedSandboxProblems } from "../agents/sandbox/config-problems
 import { isSamePath } from "../canon/paths.js";
 import { loadDotEnv } from "../infra/dotenv.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
+import { replaceByRename } from "../infra/replace-by-rename.js";
 import {
   loadShellEnvFallback,
   resolveShellEnvFallbackTimeoutMs,
@@ -2331,7 +2332,13 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
               assertConfigWriteLeaseForPath(lease, configPath);
               let renamed = false;
               try {
-                await deps.fs.promises.rename(tmp, writePath);
+                // A hard link to the replaced config is emptied (#95).
+                await replaceByRename(
+                  tmp,
+                  writePath,
+                  (from, to) => deps.fs.promises.rename(from, to),
+                  (from, to) => deps.fs.renameSync(from, to),
+                );
                 renamed = true;
               } catch (error) {
                 const code = (error as NodeJS.ErrnoException).code;
@@ -2910,7 +2917,13 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
 
               let renamed = false;
               try {
-                await deps.fs.promises.rename(tmp, writePath);
+                // A hard link to the replaced config is emptied (#95).
+                await replaceByRename(
+                  tmp,
+                  writePath,
+                  (from, to) => deps.fs.promises.rename(from, to),
+                  (from, to) => deps.fs.renameSync(from, to),
+                );
                 renamed = true;
               } catch (err) {
                 const code = (err as { code?: string }).code;

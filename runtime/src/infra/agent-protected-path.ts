@@ -7,6 +7,7 @@ import { A2A_IDENTITY_DIRNAME, A2A_IDENTITY_FILENAME } from "../a2a/identity.js"
 import { AWS_CONFIG_FILE_ENV, AWS_SHARED_CREDENTIALS_FILE_ENV } from "../agents/aws-credentials.js";
 import { describePermissionChange } from "../canon/exec-permission-modes.js";
 import { resolveConfigHomeFile } from "../canon/paths.js";
+import { AGENTS_BACKUP_BASENAME, AGENTS_BACKUP_PENDING_BASENAME } from "../config/agent-files-backup-names.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import {
   resolveCanonicalConfigPath,
@@ -91,7 +92,18 @@ export type PreparedAgentParent = {
   targetStat: Stats;
 };
 
-type InternalProtectedPathSpec = Required<Pick<AgentProtectedPathSpec, "path" | "kind">> & {
+/**
+ * `siblings` is every file beside `path` whose name is `path`'s name and a dot
+ * and more, with or without a dot in front: a store's backups and temp files
+ * (`1p.json.bak.2`, `1p.json.good.2026-08-19`, `1p.json.broken.<time>`,
+ * `.1p.json.previous.<id>.tmp`), which hold the same secrets as the store.
+ * Matched against the spec's canonical path too, so a symlinked config's
+ * copies beside its real file are covered.
+ */
+type InternalProtectedPathKind = "file" | "tree" | "siblings";
+
+type InternalProtectedPathSpec = Required<Pick<AgentProtectedPathSpec, "path">> & {
+  kind: InternalProtectedPathKind;
   label: string;
   allowCapabilityDescendants: boolean;
   allowAgentWorkspaceDescendants: boolean;
@@ -161,6 +173,10 @@ function permissionFileSpec(filePath: string, label: string): InternalProtectedP
   return { ...exactPathSpec(filePath, label), reason: describePermissionChange(label) };
 }
 
+function siblingsPathSpec(filePath: string, label: string): InternalProtectedPathSpec {
+  return { ...exactPathSpec(filePath, label), kind: "siblings" };
+}
+
 function treePathSpec(
   treePath: string,
   label: string,
@@ -205,7 +221,22 @@ function isStrictDescendant(root: string, candidate: string): boolean {
   return !samePath(root, candidate) && isPathInside(root, candidate);
 }
 
-function pathMatchesSpec(targetPath: string, specPath: string, kind: "file" | "tree"): boolean {
+/** Names differing only by case are one file on macOS and Windows, as `samePath` treats them. */
+const foldsNameCase = process.platform === "darwin" || process.platform === "win32";
+
+function isSiblingName(targetName: string, specName: string): boolean {
+  const target = foldsNameCase ? targetName.toLowerCase() : targetName;
+  const name = foldsNameCase ? specName.toLowerCase() : specName;
+  return target.startsWith(`${name}.`) || target.startsWith(`.${name}.`);
+}
+
+function pathMatchesSpec(targetPath: string, specPath: string, kind: InternalProtectedPathKind): boolean {
+  if (kind === "siblings") {
+    return (
+      samePath(path.dirname(specPath), path.dirname(targetPath)) &&
+      isSiblingName(path.basename(targetPath), path.basename(specPath))
+    );
+  }
   return kind === "tree" ? isPathInside(specPath, targetPath) : samePath(specPath, targetPath);
 }
 
@@ -418,7 +449,18 @@ function buildDefaultProtectedPathSpecs(params: {
     // The arc journal: who wrote an entry is the gateway's to say, never a file tool's.
     ...sqlitePathSpecs(resolveJournalDbFilePath({ stateDir }), "arc journal store"),
     ...sqlitePathSpecs(path.join(stateDir, "resource-monitor", "history.db"), "resource history store"),
-    ...[...configPaths].map((configPath) => exactPathSpec(configPath, "gateway config")),
+    ...[...configPaths].flatMap((configPath) => [
+      exactPathSpec(configPath, "gateway config"),
+      // The backup ring, the dated and broken copies and the writer's temp
+      // files beside the config hold the same tokens, some from months ago
+      // (#95 review): `1p.json.bak`, `1p.json.good.<date>`,
+      // `.1p.json.previous.<id>.tmp`.
+      siblingsPathSpec(configPath, "gateway config backups"),
+      // The agents list a files-only migration pruned from the config, which
+      // can carry inline secrets such as a sandbox's SSH identity.
+      exactPathSpec(path.join(path.dirname(configPath), AGENTS_BACKUP_BASENAME), "gateway config backups"),
+      exactPathSpec(path.join(path.dirname(configPath), AGENTS_BACKUP_PENDING_BASENAME), "gateway config backups"),
+    ]),
     // The approvals file (it follows the config home), and the per-agent tool
     // settings. The agent records and the tool-group database are covered
     // above, by the agents tree and the orchestration store.
