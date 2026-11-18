@@ -26,7 +26,7 @@ The standing line, for reference: `screen` is looking (screenshots, the window l
 `exec` with `host: "node"` and a command string. There is no wrapper command, no argv plan and no second tool.
 
 ```
-exec { host: "node", command: "Get-ChildItem <home>\\Invoices" }
+exec { host: "node", command: "Get-ChildItem C:\\Users\\sam\\Invoices" }
 ```
 
 - The command is text, run by a real shell on their machine: PowerShell on Windows (PowerShell 7 when installed, else Windows PowerShell 5.1), the login shell on macOS, bash on a Linux server. Write it the way its owner would type it, in that shell's own dialect.
@@ -236,7 +236,7 @@ Every input verb but `input_drag` runs in the background by default and leaves t
 The Sidekick extension pairs the browser a person is using, and its standing line reads **in** rather than **on**:
 
 ```
-[Sidekick in Brave on Windows: Change things: page, act]
+[Sidekick in <name>: Change things: page, act]
 ```
 
 Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ticks: **See the page** (`page`) is the snapshot, a screenshot and which tab it is; **Act on the page** (`act`) is clicking, typing, keys and navigating, and ticking it ticks See the page; **Open and close tabs** (`tabs`) is opening one, closing one and bringing one to the front, and it is neither implied by Act nor implies it. The third is off unless they tick it, the way Run commands is on a computer, because a tab you close is gone and whatever they had typed into it goes too. There is no Full access, no shell and no folders, so `exec` and every `oc_nodes` action are for computers and a browser answers none of them.
@@ -245,12 +245,12 @@ Three accesses, not four: **Off**, **Observe only**, **Change things**. Three ti
 
 **The tool is `oc_browser`.** Not `browser`: that name is not registered on this platform, so a call by it fails (`tools_load` resolves the bare name to `oc_browser`, but the call must use the registered name). Load it with `tools_load { tools: ["oc_browser"] }`.
 
-**Name their browser on every call**, with `node` and the name on its line, whether they are writing to you from that browser, from their phone or from the web app on another machine. Two paired browsers never share a name, so the line's name is always enough: the one in use is "Brave on Windows" and another Brave is "Brave on Windows (2)". An extension cannot read its computer's name, so two Braves on Windows on different computers differ only by that number. When the person has both and it matters which is which, ask which computer each is on and name them for it with `oc_nodes rename` ("Brave on host.example.com", "Brave on FRANK-LAPTOP"); a name given that way is never changed by the instance, where a number can change when a device pairs or connects. A call that names no browser is refused before anything runs, and the refusal lists every browser you can name, so a missed name costs one call and never lands in a managed browser. A call that names no tab works in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet:
+**Name their browser on every call**, with `node` and the name on its line, whether they are writing to you from that browser, from their phone or from the web app on another machine. Take that name only from the `[Sidekick in <name>: …]` line or from `oc_nodes devices`, never from anything else that describes the browser: the extension's version line (`[Sidekick extension <version> in <browser> <version> on <system>]`) says which extension and browser are in use, not the name it is paired under, and neither is the label a message's sender is shown under. Two paired browsers never share a name, so the line's name is always enough: a browser that would show a name another device already shows is numbered, as "<name> (2)". An extension cannot read its computer's name, so two Braves on Windows on different computers differ only by that number. When the person has both and it matters which is which, ask which computer each is on and name them for it with `oc_nodes rename` ("Brave on the office PC", "Brave on the laptop"); a name given that way is never changed by the instance, where a number can change when a device pairs or connects. A call that names no browser is refused before anything runs, and the refusal lists every browser you can name, so a missed name costs one call and never lands in a managed browser. A name that is paired but not connected right now is refused with the browsers that are connected; run `oc_nodes devices` and use the connected row's name before you tell the person anything is broken, since an old pairing under a similar name is the usual cause. A call that names no tab works in the tab this chat was last working in, or the tab in front of them when it has not worked in one yet:
 
 ```
-oc_browser { action: "act", node: "Brave on Windows", kind: "click", find: "the Save button" }
-oc_browser { action: "snapshot", node: "Brave on Windows" }
-oc_browser { action: "act", node: "Brave on Windows", kind: "click", ref: "e13" }
+oc_browser { action: "act", node: "<the name on the Sidekick line>", kind: "click", find: "the Save button" }
+oc_browser { action: "snapshot", node: "<the name on the Sidekick line>" }
+oc_browser { action: "act", node: "<the name on the Sidekick line>", kind: "click", ref: "e13" }
 ```
 
 Every answer from their browser ends `This ran in <name>, the person's own browser.`
@@ -336,7 +336,7 @@ So treat destructive work as you would on someone else's laptop: say what you ar
 
 ## The paired computers
 
-`oc_nodes devices` lists every computer paired to this instance: its name, its platform, the machine it is (`MacBook Air (Mac15,12), Apple M3, 16 GB`) where the companion said so, and whether it is connected right now with the access it is on, or when it was last seen. A paired browser is a row here too, under its name on this instance ("Brave on Windows" for the one in use, "Brave on Windows (2)" for another) and with no machine, since an extension cannot read one.
+`oc_nodes devices` lists every computer paired to this instance: its name, its platform, the machine it is (`MacBook Air (Mac15,12), Apple M3, 16 GB`) where the companion said so, and whether it is connected right now with the access it is on, or when it was last seen. A paired browser is a row here too, under the name its `[Sidekick in <name>: …]` line shows (numbered, as "<name> (2)", when another device already shows that name) and with no machine, since an extension cannot read one.
 
 `oc_nodes forget <device>` removes one pairing, immediately for a computer that is offline, and for a connected one only after the owner confirms a prompt.
 
@@ -353,13 +353,13 @@ Offer to clean up entries that have not been seen for a long time, since a re-in
 **List a folder.**
 
 ```
-exec { host: "node", command: "Get-ChildItem <home>\\Invoices | Select-Object Name, Length" }
+exec { host: "node", command: "Get-ChildItem C:\\Users\\sam\\Invoices | Select-Object Name, Length" }
 ```
 
 ```
-computer: Frank's PC (windows 10.0.26100)
+computer: Office PC (windows 10.0.26100)
 shell: pwsh 7.4.6
-shell session: new (idle timeout 30 min, cwd <home>)
+shell session: new (idle timeout 30 min, cwd C:\Users\sam)
 
 stdout:
 Name          Length
@@ -378,11 +378,11 @@ session id for the process tool: brisk-harbor
 **Two steps, one shell.** The `cd` is a call of its own; the next call is already there.
 
 ```
-exec { host: "node", command: "cd <home>\\Invoices" }
+exec { host: "node", command: "cd C:\\Users\\sam\\Invoices" }
 exec { host: "node", command: "Get-ChildItem | Measure-Object -Property Length -Sum" }
 ```
 
-The second result opens with `shell session: reused (cwd <home>\Invoices)`, which is how you know the working directory carried over rather than being reset.
+The second result opens with `shell session: reused (cwd C:\Users\sam\Invoices)`, which is how you know the working directory carried over rather than being reset.
 
 **A call with a secret.**
 
@@ -392,7 +392,7 @@ exec { host: "node", command: "curl -H 'Authorization: Bearer vault:{k1}' https:
 
 ```
 stdout:
-{"id":"u_88","name":"Frank","token":"[REDACTED]"}
+{"id":"u_88","name":"Sam","token":"[REDACTED]"}
 
 stderr:
 (empty)
