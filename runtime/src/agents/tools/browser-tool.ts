@@ -400,7 +400,7 @@ function isBrowserNode(node: NodeListNode) {
 /**
  * The node a call names, or null for a call that names none.
  *
- * Only a name reaches a node (1p-dev/1p#101): no presence, no configured
+ * Only a name reaches a node (1p-dev/arc#101): no presence, no configured
  * default and no "the one connected browser" stand in for it, so a call never
  * runs in a browser it did not name. The name resolves against every node this
  * instance knows, connected or not, so a name whose browser has gone answers
@@ -1084,7 +1084,7 @@ export function createBrowserTool(opts?: {
         });
       }
       // Before anything runs, and before a Project default can stand in for a
-      // name: a call that touches a page names its browser (1p-dev/1p#101).
+      // name: a call that touches a page names its browser (1p-dev/arc#101).
       // `target="node"` with no node names none either, whatever the action.
       if (
         (BROWSER_ACTIONS_THAT_NAME_THEIR_BROWSER.has(action) &&

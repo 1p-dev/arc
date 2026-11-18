@@ -1,5 +1,5 @@
 /**
- * Where a hosted page in a page tab says it is. A hosted site is served from an address of its own (1p-dev/1p#61),
+ * Where a hosted page in a page tab says it is. A hosted site is served from an address of its own (1p-dev/arc#61),
  * so the tab can no longer read its frame's location; the runtime puts one line in every page it serves that posts the
  * page's path to the window framing it (`runtime/src/agents/tools/host-site-page-head.ts`, which owns the channel
  * name; a parity test there pins this copy).

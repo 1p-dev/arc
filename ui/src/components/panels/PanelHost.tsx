@@ -822,7 +822,7 @@ function PageTab({
   // where it is now is saved and told to the agent, and a reload or the flap
   // brings the tab back there (private-repo/1p/plans/panels/ phase 2). A page on this
   // origin is read from its frame; a hosted site, served from an address of its
-  // own (1p-dev/1p#61), says where it is in a message. Any other site's location
+  // own (1p-dev/arc#61), says where it is in a message. Any other site's location
   // is the browser's secret.
   const [shownUrl] = useState(() => restoredPageUrl(url, tab.view?.url));
   const lastAtRef = useRef<string | null>(null);

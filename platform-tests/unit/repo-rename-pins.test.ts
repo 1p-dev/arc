@@ -3,14 +3,16 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * Things that must not follow the GitHub repository's name, because the
- * repository is going to be renamed.
+ * Things that must not follow the GitHub repository's name. The repository
+ * is now 1p-dev/arc: it was renamed from 1p-dev/1p on 2026-11-18, and the
+ * name can change again.
  *
  * The five image workflows push to ghcr.io/1p-dev/1p/<name>, which the
  * platform, the Helm values, the k8s manifests and the Dockerfile pull. They
- * once derived the path from github.repository, so a rename would have moved
- * every image to a path nothing pulls from. The name is pinned; the
- * Dockerfile's vault-bin pull is checked against it.
+ * once derived the path from github.repository, so the rename would have
+ * moved every image to a path nothing pulls from. The name is pinned, and
+ * keeps the old repository name on purpose; the Dockerfile's vault-bin pull
+ * is checked against it.
  *
  * The mai CI runner scripts call GitHub's API for the repository's runners.
  * GitHub answers a renamed repository's old name with a 301, and a curl that

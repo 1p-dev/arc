@@ -560,7 +560,7 @@ export async function tryServeMountedSite(
   }
 
   // A site is the agent's script, so it lives on the content host, whole:
-  // asked for anywhere else, every path of it is sent there (1p-dev/1p#61).
+  // asked for anywhere else, every path of it is sent there (1p-dev/arc#61).
   if (delivery.kind === "redirect") {
     res.writeHead(307, { Location: contentOriginLocation(delivery.origin, requestUrl), "Cache-Control": "no-store" });
     res.end();
@@ -1305,7 +1305,7 @@ export const HOSTED_LINK_PRIVACY_NOTICE =
 
 /**
  * What the agent is told when the install has no content address, so a page
- * it builds runs sandboxed (`gateway/content-origin.ts`, 1p-dev/1p#61).
+ * it builds runs sandboxed (`gateway/content-origin.ts`, 1p-dev/arc#61).
  */
 export const HOSTED_SANDBOX_NOTE =
   "This install serves hosted pages sandboxed, because it has no separate content address: scripts, forms, " +

@@ -129,7 +129,7 @@ type SurfaceDescriptor = {
  * Named here, where the descriptor lives, because more than the descriptor
  * reads it: the presence RPC admits it and the reading surfaces below count it.
  * Two readers of one string is exactly how a rule ends up keyed on a typo. It
- * routes no browser call: a call names its browser (1p-dev/1p#101).
+ * routes no browser call: a call names its browser (1p-dev/arc#101).
  */
 export const SIDEKICK_BROWSER_SURFACE = "sidekick-browser";
 

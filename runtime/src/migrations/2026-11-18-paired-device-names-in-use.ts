@@ -1,7 +1,7 @@
 /**
  * Give each paired device in use its plain name, once.
  *
- * WHY. No two paired devices show one name (1p-dev/1p#101, 2026-11-17), and
+ * WHY. No two paired devices show one name (1p-dev/arc#101, 2026-11-17), and
  * the boot that brought that rule numbered an installation's duplicates with
  * the device that held the name first keeping it. On mai that numbered 39
  * rows, and every live device came out numbered behind its dead rows: the

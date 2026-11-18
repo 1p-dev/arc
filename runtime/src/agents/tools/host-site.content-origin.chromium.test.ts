@@ -1,5 +1,5 @@
 /**
- * A hosted page cannot read the operator's device identity (1p-dev/1p#61), in
+ * A hosted page cannot read the operator's device identity (1p-dev/arc#61), in
  * a real browser. A stand-in for the operator UI on one origin keeps a fake
  * signing key in local storage under the UI's own key name, frames a hosting
  * mount the way the preview pane does (`allow-scripts allow-same-origin`), and

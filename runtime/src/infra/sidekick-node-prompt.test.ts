@@ -167,7 +167,7 @@ describe("buildSidekickNodeFragment", () => {
   });
 
   // At the label's own limit, so a label is shown whole and the name on the
-  // line is the name `node` resolves (1p-dev/1p#101).
+  // line is the name `node` resolves (1p-dev/arc#101).
   it("caps a very long computer name at the label limit rather than letting it grow the prefix", () => {
     const fragment = buildSidekickNodeFragment({
       nodeId: "n-1",

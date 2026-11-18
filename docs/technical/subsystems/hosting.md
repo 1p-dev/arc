@@ -23,7 +23,7 @@ Serving is plain: a request without the trailing slash is redirected, a director
 
 ## An origin of its own
 
-The operator UI keeps the device's signing identity, private key included, in its origin's local storage, so a page the agent wrote must never run on that origin ([#61](https://github.com/1p-dev/1p/issues/61)). `PLAYER_ONE_CONTENT_URL` gives the instance a second address, a hostname on the user-content domain, and `runtime/src/gateway/content-origin.ts` decides every request by its `Host` header:
+The operator UI keeps the device's signing identity, private key included, in its origin's local storage, so a page the agent wrote must never run on that origin ([#61](https://github.com/1p-dev/arc/issues/61)). `PLAYER_ONE_CONTENT_URL` gives the instance a second address, a hostname on the user-content domain, and `runtime/src/gateway/content-origin.ts` decides every request by its `Host` header:
 
 | The request | What happens |
 |---|---|

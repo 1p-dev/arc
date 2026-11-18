@@ -1,6 +1,6 @@
 /**
  * Two things the preview pane used to do to a hosted page from outside, done
- * by the server now that the page is on an origin of its own (1p-dev/1p#61)
+ * by the server now that the page is on an origin of its own (1p-dev/arc#61)
  * and the pane can no longer reach into its document:
  *
  * - **The viewport.** iOS Safari lays out a page with no viewport tag at about

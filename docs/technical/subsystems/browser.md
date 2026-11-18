@@ -14,7 +14,7 @@ A profile is an identity, not a password store: it remembers that a session is s
 
 ## The tool
 
-The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and reaches agents as `oc_browser`, because `runtime/src/agents/player-one-tools.ts` prefixes runtime tools with `oc_` unless they are on a short keep-list. Every call that touches a page or a tab, and `start` and `stop`, names its browser: `profile` for a managed one, `node` for a paired or node-hosted one, or `target: "sandbox"` for a sandboxed agent's own. A call that names none is refused before anything runs, with the browsers the caller could name and the Project default marked (`runtime/src/agents/tools/browser-tool.targets.ts`, 1p-dev/1p#101). The inventory and login-handoff reads that name none (`status`, `profiles`, `sessions`, `login_status`, `finish_login`) take the session's Project default, then `player-one`.
+The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and reaches agents as `oc_browser`, because `runtime/src/agents/player-one-tools.ts` prefixes runtime tools with `oc_` unless they are on a short keep-list. Every call that touches a page or a tab, and `start` and `stop`, names its browser: `profile` for a managed one, `node` for a paired or node-hosted one, or `target: "sandbox"` for a sandboxed agent's own. A call that names none is refused before anything runs, with the browsers the caller could name and the Project default marked (`runtime/src/agents/tools/browser-tool.targets.ts`, 1p-dev/arc#101). The inventory and login-handoff reads that name none (`status`, `profiles`, `sessions`, `login_status`, `finish_login`) take the session's Project default, then `player-one`.
 
 | Group | Actions |
 |---|---|

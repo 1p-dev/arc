@@ -1045,7 +1045,7 @@ export function createGatewayHttpServer(opts: {
     }
 
     try {
-      // Agent-made pages have a host of their own (1p-dev/1p#61), and that
+      // Agent-made pages have a host of their own (1p-dev/arc#61), and that
       // host answers those pages and nothing else: never the UI, whose
       // storage holds the device's signing key, and never the API.
       if (isContentHostRequest(req)) {

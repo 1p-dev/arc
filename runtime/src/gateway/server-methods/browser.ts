@@ -96,7 +96,7 @@ function resolveBrowserNodeTarget(params: {
   // per-call target, so an extension is reachable from this method only by
   // being configured above. This method is what the CLI's browser commands
   // call; the agent's browser tool makes no automatic choice at all and reaches
-  // a node only by its name (1p-dev/1p#101).
+  // a node only by its name (1p-dev/arc#101).
   const candidates = browserNodes.filter((node) => !isSidekickBrowserSurfaceNode(node));
   if (candidates.length === 1) {
     return candidates[0] ?? null;

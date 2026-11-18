@@ -4,10 +4,10 @@
 </picture>
 <br><br>
 
-[![Checks](https://github.com/1p-dev/1p/actions/workflows/checks.yml/badge.svg)](https://github.com/1p-dev/1p/actions/workflows/checks.yml)
-[![Runtime image](https://img.shields.io/github/actions/workflow/status/1p-dev/1p/gateway-build.yml?event=push&label=runtime%20image)](https://github.com/1p-dev/1p/actions/workflows/gateway-build.yml)
-[![UI image](https://img.shields.io/github/actions/workflow/status/1p-dev/1p/ui-build.yml?event=push&label=ui%20image)](https://github.com/1p-dev/1p/actions/workflows/ui-build.yml)
-[![Release](https://img.shields.io/github/v/tag/1p-dev/1p?filter=v*&label=release&color=0f766e)](https://github.com/1p-dev/1p/tags)
+[![Checks](https://github.com/1p-dev/arc/actions/workflows/checks.yml/badge.svg)](https://github.com/1p-dev/arc/actions/workflows/checks.yml)
+[![Runtime image](https://img.shields.io/github/actions/workflow/status/1p-dev/arc/gateway-build.yml?event=push&label=runtime%20image)](https://github.com/1p-dev/arc/actions/workflows/gateway-build.yml)
+[![UI image](https://img.shields.io/github/actions/workflow/status/1p-dev/arc/ui-build.yml?event=push&label=ui%20image)](https://github.com/1p-dev/arc/actions/workflows/ui-build.yml)
+[![Release](https://img.shields.io/github/v/tag/1p-dev/arc?filter=v*&label=release&color=0f766e)](https://github.com/1p-dev/arc/tags)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](.nvmrc)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-customer%20%26%20technical-6366f1)](https://docs.1p.dev/)

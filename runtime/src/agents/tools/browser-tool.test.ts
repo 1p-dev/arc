@@ -382,7 +382,7 @@ describe("browser tool managed profiles", () => {
   // A model reads this every turn, so what it says about choosing a browser has
   // to be the rule and nothing longer: name it on every page call, the standing
   // line names the person's browser, and the refusal lists the rest
-  // (1p-dev/1p#101). What it used to teach -- that page work lands in the
+  // (1p-dev/arc#101). What it used to teach -- that page work lands in the
   // person's browser by itself, or auto-routes to a node -- must not come back.
   it("tells a model to name the browser on every page call, and teaches no automatic choice", () => {
     const description = createBrowserTool().description;
@@ -1602,7 +1602,7 @@ describe("a node is reached only by its name", () => {
     });
   });
 
-  // The configured default is not the caller naming a browser (1p-dev/1p#101).
+  // The configured default is not the caller naming a browser (1p-dev/arc#101).
   it("does not let gateway.nodes.browser.node stand in for a name", async () => {
     withNodes([EXTENSION_NODE], { mode: "auto", node: "sidekick-browser-1" });
 
@@ -1676,7 +1676,7 @@ describe("a node is reached only by its name", () => {
 /**
  * A call that touches a page or a tab and names no browser is refused before
  * anything runs, and the refusal lists every browser the caller could name, by
- * the name each takes (1p-dev/1p#101). The automatic choice it replaces landed
+ * the name each takes (1p-dev/arc#101). The automatic choice it replaces landed
  * in the wrong browser on 2026-09-20, 2026-09-21 and 2026-11-16.
  */
 describe("a call that names no browser", () => {

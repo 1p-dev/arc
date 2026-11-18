@@ -459,7 +459,7 @@ export function readSidekickSurfaceFromCaps(caps: readonly string[] | undefined)
  * the platform, because the extension reports `win32`/`darwin`/`linux` exactly
  * as a companion does and a name is whatever the person's browser calls itself.
  *
- * The agent's browser tool reaches a node only by its name (1p-dev/1p#101), and
+ * The agent's browser tool reaches a node only by its name (1p-dev/arc#101), and
  * asks this to say whether the browser it ran in was the person's own. The
  * gateway's `browser.request` (what the CLI's browser commands call) still
  * routes an untargeted call to the one connected browser-capable node when

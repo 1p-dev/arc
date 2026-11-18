@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { HOSTED_PAGE_LOCATION_CHANNEL, hostedPageLocationOf, hostedSiteOf } from "@/lib/hosted-page-location";
 
-// A hosted page says where it is (1p-dev/1p#61); the page wrote the message, so a page tab keeps only a path inside
+// A hosted page says where it is (1p-dev/arc#61); the page wrote the message, so a page tab keeps only a path inside
 // the site it opened, as a browser would settle it.
 const SITE = "/__files__/0f1e2d3c4b5a69788796a5b4c3d2e1f0/";
 const said = (location: unknown, channel: unknown = HOSTED_PAGE_LOCATION_CHANNEL) => hostedPageLocationOf({ channel, location }, SITE);

@@ -2,7 +2,7 @@ import { useEffect, type RefObject } from "react";
 
 /**
  * Edge auto-scroll for the sidebar's chat list while a chat is dragged
- * (1p-dev/1p#39: with more chats than fit, a chat could not be carried to a
+ * (1p-dev/arc#39: with more chats than fit, a chat could not be carried to a
  * folder that was off screen).
  *
  * The browser's own drag scroll is not enough. Chromium scrolls the scroller

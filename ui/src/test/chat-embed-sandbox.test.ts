@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chatEmbedSandbox } from "@/lib/chat-embed-sandbox";
 
-// An agent's reply can embed an <iframe>. This origin's storage holds the device's signing key (1p-dev/1p#61), so an
+// An agent's reply can embed an <iframe>. This origin's storage holds the device's signing key (1p-dev/arc#61), so an
 // embed served from this site runs with an opaque origin, except a hosted site, which the runtime serves from an
 // address of its own or sandboxed; an embed of another site keeps its origin.
 const PAGE = "https://tenant.example";

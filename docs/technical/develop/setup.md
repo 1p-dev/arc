@@ -22,7 +22,7 @@ Nothing else is needed to reach a first chat from source. A complete installatio
 ## 1. Clone the repository
 
 ```bash
-git clone https://github.com/1p-dev/1p.git
+git clone https://github.com/1p-dev/arc.git
 cd 1p
 ```
 

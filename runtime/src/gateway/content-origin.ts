@@ -1,5 +1,5 @@
 /**
- * Agent-made pages get an origin of their own (1p-dev/1p#61).
+ * Agent-made pages get an origin of their own (1p-dev/arc#61).
  *
  * The operator UI keeps the device's signing identity, private key included,
  * in its origin's local storage. A hosting mount or an inline `serve_file`

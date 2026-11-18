@@ -24,7 +24,7 @@ describe("npm registry spec validation", () => {
 
   it("rejects unsupported registry protocols and malformed selectors", () => {
     expect(validateRegistryNpmSpec("https://npmjs.org/pkg.tgz")).toContain("URLs are not allowed");
-    expect(validateRegistryNpmSpec("git+ssh://github.com/1p-dev/1p")).toContain("URLs are not allowed");
+    expect(validateRegistryNpmSpec("git+ssh://github.com/1p-dev/arc")).toContain("URLs are not allowed");
     expect(validateRegistryNpmSpec("@1p-dev/voice-call@")).toContain("missing version/tag after @");
     expect(validateRegistryNpmSpec("@1p-dev/voice-call@../beta")).toContain("invalid version/tag");
   });

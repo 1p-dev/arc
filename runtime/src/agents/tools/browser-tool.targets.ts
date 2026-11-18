@@ -7,7 +7,7 @@
  * 2026-09-21, 2026-11-16) and the note on the result stopped none of them, so
  * every call that touches a page or a tab names its browser, and one that names
  * none is refused before anything runs (operator ruling 2026-11-17,
- * 1p-dev/1p#101). The refusal is how an agent learns the names it may use.
+ * 1p-dev/arc#101). The refusal is how an agent learns the names it may use.
  */
 
 import { isSidekickBrowserSurfaceNode } from "../../infra/sidekick-contract.js";

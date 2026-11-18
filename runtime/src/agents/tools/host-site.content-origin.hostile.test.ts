@@ -1,5 +1,5 @@
 /**
- * Agent-made pages never run on the operator UI's origin (1p-dev/1p#61). The
+ * Agent-made pages never run on the operator UI's origin (1p-dev/arc#61). The
  * UI keeps the device's signing key in its origin's storage, so a hosted page,
  * or an inline `serve_file` page, is served on the content host, sent there
  * from any other host, or, with no content address, sandboxed to an opaque

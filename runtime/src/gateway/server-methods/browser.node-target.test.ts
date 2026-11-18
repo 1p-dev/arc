@@ -14,7 +14,7 @@ import { __testing } from "./browser.js";
  * per-call target: the only way to reach a node here is to be the automatic
  * choice or to be named in `gateway.nodes.browser.node`. The agent's browser
  * tool makes no automatic choice at all and reaches a node only by its name
- * (`agents/tools/browser-tool.test.ts`, 1p-dev/1p#101).
+ * (`agents/tools/browser-tool.test.ts`, 1p-dev/arc#101).
  */
 
 const { resolveBrowserNodeTarget } = __testing;

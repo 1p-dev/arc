@@ -127,7 +127,7 @@ export function installPlayerOneHttpRoutes(): void {
     match: "prefix",
   });
   // The same handler answers `/__files__/` on the content host, the only path
-  // that host serves (gateway/content-origin.ts, 1p-dev/1p#61).
+  // that host serves (gateway/content-origin.ts, 1p-dev/arc#61).
   setContentHostHandler(serveFileHttpHandler);
   api.registerHttpRoute({
     path: "/__branding__",

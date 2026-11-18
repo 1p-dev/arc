@@ -1,5 +1,5 @@
 /**
- * The content address (1p-dev/1p#61): which requests are on the content host,
+ * The content address (1p-dev/arc#61): which requests are on the content host,
  * how an agent-made page is delivered, and that the redirect only ever names
  * the content origin.
  */

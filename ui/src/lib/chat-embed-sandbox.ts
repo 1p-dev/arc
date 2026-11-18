@@ -1,6 +1,6 @@
 /**
  * The sandbox of an `<iframe>` an agent's reply embeds in the chat. This origin's storage holds the device's signing
- * key (1p-dev/1p#61), so an embed served from it never keeps that origin: whatever answers there, agent-written markup
+ * key (1p-dev/arc#61), so an embed served from it never keeps that origin: whatever answers there, agent-written markup
  * included, runs with an opaque one. A hosted site (`/__files__/<mount>/`) is the exception the runtime already
  * handles, by serving it from an address of its own or sandboxed, and an embed of another site keeps its own origin,
  * which a video player or a map needs.

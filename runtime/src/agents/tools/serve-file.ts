@@ -575,7 +575,7 @@ export function removeAgentServedFile(agentId: string | undefined, token: string
 
 export async function serveFileHttpHandler(req: any, res: any) {
   // An agent-made page is served on its own host, sent there, or sandboxed
-  // (gateway/content-origin.ts, 1p-dev/1p#61). The content host carries pages
+  // (gateway/content-origin.ts, 1p-dev/arc#61). The content host carries pages
   // only: an instance transfer is never answered there.
   const delivery = hostedDeliveryFor(req);
   if (delivery.kind !== "own-origin" && (await dispatchInstanceTransfer(req, res))) {
