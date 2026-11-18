@@ -1,7 +1,7 @@
 ---
 name: ui-trash
-description: "The Trash page (/trash): deleted chats grouped by project, with preview, individual and bulk restore, and permanent deletion, linked child chats included. Load when the operator wants a deleted chat back or wants Trash emptied; the session recovery tools restore or delete one exact known chat."
-tags: [trash, deleted, delete, restore, recover, undelete, empty-trash, permanent, bulk, selection, child-chats, preview, project-scope, generation, safety, chat-label]
+description: "The Trash page (/trash): deleted chats grouped by project, with preview, individual and bulk restore, and permanent deletion, linked child chats included. Load when the operator wants a deleted chat back, asks what is in the Trash, or wants it emptied; the trash tool lists, restores and, on the operator's yes on a card, empties it."
+tags: [trash, deleted, delete, restore, recover, undelete, empty-trash, permanent, bulk, selection, child-chats, preview, project-scope, generation, safety, chat-label, trash-tool, purge, cron-runs]
 parent: ui-assistant
 metadata:
   player-one:
@@ -19,13 +19,18 @@ Deleting a parent chat moves its complete linked child-chat tree with it. A chil
 
 ## Acting on this page
 
-- The `oc_sessions_restore_from_trash` tool restores an exact known chat and every linked child, verifies their generations and parent links, then clears the complete Trash group.
-- The `oc_sessions_delete` tool with permanent mode can irreversibly remove an exact trashed chat group after the operator explicitly confirms that consequence. Treat any unverified probe or generation conflict as a refusal, not success.
-- The page owns preview, row selection, project grouping and bulk actions. Row selection follows the sidebar's rule: a click or Ctrl/Cmd-click toggles one chat, and a Shift-click adds the range from the last chat clicked and keeps the chats already chosen. Ask which chat the operator means when an exact key is not available; do not infer one from a title alone.
+An agent does what the page does with the `trash` tool (deferred: load it with `tools_load`; main and owner only).
+
+- **List**: `trash` action=list, newest first, every project unless `projectId` (an id or exact name) is given, with each project's count, `limit` up to 200 and `offset` from the last page's `next`. A row with `parentKey` is a linked child chat. The cron, subagent and flowdown runs the page leaves out are counted in the note and listed only with `includeHidden: true`. Tell the operator what is there in their words: titles, projects and how long ago, not keys.
+- **Restore**: action=restore with `keys`, up to 100 exact keys from the list. Each chat comes back with its linked child chats into its project's sidebar, as the page restores it; a chosen child whose parent is restored in the same call comes back with it. A key not in the Trash is refused and nothing is touched.
+- **Empty**: action=purge with `scope` selection (`keys`), project (`projectId`) or all, `includeHidden` to take the hidden runs too, and `reason`, one sentence for the card. It deletes nothing itself: it raises a card in the chat that names the scope and the exact number of chats it deletes, linked child chats included, and only the operator's **Delete** on it deletes them. If the Trash changes before they answer, nothing is deleted and the card says to ask again; read the list again and ask again. Say plainly that permanent deletion cannot be undone, and never purge to tidy up on your own initiative: ask when the operator asked to empty the Trash or to delete specific chats for good.
+- Name chats by their exact keys from the list. Ask which chat the operator means when a title is not unique; never infer a key from a title.
+- `oc_sessions_restore_from_trash` and `oc_sessions_delete` (permanent mode) still restore or delete one exact chat; `trash` is the tool for the page's list and bulk actions. Treat any unverified probe or generation conflict as a refusal, not success.
+- The page owns preview and row selection. Row selection follows the sidebar's rule: a click or Ctrl/Cmd-click toggles one chat, and a Shift-click adds the range from the last chat clicked and keeps the chats already chosen.
 
 The operator may restore or permanently delete one row, a selection, or every matching chat in a project group. The sidebar's Trash badge counts the same scope, one project or the whole installation under **All projects**, and the sidebar's own **Empty Trash now** empties what that badge counts. Under **All projects** **Delete everything** stands under the page's title at the left, in red, and permanently deletes every project's Trash after a confirmation that states the total; it scrolls away with the page and is gone while chats are selected. Choosing chats shows **N selected** and three actions, **Restore selection (N)**, **Delete selection (N)** and **Clear selection**, at the right end of the page's title row, which stops short of the search and notification icons floating at the top right. The actions are icons with their names (and show their words beside them when the row is wide), the count always reads in full, and the row stays one line, so choosing a chat never moves the list. Broad actions use the complete filtered group, including rows not yet loaded. The progress dialog runs the queue sequentially and can be minimised while the operator uses the rest of Arc; a persistent progress notice restores it. Keep the browser tab open. Cancel stops the remaining items after the current action finishes and does not roll completed work back.
 
-**Force delete broken chats** is an opt-in checkbox in a permanent-delete confirmation, not the default action. Use it only for broken Trash metadata after the operator explicitly approves that exception. It removes the captured trashed generations. When the frozen root is still the exact current generation, it also removes linked child subtrees omitted by the broken snapshot, child-first. A different current chat at the same key and its children are preserved.
+**Force delete broken chats** is an opt-in checkbox in a permanent-delete confirmation, not the default action. Use it only for broken Trash metadata after the operator explicitly approves that exception; an agent's equivalent is `oc_sessions_delete` with `mode: "force_permanent"` on one exact chat, on the same explicit approval. It removes the captured trashed generations. When the frozen root is still the exact current generation, it also removes linked child subtrees omitted by the broken snapshot, child-first. A different current chat at the same key and its children are preserved.
 
 ## Related places
 
@@ -39,4 +44,4 @@ The `page.navigate` panel command can take the operator to these places when ask
 - The `heal-chat-history` skill holds the chat-generation, parent-child and Trash proof invariants for recovery or deletion faults.
 - The `heal-chat-recovery` skill chooses the narrowest safe repair when a restore is incomplete or a chat's transcript identity is broken.
 
-Coverage is partial: exact restore and confirmed permanent deletion have tools; browsing, previewing, selecting and project or selection bulk actions are driven on the page.
+Coverage is full: the `trash` tool lists the Trash per project or all, restores chats by exact key and empties a selection, a project or all of it on the operator's yes on a card. Previewing a trashed chat and choosing rows with the mouse are the page's own; an agent names the chats instead.

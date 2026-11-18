@@ -17,7 +17,9 @@
  * model defaults shows the provider's logo, the model and the setting, and no
  * Permissions link: it is about the instance, not an agent. Nor does a `share`
  * request (private-repo/1p/plans/shared-documents/ D7), whose reading and drawing live in
- * `components/sharing/share-permission-change.tsx`. Any card raised in a turn a
+ * `components/sharing/share-permission-change.tsx`. A request to empty chats from
+ * the Trash (the `trash` tool's purge) says Delete and No, with no Permissions
+ * link: the question names the scope and the count. Any card raised in a turn a
  * share member's words started names that member under the Foreign agent label
  * (finding 5).
  */
@@ -29,6 +31,7 @@ import {
   FolderOpen,
   KeyRound,
   Shield,
+  Trash2,
   Wrench,
   X,
   type LucideIcon,
@@ -46,6 +49,7 @@ import {
   type PermissionRequestDecision,
 } from "@/gateway/permissionRequests";
 import { useGateway } from "@/gateway/hooks";
+import { GatewayRequestError } from "@/gateway/requestError";
 import { isPermissionMode, permissionTabPath, type PermissionMode } from "@/lib/permissionModes";
 import { providerDisplayName } from "@/lib/provider-display";
 import { cn } from "@/lib/utils";
@@ -102,6 +106,8 @@ type Change =
   | { kind: "share"; share: ShareChange }
   | AccountPlaceChange
   | HarnessPoolChange
+  /** Chats deleted for good from the Trash; the question names the scope and the exact count. */
+  | { kind: "trash-purge"; count: number }
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -174,6 +180,10 @@ function readChange(value: unknown): Change {
       return readAccountPlaceChange(raw) ?? { kind: "unknown" };
     case "harness-pool":
       return readHarnessPoolChange(raw) ?? { kind: "unknown" };
+    case "trash-purge":
+      return typeof raw.count === "number" && Number.isInteger(raw.count) && raw.count > 0
+        ? { kind: "trash-purge", count: raw.count }
+        : { kind: "unknown" };
     default:
       return { kind: "unknown" };
   }
@@ -226,7 +236,15 @@ function ChangeIcon({ change }: { change: Change }) {
       />;
   }
   const Icon: LucideIcon =
-    change.kind === "tools" ? Wrench : change.kind === "workspaces" ? FolderOpen : change.kind === "sandbox-admin" ? KeyRound : Shield;
+    change.kind === "tools"
+      ? Wrench
+      : change.kind === "workspaces"
+        ? FolderOpen
+        : change.kind === "sandbox-admin"
+          ? KeyRound
+          : change.kind === "trash-purge"
+            ? Trash2
+            : Shield;
   return <Icon aria-hidden className="h-4 w-4 shrink-0" />;
 }
 
@@ -257,6 +275,13 @@ function ChangeDetail({ change }: { change: Change }) {
   if (change.kind === "harness-pool") {
     // Named as Accounts names the provider, which the page's own dialog says too.
     return <HarnessPoolTerms change={change} biller={providerDisplayName(change.provider)} />;
+  }
+  if (change.kind === "trash-purge") {
+    return (
+      <p data-permission-request-trash-note className="mt-1 text-[11px] text-muted-foreground">
+        Nothing is deleted if the Trash changes before you answer.
+      </p>
+    );
   }
   if (change.kind === "mode") {
     return (
@@ -444,7 +469,14 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
       await resolvePermissionRequest(gateway, requestId, decision);
       setAnswered(decision === "approve" ? "approved" : "denied");
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : "This answer could not be saved. Try again.");
+      // No answer in time is not a no: the change may still be running (a long purge), and the card follows it.
+      setFailure(
+        error instanceof GatewayRequestError && error.reason === "timeout"
+          ? "Still working on it. This card updates when it is done."
+          : error instanceof Error
+            ? error.message
+            : "This answer could not be saved. Try again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -490,6 +522,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
   const soon = expiresAtMs !== undefined && now >= expiresAtMs - EXPIRES_SOON_MS;
   // A card that asks for a yes on terms (an account that bills) says Allow and Not now; the rest, Approve and No.
   const asksForYes = change.kind === "account-place" || change.kind === "harness-pool";
+  const deletes = change.kind === "trash-purge";
 
   return (
     <div
@@ -517,10 +550,12 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           <ChangeDetail change={change} />
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <DecisionButton
-              icon={Check}
-              label={asksForYes ? "Allow" : "Approve"}
+              icon={deletes ? Trash2 : Check}
+              label={deletes ? "Delete" : asksForYes ? "Allow" : "Approve"}
               title={
-                change.kind === "model-pin"
+                deletes
+                  ? "Delete these chats for good, now"
+                  : change.kind === "model-pin"
                   ? "Let the agent use this model once"
                   : change.kind === "account-place"
                     ? "Use it automatically for these, on these terms"
@@ -535,7 +570,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
             <DecisionButton
               icon={X}
               label={asksForYes ? "Not now" : "No"}
-              title="Change nothing"
+              title={deletes ? "Delete nothing" : "Change nothing"}
               disabled={busy}
               onClick={() => void decide("deny")}
             />
@@ -554,6 +589,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
           change.kind !== "model-default" &&
           change.kind !== "model-pin" &&
           change.kind !== "share" &&
+          !deletes &&
           !asksForYes ? (
             <Link
               to={permissionTabPath(targetId)}

@@ -55,6 +55,9 @@ export const OWNER_ONLY_TOOL_NAME_FALLBACKS: ReadonlySet<string> = new Set<strin
   // Which accounts a coding harness may use, and the billing card to add one that
   // bills: the operator's own setup, from a turn the operator is driving.
   "harness_pools",
+  // Every agent's deleted chats in every project, their restore, and the card to
+  // empty them: the operator's own, from a turn the operator is driving.
+  "trash",
 ]);
 
 const learnedOwnerOnlyToolNames = resolveGlobalSingleton(

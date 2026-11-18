@@ -16,6 +16,8 @@
  * account's place is written as the last step of adding it writes it
  * (memory-providers/accounts/requests.ts). An account in a harness's list
  * is added as the Admin Harnesses page adds it (gateway/harness-pool/edits.ts).
+ * Chats in the Trash are deleted as the agents' permanent delete removes them,
+ * after the scope is read again (agents/tools/sessions/trash-purge.ts).
  * A share is the sharing
  * service's own act under the decision's authority
  * (`sharing/files/share-request-apply.ts`).
@@ -116,6 +118,12 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
       return off;
     }
     return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
+  }
+  if (change.kind === "trash-purge") {
+    // The runtime's own reading of the scope, so the card names the project and counts the chats as the Trash
+    // holds them, whatever raised it (agents/tools/sessions/trash-purge.ts).
+    const { checkTrashPurgeChange } = await import("../agents/tools/sessions/trash-purge.js");
+    return checkTrashPurgeChange(change);
   }
   if (change.kind === "model-pin" && change.routingKind && change.rowKey) {
     // One call of another kind (the one-call gate): a row turned off since stays refused, and no card asks while
@@ -256,6 +264,11 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           const { applyHarnessPoolRequest } = await import("../gateway/harness-pool/request.js");
           applyHarnessPoolRequest(change);
           return;
+        }
+        case "trash-purge": {
+          // Exactly what the card counted, or nothing when the Trash changed since; how it ended rides the answer.
+          const { applyTrashPurgeRequest } = await import("../agents/tools/sessions/trash-purge.js");
+          return await applyTrashPurgeRequest(change);
         }
         case "share":
           // The sharing service applies it under this decision's authority (D7, D8).

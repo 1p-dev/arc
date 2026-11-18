@@ -124,6 +124,7 @@ import {
 } from "../../agents/tools/search-index-tools.js";
 import { createServeFileTool } from "../../agents/tools/serve-file.js";
 import { createSessionDigestTool } from "../../agents/tools/sessions/session-digest.js";
+import { createTrashTool } from "../../agents/tools/sessions/trash-tool.js";
 import { createShareTool } from "../../agents/tools/share/index.js";
 import { createSiteAdminTool } from "../../agents/tools/site-admin.js";
 import { createSuggestionRecordTool } from "../../agents/tools/suggestion-record.js";
@@ -512,6 +513,8 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createHarnessPoolsTool(ctx));
   // Memory accounts from an agent, through the pages' own runtime methods (memory-space-providers, section 08).
   api.registerTool((ctx: any) => createMemoryAccountsTool(ctx));
+  // The Trash page for an agent: list, restore, and empty it on the operator's yes on a card.
+  api.registerTool((ctx: any) => createTrashTool(ctx));
 
   // --- Sandbox workspace sharing (owner-only; caller agent id gates the share) ---
   api.registerTool((ctx: any) =>

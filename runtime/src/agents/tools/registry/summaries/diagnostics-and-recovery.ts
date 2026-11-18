@@ -52,6 +52,8 @@ export const DIAGNOSTIC_AND_RECOVERY_SUMMARIES: Readonly<Record<string, string>>
     "Moves a chat and its child chats to Trash (reversible), or permanently deletes them when the operator explicitly asks. Never edit sessions.db by hand. Undo a trashing with oc_sessions_restore_from_trash.",
   oc_sessions_restore_from_trash:
     "Restores a chat and all its linked child chats from the global Trash, verifying each before clearing the Trash record. The undo for oc_sessions_delete in its default mode.",
+  trash:
+    "Main and owner only: the Trash page for an agent. Lists deleted chats per project or all, restores chats by exact key, and empties a selection, a project or all of it after the operator's yes on a card naming the count.",
   oc_sessions_reload:
     "Clears the in-process cache that maps transcript paths to session keys and returns its new shape. For a chat reading the wrong transcript after a manual store edit; SIGUSR1 does not do this.",
   oc_sessions_cache_status:

@@ -24,7 +24,7 @@ Find the chat with read-only evidence, widening only as needed:
 2. Use `search_query` with `type: "session"` or `type: "session_message"` and distinctive title or message text. Search the current project first in user-facing surfaces, then All Projects. A search hit is a lead from a derived index, not proof that runtime routing is healthy.
 3. Use `debug_session_read` with the canonical key. If the runtime row is gone but the generation is known, pass `sessionKey` plus `sessionId`; for a job-owned chat, use the exact `transcriptFile` returned by `debug_job_trace`.
 4. Use `debug_job_trace` to recover job session keys and match deleted transcripts against recorded activity time.
-5. Inspect global Trash with the current-project filter first, then All Projects. A typed Trash proof takes precedence over archive-only recovery.
+5. Inspect global Trash with `trash` action=list, the chat's project first (`projectId`), then every project, with `includeHidden: true` for a cron, subagent or flowdown run. A typed Trash proof takes precedence over archive-only recovery.
 6. Run `oc_sessions_find_reset_stubs` for one agent and a narrow key prefix when a live row points to an absent JSONL or a directive-only reset stub. Treat its archive proposals as candidates until the header and a few real turns match the intended chat.
 
 Do not use retired divergence scanners as an action source. They predate the runtime-owned catalogue, shared SessionStore and immutable Trash generation proof.
@@ -38,7 +38,7 @@ Do not use retired divergence scanners as an action source. They predate the run
 | Runtime row is missing and an untrashed live JSONL with the matching header is verified | Use `oc_sessions_adopt`. Verify catalogue import afterwards. |
 | The runtime catalogue row has an empty sessionId while SessionStore and the matching live JSONL agree | Run `oc_session_index_repair` with `apply: false`, review the exact proposals, then repeat with `apply: true`. |
 | Current JSONL is missing or only a reset stub, an exact `.reset.*` or `.deleted.*` archive is verified, and no Trash proof exists | Use the proposal from `oc_sessions_find_reset_stubs`, then `oc_sessions_restore_from_archive`. Pass the returned archive path rather than constructing one. |
-| A typed Trash item exists | Use `oc_sessions_restore_from_trash`. Restore and verify the complete parent-child subtree; never clear markers separately. |
+| A typed Trash item exists | Use `oc_sessions_restore_from_trash`, or `trash` action=restore for several exact keys. Restore and verify the complete parent-child subtree; never clear markers separately. |
 | Runtime and catalogue metadata remain for an exact transcript generation proven absent, with no recoverable archive or Trash item | Use `oc_sessions_delete({ key })` through its verified `alreadyAbsent` path. It cleans the stale tree without inventing a Trash item. |
 | A child link is broken outside typed Trash | Preserve the identities and stop at diagnosis. There is no safe public atomic relink for an arbitrary untrashed child tree. |
 | More than one generation or archive could be correct | Stop and ask the operator to choose after showing dates, headers and content clues. |

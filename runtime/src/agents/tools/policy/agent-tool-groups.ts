@@ -334,6 +334,9 @@ export const TOOLS_SESSION_RECOVERY = [
   "oc_sessions_restore_from_archive",
   "oc_sessions_find_reset_stubs",
   "oc_session_index_repair",
+  // The Trash page for an agent: list, restore, and empty it on the operator's yes on a card. Main's, like the
+  // recovery tools: the Trash holds every agent's deleted chats in every project.
+  "trash",
 ];
 
 /** Player One media (image generation, image/PDF analysis, headless browser).

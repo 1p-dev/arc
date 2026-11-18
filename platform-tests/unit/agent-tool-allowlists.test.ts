@@ -306,6 +306,21 @@ describe("agent tool allowlists", () => {
     });
   });
 
+  describe("the Trash", () => {
+    /**
+     * The trash tool lists every agent's deleted chats in every project, restores them and asks to empty them, so it
+     * sits with the session recovery tools on main and nowhere else, and is owner-only besides.
+     */
+    it("keeps the trash tool on main alone", () => {
+      expect(MAIN_EXTRA_TOOLS).toContain("trash");
+      expect(COORDINATOR_TOOLS).not.toContain("trash");
+      expect(WORKER_TOOLS).not.toContain("trash");
+      expect(SUPPORT_TOOLS).not.toContain("trash");
+      expect(SANDBOX_BUILTINS).not.toContain("trash");
+      expect(TOOLS_ANY_ACTIVE).not.toContain("trash");
+    });
+  });
+
   describe("the operator's notes", () => {
     /**
      * The ruling of 2026-09-23 that retired USER.md: every non-sandboxed agent

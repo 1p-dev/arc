@@ -686,6 +686,8 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "memory_accounts_failed",
   // `harness_pools`: a harness list method failed with no code of its own.
   "harness_pools_failed",
+  // `trash`: a Trash read or restore failed with no code of its own.
+  "trash_failed",
   // `machines` seat_key: the key could not be made (a vault write failed or timed out) and nothing was left behind.
   "seat_key_failed",
   // `machines` seat_key: the key is made but the seat listener could not be opened, so there is no command.

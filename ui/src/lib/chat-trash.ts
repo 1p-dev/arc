@@ -93,6 +93,9 @@ export type ChatTrashSelectionRoot = ChatTrashCandidate & {
  * the passthrough one, which exists to keep infrastructure out of a list of
  * LIVE chats. A passthrough row only reaches Trash by a deliberate act, and it
  * has always been listed here; that does not change with the sidebar's rule.
+ * The runtime's copy, which the agents' `trash` tool lists and counts by, is
+ * TRASH_PAGE_VISIBILITY (runtime/src/trash/purge-scope.ts), pinned by its
+ * ui-parity test.
  */
 export const CHAT_TRASH_VISIBILITY_PARAMS = {
   excludeSessionKeyContains: SIDEBAR_HIDDEN_KEY_FRAGMENTS.filter(

@@ -69,6 +69,10 @@
  *   approving adds it with the operator's yes beside it. Instance-wide, and
  *   raised only by the `harness_pools` tool; its wording is
  *   `permission-requests-harness-pool.ts`.
+ * - `trash-purge`: permanently delete chats in the Trash, a selection, one
+ *   project's or all of it: approving deletes exactly the chats the card counts,
+ *   or nothing when the Trash changed since. Instance-wide, and raised only by
+ *   the `trash` tool; its wording is `permission-requests-trash.ts`.
  * - `share`: a widening act on a share of this chat's files (planning/
  *   shared-documents D7): make one, add documents, hand its link to a member,
  *   ask to join one, be woken by a member, or widen its settings. Instance-wide
@@ -108,6 +112,12 @@ import {
   normalizeShareRequestChange,
   type ShareRequestChange,
 } from "./permission-requests-share.js";
+import {
+  describeTrashPurgeChangeAsked,
+  describeTrashPurgeRequestOutcome,
+  normalizeTrashPurgeRequestChange,
+  type TrashPurgeRequestChange,
+} from "./permission-requests-trash.js";
 import { ROUTING_KIND_LABELS } from "./routing-kinds.js";
 
 export const PERMISSION_REQUEST_KINDS = [
@@ -121,6 +131,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "account-place",
   "memory",
   "harness-pool",
+  "trash-purge",
   "share",
 ] as const;
 
@@ -317,6 +328,7 @@ export type PermissionRequestChange =
     } & AccountPlaceTerms)
   | MemoryRequestChange
   | HarnessPoolRequestChange
+  | TrashPurgeRequestChange
   | ShareRequestChange;
 
 /**
@@ -359,6 +371,7 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
     kind === "account-place" ||
     kind === "memory" ||
     kind === "harness-pool" ||
+    kind === "trash-purge" ||
     kind === "share"
   );
 }
@@ -739,6 +752,8 @@ export function normalizePermissionRequestChange(
       return normalizeMemoryRequestChange(raw);
     case "harness-pool":
       return normalizeHarnessPoolRequestChange(raw);
+    case "trash-purge":
+      return normalizeTrashPurgeRequestChange(raw);
     case "share":
       return normalizeShareRequestChange(raw);
     default:
@@ -814,6 +829,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describeMemoryChangeAsked(change);
     case "harness-pool":
       return describeHarnessPoolChangeAsked(change);
+    case "trash-purge":
+      return describeTrashPurgeChangeAsked(change);
     case "share":
       return describeShareChangeAsked(change);
   }
@@ -906,9 +923,10 @@ export function describePermissionRequest(parties: PermissionRequestParties, cha
  * What the asking agent is told once the request is settled: one line, then
  * what to do next, in the quiet style of the approval follow-up.
  *
- * `outcomeData` is what an approved apply answered; only the share kind reads
- * it, by field (the id of a share it made, the agent a joined chat is spoken
- * to through), never its `copy`.
+ * `outcomeData` is what an approved apply answered; only the share and
+ * trash-purge kinds read it, by field (the id of a share it made, the agent a
+ * joined chat is spoken to through, how many chats a purge deleted), never its
+ * `copy`.
  */
 export function describePermissionRequestOutcome(
   parties: PermissionRequestParties,
@@ -924,6 +942,9 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "harness-pool") {
     return describeHarnessPoolRequestOutcome(change, status);
+  }
+  if (change.kind === "trash-purge") {
+    return describeTrashPurgeRequestOutcome(change, status, outcomeData);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {
