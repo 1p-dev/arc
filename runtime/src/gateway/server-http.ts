@@ -39,6 +39,7 @@ import {
   type ResolvedGatewayAuth,
 } from "./auth.js";
 import { normalizeCanvasScopedUrl } from "./canvas-capability.js";
+import { answerContentHostRequest, isContentHostRequest } from "./content-origin.js";
 import { handleControlUiAvatarRequest, handleControlUiHttpRequest, type ControlUiRootState } from "./control-ui.js";
 import { applyHookMappings } from "./hooks-mapping.js";
 import {
@@ -1044,6 +1045,13 @@ export function createGatewayHttpServer(opts: {
     }
 
     try {
+      // Agent-made pages have a host of their own (1p-dev/1p#61), and that
+      // host answers those pages and nothing else: never the UI, whose
+      // storage holds the device's signing key, and never the API.
+      if (isContentHostRequest(req)) {
+        await answerContentHostRequest(req, res);
+        return;
+      }
       const initialRequestPath = new URL(req.url ?? "/", "http://localhost").pathname;
       const bearerToken = getBearerToken(req);
       // The /proxy/* protocol endpoints carry their own auth (scoped ek_ API
@@ -1381,6 +1389,11 @@ export function attachGatewayUpgradeHandler(opts: {
   const { httpServer, wss, canvasHost, clients, resolvedAuth, rateLimiter } = opts;
   httpServer.on("upgrade", (req, socket, head) => {
     void (async () => {
+      // The content host serves agent-made pages only, so it opens no socket.
+      if (isContentHostRequest(req)) {
+        socket.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+      }
       const scopedCanvas = normalizeCanvasScopedUrl(req.url ?? "/");
       if (scopedCanvas.malformedScopedPath) {
         writeUpgradeAuthFailure(socket, { ok: false, reason: "unauthorized" });

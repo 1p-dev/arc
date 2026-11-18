@@ -13,7 +13,8 @@ const urlPaneProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 vi.mock("@/components/right-panel/UrlPreviewPane", () => ({
   default: (props: Record<string, unknown>) => {
     urlPaneProps.push(props);
-    return null;
+    // The frame a hosted page posts its location from.
+    return <iframe title="page" />;
   },
 }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ httpBaseUrl: "https://gateway.test" }) }));
@@ -60,6 +61,7 @@ vi.mock("@/components/workspace/WorkspaceExplorer", async () => {
 });
 
 import PanelHost from "@/components/panels/PanelHost";
+import { HOSTED_PAGE_LOCATION_CHANNEL } from "@/lib/hosted-page-location";
 import { loadPanels, readPanels, resetPanelsStoreForTest, subscribePanels, watchPanels } from "@/components/panels/panels-store";
 import type { PanelsApi } from "@/components/panels/usePanels";
 import type { PanelsState, PanelTab } from "@/components/panels/types";
@@ -333,6 +335,28 @@ describe("the Files tab and the Files button (operator, 2026-10-13)", () => {
     urlPaneProps.length = 0;
     render(<PanelHost panels={api({ tabs: [{ ...site, view: { url: "/__files__/other/x.html" } }], activeTabId: "t1", rev: 1 })} />);
     expect(urlPaneProps.at(-1)?.url).toBe("/__files__/site/");
+  });
+
+  it("hears where a hosted site on its own address moved to, from its own frame and inside its own site only (#61)", () => {
+    const site: PanelTab = { id: "t1", kind: "url", title: "Site", source: { url: "/__files__/site/" }, openedBy: "agent", openedAt: 1 };
+    const panels = api({ tabs: [site], activeTabId: "t1", rev: 1 });
+    render(<PanelHost panels={panels} />);
+    const frame = document.querySelector("iframe");
+    const say = (location: unknown, source: Window | null = frame?.contentWindow ?? null) =>
+      act(() => {
+        window.dispatchEvent(new MessageEvent("message", { data: { channel: HOSTED_PAGE_LOCATION_CHANNEL, location }, source }));
+      });
+    say("/__files__/site/about.html?tab=2#team");
+    expect(panels.saveView).toHaveBeenLastCalledWith("t1", { url: "/__files__/site/about.html?tab=2#team" });
+    // Another window, another site, a way out of the site, and something that is not a path are not heard.
+    say("/__files__/site/spoofed.html", window);
+    say("/__files__/other/x.html");
+    say("/__files__/site/../../api/secrets");
+    say("https://elsewhere.test/__files__/site/x.html");
+    say(42);
+    expect(panels.saveView).toHaveBeenCalledTimes(1);
+    say("/__files__/site/");
+    expect(panels.saveView).toHaveBeenLastCalledWith("t1", { url: null });
   });
 
   it("shows the new page when the agent points an open page tab at another address (panels update)", () => {

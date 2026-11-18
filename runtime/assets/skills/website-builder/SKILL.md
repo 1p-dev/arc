@@ -216,7 +216,7 @@ For an HTML page, game or demo with its own CSS and JS and no dev server needed,
 | If the site needs… | Use | Why |
 |---|---|---|
 | An HTML file, alone or with its own CSS, JS and pictures | `panels` `file` tab | Zero infra, one tool call |
-| Run-time fetches or imports, links between pages, storage, forms or pop-ups, or a link to share; no npm, no HMR | `hosting` (jump to "Static multi-file via hosting" below) | Real web server, nothing sandboxed |
+| Run-time fetches or imports, links between pages, storage, forms or pop-ups, or a link to share; no npm, no HMR | `hosting` (jump to "Static multi-file via hosting" below) | Real web server, on an address of its own (storage needs one: see the hosting notes) |
 | npm packages, framework routing, hot reload | Dev-server workflow (sections 1–7 below) | Vite/serve, runtime hosting, full toolchain |
 | An already-running URL | `panels` `url` tab | Just show it |
 
@@ -256,7 +256,8 @@ This is the only platform-specific footgun. The rest of the HTML/CSS/JS you writ
 - Edits to workspace files show up on next browser reload — files are read live on each request, no rebuild step.
 - Static mounts persist across runtime restart and serve live from the workspace, but treat a plain `mount` as temporary/iterating unless the operator confirms they want it kept, then `hosting promote { id }` it (marks it permanent, drops any TTL). Pass `ttlMinutes` for an auto-expiring preview, or `hosting({ action: "unmount", id })` when done.
 - The GUID IS the access token — only hand the URL to the operator; do not paste it into shared logs.
-- JS runs unsandboxed: storage, forms, pop-ups, run-time fetches and module imports all work, unlike in a `file` tab.
+- The site is served from the install's content address, an origin of its own, never the address the operator's UI is on, so its script cannot reach the operator's sign-in. There storage, cookies, forms, pop-ups, run-time fetches and module imports all work, unlike in a `file` tab.
+- An install with no content address serves the site sandboxed, and the mount result says `sandboxed: true`: scripts, forms, pop-ups, fetches of the site's own files, module imports and `PlayerOne` posts work, but localStorage, sessionStorage, IndexedDB and cookies throw. Keep that state with you (`PlayerOne.post`) or in the workspace, and tell the operator that setting the content address (`PLAYER_ONE_CONTENT_URL`) gives the page its storage back.
 
 ### Want the page to send results back to your chat?
 

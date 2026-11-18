@@ -18,6 +18,12 @@ import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { Readable } from "stream";
+import {
+  contentOriginLocation,
+  hostedDeliveryFor,
+  hostedDocumentPolicy,
+  isScriptableDocumentType,
+} from "../../gateway/content-origin.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import {
   resolveByteRange,
@@ -31,7 +37,7 @@ import { dispatchInstanceTransfer } from "../../instance-transfer/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isCrossedContentPath } from "../../sharing/paths.js";
 import { requireWorkspacePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
-import { tryServeMountedSite, tryServeMountedSitePost } from "./host-site.js";
+import { tryAnswerMountedSitePreflight, tryServeMountedSite, tryServeMountedSitePost } from "./host-site.js";
 
 const log = createSubsystemLogger("serve-file");
 
@@ -568,7 +574,11 @@ export function removeAgentServedFile(agentId: string | undefined, token: string
 // ── HTTP handler (registered as plugin route) ────────────────────────────
 
 export async function serveFileHttpHandler(req: any, res: any) {
-  if (await dispatchInstanceTransfer(req, res)) {
+  // An agent-made page is served on its own host, sent there, or sandboxed
+  // (gateway/content-origin.ts, 1p-dev/1p#61). The content host carries pages
+  // only: an instance transfer is never answered there.
+  const delivery = hostedDeliveryFor(req);
+  if (delivery.kind !== "own-origin" && (await dispatchInstanceTransfer(req, res))) {
     return;
   }
   const url = new URL(req.url ?? "/", "http://localhost");
@@ -590,14 +600,17 @@ export async function serveFileHttpHandler(req: any, res: any) {
   // -- only site mounts accept POST (at /__post__); ephemeral files are GET only.
   const method = (req.method || "GET").toUpperCase();
   if (method === "POST") {
-    if (await tryServeMountedSitePost(token, rest, req, res)) {
+    if (await tryServeMountedSitePost(token, rest, req, res, delivery)) {
       return;
     }
     res.writeHead(405, { "Content-Type": "text/plain", Allow: "GET" });
     res.end("POST not supported for this path");
     return;
   }
-  if (await tryServeMountedSite(token, rest, url.pathname, res)) {
+  if (method === "OPTIONS" && (await tryAnswerMountedSitePreflight(token, rest, req, res, delivery))) {
+    return;
+  }
+  if (await tryServeMountedSite(token, rest, url.pathname, res, delivery, req.url)) {
     return;
   }
 
@@ -611,6 +624,16 @@ export async function serveFileHttpHandler(req: any, res: any) {
   if (method !== "GET" && method !== "HEAD") {
     res.writeHead(405, { "Content-Type": "text/plain", Allow: "GET, HEAD" });
     res.end("Method not allowed");
+    return;
+  }
+
+  // A page served inline (HTML, SVG, XML) is the agent's script: it goes to
+  // the content host, or is sandboxed here. Pictures, media, PDFs and every
+  // download are served as before, on whichever host was asked.
+  const inlinePage = entry.disposition === "inline" && isScriptableDocumentType(entry.contentType);
+  if (inlinePage && delivery.kind === "redirect") {
+    res.writeHead(307, { Location: contentOriginLocation(delivery.origin, req.url), "Cache-Control": "no-store" });
+    res.end();
     return;
   }
 
@@ -651,6 +674,7 @@ export async function serveFileHttpHandler(req: any, res: any) {
       ? resolveByteRange(rangeHeader, stat.size)
       : ({ kind: "absent" } as const);
   const baseHeaders = {
+    ...(inlinePage ? hostedDocumentPolicy(delivery, entry.contentType) : {}),
     "Content-Type": entry.contentType,
     "Content-Disposition": `${entry.disposition}; filename="${entry.filename}"`,
     "Cache-Control": "no-cache, no-store",

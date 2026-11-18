@@ -85,7 +85,7 @@ async function registerMount(dirPath: string): Promise<void> {
 
 async function get(rest: string) {
   const res = fakeRes();
-  await tryServeMountedSite(MOUNT_ID, rest, `/__files__/${MOUNT_ID}${rest}`, res);
+  await tryServeMountedSite(MOUNT_ID, rest, `/__files__/${MOUNT_ID}${rest}`, res, { kind: "own-origin" });
   return res;
 }
 

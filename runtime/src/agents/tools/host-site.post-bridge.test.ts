@@ -109,11 +109,12 @@ function fakeReq(body: unknown, headers: Record<string, string>) {
 }
 
 const sameOrigin = { host: "tenant.example", origin: "https://tenant.example" };
+const OWN_ORIGIN = { kind: "own-origin" } as const;
 
 async function post(body: unknown, headers: Record<string, string> = {}) {
   const res = fakeRes();
   const req = fakeReq(body, { ...sameOrigin, [HOST_SITE_POST_TOKEN_HEADER]: POST_TOKEN, ...headers });
-  await tryServeMountedSitePost(MOUNT_ID, "__post__", req, res);
+  await tryServeMountedSitePost(MOUNT_ID, "__post__", req, res, OWN_ORIGIN);
   return { status: res.status, body: res.body ? JSON.parse(res.body) : undefined };
 }
 
@@ -210,7 +211,7 @@ describe("the shim a hosted page loads", () => {
       writeHead(status);
       res.headers = headers;
     };
-    await tryServeMountedSite(MOUNT_ID, rel, `/__files__/${MOUNT_ID}/${rel}`, res);
+    await tryServeMountedSite(MOUNT_ID, rel, `/__files__/${MOUNT_ID}/${rel}`, res, OWN_ORIGIN);
     return res;
   }
 
@@ -267,7 +268,7 @@ describe("the shim a hosted page loads", () => {
     const legacyHeader = HOST_SITE_POST_TOKEN_HEADER.replace(/^x-player-one-/u, "x-easy-");
     const res = fakeRes();
     const req = fakeReq({ kind: "message", text: "old page" }, { ...sameOrigin, [legacyHeader]: POST_TOKEN });
-    await tryServeMountedSitePost(MOUNT_ID, "__post__", req, res);
+    await tryServeMountedSitePost(MOUNT_ID, "__post__", req, res, OWN_ORIGIN);
     expect(res.status).toBe(200);
     expect(backends.loopbackRuns).toEqual([expect.objectContaining({ sessionKey: OWNER, message: "old page" })]);
 
@@ -277,6 +278,7 @@ describe("the shim a hosted page loads", () => {
       "__post__",
       fakeReq({ kind: "message", text: "x" }, { ...sameOrigin, [legacyHeader]: "wrong" }),
       wrong,
+      OWN_ORIGIN,
     );
     expect(wrong.status).toBe(403);
     const none = fakeRes();
@@ -285,6 +287,7 @@ describe("the shim a hosted page loads", () => {
       "__post__",
       fakeReq({ kind: "message", text: "x" }, { ...sameOrigin }),
       none,
+      OWN_ORIGIN,
     );
     expect(none.status).toBe(401);
   });

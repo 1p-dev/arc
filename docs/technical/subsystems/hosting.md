@@ -17,9 +17,23 @@ Four tools put something in front of the operator, and they are not interchangea
 
 The runtime registers `/__files__` in `runtime/src/gateway/player-one-http/routes.ts` with `auth: "plugin"` rather than `auth: "gateway"`, so the bearer token is not enforced on it. `serveFileHttpHandler` in `runtime/src/agents/tools/serve-file.ts` matches `/__files__/<token>[/<rest>]` and offers the token to `tryServeMountedSite` first; anything that is not a site mount falls through to the ephemeral store `serve_file` owns.
 
-Reusing that route is the design decision worth knowing. Every deployment already routes `/__files__` to the runtime, so a published site needs no ingress rule, no second listener and no DNS. The cost is that a page lives under a path prefix rather than at a domain root, which gives agents their one rule: every `href`, `src`, `import` and `fetch` must be relative, since a leading slash resolves past the mount and answers 404.
+Reusing that route is the design decision worth knowing. Every deployment already routes `/__files__` to the runtime, so a published site needs no ingress rule and no second listener; the one extra address is the instance's content host, below. The cost is that a page lives under a path prefix rather than at a domain root, which gives agents their one rule: every `href`, `src`, `import` and `fetch` must be relative, since a leading slash resolves past the mount and answers 404.
 
 Serving is plain: a request without the trailing slash is redirected, a directory serves its `index.html`, the resolved path must stay inside the mounted directory, and files are read from the workspace on every request rather than built or copied. Pass `workspaceId` to `preview_url` and the pane subscribes to `workspace.files.updated` and reloads the iframe itself, so an agent's edit appears without anyone refreshing.
+
+## An origin of its own
+
+The operator UI keeps the device's signing identity, private key included, in its origin's local storage, so a page the agent wrote must never run on that origin ([#61](https://github.com/1p-dev/1p/issues/61)). `PLAYER_ONE_CONTENT_URL` gives the instance a second address, a hostname on the user-content domain, and `runtime/src/gateway/content-origin.ts` decides every request by its `Host` header:
+
+| The request | What happens |
+|---|---|
+| On the content host | `/__files__/` is served as written, storage and cookies included; every other path, and any WebSocket, answers 404, so the UI and the API are never reachable there |
+| On any other host, with a content address set | A mount, or an inline `serve_file` page (HTML, SVG, any XML), answers 307 to the same path and query on the content host, so old links keep working. Pictures, media, PDFs and downloads are served where they were asked for |
+| With no content address | The same pages are served on the UI's host under `Content-Security-Policy: sandbox` without `allow-same-origin`. The browser gives the page an opaque origin in the pane's frame and in a tab of its own alike, so it cannot read the UI's storage |
+
+A sandboxed page loses its own storage and cookies, which an opaque origin does not have; the mount result says `sandboxed: true` so the agent keeps that state itself. Its fetches and module scripts reach the mount cross-origin, so the mount's files carry `Access-Control-Allow-Origin: *` there (they are readable by anyone with the link already), and the post bridge answers the shim's preflight and takes `Origin: null`, still requiring the post token. A content address that is not an http(s) origin, or that is the instance's own public address, reads as none, so a typo leaves pages sandboxed rather than unreachable. Behind a proxy, the content host's requests must arrive with their own `Host` header (Envoy and Traefik keep it by default).
+
+Since the pane can no longer reach into the page, the server adds what the pane used to: a device-width viewport tag when the page has none, and one line that posts the page's path to the window framing it, which is how a page tab still tells the agent where the person moved (`host-site-page-head.ts`).
 
 ## What is temporary and what is permanent
 
@@ -65,7 +79,7 @@ The identifier in the address is the only thing guarding a mount. It is 128 bits
 
 That is a deliberate trade, and the runtime compensates by making sure the operator is told. `HOSTED_LINK_PRIVACY_NOTICE`, exported from `runtime/src/agents/tools/host-site.ts`, rides in a `notice` field on every result that hands back an address: `mount`, `promote`, a non-empty `list`, and `host-app` when a public address was minted. Results with no address omit it. The sentence travels with the address by design, so a link cannot be passed on without saying what it is.
 
-The post path is guarded more tightly, needing the second secret and a same-origin request, and it reaches one session only, so a leaked URL is not a route into another conversation. Two things the model does not cover. The agent that mounts a directory also writes the JavaScript in it, so a page built from untrusted content needs sanitising. And tool access is separate from link access: `mount`, `promote`, `stop`, `restart` and `unmount` need `manage` on the workspace, while `list` and `logs` need `use` and hide what the caller cannot see.
+The post path is guarded more tightly, needing the second secret and a request from the page's own origin (the opaque origin of a sandboxed page counts), and it reaches one session only, so a leaked URL is not a route into another conversation. Two things the model does not cover. The agent that mounts a directory also writes the JavaScript in it, so a page built from untrusted content needs sanitising. And tool access is separate from link access: `mount`, `promote`, `stop`, `restart` and `unmount` need `manage` on the workspace, while `list` and `logs` need `use` and hide what the caller cannot see.
 
 ## The rules agents carry
 

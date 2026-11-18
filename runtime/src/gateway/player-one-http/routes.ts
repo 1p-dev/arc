@@ -47,6 +47,7 @@ import { installSharing } from "../../sharing/install.js";
 import { readonlyHttpHandler } from "../../sharing/readonly/route.js";
 import { READONLY_ROUTE_PREFIX } from "../../sharing/readonly/types.js";
 import { handleWebPictureRequest } from "../../web-pictures/route.js";
+import { setContentHostHandler } from "../content-origin.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { authorizesOperatorWrite, jobsHttpHandler } from "./handler.js";
 
@@ -125,6 +126,9 @@ export function installPlayerOneHttpRoutes(): void {
     auth: "plugin",
     match: "prefix",
   });
+  // The same handler answers `/__files__/` on the content host, the only path
+  // that host serves (gateway/content-origin.ts, 1p-dev/1p#61).
+  setContentHostHandler(serveFileHttpHandler);
   api.registerHttpRoute({
     path: "/__branding__",
     handler: createBrandingHttpHandler(stateDir, async () => {

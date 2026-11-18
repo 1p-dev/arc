@@ -31,10 +31,17 @@
 
 import * as crypto from "crypto";
 import * as fs from "fs/promises";
+import type { IncomingHttpHeaders, ServerResponse } from "http";
 import * as path from "path";
 import { isRestoreHoldActive } from "../../backup/restore-roots.js";
 import { LEGACY_HOST_SITE_SHIM_FILE, LEGACY_HOST_SITE_SHIM_GLOBAL } from "../../canon/legacy-names.js";
-import { HOST_SITE_POST_TOKEN_HEADER, readWireHeader } from "../../canon/wire-headers.js";
+import { HOST_SITE_POST_TOKEN_HEADER, legacyWireHeaderNames, readWireHeader } from "../../canon/wire-headers.js";
+import {
+  contentOriginLocation,
+  hostedDocumentPolicy,
+  resolveContentOrigin,
+  type HostedDelivery,
+} from "../../gateway/content-origin.js";
 import {
   createPluginSubagentBackend,
   createLoopbackGatewaySubagentBackend,
@@ -67,6 +74,7 @@ import {
 } from "./host-app/supervisor.js";
 import type { AppSpec, AppState, AppUrlBinding, SiteKind } from "./host-app/types.js";
 import { DEFAULT_RESPAWN_POLICY } from "./host-app/types.js";
+import { withHostedPageHead } from "./host-site-page-head.js";
 import { withPageTransitions } from "./host-site-page-transitions.js";
 
 // ── Types ────────────────────────────────────────────────────────────────
@@ -543,11 +551,26 @@ export async function tryServeMountedSite(
   restRaw: string | undefined,
   urlPath: string,
   res: any,
+  delivery: HostedDelivery,
+  requestUrl: string = urlPath,
 ): Promise<boolean> {
   const mount = await getMount(token);
   if (!mount) {
     return false;
   }
+
+  // A site is the agent's script, so it lives on the content host, whole:
+  // asked for anywhere else, every path of it is sent there (1p-dev/1p#61).
+  if (delivery.kind === "redirect") {
+    res.writeHead(307, { Location: contentOriginLocation(delivery.origin, requestUrl), "Cache-Control": "no-store" });
+    res.end();
+    return true;
+  }
+  // Sandboxed, the page's origin is opaque, so its own fetches and module
+  // scripts reach the mount cross-origin. A mount's files are readable by
+  // anyone holding the link already, and no credential rides these requests.
+  const sandboxCors: Record<string, string> =
+    delivery.kind === "sandboxed" ? { "Access-Control-Allow-Origin": "*" } : {};
 
   // /__files__/<token> without a trailing slash: relative refs in the served
   // HTML would resolve against /__files__/, not /__files__/<token>/. Redirect.
@@ -583,6 +606,7 @@ export async function tryServeMountedSite(
   if (shimGlobal) {
     const js = buildPlayerOneShim(mount, shimGlobal);
     res.writeHead(200, {
+      ...sandboxCors,
       "Content-Type": "application/javascript; charset=utf-8",
       "Content-Length": Buffer.byteLength(js, "utf-8"),
       "Cache-Control": "no-cache",
@@ -654,9 +678,11 @@ export async function tryServeMountedSite(
 
   const contentType = guessMime(servedPath);
   if (contentType.startsWith("text/html")) {
-    data = withPageTransitions(data);
+    data = withHostedPageHead(withPageTransitions(data));
   }
   res.writeHead(200, {
+    ...sandboxCors,
+    ...hostedDocumentPolicy(delivery, contentType),
     "Content-Type": contentType,
     "Content-Length": data.length,
     "Cache-Control": "no-cache",
@@ -762,6 +788,51 @@ function isSameOrigin(req: any): boolean {
   }
 }
 
+/**
+ * A post from a page served sandboxed (no content address): its origin is
+ * opaque, so the browser sends `Origin: null`, and that is the one cross-origin
+ * spelling admitted, only while pages are sandboxed. It still needs the mount's
+ * post token, which only the page's own shim holds: anyone with the token
+ * could load the page and post from it anyway.
+ */
+function postsFromSandboxedPage(req: { headers?: IncomingHttpHeaders }, delivery: HostedDelivery): boolean {
+  return delivery.kind === "sandboxed" && req.headers?.origin === "null";
+}
+
+/**
+ * The browser's check before a sandboxed page's shim posts (a JSON body and the
+ * token header make the post a non-simple request). Answered for a mount's
+ * `__post__` only; anything else falls through as before.
+ */
+export async function tryAnswerMountedSitePreflight(
+  token: string,
+  restRaw: string | undefined,
+  req: { headers?: IncomingHttpHeaders },
+  res: Pick<ServerResponse, "writeHead" | "end">,
+  delivery: HostedDelivery,
+): Promise<boolean> {
+  if (!postsFromSandboxedPage(req, delivery) || (restRaw || "").replace(/^\/+/, "") !== "__post__") {
+    return false;
+  }
+  if (!(await getMount(token))) {
+    return false;
+  }
+  const allowHeaders = [
+    "content-type",
+    HOST_SITE_POST_TOKEN_HEADER,
+    ...legacyWireHeaderNames(HOST_SITE_POST_TOKEN_HEADER),
+  ];
+  res.writeHead(204, {
+    "Access-Control-Allow-Origin": "null",
+    "Access-Control-Allow-Methods": "POST",
+    "Access-Control-Allow-Headers": allowHeaders.join(", "),
+    "Access-Control-Max-Age": "600",
+    Vary: "Origin",
+  });
+  res.end();
+  return true;
+}
+
 async function readBody(req: any, maxBytes: number): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -813,10 +884,15 @@ export async function tryServeMountedSitePost(
   restRaw: string | undefined,
   req: any,
   res: any,
+  delivery: HostedDelivery,
 ): Promise<boolean> {
   const mount = await getMount(token);
   if (!mount) {
     return false;
+  }
+  const fromSandboxedPage = postsFromSandboxedPage(req, delivery);
+  if (fromSandboxedPage) {
+    res.setHeader?.("Access-Control-Allow-Origin", "null");
   }
 
   const rest = (restRaw || "").replace(/^\/+/, "");
@@ -830,7 +906,7 @@ export async function tryServeMountedSitePost(
     return true;
   }
 
-  if (!isSameOrigin(req)) {
+  if (!fromSandboxedPage && !isSameOrigin(req)) {
     jsonError(res, 403, "bad_origin", "cross-origin posts are not allowed");
     return true;
   }
@@ -1227,6 +1303,16 @@ export const HOSTED_LINK_PRIVACY_NOTICE =
   "the identifier in the address is its only protection, so it should be shared only with people who " +
   "are meant to see it.";
 
+/**
+ * What the agent is told when the install has no content address, so a page
+ * it builds runs sandboxed (`gateway/content-origin.ts`, 1p-dev/1p#61).
+ */
+export const HOSTED_SANDBOX_NOTE =
+  "This install serves hosted pages sandboxed, because it has no separate content address: scripts, forms, " +
+  "pop-ups, fetches of the site's own files and PlayerOne posts work, but the page has no localStorage, " +
+  "sessionStorage, IndexedDB or cookies, and touching them throws. Keep state with the agent (PlayerOne.post) " +
+  "or in the workspace. The operator gets them back by giving the install a content address (PLAYER_ONE_CONTENT_URL).";
+
 export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
   const ownerSessionKey = ctx?.sessionKey;
   const ownerAgentId = ctx?.agentId;
@@ -1332,10 +1418,14 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             map.set(id, mount);
             await persistMounts(map);
 
+            // No content address: the page runs sandboxed, with no storage
+            // of its own (gateway/content-origin.ts). The agent hears it here.
+            const sandboxed = resolveContentOrigin() === undefined;
             return ok({
               id,
               url: `/__files__/${id}/`,
               notice: HOSTED_LINK_PRIVACY_NOTICE,
+              ...(sandboxed ? { sandboxed: true, sandboxNote: HOSTED_SANDBOX_NOTE } : {}),
               workspaceId: ws.id,
               dirPath,
               name: mount.name ?? null,

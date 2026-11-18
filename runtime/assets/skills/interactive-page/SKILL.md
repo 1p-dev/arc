@@ -132,7 +132,8 @@ You don't need to design this — it's enforced by the route:
 - **GUID gate.** The mount URL contains a 128-bit unguessable token. Don't paste the URL into shared logs.
 - **Post-token.** A separate secret is baked into `__1p.js` at serve time. The post route requires `X-Player-One-Post-Token` to match. The page never has to manage it.
 - **Session pinning.** The post lands in *your* session — the one that called `hosting`. No other session can be reached from this mount, even if the URL leaks.
-- **Same-origin only.** The post route rejects cross-origin requests. Pages on other domains can't POST here even with the right tokens.
+- **The page's own origin only.** The post route takes a post only from the page itself: on the install's content address, its own origin; on an install without one, the sandboxed page's opaque origin, which the shim handles. A page on another domain is refused, and any sandboxed page still needs this mount's post token, which only its shim carries.
+- **Never the operator's origin.** The page is served from an address of its own, or sandboxed, so its script never shares storage with the operator's UI (1p-dev/1p#61).
 
 What this does NOT cover: anyone with the URL can fetch the page (it's the operator's responsibility to keep the link private), and the agent who created the mount owns the trust (you can write any JS into it). Don't host pages built from untrusted user content without sanitisation.
 

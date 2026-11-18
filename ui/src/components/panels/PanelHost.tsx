@@ -19,6 +19,7 @@ import { MessageCallbacksContext, type MessageCallbacks } from "@/components/ass
 import { CardTabBody } from "./CardTabBody";
 import { TeamTabBody } from "@/components/team-view/TeamTabBody";
 import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
+import { hostedPageLocationOf, hostedSiteOf } from "@/lib/hosted-page-location";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { PANEL_BAND_BUTTON, PanelBandControls, PanelBandPager, PanelControlsSlotProvider, usePanelControlsSlot } from "./panel-controls-slot";
 import type { PanelsApi } from "./usePanels";
@@ -819,10 +820,25 @@ function PageTab({
   const ownSite = useOnEasysOwnSite(url);
   // A page on this site that the person moved on in (a hosted site's links):
   // where it is now is saved and told to the agent, and a reload or the flap
-  // brings the tab back there (private-repo/1p/plans/panels/ phase 2). Only a page on this
-  // origin can be read; another site's location is the browser's secret.
+  // brings the tab back there (private-repo/1p/plans/panels/ phase 2). A page on this
+  // origin is read from its frame; a hosted site, served from an address of its
+  // own (1p-dev/1p#61), says where it is in a message. Any other site's location
+  // is the browser's secret.
   const [shownUrl] = useState(() => restoredPageUrl(url, tab.view?.url));
   const lastAtRef = useRef<string | null>(null);
+  const frameHostRef = useRef<HTMLDivElement>(null);
+  const noteLocation = useCallback(
+    (at: string) => {
+      if (at === lastAtRef.current) return;
+      const first = lastAtRef.current === null;
+      lastAtRef.current = at;
+      const start = sameOriginPath(url);
+      // The first load is where the tab was put; only a move from there is news.
+      if (first && (at === start || at === tab.view?.url)) return;
+      panels.saveView(tab.id, { url: at === start ? null : at });
+    },
+    [panels, tab.id, tab.view?.url, url],
+  );
   const onFrameLoad = useCallback(
     (event: React.SyntheticEvent<HTMLDivElement>) => {
       const frame = event.target;
@@ -835,18 +851,26 @@ function PageTab({
       } catch {
         return;
       }
-      if (at === lastAtRef.current) return;
-      const first = lastAtRef.current === null;
-      lastAtRef.current = at;
-      const start = sameOriginPath(url);
-      // The first load is where the tab was put; only a move from there is news.
-      if (first && (at === start || at === tab.view?.url)) return;
-      panels.saveView(tab.id, { url: at === start ? null : at });
+      noteLocation(at);
     },
-    [panels, tab.id, tab.view?.url, url],
+    [noteLocation],
   );
+  // Only this tab's own frame is heard, and only about a page inside the site
+  // the tab opened (`hostedPageLocationOf` checks the path the page sends).
+  useEffect(() => {
+    const site = hostedSiteOf(sameOriginPath(url));
+    if (!site) return;
+    const onMessage = (event: MessageEvent) => {
+      const frame = frameHostRef.current?.querySelector("iframe");
+      if (!frame || event.source !== frame.contentWindow) return;
+      const at = hostedPageLocationOf(event.data, site);
+      if (at) noteLocation(at);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [url, noteLocation]);
   return (
-    <div className="h-full" onLoadCapture={onFrameLoad}>
+    <div ref={frameHostRef} className="h-full" onLoadCapture={onFrameLoad}>
       <UrlPreviewPane
         url={shownUrl}
         block={tab.source.blocked ?? null}
@@ -878,7 +902,7 @@ function sameOriginPath(url: string): string | null {
 function restoredPageUrl(url: string, saved: unknown): string {
   const start = sameOriginPath(url);
   if (typeof saved !== "string" || !start || !saved.startsWith("/")) return url;
-  const site = start.match(/^\/__files__\/[^/]+\//)?.[0];
+  const site = hostedSiteOf(start);
   return site && saved.startsWith(site) ? saved : url;
 }
 

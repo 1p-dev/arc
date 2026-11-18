@@ -131,7 +131,7 @@ afterEach(async () => {
 /** Serve the mount's index.html the way the /__files__ route does. */
 async function serve() {
   const res = fakeRes();
-  const handled = await tryServeMountedSite(MOUNT_ID, "/", `/__files__/${MOUNT_ID}/`, res);
+  const handled = await tryServeMountedSite(MOUNT_ID, "/", `/__files__/${MOUNT_ID}/`, res, { kind: "own-origin" });
   return { handled, res };
 }
 
