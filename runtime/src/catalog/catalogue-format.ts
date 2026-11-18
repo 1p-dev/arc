@@ -2344,10 +2344,12 @@ export function checkSourceProviderFile(
         errors.push(`${label}.signInClientVersion is only for a sign-in provider (account plan "oauth")`);
       }
       // A source rule, not a runtime one (REFUSED_PARAMS_ANY_API_MIN_RUNTIME): a runtime before that release refuses
-      // `refusedParams` off the Anthropic and Bedrock rows, so the row carries the release's minRuntimeVersion.
+      // `refusedParams` off the Anthropic and Bedrock rows, so the row carries the release's minRuntimeVersion. A row
+      // on an api the format does not know is refused, or set aside, by its own rule.
       const gate = REFUSED_PARAMS_ANY_API_MIN_RUNTIME;
       if (
         row.refusedParams !== undefined &&
+        (CURATED_MODEL_APIS as readonly unknown[]).includes(row.api) &&
         row.api !== "anthropic-messages" &&
         row.api !== "bedrock-converse-stream" &&
         (typeof row.minRuntimeVersion !== "string" || !runtimeSatisfiesMinimum(row.minRuntimeVersion, gate))

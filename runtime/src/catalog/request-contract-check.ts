@@ -78,7 +78,7 @@ function adaptiveThinkingViolations(contract: RequestContract, request: Json): s
   const rank = (level: unknown) => EFFORT_LEVEL_ORDER.indexOf(level as EffortLevel);
   if (type !== undefined && type === offType && maxEffort && rank(effort) > rank(maxEffort)) {
     found.push(
-      `effort ${JSON.stringify(effort)} with thinking ${String(type)}, above the highest its off setting accepts (${maxEffort})`,
+      `effort ${JSON.stringify(effort)} with thinking ${JSON.stringify(type)}, above the highest its off setting accepts (${maxEffort})`,
     );
   }
   return found;
