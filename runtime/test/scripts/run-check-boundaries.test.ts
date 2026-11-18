@@ -60,5 +60,7 @@ describe("run-check-boundaries derives the lane's list from `pnpm check`", () =>
     expect(steps).not.toContain("lint");
     expect(steps).toContain("lint:paths:comparison-centralised");
     expect(steps).toContain("check:pi-patch-pins");
+    // The RPC reference page, which nothing checked until it was 29 methods behind (2026-11-18).
+    expect(steps).toContain("check:rpc-methods-doc");
   });
 });

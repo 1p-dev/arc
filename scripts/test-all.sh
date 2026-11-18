@@ -408,7 +408,8 @@ set_select runtime-lint "roots:runtime/**,services/search-indexer/contracts/**"
 # no-counts: the steps are checkers, not suites; their exit codes are the whole
 # verdict, the same declaration runtime-lint and ui-build carry.
 add_lane runtime-boundaries runtime "pnpm check:boundaries" no-counts
-set_select runtime-boundaries "roots:runtime/**,docs/**"
+# scripts/docs/** too: check:rpc-methods-doc runs the RPC reference generator from there.
+set_select runtime-boundaries "roots:runtime/**,docs/**,scripts/docs/**"
 # BUILD LANES. A build is not a test and prints no counts: its EXIT CODE is the
 # whole verdict. They exist because #584 got through everything else -- an import
 # via an alias that vitest and tsconfig resolve and vite does NOT. ui tests were

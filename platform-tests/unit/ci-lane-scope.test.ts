@@ -555,7 +555,8 @@ describe("the loaders the import graph cannot see are all declared", () => {
 
 describe("runtime-boundaries reads only what its roots name", () => {
   it("runs check steps that read inside runtime/ alone", async () => {
-    // Its roots are runtime/** (and docs/**). A step that reached outside
+    // Its roots are runtime/** (and docs/**, and scripts/docs/** for the RPC
+    // reference's generator, a Python script this match leaves out). A step that reached outside
     // runtime would need its path in the lane's roots in scripts/test-all.sh,
     // or a change there would skip the lane that checks it.
     const pkg = JSON.parse(readFileSync(join(ROOT, "runtime/package.json"), "utf8")) as {
