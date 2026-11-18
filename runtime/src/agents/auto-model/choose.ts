@@ -6,10 +6,8 @@
  * connected and the OpenAI or Vercel Decisions API does otherwise. It asks the
  * model and the effort, and, when the operator routes kinds of work with
  * advanced rules (work-routes.ts), which of those kinds the request is: a
- * request that clearly is one is served by that kind's route. It also asks
- * whether the request is about the platform itself, which sets a floor under
- * the effort (platform-question.ts). The operator's own note for Auto is said
- * in every question.
+ * request that clearly is one is served by that kind's route. The operator's
+ * own note for Auto is said in every question.
  *
  * Auto keeps routing's own answer when the decision model fails, when nothing
  * is eligible, or when the winning model's probability is below
@@ -25,12 +23,6 @@ import { modelKey } from "../model-key.js";
 import { choiceCriteria } from "./blocks.js";
 import type { AutoModelChoice } from "./candidates.js";
 import { type AutoEffort, autoEffort } from "./effort.js";
-import {
-  PLATFORM_CRITERIA,
-  PLATFORM_INSTRUCTIONS,
-  PLATFORM_QUESTION,
-  platformEffortFloor,
-} from "./platform-question.js";
 import { NO_WORK_KIND, NO_WORK_KIND_TEXT, WORK_KIND_TEXT } from "./work-routes.js";
 
 /** The first prompt is cut to this before it is sent: enough to tell what the work is, and a small, cheap call. */
@@ -71,7 +63,7 @@ const WORK_INSTRUCTIONS =
  */
 const MODEL_INSTRUCTIONS =
   "Choose the model that should run this chat, from the request in `request`. When in doubt, choose the stronger model: a model too weak for the work costs more in a poor answer than a stronger one costs in time. " +
-  "Use a fast, light model only for a clearly quick, simple request: a greeting, a one-line answer, a lookup, a translation, a short message or email, a small edit. A question about the platform itself (what it can do, whether it has something, how it is set up) is never a quick request, however short. " +
+  "Use a fast, light model only for a clearly quick, simple request: a greeting, a one-line answer, a lookup, a translation, a short message or email, a small edit. " +
   "Planning, design, strategy, architecture, debugging, writing or changing code, research and anything open-ended or with several steps is hard work: give it the strongest model, the one with the highest overall and reasoning grades, or the highest coding grade for code. " +
   "Weigh what the request needs (reasoning, coding, writing, a long context, reading images). " +
   "Each model shows when it was released. Between versions of one line (the same name with a newer number), prefer the newest: it is the maker's current best of that line, and a newer model whose grades are not out yet is not weaker for it. " +
@@ -200,7 +192,6 @@ function effortFor(
   spec: EffortSpec | undefined,
   serving: EffortLevel | undefined,
   answer: ChoiceAnswer | undefined,
-  floor: EffortLevel | undefined,
 ): { thinking?: EffortLevel; effort?: AutoEffort } {
   if (!spec) {
     return serving ? { thinking: serving } : {};
@@ -208,7 +199,7 @@ function effortFor(
   const own = params.routeThinking?.[modelKey(row.provider, row.model)];
   const levelOf = (entry: EffortLevel | undefined) =>
     clampEffortLevel(params.effortBaseline?.(row.provider, row.model, entry) ?? entry ?? spec.default, spec);
-  const effort = autoEffort({ baseline: levelOf(serving), answer, spec, ...(floor ? { floor } : {}) });
+  const effort = autoEffort({ baseline: levelOf(serving), answer, spec });
   if (!effort) {
     return {};
   }
@@ -310,11 +301,6 @@ export async function chooseAutoModel(
       instructions: withNote(EFFORT_INSTRUCTIONS, note),
       criteria: EFFORT_CRITERIA,
     },
-    [PLATFORM_QUESTION]: {
-      type: "choice",
-      instructions: withNote(PLATFORM_INSTRUCTIONS, note),
-      criteria: PLATFORM_CRITERIA,
-    },
   };
   // One eligible model needs no choosing, only its effort.
   if (asked.length > 1) {
@@ -356,8 +342,6 @@ export async function chooseAutoModel(
   const effortAnswer = result.answers[EFFORT_QUESTION];
   const workAnswer = result.answers[WORK_QUESTION];
   const effort = effortAnswer?.type === "choice" ? effortAnswer : undefined;
-  const platformAnswer = result.answers[PLATFORM_QUESTION];
-  const floor = platformEffortFloor(platformAnswer?.type === "choice" ? platformAnswer : undefined);
   // The request matched a kind of work the operator routes: that route serves it.
   const matched =
     workAnswer?.type === "choice" &&
@@ -369,7 +353,7 @@ export async function chooseAutoModel(
   const answeredBy = { decidedBy, ...(result.chat ? { chat: true as const } : {}), latencyMs: result.latencyMs };
   if (matched && "pin" in matched.serve && workAnswer?.type === "choice") {
     const { provider, model, effort: spec } = matched.serve.pin;
-    const chosenEffort = effortFor(params, { provider, model }, spec, matched.serve.pin.thinking, effort, floor);
+    const chosenEffort = effortFor(params, { provider, model }, spec, matched.serve.pin.thinking, effort);
     const probability = winnerProbability(workAnswer);
     return {
       kind: "chosen",
@@ -399,7 +383,6 @@ export async function chooseAutoModel(
     pick.choice.effort,
     servingThinking?.[modelKey(row.provider, row.id)],
     effort,
-    floor,
   );
   return {
     kind: "chosen",
