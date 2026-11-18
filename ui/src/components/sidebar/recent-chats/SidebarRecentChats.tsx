@@ -78,6 +78,7 @@ import { useSidebarSessions } from "./useSidebarSessions";
 import { useChatPinning } from "./useChatPinning";
 import { useChatBulkActions } from "./useChatBulkActions";
 import { useChatSelectionGestures } from "./useChatSelectionGestures";
+import { useDragEdgeScroll } from "./useDragEdgeScroll";
 import { useLiveTelephoneCallKeys } from "@/lib/telephony-call-store";
 import { renderChatRow as chatRow, type ChatRowContext } from "./ChatRow";
 import { PinnedChatsSection } from "./PinnedChatsSection";
@@ -1143,6 +1144,8 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // sits beneath every later header -- a transparent outgoing strip would let
   // it peek through mid-swap. Direct style writes (no re-render), paint-only.
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  // A chat dragged to a folder that is off screen: the list scrolls when the pointer nears its top or bottom edge (#39).
+  useDragEdgeScroll(scrollRef, draggedChatKeys.length > 0);
   // The list's scroll is locked where it was for the transition after a chat
   // change (operator, 2026-09-16). Opening a helper swaps the scope, replaces
   // the rows and adds the parent's stand-in and helper list over a few
