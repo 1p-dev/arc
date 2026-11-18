@@ -10,23 +10,34 @@
 //
 // The GPT-6 line replaced GPT-5.6 here on 2026-09-23 (superseded: Sol and Terra -> gpt-6-sol, Luna -> gpt-6-luna),
 // once `providers.probe` confirmed gpt-6-sol and gpt-6-luna serve on mai's ChatGPT account; GPT-6 was rolling out per
-// plan. gpt-6-sol is the codex `recommended` default (operator ruling, 2026-09-23), replacing gpt-5.6-terra
-// (2026-07-12). The coding harness runs `npx -y @agentclientprotocol/codex-acp` (unpinned, so latest: 1.13.1 on
-// 2026-09-23).
+// plan. gpt-6-sol was the codex `recommended` default from 2026-09-23 (operator ruling), replacing gpt-5.6-terra
+// (2026-07-12), until GPT-6.2 Sol took it on 2026-11-18. The coding harness runs
+// `npx -y @agentclientprotocol/codex-acp` (unpinned, so latest: 1.13.1 on 2026-09-23).
 //
-// GPT-6.2 Astra and Sol (17 Nov 2026) sit BESIDE GPT-6 Astra and Sol here since 2026-11-18, and gpt-6-sol stays the
-// codex `recommended` default. They are not a straightforward replacement on this surface: OpenAI names "Plus, Pro,
-// Enterprise, and Edu" for GPT-6.2 (its announcement, community.openai.com/t/1417531), not Business, which GPT-6 Sol
-// serves, so superseding GPT-6 Sol or moving the default would move a Business workspace's saved choices, harness
-// default and image host model to a model its plan may not serve. Moving them waits for Business to be confirmed or
-// for the operator's ruling. mai's ChatGPT account list (GET /backend-api/codex/models, read 2026-11-18 through the
-// vault credential, profile `default`) names both, visibility "list", at low through max (plus Codex's Ultra subagent
-// mode), 872k at most, with a Fast tier ("priority", 2x speed, increased usage). The list hides models by
-// `client_version`: at 0.156.1 it shows no GPT-6.1 or 6.2, at 0.169.1 it shows both, and at 0.120.0 or 0.140.0 it
-// hides even gpt-6-sol, which the runtime (pi-ai sends no client version) has served daily on mai since September; so
-// the request path does not gate on the version the list does. A one-token request on 2026-11-18 met the account's
-// usage limit (429 "The usage limit has been reached"), not a model refusal, so a turn on each is the roll's live
-// check.
+// GPT-6.2 Astra and Sol (17 Nov 2026) sit BESIDE GPT-6 Astra and Sol here since 2026-11-18 (revision 218), and
+// gpt-6.2-sol is the codex `recommended` default since revision 219 (operator ruling, 2026-11-18: "swap it now, it's
+// ok"). OpenAI names "Plus, Pro, Enterprise, and Edu" for GPT-6.2 (its announcement, community.openai.com/t/1417531),
+// not Business, which GPT-6 Sol serves; learn.chatgpt.com/docs/models (read 2026-11-18) still says "on supported plans
+// and clients", names no Business, and says Enterprise workspaces need the model enabled. The operator accepted that
+// risk for the default. Everything that reads the recommended row moves with it: the router's Codex flagship (the
+// implicit default chain, and the model an unknown Codex pin is repaired to at boot), the codex harness's catalogue
+// default (agents/harness-model.ts, flagship-first), the Codex image host model
+// (extensions/openai/codex-image-generation-provider.ts), Codex image description (media-understanding/defaults.ts),
+// the model Codex setup offers, and the chat model the account-use terms name. On a workspace whose plan does not serve
+// GPT-6.2, chat recovers when the operator chooses GPT-6 Sol, and the harness with a `harness:codex` route; the image
+// host has no setting, so Codex image generation fails there until Business is served or the default moves back. GPT-6
+// Sol is therefore NOT superseded: it stays a current row, so a Business workspace can still choose it and every saved
+// choice, route and pin that names it stays where it is (the runbook: before superseding on a plan-gated surface,
+// confirm the successor serves there). Supersede it once Business is confirmed. mai's ChatGPT account list (GET
+// /backend-api/codex/models, read 2026-11-18 through the vault credential, profile `default`) names both, visibility
+// "list", at low through max (plus Codex's Ultra subagent mode), 872k at most, with a Fast tier ("priority", 2x speed,
+// increased usage). The list hides models by `client_version`: at 0.156.1 it shows no GPT-6.1 or 6.2, at 0.169.1 it
+// shows both, and at 0.120.0 or 0.140.0 it hides even gpt-6-sol, which the runtime (pi-ai sends no client version) has
+// served daily on mai since September; so the request path does not gate on the version the list does. A one-token
+// request on 2026-11-18 met the account's usage limit (429 "The usage limit has been reached"), not a model refusal, so
+// a turn on each is the roll's live check. A chat turn pinned to openai-codex/gpt-6.2-sol on mai (01:32 UTC,
+// 2026-11-18) met the same limit and fell back past GPT-6 Sol to another provider, so no Codex turn on GPT-6.2 had
+// succeeded when 219 was written.
 //
 // Window: 872,000 is the GPT-6 input window on this surface. The live /backend-api/codex/models reading on mai
 // (2026-09-23, through the vault credential) gives the GPT-6 line 272k by default and 872k at most; the operator
@@ -85,7 +96,7 @@
   },
   "models": [
     // GPT-6 Astra on the ChatGPT subscription surface (operator request, 2026-09-04: the subscription is what mai
-    // runs on). Deliberately NOT `recommended`: gpt-6-sol is the codex default. This tier burns subscription credit
+    // runs on). Deliberately NOT `recommended`: gpt-6.2-sol is the codex default. This tier burns subscription credit
     // fastest and its rollout is plan-gated and phased, so it must not become the silent default for every session.
     //
     // Evidence is first-party. OpenAI's Help Center puts Astra on Pro, Business and Enterprise plans "in Chat, ChatGPT
@@ -134,7 +145,6 @@
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
       "family": "gpt-6-sol",
-      "recommended": true,
       "api": "openai-codex-responses",
       "reasoning": true,
       "input": ["text", "image"],
@@ -155,8 +165,8 @@
       "fast": { "kind": "service-tier", "tier": "priority" },
       "compat": { "supportsToolSearch": true },
       "releasedAt": "2026-09-22",
-      "tagline": "Workhorse GPT-6 for coding and everyday work",
-      "description": "GPT-6 Sol (22 Sep 2026) on the ChatGPT subscription surface: built for complex coding and agentic workflows, with stronger factual reliability and clearer communication than GPT-5.6 Sol. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, rolling out, and Enterprise administrators must enable it. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
+      "tagline": "An earlier Sol, for plans without GPT-6.2",
+      "description": "GPT-6 Sol (22 Sep 2026) on the ChatGPT subscription surface: an earlier Sol, kept for plans without GPT-6.2, such as ChatGPT Business, which OpenAI does not list for GPT-6.2. Built for complex coding and agentic workflows, with stronger factual reliability and clearer communication than GPT-5.6 Sol. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, rolling out, and Enterprise administrators must enable it. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-sol",
       // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
       "knowledgeCutoff": "2026-04-20",
@@ -194,7 +204,8 @@
     // GPT-6.2 Astra and Sol on the ChatGPT subscription (17 Nov 2026): "GPT-6.2 Astra and GPT-6.2 Sol are now available
     // in ChatGPT Work and Codex" (learn.chatgpt.com/docs/changelog, 17 Nov), "for Plus, Pro, Enterprise, and Edu users"
     // (OpenAI's announcement, community.openai.com/t/1417531); `codex -m gpt-6.2-astra` and `model = "gpt-6.2-sol"`
-    // (learn.chatgpt.com/docs/models). Listed on mai's account; not `recommended` and not successors (see the header).
+    // (learn.chatgpt.com/docs/models). Listed on mai's account. GPT-6.2 Sol is the codex default since revision 219;
+    // neither is a successor (see the header).
     {
       "id": "gpt-6.2-astra",
       "name": "GPT-6.2 Astra",
@@ -231,6 +242,7 @@
       "id": "gpt-6.2-sol",
       "name": "GPT-6.2 Sol",
       "family": "gpt-6.2-sol",
+      "recommended": true,
       "api": "openai-codex-responses",
       "reasoning": true,
       "input": ["text", "image"],

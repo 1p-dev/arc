@@ -139,6 +139,8 @@ describe("provider auth contract", () => {
     });
 
     const result = await provider.auth[0]?.run(buildAuthContext() as never);
+    // The default a Codex sign-in seeds is the catalogue's recommended Codex row, whichever that is.
+    const codexDefault = realCatalogue.recommended("openai-codex").ref;
 
     expect(result).toEqual({
       profiles: [
@@ -158,12 +160,12 @@ describe("provider auth contract", () => {
         agents: {
           defaults: {
             models: {
-              "openai-codex/gpt-6-sol": {},
+              [codexDefault]: {},
             },
           },
         },
       },
-      defaultModel: "openai-codex/gpt-6-sol",
+      defaultModel: codexDefault,
       notes: undefined,
     });
   });
