@@ -83,6 +83,16 @@ Standalone project connections are capped at eight. `bulk_update` rejects an add
 
 The older `context_search` actions `set_defaults`, `add_defaults` and `remove_defaults` remain aliases for replacing, adding and removing the current project's standalone Fold connections. They do not change agent defaults and cannot manage resource-derived sources.
 
+## Connect only what the work needs
+
+Every connected source is searched on every call: it takes one of the eight places and makes a remote search each time, and the places go to Memory Spaces first. A project with many connected spaces therefore drops its code and Workspaces from search without anyone noticing (an arc's division spaces did this to Arc's own code index on 18 November 2026). So connect a source only to the projects whose work needs it, and set one that is needed only now and then to be searched only when named:
+
+```text
+context_connections({ action: "inheritance_update", item_type: "memory"|"workspace"|"source", item_id, search_mode: "named" })
+```
+
+It stays connected and readable, saves to it are unchanged, and it takes no place: every automatic search lists it under Skipped, so it is one name away in `sources`. `search_mode: "auto"` puts it back. The setting covers the project and those below it, and `inspect` shows each row's `searchMode`. The caller's own primary Memory and Workspace are always searched.
+
 ## Knowledge from the levels above
 
 A project with a parent gets every shared Memory Space, standalone Workspace and standalone Fold source its parent and grandparent connect, resolved live on each call and never copied into the project's own connections. Nothing passes up or sideways. Agents and every other kind of connection never pass down. Project skills pass down on their own terms: load `projects`. A project's own default Workspace is not passed on unless the operator switches it on; once on, it passes down as an ordinary standalone Workspace and never becomes the sub-project's default.
