@@ -87,7 +87,7 @@ model = "<provider/model>"
 max_context_size = <its context>
 ```
 
-  Then `kimi -p "<the task>" --auto` in a working folder for the task runs it once (`--auto` decides everything itself; `-y` asks only for risky actions).
+  Then `kimi -p "<the task>"` in a working folder for the task runs it once and prints the answer (it takes no `--auto` beside `-p`).
 - **When it is done,** give the seat back (`lock` release): the key stops at once.
 
 ## Do not

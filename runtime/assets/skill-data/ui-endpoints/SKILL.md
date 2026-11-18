@@ -24,6 +24,7 @@ The page's title carries the endpoint count ("LLM Endpoints (3)"), an **Early ac
 | Claude Code, or anything reading `ANTHROPIC_BASE_URL`, to Claude models | **Anthropic-compatible (Claude models)**, plain model ids such as `claude-sonnet-4-6` |
 | An Anthropic-wire client to a model from another family | **Anthropic-compatible (any model)**, `provider/model` ids |
 | An OpenAI SDK, Codex CLI, Aider, Roo Code, Cline | **OpenAI-compatible**, `provider/model` ids |
+| The operator's own OpenCode Desktop app (models, and Arc's MCP) | **OpenAI-compatible**; the steps are `opencode-desktop-connect` |
 
 The Claude-models endpoint sends the request to the provider untouched, so thinking, prompt caching, tool schemas and beta headers all keep working. The any-model one translates, which costs whatever the chosen family does not have: those losses come back in an `x-player-one-proxy-unsupported` response header rather than silently, and it has no token-counting route because only Claude models can be counted exactly. The same header carries `reasoning-budget` when a `max_tokens` too small for the model's thinking would otherwise return an empty answer.
 

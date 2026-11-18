@@ -101,4 +101,5 @@ On a server in `machines` (`machines-ssh`), OpenCode signs in to nothing: it is 
 | Launch OpenCode once it's set up | `acp-router` |
 | Put accounts in its list, or choose its model and what it does at a limit | `ui-harnesses` |
 | Run it on a server in `machines`, with the seat's key | `machines-ssh` |
+| Connect the operator's own OpenCode Desktop app to Arc instead | `opencode-desktop-connect` |
 | Understand persistent installs | `toolbox` |
