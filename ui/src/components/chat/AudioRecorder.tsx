@@ -384,17 +384,19 @@ export function AudioRecorder({
                 disabled={isCancelling}
                 className={cn(
                   recorderActionClass,
+                  // With audio captured, discard is an outlined, tinted destructive circle
+                  // beside the filled Send, so the two are weighed as equals at a glance.
                   hasCapturedAudio
-                    ? "text-destructive hover:bg-destructive/10"
+                    ? "border border-destructive bg-destructive/10 text-destructive hover:bg-destructive/20"
                     : "text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
                 aria-label={isCancelling ? "Deleting recording" : cancelTitle}
               >
                 {isCancelling ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
                   <CancelIcon
-                    className="h-3.5 w-3.5"
+                    className="h-4 w-4"
                     data-testid={hasCapturedAudio ? "cancel-recording-icon" : "close-recorder-icon"}
                   />
                 )}
@@ -402,7 +404,7 @@ export function AudioRecorder({
             </TooltipTrigger>
             <TooltipContent side="top" arrow className="p-3">
               <ComposerActionTooltipPanel
-                icon={<CancelIcon className="h-3.5 w-3.5" />}
+                icon={<CancelIcon className="h-4 w-4" />}
                 title={cancelTitle}
                 description={cancelDescription}
               />

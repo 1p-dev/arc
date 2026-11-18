@@ -435,6 +435,51 @@ describe("AudioRecorder mode controls", () => {
     await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
   });
 
+  it("draws discard as an outlined destructive circle as big as Send once audio is captured", () => {
+    const props = {
+      ...defaultInputDeviceProps,
+      controls: controls(),
+      onSend: vi.fn(),
+      onCancel: vi.fn(),
+      sendDisabled: false,
+      speakBackEnabled: false,
+      speakBackPending: false,
+      onSpeakBackChange: vi.fn(),
+      continueListeningEnabled: false,
+      onContinueListeningChange: vi.fn(),
+      autoSubmitEnabled: false,
+      onAutoSubmitChange: vi.fn(),
+      autoSubmitSensitivity: "balanced" as const,
+      onAutoSubmitSensitivityChange: vi.fn(),
+    };
+    const { rerender } = render(
+      <AudioRecorder {...props} state={{ phase: "recording", elapsed: 4, waveform: null, streaming: false }} />,
+    );
+
+    const cancel = screen.getByRole("button", { name: "Cancel recording" });
+    const send = screen.getByRole("button", { name: "Send recording" });
+    // Same hit target as Send: both buttons share the recorder's action size.
+    const hitSize = ["h-8", "w-8", "min-h-[36px]", "min-w-[36px]", "rounded-full"];
+    expect(cancel).toHaveClass(...hitSize);
+    expect(send).toHaveClass(...hitSize);
+    // A visible destructive outline and tint, not a transparent icon, with Send's 16px icon.
+    expect(cancel).toHaveClass("border", "border-destructive", "bg-destructive/10", "text-destructive");
+    expect(within(cancel).getByTestId("cancel-recording-icon")).toHaveClass("h-4", "w-4");
+    expect(within(cancel).getByTestId("cancel-recording-icon")).not.toHaveClass("h-3.5");
+    expect(send.querySelector("svg")).toHaveClass("h-4", "w-4");
+
+    // Before anything is captured the control only closes the recorder, so it stays muted.
+    rerender(
+      <AudioRecorder {...props} state={{ phase: "warming", elapsed: 0, waveform: null, streaming: false }} />,
+    );
+    const close = screen.getByRole("button", { name: "Close recorder" });
+    expect(close).toHaveClass(...hitSize, "text-muted-foreground");
+    for (const destructive of ["border", "border-destructive", "bg-destructive/10", "text-destructive"]) {
+      expect(close).not.toHaveClass(destructive);
+    }
+    expect(within(close).getByTestId("close-recorder-icon")).toHaveClass("h-4", "w-4");
+  });
+
   it("resumes a paused recording and still allows it to be sent", () => {
     const recorderControls = controls();
 
