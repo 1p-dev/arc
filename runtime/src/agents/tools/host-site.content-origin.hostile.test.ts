@@ -374,7 +374,7 @@ describe("with no content address, a hosted page is sandboxed to an opaque origi
     expect(posted.headers["access-control-allow-origin"]).toBe("null");
     expect(loopbackRuns).toHaveLength(1);
 
-    for (const headers of [
+    const refusals: Array<Record<string, string>> = [
       {
         origin: "null",
         "content-type": "application/json",
@@ -382,7 +382,8 @@ describe("with no content address, a hosted page is sandboxed to an opaque origi
       },
       { origin: "null", "content-type": "application/json" },
       { origin: "https://evil.test", "content-type": "application/json", [HOST_SITE_POST_TOKEN_HEADER]: POST_TOKEN },
-    ]) {
+    ];
+    for (const headers of refusals) {
       const refused = await ask(UI_HOST, `/__files__/${MOUNT_ID}/__post__`, {
         method: "POST",
         headers,
