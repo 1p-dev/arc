@@ -33,7 +33,7 @@ afterEach(() => {
 describe("the content address", () => {
   it("is the origin the environment names, without a trailing slash", () => {
     expect(resolveContentOrigin(env(`${CONTENT}/`), tenantPublic)).toBe(CONTENT);
-    expect(resolveContentOrigin(env(" http://localhost:18789 "), tenantPublic)).toBe("http://localhost:18789");
+    expect(resolveContentOrigin(env(" http://pages.test:18790 "), tenantPublic)).toBe("http://pages.test:18790");
   });
 
   it("is absent when unset, and when what is set is not a usable origin", () => {
@@ -47,6 +47,12 @@ describe("the content address", () => {
       "https://pages.example/__files__/",
       "https://pages.example?x=1",
       "http://0.0.0.0:18789",
+      // Loopback: the operator socket's origin check admits a loopback page origin from a local client.
+      "http://localhost:18789",
+      "http://LOCALHOST.:18789",
+      "http://127.0.0.1:18790",
+      "http://127.1:18790",
+      "http://[::1]:18789",
       "javascript:alert(1)",
     ]) {
       expect(resolveContentOrigin(env(value), tenantPublic), String(value)).toBeUndefined();

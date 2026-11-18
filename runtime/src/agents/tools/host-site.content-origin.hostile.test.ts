@@ -267,7 +267,7 @@ describe("with a content address, a hosted site lives on the content host only",
     expect(transfer.status).toBe(503);
   });
 
-  it("sends an inline serve_file page there too, and serves pictures and downloads where they were asked for", async () => {
+  it("sends an inline serve_file page there too, serves pictures on either host, and downloads on the UI's host only", async () => {
     const page = await serveInline("note.html", "<script>alert(1)</script>");
     const svg = await serveInline("chart.svg", '<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
     const png = await serveInline("qr.png", "png-bytes");
@@ -285,10 +285,12 @@ describe("with a content address, a hosted site lives on the content host only",
     const saved = await ask(UI_HOST, `/__files__/${download}`);
     expect(saved.status).toBe(200);
     expect(saved.headers["content-disposition"]).toMatch(/^attachment;/);
-    // The content host carries pages only: not a picture, not a download (a backup part is one).
-    for (const token of [png, download]) {
-      expect((await ask(CONTENT_HOST, `/__files__/${token}`)).status, token).toBe(404);
-    }
+    // A hosted page shows a served picture by its root-relative link, so the content host serves it too;
+    // a download (a backup part is one) is never answered there.
+    const pictureThere = await ask(CONTENT_HOST, `/__files__/${png}`);
+    expect(pictureThere.status).toBe(200);
+    expect(pictureThere.body).toBe("png-bytes");
+    expect((await ask(CONTENT_HOST, `/__files__/${download}`)).status).toBe(404);
   });
 
   it("sends a serve there whatever type the agent names for it, unless the type is known to be inert", async () => {

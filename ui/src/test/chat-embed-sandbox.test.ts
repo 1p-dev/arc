@@ -34,6 +34,11 @@ describe("a chat embed's sandbox", () => {
     expect(sandbox(`${GATEWAY}/__files__/0f1e2d3c4b5a69788796a5b4c3d2e1f0/page.html`)).toBe("allow-scripts allow-same-origin");
   });
 
+  it("still keeps this site's origin from an embed before the gateway's address is known", () => {
+    expect(chatEmbedSandbox("/__jobs__/x", [PAGE], `${PAGE}/chat/1`)).toBe("allow-scripts");
+    expect(chatEmbedSandbox("https://www.youtube.com/embed/x", [PAGE], `${PAGE}/chat/1`)).toBe("allow-scripts allow-same-origin");
+  });
+
   it("is opaque for no source, an empty one or one that does not parse", () => {
     for (const src of [undefined, "", "   ", 42, "http://[bad"]) {
       expect(sandbox(src), String(src)).toBe("allow-scripts");

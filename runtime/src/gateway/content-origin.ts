@@ -28,6 +28,7 @@
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from "node:http";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { isLoopbackHost } from "./net.js";
 import { parsePublicUrl, resolvePublicOrigin } from "./public-url.js";
 
 /** Where the content address is set. This module owns the name. */
@@ -102,6 +103,12 @@ export function resolveContentOrigin(
     return undefined;
   }
   const content = new URL(parsed.url);
+  // A loopback page origin is one the operator socket's origin check admits
+  // from a local client (origin-check.ts), so a content host is never one.
+  if (isLoopbackHost(withoutTrailingDot(content.hostname))) {
+    warnOnce(raw, "it is a loopback address, which the operator's socket would admit");
+    return undefined;
+  }
   const publicOrigin = readPublicOrigin();
   if (!publicOrigin) {
     warnOnce(raw, "the instance has no public address (PLAYER_ONE_PUBLIC_URL) to tell the UI's host from it");
@@ -161,8 +168,8 @@ export function contentOriginLocation(origin: string, requestUrl: string | undef
   return `${origin}${url.pathname}${url.search}`;
 }
 
-/** One media type with optional parameters, and nothing else: a comma would be a second type. */
-const SINGLE_MEDIA_TYPE = /^\s*([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)\s*(?:;[^,]*)?$/i;
+/** One media type with optional parameters, and nothing else: a comma would be a second type. HTTP whitespace only. */
+const SINGLE_MEDIA_TYPE = /^[ \t]*([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)[ \t]*(?:;[^,]*)?$/i;
 
 const INERT_TYPE_PREFIXES = ["image/", "audio/", "video/", "font/"];
 

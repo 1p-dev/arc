@@ -630,16 +630,16 @@ export async function serveFileHttpHandler(req: any, res: any) {
   // A file served inline whose type is not known to be inert (HTML, SVG, any
   // XML, anything unknown or malformed: the type may be the agent's own
   // string) may run as a page, so it goes to the content host, or is
-  // sandboxed here. Pictures, media, PDFs and every download are served as
-  // before on the UI's host, and never on the content host, which carries
-  // pages only.
+  // sandboxed here. Pictures, media and PDFs are served as before on either
+  // host (a hosted page shows them by their root-relative link). A download,
+  // a backup part among them, is never answered on the content host.
   const inlinePage = entry.disposition === "inline" && mayRunAsPage(entry.contentType);
   if (inlinePage && delivery.kind === "redirect") {
     res.writeHead(307, { Location: contentOriginLocation(delivery.origin, req.url), "Cache-Control": "no-store" });
     res.end();
     return;
   }
-  if (!inlinePage && delivery.kind === "own-origin") {
+  if (entry.disposition === "attachment" && delivery.kind === "own-origin") {
     res.writeHead(404, { "Content-Type": "text/plain" });
     res.end("File not found or expired");
     return;
