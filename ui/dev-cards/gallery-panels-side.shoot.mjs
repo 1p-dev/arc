@@ -119,7 +119,8 @@ for (const theme of ["light", "dark"]) {
   const divider = `(() => { const e = document.querySelector('[aria-label="Resize the chat and the tabs"]'); return e ? Math.round(e.getBoundingClientRect().x) : null; })()`;
   const host = `(() => { const e = document.querySelector("[data-panels-host]"); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width) }; })()`;
   // Mark the chat's composer: if the flip remounts the chat, the mark is gone.
-  await page.evaluate(`document.querySelector("[data-thread-composer-area]")?.setAttribute("data-flip-mark", "same")`);
+  const MARKED = ['[data-panel-group]', '[data-panel-id="chat"]', "[data-chat-transcript-region]", "[data-thread-composer-area]", "[data-panels-host]"];
+  await page.evaluate((selectors) => selectors.forEach((sel, i) => document.querySelector(sel)?.setAttribute("data-flip-mark", String(i))), MARKED);
   const steps = [["right (loaded)", null]];
   for (const next of ["left", "right", "left"]) steps.push([`flipped to ${next}`, next]);
   for (const [label, next] of steps) {
@@ -127,10 +128,10 @@ for (const theme of ["light", "dark"]) {
       await page.evaluate((side) => window.__setPanelsSide(side), next);
       await sleep(700);
     }
-    const mark = await page.evaluate(`document.querySelector("[data-flip-mark]") !== null`);
+    const mark = JSON.stringify(await page.evaluate((selectors) => selectors.map((sel) => document.querySelector(sel)?.getAttribute("data-flip-mark") ?? "gone"), MARKED));
     const tabsRect = await page.evaluate(host);
     const tabsShare = Math.round(((tabsRect?.w ?? 0) / 1440) * 100);
-    console.log(`flip: ${label}: divider x=${await page.evaluate(divider)}, tabs host x=${tabsRect?.x} w=${tabsRect?.w} (${tabsShare}%), chat kept its mark = ${mark}, tabs in the strip = ${await page.locator("[data-panels-band] [role=tab], [data-panels-band] [data-tab]").count()}`);
+    console.log(`flip: ${label}: divider x=${await page.evaluate(divider)}, tabs host x=${tabsRect?.x} w=${tabsRect?.w} (${tabsShare}%), kept marks (group, chat panel, transcript, composer, tabs host) = ${mark}, tabs in the strip = ${await page.locator("[data-panels-band] [role=tab], [data-panels-band] [data-tab]").count()}`);
   }
   await context.close();
 }
