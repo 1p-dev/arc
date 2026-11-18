@@ -2,7 +2,8 @@
  * The model picker gallery's stand-in for the model catalogue and the router (`models.list`, `models.get`,
  * `routing.test`, `models.purposes`), over the shell gallery's fake gateway, so the composer's real picker opens on a
  * list as an instance with three providers shows it. `?pin=<provider/id>` starts the chat pinned to a model through
- * the gallery's own page, not here. Nothing here ships; it sits outside the app's entry graph.
+ * the gallery's own page, not here. `?autopick=1` makes the route an Auto pick and `?noauto=1` says no model is used
+ * automatically, so the bar's Auto lines can be shot. Nothing here ships; it sits outside the app's entry graph.
  */
 import type { GatewayClient } from "../src/gateway/client";
 import type { ResponseFrame } from "../src/gateway/types";
@@ -57,7 +58,10 @@ export const PINNED_CHOSEN_BY: Record<string, unknown> = {
 };
 
 export function installModelsRuntime(gateway: GatewayClient, routed = "openai-codex/gpt-6-sol"): void {
-  const chosen = new URLSearchParams(window.location.search).get("chosen") ?? "";
+  const query = new URLSearchParams(window.location.search);
+  const chosen = query.get("chosen") ?? "";
+  const autoPick = query.get("autopick") === "1";
+  const noAuto = query.get("noauto") === "1";
   const original = gateway.request.bind(gateway);
   const reply = (method: string, payload: unknown): ResponseFrame => ({ type: "res", id: method, ok: true, payload });
   const [provider, model] = routed.split("/");
@@ -69,13 +73,16 @@ export function installModelsRuntime(gateway: GatewayClient, routed = "openai-co
     }
     if (method === "routing.test") {
       return reply(method, {
-        route: { primary: { provider, model } },
+        route: { primary: { provider, model }, ...(autoPick ? { autoPick: true } : {}) },
         effort: [{ model: routed, level: "high", source: "model-default" }],
         chosenBy: ROUTED_CHOSEN_BY[chosen] ?? null,
       });
     }
     if (method === "models.purposes") {
-      return reply(method, { purposes: { judgement: { providers: [{ usable: true, default: "anthropic/claude-haiku-5" }] } } });
+      return reply(method, {
+        purposes: { judgement: { providers: [{ usable: true, default: "anthropic/claude-haiku-5" }] } },
+        ...(noAuto ? { auto: { routable: false } } : {}),
+      });
     }
     return original(method, params);
   };
