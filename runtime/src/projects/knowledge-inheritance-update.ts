@@ -27,6 +27,8 @@ export type KnowledgeInheritanceUpdateInput = {
   passOn?: boolean;
   /** `manage` means follow the level above; it is stored as no cap. */
   access?: "use" | "manage" | "none";
+  /** `named`: keep it connected but search it only when a call names it; `auto`: search it automatically. */
+  searchMode?: "auto" | "named";
 };
 
 export type KnowledgeInheritanceUpdateResult = {
@@ -34,6 +36,8 @@ export type KnowledgeInheritanceUpdateResult = {
   itemType: KnowledgeItemType;
   itemId: string;
   passOn: boolean;
+  /** How this project's searches use the item: automatically, or only when a call names it. */
+  searchMode: "auto" | "named";
   /** What the project gets from above after the change; null when nothing reaches it. */
   access: "use" | "manage" | "none" | null;
   /** The project and every project below it: their effective knowledge may have changed. */
@@ -83,12 +87,22 @@ function storedAccess(
   return ceiling === "use" ? null : "use";
 }
 
+/** A Memory Space or Workspace every project reaches through a Global link. */
+function globallyLinked(itemType: KnowledgeItemType, itemId: string): boolean {
+  if (itemType === "source") {
+    return false;
+  }
+  return Boolean(
+    getPlayerOneDb().prepare("SELECT 1 FROM global_links WHERE entity_type = ? AND entity_id = ?").get(itemType, itemId),
+  );
+}
+
 export function updateKnowledgeInheritance(
   input: KnowledgeInheritanceUpdateInput,
   readDirect?: DirectKnowledgeReader,
 ): KnowledgeInheritanceUpdateResult {
-  if (input.passOn === undefined && input.access === undefined) {
-    throw new ProjectRefusal("project_knowledge_setting_required", "Give pass on, access, or both.");
+  if (input.passOn === undefined && input.access === undefined && input.searchMode === undefined) {
+    throw new ProjectRefusal("project_knowledge_setting_required", "Give pass on, access or search mode.");
   }
   const reader = readDirect ?? (input.itemType === "source" ? undefined : projectLinkKnowledgeReader(input.itemType));
   if (!reader) {
@@ -97,6 +111,17 @@ export function updateKnowledgeInheritance(
   const inherited = listInheritedKnowledge(input.projectId, input.itemType, reader).find(
     (item) => item.itemId === input.itemId,
   );
+  if (
+    input.searchMode !== undefined &&
+    !inherited &&
+    !reader(input.projectId).has(input.itemId) &&
+    !globallyLinked(input.itemType, input.itemId)
+  ) {
+    throw new ProjectRefusal(
+      "project_knowledge_item_not_connected",
+      "This project doesn't reach that item: connect it first, then choose how it is searched.",
+    );
+  }
   if (input.passOn !== undefined && !inherited && !reader(input.projectId).has(input.itemId)) {
     throw new ProjectRefusal(
       "project_knowledge_item_not_connected",
@@ -116,9 +141,10 @@ export function updateKnowledgeInheritance(
     itemId: input.itemId,
     ...(input.passOn !== undefined ? { passOn: input.passOn } : {}),
     ...(inheritedAccess !== undefined ? { inheritedAccess } : {}),
+    ...(input.searchMode !== undefined ? { searchMode: input.searchMode === "named" ? "named" : null } : {}),
   });
   log.info(
-    `evt=project_knowledge_inheritance_update project=${input.projectId} item_type=${input.itemType} item=${input.itemId} pass_on=${stored.passOn} inherited_access=${stored.inheritedAccess ?? "follow"}`,
+    `evt=project_knowledge_inheritance_update project=${input.projectId} item_type=${input.itemType} item=${input.itemId} pass_on=${stored.passOn} inherited_access=${stored.inheritedAccess ?? "follow"} search_mode=${stored.searchMode ?? "auto"}`,
   );
   const after = listInheritedKnowledge(input.projectId, input.itemType, reader).find(
     (item) => item.itemId === input.itemId,
@@ -128,6 +154,7 @@ export function updateKnowledgeInheritance(
     itemType: input.itemType,
     itemId: input.itemId,
     passOn: stored.passOn,
+    searchMode: stored.searchMode === "named" ? "named" : "auto",
     access: after?.access ?? null,
     affectedProjectIds: [input.projectId, ...listProjectDescendantIds(input.projectId)],
   };

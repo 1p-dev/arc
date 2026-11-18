@@ -126,6 +126,11 @@ export async function planSearch(
   skipped.push(
     ...policy.waitingForPick.map((ref) => `${ref} (only when you pick it: name it in \`sources\` to search it)`),
   );
+  if (policy.namedOnly?.length) {
+    // One entry for the whole set: these are connected and reachable, set by
+    // the project to be searched only when a call names them.
+    skipped.push(`${policy.namedOnly.join(", ")} (searched only when named: add to \`sources\` to search)`);
+  }
 
   const angles: SourceQuery[] = [
     {

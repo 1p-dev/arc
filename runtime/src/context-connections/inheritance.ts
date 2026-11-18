@@ -31,6 +31,7 @@ export type ConnectionInheritanceUpdate = {
   itemId: string;
   passOn?: boolean;
   access?: "use" | "manage" | "none";
+  searchMode?: "auto" | "named";
 };
 
 export type ConnectionInheritanceUpdateResult = {
@@ -38,6 +39,7 @@ export type ConnectionInheritanceUpdateResult = {
   itemType: KnowledgeItemKind;
   itemId: string;
   passOn: boolean;
+  searchMode: "auto" | "named";
   access: "use" | "manage" | "none" | null;
   affectedProjectIds: string[];
 };
@@ -184,6 +186,7 @@ export function parseInheritanceUpdate(input: ContextConnectionsInheritanceUpdat
   itemId: string;
   passOn?: boolean;
   access?: "use" | "manage" | "none";
+  searchMode?: "auto" | "named";
 } {
   const itemType = asConnectionsError(() => parseKnowledgeItemType(input.itemType));
   const itemId = asConnectionsError(() => parseKnowledgeItemId(input.itemId));
@@ -193,14 +196,18 @@ export function parseInheritanceUpdate(input: ContextConnectionsInheritanceUpdat
   if (input.access !== undefined && input.access !== "use" && input.access !== "manage" && input.access !== "none") {
     throw new ContextConnectionsError("project_knowledge_setting_required", "access must be use, manage or none.");
   }
-  if (input.passOn === undefined && input.access === undefined) {
-    throw new ContextConnectionsError("project_knowledge_setting_required", "Give passOn, access, or both.");
+  if (input.searchMode !== undefined && input.searchMode !== "auto" && input.searchMode !== "named") {
+    throw new ContextConnectionsError("project_knowledge_setting_required", "search_mode must be auto or named.");
+  }
+  if (input.passOn === undefined && input.access === undefined && input.searchMode === undefined) {
+    throw new ContextConnectionsError("project_knowledge_setting_required", "Give pass_on, inherited_access or search_mode.");
   }
   return {
     itemType,
     itemId,
     ...(input.passOn !== undefined ? { passOn: input.passOn } : {}),
     ...(input.access !== undefined ? { access: input.access } : {}),
+    ...(input.searchMode !== undefined ? { searchMode: input.searchMode } : {}),
   };
 }
 

@@ -37,6 +37,7 @@ import {
   memorySystemScopePoliciesFromConnections,
   resolveMemorySystemScopePolicies,
 } from "../knowledge/memory-system-access-store.js";
+import { readNamedOnlyItemIds } from "../projects/knowledge-inheritance.js";
 import { resolveMemoryConnections } from "../projects/memory-connections.js";
 import {
   flowProjectEntityId,
@@ -77,6 +78,8 @@ export type ProjectContextSearchScope = ProjectSearchMembership & {
   ownedWorkspaceIds: Set<string>;
   memoryInheritedDepths: Map<string, number>;
   workspaceInheritedDepths: Map<string, number>;
+  /** Connections this project, or a level above, set to be searched only when named. */
+  namedOnly?: NonNullable<EffectiveContextProjectScope["namedOnly"]>;
 };
 
 /** Resource scope is always available, even when a session has no project.
@@ -217,7 +220,26 @@ export function buildProjectContextSearchScope(projectId: string, agentId?: stri
     ownedWorkspaceIds: new Set(resourceScope.ownedWorkspaceIds ?? []),
     memoryInheritedDepths: new Map(resourceScope.memoryInheritedDepths ?? []),
     workspaceInheritedDepths: new Map(resourceScope.workspaceInheritedDepths ?? []),
+    namedOnly: readNamedOnly(projectId),
   };
+}
+
+/**
+ * The project's "search only when named" settings, read once per call. A
+ * failed read is logged nowhere and treated as none: the setting only ever
+ * narrows the automatic fan-out, so falling back to automatic is the old
+ * behaviour, never a widening of access.
+ */
+function readNamedOnly(projectId: string): NonNullable<EffectiveContextProjectScope["namedOnly"]> {
+  try {
+    return {
+      memories: readNamedOnlyItemIds(projectId, "memory"),
+      workspaces: readNamedOnlyItemIds(projectId, "workspace"),
+      sources: readNamedOnlyItemIds(projectId, "source"),
+    };
+  } catch {
+    return { memories: new Set(), workspaces: new Set(), sources: new Set() };
+  }
 }
 
 /** Narrow a project scope to the resource-scope shape the source policy takes.
@@ -286,6 +308,7 @@ export function resolveContextSearchSources(
     ? {
         projectId: projectScope.projectId,
         projectSources: handedOffProjectSources(projectScope, selection),
+        namedOnly: projectScope.namedOnly,
       }
     : undefined;
   return resolveEffectiveContextSources({
