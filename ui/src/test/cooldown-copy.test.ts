@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { cooldownSentence, describeCooldownReason } from "@/lib/cooldown-copy";
 
-const NOW = Date.UTC(2026, 10, 17, 12, 0, 0);
+// "Back in 3 hours" is said only while the account is back on the same local day; past local midnight the product says
+// "Back tomorrow at ..." (formatRelativeInstant). A UTC noon is 21:00 at UTC+9 and tomorrow 02:00 at UTC+14, so the
+// "now" of these cases is 09:00 on the machine's own calendar, which keeps every case below it on one local day in any
+// time zone. `cooldownSentence` takes its clock as an argument, so nothing needs freezing.
+const NOW = new Date(2026, 10, 17, 9, 0, 0).getTime();
 const MIN = 60_000;
 
 describe("the operator's words for a cooldown", () => {
