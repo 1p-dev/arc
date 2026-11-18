@@ -84,7 +84,7 @@ A member added while the view is open grows in, and one removed leaves, so a tea
 ### In a tab beside the chat, and in the chat
 
 - **A team tab** (the tab kind `team`) shows the live team view, read only, with the team's summary and a link, **Open the team's page**. The assistant opens one with `team_list` and `show: "tab"`, and the operator opens one from **Open in a tab** on a team shown in the chat. It redraws on every change to the team. A team that no longer exists says "This team no longer exists." in one line.
-- **A team in the chat**: when the assistant calls `team_list` with a team and `show: "chat"`, the team view is drawn under that call, compact, on a card with the team's name and member count, **Open in a tab** (or **Show tab** when the team is already open in one) and **Team page**. It stays live. A call that is still running or was refused draws nothing extra. A turn on a channel (not the web chat) cannot draw it, and gets the team in words.
+- **A team in the chat**: when the assistant calls `team_list` with a team and `show: "chat"`, the team view is drawn under that call, compact, on a card with the team's name and member count, **Open in a tab** (or **Show tab** when the team is already open in one) and a link to the team's page. It stays live. A call that is still running or was refused draws nothing extra. A turn on a channel (not the web chat) cannot draw it, and gets the team in words.
 
 ## The org chart
 
