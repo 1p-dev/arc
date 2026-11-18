@@ -1481,8 +1481,11 @@ describe("context connections tool surface", () => {
     // 1604 -> 2347 and 2247 -> 2923 when projects gained parents: from_project
     // rows in inspect and the inheritance_update action with its four
     // parameters (private-repo/1p/plans/projects/sections/07-project-parents.md C8).
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2347);
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(2923);
+    // 2347 -> 2615 and 2923 -> 3196 when a connection gained a
+    // search mode (searched only when named) and inheritance_update its
+    // search_mode parameter (Frank, 2026-11-18).
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2615);
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3196);
   });
 
   it("pins the parameter surface: names, order, enums and required", () => {
@@ -1509,6 +1512,7 @@ describe("context connections tool surface", () => {
       "item_id",
       "pass_on",
       "inherited_access",
+      "search_mode",
     ]);
     expect(tool.parameters.required).toEqual(["action"]);
     expect(tool.parameters.properties.action.enum)
