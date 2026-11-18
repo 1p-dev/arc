@@ -2530,7 +2530,7 @@ function restorableKnowledgeSettings(
       itemId: parseKnowledgeItemId(row.itemId),
       passOn: row.passOn,
       inheritedAccess: row.inheritedAccess,
-      searchMode: row.searchMode === "named" ? "named" : null,
+      ...(row.searchMode === "named" ? { searchMode: "named" as const } : {}),
       updatedAt: nonEmpty(row.updatedAt, "project_knowledge_setting_updated_at_required"),
     };
   });

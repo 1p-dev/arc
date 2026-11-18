@@ -76,7 +76,7 @@ export function readKnowledgeSettings(
     settings.set(row.item_id, {
       passOn: row.pass_on !== 0,
       inheritedAccess: parseInheritedAccess(row.inherited_access),
-      searchMode: parseSearchMode(row.search_mode),
+      ...(parseSearchMode(row.search_mode) ? { searchMode: "named" as const } : {}),
     });
     out.set(row.project_id, settings);
   }
@@ -106,7 +106,7 @@ function knowledgeSettingDefaults(
   itemId: string,
 ): KnowledgeSetting {
   const defaultWorkspaceId = readProjectDefaultWorkspaceIds(db, [projectId]).get(projectId) ?? null;
-  return { passOn: passOnByDefault(itemType, itemId, defaultWorkspaceId), inheritedAccess: null, searchMode: null };
+  return { passOn: passOnByDefault(itemType, itemId, defaultWorkspaceId), inheritedAccess: null };
 }
 
 /** One project's setting for one item, with the defaults filled in. */
@@ -140,10 +140,11 @@ export function setKnowledgeSetting(input: {
   const defaults = knowledgeSettingDefaults(db, input.projectId, input.itemType, input.itemId);
   const current =
     readKnowledgeSettings(db, [input.projectId], input.itemType).get(input.projectId)?.get(input.itemId) ?? defaults;
+  const searchMode = input.searchMode === undefined ? (current.searchMode ?? null) : input.searchMode;
   const next: KnowledgeSetting = {
     passOn: input.passOn ?? current.passOn,
     inheritedAccess: input.inheritedAccess === undefined ? current.inheritedAccess : input.inheritedAccess,
-    searchMode: input.searchMode === undefined ? (current.searchMode ?? null) : input.searchMode,
+    ...(searchMode === "named" ? { searchMode } : {}),
   };
   if (next.passOn === defaults.passOn && next.inheritedAccess === null && !next.searchMode) {
     db.prepare("DELETE FROM project_knowledge_settings WHERE project_id = ? AND item_type = ? AND item_id = ?").run(
@@ -201,7 +202,7 @@ export function exportKnowledgeSettings(db: DatabaseSync = getPlayerOneDb()): Kn
             itemId: row.item_id,
             passOn: row.pass_on !== 0,
             inheritedAccess: parseInheritedAccess(row.inherited_access),
-            searchMode: parseSearchMode(row.search_mode),
+            ...(parseSearchMode(row.search_mode) ? { searchMode: "named" as const } : {}),
             updatedAt: row.updated_at,
           },
         ]
