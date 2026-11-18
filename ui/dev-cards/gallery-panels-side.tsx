@@ -160,7 +160,7 @@ function Split() {
     <ChatModelProvider agentId="main">
       <GalleryChat messages={THREADS.long}>
         <div className="relative h-full min-h-0 min-w-0 overflow-hidden">
-          <ResizablePanelGroup key={side} direction="horizontal" className="min-w-0">
+          <ResizablePanelGroup direction="horizontal" className="min-w-0">
             {side === "left" ? <>{tabsPanel}{tabsHandle}</> : null}
             {/* The workspace gives the chat 60 and then sets the tabs' share exactly; here the chat is what is left of it. */}
             <ResizablePanel id="chat" order={side === "left" ? 2 : 1} defaultSize={100 - readPanelsSplit(CHAT_SPLIT)} minSize={15} className="min-w-0">
