@@ -27,7 +27,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
+import {
+  closeOrchestrationDb as closeDb,
+  setOrchestrationDbPathForTests as setDbPathForTests,
+} from "../../runtime/src/player-one-db/orchestration-store.js";
 import { createJobCancelTool } from "../../runtime/src/agents/tools/jobs/job-cancel.js";
 import { createWorkerCancelTool } from "../../runtime/src/agents/tools/jobs/workers.js";
 import { recordWorkerSpawn } from "../../runtime/src/jobs/store/worker-ledger.js";
@@ -201,7 +204,12 @@ describe("cancellation reports termination honestly", () => {
     ["not_running", { abortedRun: false, ended: false, cascadeKilled: 0 }],
   ] as const)("reports the worker tool's hard stop as %s", async (termination, stopped) => {
     await seedJobWithLiveWorker();
-    const told: Array<{ termination: string; cancelledBy: string; reason: string; taskId: string }> = [];
+    const told: Array<{
+      termination: string;
+      cancelledBy: string;
+      reason: string;
+      taskId: string;
+    }> = [];
     const tool = createWorkerCancelTool("agent:main:test", {
       stopWorker: async () => stopped,
       tellWorker: async (notice) => {
