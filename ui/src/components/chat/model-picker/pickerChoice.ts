@@ -33,3 +33,27 @@ export function sameChoice(a: PickerChoice, b: PickerChoice): boolean {
 export function choiceKey(choice: PickerChoice): string {
   return choice.kind === "model" ? `model:${choice.ref}` : choice.kind;
 }
+
+/**
+ * Whether an effort change on Auto keeps a pin Auto chose when the routed
+ * model differs from it ("This model"), instead of moving to Your routing.
+ * Off: the operator asked for Your routing (T-ca78baf884a5); the differing
+ * case is with him, and this is the switch.
+ */
+export const EFFORT_OFF_AUTO_KEEPS_DIFFERING_PIN = false;
+
+/**
+ * Where the highlight goes when the effort is changed while Auto is
+ * highlighted. Auto chooses the model and its effort itself, so a level set
+ * by hand cannot ride with it: the choice moves to Your routing, which takes
+ * the level, or (with the switch above) to Auto's own pin when routing would
+ * give another model. `pin` is the chat's own model, null when it has none.
+ */
+export function choiceForEffortOffAuto(
+  pin: string | null,
+  routingModel: string | null,
+  keepDifferingPin: boolean,
+): PickerChoice {
+  if (keepDifferingPin && pin && pin !== routingModel) return { kind: "model", ref: pin };
+  return { kind: "routing" };
+}
