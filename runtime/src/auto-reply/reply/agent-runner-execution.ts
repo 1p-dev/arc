@@ -49,6 +49,7 @@ import {
 import { logVerbose } from "../../globals.js";
 import { deferAgentTerminalError, emitAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
 import { defaultRuntime } from "../../runtime.js";
+import { isChatInTrash } from "../../trash/chat-in-trash.js";
 import { isMarkdownCapableMessageChannel, resolveMessageChannel } from "../../utils/message-channel.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { stripSentryToken } from "../sentry.js";
@@ -724,8 +725,15 @@ async function runAgentTurnWithFallbackUnchecked(
         }
       }
 
-      // Auto-recover from Gemini session corruption by resetting the session
-      if (isSessionCorruption && params.sessionKey && params.activeSessionStore && params.storePath) {
+      // Auto-recover from Gemini session corruption by resetting the session, never for a chat in the Trash, whose
+      // generation a restore needs: its error stands.
+      if (
+        isSessionCorruption &&
+        params.sessionKey &&
+        params.activeSessionStore &&
+        params.storePath &&
+        !isChatInTrash(params.sessionKey)
+      ) {
         const sessionKey = params.sessionKey;
         const corruptedSessionId = params.getActiveSessionEntry()?.sessionId;
         defaultRuntime.error(

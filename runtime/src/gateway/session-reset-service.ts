@@ -31,6 +31,7 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
+import { CHAT_IN_TRASH_CODE, CHAT_IN_TRASH_RESET_MESSAGE, isChatInTrash } from "../trash/chat-in-trash.js";
 import { dropIndexBestEffort } from "./chat-history-index.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import {
@@ -393,6 +394,16 @@ export async function performGatewaySessionReset(params: {
   const { entry, legacyKey, canonicalKey } = loadSessionEntry(params.key);
   const hadExistingEntry = Boolean(entry);
   const initialResetSessionKey = target.canonicalKey ?? canonicalKey ?? params.key;
+  // A chat in the Trash is restored before it is reset: a reset gives its store a new generation and archives the one
+  // the Trash holds, so it could never be restored. Refused before any hook or cleanup runs.
+  if ([initialResetSessionKey, params.key.trim()].some((key) => isChatInTrash(key))) {
+    return {
+      ok: false,
+      error: errorShape(ErrorCodes.INVALID_REQUEST, CHAT_IN_TRASH_RESET_MESSAGE, {
+        details: { code: CHAT_IN_TRASH_CODE },
+      }),
+    };
+  }
   const isPassthroughReset =
     target.agentId === "passthrough" && initialResetSessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX);
   const passthroughStoreSnapshot = isPassthroughReset ? capturePassthroughResetStoreSnapshot(entry) : undefined;

@@ -9,17 +9,8 @@
  * on every share delivery.
  */
 
-import { getTrashItem } from "../trash/store.js";
+import { isChatInTrash } from "../trash/chat-in-trash.js";
 
 export function isShareChatPaused(sessionKey: string): boolean {
-  if (!sessionKey.trim()) {
-    return false;
-  }
-  try {
-    return getTrashItem("chat", sessionKey) !== null;
-  } catch {
-    // An unreadable trash index cannot say the chat is trashed; the chat's own
-    // row decides whether it exists at all.
-    return false;
-  }
+  return isChatInTrash(sessionKey);
 }

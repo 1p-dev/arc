@@ -40,6 +40,7 @@ import { SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
+import { CHAT_IN_TRASH_RESET_MESSAGE } from "../trash/chat-in-trash.js";
 import { getTrashItem } from "../trash/store.js";
 import { trashHandlers } from "./server-methods/trash.js";
 import { performGatewaySessionReset } from "./session-reset-service.js";
@@ -140,15 +141,19 @@ async function reset(sessionKey: string): Promise<string> {
   return result.entry.sessionId;
 }
 
-async function moveToTrash(sessionKey: string) {
+async function trashCall(method: "trash.move" | "trash.restore", sessionKey: string) {
   let response: { ok: boolean; payload?: unknown; error?: unknown } | undefined;
-  await (trashHandlers["trash.move"] as (options: Record<string, unknown>) => Promise<void>)({
+  await (trashHandlers[method] as (options: Record<string, unknown>) => Promise<void>)({
     params: { type: "chat", key: sessionKey },
     respond(ok: boolean, payload?: unknown, error?: unknown) {
       response = { ok, payload, error };
     },
   });
   return response;
+}
+
+async function moveToTrash(sessionKey: string) {
+  return await trashCall("trash.move", sessionKey);
 }
 
 describe("a reset chat and Trash (roll 120)", () => {
@@ -193,5 +198,40 @@ describe("a reset chat and Trash (roll 120)", () => {
       ok: true,
       payload: { moved: false, alreadyAbsent: true, alreadyAbsentKeys: [HARNESS_CHAT] },
     });
+  });
+});
+
+/**
+ * A reset of a chat in the Trash is refused, on every reset path (`trash/chat-in-trash.ts`). It used to go through: the
+ * Trash kept the chat hidden, but the store moved to a new generation and the trashed one was archived, so the chat
+ * could never be restored (`trash_restore_runtime_generation_conflict`; found by the roll 120 fix lane, 40cf5b4b76).
+ */
+describe("a reset of a chat in the Trash", () => {
+  it("is refused with the way out, touches nothing, and the chat restores and then resets", async () => {
+    const first = await startHarnessChat(HARNESS_CHAT);
+    await harnessTurn(HARNESS_CHAT, "say ready");
+    expect(await moveToTrash(HARNESS_CHAT)).toMatchObject({ ok: true, payload: { moved: true } });
+    acp.closeSession.mockClear();
+
+    const refused = await performGatewaySessionReset({ key: HARNESS_CHAT, reason: "reset", commandSource: "test" });
+
+    expect(refused).toEqual({
+      ok: false,
+      error: expect.objectContaining({
+        code: "INVALID_REQUEST",
+        message: CHAT_IN_TRASH_RESET_MESSAGE,
+        details: { code: "chat_in_trash" },
+      }),
+    });
+    expect(CHAT_IN_TRASH_RESET_MESSAGE).toContain("Restore the chat from the Trash first");
+    // Nothing ran: no harness close, the store and the Trash still name the trashed generation.
+    expect(acp.closeSession).not.toHaveBeenCalled();
+    expect(storedSessionId(HARNESS_CHAT)).toBe(first);
+    expect(getTrashItem("chat", HARNESS_CHAT)?.snapshot).toMatchObject({ currentSessionId: first });
+
+    expect(await trashCall("trash.restore", HARNESS_CHAT)).toMatchObject({ ok: true, payload: { restored: true } });
+    const next = await reset(HARNESS_CHAT);
+    expect(next).not.toBe(first);
+    expect(catalogueSessionId(HARNESS_CHAT)).toBe(next);
   });
 });
