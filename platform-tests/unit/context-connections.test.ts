@@ -99,6 +99,7 @@ function makeHarness(options: {
   resolveSources?: ContextConnectionsServiceDependencies["resolveSources"];
   projectSourceIds?: string[];
   includeUnavailableFoldWorkspace?: boolean;
+  namedOnlySourceIds?: string[];
 } = {}): Harness {
   const projects = [
     { id: "default", name: "Default", description: null },
@@ -252,6 +253,7 @@ function makeHarness(options: {
     primaryAgentId: "main",
     passthroughAgentId: "passthrough",
     sourceLimit: options.sourceLimit ?? 8,
+    listNamedOnly: (_projectId, itemType) => (itemType === "source" ? [...(options.namedOnlySourceIds ?? [])] : []),
     resolveProject(value) {
       const project = projects.find((candidate) => candidate.id === value || candidate.name === value);
       if (!project) throw new Error("project_not_found");
@@ -841,6 +843,32 @@ describe("context connections service", () => {
 
   it("enforces the source cap during prevalidation", async () => {
     const { service, state } = makeHarness({ sourceLimit: 2, projectSourceIds: ["source-1", "source-2"] });
+    await expect(service.bulkUpdate({
+      project: "p1",
+      sourceIds: ["source-3"],
+      membershipAction: "ensure",
+    }, { actor: "ui" })).rejects.toMatchObject({
+      issues: [expect.objectContaining({ code: "source_limit_exceeded" })],
+    });
+    expect(state.sourceWrites).toHaveLength(0);
+  });
+
+  it("does not count sources searched only when named against the cap", async () => {
+    const { service, state } = makeHarness({
+      sourceLimit: 2,
+      projectSourceIds: ["source-1", "source-2"],
+      namedOnlySourceIds: ["source-2"],
+    });
+    await service.bulkUpdate({ project: "p1", sourceIds: ["source-3"], membershipAction: "ensure" }, { actor: "ui" });
+    expect(state.sourceWrites).not.toHaveLength(0);
+  });
+
+  it("still counts automatic sources against the cap", async () => {
+    const { service, state } = makeHarness({
+      sourceLimit: 1,
+      projectSourceIds: ["source-1", "source-2"],
+      namedOnlySourceIds: ["source-1"],
+    });
     await expect(service.bulkUpdate({
       project: "p1",
       sourceIds: ["source-3"],
