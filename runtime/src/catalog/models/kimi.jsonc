@@ -24,11 +24,12 @@
 // for a level (low 2048 tokens; high and max both 16384, pi-ai holding max to high), and Kimi documents its mapping for
 // effort values only, so whether low, high and max differ on this wire is unproven. A one-shot completion sent with no
 // level at all goes as `thinking: {type: "disabled"}` (pi-ai's streamSimple): served by K2.8 Preview without thinking
-// on the K3, K2.8 and K2.7 rows, refused with a 400 on the K3.1 Pro rows. Chat turns, compaction and helper chats always
-// send a level, the protocol proxies send no thinking field without one, and the account Test, which sends none, picks
-// kimi-for-coding (the oldest id), so that refusal is limited to such a completion (a title route's fallback, a caller
-// naming the model with no level). The runtime fix is to drop `disabled` on a row with no `off`, as
-// moonshot-stream-wrappers.ts does for the Kimi API.
+// on the K3, K2.8 and K2.7 rows, refused with a 400 on the K3.1 Pro rows. Chat turns and compaction send a level held
+// to the row's ladder, helper chats send one unless an entry is pinned to off, the protocol proxies send no thinking
+// field without one, and the account Test, which sends none, picks kimi-for-coding (it ties with its HighSpeed on
+// version and wins on window, then id). So that refusal is limited to such a completion: a title route's candidate
+// with no level, an entry pinned to off, or `models list --probe` on a K3.1 Pro first model. The runtime fix is to
+// drop `disabled` on a row with no `off`, as moonshot-stream-wrappers.ts does for the Kimi API.
 {
   "provider": "kimi",
   // The provider's own pages, read 2026-09-25 (research/l9-links.md). Kimi Code runs two services with separate
