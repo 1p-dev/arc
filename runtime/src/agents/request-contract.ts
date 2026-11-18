@@ -22,7 +22,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Model, StreamOptions } from "@earendil-works/pi-ai";
 import { curatedRequestContract } from "../catalog/curated-models.js";
-import { type ContractChange, holdOptions, holdRequest } from "../catalog/request-contract.js";
+import { type ContractChange, holdOptions, holdRequest, type RequestContract } from "../catalog/request-contract.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js";
 
@@ -48,12 +48,25 @@ function note(model: ModelRef, changes: readonly ContractChange[]): void {
   }
 }
 
-/** Holds a built request to `model`'s row, in place: for a body the runtime forwards as it is (the Responses forward route). */
-export function holdRequestForModel(model: ModelRef, payload: unknown): void {
+/**
+ * Logs a change made to hold a request to `model`'s row by a wire's own shaper, as the contract's own changes are
+ * logged: the strict Anthropic endpoint's thinking, on a body served as another model (protocol-proxy-anthropic-swap.ts).
+ */
+export function noteRequestContractHeld(model: ModelRef, changes: readonly ContractChange[]): void {
+  note(model, changes);
+}
+
+/**
+ * Holds a built request to `model`'s row, in place: for a body the runtime forwards as it is (the Responses forward
+ * route, and the strict Anthropic endpoint's body served as another model). Returns the contract it was held to, or
+ * undefined for a model with no row, whose request goes as it was built.
+ */
+export function holdRequestForModel(model: ModelRef, payload: unknown): RequestContract | undefined {
   const contract = curatedRequestContract(model.provider, model.id, model.api);
   if (contract) {
     note(model, holdRequest(contract, payload));
   }
+  return contract;
 }
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {

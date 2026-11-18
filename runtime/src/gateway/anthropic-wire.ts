@@ -551,7 +551,16 @@ function parseAnthropicToolChoice(value: unknown, dropped: DroppedFeatures): Raw
 /**
  * An Anthropic thinking budget as the three-step effort dial every family here
  * understands. The thresholds are Anthropic's own documented budgets for a
- * light, a working and a deep think.
+ * light, a working and a deep think. The strict endpoint reads a budget the
+ * same way when it holds a body to a row that takes no budget
+ * (`protocol-proxy-anthropic-swap.ts`).
+ */
+export function effortOfThinkingBudget(budgetTokens: number): "low" | "medium" | "high" {
+  return budgetTokens <= 4096 ? "low" : budgetTokens <= 16_384 ? "medium" : "high";
+}
+
+/**
+ * The thinking a request asks for, as an effort (`effortOfThinkingBudget`).
  *
  * The budget itself comes back beside the effort, because it is the only
  * number in the request that says how much of `max_tokens` thinking intends to
@@ -577,7 +586,7 @@ function parseThinking(value: unknown): { effort?: "low" | "medium" | "high"; bu
   if (budgetTokens === undefined) {
     return { effort: "medium" };
   }
-  return { effort: budgetTokens <= 4096 ? "low" : budgetTokens <= 16_384 ? "medium" : "high", budgetTokens };
+  return { effort: effortOfThinkingBudget(budgetTokens), budgetTokens };
 }
 
 /** Body fields this wire accepts, drops with a warning, and does not read. */

@@ -21,6 +21,7 @@ import {
   applyOAuthSystemPreamble,
   isSubscriptionCredential,
 } from "./protocol-proxy-anthropic-credentials.js";
+import { holdSwappedAnthropicBody } from "./protocol-proxy-anthropic-swap.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { listProtocolProxyModels, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import {
@@ -105,6 +106,11 @@ export type StrictAnthropicTarget = {
   upstreamId: string;
   /** True when the caller named `provider/model` and the body must be edited. */
   rewritten: boolean;
+  /**
+   * True when a harness named a model the endpoint does not serve and is served its session's model in its place: the
+   * body was built for another model, so it is held to the served row (`protocol-proxy-anthropic-swap.ts`).
+   */
+  swapped: boolean;
 };
 
 /** A harness session's key, and the model its session was started on, when it is one. */
@@ -154,7 +160,7 @@ export async function resolveStrictAnthropicModel(params: {
     if (!match) {
       throw new ProtocolRequestError(404, `Requested model "${params.requested}" is unavailable on this endpoint.`);
     }
-    return { resolved: match, upstreamId: match.model.id, rewritten: true };
+    return { resolved: match, upstreamId: match.model.id, rewritten: true, swapped: false };
   }
   const candidates = models.filter((entry) => entry.model.id === params.requested);
   const main = params.harness?.main;
@@ -164,7 +170,7 @@ export async function resolveStrictAnthropicModel(params: {
       (entry) => entry.model.id === main.id && entry.model.provider === (main.provider ?? CANONICAL_ANTHROPIC_PROVIDER),
     );
     if (own) {
-      return { resolved: own, upstreamId: own.model.id, rewritten: true };
+      return { resolved: own, upstreamId: own.model.id, rewritten: true, swapped: true };
     }
   }
   if (candidates.length === 0) {
@@ -186,7 +192,7 @@ export async function resolveStrictAnthropicModel(params: {
       `Model "${params.requested}" is served by more than one provider (${providers}). Name one as "provider/model".`,
     );
   }
-  return { resolved: preferred, upstreamId: preferred.model.id, rewritten: false };
+  return { resolved: preferred, upstreamId: preferred.model.id, rewritten: false, swapped: false };
 }
 
 /**
@@ -376,7 +382,8 @@ function limitRefusal(limit: PoolLimit): Refusal {
  * `raw` when nothing needs changing, which is the normal case and the reason
  * this endpoint exists: an unmodified body cannot be broken by a field this
  * gateway has never heard of. A qualified model id
- * rewrites that one field.
+ * rewrites that one field, as a swapped one does with the body held to the row
+ * it reaches (`edited`).
  */
 function bodyForAccount(params: {
   raw: string;
@@ -498,9 +505,13 @@ async function forwardToUpstream(
       logHarnessModelMapped({ keyId: opts.apiKey.id, asked: String(parsed.model), served: target.upstreamId });
     }
     // The one FIELD this endpoint ever edits, and only when the caller chose
-    // the qualified spelling, or a harness named a model by its own release's
-    // name for a row the catalogue replaced. Otherwise the bytes go as they came.
-    const edited = target.rewritten ? { ...parsed, model: target.upstreamId } : parsed;
+    // the qualified spelling, or a harness named a model the endpoint does not
+    // serve. Otherwise the bytes go as they came.
+    const named = target.rewritten ? { ...parsed, model: target.upstreamId } : parsed;
+    // A harness served its session's model in place of the one it named sent a
+    // body built for that other model: it is held to the row it reaches, and
+    // only then (`protocol-proxy-anthropic-swap.ts`).
+    const edited = target.swapped ? holdSwappedAnthropicBody(target.resolved.model, named) : named;
     if (target.rewritten) {
       res.setHeader(PROXY_UNSUPPORTED_HEADER, "model-id-rewritten");
     }

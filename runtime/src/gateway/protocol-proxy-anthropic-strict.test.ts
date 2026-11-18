@@ -428,10 +428,11 @@ describe("strict Anthropic endpoint: which models it serves", () => {
     const harness = { main: { provider: "anthropic", id: "claude-opus-5-5" } };
 
     const target = await resolveStrictAnthropicModel({ requested: "claude-opus-4-8", harness });
-    expect(target).toMatchObject({ upstreamId: "claude-opus-5-5", rewritten: true });
+    expect(target).toMatchObject({ upstreamId: "claude-opus-5-5", rewritten: true, swapped: true });
     expect(await resolveStrictAnthropicModel({ requested: "claude-haiku-5-5", harness })).toMatchObject({
       upstreamId: "claude-haiku-5-5",
       rewritten: false,
+      swapped: false,
     });
     // Any other caller gets the endpoint as it was, and so does a harness whose session's model is not known here.
     await expect(resolveStrictAnthropicModel({ requested: "claude-opus-4-8" })).rejects.toMatchObject({ status: 404 });
