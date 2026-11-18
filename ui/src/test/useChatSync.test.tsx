@@ -18,7 +18,7 @@ import { withHiddenKickoff } from "@/lib/hiddenKickoff";
 import { appendAttachmentManifest } from "@/lib/chat-attachment-store";
 import { markModelCatalogChanged } from "@/gateway/modelCatalogRevision";
 
-const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
+const mocks = vi.hoisted(() => ({ toastError: vi.fn(), toastSuccess: vi.fn() }));
 
 /**
  * A recording long enough to need the runtime's segmented pipeline, and so the
@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
  * durable-delivery behaviours below only apply above this line.
  */
 const LONG_VOICE_NOTE_BYTES = 24_000_000;
-vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
+vi.mock("sonner", () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }));
 
 class MockGatewayClient {
   status = "connected";
@@ -67,6 +67,8 @@ class MockGatewayClient {
   targetedMessageSubscriptionsSupported = true;
   activitySupported = true;
   deliveryStatusPayloads = new Map<string, Record<string, unknown>>();
+  /** What `chat.deliveryCancel` answers, by idempotency key; cancelled when absent. */
+  deliveryCancelPayloads = new Map<string, Record<string, unknown>>();
   appendMessagePayloads = new Map<string, Record<string, unknown>>();
   requestObserver: ((method: string, params: Record<string, unknown>) => void) | null = null;
 
@@ -299,7 +301,10 @@ class MockGatewayClient {
         };
       }
       case "chat.deliveryCancel":
-        return { ok: true, payload: { cancelled: true } };
+        return {
+          ok: true,
+          payload: this.deliveryCancelPayloads.get(String(params.idempotencyKey)) ?? { cancelled: true },
+        };
       default:
         return { ok: true, payload: params };
     }
@@ -380,6 +385,7 @@ describe("useChatSync", () => {
   beforeEach(() => {
     window.localStorage.clear();
     mocks.toastError.mockClear();
+    mocks.toastSuccess.mockClear();
   });
 
   it("retires a stale hidden kickoff when another browser already completed it", async () => {
@@ -2811,11 +2817,106 @@ describe("useChatSync", () => {
       result.current.removeQueuedMessage(idempotencyKey!);
       await Promise.resolve();
     });
-    expect(gateway.request).toHaveBeenCalledWith("chat.abort", {
+    // Withdrawn from the next-turn queue, never stopped: chat.abort with a run
+    // id stops a message that has already started and pauses the rest.
+    expect(gateway.request).toHaveBeenCalledWith("chat.deliveryCancel", {
       sessionKey,
-      runId: idempotencyKey,
+      idempotencyKey,
     });
+    expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
     await waitFor(() => expect(result.current.queuedCount).toBe(0));
+  });
+
+  describe("Remove on a message delivering into the running reply (#20)", () => {
+    async function twoMessagesDeliveringMidReply(sessionKey: string) {
+      const gateway = new MockGatewayClient();
+      const hook = renderHook(
+        () => useChatSync(sessionKey, { agentId: "test" }),
+        { wrapper: createWrapper(gateway) },
+      );
+      await waitFor(() => expect(hook.result.current.isLoadingHistory).toBe(false));
+      act(() => {
+        gateway.emit("sessions.changed", { sessionKey, phase: "start", runId: "active-run" });
+      });
+      await act(async () => {
+        await hook.result.current.sendMessage("first mid-reply message");
+        await hook.result.current.sendMessage("second mid-reply message");
+      });
+      await waitFor(() => {
+        expect(hook.result.current.queuedMessages).toHaveLength(2);
+        expect(hook.result.current.queuedMessages.every((message) => message.status === "delivering"))
+          .toBe(true);
+      });
+      const [firstId, secondId] = hook.result.current.queuedMessages.map((message) => message.id);
+      return { gateway, result: hook.result, firstId: firstId!, secondId: secondId! };
+    }
+
+    it("takes one message back without stopping the reply or touching the other", async () => {
+      const sessionKey = "agent:test:aa:withdraw-delivering";
+      const { gateway, result, firstId, secondId } = await twoMessagesDeliveringMidReply(sessionKey);
+      expect(result.current.isRunning).toBe(true);
+
+      await act(async () => {
+        result.current.removeQueuedMessage(firstId);
+        await Promise.resolve();
+      });
+
+      expect(gateway.request).toHaveBeenCalledWith("chat.deliveryCancel", {
+        sessionKey,
+        idempotencyKey: firstId,
+      });
+      await waitFor(() => expect(result.current.queuedMessages.map((message) => message.id)).toEqual([secondId]));
+      expect(result.current.queuedMessages[0]).toMatchObject({ status: "delivering" });
+      expect(result.current.isRunning).toBe(true);
+      expect(result.current.isQueuePaused).toBe(false);
+      expect(gateway.request).not.toHaveBeenCalledWith("chat.abort", expect.anything());
+      expect(mocks.toastSuccess).toHaveBeenCalledWith("Message removed. The agent never saw it.");
+    });
+
+    it("keeps a message the agent has already read, marks it read and says so", async () => {
+      const sessionKey = "agent:test:aa:withdraw-read";
+      const { gateway, result, firstId, secondId } = await twoMessagesDeliveringMidReply(sessionKey);
+      gateway.deliveryCancelPayloads.set(firstId, { cancelled: false, reason: "read" });
+
+      await act(async () => {
+        result.current.removeQueuedMessage(firstId);
+        await Promise.resolve();
+      });
+
+      await waitFor(() => expect(result.current.queuedMessages.find((message) => message.id === firstId))
+        .toMatchObject({ status: "delivering", agentRead: true }));
+      expect(result.current.queuedMessages.find((message) => message.id === secondId))
+        .not.toHaveProperty("agentRead");
+      expect(mocks.toastError).toHaveBeenCalledWith(
+        "The agent has already read this message, so it can’t be removed.",
+      );
+      expect(mocks.toastSuccess).not.toHaveBeenCalled();
+      expect(result.current.isRunning).toBe(true);
+
+      // Past the point of recall, a second press asks nothing.
+      const cancels = () => gateway.request.mock.calls.filter(([method]) => method === "chat.deliveryCancel").length;
+      const before = cancels();
+      act(() => result.current.removeQueuedMessage(firstId));
+      expect(cancels()).toBe(before);
+    });
+
+    it("says the reply is stopping when the runtime is taking the turn down", async () => {
+      const sessionKey = "agent:test:aa:withdraw-stopping";
+      const { gateway, result, firstId } = await twoMessagesDeliveringMidReply(sessionKey);
+      gateway.deliveryCancelPayloads.set(firstId, { cancelled: false, reason: "stopping" });
+
+      await act(async () => {
+        result.current.removeQueuedMessage(firstId);
+        await Promise.resolve();
+      });
+
+      await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(
+        "The reply is stopping. If the agent hadn’t read this message yet, it comes back to your queue.",
+      ));
+      expect(result.current.queuedMessages.map((message) => message.id)).toContain(firstId);
+      expect(result.current.queuedMessages.find((message) => message.id === firstId))
+        .not.toHaveProperty("agentRead");
+    });
   });
 
   it("keeps replacement-run output when a steer misses the final seam", async () => {

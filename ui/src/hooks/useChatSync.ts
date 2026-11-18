@@ -274,6 +274,9 @@ interface PendingSend extends PendingQueueItemBase {
   steerTargetGeneration?: number;
   /** Reporting-only detail when delivery needs explanation or user action. */
   deliveryIssue?: string;
+  /** The runtime answered a Remove by saying the running turn has already
+   *  read this message, so it can no longer be taken back. Transient. */
+  agentRead?: boolean;
   /** "sending" = an idle send represented by an optimistic timeline bubble.
    *  "delivering" = a visible Delivery row accepted by the server and awaiting
    *  its sequenced transcript row. It may be an active-run interruption, an
@@ -299,6 +302,8 @@ export type QueuedChatMessagePreview = {
   deliveryIssue?: string;
   /** The server still owns a cancellable queued or preprocessing delivery. */
   cancellable?: boolean;
+  /** The running turn has read it: Remove can no longer take it back. */
+  agentRead?: boolean;
   /** Specialised work that is happening before the agent turn can start. */
   processingKind?: "audio";
 } | {
@@ -7235,9 +7240,11 @@ export function useChatSync(
     return true;
   }, [syncPendingSends]);
 
-  // A durable attachment delivery can be cancelled while it is queued or
-  // preprocessing. Other delivering rows are already owned by the running turn;
-  // only a reported next-turn delivery can still be retracted.
+  // A delivering row can be taken back until the agent reads it (#20): a
+  // durable delivery while it is queued, preprocessing or steered and unread,
+  // and a chat.send message while it waits on the running turn's steering
+  // queue (until the next tool-call seam) or on the next-turn queue. The
+  // runtime decides, under the same claim its injector uses, and says which.
   const isInFlight = (id: string) => {
     const pending = pendingSendsRef.current.find((candidate) => candidate.id === id);
     return pending ? isPendingSendInFlight(pending) : false;
@@ -7259,30 +7266,42 @@ export function useChatSync(
     }
     if (!isPendingSend(item)) return;
     if (isInFlight(id)) {
-      const isDurableDelivery = Boolean(item.serverDeliveryId);
-      if (!isDurableDelivery && !item.deliveryIssue) return;
-      const method = isDurableDelivery ? "chat.deliveryCancel" : "chat.abort";
-      const params = isDurableDelivery
-        ? {
-            sessionKey: item.sessionKey,
-            idempotencyKey: item.serverAttemptId ?? item.id,
-          }
-        : {
-            sessionKey: item.sessionKey,
-            runId: item.id,
-          };
-      void gateway.request(method, params).then((response) => {
-        const cancelled =
-          response.ok &&
-          (response.payload as { cancelled?: boolean } | undefined)?.cancelled === true;
-        if (!cancelled) {
-          toast.error("This message has already started, so it can’t be removed.");
+      if (item.agentRead) return;
+      // One door for every delivering row. It never stops the running reply
+      // and never pauses the other queued messages, which `chat.abort` with a
+      // run id did when the message had already started.
+      void gateway.request("chat.deliveryCancel", {
+        sessionKey: item.sessionKey,
+        idempotencyKey: item.serverAttemptId ?? item.id,
+      }).then((response) => {
+        const payload = response.payload as { cancelled?: boolean; reason?: string } | undefined;
+        if (response.ok && payload?.cancelled === true) {
+          syncPendingSends(
+            pendingSendsRef.current.filter((pending) => pending.id !== item.id),
+          );
+          deleteLocalVoiceJobs([item]);
+          toast.success("Message removed. The agent never saw it.");
           return;
         }
-        syncPendingSends(
-          pendingSendsRef.current.filter((pending) => pending.id !== item.id),
-        );
-        deleteLocalVoiceJobs([item]);
+        const reason = response.ok ? payload?.reason : undefined;
+        if (reason === "read" || reason === "processed") {
+          syncPendingSends(pendingSendsRef.current.map((pending) =>
+            pending.id === item.id && isPendingSend(pending)
+              ? { ...pending, agentRead: true }
+              : pending,
+          ));
+          toast.error("The agent has already read this message, so it can’t be removed.");
+          return;
+        }
+        if (reason === "stopping") {
+          toast.error("The reply is stopping. If the agent hadn’t read this message yet, it comes back to your queue.");
+          return;
+        }
+        if (!response.ok) {
+          toast.error("Couldn’t remove this message. Please try again.");
+          return;
+        }
+        toast.error("This message has already started, so it can’t be removed.");
       }).catch(() => {
         toast.error("Couldn’t remove this message. Please try again.");
       });
@@ -7676,6 +7695,7 @@ export function useChatSync(
           : undefined,
         deliveryIssue: pending.deliveryIssue,
         cancellable: Boolean(pending.serverDeliveryId),
+        ...(pending.agentRead ? { agentRead: true } : {}),
         processingKind:
           (pending.status === "sending" || pending.status === "delivering") &&
           pending.attachments?.some((attachment) => attachment.mimeType.startsWith("audio/"))

@@ -6,6 +6,7 @@ import { isHostedOwnerInputProvenance } from "../../sessions/input-provenance.js
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../sessions/system-entry.js";
 import { normalizeTeamChatRunContext } from "../../sessions/team-chat.js";
 import { isSessionWriteLockTimeoutError } from "../session-write-lock.js";
+import type { MidTurnSteerWithdrawal } from "../steering-pending.js";
 import type { SessionInputQueueStore } from "./store.js";
 import {
   hasTrustedModelOverrideAuthorization,
@@ -100,6 +101,13 @@ export type SessionInputDeliveryDeps = {
    * steer can never enter a run after its row has gone back on the queue.
    */
   releaseArmedSteer?: (item: QueuedSessionInput) => void;
+  /**
+   * Take this delivery's steer back out of the running turn it was pushed
+   * into, if that turn has not read it yet (`withdrawMidTurnSteer`, keyed by
+   * the delivery id the steer was pushed under). Absent, a steered delivery
+   * cannot be cancelled.
+   */
+  withdrawSteer?: (deliveryId: string) => MidTurnSteerWithdrawal;
   /** Idle/busy fallback. This must wait for the queued agent run to finish. */
   runTurn: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
   /** Best-effort visible warning before a terminal item is discarded. */
@@ -1333,7 +1341,17 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         };
       }
       if (dispatchedDeliveries.has(status.deliveryId)) {
-        return { cancelled: false, deliveryId: status.deliveryId, reason: "started" };
+        // Steered into a running turn, it can still be taken back until that
+        // turn reads it. Withdrawn, its worker settles "stopped" on the abort
+        // below and leaves the row to this cancel, as for an armed steer.
+        const steer = deps.withdrawSteer?.(status.deliveryId) ?? "unknown";
+        if (steer !== "withdrawn") {
+          return {
+            cancelled: false,
+            deliveryId: status.deliveryId,
+            reason: steer === "read" || steer === "stopping" ? steer : "started",
+          };
+        }
       }
       deliveryControllers.get(status.deliveryId)?.abort(new Error("session input delivery cancelled"));
       return deps.store.cancel(normalized, { now: now() });

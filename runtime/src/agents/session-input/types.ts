@@ -177,7 +177,12 @@ export type CancelSessionInputParams = SessionInputDeliveryStatusParams;
 export type CancelSessionInputResult = {
   cancelled: boolean;
   deliveryId?: string;
-  reason?: "missing" | "processed" | "dropped" | "started";
+  /**
+   * Why it was not cancelled. `started`: its own turn has begun. `read`: it was
+   * steered into a running turn, which has read it. `stopping`: it was steered
+   * into a turn that is stopping, and it settles when that turn has stopped.
+   */
+  reason?: "missing" | "processed" | "dropped" | "started" | "read" | "stopping";
 };
 
 /**

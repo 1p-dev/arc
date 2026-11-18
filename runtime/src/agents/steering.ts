@@ -34,9 +34,15 @@ import {
   hasPendingSessionTurn,
   isEmbeddedPiRunActive,
   steerEmbeddedPiMessages,
+  withdrawEmbeddedPiSteer,
 } from "./pi-embedded-runner/runs.js";
 import { armSteerForNextRun } from "./steering-armed.js";
-import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
+import {
+  type MidTurnSteerLostReason,
+  type MidTurnSteerWithdrawal,
+  registerPendingMidTurnSteer,
+  withdrawPendingMidTurnSteer,
+} from "./steering-pending.js";
 import { teamChatReplyTool } from "./team-chat/reply-tool.js";
 
 /**
@@ -199,6 +205,7 @@ type SteerPushParams = {
   onQueued?: () => void;
   onDrained?: () => void | Promise<void>;
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
+  onWithdrawn?: () => void | Promise<void>;
   nextRun?: SteerNextRunOptions;
 };
 
@@ -250,8 +257,10 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
         steerId,
         sessionId,
         ref,
+        refs: refs ?? [ref],
         onDrained: params.onDrained,
         onLost: params.onLost,
+        ...(params.onWithdrawn ? { onWithdrawn: params.onWithdrawn } : {}),
       });
     }
     // Reached from both routes: this synchronous attempt and the armed
@@ -331,6 +340,8 @@ export function steerIntoActiveRun(
     onQueued?: () => void;
     onDrained?: () => void | Promise<void>;
     onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
+    /** Its sender took it back before pi read it (`withdrawMidTurnSteer`). */
+    onWithdrawn?: () => void | Promise<void>;
     origin?: EmbeddedRunOrigin;
     /** Canonical session key from an already-authorized session-scoped ingress. */
     sessionKey?: string;
@@ -408,8 +419,23 @@ export function steerIntoActiveRun(
     ...(opts?.onQueued ? { onQueued: opts.onQueued } : {}),
     ...(opts?.onDrained ? { onDrained: opts.onDrained } : {}),
     ...(opts?.onLost ? { onLost: opts.onLost } : {}),
+    ...(opts?.onWithdrawn ? { onWithdrawn: opts.onWithdrawn } : {}),
     ...(opts?.nextRun ? { nextRun: opts.nextRun } : {}),
   });
+}
+
+/**
+ * Take the pending mid-turn steer `steerId` back out of its run, if the run
+ * has not read it yet (`MidTurnSteerWithdrawal`).
+ *
+ * The last safe point is pi's drain at the next tool-call seam: before it the
+ * steer is only on pi's queue, with nothing in the model's context and
+ * nothing in the transcript; after it the model has it. "withdrawn" settles
+ * the steer through its `onWithdrawn` and nothing else ever settles it;
+ * every other answer leaves it to settle as it would have.
+ */
+export function withdrawMidTurnSteer(steerId: string): MidTurnSteerWithdrawal {
+  return withdrawPendingMidTurnSteer(steerId, withdrawEmbeddedPiSteer);
 }
 
 /**

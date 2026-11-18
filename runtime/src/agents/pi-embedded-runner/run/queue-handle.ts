@@ -7,6 +7,7 @@ import {
   type EmbeddedRunSteeringClosure,
 } from "../runs.js";
 import type { RunEmbeddedPiAgentParams } from "./params.js";
+import { unsteerFromSession } from "./unsteer.js";
 
 /**
  * Whether pi is running a turn on `session` that a mid-turn steer can join.
@@ -118,6 +119,8 @@ export function createEmbeddedRunQueueHandle(params: {
       session.agent.steer(message);
       return message;
     },
+    // Until pi drains it at a seam, a steer can still be taken back (unsteer.ts).
+    unsteer: (refs) => unsteerFromSession(session, refs, params.runAbortSignal),
     isStreaming: () => !params.runAbortSignal.aborted && isAgentSessionStreaming(session),
     isCompacting: params.isCompacting,
     abort: params.abort,

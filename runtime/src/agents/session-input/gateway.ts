@@ -36,7 +36,7 @@ import { onHaltFenceLifted } from "../halt-fence.js";
 import { beginPendingSessionTurn } from "../pi-embedded-runner/runs.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import { cancelArmedSteer } from "../steering-armed.js";
-import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "../steering.js";
+import { steerIntoActiveRun, steerSystemEntryIntoActiveRun, withdrawMidTurnSteer } from "../steering.js";
 import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-tool.js";
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
@@ -474,6 +474,10 @@ export function createGatewaySessionInputDeliveryService(params: {
     releaseArmedSteer: (item) => {
       cancelArmedSteer(item.deliveryId);
     },
+    // A person's own words only (#20): typed system input steered into a turn
+    // stays where its producer put it.
+    withdrawSteer: (deliveryId) =>
+      store.get(deliveryId)?.payload.input.kind === "user" ? withdrawMidTurnSteer(deliveryId) : "unknown",
     runTurn: async (item, signal, onDispatchStart) => {
       const loaded = loadSessionEntry(item.sessionKey);
       const targetAgentId = assertSessionInputAgentAvailable({

@@ -138,7 +138,7 @@ function abortReasonFromOrigin(origin: AbortOrigin): AbortReason {
   return origin === "stop-command" ? "stop_command" : "user_stop";
 }
 
-type ChatAbortRequester = {
+export type ChatAbortRequester = {
   connId?: string;
   deviceId?: string;
   isAdmin: boolean;
@@ -411,7 +411,7 @@ function normalizeOptionalText(value?: string | null): string | undefined {
   return trimmed || undefined;
 }
 
-function resolveChatAbortRequester(client: GatewayRequestHandlerOptions["client"]): ChatAbortRequester {
+export function resolveChatAbortRequester(client: GatewayRequestHandlerOptions["client"]): ChatAbortRequester {
   const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
   return {
     connId: normalizeOptionalText(client?.connId),
@@ -420,7 +420,7 @@ function resolveChatAbortRequester(client: GatewayRequestHandlerOptions["client"
   };
 }
 
-function canRequesterAbortChatRun(entry: ChatAbortControllerEntry, requester: ChatAbortRequester): boolean {
+export function canRequesterAbortChatRun(entry: ChatAbortControllerEntry, requester: ChatAbortRequester): boolean {
   if (requester.isAdmin) {
     return true;
   }
@@ -460,7 +460,7 @@ function resolveAuthorizedRunIdsForSession(params: {
   };
 }
 
-function cancelAuthorizedPendingChatFollowups(params: {
+export function cancelAuthorizedPendingChatFollowups(params: {
   context: GatewayRequestContext;
   queueKey: string;
   sessionKey: string;

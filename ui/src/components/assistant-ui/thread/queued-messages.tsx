@@ -242,6 +242,9 @@ export const QueuedMessagesPanel = ({
             : "Attachment-only message";
         const deliveryIssue = queued.kind === "message" ? queued.deliveryIssue : undefined;
         const cancellable = queued.kind === "message" && queued.cancellable === true;
+        // Past the last point a delivering message can be taken back: the
+        // running turn has read it (the runtime said so when Remove asked).
+        const agentRead = queued.kind === "message" && queued.agentRead === true;
         const isProcessingAudio =
           queued.kind === "message" && queued.processingKind === "audio";
         const isDragging = dragState?.id === queued.id;
@@ -356,7 +359,9 @@ export const QueuedMessagesPanel = ({
               {deliveryIssue
                 ? queued.status === "delivering" ? "Next turn" : "Paused"
                 : queued.status === "delivering"
-                ? isProcessingAudio
+                ? agentRead
+                  ? "Read"
+                  : isProcessingAudio
                   ? "Processing audio…"
                   : "Delivering…"
                 : queued.status === "applying"
@@ -425,20 +430,26 @@ export const QueuedMessagesPanel = ({
                 >
                   <Pencil className="h-2.5 w-2.5" />
                 </button>
+                {/* A delivering message stays removable until the agent
+                    reads it: the runtime takes it off the running turn's
+                    queue up to the next tool-call seam, and says when it is
+                    too late rather than pretending (#20). */}
                 <button
                   type="button"
                   onClick={() => removeQueuedMessage(queued.id)}
-                  disabled={queued.status === "delivering" && !deliveryIssue && !cancellable}
+                  disabled={agentRead}
                   className={cn(
                     "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/50 transition-colors hover:bg-accent hover:text-foreground",
-                    queued.status === "delivering" && !deliveryIssue && !cancellable && "pointer-events-none opacity-40",
+                    agentRead && "pointer-events-none opacity-40",
                   )}
                   title={queued.status === "delivering"
-                    ? deliveryIssue
-                      ? "Remove from the next turn"
-                      : cancellable
-                        ? "Cancel attachment processing"
-                        : "Already delivering into the current run"
+                    ? agentRead
+                      ? "The agent has already read this"
+                      : deliveryIssue
+                        ? "Remove from the next turn"
+                        : cancellable
+                          ? "Cancel attachment processing"
+                          : "Remove before the agent reads it"
                     : "Remove"}
                 >
                   <X className="h-3 w-3" />

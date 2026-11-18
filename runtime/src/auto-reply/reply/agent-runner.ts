@@ -67,7 +67,13 @@ import { createFollowupRunner } from "./followup-runner.js";
 import { resolveOriginMessageProvider, resolveOriginMessageTo } from "./origin-routing.js";
 import { readPostCompactionContext } from "./post-compaction-context.js";
 import { resolveActiveRunQueueAction } from "./queue-policy.js";
-import { enqueueFollowupRun, refreshQueuedFollowupSession, type FollowupRun, type QueueSettings } from "./queue.js";
+import {
+  enqueueFollowupRun,
+  QueuedFollowupCancelledError,
+  refreshQueuedFollowupSession,
+  type FollowupRun,
+  type QueueSettings,
+} from "./queue.js";
 import { createReplyMediaPathNormalizer } from "./reply-media-paths.js";
 import { createReplyToModeFilterForChannel, resolveReplyToMode } from "./reply-threading.js";
 import {
@@ -304,6 +310,15 @@ export async function runReplyAgent(params: {
         rejectSteerSettlement?.(error);
       }
     };
+    // The person took the message back before the run read it (Remove on its
+    // delivering row, `chat.deliveryCancel`). It ends this dispatch exactly as
+    // a removed queued follow-up does, so chat.ts records it as cancelled and
+    // tells the client, and writes no user row for it.
+    const steerRunId = opts?.runId;
+    const onWithdrawn =
+      steerHooks && steerRunId
+        ? () => rejectSteerSettlement?.(new QueuedFollowupCancelledError(steerRunId, "cancelled"))
+        : undefined;
     const steered = steerIntoActiveRun(
       followupRun.run.sessionId,
       // The steered copy is hidden, so fold the system-provided request context
@@ -328,6 +343,7 @@ export async function runReplyAgent(params: {
             sessionKey: steerHooks?.sessionKey,
             onRejected: steerHooks?.onRejected,
             onDrained: steerHooks ? () => settleSteer(async () => await steerHooks.onDrained?.()) : undefined,
+            ...(onWithdrawn ? { onWithdrawn } : {}),
             // A steer the run never drained settles differently by reason:
             // - "ended" (natural end before a seam): the user still wants it
             //   addressed, so requeue it as a followup turn AND kick the drain

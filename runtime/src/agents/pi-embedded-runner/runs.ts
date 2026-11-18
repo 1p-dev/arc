@@ -29,6 +29,21 @@ export type EmbeddedRunOrigin = {
 export type EmbeddedSteerRejectReason = "no_active_run" | "not_streaming" | "compacting" | "origin_mismatch";
 
 /**
+ * What became of a request to take a steered batch back out of its run
+ * (`withdrawEmbeddedPiSteer`):
+ *
+ * - `withdrawn`: it was still on pi's steering queue and is gone from it. pi
+ *   never read it, so nothing of it reached the model or the transcript.
+ * - `read`: pi has drained it into the run's context at a seam. The model has
+ *   it, and it cannot be taken back.
+ * - `stopping`: the run was stopped and its queue cleared. The steer settles
+ *   lost as "aborted" when the run tears down, and its sender gets it back.
+ * - `unavailable`: the run cannot say (pi's queue is not where this build
+ *   reads it, or the handle has no withdrawal). Nothing was removed.
+ */
+export type EmbeddedSteerWithdrawal = "withdrawn" | "read" | "stopping" | "unavailable";
+
+/**
  * Why a run takes no mid-turn message (`EmbeddedPiQueueHandle.closedToSteering`).
  *
  * - `owner-turn`: the run holds the owner's authority for its one turn in a
@@ -82,6 +97,12 @@ type EmbeddedPiQueueHandle = {
   steerCustom: (message: EmbeddedSteerCustomMessage) => object;
   /** Queue an already-canonical agent message and return its drain identity token. */
   steerMessage?: (message: AgentMessage) => object;
+  /**
+   * Take the steered messages `refs` (the tokens the two steer methods
+   * returned) back out of pi's queue, all of them or none, if pi has not read
+   * them yet. Synchronous, like pi's drain, so the two never interleave.
+   */
+  unsteer?: (refs: readonly object[]) => EmbeddedSteerWithdrawal;
   isStreaming: () => boolean;
   isCompacting: () => boolean;
   abort: () => void;
@@ -135,6 +156,8 @@ const embeddedRunState = resolveGlobalSingleton(EMBEDDED_RUN_STATE_KEY, () => ({
   snapshots: new Map<string, ActiveEmbeddedRunSnapshot>(),
   waiters: new Map<string, Set<EmbeddedRunWaiter>>(),
   pendingTurns: new Map<string, number>(),
+  /** The handle each steered message was pushed through, so a withdrawal reaches that run's queue. */
+  steerOwners: new WeakMap<object, EmbeddedPiQueueHandle>(),
 }));
 const ACTIVE_EMBEDDED_RUNS = embeddedRunState.activeRuns;
 const ACTIVE_EMBEDDED_RUN_INFO = embeddedRunState.runInfo;
@@ -142,6 +165,7 @@ const ACTIVE_EMBEDDED_RUN_SUBSCRIBERS = embeddedRunState.runSubscribers;
 const ACTIVE_EMBEDDED_RUN_SNAPSHOTS = embeddedRunState.snapshots;
 const EMBEDDED_RUN_WAITERS = embeddedRunState.waiters;
 const PENDING_SESSION_TURNS = embeddedRunState.pendingTurns;
+const STEER_OWNERS = embeddedRunState.steerOwners;
 
 /**
  * The session key of the run a message is being queued onto.
@@ -281,9 +305,27 @@ export function steerEmbeddedPiMessages(
     return refuse("origin_mismatch");
   }
   logMessageQueued({ sessionId, sessionKey: activeRunSessionKey(sessionId), source: "pi-embedded-runner" });
-  return messages.map((item) =>
+  const refs = messages.map((item) =>
     item.kind === "custom" ? handle.steerCustom(item.message) : handle.steerMessage!(item.message),
   );
+  for (const ref of refs) {
+    STEER_OWNERS.set(ref, handle);
+  }
+  return refs;
+}
+
+/**
+ * Take a steered batch back out of the run it was pushed into, if that run has
+ * not read it yet (`EmbeddedSteerWithdrawal`). The batch goes to the handle
+ * that took it, not whichever run the session holds now, so a replaced run is
+ * never asked about a message it never had.
+ */
+export function withdrawEmbeddedPiSteer(refs: readonly object[]): EmbeddedSteerWithdrawal {
+  const handle = refs[0] ? STEER_OWNERS.get(refs[0]) : undefined;
+  if (!handle?.unsteer || refs.some((ref) => STEER_OWNERS.get(ref) !== handle)) {
+    return "unavailable";
+  }
+  return handle.unsteer(refs);
 }
 
 /**

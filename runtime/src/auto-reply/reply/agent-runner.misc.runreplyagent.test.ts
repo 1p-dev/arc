@@ -6,12 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createModelFallbackFailureError } from "../../agents/model-fallback-failure.js";
 import { clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../../agents/pi-embedded-runner/runs.js";
 import { __testingPendingSteers, flushPendingMidTurnSteersForSession } from "../../agents/steering-pending.js";
+import { withdrawMidTurnSteer } from "../../agents/steering.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { loadSessionStore, saveSessionStore } from "../../config/sessions.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
 import type { TemplateContext } from "../templating.js";
-import { enqueueFollowupRun, type FollowupRun, type QueueSettings } from "./queue.js";
+import { enqueueFollowupRun, isQueuedFollowupCancelledError, type FollowupRun, type QueueSettings } from "./queue.js";
 import { createMockTypingController } from "./test-helpers.js";
 
 const runEmbeddedPiAgentMock = vi.fn();
@@ -430,6 +431,40 @@ describe("runReplyAgent deferred webchat steering", () => {
       expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
       expect(deferred.onAgentRunStart).toHaveBeenCalledWith("client-run-deferred");
       expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
+    } finally {
+      clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    }
+  });
+
+  it("ends the dispatch as cancelled, with nothing requeued, when the person takes the steer back before the run reads it", async () => {
+    const handle = {
+      ...createActiveHandle({ provider: "webchat", accountId: "primary", to: "webchat:main" }),
+      unsteer: vi.fn(() => "withdrawn" as const),
+    };
+    setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    const deferred = createDeferredRun();
+
+    try {
+      const resultPromise = deferred.run();
+      await vi.waitFor(() => {
+        expect(deferred.onAccepted).toHaveBeenCalledTimes(1);
+        expect(__testingPendingSteers.size()).toBe(1);
+      });
+
+      expect(withdrawMidTurnSteer("client-run-deferred")).toBe("withdrawn");
+      const error = await resultPromise.then(
+        () => undefined,
+        (rejection: unknown) => rejection,
+      );
+
+      expect(isQueuedFollowupCancelledError(error)).toBe(true);
+      expect(error).toMatchObject({ runId: "client-run-deferred", disposition: "cancelled" });
+      expect(deferred.onDrained).not.toHaveBeenCalled();
+      expect(deferred.onLost).not.toHaveBeenCalled();
+      expect(enqueueFollowupRun).not.toHaveBeenCalled();
+      // Settled once: the run's teardown finds nothing left to settle.
+      flushPendingMidTurnSteersForSession(sessionId, undefined, false);
+      expect(deferred.onLost).not.toHaveBeenCalled();
     } finally {
       clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
     }

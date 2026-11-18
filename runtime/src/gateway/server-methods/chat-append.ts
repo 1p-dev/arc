@@ -50,6 +50,8 @@ import {
   respondInlineUserTurnRejection,
 } from "./chat-append/inline-user-turn.js";
 import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
+import { withdrawChatSendMessage } from "./chat-withdraw.js";
+import { resolveChatAbortRequester } from "./chat.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -88,7 +90,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
     }
   },
 
-  "chat.deliveryCancel": async ({ params, respond }: any) => {
+  "chat.deliveryCancel": async ({ params, respond, context, client }) => {
     const p = (params ?? {}) as { sessionKey?: unknown; idempotencyKey?: unknown };
     const sessionKey = typeof p.sessionKey === "string" ? p.sessionKey.trim() : "";
     const idempotencyKey = typeof p.idempotencyKey === "string" ? p.idempotencyKey.trim() : "";
@@ -104,7 +106,26 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
         sessionKey,
         idempotencyKey,
       });
-      respond(true, result);
+      if (result.cancelled || result.reason !== "missing") {
+        respond(true, result);
+        return;
+      }
+      // No durable row: the key may name a message `chat.send` handed to the
+      // running turn, which can be taken back until that turn reads it.
+      const withdrawal = withdrawChatSendMessage({
+        context,
+        sessionKey,
+        runId: idempotencyKey,
+        requester: resolveChatAbortRequester(client),
+      });
+      if (withdrawal === "unauthorized") {
+        respond(false, {
+          error: "unauthorized",
+          message: "Only the device that sent this message can remove it",
+        });
+        return;
+      }
+      respond(true, withdrawal);
     } catch (error) {
       respond(false, {
         error: "delivery_cancel_failed",
