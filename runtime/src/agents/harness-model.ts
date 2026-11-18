@@ -20,15 +20,18 @@ const log = createSubsystemLogger("agents/harness-model");
 /**
  * Per coding harness: the provider its models come from. Whether that account draws on
  * a plan or bills per token is the catalogue's answer (harnessRunsOnPlan), never a list
- * kept here.
+ * kept here. Kimi Code's is Kimi Code's membership (`kimi`), whose accounts are all on a
+ * plan. OpenCode and Pi are on no provider of their own: they run on whatever model and
+ * accounts the operator gives them (a `harness:<name>` rule and the harness's own list).
  */
 const HARNESS_PROVIDER: Record<string, string> = {
   claude: "anthropic",
   codex: "openai-codex",
   gemini: "google",
+  kimi: "kimi",
 };
 
-/** The harnesses whose own provider is known here (`claude`, `codex`, `gemini`). */
+/** The harnesses whose own provider is known here (`claude`, `codex`, `gemini`, `kimi`). */
 export function knownHarnesses(): string[] {
   return Object.keys(HARNESS_PROVIDER);
 }
@@ -95,7 +98,7 @@ export interface HarnessRoute {
 export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneConfig }): HarnessRoute | undefined {
   try {
     // 1. Operator route on the text-keyed harness scope. Works for ANY harness — the
-    //    three known ones AND any future/unknown acpx harness (kimi, opencode, …): an
+    //    known ones AND any acpx harness with no provider of its own (opencode, pi, …): an
     //    operator just routes `scope=harness:<name>`. A bare {scope} context only
     //    matches an explicit scope rule (no agent/surface/session predicates set), and
     //    `harness:<name>` is intentionally not a known role, so it never triggers the

@@ -128,6 +128,9 @@ export default definePluginEntry({
       capabilities: {
         preserveAnthropicThinkingSignatures: false,
       },
+      // A Kimi Code membership key is in the Kimi Code CLI's own account pool by itself, as a Claude sign-in is in
+      // Claude Code's (Frank, 2026-11-17 and 2026-11-18).
+      familyHarnesses: ["kimi"],
     });
   },
 });

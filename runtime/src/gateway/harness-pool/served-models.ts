@@ -48,6 +48,18 @@ function harnessModelRef(
     : undefined;
 }
 
+/** A model's sizes as the endpoint serves it, when it states them: a harness given its models' sizes is told these. */
+function sizesOf(model: { contextWindow?: number; maxTokens?: number } | undefined): {
+  contextWindow?: number;
+  maxTokens?: number;
+} {
+  const positive = (value: number | undefined) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  const contextWindow = positive(model?.contextWindow);
+  const maxTokens = positive(model?.maxTokens); // secret-scan-ok: a model's output limit, not a credential
+  return { ...(contextWindow ? { contextWindow } : {}), ...(maxTokens ? { maxTokens } : {}) };
+}
+
 /**
  * The endpoint's models for the harness, and its own model when the endpoint serves it. `main` is undefined when the
  * harness has no model of Arc's choosing or the endpoint does not serve it: the caller then does not route a new
@@ -59,7 +71,9 @@ export async function readHarnessEndpointModels(params: {
   /** The model pinned on the session itself (its runtime options' `model`), which wins over the harness's rule. */
   pinned?: string;
   /** The endpoint's model list (`listProtocolProxyModels`); the registered source by default. */
-  listServed?: (cfg?: PlayerOneConfig) => Promise<Array<{ model: { provider: string; id: string } }>>;
+  listServed?: (
+    cfg?: PlayerOneConfig,
+  ) => Promise<Array<{ model: { provider: string; id: string; contextWindow?: number; maxTokens?: number } }>>;
 }): Promise<HarnessEndpointModels> {
   const own = harnessModelRef(params.harness, params.cfg, params.pinned);
   const provider = own?.provider ?? readHarnessPoolProviders(params.harness, params.cfg)[0];
@@ -68,14 +82,22 @@ export async function readHarnessEndpointModels(params: {
   }
   const listed = await (params.listServed ?? requireProtocolProxyModelSource())(params.cfg);
   const rows = curatedRowsForProvider(provider);
-  const ids = [
-    ...new Set(
-      listed.filter((entry) => normalizeProviderId(entry.model.provider) === provider).map((entry) => entry.model.id),
-    ),
-  ];
-  const served = ids.map((id) => ({ id, names: { ...rows.find((row) => row.id === id)?.harnessNames } }));
+  // One row per id, the first the endpoint lists (its order is the one `/models` answers in).
+  const byId = new Map<string, { contextWindow?: number; maxTokens?: number }>();
+  for (const entry of listed) {
+    if (normalizeProviderId(entry.model.provider) === provider && !byId.has(entry.model.id)) {
+      byId.set(entry.model.id, entry.model);
+    }
+  }
+  const ids = [...byId.keys()];
+  const served = ids.map((id) => ({
+    id,
+    names: { ...rows.find((row) => row.id === id)?.harnessNames },
+    ...sizesOf(byId.get(id)),
+  }));
   return {
-    ...(own && ids.includes(own.id) ? { main: own.id, mainProvider: provider } : {}),
+    ...(own && ids.includes(own.id) ? { main: own.id } : {}),
+    provider,
     served,
   };
 }

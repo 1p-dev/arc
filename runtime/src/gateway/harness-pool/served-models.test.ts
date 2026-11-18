@@ -27,7 +27,7 @@ describe("the models a routed harness may name", () => {
     });
 
     expect(models.main).toBe("claude-opus-5-5");
-    expect(models.mainProvider).toBe("anthropic");
+    expect(models.provider).toBe("anthropic");
     expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-5", "claude-sonnet-5-5"]);
     expect(models.served[0]?.names).toMatchObject({ "claude-cli": "opus" });
     expect(models.served[1]?.names).toMatchObject({ "claude-cli": "sonnet" });
@@ -66,5 +66,23 @@ describe("the models a routed harness may name", () => {
 
     expect(models.main).toBeUndefined();
     expect(models.served.map((model) => model.id)).toEqual(["claude-opus-5-5"]);
+  });
+
+  it("carry each model's context and output sizes as the endpoint serves it, for a harness that must be told them", async () => {
+    // Kimi Code refuses a model with no context size; OpenCode and Pi count what is left of the context from it.
+    route.model = "anthropic/claude-opus-5-5";
+    const models = await readHarnessEndpointModels({
+      harness: "opencode",
+      listServed: async () => [
+        { model: { provider: "anthropic", id: "claude-opus-5-5", contextWindow: 1_000_000, maxTokens: 128_000 } },
+        { model: { provider: "anthropic", id: "claude-opus-5-5", contextWindow: 200_000, maxTokens: 64_000 } },
+        { model: { provider: "anthropic", id: "claude-sonnet-5-5", contextWindow: 0, maxTokens: Number.NaN } },
+      ],
+    });
+
+    expect(models.served).toEqual([
+      expect.objectContaining({ id: "claude-opus-5-5", contextWindow: 1_000_000, maxTokens: 128_000 }),
+      { id: "claude-sonnet-5-5", names: expect.any(Object) },
+    ]);
   });
 });

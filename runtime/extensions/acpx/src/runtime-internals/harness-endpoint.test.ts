@@ -86,3 +86,50 @@ describe("a routed Claude Code's models", () => {
     expect(harnessEndpointArcModelName("codex", ACCESS, "gpt-6-luna[low]")).toBe("gpt-6-luna[low]");
   });
 });
+
+// Kimi Code, OpenCode and Pi bring no model list of their own for a provider they are given: their settings list the
+// served models by the qualified ids the OpenAI surface takes. What each lists, read off the real binaries behind a
+// stand-in endpoint on a runner (2026-11-18): Kimi Code its config's model keys (`kimi/k3`), OpenCode and Pi their
+// provider's name first (`arc/kimi/k3`). Arc names the same models by their bare ids (`harnessModelIdFor`).
+const QUALIFIED = {
+  token: "ek_test", // secret-scan-ok: a test fixture
+  endpoints: { openai: "http://127.0.0.1:1/proxy/openai/v1" },
+  models: {
+    main: "kimi-for-coding",
+    provider: "kimi",
+    served: [
+      { id: "kimi-for-coding", names: {} },
+      { id: "k3", names: {} },
+    ],
+  },
+};
+
+describe("a routed Kimi Code, OpenCode and Pi's models", () => {
+  it("are set by the names each knows the served models by, and read back into Arc's bare ids", () => {
+    const named = { kimi: "kimi/k3", opencode: "arc/kimi/k3", pi: "arc/kimi/k3" } as const;
+    for (const [harness, name] of Object.entries(named)) {
+      expect(harnessEndpointModelValue(harness, QUALIFIED, "k3")).toBe(name);
+      expect(harnessEndpointArcModelName(harness, QUALIFIED, name)).toBe("k3");
+      // A model the endpoint does not serve is left as it is, both ways.
+      expect(harnessEndpointModelValue(harness, QUALIFIED, "kimi-k2-old")).toBe("kimi-k2-old");
+      expect(harnessEndpointArcModelName(harness, QUALIFIED, "arc/other/x")).toBe("arc/other/x");
+    }
+  });
+
+  it("each speak to the OpenAI surface, with the key in the variable their settings name and never in a value", () => {
+    for (const harness of ["kimi", "opencode", "pi"]) {
+      const spawn = harnessEndpointSpawn(harness, QUALIFIED);
+      expect(spawn?.environment.P1_SEAT_KEY).toBe(QUALIFIED.token);
+      const others = Object.entries(spawn?.environment ?? {}).filter(([name]) => name !== "P1_SEAT_KEY");
+      expect(JSON.stringify(others)).not.toContain(QUALIFIED.token);
+    }
+    expect(JSON.parse(harnessEndpointSpawn("opencode", QUALIFIED)?.environment.OPENCODE_CONFIG_CONTENT ?? "{}")).toMatchObject({
+      model: "arc/kimi/kimi-for-coding",
+      provider: { arc: { options: { baseURL: QUALIFIED.endpoints.openai } } },
+    });
+  });
+
+  it("go through no endpoint for a session the gateway handed no OpenAI surface", () => {
+    expect(harnessEndpointSpawn("kimi", { ...QUALIFIED, endpoints: {} })).toBeUndefined();
+  });
+});

@@ -1,7 +1,4 @@
-import { randomUUID } from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
-import { resolveStateDir } from "../../runtime-api.js";
+import { ENDPOINT_KEY_ENV, harnessEndpointHome, installEndpointHome } from "./endpoint-home.js";
 
 /**
  * Codex's own settings when its session goes through Arc's endpoint: a Codex home of Arc's (`CODEX_HOME`), whose
@@ -10,22 +7,19 @@ import { resolveStateDir } from "../../runtime-api.js";
  * the operator runs by hand, so a routed session gets a home of its own instead of a rewrite of that one.
  *
  * The file holds no secret: the key is the session's, in the environment variable `env_key` names, the same name
- * the remote-seat recipe uses (`codex-setup`, "On another machine"). It is written again before every start, since
- * the endpoint's port is chosen when the gateway starts, atomically, at 0600 in a 0700 folder. The folder is inside
- * the state dir's `codex`, which the backup census already carries as Codex's own, so Codex's session history for
- * routed sessions survives a restart and a pod roll, and a resumed session finds its thread.
+ * the remote-seat recipe uses (`codex-setup`, "On another machine"). It is written before every start, as every routed
+ * harness's settings are (`endpoint-home.ts`). The folder is inside the state dir's `codex`, which the backup census
+ * already carries as Codex's own, so Codex's session history for routed sessions survives a restart and a pod roll,
+ * and a resumed session finds its thread.
  *
  * Nothing in it turns a Codex tool off: the endpoint forwards an OpenAI account's request untouched, so Codex's patch
  * tool, its team and its reasoning work as they do on its own login.
  */
 
-/** The variable Codex reads the session's endpoint key from. */
-export const CODEX_ENDPOINT_KEY_ENV = "P1_SEAT_KEY";
-
 const PROVIDER_ID = "p1";
 
-export function codexEndpointHome(stateDir: string = resolveStateDir()): string {
-  return path.join(stateDir, "codex", "arc-endpoint");
+export function codexEndpointHome(stateDir?: string): string {
+  return harnessEndpointHome("codex", stateDir);
 }
 
 /** JSON's string form is a valid TOML basic string. */
@@ -44,7 +38,7 @@ export function renderCodexEndpointConfig(baseUrl: string, model?: string): stri
     `[model_providers.${PROVIDER_ID}]`,
     `name = "Arc"`,
     `base_url = ${tomlString(baseUrl)}`,
-    `env_key = ${tomlString(CODEX_ENDPOINT_KEY_ENV)}`,
+    `env_key = ${tomlString(ENDPOINT_KEY_ENV)}`,
     `wire_api = "responses"`,
     "",
     "[analytics]",
@@ -60,23 +54,9 @@ export async function installCodexEndpointHome(params: {
   model?: string;
   stateDir?: string;
 }): Promise<string> {
-  const home = codexEndpointHome(params.stateDir);
-  await fs.mkdir(home, { recursive: true, mode: 0o700 });
-  // The folder is Arc's own: a link put in its place is not followed.
-  if ((await fs.lstat(home)).isSymbolicLink()) {
-    throw new Error(`Codex's endpoint home ${home} is a link; Arc writes only into a folder of its own.`);
-  }
-  await fs.chmod(home, 0o700);
-  const target = path.join(home, "config.toml");
-  // A fresh name, created exclusively, then renamed over the target: a reader never sees half a file, and a link left
-  // at the target is replaced, not followed.
-  const draft = path.join(home, `.config.toml.${process.pid}.${randomUUID()}`);
-  try {
-    await fs.writeFile(draft, renderCodexEndpointConfig(params.baseUrl, params.model), { mode: 0o600, flag: "wx" });
-    await fs.rename(draft, target);
-  } catch (error) {
-    await fs.rm(draft, { force: true }).catch(() => undefined);
-    throw error;
-  }
-  return home;
+  return await installEndpointHome({
+    harness: "codex",
+    files: { "config.toml": renderCodexEndpointConfig(params.baseUrl, params.model) },
+    ...(params.stateDir ? { stateDir: params.stateDir } : {}),
+  });
 }

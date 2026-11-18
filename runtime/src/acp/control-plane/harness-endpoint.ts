@@ -3,13 +3,13 @@
  * endpoint key of its own, or through its own login (Frank, 2026-11-17: "every harness calls its models through Arc's
  * endpoints"; task `arc-harness-models-routed-through-arc-fall-over-at-a-limit`).
  *
- * The rule, one line for the operator: **a harness session goes through Arc when, as it starts, Arc holds a plan
- * account for it, and it keeps that for its whole life.** A plan account is one that cannot bill (a Claude or ChatGPT
- * sign-in, a key on a plan) in the pool of the provider the harness's model comes from
- * (`gateway/harness-pool/plan-account.ts`); its backend must also be able to write that harness's endpoint settings
- * (`AcpRuntime.routesThroughEndpoint`). Those are the accounts Arc used to log the harness in with. With none, the
- * session keeps its own login exactly as before, so a harness that works today goes on working, and so does every
- * session started before this rule existed.
+ * The rule, one line for the operator: **a harness session goes through Arc when, as it starts, Arc holds an account
+ * for it, and it keeps that for its whole life.** The account is in the harness's own list, for the provider the
+ * harness's model comes from (`gateway/harness-pool/plan-account.ts`): a plan account (one that cannot bill, a Claude or
+ * ChatGPT sign-in, a key on a plan), or, for a model outside the harness's own family, a key that bills which the
+ * operator put in the list with their yes. Its backend must also be able to write that harness's endpoint settings
+ * (`AcpRuntime.routesThroughEndpoint`). With none, the session keeps its own login exactly as before, so a harness that
+ * works today goes on working, and so does every session started before this rule existed.
  *
  * Why at the start and for life: a harness keeps its conversation where its settings say (Codex under its home), so a
  * session that changed route between turns would lose it. A session started to resume a harness's own session (a
@@ -34,7 +34,8 @@ import type { AcpRuntime } from "../runtime/types.js";
 const log = createSubsystemLogger("acp/harness-endpoint");
 
 export type HarnessEndpointDeps = {
-  hasPlanAccount: (params: { harness: string; cfg: PlayerOneConfig }) => Promise<boolean>;
+  /** Arc holds an account in the harness's list that may start it on the endpoint (`plan-account.ts`). */
+  hasRoutingAccount: (params: { harness: string; cfg: PlayerOneConfig }) => Promise<boolean>;
   /** The session has had an endpoint key: it started routed. */
   wasRouted: (sessionKey: string) => Promise<boolean>;
   /** The models the endpoint serves the harness, and its own when served (`gateway/harness-pool/served-models.ts`). */
@@ -51,7 +52,7 @@ export type HarnessEndpointDeps = {
 const loadRuntime = async () => await import("./harness-endpoint.runtime.js");
 
 export const DEFAULT_HARNESS_ENDPOINT_DEPS: HarnessEndpointDeps = {
-  hasPlanAccount: async ({ harness, cfg }) => (await loadRuntime()).harnessPoolHasPlanAccount({ harness, cfg }),
+  hasRoutingAccount: async ({ harness, cfg }) => (await loadRuntime()).harnessPoolHasRoutingAccount({ harness, cfg }),
   wasRouted: async (sessionKey) => (await loadRuntime()).harnessSessionWasRouted(sessionKey),
   servedModels: async (params) => await (await loadRuntime()).readHarnessEndpointModels(params),
   ensureKey: async (params) => (await (await loadRuntime()).ensureHarnessSessionKey(params)) !== undefined,
@@ -105,7 +106,7 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
   let routes: boolean;
   try {
     routes = params.starting
-      ? !params.starting.resumesOwnSession && (await deps.hasPlanAccount({ harness, cfg: params.cfg }))
+      ? !params.starting.resumesOwnSession && (await deps.hasRoutingAccount({ harness, cfg: params.cfg }))
       : heldHarnessSessionKey(sessionKey) !== undefined || (await deps.wasRouted(sessionKey));
   } catch (error) {
     // Unreadable now: a session that holds a key, or that this gateway already routed, keeps its route; a start, or a

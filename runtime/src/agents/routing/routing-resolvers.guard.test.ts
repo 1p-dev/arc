@@ -94,7 +94,6 @@ const ORDERING: Allowed = new Map([
     "src/agents/harness-model.ts",
     "on purpose: a harness runs on the provider chosen for it; its model is asked of the rule",
   ],
-  ["src/agents/kimi-harness-config.ts", "on purpose: Kimi's harness runs on Kimi; its model is asked of the rule"],
   [
     "src/judge/judgement-providers.ts",
     "4.0.30: the decisions endpoints' order is applied before the resolver (row 53)",

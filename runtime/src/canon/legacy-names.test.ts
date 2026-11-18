@@ -104,9 +104,6 @@ describe("every new spelling is the one its owner writes", () => {
     expect(LEGACY_PROVIDER_IDS["easy-voice"]).toBe(PLAYER_ONE_VOICE_PROVIDER_ID);
     expect(LEGACY_PROVIDER_IDS["easy-dev-fake"]).toBe(DEV_FAKE_PROVIDER_ID);
     expect(LEGACY_PROVIDER_IDS["easy-test-harness"]).toBe(TEST_HARNESS_PROVIDER_ID);
-    const kimi = source("src/agents/kimi-harness-config.ts");
-    expect(kimi).toContain(`const PROVIDER_ALIAS = "${LEGACY_PROVIDER_IDS["easy-proxy"]}";`);
-    expect(kimi).toContain(`const MODEL_ALIAS = "${LEGACY_MODEL_IDS["easy-proxy-model"]}";`);
   });
 
   it("shipped skills ship under every new id, and under no old one", () => {

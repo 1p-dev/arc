@@ -1,0 +1,51 @@
+import type { HarnessEndpointModels } from "../../runtime-api.js";
+import { ENDPOINT_KEY_ENV } from "./endpoint-home.js";
+import { qualifiedEndpointModels } from "./endpoint-models.js";
+
+/**
+ * OpenCode's settings when its session goes through Arc's endpoint: one provider, `arc`, an OpenAI-compatible one at
+ * the endpoint's OpenAI surface, listing the models the endpoint serves from the session model's provider by their
+ * qualified ids, with the session's model as both its model and its small model (the one it titles a session with),
+ * and every other provider turned off, so nothing it names is outside this list. The key is not in it: OpenCode
+ * substitutes `{env:...}` from its environment when it reads its config.
+ *
+ * It goes in `OPENCODE_CONFIG_CONTENT`, the source OpenCode reads last, so a project's own `opencode.json` in the
+ * session's working folder cannot point the session at a model of another provider; the operator's own OpenCode
+ * config and logins are left alone.
+ */
+
+export const OPENCODE_PROVIDER_ID = "arc";
+
+/** OpenCode counts what is left of the context from a model's limit; one the endpoint states none for gets this. */
+const FALLBACK_CONTEXT_WINDOW = 128_000;
+
+export function renderOpencodeEndpointConfig(baseUrl: string, models: HarnessEndpointModels | undefined): string {
+  const { main, served } = qualifiedEndpointModels(models);
+  const own = main ? `${OPENCODE_PROVIDER_ID}/${main}` : undefined;
+  return JSON.stringify({
+    $schema: "https://opencode.ai/config.json",
+    ...(own ? { model: own, small_model: own } : {}),
+    enabled_providers: [OPENCODE_PROVIDER_ID],
+    autoupdate: false,
+    share: "disabled",
+    provider: {
+      [OPENCODE_PROVIDER_ID]: {
+        npm: "@ai-sdk/openai-compatible",
+        name: "Arc",
+        options: { baseURL: baseUrl, apiKey: `{env:${ENDPOINT_KEY_ENV}}` }, // secret-scan-ok: names the variable, holds no key
+        models: Object.fromEntries(
+          served.map((model) => [
+            model.ref,
+            {
+              name: model.ref,
+              limit: {
+                context: model.contextWindow ?? FALLBACK_CONTEXT_WINDOW,
+                ...(model.maxTokens ? { output: model.maxTokens } : {}),
+              },
+            },
+          ]),
+        ),
+      },
+    },
+  });
+}

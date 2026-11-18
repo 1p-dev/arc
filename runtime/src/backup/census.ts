@@ -430,6 +430,10 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("keepTarget", "state", "credentials/gateway-cli-token", "The gateway's own CLI token."),
   carry("state", "claude", "Claude Code harness login.", { secret: true }),
   carry("state", "codex", "Codex harness login.", { secret: true }),
+  // A routed harness's own home of Arc's (`<state>/<harness>/arc-endpoint`, the acpx plugin's `endpoint-home.ts`): its
+  // settings, which name the endpoint and hold no key, and its sessions, so a resumed session finds them.
+  carry("state", "kimi", "Kimi Code's home for sessions routed through Arc's endpoint, and their history."),
+  carry("state", "pi", "Pi's agent folder for sessions routed through Arc's endpoint, and their history."),
   carry("state", "gws", "Google Workspace CLI login.", { secret: true }),
   carry("state", "rclone", "Cloud sync remotes (`rclone.conf`).", { secret: true }),
   pathOwner("leave", "state", "rclone/.cache", "rclone's cache."),

@@ -79,15 +79,23 @@ describe("resolveHarnessModel", () => {
     expect(resolveHarnessModel("gemini")).toBe("google/fake-gemini-model");
   });
 
-  it("unknown/future harness with no rule keeps its baked default (undefined)", () => {
+  it("a harness with no provider of its own and no rule keeps its baked default (undefined)", () => {
     resolveRoute.mockReturnValue(defaultRoute());
-    expect(resolveHarnessModel("kimi")).toBeUndefined();
+    curatedModelsForRole.mockReturnValue(["anthropic/fake-claude-model", "kimi/fake-kimi-model"]);
+    expect(resolveHarnessModel("opencode")).toBeUndefined();
+    expect(resolveHarnessModel("pi")).toBeUndefined();
   });
 
-  it("unknown/future harness is routable via the generic harness:<name> path", () => {
-    resolveRoute.mockReturnValue(ruleRoute("kimi-coding", "fake-kimi-model"));
-    expect(resolveHarnessModel("kimi")).toBe("kimi-coding/fake-kimi-model");
-    expect(resolveRoute).toHaveBeenCalledWith(expect.objectContaining({ context: { scope: "harness:kimi" } }));
+  it("a harness with no provider of its own is routable via the generic harness:<name> path", () => {
+    resolveRoute.mockReturnValue(ruleRoute("anthropic", "fake-claude-model"));
+    expect(resolveHarnessModel("opencode")).toBe("anthropic/fake-claude-model");
+    expect(resolveRoute).toHaveBeenCalledWith(expect.objectContaining({ context: { scope: "harness:opencode" } }));
+  });
+
+  it("kimi with no rule runs on the catalogue's coding model of Kimi Code, its own plan", () => {
+    resolveRoute.mockReturnValue(defaultRoute());
+    curatedModelsForRole.mockReturnValue(["anthropic/fake-claude-model", "kimi/fake-kimi-model"]);
+    expect(resolveHarnessModel("kimi")).toBe("kimi/fake-kimi-model");
   });
 
   it("never throws — a router failure yields undefined (keep the baked default)", () => {
@@ -129,12 +137,15 @@ describe("resolveHarnessRoute", () => {
 describe("harnessRunsOnPlan, from the catalogue's account block", () => {
   // The same answers the hand-kept subscription flags gave before the account
   // block carried them: claude and codex run on a plan (claude through its
-  // sign-in), gemini bills per token, and a harness with no provider is on none.
+  // sign-in), Kimi Code's every account is one, gemini bills per token, and a
+  // harness with no provider (OpenCode, Pi) is on none.
   it.each([
     ["claude", true],
     ["codex", true],
     ["gemini", false],
-    ["kimi", false],
+    ["kimi", true],
+    ["opencode", false],
+    ["pi", false],
   ])("%s runs on a plan: %s", (harness, onPlan) => {
     expect(harnessRunsOnPlan(harness)).toBe(onPlan);
   });

@@ -312,7 +312,7 @@ describe("the Responses forward on a harness's pool", () => {
       keyId: KEY.id,
       sessionKey: "agent:codex:acp:codex-1",
       harness: "codex",
-      access: { token: "ek_fixture", endpoints: {}, models: { main: "acme-large", mainProvider: "acme", served: [] } }, // secret-scan-ok: test fixture
+      access: { token: "ek_fixture", endpoints: {}, models: { main: "acme-large", provider: "acme", served: [] } }, // secret-scan-ok: test fixture
     });
     world.resolve = (requested) => (requested === "acme/acme-large" ? acmeRow("acme-a") : undefined);
     stubUpstream({});

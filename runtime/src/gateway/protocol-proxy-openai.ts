@@ -18,11 +18,11 @@ import type { PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveProviderResponsesForward } from "../plugins/provider-runtime.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
-import { harnessSessionModelOfKey } from "../seat-keys/harness-session-registry.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveHarnessCaller } from "./harness-pool/caller.js";
-import { logHarnessModelMapped, qualifyHarnessModel } from "./harness-pool/model-id.js";
+import { qualifyHarnessModel } from "./harness-pool/model-id.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
+import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
@@ -709,7 +709,19 @@ export async function handleProtocolProxyChatRequest(
   try {
     const body = await readBody(req, opts.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES);
     assertRequestOpen(abort.signal);
-    resolved = await resolveRequestModel(body, opts.cfg);
+    // A harness's key names its model as on the Responses route: a bare id is read in its harness's pool, and one the
+    // endpoint does not serve is served as its session's model (`harness-pool/request-model.ts`).
+    const caller = resolveHarnessCaller(opts.apiKey?.id);
+    if (isObject(body) && typeof body.model === "string") {
+      body.model = qualifyHarnessModel(body.model, caller, opts.cfg);
+    }
+    resolved = await resolveHarnessRequestModel({
+      request: body,
+      caller,
+      keyId: opts.apiKey?.id,
+      cfg: opts.cfg,
+      resolve: async (request) => await resolveRequestModel(request, opts.cfg),
+    });
     // A harness's key is served from its harness's own list of accounts, as on every route.
     resolved = await servedFromHarnessList({ resolved, apiKeyId: opts.apiKey?.id, cfg: opts.cfg });
     assertRequestOpen(abort.signal);
@@ -983,39 +995,14 @@ export async function handleProtocolProxyResponsesRequest(
       ? pool.walkOptions.preferredProfile
       : pinnedProfileFor(pinKey(requested?.provider, session));
     // A harness's key naming a model the endpoint does not serve is served the model its session was started on
-    // (`harness-pool/model-id.ts`); any other key's 404 stands.
-    const resolveHarnessRequestModel = async (request: unknown): Promise<ProtocolProxyModel> => {
-      try {
-        return await resolveRequestModel(request, opts.cfg, keeps);
-      } catch (error) {
-        const keyId = opts.apiKey?.id;
-        const main = caller?.harness && keyId ? harnessSessionModelOfKey(keyId) : undefined;
-        const own = main
-          ? main.provider
-            ? `${main.provider}/${main.id}`
-            : qualifyHarnessModel(main.id, caller, opts.cfg)
-          : undefined;
-        const asked = isObject(request) ? String(request.model) : "";
-        // Only on the provider asked for: the pool, its sticky account and its limits were opened for that one.
-        const sameProvider = own !== undefined && parseProtocolProxyModel(own)?.provider === requested?.provider;
-        if (
-          !(error instanceof ProtocolRequestError) ||
-          error.status !== 404 ||
-          !keyId ||
-          !own ||
-          !sameProvider ||
-          own === asked ||
-          !isObject(request)
-        ) {
-          throw error;
-        }
-        request.model = own;
-        const served = await resolveRequestModel(request, opts.cfg, keeps);
-        logHarnessModelMapped({ keyId, asked, served: own });
-        return served;
-      }
-    };
-    resolved = await resolveHarnessRequestModel(body);
+    // (`harness-pool/request-model.ts`); any other key's 404 stands.
+    resolved = await resolveHarnessRequestModel({
+      request: body,
+      caller,
+      keyId: opts.apiKey?.id,
+      cfg: opts.cfg,
+      resolve: async (request) => await resolveRequestModel(request, opts.cfg, keeps),
+    });
     assertRequestOpen(abort.signal);
     // A provider whose upstream speaks this wire itself says so, and the request goes upstream as the caller wrote it.
     // A hook that cannot be resolved or answered is no hook: the request is translated, as it was before there were any.

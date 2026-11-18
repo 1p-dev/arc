@@ -692,7 +692,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     }
     const { DEFAULT_DEPS } = await import("./manager.types.js");
     const harnessEndpoint = {
-      hasPlanAccount: vi.fn(async () => opts.planAccount !== false),
+      hasRoutingAccount: vi.fn(async () => opts.planAccount !== false),
       // A session that started routed stays so: here, whenever its start found a plan account.
       wasRouted: vi.fn(async () => opts.planAccount !== false),
       servedModels: vi.fn(async () => SERVED_MODELS),

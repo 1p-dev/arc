@@ -21,15 +21,21 @@ export type HarnessEndpointModel = {
   id: string;
   /** The model's name in a harness's own vocabulary, by harness (the catalogue's `harnessNames`: `claude-cli`, ...). */
   names: Partial<Record<string, string>>;
+  /** Its context window and output limit in tokens, as the endpoint serves it: a harness that is told its models' sizes. */
+  contextWindow?: number;
+  maxTokens?: number;
 };
 
 /** The models a harness behind the endpoint may name (`gateway/harness-pool/served-models.ts`). */
 export type HarnessEndpointModels = {
   /** The harness's own model (its routing rule's first, else the catalogue's), when the endpoint serves it. */
   main?: string;
-  /** The provider `main` is served from, so nothing has to guess it. */
-  mainProvider?: string;
-  /** Every model the endpoint serves from that model's provider. */
+  /**
+   * The provider every model here is served from (`main`'s, when there is one), so nothing has to guess it: a harness
+   * that names models by their qualified ids qualifies them with it.
+   */
+  provider?: string;
+  /** Every model the endpoint serves from that provider. */
   served: HarnessEndpointModel[];
 };
 
@@ -130,7 +136,7 @@ export function harnessSessionModelOfKey(keyId: string): { provider?: string; id
     if (held.keyId === keyId) {
       const models = held.access?.models;
       return models?.main
-        ? { id: models.main, ...(models.mainProvider ? { provider: models.mainProvider } : {}) }
+        ? { id: models.main, ...(models.provider ? { provider: models.provider } : {}) }
         : undefined;
     }
   }

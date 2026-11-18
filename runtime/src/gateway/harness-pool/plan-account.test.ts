@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { credentialIdentity } from "./credential-identity.js";
 import { harnessPoolList, type HarnessPoolRecord } from "./list.js";
-import { harnessPoolHasPlanAccount } from "./plan-account.js";
+import { harnessPoolHasRoutingAccount } from "./plan-account.js";
 
-// Whether Arc holds a plan account for a harness, which decides whether the harness goes through Arc's endpoint
-// (`acp/control-plane/harness-endpoint.ts`): an account of its own list that cannot bill, resting or not. A key that
-// can bill never routes a harness by itself, not even one the operator put in the list.
+// Whether Arc holds an account to route a harness through its endpoint (`acp/control-plane/harness-endpoint.ts`): an
+// account of its own list that cannot bill, resting or not. A key that can bill never routes a harness onto its own
+// family's model by itself, not even one the operator put in the list; for a model outside its family (OpenCode and Pi
+// on anything) one the operator put there with their yes does.
 
 const HOUR = 60 * 60 * 1000;
 const NOW = 1_800_000_000_000;
@@ -23,14 +25,16 @@ const signIn = {
 };
 const apiKey = { type: "api_key", provider: "anthropic", key: "sk-test" }; // secret-scan-ok: a test fixture
 
-function has(s: AuthProfileStore, providers = ["anthropic"], record?: HarnessPoolRecord): boolean {
-  return harnessPoolHasPlanAccount({
-    harness: "claude",
+const family = (provider: string) => (provider === "anthropic" ? ["claude"] : []);
+
+function has(s: AuthProfileStore, providers = ["anthropic"], record?: HarnessPoolRecord, harness = "claude"): boolean {
+  return harnessPoolHasRoutingAccount({
+    harness,
     store: s,
     now: NOW,
     readProviders: () => providers,
-    readList: (harness, st) =>
-      harnessPoolList({ harness, record, store: st, familyHarnessesOf: (p) => (p === "anthropic" ? ["claude"] : []) }),
+    readList: (name, st) => harnessPoolList({ harness: name, record, store: st, familyHarnessesOf: family }),
+    familyHarnessesOf: family,
   });
 }
 
@@ -81,5 +85,23 @@ describe("a harness's plan account", () => {
     expect(
       has(store({ "anthropic:work": signIn }, { operatorDisabled: { "anthropic:work": { at: NOW - HOUR } } } as never)),
     ).toBe(false);
+  });
+
+  it("is, for a model outside the harness's own family, a key that bills which the operator put in its list with a yes", () => {
+    // OpenCode has no family: its list starts empty, and what the operator puts in it (with their yes, for a key that
+    // bills) is what it runs on through Arc.
+    const keyStore = store({ "anthropic:key": apiKey });
+    const yes = { at: NOW, via: "page" as const, phrase: "pay_per_use" as const };
+    const withYes = {
+      accounts: [{ profileId: "anthropic:key", yes: { ...yes, fingerprint: credentialIdentity(keyStore, "anthropic:key") } }],
+    };
+    expect(has(keyStore, ["anthropic"], withYes, "opencode")).toBe(true);
+    // The same yes on Claude Code's own family's model routes nothing: it would move Claude Code off its own login.
+    expect(has(keyStore, ["anthropic"], withYes, "claude")).toBe(false);
+    // Not without the yes: the list holds it as needing the operator's OK, and it serves nothing.
+    expect(has(store({ "anthropic:key": apiKey }), ["anthropic"], { accounts: [{ profileId: "anthropic:key" }] }, "opencode")).toBe(false);
+    // And nothing by itself: a family-less harness's list is empty until someone fills it.
+    expect(has(store({ "anthropic:work": signIn }), ["anthropic"], undefined, "opencode")).toBe(false);
+    expect(has(store({ "anthropic:work": signIn }), ["anthropic"], { accounts: [{ profileId: "anthropic:work" }] }, "opencode")).toBe(true);
   });
 });

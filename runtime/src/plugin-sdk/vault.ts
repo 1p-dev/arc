@@ -48,7 +48,6 @@ export {
   type VaultItemReferenceSource,
 } from "../vault/references.js";
 export { createSensitiveToolResultDetails } from "../agents/sensitive-tool-result.js";
-export { installKimiHarnessConfig, type InstalledKimiHarnessConfig } from "../agents/kimi-harness-config.js";
 export { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 export { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 export {

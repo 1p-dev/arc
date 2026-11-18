@@ -34,7 +34,7 @@ function deps(
   } = {},
 ) {
   return {
-    hasPlanAccount: vi.fn(async () => {
+    hasRoutingAccount: vi.fn(async () => {
       if (over.plan instanceof Error) {
         throw over.plan;
       }
@@ -70,7 +70,7 @@ describe("whether a harness session goes through Arc's endpoint", () => {
     });
 
     expect(routed).toBe(true);
-    expect(d.hasPlanAccount).toHaveBeenCalledWith({ harness: "claude", cfg });
+    expect(d.hasRoutingAccount).toHaveBeenCalledWith({ harness: "claude", cfg });
     expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude", models: SERVED });
   });
 
@@ -103,7 +103,7 @@ describe("whether a harness session goes through Arc's endpoint", () => {
         starting: { resumesOwnSession: true },
       }),
     ).toBe(false);
-    expect(d.hasPlanAccount).not.toHaveBeenCalled();
+    expect(d.hasRoutingAccount).not.toHaveBeenCalled();
   });
 
   it("keeps a session that started routed on the endpoint at every later start and turn, whatever the accounts say", async () => {
@@ -112,7 +112,7 @@ describe("whether a harness session goes through Arc's endpoint", () => {
     expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(
       true,
     );
-    expect(d.hasPlanAccount).not.toHaveBeenCalled();
+    expect(d.hasRoutingAccount).not.toHaveBeenCalled();
     expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude", models: SERVED });
   });
 
@@ -205,7 +205,7 @@ describe("whether a harness session goes through Arc's endpoint", () => {
           starting: START,
         }),
       ).toBe(false);
-      expect(d.hasPlanAccount).not.toHaveBeenCalled();
+      expect(d.hasRoutingAccount).not.toHaveBeenCalled();
       expect(d.endKey).toHaveBeenCalledWith(SESSION, "released");
     }
   });
