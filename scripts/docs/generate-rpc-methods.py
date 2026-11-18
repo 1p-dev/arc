@@ -733,13 +733,13 @@ def check(data: dict, page: str) -> int:
     for method in sorted(listed - registered):
         print(f"STALE on the page, not registered: {method}", file=sys.stderr)
     claimed = re.search(r"answers (\d+) of them", page)
-    if not claimed or int(claimed.group(1)) != len(registered):
+    count_wrong = not claimed or int(claimed.group(1)) != len(registered)
+    if count_wrong:
         print(
             f"the page says {claimed.group(1) if claimed else 'no count'}, the code registers {len(registered)}",
             file=sys.stderr,
         )
-        return 1
-    if listed != registered:
+    if count_wrong or listed != registered:
         print("regenerate it: python3 scripts/docs/generate-rpc-methods.py <worktree>", file=sys.stderr)
         return 1
     print(f"ok: the page lists all {len(registered)} registered methods", file=sys.stderr)

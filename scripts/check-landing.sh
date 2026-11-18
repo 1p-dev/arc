@@ -29,6 +29,11 @@
 #                      tsgo and the lint run 7, and it emits declarations, so it
 #                      fails on what they pass: four `for await` loops over a
 #                      fetch body stopped the runtime build on main (2026-11-17)
+#   rpc-methods-doc    scripts/docs/generate-rpc-methods.py --check, when runtime
+#                      source changed: the RPC reference page must list every
+#                      method the code registers. Nothing ran it, and the page
+#                      was 27 methods behind main by 2026-11-18 (arc,
+#                      connections, memory_accounts, harnesses.pool and more)
 #   whole-tree tests   the tests scripts/lane-scope.py says name, walk or build a
 #                      path to a changed file: the battery's own rules, so this
 #                      is not a list to keep up to date. With them, the changed
@@ -277,6 +282,10 @@ with open(f"{work}/flags", "w", encoding="utf-8") as fh:
         for p in changed
     )
     fh.write(f"DTS={1 if dts else 0}\n")
+    # Where the runtime registers its RPC methods, anywhere in its source (a
+    # handler group can live beside its subsystem, as phoneLine.* does).
+    rpc_doc = any(p.startswith("runtime/src/") and MODULE.search(p) and not TEST.search(p) for p in changed)
+    fh.write(f"RPC_DOC={1 if rpc_doc else 0}\n")
     fh.write(f"CI_CHANGED={1 if ci_changed else 0}\n")
     fh.write(f"NOTHING={1 if all(s.startswith('skip:') for s in scopes.values()) and not ci_changed else 0}\n")
 with open(f"{work}/full.txt", "w", encoding="utf-8") as fh:
@@ -309,6 +318,7 @@ if [ "$LIST" = 1 ]; then
   }
   [ "$BOUNDARIES" = 1 ] && echo "boundaries: pnpm --dir runtime check:boundaries"
   [ "$DTS" = 1 ] && echo "plugin-sdk-dts: pnpm --dir runtime build:plugin-sdk:dts (TypeScript 5.9)"
+  [ "$RPC_DOC" = 1 ] && echo "rpc-methods-doc: python3 scripts/docs/generate-rpc-methods.py --check ."
   plan "lint (${#LINT[@]}):" ${LINT[@]+"${LINT[@]}"}
   plan "runtime whole-tree tests (${#RUNTIME_WHOLE[@]}):" ${RUNTIME_WHOLE[@]+"${RUNTIME_WHOLE[@]}"}
   plan "platform whole-tree tests (${#PLATFORM_WHOLE[@]}):" ${PLATFORM_WHOLE[@]+"${PLATFORM_WHOLE[@]}"}
@@ -332,7 +342,7 @@ step() {
   fi
   printf 'FAIL  %-18s %4ds  %s\n' "$name" "$((SECONDS - started))" "${log#"$ROOT"/}"
   sed 's/\x1b\[[0-9;]*m//g' "$log" \
-    | grep -aE '^ FAIL |^AssertionError|^Error: |^check:boundaries: FAILED|reproduce with|^[^ ]+:[0-9]+:[0-9]+: error|: error TS[0-9]+:' \
+    | grep -aE '^ FAIL |^AssertionError|^Error: |^check:boundaries: FAILED|reproduce with|^[^ ]+:[0-9]+:[0-9]+: error|: error TS[0-9]+:|^MISSING from the page|^STALE on the page|^PROBLEM |^regenerate it' \
     | sort -u | head -20 | sed 's/^/      /'
   FAILED+=("$name")
 }
@@ -346,6 +356,7 @@ if [ "$DTS" = 1 ]; then
     --outDir "$WORK/plugin-sdk-dts" --tsBuildInfoFile "$WORK/plugin-sdk-dts/.tsbuildinfo"
   rm -rf "$WORK/plugin-sdk-dts"
 fi
+[ "$RPC_DOC" = 0 ] || step rpc-methods-doc . python3 scripts/docs/generate-rpc-methods.py --check .
 [ "${#RUNTIME_WHOLE[@]}" -eq 0 ] \
   || step runtime-whole-tree runtime pnpm vitest run --config vitest.config.ts --passWithNoTests "${RUNTIME_WHOLE[@]}"
 [ "${#PLATFORM_WHOLE[@]}" -eq 0 ] \

@@ -18,6 +18,10 @@ const SCRIPT = resolve(ROOT, "scripts/check-landing.sh");
 // over a fetch body stopped the runtime build on main with tsgo green.
 const DTS = "plugin-sdk-dts: pnpm --dir runtime build:plugin-sdk:dts";
 
+// Nothing ran the RPC reference's own check, and by 2026-11-18 the page was 27
+// methods behind the code (arc, connections, memory_accounts, harnesses.pool...).
+const RPC_DOC = "rpc-methods-doc: python3 scripts/docs/generate-rpc-methods.py --check .";
+
 const plan = (...paths: string[]): string =>
   execFileSync("bash", [SCRIPT, "--list", ...paths], { cwd: ROOT, encoding: "utf8" });
 
@@ -48,6 +52,12 @@ describe("check-landing", () => {
     // A test is not in the declaration build's program; the config decides how it compiles.
     expect(plan("runtime/tsconfig.json")).toContain(DTS);
     expect(plan("runtime/src/browser/locate/decide.test.ts")).not.toContain(DTS);
+  }, 120_000);
+
+  it("checks the RPC reference lists every method for runtime source, wherever a handler lives", () => {
+    expect(plan("runtime/src/gateway/server-methods/trash.ts")).toContain(RPC_DOC);
+    expect(plan("runtime/src/voice/telephony/admin-methods.ts")).toContain(RPC_DOC);
+    expect(plan("runtime/src/gateway/session-reset-service.catalogue.test.ts")).not.toContain(RPC_DOC);
   }, 120_000);
 
   it("has nothing to check for prose", () => {
