@@ -53,28 +53,37 @@ export interface AutoEffort {
  * down to `low` (on the model's own ladder) when it holds the request at
  * least AUTO_EFFORT_LOWER_MIN likely to need little, up to `high` or `max`
  * when that is its answer, and never past routing's level in the wrong
- * direction. Undefined for a model with one fixed level, or with no answer.
+ * direction. A `floor` (a question about the platform, platform-question.ts)
+ * is the least the chat runs at, on the model's ladder, whatever routing's
+ * level and the answer. Undefined for a model with one fixed level, or with
+ * neither an answer nor a floor.
  */
 export function autoEffort(params: {
   /** Routing's level for the model, or the model's own default when routing sets none. */
   baseline: EffortLevel;
   answer: ChoiceAnswer | undefined;
   spec: EffortSpec;
+  /** The least the chat runs at, whatever the answer. */
+  floor?: EffortLevel;
 }): AutoEffort | undefined {
-  const { answer, spec } = params;
-  if (!answer || spec.levels.length < 2) {
+  const { answer, spec, floor, baseline } = params;
+  if ((!answer && !floor) || spec.levels.length < 2) {
     return undefined;
   }
-  const baseline = params.baseline;
-  const kept: AutoEffort = { level: baseline, baseline, change: "kept" };
-  const chosen = answer.choice as EffortLevel;
-  if (chosen === "low" && (answer.probabilities.low ?? 0) >= AUTO_EFFORT_LOWER_MIN) {
+  let level = baseline;
+  const chosen = answer?.choice as EffortLevel | undefined;
+  if (chosen === "low" && (answer?.probabilities.low ?? 0) >= AUTO_EFFORT_LOWER_MIN) {
     const lowered = clampEffortLevel("low", spec);
-    return RANK[lowered] < RANK[baseline] ? { level: lowered, baseline, change: "lowered" } : kept;
-  }
-  if (chosen === "high" || chosen === "max") {
+    level = RANK[lowered] < RANK[level] ? lowered : level;
+  } else if (chosen === "high" || chosen === "max") {
     const raised = clampEffortLevel(chosen, spec);
-    return RANK[raised] > RANK[baseline] ? { level: raised, baseline, change: "raised" } : kept;
+    level = RANK[raised] > RANK[level] ? raised : level;
   }
-  return kept;
+  if (floor) {
+    const least = clampEffortLevel(floor, spec);
+    level = RANK[least] > RANK[level] ? least : level;
+  }
+  const change: AutoEffortChange =
+    RANK[level] < RANK[baseline] ? "lowered" : RANK[level] > RANK[baseline] ? "raised" : "kept";
+  return { level, baseline, change };
 }

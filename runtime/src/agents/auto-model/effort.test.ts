@@ -63,4 +63,27 @@ describe("autoEffort", () => {
     expect(autoEffort({ baseline: "medium", answer: answer({ high: 1 }), spec: fixed })).toBeUndefined();
     expect(autoEffort({ baseline: "medium", answer: undefined, spec: ladder })).toBeUndefined();
   });
+
+  it("never runs below a floor, raising a basic answer to it", () => {
+    expect(autoEffort({ baseline: "low", answer: answer({ low: 1 }), spec: ladder, floor: "medium" })).toEqual({
+      level: "medium",
+      baseline: "low",
+      change: "raised",
+    });
+    expect(autoEffort({ baseline: "high", answer: answer({ low: 1 }), spec: ladder, floor: "medium" })).toEqual({
+      level: "medium",
+      baseline: "high",
+      change: "lowered",
+    });
+    expect(autoEffort({ baseline: "medium", answer: answer({ medium: 1 }), spec: ladder, floor: "high" })?.level).toBe(
+      "high",
+    );
+    expect(autoEffort({ baseline: "medium", answer: answer({ max: 1 }), spec: ladder, floor: "high" })?.level).toBe(
+      "max",
+    );
+  });
+
+  it("applies a floor even with no effort answer", () => {
+    expect(autoEffort({ baseline: "low", answer: undefined, spec: ladder, floor: "high" })?.level).toBe("high");
+  });
 });

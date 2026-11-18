@@ -51,6 +51,15 @@ function reply(model: Record<string, number> | undefined, effort: Record<string,
 
 type JudgeRequest = Parameters<typeof judgeFn>[0];
 
+/** A reply with the platform answer beside the others. */
+function withPlatform(result: JudgementResult, platform: Record<string, number>): JudgementResult {
+  const top = Object.entries(platform).toSorted((a, b) => b[1] - a[1])[0][0];
+  return {
+    ...result,
+    answers: { ...result.answers, platform: { type: "choice", choice: top, probabilities: platform, confidence: 0.8 } },
+  };
+}
+
 const base = { prompt: "Refactor the billing module and add tests.", accounts: "Accounts.", routing: "Routing." };
 
 describe("chooseAutoModel", () => {
@@ -145,7 +154,10 @@ describe("chooseAutoModel", () => {
   it("asks only for the effort when one model is eligible", async () => {
     const judge = vi.fn(async (_request: JudgeRequest) => reply(undefined, { low: 1 }));
     const outcome = await chooseAutoModel({ ...base, choices: [opus] }, { judge });
-    expect(Object.keys((judge.mock.calls[0][0] as unknown as { questions: object }).questions)).toEqual(["effort"]);
+    expect(Object.keys((judge.mock.calls[0][0] as unknown as { questions: object }).questions)).toEqual([
+      "effort",
+      "platform",
+    ]);
     // Opus's own default here is already low, so a basic request leaves it.
     expect(outcome).toMatchObject({ kind: "chosen", key: "opus", probability: 1, effort: { change: "kept" } });
   });
@@ -195,6 +207,82 @@ describe("chooseAutoModel", () => {
       kind: "kept",
       reason: "failed",
     });
+  });
+
+  it("runs a simple question about the platform at medium or above, even when its effort answer is low", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      withPlatform(reply({ opus: 0.9, flash: 0.1 }, { low: 1 }), { none: 0.05, simple: 0.9, complex: 0.05 }),
+    );
+    const outcome = await chooseAutoModel(
+      { ...base, prompt: "Can Arc send email?", choices: [opus, flash] },
+      { judge },
+    );
+    const questions = (judge.mock.calls[0][0] as unknown as { questions: Record<string, { criteria: object }> })
+      .questions;
+    expect(Object.keys(questions.platform.criteria)).toEqual(["none", "simple", "complex"]);
+    // Opus's default here is low: the platform floor raises it.
+    expect(outcome).toMatchObject({
+      kind: "chosen",
+      key: "opus",
+      thinking: "medium",
+      effort: { level: "medium", baseline: "low", change: "raised" },
+    });
+  });
+
+  it("does not lower routing's level below medium for a simple platform question", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      withPlatform(reply({ opus: 0.9, flash: 0.1 }, { low: 1 }), { simple: 1 }),
+    );
+    const outcome = await chooseAutoModel(
+      {
+        ...base,
+        prompt: "Do we have a calendar tool?",
+        choices: [opus, flash],
+        routeThinking: { "anthropic/claude-opus-5-5": "high" },
+      },
+      { judge },
+    );
+    expect(outcome).toMatchObject({ thinking: "medium", effort: { level: "medium", change: "lowered" } });
+  });
+
+  it("runs a complicated question about the platform at high", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      withPlatform(reply({ opus: 0.9, flash: 0.1 }, { medium: 0.8, low: 0.2 }), {
+        none: 0.1,
+        simple: 0.2,
+        complex: 0.7,
+      }),
+    );
+    const outcome = await chooseAutoModel(
+      {
+        ...base,
+        prompt: "How do Auto, the routing rules and the agents' own models decide which model a teammate runs on?",
+        choices: [opus, flash],
+      },
+      { judge },
+    );
+    expect(outcome).toMatchObject({
+      kind: "chosen",
+      key: "opus",
+      thinking: "high",
+      effort: { level: "high", baseline: "low", change: "raised" },
+    });
+  });
+
+  it("leaves other basic requests low", async () => {
+    const judge = vi.fn(async (_request: JudgeRequest) =>
+      withPlatform(reply({ opus: 0.9, flash: 0.1 }, { low: 1 }), { none: 0.95, simple: 0.05 }),
+    );
+    const outcome = await chooseAutoModel(
+      {
+        ...base,
+        prompt: "Translate 'good morning' into Maltese.",
+        choices: [opus, flash],
+        routeThinking: { "anthropic/claude-opus-5-5": "high" },
+      },
+      { judge },
+    );
+    expect(outcome).toMatchObject({ thinking: "low", effort: { change: "lowered" } });
   });
 
   it("asks nothing when no model is eligible", async () => {
