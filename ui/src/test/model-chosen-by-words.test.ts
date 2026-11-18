@@ -18,7 +18,7 @@ describe("the chip's words for what chose the model", () => {
     expect(chosenByChipWords({ by: "agent-models" })).toBe("Agent's models");
     expect(chosenByChipWords({ by: "default-order" })).toBe("Default order");
     expect(chosenByChipWords({ by: "auto" })).toBe("Auto");
-    expect(chosenBySentence({ by: "auto", route: "coding" }, "GPT-6")).toBe("Auto chose GPT-6 (route: coding).");
+    expect(chosenBySentence({ by: "auto", route: "coding" }, "GPT-6")).toBe("Arc chose GPT-6 (route: coding).");
     expect(chosenBySentence({ by: "plan", from: "openai/gpt-6" }, "GPT-6")).toContain("on your plan");
     // A fallback the run promoted is not the operator's pick (the production sweep, phase 2).
     expect(chosenByChipWords({ by: "fallback", from: "anthropic/claude-x" })).toBe("After a fallback");

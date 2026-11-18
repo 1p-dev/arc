@@ -48,7 +48,7 @@ export function chosenBySentence(chosen: ModelChosenBy, modelLabel: string): str
     case "agent":
       return `The agent switched this chat to ${modelLabel}.`;
     case "auto":
-      return `Auto chose ${modelLabel}${chosen.route ? ` (route: ${chosen.route})` : ""}.`;
+      return `Arc chose ${modelLabel}${chosen.route ? ` (route: ${chosen.route})` : ""}.`;
     case "plan":
       return `Picked as ${chosen.from}, and running on your plan, which serves the same model.`;
     case "rule":

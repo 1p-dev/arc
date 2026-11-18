@@ -93,7 +93,7 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
     name: "whoami",
     label: "Who am I (model + account)",
     description:
-      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, what Auto chose for this chat and by which route (`auto`), the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org), and how that account bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra; providers action=used_for says what else it is used for). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
+      "Self-check the MODEL and PROVIDER ACCOUNT this agent is actually running on. Returns the live session model + provider, whether automatic routing currently skips that model, what Arc chose for this chat and by which route (`auto`), the session's effort (thinking) level and fast-mode toggle, context-window fullness, and the signed-in subscription account behind that provider (email, branded plan e.g. 'Claude Max 20x' / 'ChatGPT Pro', org), and how that account bills (`billing`: In your plan, Included, Free, Pay per use, or Plan, can cost extra; providers action=used_for says what else it is used for). This is the runtime/model identity -- NOT the chat sender (for the sender use the /whoami command). No params.",
     parameters: { type: "object", properties: {} },
     async execute(_id: string, _params: Record<string, unknown>, ctx?: any) {
       try {

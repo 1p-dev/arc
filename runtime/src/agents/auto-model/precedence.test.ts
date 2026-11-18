@@ -146,12 +146,12 @@ describe("autoRoutePlan, for a chat routed to an Auto pick", () => {
 });
 
 describe("autoChoiceWords", () => {
-  it("says what Auto chose for the chat, and by which route", () => {
+  it("says what Arc chose for the chat, and by which route", () => {
     expect(autoChoiceWords({ via: "classified", model: "openai/gpt-5.2", route: "coding" })).toBe(
-      "Auto chose openai/gpt-5.2 for this chat (route: coding)",
+      "Arc chose openai/gpt-5.2 for this chat (route: coding)",
     );
     expect(autoChoiceWords({ via: "auto", model: "anthropic/claude-opus-5-5" })).toBe(
-      "Auto chose anthropic/claude-opus-5-5 for this chat",
+      "Arc chose anthropic/claude-opus-5-5 for this chat",
     );
   });
 

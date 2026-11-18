@@ -99,7 +99,7 @@ export const AUTO_ROUTE_DECISION_EVT = "auto-route-decision";
 
 /**
  * The words for a chat's stored Auto record (`SessionEntry.autoModelChoice`),
- * as the "why this model" read says them: "Auto chose openai/gpt-5.2 for this
+ * as the "why this model" read says them: "Arc chose openai/gpt-5.2 for this
  * chat (route: coding)". Undefined for a chat Auto has not decided for.
  */
 export function autoChoiceWords(record: unknown): string | undefined {
@@ -110,5 +110,5 @@ export function autoChoiceWords(record: unknown): string | undefined {
   if (typeof model !== "string" || !model) {
     return undefined;
   }
-  return `Auto chose ${model} for this chat${typeof route === "string" && route ? ` (route: ${route})` : ""}`;
+  return `Arc chose ${model} for this chat${typeof route === "string" && route ? ` (route: ${route})` : ""}`;
 }
