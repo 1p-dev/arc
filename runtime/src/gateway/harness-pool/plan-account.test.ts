@@ -93,7 +93,9 @@ describe("a harness's plan account", () => {
     const keyStore = store({ "anthropic:key": apiKey });
     const yes = { at: NOW, via: "page" as const, phrase: "pay_per_use" as const };
     const withYes = {
-      accounts: [{ profileId: "anthropic:key", yes: { ...yes, fingerprint: credentialIdentity(keyStore, "anthropic:key") } }],
+      accounts: [
+        { profileId: "anthropic:key", yes: { ...yes, fingerprint: credentialIdentity(keyStore, "anthropic:key") } },
+      ],
     };
     expect(has(keyStore, ["anthropic"], withYes, "opencode")).toBe(true);
     // The same yes on Claude Code's own family's model routes nothing: it would move Claude Code off its own login.
@@ -105,14 +107,29 @@ describe("a harness's plan account", () => {
         store: keyStore,
         now: NOW,
         readProviders: () => ["anthropic"],
-        readList: (name, st) => harnessPoolList({ harness: name, record: withYes, store: st, familyHarnessesOf: () => [] }),
+        readList: (name, st) =>
+          harnessPoolList({ harness: name, record: withYes, store: st, familyHarnessesOf: () => [] }),
         familyHarnessesOf: () => [],
       }),
     ).toBe(false);
     // Not without the yes: the list holds it as needing the operator's OK, and it serves nothing.
-    expect(has(store({ "anthropic:key": apiKey }), ["anthropic"], { accounts: [{ profileId: "anthropic:key" }] }, "opencode")).toBe(false);
+    expect(
+      has(
+        store({ "anthropic:key": apiKey }),
+        ["anthropic"],
+        { accounts: [{ profileId: "anthropic:key" }] },
+        "opencode",
+      ),
+    ).toBe(false);
     // And nothing by itself: a family-less harness's list is empty until someone fills it.
     expect(has(store({ "anthropic:work": signIn }), ["anthropic"], undefined, "opencode")).toBe(false);
-    expect(has(store({ "anthropic:work": signIn }), ["anthropic"], { accounts: [{ profileId: "anthropic:work" }] }, "opencode")).toBe(true);
+    expect(
+      has(
+        store({ "anthropic:work": signIn }),
+        ["anthropic"],
+        { accounts: [{ profileId: "anthropic:work" }] },
+        "opencode",
+      ),
+    ).toBe(true);
   });
 });

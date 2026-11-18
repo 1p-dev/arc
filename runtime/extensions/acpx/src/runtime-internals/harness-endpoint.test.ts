@@ -123,7 +123,9 @@ describe("a routed Kimi Code, OpenCode and Pi's models", () => {
       const others = Object.entries(spawn?.environment ?? {}).filter(([name]) => name !== "P1_SEAT_KEY");
       expect(JSON.stringify(others)).not.toContain(QUALIFIED.token);
     }
-    expect(JSON.parse(harnessEndpointSpawn("opencode", QUALIFIED)?.environment.OPENCODE_CONFIG_CONTENT ?? "{}")).toMatchObject({
+    expect(
+      JSON.parse(harnessEndpointSpawn("opencode", QUALIFIED)?.environment.OPENCODE_CONFIG_CONTENT ?? "{}"),
+    ).toMatchObject({
       model: "arc/kimi/kimi-for-coding",
       provider: { arc: { options: { baseURL: QUALIFIED.endpoints.openai } } },
     });

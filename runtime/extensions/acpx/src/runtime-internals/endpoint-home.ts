@@ -53,7 +53,9 @@ export async function installEndpointHome(params: {
   // The folders are Arc's own: a link put in the place of either is not followed.
   for (const folder of home === root ? [root] : [root, home]) {
     if ((await fs.lstat(folder)).isSymbolicLink()) {
-      throw new Error(`The ${params.harness} endpoint home ${folder} is a link; Arc writes only into a folder of its own.`);
+      throw new Error(
+        `The ${params.harness} endpoint home ${folder} is a link; Arc writes only into a folder of its own.`,
+      );
     }
     await fs.chmod(folder, 0o700);
   }

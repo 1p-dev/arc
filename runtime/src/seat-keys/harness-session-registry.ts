@@ -135,9 +135,7 @@ export function harnessSessionModelOfKey(keyId: string): { provider?: string; id
   for (const held of registry.values()) {
     if (held.keyId === keyId) {
       const models = held.access?.models;
-      return models?.main
-        ? { id: models.main, ...(models.provider ? { provider: models.provider } : {}) }
-        : undefined;
+      return models?.main ? { id: models.main, ...(models.provider ? { provider: models.provider } : {}) } : undefined;
     }
   }
   return undefined;

@@ -1,8 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  holdHarnessSessionKey,
-  resetHarnessSessionKeysForTests,
-} from "../../seat-keys/harness-session-registry.js";
+import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
 import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
 import { resolveHarnessRequestModel } from "./request-model.js";

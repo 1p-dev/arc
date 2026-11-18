@@ -16,9 +16,9 @@
  */
 
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
-import { harnessProviderOf } from "../../agents/harness-model.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { harnessProviderOf } from "../../agents/harness-model.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { pluginFamilyReader, readHarnessPoolList } from "./list-store.js";
 import { type HarnessFamilyReader, type HarnessListedAccount, usableListedAccounts } from "./list.js";

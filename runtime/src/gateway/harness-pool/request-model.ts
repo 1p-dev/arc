@@ -33,7 +33,11 @@ export async function resolveHarnessRequestModel(params: {
     return await params.resolve(request);
   } catch (error) {
     const main = caller?.harness && keyId ? harnessSessionModelOfKey(keyId) : undefined;
-    const own = main ? (main.provider ? `${main.provider}/${main.id}` : qualifyHarnessModel(main.id, caller, cfg)) : undefined;
+    const own = main
+      ? main.provider
+        ? `${main.provider}/${main.id}`
+        : qualifyHarnessModel(main.id, caller, cfg)
+      : undefined;
     const asked = isRecord(request) ? String(request.model) : "";
     const requested = parseProtocolProxyModel(asked);
     const sameProvider = own !== undefined && parseProtocolProxyModel(own)?.provider === requested?.provider;

@@ -42,7 +42,10 @@ export type EndpointModelNaming = {
   /** Arc's name for a served model, the one its model control sends (`harnessModelIdFor`'s answer for the harness). */
   arc: (model: { id: string; names: Partial<Record<string, string>> }) => string | undefined;
   /** The harness's own name for it behind the endpoint, `provider` being the one the endpoint serves it from. */
-  harness: (model: { id: string; names: Partial<Record<string, string>> }, provider: string | undefined) => string | undefined;
+  harness: (
+    model: { id: string; names: Partial<Record<string, string>> },
+    provider: string | undefined,
+  ) => string | undefined;
 };
 
 /**
