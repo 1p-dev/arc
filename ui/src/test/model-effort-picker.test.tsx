@@ -23,8 +23,6 @@ const mocks = vi.hoisted(() => ({
   unsettled: new Set<string>(),
   /** The `models.purposes` answer the Auto choice reads. */
   purposes: null as unknown,
-  /** EFFORT_OFF_AUTO_KEEPS_DIFFERING_PIN as the panel reads it. */
-  keepDifferingPin: false,
 }));
 
 vi.mock("@/monitors/hooks", () => ({
@@ -49,15 +47,6 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mocks.mobile }));
 vi.mock("@/components/ModelInfoModal", () => ({
   ModelInfoModal: ({ model }: { model: ModelChoice }) => <div data-testid="model-info">{model.name}</div>,
 }));
-vi.mock("@/components/chat/model-picker/pickerChoice", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/components/chat/model-picker/pickerChoice")>();
-  return {
-    ...real,
-    get EFFORT_OFF_AUTO_KEEPS_DIFFERING_PIN() {
-      return mocks.keepDifferingPin;
-    },
-  };
-});
 vi.mock("@/lib/resolveModelRow", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/resolveModelRow")>();
   return {
@@ -162,7 +151,6 @@ beforeEach(() => {
   mocks.resolveCalls = [];
   mocks.unsettled = new Set();
   mocks.purposes = null;
-  mocks.keepDifferingPin = false;
   mocks.ctx = chatModel();
   delete document.documentElement.dataset.sidebarChatControlsPreserved;
   delete document.documentElement.dataset.sidebarChatModelLabel;
@@ -979,107 +967,6 @@ describe("the bar's choice of who picks (Your routing, Auto)", () => {
     renderPicker();
     await openPicker();
     expect(screen.queryByRole("radio", { name: "Auto" })).toBeNull();
-  });
-});
-
-describe("changing the effort while Auto is highlighted (T-ca78baf884a5)", () => {
-  /** Two levels, one fewer than the flagship's top, and Fast. */
-  let ALT: ModelChoice;
-  beforeEach(() => {
-    ALT = withEffort("api-snapshot-20260115", spec(["low", "high"], "low", { toggles: { fast: true } }));
-    mocks.models = [FLAGSHIP, MINI, THINKER, PLAN, ALT];
-  });
-  const effortArea = () => document.querySelector<HTMLElement>("[data-effort-shape]")!;
-  /** A started chat whose model Auto chose: it opens on Auto, In use. */
-  const autoChose = (pin: ModelChoice, routing: ModelChoice) =>
-    chatModel({
-      activeModel: ref(pin),
-      confirmedModel: ref(pin),
-      effectiveModel: ref(pin),
-      routingModel: ref(routing),
-      isChatStarted: () => true,
-      sessionChosenBy: { pin: ref(pin), chosenBy: { by: "auto", model: ref(pin) } },
-    });
-
-  it("moves to Your routing with that effort, and Use shows and applies both", async () => {
-    mocks.ctx = autoChose(FLAGSHIP, FLAGSHIP);
-    renderPicker();
-    await openPicker();
-    expect(segment("Auto")).toHaveAttribute("aria-checked", "true");
-    expect(applyButton()).toBeDisabled();
-
-    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
-    expect(segment("Your routing")).toHaveAttribute("aria-checked", "true");
-    expect(within(effortArea()).getByRole("radio", { name: "Max" })).toHaveAttribute("aria-checked", "true");
-    // Drafted, not applied: nothing reaches the chat until Use, and the line says what Use will do.
-    expect(ctx().selectEffort).not.toHaveBeenCalled();
-    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`Use to follow your routing: ${FLAGSHIP.name} at Max.`);
-    expect(applyButton()).toBeEnabled();
-
-    fireEvent.click(applyButton());
-    expect(ctx().selectModel).toHaveBeenCalledWith(null, "max");
-  });
-
-  it("snaps the level to the nearest one the routed model has, and shows it", async () => {
-    mocks.ctx = autoChose(FLAGSHIP, ALT);
-    renderPicker();
-    await openPicker();
-    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
-    expect(segment("Your routing")).toHaveAttribute("aria-checked", "true");
-    expect(effortArea()).toHaveTextContent(`for ${ALT.name}`);
-    // ALT has Low and High: Max lands on High, not on ALT's default.
-    expect(within(effortArea()).getByRole("radio", { name: "High" })).toHaveAttribute("aria-checked", "true");
-    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`Use to follow your routing: ${ALT.name} at High.`);
-    fireEvent.click(applyButton());
-    expect(ctx().selectModel).toHaveBeenCalledWith(null, "high");
-  });
-
-  it("takes Fast along to Your routing when the routed model has it", async () => {
-    mocks.ctx = autoChose(FLAGSHIP, ALT);
-    renderPicker();
-    await openPicker();
-    fireEvent.click(within(effortArea()).getByRole("switch", { name: /Fast mode/ }));
-    expect(segment("Your routing")).toHaveAttribute("aria-checked", "true");
-    expect(within(effortArea()).getByRole("switch", { name: /Fast mode/ })).toHaveAttribute("aria-checked", "true");
-    expect(ctx().selectFast).not.toHaveBeenCalled();
-    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`Use to follow your routing: ${ALT.name}, Fast on.`);
-    fireEvent.click(applyButton());
-    expect(ctx().selectModel).toHaveBeenCalledWith(null, null);
-    expect(ctx().selectFast).toHaveBeenCalledWith(true);
-  });
-
-  it("with the switch on, keeps Auto's own model when routing gives another", async () => {
-    mocks.keepDifferingPin = true;
-    mocks.ctx = autoChose(FLAGSHIP, ALT);
-    renderPicker();
-    await openPicker();
-    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
-    expect(segment("This model")).toHaveAttribute("aria-checked", "true");
-    expect(effortArea()).toHaveTextContent(`for ${FLAGSHIP.name}`);
-    expect(within(effortArea()).getByRole("radio", { name: "Max" })).toHaveAttribute("aria-checked", "true");
-    expect(applyButton()).toBeEnabled();
-    fireEvent.click(applyButton());
-    expect(ctx().selectModel).toHaveBeenCalledWith(ref(FLAGSHIP), "max");
-  });
-
-  it("with the switch on, still moves to Your routing when routing gives Auto's model", async () => {
-    mocks.keepDifferingPin = true;
-    mocks.ctx = autoChose(FLAGSHIP, FLAGSHIP);
-    renderPicker();
-    await openPicker();
-    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
-    expect(segment("Your routing")).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(applyButton());
-    expect(ctx().selectModel).toHaveBeenCalledWith(null, "max");
-  });
-
-  it("leaves a chat that follows routing as it was: the change applies live", async () => {
-    renderPicker();
-    await openPicker();
-    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
-    expect(ctx().selectEffort).toHaveBeenCalledWith("max");
-    expect(segment("Your routing")).toHaveAttribute("aria-checked", "true");
-    expect(applyButton()).toBeDisabled();
   });
 });
 

@@ -101,8 +101,9 @@ Lessons live in `NOTES.md` files keyed by skill name at project, agent-workspace
 
 ## Maintenance
 
-When a skill is outdated or incomplete:
+When you find a skill that is outdated or incomplete:
 
-1. Run the two checks in `skill-first-principles`: is the change right, and does it belong in the skill; then measure the size before and after, and trim rather than add.
-2. Load the full skill and follow its `Saving changes:` line, without asking separately to persist the correction. A permitted direct update reviews the attached notes, and the edit is the save; a notes-only or unknown route uses `save_memory({ skill, lesson })`.
-3. **At or over 200 lines,** load `skill-refactor` and audit before writing: split into a router plus sub-skills, or extract reference into a sibling.
+1. Note what is wrong or missing.
+2. Load the full skill if needed and follow its `Saving changes:` line. Do not ask for separate confirmation merely to persist the correction.
+3. For a permitted direct update, review the attached notes and update the skill now; the edit is the save. A notes-only or unknown route uses `save_memory({ skill, lesson })`.
+4. **Before a body rewrite, run the 200-line check.** At or over 200 lines, load `skill-refactor` and run an audit before writing -- split into a router plus sub-skills, or extract reference material into a sibling. Keeps every skill loadable in a small context window.
