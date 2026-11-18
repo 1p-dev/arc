@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { collectAppErrors } from "./no-runtime-noise";
 import { SHELL_SIGN_IN_AVAILABLE, SHELL_SIGN_IN_SKIP_REASON, signInToShell, topbarHeightToken } from "./shell-sign-in";
 
 // Mobile smoke. Mirrors app-shell.spec.ts but runs at 430x932 (iPhone 14 Pro
@@ -59,11 +60,7 @@ test.describe("mobile shell", () => {
   test.use(MOBILE);
 
   test("Connect screen fits the viewport with no horizontal overflow", async ({ page }) => {
-    const consoleErrors: string[] = [];
-    page.on("pageerror", (err) => consoleErrors.push(String(err)));
-    page.on("console", (msg) => {
-      if (msg.type() === "error") consoleErrors.push(msg.text());
-    });
+    const consoleErrors = collectAppErrors(page);
 
     await page.goto("/");
 
@@ -86,15 +83,13 @@ test.describe("mobile shell", () => {
       `Found ${overflow.violations.length} elements past the ${overflow.viewportWidth}px viewport right edge`,
     ).toEqual([]);
 
-    // Initial-load console must stay clean. We accept three classes of
-    // noise that are environmental, not app bugs:
-    //   - WebSocket connect failures (no real runtime in this test)
-    //   - Service-worker registration over self-signed HTTPS (Vite dev
-    //     cert is self-signed, the SW registration fails with
-    //     SecurityError — production has a real cert)
-    //   - SSL certificate-fetch errors from the same root cause
-    const noise = /WebSocket|ws:\/\/|wss:\/\/|ServiceWorker|SSL certificate/i;
-    expect(consoleErrors.filter((e) => !noise.test(e))).toEqual([]);
+    // Initial-load console must stay clean. collectAppErrors leaves out the
+    // noise that is environmental, not an app bug (./no-runtime-noise.ts):
+    // WebSocket connect failures and the dev server's 500 for the routes it
+    // forwards to a runtime that is not there (no real runtime in this test),
+    // and the service worker's and the certificate's complaints over the
+    // self-signed HTTPS dev cert (production has a real cert).
+    expect(consoleErrors).toEqual([]);
   });
 
   test("Connect form inputs are reachable inside the viewport", async ({ page }) => {

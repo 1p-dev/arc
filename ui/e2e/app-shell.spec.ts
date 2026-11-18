@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { collectAppErrors } from "./no-runtime-noise";
 import { SHELL_SIGN_IN_AVAILABLE, SHELL_SIGN_IN_SKIP_REASON, signInToShell, topbarHeightToken } from "./shell-sign-in";
 
 // Smoke test that doesn't depend on a live runtime. Verifies the React app
@@ -9,22 +10,18 @@ import { SHELL_SIGN_IN_AVAILABLE, SHELL_SIGN_IN_SKIP_REASON, signInToShell, topb
 // This is the baseline -- if this breaks, none of the composer or chat tests
 // have any chance of passing either.
 
-// Environmental console noise that's not an app bug: WebSocket connect
-// failures (no real runtime here) and the service-worker SSL warning from
-// Vite's self-signed dev cert.
-const NOISE = /WebSocket|ws:\/\/|wss:\/\/|ServiceWorker|SSL certificate/i;
+// The console noise of a page with no runtime behind it (WebSocket connect
+// failures, the dev server's 500 for the routes it forwards to a runtime that
+// is not there, the service-worker SSL warning from Vite's self-signed dev
+// cert) is left out by collectAppErrors (./no-runtime-noise.ts).
 
 test("app shell renders without a configured gateway", async ({ page }) => {
-  const consoleErrors: string[] = [];
-  page.on("pageerror", (err) => consoleErrors.push(String(err)));
-  page.on("console", (msg) => {
-    if (msg.type() === "error") consoleErrors.push(msg.text());
-  });
+  const consoleErrors = collectAppErrors(page);
 
   await page.goto("/");
 
-  // Brand mark
-  await expect(page.getByRole("img", { name: /player-one/i }).first()).toBeVisible({ timeout: 15_000 });
+  // Brand mark: the wordmark's alt text is the product's name, "Player One".
+  await expect(page.getByRole("img", { name: /player one/i }).first()).toBeVisible({ timeout: 15_000 });
 
   // The sign-in form -- shown when there's no saved auth.
   const heading = page.getByRole("heading", { name: /Connect to runtime|Sign in/i });
@@ -45,7 +42,7 @@ test("app shell renders without a configured gateway", async ({ page }) => {
   await expect(submit).toBeEnabled();
 
   // No unhandled errors on initial load.
-  expect(consoleErrors.filter((e) => !NOISE.test(e))).toEqual([]);
+  expect(consoleErrors).toEqual([]);
 });
 
 // The desktop shell has no top bar (private-repo/1p/plans/ui-shell/, B1 as overturned, B20):
