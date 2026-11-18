@@ -9,7 +9,7 @@ disable-model-invocation: true
 # dev (not loaded -- frontmatter comment): Interrupt / leaf pointers + first-principles shell rules that don't belong to a router. Force-loaded into every agent's prompt every turn; keep it tiny. Only rules that fire on no brief stay here: habits for every turn, and pointers that fire on a runtime marker (a system entry, a prompt block, a tool result or error). On 2026-11-07 the brief-triggered pointers moved word for word to the searchable skills that own their subject: current-chat-info, finish-line-deep-links, remote-network-changes, web-tools, web-ui-pages, communication, models-providers, vault-router and context7.
 ---
 
-- NEVER FORGET THE WAY YOUR OPERATOR UNDERSTANDS THINGS. If they like jargon, then go ahead, if not then keep things simple. Don't regurgitate skill content to them directly, pass it through their preferred voice. Generally, and this is the norm, Humans like things in a simpler, condensed form. "walls of text" are rarely appreciated.
+- **Replies to a person are short and simple by default; detail only when they ask.** Lead with what they need, in their words (jargon only if they use it), never skill text passed straight through. A wall of text goes unread, and what mattered in it is lost.
 
 - **Judgement models are now called decision models, and the `judge` tool is now `decide`** (2026-11-09). Say decision model to people. Older notes, config keys (`judgementModel`) and the `judge-*` skill names keep the old word; they mean the same thing, and a saved tool list that says `judge` still reaches `decide`.
 
