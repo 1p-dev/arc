@@ -3,6 +3,7 @@ import { realCatalogue, type ModelHandle } from "../../test/helpers/models.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { curatedRequestContract } from "../catalog/curated-models.js";
 import { requestViolations } from "../catalog/request-contract-check.js";
+import { holdSwappedAnthropicBody } from "../gateway/protocol-proxy-anthropic-swap.js";
 import { upstreamResponsesBody } from "../gateway/protocol-proxy-responses-wire.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import {
@@ -28,7 +29,8 @@ import {
 // (the provider Test, titles), the compactor's least level, each chat level,
 // a temperature (the topic label and the spoken-reply summary sent 0.3), an
 // output cap past any model's (helper chats double theirs) and a forced tool
-// choice.
+// choice. On the Anthropic wire, the strict endpoint's body built for another
+// model and served as this row (a harness's swap) is swept too.
 //
 // Left out, each for a reason of its own: the Codex wire, whose client needs a
 // signed-in account's token before it builds a request; Amazon Bedrock, which
@@ -103,6 +105,33 @@ function forwardedBody(handle: ModelHandle): Record<string, unknown> {
   return JSON.parse(sent.json) as Record<string, unknown>;
 }
 
+/**
+ * The bodies a harness builds for another model, at their worst, as the strict Anthropic endpoint serves them as this
+ * row when the harness named a model it does not serve (protocol-proxy-anthropic-swap.ts): a budget, each effort with
+ * each thinking setting and with none, each off setting with no effort, and every refusable field set.
+ */
+function swappedBodies(handle: ModelHandle): Array<Record<string, unknown>> {
+  const base = {
+    model: handle.id,
+    max_tokens: UNBOUNDED,
+    temperature: 0.3,
+    top_p: 0.9,
+    top_k: 5,
+    tools: [{ name: "lookup", input_schema: { type: "object", properties: {} } }],
+    tool_choice: { type: "any" },
+    messages: [{ role: "user", content: "hello" }],
+  };
+  const settings = [{ type: "adaptive" }, { type: "disabled" }, { type: "between_tools" }, undefined];
+  return [
+    { ...base, thinking: { type: "enabled", budget_tokens: 31_999 } },
+    { ...base, thinking: { type: "disabled" } },
+    { ...base, thinking: { type: "between_tools" } },
+    ...["low", "medium", "high", "xhigh", "max"].flatMap((effort) =>
+      settings.map((thinking) => ({ ...base, output_config: { effort }, ...(thinking ? { thinking } : {}) })),
+    ),
+  ];
+}
+
 describe("every shipped row's requests carry nothing its row says the model refuses", () => {
   it("has rows to sweep on every swept api", () => {
     for (const api of SWEPT_APIS) {
@@ -140,6 +169,18 @@ describe("every shipped row's requests carry nothing its row says the model refu
           }),
         )),
       );
+    }
+    if (api === "anthropic-messages") {
+      const contract = curatedRequestContract(handle.provider, handle.id, api);
+      for (const body of swappedBodies(handle)) {
+        const held = holdSwappedAnthropicBody({ provider: handle.provider, id: handle.id, api }, body);
+        const asked = JSON.stringify({ thinking: body.thinking, output_config: body.output_config });
+        found.push(
+          ...(contract ? requestViolations(contract, held) : ["no request contract"]).map(
+            (violation) => `the strict endpoint, served in place of another model (${asked}): ${violation}`,
+          ),
+        );
+      }
     }
     if (api === "openai-responses") {
       const contract = curatedRequestContract(handle.provider, handle.id, api);

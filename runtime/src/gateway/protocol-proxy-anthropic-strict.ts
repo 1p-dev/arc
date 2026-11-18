@@ -496,12 +496,7 @@ async function forwardToUpstream(
       cfg: opts.cfg,
       ...harnessOf(opts.apiKey?.id),
     });
-    if (
-      opts.apiKey?.id &&
-      target.rewritten &&
-      target.upstreamId !== parsed.model &&
-      !parseProtocolProxyModel(String(parsed.model))
-    ) {
+    if (opts.apiKey?.id && target.swapped) {
       logHarnessModelMapped({ keyId: opts.apiKey.id, asked: String(parsed.model), served: target.upstreamId });
     }
     // The one FIELD this endpoint ever edits, and only when the caller chose

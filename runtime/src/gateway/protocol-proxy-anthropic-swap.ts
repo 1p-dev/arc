@@ -12,67 +12,89 @@
  * So on a swap, and only then, the body is held to the served row the way every other path holds a request to it,
  * from the row alone: the catalogue's request contract (`catalog/request-contract.ts`) for the parameters, the output
  * cap and the tool choice, and, on a row that takes Anthropic's adaptive thinking, the Anthropic shaper
- * (`anthropic-request-shape.ts`) for its thinking, at the level the body asked for put on the row's ladder, as a chat
- * turn at that level would carry it. Thinking the row takes as built is left as built; the shaper then only strips
- * the tool types the row refuses.
+ * (`anthropic-request-shape.ts`) for the thinking the row refuses: a budget becomes adaptive thinking at the effort
+ * the body asked for, and an off setting the row does not have becomes its own, or its lowest level where it cannot
+ * switch thinking off, each put on the row's ladder as a chat turn would carry it. Thinking the row takes is left as
+ * built, with only an effort off the ladder put on it, and no thinking is added to a body that had none. The shaper
+ * also strips the tool types the row refuses.
  *
- * The strict endpoint adds no beta header of its own (the caller's are its capability declaration), so the shaper
- * writes no thinking-binding field here, on a swap as on a request served as named.
+ * The strict endpoint adds no beta header of its own (the caller's are its capability declaration) and leaves the
+ * caller's history as it was sent, so the shaper writes no thinking-binding field and strips no thinking block here,
+ * on a swap as on a request served as named.
  */
 
-import type { Api, Model } from "@earendil-works/pi-ai";
 import {
   type AnthropicThinkingPlan,
   planAnthropicThinking,
   shapeAnthropicPayload,
 } from "../agents/pi-embedded-runner/anthropic-request-shape.js";
-import { holdRequestForModel, noteRequestContractHeld } from "../agents/request-contract.js";
+import { holdRequestForModel, type ModelRef, noteRequestContractHeld } from "../agents/request-contract.js";
 import {
   clampEffortLevel,
   curatedRequestShape,
   EFFORT_LEVEL_ORDER,
   type EffortLevel,
+  type EffortSpec,
 } from "../catalog/curated-models.js";
+import { isEffortRung } from "../catalog/effort-ladder.js";
 import { requestViolations } from "../catalog/request-contract-check.js";
-import { isJsonObject, type Json, valueAt } from "../catalog/request-wires.js";
+import { isJsonObject, type Json, setAt, valueAt } from "../catalog/request-wires.js";
 import { effortOfThinkingBudget } from "./anthropic-wire.js";
 
-type ModelRef = Pick<Model<Api>, "api" | "provider" | "id">;
+const EFFORT_PATH = ["output_config", "effort"] as const;
 
-const isEffortLevel = (value: unknown): value is EffortLevel =>
-  typeof value === "string" && (EFFORT_LEVEL_ORDER as readonly string[]).includes(value);
+const KEEP: AnthropicThinkingPlan = { kind: "keep" };
 
-/**
- * The level an Anthropic body asks for, in the runtime's own words: its effort where it names one, read with its
- * thinking (an off setting with an effort is `minimal`, as the shaper writes it), or what its thinking alone says. A
- * budget reads as the effort it stands for (`effortOfThinkingBudget`). Undefined when the body says nothing of either.
- */
-function askedLevel(body: Json): EffortLevel | undefined {
-  const effort = valueAt(body, ["output_config", "effort"]);
-  const named = isEffortLevel(effort) ? effort : undefined;
-  const thinking = isJsonObject(body.thinking) ? body.thinking : undefined;
-  switch (thinking?.type) {
-    case "disabled":
-    case "between_tools":
-      return named ? "minimal" : "off";
-    case "enabled":
-      return (
-        named ??
-        (typeof thinking.budget_tokens === "number" ? effortOfThinkingBudget(thinking.budget_tokens) : "medium")
-      );
-    case "adaptive":
-      return named ?? "adaptive";
-    default:
-      return named;
+/** A body's effort put on the row's ladder; undefined when no rung names it (an unknown word, `off`, `adaptive`). */
+function effortOnLadder(value: unknown, spec: EffortSpec): EffortLevel | undefined {
+  const level = EFFORT_LEVEL_ORDER.find((rung) => rung === value);
+  if (!level || !isEffortRung(level)) {
+    return undefined;
   }
+  const held = clampEffortLevel(level, spec);
+  return isEffortRung(held) ? held : undefined;
 }
 
-/** A body's thinking and effort, for the log line. */
+/**
+ * How the row takes the thinking `body` asked for, read from the body as it came (before the contract lowered a
+ * budget under a lowered cap). A budget is adaptive thinking at the body's effort or the one the budget stands for
+ * (`effortOfThinkingBudget`). An off setting is the row's own, keeping the body's effort (the shaper holds it to the
+ * setting's `maxEffort`), or the row's lowest level where it cannot switch thinking off. Any other thinking, or none,
+ * is kept, with only its effort put on the ladder (in `held`), or left out when no rung names it.
+ */
+function thinkingPlanFor(
+  body: Json,
+  held: Json,
+  spec: EffortSpec,
+  shape: ReturnType<typeof curatedRequestShape>,
+): AnthropicThinkingPlan {
+  const thinking = isJsonObject(body.thinking) ? body.thinking : undefined;
+  const effort = effortOnLadder(valueAt(body, EFFORT_PATH), spec);
+  if (thinking?.type === "enabled") {
+    const budget = thinking.budget_tokens;
+    const asked = effort ?? (typeof budget === "number" ? effortOfThinkingBudget(budget) : "medium");
+    return planAnthropicThinking(clampEffortLevel(asked, spec), spec, shape);
+  }
+  if (thinking?.type === "disabled" || thinking?.type === "between_tools") {
+    const plan = planAnthropicThinking(clampEffortLevel("off", spec), spec, shape);
+    return plan.kind === "off" && effort ? { ...plan, effort } : plan;
+  }
+  if (valueAt(held, EFFORT_PATH) !== effort) {
+    setAt(held, EFFORT_PATH, effort);
+    if (isJsonObject(held.output_config) && Object.keys(held.output_config).length === 0) {
+      delete held.output_config;
+    }
+  }
+  return KEEP;
+}
+
+/** A body's thinking and effort, for the log line: the caller's own words, cut short. */
 function thinkingOf(body: Json): string {
-  const type = isJsonObject(body.thinking) ? String(body.thinking.type) : "none";
+  const word = (value: unknown) => JSON.stringify(String(value).slice(0, 32));
+  const type = isJsonObject(body.thinking) ? word(body.thinking.type) : "none";
   const budget = valueAt(body, ["thinking", "budget_tokens"]);
-  const effort = valueAt(body, ["output_config", "effort"]);
-  return `${type}${typeof budget === "number" ? ` (budget ${budget})` : ""}${typeof effort === "string" ? ` at ${effort}` : ""}`;
+  const effort = valueAt(body, EFFORT_PATH);
+  return `${type}${typeof budget === "number" ? ` (budget ${budget})` : ""}${effort !== undefined ? ` at ${word(effort)}` : ""}`;
 }
 
 /**
@@ -80,7 +102,7 @@ function thinkingOf(body: Json): string {
  * catalogue row is sent the body as it was built, as on every path.
  */
 export function holdSwappedAnthropicBody(model: ModelRef, body: Json): Json {
-  // The top level and `output_config` are the objects the shaper edits in place; the contract copies what it edits.
+  // The top level and `output_config` are the objects edited in place here; the contract copies what it edits.
   const held: Json = {
     ...body,
     ...(isJsonObject(body.output_config) ? { output_config: { ...body.output_config } } : {}),
@@ -89,18 +111,14 @@ export function holdSwappedAnthropicBody(model: ModelRef, body: Json): Json {
   if (!contract?.adaptiveThinking) {
     return held;
   }
-  const ref = `${model.provider}/${model.id}`;
   const shape = curatedRequestShape(model.provider, model.id);
   // Once the contract has held the parameters, the cap and the tool choice, what an adaptive row still refuses is its
-  // thinking: a budget, an off setting it does not have, or an effort off its ladder (request-contract-check.ts). It
-  // is then written as the row takes the level the body asked for; an effort no level names reads as the row's default.
-  let plan: AnthropicThinkingPlan = { kind: "keep" };
-  if (requestViolations(contract, held).length > 0) {
-    const asked = askedLevel(held) ?? contract.effort.default;
-    plan = planAnthropicThinking(clampEffortLevel(asked, contract.effort), contract.effort, shape);
-  }
-  const before = thinkingOf(held);
-  shapeAnthropicPayload(held, { ref, plan, shape, binds: false });
+  // thinking: a budget, an off setting it does not have, an effort off its ladder or above its off setting's ceiling
+  // (request-contract-check.ts).
+  const plan =
+    requestViolations(contract, held).length > 0 ? thinkingPlanFor(body, held, contract.effort, shape) : KEEP;
+  shapeAnthropicPayload(held, { ref: `${model.provider}/${model.id}`, plan, shape, binds: false });
+  const before = thinkingOf(body);
   const after = thinkingOf(held);
   if (after !== before) {
     noteRequestContractHeld(model, [{ field: "thinking", detail: `${before} sent as ${after}` }]);

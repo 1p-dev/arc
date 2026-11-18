@@ -48,8 +48,11 @@ export interface RequestContract {
   maxOutputTokens?: number;
   /** False where the row says the model refuses a forced tool choice. */
   forcedToolChoice: boolean;
-  /** An adaptive Claude row, with its off setting where it has one (`thinkingOff.type`). */
-  adaptiveThinking?: { offType?: ThinkingOffType };
+  /**
+   * An adaptive Claude row, with its off setting where it has one (`thinkingOff.type`) and the highest effort that
+   * setting accepts (`thinkingOff.maxEffort`).
+   */
+  adaptiveThinking?: { offType?: ThinkingOffType; maxEffort?: EffortLevel };
 }
 
 type ContractRow = Pick<CuratedModel, "maxTokens" | "refusedParams" | "forcedToolChoice" | "compat" | "thinkingOff">;
@@ -62,7 +65,14 @@ export function requestContractOf(row: ContractRow, effort: EffortSpec, api: str
     ...(typeof row.maxTokens === "number" && row.maxTokens > 0 ? { maxOutputTokens: row.maxTokens } : {}), // secret-scan-ok: output-token limit
     forcedToolChoice: row.forcedToolChoice !== false,
     ...(row.compat?.anthropicAdaptiveThinking === true
-      ? { adaptiveThinking: row.thinkingOff ? { offType: row.thinkingOff.type } : {} }
+      ? {
+          adaptiveThinking: row.thinkingOff
+            ? {
+                offType: row.thinkingOff.type,
+                ...(row.thinkingOff.maxEffort ? { maxEffort: row.thinkingOff.maxEffort } : {}),
+              }
+            : {},
+        }
       : {}),
   };
 }

@@ -262,6 +262,30 @@ describe("adaptive Claude thinking, as the Anthropic shaper writes it", () => {
     );
     expect(requestViolations(adaptive("disabled"), { thinking: { type: "disabled" } })).toEqual([]);
   });
+
+  it("is a violation as an effort above its off setting's ceiling, at that setting only", () => {
+    const capped = contract("anthropic-messages", { adaptiveThinking: { offType: "disabled", maxEffort: "high" } });
+    expect(
+      requestViolations(capped, { thinking: { type: "disabled" }, output_config: { effort: "max" } }),
+    ).toHaveLength(1);
+    expect(requestViolations(capped, { thinking: { type: "disabled" }, output_config: { effort: "high" } })).toEqual(
+      [],
+    );
+    expect(requestViolations(capped, { thinking: { type: "adaptive" }, output_config: { effort: "max" } })).toEqual([]);
+  });
+
+  it("is a violation as off or adaptive in the effort's place, which are thinking settings, whatever the row lists", () => {
+    const listsBoth = contract("anthropic-messages", {
+      adaptiveThinking: { offType: "disabled" },
+      effort: { levels: ["off", "low", "high", "adaptive"], native: "adaptive", default: "high" },
+    });
+    for (const effort of ["off", "adaptive"]) {
+      expect(
+        requestViolations(listsBoth, { thinking: { type: "adaptive" }, output_config: { effort } }),
+        effort,
+      ).toHaveLength(1);
+    }
+  });
 });
 
 describe("the contract a request is held to (curatedRequestContract)", () => {

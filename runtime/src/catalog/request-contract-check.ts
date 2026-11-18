@@ -10,8 +10,8 @@
 //
 // Pure, like the contract, so the gate loads it as the runtime does.
 
-import type { CuratedModel, EffortSpec } from "./catalogue-format.js";
-import { isEffortAdjustable } from "./effort-ladder.js";
+import { type CuratedModel, EFFORT_LEVEL_ORDER, type EffortLevel, type EffortSpec } from "./catalogue-format.js";
+import { isEffortAdjustable, isEffortRung } from "./effort-ladder.js";
 import {
   GOOGLE_THINKING_LEVEL_PATH,
   holdRequest,
@@ -65,9 +65,20 @@ function adaptiveThinkingViolations(contract: RequestContract, request: Json): s
     );
   }
   const effort = valueAt(request, ["output_config", "effort"]);
-  if (effort !== undefined && !(contract.effort.levels as readonly unknown[]).includes(effort)) {
+  // `off` and `adaptive` are thinking settings, never an effort value, whatever the row lists.
+  if (
+    effort !== undefined &&
+    !((contract.effort.levels as readonly unknown[]).includes(effort) && isEffortRung(effort as EffortLevel))
+  ) {
     found.push(
       `effort ${JSON.stringify(effort)}, which is not on the row's levels (${contract.effort.levels.join(", ")})`,
+    );
+  }
+  const maxEffort = contract.adaptiveThinking?.maxEffort;
+  const rank = (level: unknown) => EFFORT_LEVEL_ORDER.indexOf(level as EffortLevel);
+  if (type !== undefined && type === offType && maxEffort && rank(effort) > rank(maxEffort)) {
+    found.push(
+      `effort ${JSON.stringify(effort)} with thinking ${String(type)}, above the highest its off setting accepts (${maxEffort})`,
     );
   }
   return found;

@@ -124,28 +124,31 @@ describe("a body built for another model is held to the row it is served as", ()
     expect(body).toEqual(before);
   });
 
-  it("puts an effort the row does not list on its ladder", async () => {
+  it("puts an effort the row does not list on its ladder, keeping the thinking it came with or its absence", async () => {
     const row = fixtureModel("post-47-wide");
     const levels = row.row.effort?.levels ?? [];
+    const spec = row.row.effort;
+    expect(spec).toBeDefined();
     for (const effort of ["xhigh", "max"] as const) {
       expect(levels).not.toContain(effort);
-      const body = {
-        model: row.id,
-        max_tokens: 8_000,
-        thinking: { type: "adaptive" },
-        output_config: { effort },
-        messages,
-      };
-
-      const held = await hold(row, body);
-
-      expect(refused(row, held)).toEqual([]);
-      const spec = row.row.effort;
-      expect(spec).toBeDefined();
       const expected = spec ? clampEffortLevel(effort, spec) : undefined;
       expect(levels).toContain(expected);
-      expect(held.output_config).toEqual({ effort: expected });
-      expect(body.output_config).toEqual({ effort });
+      for (const thinking of [{ type: "adaptive", display: "omitted" }, undefined]) {
+        const body = {
+          model: row.id,
+          max_tokens: 8_000,
+          output_config: { effort },
+          messages,
+          ...(thinking ? { thinking } : {}),
+        };
+
+        const held = await hold(row, body);
+
+        expect(refused(row, held)).toEqual([]);
+        expect(held.output_config).toEqual({ effort: expected });
+        expect(held.thinking).toBe(thinking);
+        expect(body.output_config).toEqual({ effort });
+      }
     }
     expect(logger.info).toHaveBeenCalledWith(
       expect.stringMatching(/evt=request-contract-held .*field=thinking .*model=player-one-fixture-l22\/post-47-wide/),
@@ -180,6 +183,27 @@ describe("a body built for another model is held to the row it is served as", ()
     expect(refused(row, held)).toEqual([]);
     expect(held.thinking).toEqual({ type: "adaptive", display: "summarized" });
     expect(held.output_config).toEqual({ effort: row.row.effort?.levels[0] });
+  });
+
+  it("holds an off setting's effort to the highest that setting accepts, on the row's own off setting", async () => {
+    const row = fixtureModel("shape-between");
+    const off = row.row.thinkingOff;
+    expect(off?.maxEffort).toBeDefined();
+    expect(off?.type).not.toBe("disabled");
+    // The row's own off setting above its ceiling, and another off setting at the ceiling: both run at the ceiling.
+    for (const [type, effort] of [
+      [off?.type, "xhigh"],
+      ["disabled", off?.maxEffort],
+    ] as const) {
+      const body = { model: row.id, max_tokens: 4_000, thinking: { type }, output_config: { effort }, messages };
+      expect(refused(row, body).length).toBeGreaterThan(0);
+
+      const held = await hold(row, body);
+
+      expect(refused(row, held)).toEqual([]);
+      expect(held.thinking).toEqual({ type: off?.type });
+      expect(held.output_config).toEqual({ effort: off?.maxEffort });
+    }
   });
 
   it("leaves thinking the row takes as it was built, and relaxes only what the row refuses", async () => {
@@ -235,7 +259,9 @@ function makeReq(raw: string): IncomingMessage {
   return req;
 }
 
-function makeRes(): ServerResponse & { settled: Promise<void>; headerMap: Map<string, unknown> } {
+type FakeRes = ServerResponse & { settled: Promise<void>; headerMap: Map<string, unknown> };
+
+function makeRes(): FakeRes {
   const headerMap = new Map<string, unknown>();
   let finish!: () => void;
   const settled = new Promise<void>((resolve) => {
@@ -243,20 +269,24 @@ function makeRes(): ServerResponse & { settled: Promise<void>; headerMap: Map<st
   });
   const writable = new Writable({ write: (_chunk, _enc, cb) => cb() });
   writable.once("finish", finish);
-  const res = writable as unknown as ServerResponse & { settled: Promise<void>; headerMap: Map<string, unknown> };
+  const res = writable as unknown as FakeRes;
   res.statusCode = 200;
   res.settled = settled;
   res.headerMap = headerMap;
   res.setHeader = ((name: string, value: unknown) => {
     headerMap.set(name.toLowerCase(), value);
     return res;
-  }) as unknown as ServerResponse["setHeader"];
+  }) as unknown as FakeRes["setHeader"];
   Object.defineProperty(res, "headersSent", { get: () => false });
   return res;
 }
 
 /** Forwards `raw` through the strict endpoint as `keyId` and returns the body the upstream received. */
-async function forward(raw: string, keyId?: string): Promise<{ sent: string; status: number }> {
+async function forward(
+  raw: string,
+  keyId?: string,
+  route: "messages" | "count" = "messages",
+): Promise<{ sent: string; status: number }> {
   const sent: string[] = [];
   vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
     sent.push(typeof init.body === "string" ? init.body : "");
@@ -270,11 +300,13 @@ async function forward(raw: string, keyId?: string): Promise<{ sent: string; sta
       })(),
     } as unknown as Response);
   });
-  const { handleProtocolProxyAnthropicForwardRequest } = await import("./protocol-proxy-anthropic-strict.js");
+  const strict = await import("./protocol-proxy-anthropic-strict.js");
+  const handle =
+    route === "count"
+      ? strict.handleProtocolProxyAnthropicCountTokensRequest
+      : strict.handleProtocolProxyAnthropicForwardRequest;
   const res = makeRes();
-  await handleProtocolProxyAnthropicForwardRequest(makeReq(raw), res, {
-    ...(keyId ? { apiKey: { id: keyId, name: "harness" } } : {}),
-  });
+  await handle(makeReq(raw), res, keyId ? { apiKey: { id: keyId, name: "harness" } } : {});
   await res.settled;
   return { sent: sent[0] ?? "", status: res.statusCode };
 }
@@ -310,14 +342,21 @@ describe("the strict endpoint holds a body to its row on a swap, and only then",
   });
 
   it("holds the body of a harness served its session's model in place of one the endpoint does not serve", async () => {
-    const { sent, status } = await forward(budgetBody("fixture-model-the-endpoint-does-not-serve"), HARNESS_KEY);
+    // The counting route carries the same body, so it is held the same way.
+    for (const route of ["messages", "count"] as const) {
+      const { sent, status } = await forward(
+        budgetBody("fixture-model-the-endpoint-does-not-serve"),
+        HARNESS_KEY,
+        route,
+      );
 
-    expect(status).toBe(200);
-    const body = JSON.parse(sent) as Record<string, unknown>;
-    expect(body.model).toBe(always().id);
-    expect(refused(always(), body)).toEqual([]);
-    expect(body.thinking).toEqual({ type: "adaptive", display: "summarized" });
-    expect(body).not.toHaveProperty("temperature");
+      expect(status).toBe(200);
+      const body = JSON.parse(sent) as Record<string, unknown>;
+      expect(body.model).toBe(always().id);
+      expect(refused(always(), body)).toEqual([]);
+      expect(body.thinking).toEqual({ type: "adaptive", display: "summarized" });
+      expect(body).not.toHaveProperty("temperature");
+    }
   });
 
   it("forwards a request served as named byte for byte, a harness's or anyone's, whatever the row refuses", async () => {
@@ -325,6 +364,7 @@ describe("the strict endpoint holds a body to its row on a swap, and only then",
     expect(refused(always(), JSON.parse(raw))).not.toEqual([]);
 
     expect((await forward(raw, HARNESS_KEY)).sent).toBe(raw);
+    expect((await forward(raw, HARNESS_KEY, "count")).sent).toBe(raw);
     expect((await forward(raw, "ak_someone_else")).sent).toBe(raw);
     expect((await forward(raw)).sent).toBe(raw);
   });

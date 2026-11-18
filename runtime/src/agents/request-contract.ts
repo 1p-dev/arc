@@ -26,7 +26,8 @@ import { type ContractChange, holdOptions, holdRequest, type RequestContract } f
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js";
 
-type ModelRef = Pick<Model<Api>, "api" | "provider" | "id">;
+/** A model as the contract reads it: its row is found by provider and id, its wire by api. */
+export type ModelRef = Pick<Model<Api>, "api" | "provider" | "id">;
 
 let contractLog: TaggedLogger | undefined;
 /** One line per model and field for the life of the process. */
