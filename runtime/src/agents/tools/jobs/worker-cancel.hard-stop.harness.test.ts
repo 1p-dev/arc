@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { scaleTestTimeout } from "../../../../test/helpers/timeout-scale.js";
 
 /**
@@ -82,6 +82,12 @@ const agentDir = path.join(process.env.PLAYER_ONE_STATE_DIR, "agents", AGENT_ID)
 const sessionsDir = path.join(agentDir, "sessions");
 const storePath = path.join(sessionsDir, "sessions.json");
 const CASE_BUDGET_MS = scaleTestTimeout(240_000);
+/**
+ * The setup pays the process's first turn, which loads every provider plugin
+ * from source through jiti: 113 s of CPU alone on a 3.5-CPU runner, and about
+ * 150 s on a loaded one.
+ */
+const SETUP_BUDGET_MS = scaleTestTimeout(300_000);
 /** A cut run lets go in well under this; the turn it replaces took 99 seconds to end. */
 const STOP_BUDGET_MS = scaleTestTimeout(10_000);
 const config = {
@@ -142,10 +148,11 @@ async function postScenario(sessionKey: string, steps: unknown[]): Promise<void>
   expect(response.ok).toBe(true);
 }
 
-type Worker = { sessionKey: string; sessionId: string; sessionFile: string; taskId: string };
+type Session = { sessionKey: string; sessionId: string; sessionFile: string };
+type Worker = Session & { taskId: string };
 
 /** One turn of the worker's session in the embedded runner, as the harness tests run one. */
-function runWorkerTurn(worker: Worker, runId: string) {
+function runWorkerTurn(worker: Session, runId: string, abortSignal?: AbortSignal) {
   return runEmbeddedPiAgent({
     sessionId: worker.sessionId,
     sessionKey: worker.sessionKey,
@@ -162,6 +169,7 @@ function runWorkerTurn(worker: Worker, runId: string) {
     inputProvenance: { kind: "inter_session", sourceSessionKey: COORDINATOR, sourceTool: "task_spawn_worker" },
     timeoutMs: scaleTestTimeout(180_000),
     runId,
+    abortSignal,
   });
 }
 
@@ -175,18 +183,24 @@ function runEvidence(worker: Worker): string {
   return `\nrequests: ${captures.length}\ntools offered: ${offered}\ntranscript tail: ${transcript}`;
 }
 
-/** A worker session with a claimed task, as `task_spawn_worker` leaves them. */
-async function arrangeWorker(name: string): Promise<Worker> {
+/** A subagent session of the coordinator's, with no task. */
+async function arrangeSession(name: string): Promise<Session> {
   const sessionKey = `agent:${AGENT_ID}:subagent:${name}`;
   const sessionId = `00000000-0000-4000-8000-${Buffer.from(name).toString("hex").slice(0, 12).padEnd(12, "0")}`;
   const sessionFile = path.join(sessionsDir, `${sessionId}.jsonl`);
-  const taskId = `task-${name}`;
   await SessionStore.upsert(storePath, sessionKey, {
     sessionId,
     sessionFile,
     updatedAt: Date.now(),
     spawnedBy: COORDINATOR,
   });
+  return { sessionKey, sessionId, sessionFile };
+}
+
+/** A worker session with a claimed task, as `task_spawn_worker` leaves them. */
+async function arrangeWorker(name: string): Promise<Worker> {
+  const { sessionKey, sessionId, sessionFile } = await arrangeSession(name);
+  const taskId = `task-${name}`;
   const now = new Date().toISOString();
   getOrchestrationDb()
     .prepare(
@@ -290,7 +304,19 @@ describe("worker_cancel stops the worker at once", () => {
       `INSERT INTO runs (id, jobId, instruction, createdAt, status, "order", coordinatorSessionKey)
        VALUES (?, ?, 'go', ?, 'active', 0, ?)`,
     ).run(RUN, JOB, now, COORDINATOR);
-  }, CASE_BUDGET_MS);
+
+    // One turn of a session that is no worker, so the cases do not pay the
+    // process's cold start. Its model resolution loads every provider plugin
+    // from source, and that took 70 to 150 s on the runners, all of it before
+    // the first request. Inside the first case it ran out the wait for the
+    // worker's command on loaded runners ("requests: 0", 17 Nov); every later
+    // turn reuses the loaded plugins and reaches the model in under a second.
+    const warmUp = await arrangeSession("warm-up");
+    await postScenario(warmUp.sessionKey, [{ type: "text", text: "warm" }]);
+    const warmed = await runWorkerTurn(warmUp, "worker-cancel-warm-up-run");
+    expect(warmed.meta.error ?? null).toBeNull();
+    expect(testHarnessServerState()?.getCaptures(warmUp.sessionKey)).toHaveLength(1);
+  }, SETUP_BUDGET_MS);
 
   afterAll(async () => {
     releaseStopper?.();
@@ -324,12 +350,21 @@ describe("worker_cancel stops the worker at once", () => {
       ]);
 
       let endedAt: number | undefined;
-      const run = runWorkerTurn(worker, "worker-cancel-hard-stop-run").then(
-        () => {
+      let runOutcome = "still running";
+      // A red case must not leave its run going: the next case's turn waits
+      // behind it on the run lane, and its command sleeps for two minutes.
+      const leftRunning = new AbortController();
+      onTestFinished(() => {
+        leftRunning.abort();
+      });
+      const run = runWorkerTurn(worker, "worker-cancel-hard-stop-run", leftRunning.signal).then(
+        (result) => {
           endedAt = Date.now();
+          runOutcome = result.meta.error ? `ended with ${JSON.stringify(result.meta.error)}` : "ended";
         },
-        () => {
+        (error: unknown) => {
           endedAt = Date.now();
+          runOutcome = `threw ${String(error)}`;
         },
       );
 
@@ -338,10 +373,16 @@ describe("worker_cancel stops the worker at once", () => {
         "the worker's command to start",
         () => {
           const pid = fs.existsSync(pidFile) ? Number(fs.readFileSync(pidFile, "utf8").trim()) : Number.NaN;
-          return Number.isInteger(pid) && pid > 0 ? pid : undefined;
+          if (Number.isInteger(pid) && pid > 0) {
+            return pid;
+          }
+          if (endedAt !== undefined) {
+            throw new Error(`the worker's run ${runOutcome} before its command started${runEvidence(worker)}`);
+          }
+          return undefined;
         },
         scaleTestTimeout(120_000),
-        () => runEvidence(worker),
+        () => `\nrun: ${runOutcome}${runEvidence(worker)}`,
       );
       expect(isPidAlive(sleeperPid)).toBe(true);
       expect(isEmbeddedPiRunActive(worker.sessionId)).toBe(true);
