@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { normalizePlatformId } from "../gateway/node-command-policy.js";
 import { normalizeDeviceAuthScopes } from "../shared/device-auth.js";
 import {
@@ -11,10 +11,11 @@ import {
 } from "../shared/device-name.js";
 import { resolveMissingRequestedScope, roleScopesAllow } from "../shared/operator-scope-compat.js";
 import { deriveDeviceIdFromPublicKey, normalizeDevicePublicKeyBase64Url } from "./device-identity.js";
-import { loadJsonFile, writeTextFileAtomicSync } from "./json-file.js";
+import { writeTextFileAtomicSync } from "./json-file.js";
 import {
   compareDevicesInUse,
   deviceGivingNameTo,
+  isDeviceNameGivenByHand,
   isDeviceNameMovable,
   type PairedDeviceRename,
   planDeviceNamesInUse,
@@ -146,7 +147,9 @@ export type PairedDevice = {
    * is the operator's own name for the device, or the numbered one this store
    * gave a device whose name another paired device already showed
    * (`Brave on Windows (2)`, operator ruling 2026-11-17), so no two paired
-   * devices ever show the same name.
+   * devices show the same name. Which of them keeps the plain name is
+   * `paired-device-names.ts`'s rule (operator ruling 2026-11-18); two names
+   * given by hand under an older build stand even where they clash.
    *
    * One to `DEVICE_LABEL_MAX_CHARS` characters after trimming. Absent rather
    * than empty: clearing the label restores the machine's own name, numbered
@@ -241,6 +244,37 @@ function withUniqueName(
  */
 function numbersMachineName(device: PairedDevice): true | undefined {
   return device.label && !device.labelNumbered ? undefined : true;
+}
+
+/**
+ * The device under its machine's own name, when it may have that name now: no
+ * other device shows it, or the one showing it gives way (`deviceGivingNameTo`)
+ * and is numbered here, in `state`. Undefined when the name stays where it is.
+ *
+ * For a device pairing now and one connecting now, because the device in use
+ * keeps the plain name (operator ruling 2026-11-18).
+ */
+function withPlainNameIfFree(
+  state: DevicePairingStateFile,
+  device: PairedDevice,
+  connectedDeviceIds: ReadonlySet<string> | undefined,
+): PairedDevice | undefined {
+  const plain: PairedDevice = { ...device, label: undefined, labelNumbered: undefined };
+  const others = Object.values(state.pairedByDeviceId).filter((other) => other.deviceId !== device.deviceId);
+  const now = Date.now();
+  const holder = deviceGivingNameTo(plain, others, {
+    connectedDeviceIds,
+    isStale: (candidate) => isPairedDeviceStale({ device: candidate, connected: false, now }),
+  });
+  if (holder) {
+    const unnamed: PairedDevice = { ...holder, label: undefined, labelNumbered: undefined };
+    const rest = others.filter((other) => other.deviceId !== holder.deviceId);
+    const label = uniqueDeviceLabel(unnamed, [...rest, plain], DEVICE_LABEL_MAX_CHARS);
+    state.pairedByDeviceId[holder.deviceId] = label ? { ...unnamed, label, labelNumbered: true } : unnamed;
+    return plain;
+  }
+  const name = plain.displayName?.trim();
+  return name && !deviceNameTakenBy(name, others, device.deviceId) ? plain : undefined;
 }
 
 /**
@@ -1102,24 +1136,15 @@ export async function approveDevicePairing(
     if (!device.label && carried) {
       device.label = carried.label;
     }
-    // After the replaced rows have gone, so a reinstall's old row holds no name against it.
-    const others = Object.values(state.pairedByDeviceId);
-    const givesWay = existing ? undefined : deviceGivingNameTo(device, others, options?.connectedDeviceIds);
-    let named: PairedDevice;
-    if (givesWay) {
-      // The device in use keeps the plain name, and the one it came from is
-      // numbered (operator ruling 2026-11-18).
-      named = { ...device, label: undefined, labelNumbered: undefined };
-      const unnamed: PairedDevice = { ...givesWay, label: undefined, labelNumbered: undefined };
-      const rest = others.filter((other) => other.deviceId !== givesWay.deviceId);
-      state.pairedByDeviceId[givesWay.deviceId] = {
-        ...unnamed,
-        label: uniqueDeviceLabel(unnamed, [...rest, named], DEVICE_LABEL_MAX_CHARS),
-        labelNumbered: true,
-      };
-    } else {
-      named = withUniqueName(device, existing?.displayName, others);
-    }
+    // After the replaced rows have gone, so a reinstall's old row holds no name
+    // against it. A new pairing is the device in use, so it takes its machine's
+    // own name where it may (operator ruling 2026-11-18); a re-approval keeps
+    // the name the device has.
+    const plainNamed =
+      !existing && isDeviceNameMovable(device)
+        ? withPlainNameIfFree(state, device, options?.connectedDeviceIds)
+        : undefined;
+    const named = plainNamed ?? withUniqueName(device, existing?.displayName, Object.values(state.pairedByDeviceId));
     state.pairedByDeviceId[named.deviceId] = named;
     await persistState(state, baseDir);
     return { status: "approved", requestId, device: named, replaced };
@@ -1238,7 +1263,7 @@ export async function ensureUniquePairedDeviceNames(
   params: { protectedDeviceIds?: Iterable<string>; baseDir?: string } = {},
 ): Promise<{ renamed: string[] }> {
   const protectedIds = new Set([...(params.protectedDeviceIds ?? [])].map((id) => normalizeDeviceId(id)));
-  const movable = (device: PairedDevice) => !protectedIds.has(device.deviceId) && isDeviceNameMovable(device);
+  const movable = (device: PairedDevice) => !protectedIds.has(device.deviceId) && !isDeviceNameGivenByHand(device);
   return await withLock(async () => {
     const state = await loadState(params.baseDir);
     // The names that cannot move first, then the device in use: each device
@@ -1298,7 +1323,14 @@ export function namePairedDevicesInUseSync(params: { write: boolean; baseDir?: s
   if (!existsSync(pairedPath)) {
     return { status: "read", renames: [] };
   }
-  const paired = loadJsonFile(pairedPath);
+  let paired: unknown;
+  try {
+    const text = readFileSync(pairedPath, "utf8");
+    // An empty file is an empty store, as the store's own reader takes it.
+    paired = text.trim() ? JSON.parse(text) : {};
+  } catch {
+    return { status: "unreadable" };
+  }
   if (!paired || typeof paired !== "object" || Array.isArray(paired)) {
     return { status: "unreadable" };
   }
@@ -1329,6 +1361,7 @@ export async function markDevicePairingConnected(
   deviceId: string,
   atMs?: number,
   baseDir?: string,
+  options: { connectedDeviceIds?: ReadonlySet<string> } = {},
 ): Promise<PairedDevice | null> {
   return await withLock(async () => {
     const state = await loadState(baseDir);
@@ -1337,7 +1370,16 @@ export async function markDevicePairingConnected(
     if (!existing) {
       return null;
     }
-    const device: PairedDevice = { ...existing, lastConnectedAtMs: atMs ?? Date.now() };
+    const stamped: PairedDevice = { ...existing, lastConnectedAtMs: atMs ?? Date.now() };
+    // A device showing a number this store gave takes its machine's own name
+    // back once no other device shows it, or once the one showing it is stale
+    // or the same machine: the device in use keeps the plain name (operator
+    // ruling 2026-11-18), and two live devices never swap.
+    const plainNamed =
+      stamped.labelNumbered && isDeviceNameMovable(stamped)
+        ? withPlainNameIfFree(state, stamped, options.connectedDeviceIds)
+        : undefined;
+    const device = plainNamed ?? stamped;
     state.pairedByDeviceId[normalized] = device;
     await persistState(state, baseDir);
     return device;

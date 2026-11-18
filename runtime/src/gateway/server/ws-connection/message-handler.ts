@@ -1071,8 +1071,13 @@ export function attachGatewayWsMessageHandler(params: {
         // otherwise answer about an OFFLINE computer -- when was it last here --
         // and hands back the record, whose label is the name every surface shows
         // for this computer. Silent for an unpaired connection: there is no
-        // record to stamp.
-        const connectedDeviceRecord = device ? await markDevicePairingConnected(device.id) : null;
+        // record to stamp. The connected set lets a numbered device take its
+        // machine's own name back from a row that is not here.
+        const connectedDeviceRecord = device
+          ? await markDevicePairingConnected(device.id, undefined, undefined, {
+              connectedDeviceIds: buildRequestContext().listConnectedDeviceIds(),
+            })
+          : null;
 
         if (role === "node") {
           const cfg = loadConfig();

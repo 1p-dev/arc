@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type NamedPairedDevice, planDeviceNamesInUse } from "./paired-device-names.js";
+import { deviceGivingNameTo, type NamedPairedDevice, planDeviceNamesInUse } from "./paired-device-names.js";
 
 /**
  * The device in use keeps the plain name and the duplicates nobody uses take
@@ -122,5 +122,37 @@ describe("the names the one-time pass gives", () => {
     });
 
     expect(planDeviceNamesInUse(named)).toEqual([]);
+  });
+});
+
+describe("the device that gives its name to one pairing or connecting now", () => {
+  const STALE = new Set(["stale"]);
+  const giving = (device: NamedPairedDevice, holder: NamedPairedDevice, connected?: string[]) =>
+    deviceGivingNameTo(device, [holder], {
+      connectedDeviceIds: connected ? new Set(connected) : undefined,
+      isStale: (candidate) => STALE.has(candidate.deviceId),
+    })?.deviceId;
+  const newPc = device("new", "PC", { role: "node", machineId: "m1" });
+
+  it("is a stale device, or a dead row of the same machine, that is not connected", () => {
+    expect(giving(newPc, device("stale", "PC", { role: "node" }), [])).toBe("stale");
+    expect(giving(newPc, device("same", "PC", { role: "node", machineId: "m1" }), [])).toBe("same");
+  });
+
+  it("is never a second computer seen lately, a connected one, or one whose connection is unknown", () => {
+    expect(giving(newPc, device("asleep", "PC", { role: "node", machineId: "m2" }), [])).toBeUndefined();
+    expect(giving(newPc, device("stale", "PC", { role: "node" }), ["stale"])).toBeUndefined();
+    expect(giving(newPc, device("stale", "PC", { role: "node" }))).toBeUndefined();
+  });
+
+  it("is a browser sign-in for a Sidekick device, connected or not, and never the other way", () => {
+    expect(giving(newPc, device("sign-in", "PC"), ["sign-in"])).toBe("sign-in");
+    expect(giving(device("sign-in", "PC"), device("stale", "PC", { role: "node" }), [])).toBeUndefined();
+  });
+
+  // "PC (2)" and "PC-2" are one name to `node`, but not one machine's name.
+  it("is never a device whose own machine name only keys the same", () => {
+    const numbered = device("stale", "PC", { role: "node", label: "PC (2)", labelNumbered: true });
+    expect(giving(device("new", "PC-2", { role: "node" }), numbered, [])).toBeUndefined();
   });
 });

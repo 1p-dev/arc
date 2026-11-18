@@ -26,6 +26,7 @@ import {
   STALE_AFTER_DAYS,
   updatePairedDeviceMetadata,
   verifyDeviceToken,
+  type ApproveDevicePairingOptions,
   type PairedDevice,
   type RotateDeviceTokenResult,
 } from "./device-pairing.js";
@@ -1449,7 +1450,9 @@ describe("a forgotten device that comes back", () => {
  * No two paired devices show one name, so the name on a standing line is always
  * enough to name a browser with `node` (operator ruling 2026-11-17), and the
  * device in use keeps the plain one while duplicates nobody uses take the
- * numbers (operator ruling 2026-11-18). A name given by hand is never renamed.
+ * numbers (operator ruling 2026-11-18). A name moves only off a device that is
+ * not connected and is stale or the same machine, so two live computers never
+ * swap names, and a name given by hand is never renamed.
  */
 describe("paired devices have names of their own", () => {
   async function pairBrowser(
@@ -1485,6 +1488,9 @@ describe("paired devices have names of their own", () => {
     return Object.fromEntries(list.paired.map((device) => [device.deviceId, device.label ?? device.displayName]));
   }
 
+  const DAY = 24 * 60 * 60 * 1000;
+  const connected = (...ids: string[]) => ({ connectedDeviceIds: new Set(ids) });
+
   async function writePaired(baseDir: string, rows: Record<string, PairedDevice>) {
     const { pairedPath } = resolvePairingPaths(baseDir, "devices");
     await mkdir(dirname(pairedPath), { recursive: true });
@@ -1492,20 +1498,34 @@ describe("paired devices have names of their own", () => {
     return pairedPath;
   }
 
-  test("a device pairing under a name another shows takes it, and the one it came from is numbered", async () => {
+  test("a device pairing under a name a stale device shows takes it, and the stale one is numbered", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await pairBrowser(baseDir, "brave-1");
-    const second = await pairBrowser(baseDir, "brave-2");
-    const third = await pairBrowser(baseDir, "brave-3", "brave on windows");
+    await markDevicePairingConnected("brave-1", Date.now() - (STALE_AFTER_DAYS + 1) * DAY, baseDir);
+
+    const second = await pairBrowser(baseDir, "brave-2", "Brave on Windows", { connected: [] });
 
     expect(second.label).toBeUndefined();
-    expect(third.label).toBeUndefined();
-    expect(await shownNames(baseDir)).toEqual({
-      "brave-1": "Brave on Windows (2)",
-      "brave-2": "Brave on Windows (3)",
-      "brave-3": "brave on windows",
-    });
+    expect(await shownNames(baseDir)).toEqual({ "brave-1": "Brave on Windows (2)", "brave-2": "Brave on Windows" });
     expect((await getPairedDevice("brave-1", baseDir))?.labelNumbered).toBe(true);
+  });
+
+  // A second computer that is asleep is not a dead row: moving its name would
+  // send what an agent meant for one computer to the other.
+  test("a device pairing beside one seen lately, or with no connection table, is numbered", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairBrowser(baseDir, "brave-1");
+    await markDevicePairingConnected("brave-1", Date.now() - DAY, baseDir);
+
+    await pairBrowser(baseDir, "brave-2", "Brave on Windows", { connected: [] });
+    await markDevicePairingConnected("brave-1", Date.now() - (STALE_AFTER_DAYS + 1) * DAY, baseDir);
+    await pairBrowser(baseDir, "brave-3", "brave on windows");
+
+    expect(await shownNames(baseDir)).toEqual({
+      "brave-1": "Brave on Windows",
+      "brave-2": "Brave on Windows (2)",
+      "brave-3": "brave on windows (3)",
+    });
   });
 
   test("a device connected right now keeps its name, and the one pairing is numbered", async () => {
@@ -1525,7 +1545,7 @@ describe("paired devices have names of their own", () => {
     await pairBrowser(baseDir, "sign-in", "Brave on Windows", { role: "operator" });
 
     await pairBrowser(baseDir, "extension", "Brave on Windows", { connected: ["sign-in"] });
-    await pairBrowser(baseDir, "sign-in-2", "Brave on Windows", { role: "operator" });
+    await pairBrowser(baseDir, "sign-in-2", "Brave on Windows", { role: "operator", connected: [] });
 
     expect(await shownNames(baseDir)).toEqual({
       "sign-in": "Brave on Windows (2)",
@@ -1562,7 +1582,7 @@ describe("paired devices have names of their own", () => {
     });
   });
 
-  test("a name once given stays: forgetting the device in use renames nobody", async () => {
+  test("forgetting a device renames nobody, and the next connect of its twin takes the free name", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await pairBrowser(baseDir, "brave-1");
     await pairBrowser(baseDir, "brave-2", "Brave on Windows", { connected: ["brave-1"] });
@@ -1570,21 +1590,47 @@ describe("paired devices have names of their own", () => {
     await removePairedDevice("brave-1", baseDir, { revoke: false });
 
     expect(await shownNames(baseDir)).toEqual({ "brave-2": "Brave on Windows (2)" });
-    // And a reconnect of the second, still calling itself "Brave on Windows",
-    // does not take the first one's name back either.
+    // A reconnect's metadata, still calling itself "Brave on Windows", renames nothing either.
     await updatePairedDeviceMetadata("brave-2", { displayName: "Brave on Windows" }, baseDir);
     expect(await shownNames(baseDir)).toEqual({ "brave-2": "Brave on Windows (2)" });
+
+    const record = await markDevicePairingConnected("brave-2", undefined, baseDir, connected("brave-2"));
+
+    expect(record?.label).toBeUndefined();
+    expect(await shownNames(baseDir)).toEqual({ "brave-2": "Brave on Windows" });
+  });
+
+  test("a numbered device takes its machine's name at a connect from a stale device, never from a live one", async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
+    await pairBrowser(baseDir, "brave-1");
+    await pairBrowser(baseDir, "brave-2");
+    await markDevicePairingConnected("brave-1", Date.now() - DAY, baseDir);
+
+    await markDevicePairingConnected("brave-2", undefined, baseDir, connected("brave-2"));
+    expect(await shownNames(baseDir)).toEqual({ "brave-1": "Brave on Windows", "brave-2": "Brave on Windows (2)" });
+
+    // Unseen for longer than the stale mark, but connected all along.
+    await markDevicePairingConnected("brave-1", Date.now() - (STALE_AFTER_DAYS + 1) * DAY, baseDir);
+    await markDevicePairingConnected("brave-2", undefined, baseDir, connected("brave-1", "brave-2"));
+    expect(await shownNames(baseDir)).toEqual({ "brave-1": "Brave on Windows", "brave-2": "Brave on Windows (2)" });
+
+    const record = await markDevicePairingConnected("brave-2", undefined, baseDir, connected("brave-2"));
+
+    expect(record).toMatchObject({ deviceId: "brave-2" });
+    expect(record?.label).toBeUndefined();
+    expect(await shownNames(baseDir)).toEqual({ "brave-1": "Brave on Windows (2)", "brave-2": "Brave on Windows" });
   });
 
   test("a re-approval keeps the name the device has", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
     await pairBrowser(baseDir, "brave-1");
     await pairBrowser(baseDir, "brave-2");
+    await markDevicePairingConnected("brave-1", Date.now() - (STALE_AFTER_DAYS + 1) * DAY, baseDir);
 
-    const again = await pairBrowser(baseDir, "brave-1");
+    const again = await pairBrowser(baseDir, "brave-2", "Brave on Windows", { connected: [] });
 
     expect(again.label).toBe("Brave on Windows (2)");
-    expect(await shownNames(baseDir)).toEqual({ "brave-1": "Brave on Windows (2)", "brave-2": "Brave on Windows" });
+    expect(await shownNames(baseDir)).toEqual({ "brave-1": "Brave on Windows", "brave-2": "Brave on Windows (2)" });
   });
 
   test("numbers a device whose reconnect reports a name another device shows", async () => {
@@ -1647,33 +1693,34 @@ describe("paired devices have names of their own", () => {
     });
   });
 
-  test("a reinstall takes its old row's name given by hand, and the plain name over a number the store gave", async () => {
+  test("a reinstall takes its old row's name given by hand, and never a number the store gave it", async () => {
     const baseDir = await mkdtemp(join(tmpdir(), "player-one-device-pairing-"));
-    const pair = async (deviceId: string, machineId: string) => {
+    const pair = async (deviceId: string, machineId: string, options: ApproveDevicePairingOptions) => {
       const request = await requestDevicePairing(
         { deviceId, publicKey: `${deviceId}-key`, displayName: "host.example.com", machineId, role: "node", scopes: [] },
         baseDir,
       );
-      const approved = await approveDevicePairing(request.request.requestId, {}, baseDir);
+      const approved = await approveDevicePairing(request.request.requestId, options, baseDir);
       return approved?.status === "approved" ? approved.device : undefined;
     };
-    await pair("pc-old", "e".repeat(64));
-    await pair("laptop", "f".repeat(64));
-    await setPairedDeviceLabel("laptop", "Laptop", baseDir);
-    await pair("other-pc", "d".repeat(64));
-
-    // The reinstall of the PC: its old row is retired and showed "host.example.com (2)".
-    expect((await shownNames(baseDir))["pc-old"]).toBe("host.example.com (2)");
-    const pc = await pair("pc-new", "e".repeat(64));
-    const laptop = await pair("laptop-new", "f".repeat(64));
-
-    expect(pc?.label).toBeUndefined();
-    expect(laptop?.label).toBe("Laptop");
+    await pair("studio", "e".repeat(64), {});
+    await setPairedDeviceLabel("studio", "Studio", baseDir);
+    await pair("pc", "f".repeat(64), {});
+    // The same PC approved as a new device beside its old row, which is not
+    // here: the same machine, so the new row takes the name.
+    await pair("pc-again", "f".repeat(64), { replace: false, connectedDeviceIds: new Set() });
     expect(await shownNames(baseDir)).toEqual({
-      "other-pc": "host.example.com (2)",
-      "pc-new": "host.example.com",
-      "laptop-new": "Laptop",
+      studio: "Studio",
+      pc: "host.example.com (2)",
+      "pc-again": "host.example.com",
     });
+
+    const studio = await pair("studio-new", "e".repeat(64), {});
+    const pc = await pair("pc-new", "f".repeat(64), {});
+
+    expect(studio?.label).toBe("Studio");
+    expect(pc?.label).toBeUndefined();
+    expect(await shownNames(baseDir)).toEqual({ "studio-new": "Studio", "pc-new": "host.example.com" });
   });
 
   test("at boot, gives an installation's existing twins names of their own, the device in use first", async () => {

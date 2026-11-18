@@ -1,6 +1,11 @@
 import { GATEWAY_CLIENT_IDS } from "../gateway/protocol/client-info.js";
 import type { GatewayRole } from "../gateway/role-policy.js";
-import { DEVICE_LABEL_MAX_CHARS, deviceNameKey, numberedDeviceName, resolveShownDeviceName } from "../shared/device-name.js";
+import {
+  DEVICE_LABEL_MAX_CHARS,
+  deviceNameKey,
+  numberedDeviceName,
+  resolveShownDeviceName,
+} from "../shared/device-name.js";
 
 /**
  * Which paired device keeps a name that several of them would show.
@@ -22,10 +27,15 @@ import { DEVICE_LABEL_MAX_CHARS, deviceNameKey, numberedDeviceName, resolveShown
  *   number this store gave it are the system's; a name the operator or an
  *   agent set by hand is theirs and is never renamed, and neither are the
  *   names of the runtime's own connections.
+ * - **Two live devices never swap names.** At pairing and at a connect, a name
+ *   moves only off a device that is not connected and is stale or the same
+ *   machine (`deviceGivingNameTo`), because a name moved between two working
+ *   computers sends what an agent, a memory or a scheduled job meant for one
+ *   to the other. Only the one-time pass ranks by use outright.
  *
  * Pure: the store (`device-pairing.ts`) reads and writes, and calls this at
- * pairing, at boot and in the one-time pass that gave mai's live devices their
- * plain names (`migrations/2026-11-18-paired-device-names-in-use.ts`).
+ * pairing, at a connect, at boot and in the one-time pass that gave mai's live
+ * devices their plain names (`migrations/2026-11-18-paired-device-names-in-use.ts`).
  */
 
 /** The fields the naming reads. A `PairedDevice` is one. */
@@ -35,6 +45,7 @@ export type NamedPairedDevice = {
   label?: string;
   labelNumbered?: boolean;
   clientId?: string;
+  machineId?: string;
   role?: string;
   roles?: string[];
   createdAtMs: number;
@@ -89,19 +100,22 @@ export function compareDevicesInUse(a: NamedPairedDevice, b: NamedPairedDevice):
 }
 
 /**
- * The device that gives its plain name to one being paired now, if any.
+ * The device that gives its plain name to one being paired or connecting now,
+ * if any: the device showing the machine's own name of `device`.
  *
- * A device pairing now is the device in use, so it takes the machine's own
- * name from the device showing it, unless that one is connected right now:
- * renaming a live device would move the name an agent is using to another
- * browser mid-chat. A Sidekick device still takes it from a browser sign-in, and
- * never gives it to one. `connectedDeviceIds` absent (the CLI, which has no
- * connection table) counts nothing as connected.
+ * A Sidekick device takes it from a browser sign-in, connected or not, and
+ * never gives it to one. Otherwise the name moves only off a device that is
+ * not connected right now and is stale (`isStale`, the Devices page's
+ * fourteen days) or the same machine by `machineId`: a reinstall's dead row
+ * gives way, a second computer that is asleep does not. With no
+ * `connectedDeviceIds` (the CLI, which has no connection table) nothing of the
+ * same kind gives way. Only a device whose own machine name is that name gives
+ * it up, so a label "PC (2)" never yields to a machine called "PC-2".
  */
 export function deviceGivingNameTo<T extends NamedPairedDevice>(
   device: NamedPairedDevice,
   others: readonly T[],
-  connectedDeviceIds?: ReadonlySet<string>,
+  params: { connectedDeviceIds?: ReadonlySet<string>; isStale: (holder: T) => boolean },
 ): T | undefined {
   const plain = device.displayName?.trim();
   if (!plain || !isDeviceNameMovable(device)) {
@@ -112,14 +126,19 @@ export function deviceGivingNameTo<T extends NamedPairedDevice>(
     const shown = other.deviceId === device.deviceId ? undefined : resolveShownDeviceName(other);
     return shown !== undefined && deviceNameKey(shown) === key;
   });
-  if (!holder || !isDeviceNameMovable(holder)) {
+  if (!holder || !isDeviceNameMovable(holder) || deviceNameKey(holder.displayName?.trim() ?? "") !== key) {
     return undefined;
   }
   const byKind = Number(isReachedByName(device)) - Number(isReachedByName(holder));
   if (byKind !== 0) {
     return byKind > 0 ? holder : undefined;
   }
-  return connectedDeviceIds?.has(holder.deviceId) ? undefined : holder;
+  const { connectedDeviceIds } = params;
+  if (!connectedDeviceIds || connectedDeviceIds.has(holder.deviceId)) {
+    return undefined;
+  }
+  const sameMachine = Boolean(device.machineId) && device.machineId === holder.machineId;
+  return sameMachine || params.isStale(holder) ? holder : undefined;
 }
 
 /**
