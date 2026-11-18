@@ -40,7 +40,6 @@ import { SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { ensureAppendableSession } from "../sessions/chat-append-session.js";
-import { CHAT_IN_TRASH_RESET_MESSAGE } from "../trash/chat-in-trash.js";
 import { getTrashItem } from "../trash/store.js";
 import { trashHandlers } from "./server-methods/trash.js";
 import { performGatewaySessionReset } from "./session-reset-service.js";
