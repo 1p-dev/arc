@@ -1628,6 +1628,24 @@ describe("a node is reached only by its name", () => {
     );
   });
 
+  // 2026-11-18: an agent copied a browser name from a skill and hit an offline
+  // pairing while the operator's browser was connected under another name.
+  it("names the browsers connected now when the named one is offline, or says none is", async () => {
+    const offline = { ...EXTENSION_NODE, connected: false };
+    const live = { ...EXTENSION_NODE, nodeId: "sidekick-browser-2", displayName: "Brave on Windows dev" };
+    const studio = { nodeId: "pc-1", displayName: "Studio PC", connected: true, caps: ["screen"], commands: [] };
+    withNodes([offline, live, HEADLESS_NODE, studio]);
+
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).rejects.toThrow(
+      '"Brave on Windows" is paired but not connected right now. Connected browsers: "Brave on Windows dev", "Headless Host".',
+    );
+
+    withNodes([offline, studio]);
+    await expect(browserToolTesting.resolveBrowserNodeTarget({ requestedNode: "Brave on Windows" })).rejects.toThrow(
+      '"Brave on Windows" is paired but not connected right now. No browser is connected.',
+    );
+  });
+
   it("says a named node is not a browser rather than sending it browser calls", async () => {
     withNodes([{ nodeId: "pc-1", displayName: "Studio PC", connected: true, caps: ["screen"], commands: [] }]);
 

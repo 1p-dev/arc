@@ -442,7 +442,12 @@ async function resolveBrowserNodeTarget(params: {
   const node = nodes.find((entry) => entry.nodeId === nodeId) ?? { nodeId };
   const label = browserNodeName(node);
   if (!node.connected) {
-    throw new Error(`${JSON.stringify(label)} is paired but not connected right now.`);
+    // Name the browsers connected now, so a stale or copied name leads to the right one.
+    const connected = nodes.filter((entry) => entry.connected && isBrowserNode(entry));
+    const names = connected.map((entry) => JSON.stringify(browserNodeName(entry))).join(", ");
+    throw new Error(
+      `${JSON.stringify(label)} is paired but not connected right now. ${names ? `Connected browsers: ${names}.` : "No browser is connected."}`,
+    );
   }
   if (!isBrowserNode(node)) {
     throw new Error(`${JSON.stringify(label)} is not a browser: it serves no browser calls.`);
