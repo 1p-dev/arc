@@ -1,6 +1,10 @@
 import type { IncomingMessage } from "node:http";
 import { calculateCost, type Api, type Model, type Usage } from "@earendil-works/pi-ai";
-import { stripReasoningEffort, takesNoReasoningEffort } from "../agents/reasoning-effort-contract.js";
+import {
+  liftNoneEffortForModel,
+  stripReasoningEffort,
+  takesNoReasoningEffort,
+} from "../agents/reasoning-effort-contract.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { parsePromptCacheKey, scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
 import { isObject, type JsonObject, ProtocolRequestError, type ProxyUsageKey } from "./protocol-proxy-shared.js";
@@ -59,7 +63,9 @@ export function refuseStatefulResponsesRequest(body: JsonObject): void {
  *   (`scopedResponsesSession`), or left out.
  * - `store` is `false`, whatever was sent (a `true` was refused before this).
  * - `reasoning.effort` is left out for a row whose catalogue says it takes
- *   none, as every other request to such a row is (reasoning-effort-contract.ts).
+ *   none, and "none" is sent as the row's lowest rung to a row that cannot
+ *   switch thinking off, as every other request to such a row is
+ *   (reasoning-effort-contract.ts).
  *
  * Everything else, the tools above all, is the caller's own JSON. `streaming`
  * is read from what goes upstream, because that is what the reply will be.
@@ -82,6 +88,8 @@ export function upstreamResponsesBody(
   }
   if (takesNoReasoningEffort(model)) {
     stripReasoningEffort(edited);
+  } else {
+    liftNoneEffortForModel(model, edited);
   }
   return { json: JSON.stringify(edited), cacheKey, dropped, streaming: edited.stream === true };
 }

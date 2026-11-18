@@ -6,7 +6,10 @@ import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { isEffortAdjustable, toModelEntry } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { runProtocolProxyModel } from "../gateway/protocol-proxy-inference.js";
-import { getBuiltInApiProvider, streamSimple } from "./pi-api-registry.js";
+import { upstreamResponsesBody } from "../gateway/protocol-proxy-responses-wire.js";
+import type { ProviderResponsesForward } from "../plugins/types.js";
+import { resolveCompactorReasoningLevel } from "./compactor-call.js";
+import { completeSimple, getBuiltInApiProvider, streamSimple } from "./pi-api-registry.js";
 import { __testing as extraParamsTesting, applyExtraParamsToAgent } from "./pi-embedded-runner/extra-params.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { __testing as providerCapabilitiesTesting } from "./provider-capabilities.js";
@@ -227,4 +230,113 @@ describe("xAI's fixed-reasoning coding row, as shipped", () => {
     expect(spec !== undefined && isEffortAdjustable(spec)).toBe(true);
     expect((await chatTurn(recommended, "high")).reasoning).toMatchObject({ effort: "high" });
   });
+});
+
+// A row that lists rungs and no `off` cannot switch thinking off, and refuses
+// "none": OpenAI's GPT-6.2 rows answered it with 400 "Supported values are:
+// 'low', 'medium', 'high', 'xhigh', and 'max'". pi-ai writes "none" on the
+// Responses API whenever a call carries no level (the provider Test, a proxied
+// request that sent no effort, a simple completion run with no level), so such
+// a row's request carries its lowest rung instead, on every path.
+
+/** A simple completion with no level, as a title, a topic label or a helper chat sends it (simple-completion.ts). */
+async function simpleCompletion(handle: ModelHandle): Promise<Body> {
+  await completeSimple(modelOf(handle), context, {
+    apiKey: "test-key", // secret-scan-ok: fake test key
+    maxTokens: 64,
+  });
+  return sentBody();
+}
+
+/** The lowest rung a row lists: what its request carries in place of "none". */
+function lowestRung(handle: ModelHandle): string | undefined {
+  return handle.row.effort?.levels.find((level) => level !== "off" && level !== "adaptive");
+}
+
+describe("a row that cannot switch thinking off gets its lowest rung, never none (fixture)", () => {
+  useFixtureCatalogue();
+  const alwaysOn = () => fixtureModel("effort-responses-always-on");
+
+  it("is a row that lists rungs and no off", () => {
+    expect(alwaysOn().row.effort?.levels).not.toContain("off");
+    expect(lowestRung(alwaysOn())).toBe("low");
+  });
+
+  it("on the provider Test", async () => {
+    expect(effortOf(await providerTest(alwaysOn()))).toBe("low");
+  });
+
+  it("on a proxied request that asked for no effort", async () => {
+    expect(effortOf(await proxied(alwaysOn()))).toBe("low");
+  });
+
+  it("on a simple completion with no level (titles, topic labels, helper chats)", async () => {
+    expect(effortOf(await simpleCompletion(alwaysOn()))).toBe("low");
+  });
+
+  it("on a chat turn with no level", async () => {
+    expect(effortOf(await chatTurn(alwaysOn(), "off"))).toBe("low");
+  });
+
+  it("on compaction, which asks for the cheapest level the row lists", async () => {
+    const level = resolveCompactorReasoningLevel(modelOf(alwaysOn()));
+    expect(alwaysOn().row.effort?.levels).toContain(level);
+  });
+
+  it("when a layer above writes none after pi has built the request", async () => {
+    const body = await chatTurn(alwaysOn(), "high", (payload) => {
+      (payload as Body).reasoning = { effort: "none", summary: "auto" };
+    });
+    expect(body.reasoning).toEqual({ effort: "low", summary: "auto" });
+  });
+
+  it("on the Responses forward route, keeping the rest of reasoning", () => {
+    const body = { model: "x", input: "hi", stream: false, reasoning: { effort: "none", summary: "auto" } };
+    const sent = upstreamResponsesBody(body, modelOf(alwaysOn()), undefined, {} as ProviderResponsesForward);
+    expect(JSON.parse(sent.json).reasoning).toEqual({ effort: "low", summary: "auto" });
+    expect(body.reasoning.effort).toBe("none");
+  });
+
+  it("keeps the level a chat turn asked for", async () => {
+    expect(effortOf(await chatTurn(alwaysOn(), "high"))).toBe("high");
+  });
+
+  it("leaves none to a row that lists off", async () => {
+    expect(effortOf(await providerTest(fixtureModel("effort-responses-ladder")))).toBe("none");
+  });
+});
+
+describe("every shipped Responses row that cannot switch thinking off is never sent none", () => {
+  const rows = realCatalogue
+    .all()
+    .filter(
+      (handle) =>
+        handle.row.api === "openai-responses" &&
+        handle.row.reasoning === true &&
+        lowestRung(handle) !== undefined &&
+        !handle.row.effort?.levels.includes("off"),
+    );
+
+  it("has rows to sweep", () => {
+    expect(rows.length).toBeGreaterThan(0);
+  });
+
+  it.each(rows.map((handle) => [handle.ref, handle] as const))("%s on the provider Test", async (_ref, handle) => {
+    const effort = effortOf(await providerTest(handle));
+    expect(effort).not.toBe("none");
+    if (effort !== undefined) {
+      expect(handle.row.effort?.levels).toContain(effort);
+    }
+  });
+
+  it.each(rows.map((handle) => [handle.ref, handle] as const))(
+    "%s on a proxied request that asked for no effort",
+    async (_ref, handle) => {
+      const effort = effortOf(await proxied(handle));
+      expect(effort).not.toBe("none");
+      if (effort !== undefined) {
+        expect(handle.row.effort?.levels).toContain(effort);
+      }
+    },
+  );
 });

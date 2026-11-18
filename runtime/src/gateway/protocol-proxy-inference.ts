@@ -249,9 +249,11 @@ export function refuseTrailingAssistantPrefill(model: Pick<Model<Api>, "api">, c
  * pi-ai's budget, which that generation refuses; with none asked for, thinking
  * is left as the caller's request built it; and what the row says the model
  * refuses is stripped. Every other model is sent as the caller built it, less
- * any reasoning effort to a row whose effort is not adjustable, which no path
- * sends (agents/reasoning-effort-contract.ts; these fixed transports bypass
- * the registry seam that applies it elsewhere). A request to an
+ * any reasoning effort to a row whose effort is not adjustable, and with the
+ * "none" pi-ai writes for a caller that asked for no effort sent as the row's
+ * lowest rung where the row cannot switch thinking off, as on every path
+ * (agents/reasoning-effort-contract.ts; these fixed transports bypass the
+ * registry seam that applies it elsewhere). A request to an
  * `anthropic-messages` row that ends on an assistant turn is refused before
  * anything is sent (refuseTrailingAssistantPrefill).
  *
