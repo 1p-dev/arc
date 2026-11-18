@@ -20,6 +20,7 @@ import {
   changedChannelExecApprovalsPaths,
   describePermissionChange,
 } from "../../canon/exec-permission-modes.js";
+import { normalizeLegacyRefsDeep } from "../../canon/legacy-names.js";
 import { resolvePlayerOneConfigPath, resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -524,28 +525,37 @@ async function writeConfig(
     const afterComposed = composeAgentsIntoConfig(after);
     const expectedRoot = stripAgentsListForDisk(config);
     const actualRoot = stripAgentsListForDisk(after);
+    // A ref under a pre-rename provider (`easy`) is the same ref as one under
+    // `player-one`, and the two meet here. The call's arguments were read as
+    // `player-one` before the tool saw them (`tool-arguments.ts`), while a write
+    // leaves a ref it did not change as the file spells it (ruling 45: stored
+    // text is never rewritten). Judge retention on the state as the loader reads
+    // it, with the one reader that owns the mapping, so an unchanged ref is not a
+    // lost write (#81). Only the retention checks read this way: the diff reported
+    // to the caller stays what the file holds.
+    const asLoaded = normalizeLegacyRefsDeep;
     // Not a symmetric diff: the writer legitimately adds what the candidate
     // never carried (schema defaults on a newly created object), and reporting
     // that as a failed write makes a correct change look lost (#455).
     const rootMismatch = diffUnretainedRequest({
-      before: withoutGeneratedConfigMeta(stripAgentsListForDisk(before)),
-      expected: withoutGeneratedConfigMeta(expectedRoot),
-      actual: withoutGeneratedConfigMeta(actualRoot),
+      before: asLoaded(withoutGeneratedConfigMeta(stripAgentsListForDisk(before))),
+      expected: asLoaded(withoutGeneratedConfigMeta(expectedRoot)),
+      actual: asLoaded(withoutGeneratedConfigMeta(actualRoot)),
     });
     let unpersisted: string[];
     if (agentFilesMode() === "off") {
       unpersisted = unpersistedAgentIds({
-        beforeComposed,
-        expectedComposed: config,
-        actualComposed: afterComposed,
+        beforeComposed: asLoaded(beforeComposed),
+        expectedComposed: asLoaded(config),
+        actualComposed: asLoaded(afterComposed),
       });
     } else {
-      const beforeAgents = persistedAgentsById(beforeComposed);
-      const expectedAgents = persistedAgentsById(config);
+      const beforeAgents = persistedAgentsById(asLoaded(beforeComposed));
+      const expectedAgents = persistedAgentsById(asLoaded(config));
       const intendedAgentIds = new Set([...Object.keys(beforeAgents), ...Object.keys(expectedAgents)]);
       unpersisted = [...intendedAgentIds]
         .filter((id) => diffConfig(beforeAgents[id], expectedAgents[id]).changeCount > 0)
-        .filter((id) => diffConfig(readAgentEntryFile(id), expectedAgents[id]).changeCount > 0)
+        .filter((id) => diffConfig(asLoaded(readAgentEntryFile(id)), expectedAgents[id]).changeCount > 0)
         .toSorted();
     }
     const persisted = diffPersistedConfig({
