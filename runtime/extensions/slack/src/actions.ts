@@ -181,6 +181,8 @@ export async function sendSlackMessage(
     mediaLocalRoots?: readonly string[];
     threadTs?: string;
     blocks?: (Block | KnownBlock)[];
+    unfurlLinks?: boolean;
+    unfurlMedia?: boolean;
   } = {},
 ) {
   return await sendMessageSlack(to, content, {
@@ -191,6 +193,8 @@ export async function sendSlackMessage(
     client: opts.client,
     threadTs: opts.threadTs,
     blocks: opts.blocks,
+    unfurlLinks: opts.unfurlLinks,
+    unfurlMedia: opts.unfurlMedia,
   });
 }
 
