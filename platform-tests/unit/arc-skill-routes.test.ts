@@ -421,6 +421,21 @@ describe("arc skill routes", () => {
         "- [ ] The name the arc goes by and the task's id in the message: its team's name in `ARC.md` where it has remote teams, otherwise the person whose arc it is, since a session's name means nothing in a colleague's arc",
       );
     });
+
+    // Frank, 2026-11-18: an arc-repo explains itself to whoever opens it from outside the arc.
+    it("gives each arc-repo an AGENTS.md for outsiders and a CLAUDE.md pointing to it", () => {
+      pins(
+        "skill-data/arc-record",
+        "    AGENTS.md                     the guide for anyone outside the arc (below)",
+        "`CLAUDE.md` beside it holds one line, `Read AGENTS.md.`, since Claude Code reads that file instead.",
+        "- **Never edit a division's files.** The arc that owns it keeps them, and its sessions take them as true.",
+        "- **To ask for something,** leave one file in that division's `inbox/`,",
+      );
+      pins(
+        "skill-data/arc-setup",
+        "- [ ] Each arc-repo given its README, `AGENTS.md` and `CLAUDE.md` when it is made (`arc-record`)",
+      );
+    });
   });
 
   describe("arc-reorg, re-shaping", () => {
