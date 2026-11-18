@@ -19,6 +19,7 @@ import {
   type RequestContract,
   requestContractOf,
   rowListsWireEffort,
+  sendsThinkingOffItCannotTake,
 } from "./request-contract.js";
 import { isJsonObject, type Json, requestWire, setAt, valueAt } from "./request-wires.js";
 
@@ -103,6 +104,11 @@ export function requestViolations(contract: RequestContract, request: unknown): 
         : [];
   if (contract.api === "anthropic-messages" && contract.adaptiveThinking) {
     found.push(...adaptiveThinkingViolations(contract, request));
+  }
+  if (sendsThinkingOffItCannotTake(contract, wire, request)) {
+    found.push(
+      `thinking ${wire.thinkingDisabled?.type}, where the row cannot switch thinking off (${contract.effort.levels.join(", ")})`,
+    );
   }
   for (const param of contract.refusedParams) {
     for (const path of wire.params[param] ?? []) {

@@ -288,6 +288,48 @@ describe("adaptive Claude thinking, as the Anthropic shaper writes it", () => {
   });
 });
 
+describe("thinking switched off on Anthropic's budget thinking, which no shaper writes from the row", () => {
+  // pi-ai writes `thinking: {type: "disabled"}` for any call with no level to a reasoning row on this wire, and Kimi
+  // Code's K3.1 Pro, whose levels have no off, answers it with a 400 (catalogue 221).
+  it("is left out for a row that cannot switch thinking off, so the model thinks as it does by default", () => {
+    const request: Record<string, unknown> = { max_tokens: 1_024, thinking: { type: "disabled" } };
+    expect(holdRequest(contract("anthropic-messages"), request)).toEqual([
+      { field: "thinking", detail: "disabled left out" },
+    ]);
+    expect(request).toEqual({ max_tokens: 1_024 });
+    expect(requestViolations(contract("anthropic-messages"), { thinking: { type: "disabled" } })).toHaveLength(1);
+  });
+
+  it("is kept for a row that lists off, and a budget is never touched", () => {
+    const off = { thinking: { type: "disabled" } };
+    expect(holdRequest(contract("anthropic-messages", { effort: WITH_OFF }), off)).toEqual([]);
+    expect(off.thinking).toEqual({ type: "disabled" });
+    const budget = { max_tokens: 4_096, thinking: { type: "enabled", budget_tokens: 2_048 } };
+    expect(holdRequest(contract("anthropic-messages"), budget)).toEqual([]);
+    expect(requestViolations(contract("anthropic-messages"), budget)).toEqual([]);
+  });
+
+  it("is an adaptive Claude row's shaper's to decide, not this rule's", () => {
+    const request = { thinking: { type: "disabled" } };
+    expect(holdRequest(contract("anthropic-messages", { adaptiveThinking: { offType: "disabled" } }), request)).toEqual(
+      [],
+    );
+    expect(request.thinking).toEqual({ type: "disabled" });
+  });
+
+  it("is left out for Kimi Code's K3.1 Pro and kept for Kimi for Coding, by their rows", () => {
+    const k31 = curatedRequestContract("kimi", "k3.1-pro", "anthropic-messages");
+    const forCoding = curatedRequestContract("kimi", "kimi-for-coding", "anthropic-messages");
+    expect(k31 && forCoding).toBeTruthy();
+    const toK31: Record<string, unknown> = { thinking: { type: "disabled" } };
+    holdRequest(k31 as RequestContract, toK31);
+    expect(toK31.thinking).toBeUndefined();
+    const toForCoding = { thinking: { type: "disabled" } };
+    holdRequest(forCoding as RequestContract, toForCoding);
+    expect(toForCoding.thinking).toEqual({ type: "disabled" });
+  });
+});
+
 describe("the contract a request is held to (curatedRequestContract)", () => {
   it("is its wire's, and the row's own wire's on one of the runtime's route names", () => {
     const { provider, id, row } = realCatalogue.recommended("anthropic");

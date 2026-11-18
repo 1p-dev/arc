@@ -11,6 +11,9 @@
 //     thinking level is held to the ladder the same way, in Google's spelling.
 //     The Anthropic, Bedrock and Ollama wires carry effort in shapes of their
 //     own, written from the row by their own shapers;
+//   - thinking switched off, where no shaper writes it (Anthropic's budget
+//     thinking): left out for a row that cannot switch thinking off, so the
+//     model thinks as it does by default;
 //   - the parameters the row says its model refuses (`refusedParams`): left out;
 //   - the output cap: no more than the row's `maxTokens`, the most the model
 //     serves on that surface;
@@ -36,7 +39,7 @@ import type {
   ThinkingOffType,
 } from "./catalogue-format.js";
 import { clampEffortLevel, isEffortAdjustable } from "./effort-ladder.js";
-import { isJsonObject, type Json, requestWire, setAt, valueAt } from "./request-wires.js";
+import { isJsonObject, type Json, requestWire, setAt, valueAt, type Wire } from "./request-wires.js";
 
 /** What a request to one row may carry, on the wire the request is built for. */
 export interface RequestContract {
@@ -150,6 +153,36 @@ function holdGoogleThinkingLevel(spec: EffortSpec, r: Json, changes: ContractCha
   changes.push({ field: "thinkingLevel", detail: wire ? `${value} sent as ${wire}` : `${value} left out` });
 }
 
+/**
+ * Whether `request` switches thinking off on its wire for a row that cannot: one whose levels have no `off`. Only where
+ * no shaper writes thinking from the row: an adaptive Claude row's is its shaper's, held to the row's own off setting
+ * (`adaptiveThinking`).
+ */
+export function sendsThinkingOffItCannotTake(contract: RequestContract, wire: Wire, request: Json): boolean {
+  const off = wire.thinkingDisabled;
+  return (
+    off !== undefined &&
+    !contract.adaptiveThinking &&
+    !contract.effort.levels.includes("off") &&
+    valueAt(request, [...off.at, "type"]) === off.type
+  );
+}
+
+/**
+ * Thinking switched off for a row that cannot switch it off is left out, so the model thinks as it does when a request
+ * names no setting, as the Kimi API's own wrapper does (moonshot-stream-wrappers.ts). pi-ai writes the off setting for
+ * any call with no level to a reasoning row on Anthropic's wire, and Kimi Code's K3.1 Pro answers it with a 400. The
+ * lowest rung is not sent in its place: on budget thinking a rung is a budget the row does not state, and one that
+ * must stay under the request's own output cap.
+ */
+function holdThinkingOff(contract: RequestContract, wire: Wire, r: Json, changes: ContractChange[]): void {
+  if (!wire.thinkingDisabled || !sendsThinkingOffItCannotTake(contract, wire, r)) {
+    return;
+  }
+  setAt(r, wire.thinkingDisabled.at, undefined);
+  changes.push({ field: "thinking", detail: `${wire.thinkingDisabled.type} left out` });
+}
+
 /** Holds a built request to the contract, in place, and says what it changed. */
 export function holdRequest(contract: RequestContract, request: unknown): ContractChange[] {
   const wire = requestWire(contract.api);
@@ -162,6 +195,7 @@ export function holdRequest(contract: RequestContract, request: unknown): Contra
   } else if (wire.effort === "google") {
     holdGoogleThinkingLevel(contract.effort, request, changes);
   }
+  holdThinkingOff(contract, wire, request, changes);
   for (const param of contract.refusedParams) {
     for (const path of wire.params[param] ?? []) {
       if (valueAt(request, path) !== undefined) {

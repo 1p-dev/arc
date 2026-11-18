@@ -62,6 +62,11 @@ export interface Wire {
   effort?: "openai" | "google";
   /** Where each refusable parameter sits; a parameter with no place here is never sent on this wire. */
   params: Partial<Record<RefusableRequestParam, readonly Path[]>>;
+  /**
+   * Where the wire switches thinking off, as the object holding its type and the type that means off, when no shaper
+   * writes it from the row: Anthropic's `thinking: {type: "disabled"}`, which pi-ai writes for a call with no level.
+   */
+  thinkingDisabled?: { at: Path; type: string };
   /** Where the output cap sits. */
   maxOutput: readonly Path[];
   /** Whether a request forces a tool choice, how to send it as auto, and a forced one (for the gate's sweep). */
@@ -122,6 +127,7 @@ const WIRES: Readonly<Record<CuratedModelApi | "azure-openai-responses", Wire>> 
   "azure-openai-responses": OPENAI_RESPONSES,
   "anthropic-messages": {
     params: { temperature: top("temperature"), top_p: top("top_p"), top_k: top("top_k") },
+    thinkingDisabled: { at: ["thinking"], type: "disabled" },
     maxOutput: top("max_tokens"),
     toolChoice: {
       forced: (r) => isJsonObject(r.tool_choice) && (r.tool_choice.type === "any" || r.tool_choice.type === "tool"),
