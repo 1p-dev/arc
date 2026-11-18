@@ -31,7 +31,7 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
 import { isSubagentSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
 import { leadKeyOf } from "../sessions/session-lineage.js";
-import { CHAT_IN_TRASH_CODE, CHAT_IN_TRASH_RESET_MESSAGE, isChatInTrash } from "../trash/chat-in-trash.js";
+import { CHAT_IN_TRASH_CODE, CHAT_IN_TRASH_RESET_MESSAGE, isChatGenerationInTrash } from "../trash/chat-in-trash.js";
 import { dropIndexBestEffort } from "./chat-history-index.js";
 import { ErrorCodes, errorShape } from "./protocol/index.js";
 import {
@@ -77,6 +77,23 @@ function matchesPassthroughResetStoreSnapshot(
     (entry?.updatedAt ?? null) === snapshot.updatedAt &&
     (entry?.sessionFile ?? null) === snapshot.sessionFile
   );
+}
+
+/** The chat was moved to the Trash while its reset ran: the store's write is refused under its lock. */
+class ChatInTrashResetError extends Error {
+  constructor() {
+    super(CHAT_IN_TRASH_RESET_MESSAGE);
+    this.name = "ChatInTrashResetError";
+  }
+}
+
+function chatInTrashRefusal() {
+  return {
+    ok: false as const,
+    error: errorShape(ErrorCodes.INVALID_REQUEST, CHAT_IN_TRASH_RESET_MESSAGE, {
+      details: { code: CHAT_IN_TRASH_CODE },
+    }),
+  };
 }
 
 function passthroughResetUnavailable(message: string) {
@@ -395,14 +412,11 @@ export async function performGatewaySessionReset(params: {
   const hadExistingEntry = Boolean(entry);
   const initialResetSessionKey = target.canonicalKey ?? canonicalKey ?? params.key;
   // A chat in the Trash is restored before it is reset: a reset gives its store a new generation and archives the one
-  // the Trash holds, so it could never be restored. Refused before any hook or cleanup runs.
-  if ([initialResetSessionKey, params.key.trim()].some((key) => isChatInTrash(key))) {
-    return {
-      ok: false,
-      error: errorShape(ErrorCodes.INVALID_REQUEST, CHAT_IN_TRASH_RESET_MESSAGE, {
-        details: { code: CHAT_IN_TRASH_CODE },
-      }),
-    };
+  // the Trash holds, so it could never be restored. Refused before any hook or cleanup runs, and again under the
+  // store's lock, for a chat moved to the Trash while they ran.
+  const resetKeys = [initialResetSessionKey, params.key.trim(), legacyKey ?? ""];
+  if (resetKeys.some((key) => isChatGenerationInTrash(key, entry?.sessionId))) {
+    return chatInTrashRefusal();
   }
   const isPassthroughReset =
     target.agentId === "passthrough" && initialResetSessionKey.startsWith(PASSTHROUGH_SESSION_PREFIX);
@@ -474,6 +488,9 @@ export async function performGatewaySessionReset(params: {
       store,
     });
     const currentEntry = store[primaryKey];
+    if ([primaryKey, ...resetKeys].some((key) => isChatGenerationInTrash(key, currentEntry?.sessionId))) {
+      throw new ChatInTrashResetError();
+    }
     if (passthroughStoreSnapshot && !matchesPassthroughResetStoreSnapshot(currentEntry, passthroughStoreSnapshot)) {
       throw new PassthroughResetSafetyError(`passthrough reset store snapshot changed for ${primaryKey}`);
     }
@@ -594,6 +611,9 @@ export async function performGatewaySessionReset(params: {
       });
       passthroughTranscriptArchived = true;
     } catch (error) {
+      if (error instanceof ChatInTrashResetError) {
+        return chatInTrashRefusal();
+      }
       if (passthroughTransitionCommitted) {
         throw error;
       }
@@ -615,29 +635,36 @@ export async function performGatewaySessionReset(params: {
     // row is a copy of the store's id, so a catalogue that cannot be written
     // does not undo a reset whose cleanup has already run: it is logged, and
     // the chat's next reset mends the row.
-    next = await updateSessionStoreKeys({
-      storePath,
-      caller: "gateway:session-reset",
-      sessionKeys: target.storeKeys,
-      mutate: mutateResetStore,
-      commit: (resetEntry) => {
-        try {
-          const followed = followChatSessionReset({
-            sessionKey: resetSessionKey,
-            previousSessionId: oldSessionId ?? null,
-            nextSessionId: resetEntry.sessionId,
-            agentId: resetAgentId,
-          });
-          if (followed === "conflict") {
-            log.info(`evt=session-reset-catalogue-kept session=${resetSessionKey} reason=${params.reason}`);
+    try {
+      next = await updateSessionStoreKeys({
+        storePath,
+        caller: "gateway:session-reset",
+        sessionKeys: target.storeKeys,
+        mutate: mutateResetStore,
+        commit: (resetEntry) => {
+          try {
+            const followed = followChatSessionReset({
+              sessionKey: resetSessionKey,
+              previousSessionId: oldSessionId ?? null,
+              nextSessionId: resetEntry.sessionId,
+              agentId: resetAgentId,
+            });
+            if (followed === "conflict") {
+              log.info(`evt=session-reset-catalogue-kept session=${resetSessionKey} reason=${params.reason}`);
+            }
+          } catch (error) {
+            log.error(
+              `evt=session-reset-catalogue-failed session=${resetSessionKey} reason=${params.reason} error=${String(error)}`,
+            );
           }
-        } catch (error) {
-          log.error(
-            `evt=session-reset-catalogue-failed session=${resetSessionKey} reason=${params.reason} error=${String(error)}`,
-          );
-        }
-      },
-    });
+        },
+      });
+    } catch (error) {
+      if (error instanceof ChatInTrashResetError) {
+        return chatInTrashRefusal();
+      }
+      throw error;
+    }
   }
 
   if (!passthroughTranscriptArchived) {

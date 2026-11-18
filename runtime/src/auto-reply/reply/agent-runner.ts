@@ -30,7 +30,7 @@ import {
   applyModelOverrideToSessionEntry,
   dropThinkingLevelDisplacedByPromotion,
 } from "../../sessions/model-overrides.js";
-import { CHAT_IN_TRASH_RESET_MESSAGE, isChatInTrash } from "../../trash/chat-in-trash.js";
+import { CHAT_IN_TRASH_RESET_MESSAGE, isChatGenerationInTrash } from "../../trash/chat-in-trash.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import {
   buildFallbackClearedNotice,
@@ -458,13 +458,13 @@ export async function runReplyAgent(params: {
     if (!sessionKey || !activeSessionStore || !storePath) {
       return false;
     }
-    // Never a chat in the Trash: the Trash holds the generation this would replace, and a restore needs it.
-    if (isChatInTrash(sessionKey)) {
-      defaultRuntime.error(`Not resetting ${sessionKey} after ${failureLabel}: ${CHAT_IN_TRASH_RESET_MESSAGE}`);
-      return false;
-    }
     const prevEntry = activeSessionStore[sessionKey] ?? activeSessionEntry;
     if (!prevEntry) {
+      return false;
+    }
+    // Never a chat in the Trash: the Trash holds the generation this would replace, and a restore needs it.
+    if (isChatGenerationInTrash(sessionKey, prevEntry.sessionId)) {
+      defaultRuntime.error(`Not resetting ${sessionKey} after ${failureLabel}: ${CHAT_IN_TRASH_RESET_MESSAGE}`);
       return false;
     }
     const prevSessionId = cleanupTranscripts ? prevEntry.sessionId : undefined;

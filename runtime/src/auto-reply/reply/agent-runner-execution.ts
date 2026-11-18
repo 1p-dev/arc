@@ -49,7 +49,7 @@ import {
 import { logVerbose } from "../../globals.js";
 import { deferAgentTerminalError, emitAgentEvent, registerAgentRunContext } from "../../infra/agent-events.js";
 import { defaultRuntime } from "../../runtime.js";
-import { isChatInTrash } from "../../trash/chat-in-trash.js";
+import { isChatGenerationInTrash } from "../../trash/chat-in-trash.js";
 import { isMarkdownCapableMessageChannel, resolveMessageChannel } from "../../utils/message-channel.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { stripSentryToken } from "../sentry.js";
@@ -732,7 +732,7 @@ async function runAgentTurnWithFallbackUnchecked(
         params.sessionKey &&
         params.activeSessionStore &&
         params.storePath &&
-        !isChatInTrash(params.sessionKey)
+        !isChatGenerationInTrash(params.sessionKey, params.getActiveSessionEntry()?.sessionId)
       ) {
         const sessionKey = params.sessionKey;
         const corruptedSessionId = params.getActiveSessionEntry()?.sessionId;

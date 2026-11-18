@@ -207,24 +207,32 @@ describe("a reset chat and Trash (roll 120)", () => {
  * could never be restored (`trash_restore_runtime_generation_conflict`; found by the roll 120 fix lane, 40cf5b4b76).
  */
 describe("a reset of a chat in the Trash", () => {
-  it("is refused with the way out, touches nothing, and the chat restores and then resets", async () => {
-    const first = await startHarnessChat(HARNESS_CHAT);
-    await harnessTurn(HARNESS_CHAT, "say ready");
-    expect(await moveToTrash(HARNESS_CHAT)).toMatchObject({ ok: true, payload: { moved: true } });
+  function clearHarnessCalls(): void {
+    acp.cancelSession.mockClear();
     acp.closeSession.mockClear();
+    acp.endSessionWork.mockClear();
+  }
 
-    const refused = await performGatewaySessionReset({ key: HARNESS_CHAT, reason: "reset", commandSource: "test" });
-
-    expect(refused).toEqual({
+  function expectRefused(result: Awaited<ReturnType<typeof performGatewaySessionReset>>): void {
+    expect(result).toEqual({
       ok: false,
       error: expect.objectContaining({
         code: "INVALID_REQUEST",
-        message: CHAT_IN_TRASH_RESET_MESSAGE,
+        message: expect.stringContaining("Restore the chat from the Trash first"),
         details: { code: "chat_in_trash" },
       }),
     });
-    expect(CHAT_IN_TRASH_RESET_MESSAGE).toContain("Restore the chat from the Trash first");
-    // Nothing ran: no harness close, the store and the Trash still name the trashed generation.
+  }
+
+  it("is refused with the way out before anything runs, and the chat restores and then resets", async () => {
+    const first = await startHarnessChat(HARNESS_CHAT);
+    await harnessTurn(HARNESS_CHAT, "say ready");
+    expect(await moveToTrash(HARNESS_CHAT)).toMatchObject({ ok: true, payload: { moved: true } });
+    clearHarnessCalls();
+
+    expectRefused(await performGatewaySessionReset({ key: HARNESS_CHAT, reason: "reset", commandSource: "test" }));
+    // Nothing ran: no harness cleanup, and the store and the Trash still name the trashed generation.
+    expect(acp.cancelSession).not.toHaveBeenCalled();
     expect(acp.closeSession).not.toHaveBeenCalled();
     expect(storedSessionId(HARNESS_CHAT)).toBe(first);
     expect(getTrashItem("chat", HARNESS_CHAT)?.snapshot).toMatchObject({ currentSessionId: first });
@@ -233,5 +241,32 @@ describe("a reset of a chat in the Trash", () => {
     const next = await reset(HARNESS_CHAT);
     expect(next).not.toBe(first);
     expect(catalogueSessionId(HARNESS_CHAT)).toBe(next);
+  });
+
+  it("is refused under the store's lock when the chat goes to the Trash while the reset's cleanup runs", async () => {
+    const first = await startHarnessChat(HARNESS_CHAT);
+    await harnessTurn(HARNESS_CHAT, "say ready");
+    acp.cancelSession.mockImplementationOnce(async () => {
+      expect(await moveToTrash(HARNESS_CHAT)).toMatchObject({ ok: true, payload: { moved: true } });
+    });
+
+    expectRefused(await performGatewaySessionReset({ key: HARNESS_CHAT, reason: "reset", commandSource: "test" }));
+    expect(storedSessionId(HARNESS_CHAT)).toBe(first);
+    expect(await trashCall("trash.restore", HARNESS_CHAT)).toMatchObject({ ok: true, payload: { restored: true } });
+  });
+
+  it("resets a newer chat on the same key, which is not the one the Trash holds", async () => {
+    const first = await startHarnessChat(HARNESS_CHAT);
+    await harnessTurn(HARNESS_CHAT, "say ready");
+    expect(await moveToTrash(HARNESS_CHAT)).toMatchObject({ ok: true, payload: { moved: true } });
+    // As an import after the old chat went to the Trash leaves it: the key's store names a generation of its own.
+    const { storePath } = loadSessionEntry(HARNESS_CHAT);
+    await SessionStore.mutate(storePath, HARNESS_CHAT, (existing) =>
+      existing ? { ...existing, sessionId: "imported-generation" } : undefined,
+    );
+
+    const next = await reset(HARNESS_CHAT);
+    expect(next).not.toBe("imported-generation");
+    expect(getTrashItem("chat", HARNESS_CHAT)?.snapshot).toMatchObject({ currentSessionId: first });
   });
 });
