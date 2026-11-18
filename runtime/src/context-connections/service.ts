@@ -1450,14 +1450,18 @@ export function createContextConnectionsService(
 
     if (membershipAction === "ensure" && sourceIds.length > 0) {
       for (const project of targetProjects) {
+        // The cap guards what every search runs. A source this project searches
+        // only when named takes no place there, so it does not count; a new
+        // connection is automatic unless a setting already names it.
+        const named = new Set(deps.listNamedOnly ? await deps.listNamedOnly(project.id, "source") : []);
         const existing = connectableSourceIds(
           (sourceLinksByProject.get(project.id) ?? []).map((link) => link.sourceId),
         );
-        const after = uniqueStrings([...existing, ...sourceIds]);
+        const after = uniqueStrings([...existing, ...sourceIds]).filter((sourceId) => !named.has(sourceId));
         if (after.length > deps.sourceLimit) {
           issues.push({
             code: "source_limit_exceeded",
-            message: `Project ${project.name} would have ${after.length} standalone sources; the limit is ${deps.sourceLimit}.`,
+            message: `Project ${project.name} would search ${after.length} standalone sources automatically; the limit is ${deps.sourceLimit}. Set one to be searched only when named (inheritance_update search_mode named), or remove one.`,
             entityType: "project",
             entityId: project.id,
             projectId: project.id,

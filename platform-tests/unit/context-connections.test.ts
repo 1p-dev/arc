@@ -99,6 +99,7 @@ function makeHarness(options: {
   resolveSources?: ContextConnectionsServiceDependencies["resolveSources"];
   projectSourceIds?: string[];
   includeUnavailableFoldWorkspace?: boolean;
+  namedOnlySourceIds?: string[];
 } = {}): Harness {
   const projects = [
     { id: "default", name: "Default", description: null },
@@ -252,6 +253,7 @@ function makeHarness(options: {
     primaryAgentId: "main",
     passthroughAgentId: "passthrough",
     sourceLimit: options.sourceLimit ?? 8,
+    listNamedOnly: (_projectId, itemType) => (itemType === "source" ? [...(options.namedOnlySourceIds ?? [])] : []),
     resolveProject(value) {
       const project = projects.find((candidate) => candidate.id === value || candidate.name === value);
       if (!project) throw new Error("project_not_found");
@@ -841,6 +843,32 @@ describe("context connections service", () => {
 
   it("enforces the source cap during prevalidation", async () => {
     const { service, state } = makeHarness({ sourceLimit: 2, projectSourceIds: ["source-1", "source-2"] });
+    await expect(service.bulkUpdate({
+      project: "p1",
+      sourceIds: ["source-3"],
+      membershipAction: "ensure",
+    }, { actor: "ui" })).rejects.toMatchObject({
+      issues: [expect.objectContaining({ code: "source_limit_exceeded" })],
+    });
+    expect(state.sourceWrites).toHaveLength(0);
+  });
+
+  it("does not count sources searched only when named against the cap", async () => {
+    const { service, state } = makeHarness({
+      sourceLimit: 2,
+      projectSourceIds: ["source-1", "source-2"],
+      namedOnlySourceIds: ["source-2"],
+    });
+    await service.bulkUpdate({ project: "p1", sourceIds: ["source-3"], membershipAction: "ensure" }, { actor: "ui" });
+    expect(state.sourceWrites).not.toHaveLength(0);
+  });
+
+  it("still counts automatic sources against the cap", async () => {
+    const { service, state } = makeHarness({
+      sourceLimit: 1,
+      projectSourceIds: ["source-1", "source-2"],
+      namedOnlySourceIds: ["source-1"],
+    });
     await expect(service.bulkUpdate({
       project: "p1",
       sourceIds: ["source-3"],
@@ -1453,8 +1481,11 @@ describe("context connections tool surface", () => {
     // 1604 -> 2347 and 2247 -> 2923 when projects gained parents: from_project
     // rows in inspect and the inheritance_update action with its four
     // parameters (private-repo/1p/plans/projects/sections/07-project-parents.md C8).
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2347);
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(2923);
+    // 2347 -> 2615 and 2923 -> 3196 when a connection gained a
+    // search mode (searched only when named) and inheritance_update its
+    // search_mode parameter (Frank, 2026-11-18).
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2615);
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3196);
   });
 
   it("pins the parameter surface: names, order, enums and required", () => {
@@ -1481,6 +1512,7 @@ describe("context connections tool surface", () => {
       "item_id",
       "pass_on",
       "inherited_access",
+      "search_mode",
     ]);
     expect(tool.parameters.required).toEqual(["action"]);
     expect(tool.parameters.properties.action.enum)
