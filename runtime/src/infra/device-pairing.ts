@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { normalizePlatformId } from "../gateway/node-command-policy.js";
 import { normalizeDeviceAuthScopes } from "../shared/device-auth.js";
 import {
@@ -10,6 +11,14 @@ import {
 } from "../shared/device-name.js";
 import { resolveMissingRequestedScope, roleScopesAllow } from "../shared/operator-scope-compat.js";
 import { deriveDeviceIdFromPublicKey, normalizeDevicePublicKeyBase64Url } from "./device-identity.js";
+import { loadJsonFile, writeTextFileAtomicSync } from "./json-file.js";
+import {
+  compareDevicesInUse,
+  deviceGivingNameTo,
+  isDeviceNameMovable,
+  type PairedDeviceRename,
+  planDeviceNamesInUse,
+} from "./paired-device-names.js";
 import {
   createAsyncLock,
   pruneExpiredPending,
@@ -972,7 +981,8 @@ function replaceSameMachineDevices(params: {
     }
     // The name the operator gave the computer belongs to the computer, not to
     // the keypair that died with the reinstall, when it is the same computer.
-    if (carriesNameTo(target, params.device) && target.label) {
+    // A number the store gave the old row is not a name anybody gave it.
+    if (carriesNameTo(target, params.device) && target.label && !target.labelNumbered) {
       carried ??= target;
     }
     delete params.state.pairedByDeviceId[targetId];
@@ -1087,16 +1097,29 @@ export async function approveDevicePairing(
             connectedDeviceIds: options?.connectedDeviceIds,
             forget: options?.forgetReplaced === true,
           });
+    // A name given by hand comes with the computer; the new pairing is
+    // otherwise named afresh below, as the device in use.
     if (!device.label && carried) {
       device.label = carried.label;
-      device.labelNumbered = carried.labelNumbered;
     }
-    // After the replaced rows have gone, so a reinstall keeps the name its old row showed.
-    const named = withUniqueName(
-      device,
-      existing ? existing.displayName : carried?.displayName,
-      Object.values(state.pairedByDeviceId),
-    );
+    // After the replaced rows have gone, so a reinstall's old row holds no name against it.
+    const others = Object.values(state.pairedByDeviceId);
+    const givesWay = existing ? undefined : deviceGivingNameTo(device, others, options?.connectedDeviceIds);
+    let named: PairedDevice;
+    if (givesWay) {
+      // The device in use keeps the plain name, and the one it came from is
+      // numbered (operator ruling 2026-11-18).
+      named = { ...device, label: undefined, labelNumbered: undefined };
+      const unnamed: PairedDevice = { ...givesWay, label: undefined, labelNumbered: undefined };
+      const rest = others.filter((other) => other.deviceId !== givesWay.deviceId);
+      state.pairedByDeviceId[givesWay.deviceId] = {
+        ...unnamed,
+        label: uniqueDeviceLabel(unnamed, [...rest, named], DEVICE_LABEL_MAX_CHARS),
+        labelNumbered: true,
+      };
+    } else {
+      named = withUniqueName(device, existing?.displayName, others);
+    }
     state.pairedByDeviceId[named.deviceId] = named;
     await persistState(state, baseDir);
     return { status: "approved", requestId, device: named, replaced };
@@ -1200,45 +1223,45 @@ export async function setPairedDeviceLabel(
 }
 
 /**
- * Give every paired device a name of its own, once, for the rows an older
- * build paired under the same name.
+ * Give every paired device a name of its own, for the rows an older build
+ * paired under the same name.
  *
  * An idempotent boot reconciliation, like the reserved identity's: it writes
- * only when two devices show the same name, and then renames only the newer of
- * them (by when it was paired), so the device that held the name first keeps
- * it and an operator's own label on a device that clashes with nothing is
- * never touched. The protected devices (the runtime's own identity) are never
- * renamed, but count as holding their names.
+ * only when two devices show the same name, and then the device in use keeps
+ * it and the others are numbered (`infra/paired-device-names.ts`, operator
+ * ruling 2026-11-18). A name given by hand is never renamed, even where two
+ * clash, and a device that clashes with nothing is never touched. The protected
+ * devices (the runtime's own identity) are never renamed, but count as holding
+ * their names.
  */
 export async function ensureUniquePairedDeviceNames(
   params: { protectedDeviceIds?: Iterable<string>; baseDir?: string } = {},
 ): Promise<{ renamed: string[] }> {
   const protectedIds = new Set([...(params.protectedDeviceIds ?? [])].map((id) => normalizeDeviceId(id)));
+  const movable = (device: PairedDevice) => !protectedIds.has(device.deviceId) && isDeviceNameMovable(device);
   return await withLock(async () => {
     const state = await loadState(params.baseDir);
+    // The names that cannot move first, then the device in use: each device
+    // keeps its name unless one before it shows that name.
     const devices = Object.values(state.pairedByDeviceId).toSorted(
-      (a, b) =>
-        Number(protectedIds.has(b.deviceId)) - Number(protectedIds.has(a.deviceId)) ||
-        a.createdAtMs - b.createdAtMs ||
-        a.approvedAtMs - b.approvedAtMs ||
-        a.deviceId.localeCompare(b.deviceId),
+      (a, b) => Number(movable(a)) - Number(movable(b)) || compareDevicesInUse(a, b),
     );
     const renamed: string[] = [];
     for (const [index, device] of devices.entries()) {
       const shown = resolveShownDeviceName(device);
-      if (!shown || protectedIds.has(device.deviceId)) {
+      if (!shown || !movable(device)) {
         continue;
       }
       const key = deviceNameKey(shown);
-      const older = devices.slice(0, index).some((other) => {
+      const before = devices.slice(0, index).some((other) => {
         const name = resolveShownDeviceName(other);
         return name !== undefined && deviceNameKey(name) === key;
       });
-      if (!older) {
+      if (!before) {
         continue;
       }
       const label = uniqueDeviceLabel(device, devices, DEVICE_LABEL_MAX_CHARS);
-      const next: PairedDevice = { ...device, label, labelNumbered: numbersMachineName(device) };
+      const next: PairedDevice = { ...device, label, labelNumbered: true };
       devices[index] = next;
       state.pairedByDeviceId[device.deviceId] = next;
       renamed.push(device.deviceId);
@@ -1248,6 +1271,49 @@ export async function ensureUniquePairedDeviceNames(
     }
     return { renamed };
   });
+}
+
+export type PairedDeviceNamesInUse =
+  | { status: "read"; renames: PairedDeviceRename[] }
+  /** The store is there and cannot be read, so nothing can be said about it. */
+  | { status: "unreadable" };
+
+/**
+ * The one-time pass that gave each device in use its plain name (operator
+ * ruling 2026-11-18), or with `write: false` what it would rename.
+ *
+ * The rule before it gave a name to the device that held it first, so the
+ * live device of a re-paired browser or computer showed a number behind its
+ * dead rows; this gives every group of devices showing one machine's name its
+ * names afresh, the device in use plain and the rest numbered from 2 in order
+ * of use (`planDeviceNamesInUse`). Names given by hand stand.
+ *
+ * Synchronous, for the migration runner
+ * (`migrations/2026-11-18-paired-device-names-in-use.ts`), which runs before
+ * the gateway takes a connection, so nothing can hold the store's lock. Writes
+ * only paired.json, and only when something changes.
+ */
+export function namePairedDevicesInUseSync(params: { write: boolean; baseDir?: string }): PairedDeviceNamesInUse {
+  const { pairedPath } = resolvePairingPaths(params.baseDir, "devices");
+  if (!existsSync(pairedPath)) {
+    return { status: "read", renames: [] };
+  }
+  const paired = loadJsonFile(pairedPath);
+  if (!paired || typeof paired !== "object" || Array.isArray(paired)) {
+    return { status: "unreadable" };
+  }
+  const devices = paired as Record<string, PairedDevice>;
+  const renames = planDeviceNamesInUse(Object.values(devices));
+  if (params.write && renames.length > 0) {
+    for (const rename of renames) {
+      const device = devices[rename.deviceId];
+      if (device) {
+        devices[rename.deviceId] = { ...device, label: rename.label, labelNumbered: rename.labelNumbered };
+      }
+    }
+    writeTextFileAtomicSync(pairedPath, JSON.stringify(devices, null, 2), { mode: 0o600 });
+  }
+  return { status: "read", renames };
 }
 
 /**

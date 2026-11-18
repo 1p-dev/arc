@@ -83,12 +83,11 @@ export function deviceNameTakenBy(name: string, others: Iterable<NamedDevice>, d
  * The label that keeps this device's shown name its own among `others`.
  *
  * Its current label when its shown name is already unique, which is what makes
- * a name stable once given: only the device whose name WOULD clash is ever
- * renamed, never the one that held the name first, and forgetting a device
- * renames nothing. Otherwise the shown name with the lowest free number,
- * `Brave on Windows (2)`, the way a file manager names a second copy. A number
- * the shown name already ends in is replaced rather than stacked, and the name
- * is cut short where the number would take it past `maxChars`.
+ * a name stable once given: only the device whose name WOULD clash is renamed
+ * here, and forgetting a device renames nothing. Otherwise the shown name with
+ * the lowest free number, `Brave on Windows (2)`, the way a file manager names a
+ * second copy (`numberedDeviceName`). Which of two devices is the one renamed is
+ * the caller's to decide (`infra/paired-device-names.ts`).
  */
 export function uniqueDeviceLabel(
   device: NamedDevice,
@@ -100,12 +99,21 @@ export function uniqueDeviceLabel(
   if (!shown || !deviceNameTakenBy(shown, rest, device.deviceId)) {
     return device.label;
   }
-  const base = shown.replace(/\s*\(\d+\)$/, "") || shown;
   for (let n = 2; ; n += 1) {
-    const suffix = ` (${n})`;
-    const candidate = `${base.slice(0, Math.max(1, maxChars - suffix.length)).trimEnd()}${suffix}`;
+    const candidate = numberedDeviceName(shown, n, maxChars);
     if (!deviceNameTakenBy(candidate, rest, device.deviceId)) {
       return candidate;
     }
   }
+}
+
+/**
+ * The name with the number `n` the store gives it, `Brave on Windows (2)`. A
+ * number the name already ends in is replaced rather than stacked, and the name
+ * is cut short where the number would take it past `maxChars`.
+ */
+export function numberedDeviceName(name: string, n: number, maxChars: number): string {
+  const base = name.replace(/\s*\(\d+\)$/, "") || name;
+  const suffix = ` (${n})`;
+  return `${base.slice(0, Math.max(1, maxChars - suffix.length)).trimEnd()}${suffix}`;
 }

@@ -27,6 +27,7 @@ import { migration as messageOriginStamps } from "./2026-11-13-message-origin-st
 import { migration as scheduledJobCreatorOrigins } from "./2026-11-13-scheduled-job-creator-origins.js";
 import { migration as scheduledJobOrigins } from "./2026-11-13-scheduled-job-origins.js";
 import { migration as accountPlacesPerKind } from "./2026-11-14-account-places-per-kind.js";
+import { migration as pairedDeviceNamesInUse } from "./2026-11-18-paired-device-names-in-use.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -69,4 +70,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   scheduledJobOrigins,
   scheduledJobCreatorOrigins,
   accountPlacesPerKind,
+  pairedDeviceNamesInUse,
 ];

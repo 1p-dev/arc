@@ -1035,7 +1035,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   }
   // Two paired devices never show one name, so the name on the standing line is
   // always enough to name a browser; an older build paired some under the same
-  // name, and the newer of each pair is numbered here, before any connects.
+  // name, and here, before any connects, the device in use keeps it and the
+  // others are numbered (`infra/paired-device-names.ts`).
   const uniqueDeviceNames = await ensureUniquePairedDeviceNames({
     protectedDeviceIds: [canonicalGatewayPairing.device.deviceId],
   });
