@@ -64,7 +64,7 @@ function sideAction(ctx: PanelsToolContext, params: Record<string, unknown>) {
   }
   const refusal = readInsideTurnRefusal({ ...ctx, sessionKey });
   if (refusal) {
-    return err("forbidden", refusal === "reach" ? SIDE_NOT_AVAILABLE : SIDE_FROM_OUTSIDE);
+    return err("owner_only", refusal === "reach" ? SIDE_NOT_AVAILABLE : SIDE_FROM_OUTSIDE);
   }
   const changed = setPanelsSide(requested as (typeof PANELS_SIDES)[number]);
   return ok({ side: changed.side, previous: changed.previous, note: SIDE_NOTE });

@@ -202,6 +202,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // `panels/sources.ts` and `panels/service.ts`; the tool's own two are the channel and the missing chat.
   "panels_unsupported_channel",
   "no_chat",
+  // `panels` action `side`: a word that is neither right nor left. (Setting it from a turn that is not the person's own is
+  // `owner_only`.)
+  "invalid_side",
   // The `share` tool (private-repo/1p/plans/shared-documents/ D28): the share, member or
   // document it was given is not one this chat holds, the link is not a share
   // link, the card was not raised (the asker's chat, the pending limit), the

@@ -148,7 +148,7 @@ describe("the panels tool", () => {
       side.refusal = refusal;
       const tool = createPanelsTool({ sessionKey: "agent:main:aa:x" }, fakeService);
       const refused = payload(await tool.execute("c", { action: "side", side: "left" }));
-      expect(refused).toMatchObject({ error: "forbidden" });
+      expect(refused).toMatchObject({ error: "owner_only" });
       expect(refused.message).toContain(words);
       expect(side.current).toBe("right");
       expect(payload(await tool.execute("c", { action: "side" }))).toMatchObject({ side: "right" });
