@@ -19,12 +19,7 @@ First principle: a completed connection does not sign a bare shell process into 
 **1. Is this actually a Google Workspace job?**
 "Send me an email", "notify me" or "remind me" normally means the platform's own email or notification path. Use `email-connect`, `communication` or `operator_message`. Continue here when the operator explicitly wants to act through a Google Workspace account they have connected, including Gmail, Drive, Docs, Sheets, Calendar or Admin.
 
-**2. Is `gws` available and Workspace connected?** Check connection metadata first as described in `gws-shared`. If connected, run the installation preflight only when an API operation is needed:
-
-```bash
-command -v gws || npm install -g @googleworkspace/cli
-gws --version
-```
+**2. Is `gws` available and Workspace connected?** Check connection metadata first as described in `gws-shared`. If connected, install `gws` only when an API operation is needed, with the static release `gws-shared` gives: the npm package's binary does not run on this image.
 
 - Installing `gws` on demand is correct because the tools area persists. Do not install `gcloud` or run interactive Google authentication on the instance.
 - Check connection through Vault metadata as described in `gws-shared`, not with `gws auth status`. If there is no connected Google Workspace item, use the guided setup below in the same chat.
@@ -70,7 +65,7 @@ Offer names that make the owner and instance obvious, using the organisation nam
 - OAuth app name: `Arc for <organisation> - <instance>`, for example `Arc for Example Co - Production`.
 - Web OAuth client name: `Arc web - <instance hostname>`, for example `Arc web - player-one.example.test`.
 
-For a single Arc instance, recommend one organisation-owned project, Internal app and Web client for the simplest ownership and isolation. For the multi-instance case, follow the shared-project and separate-client recommendation above. A single client can list several exact redirect URIs, but that shares one client secret across instances and is not the preferred default. A central company callback router is a separate custom architecture and is not part of this guided flow; the current callback terminates at the originating Arc instance, where its OAuth state is stored.
+For a single Arc instance, recommend one organisation-owned project, Internal app and Web client for the simplest ownership and isolation. For the multi-instance case, follow the shared-project and separate-client recommendation above. A single client can list several exact redirect URIs and hold a secret for each instance, which is how an administrator reuses a client they made before; a separate client per instance stays the preferred default. A central company callback router is a separate custom architecture and is not part of this guided flow; the current callback terminates at the originating Arc instance, where its OAuth state is stored.
 
 ### Selected services and Google API links
 
@@ -101,6 +96,8 @@ Use these stages and links:
 4. [Google Auth Platform - Audience](https://console.cloud.google.com/auth/audience): under **User type**, choose **Internal**. If **Internal** is unavailable, stop and explain that the project is not attached to the Workspace organisation or the signed-in account lacks the required access; do not choose External as a workaround.
 5. [Google Auth Platform - Data Access](https://console.cloud.google.com/auth/scopes): an Internal app needs no scopes listed here, because Google lists scopes only for apps used outside the organisation, so the administrator can skip this page. If they choose to list scopes anyway, click **Add or Remove Scopes**, select only the exact scopes returned by `connections requirements`, then save, and keep that list complete when they later add services or Gmail settings.
 6. [Google Auth Platform - Clients](https://console.cloud.google.com/auth/clients): click **Create Client**, choose **Web application**, enter the suggested client name, then find **Authorized redirect URIs** and click **Add URI**. Paste the exact callback URL returned by Arc into this section, not **Authorized JavaScript origins**. Click **Create**, then use **Download JSON** in the result or open the new client from the list and download its JSON there.
+
+   **Reusing a Web client made before**, for example for another Arc instance: open the project that owns it (check Google's project selector), open the client from the Clients list, click **Add URI** under **Authorized redirect URIs**, paste the callback, and click **Save**. Google shows a client secret in full only when it is created, so the client's existing secrets are masked and its JSON cannot be downloaded again. Click **Add secret**, then download the JSON with the download button beside the new secret. Download it only after saving the callback: the JSON carries the client's redirect URIs, and Arc refuses a JSON that does not list this instance's callback. The older secrets stay enabled, so other instances using them keep working. If Google answers `redirect_uri_mismatch` right after the change, wait a few minutes and retry, since Google can take that long to apply a new redirect URI.
 7. Return to this Arc chat and use the secure form. Never paste the downloaded JSON into an ordinary chat message.
 
 If a label is missing or the user gets lost, ask for a cropped screenshot of the current Google page. Tell them to hide account details they do not want to share and never include the downloaded client JSON, client secret, OAuth code or token. Read the screenshot, identify the visible heading and controls, then give one precise next click; do not repeat the whole walkthrough.

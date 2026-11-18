@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.12
+version: 1.2.13
 description: "gws CLI: on-demand installation, Arc-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   player-one:
@@ -16,11 +16,22 @@ tier: deferred
 `gws` is not pre-installed. Install it only when a Google Workspace API is genuinely needed. The Arc tools area is persistent, so one installation survives restarts and image rolls.
 
 ```bash
-command -v gws || npm install -g @googleworkspace/cli
+gws --version 2>/dev/null || {
+  v=$(curl -fsSL https://api.github.com/repos/googleworkspace/cli/releases/latest | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p')
+  a=google-workspace-cli-$(uname -m)-unknown-linux-musl.tar.gz
+  cd "$(mktemp -d)" &&
+  curl -fsSLO "https://github.com/googleworkspace/cli/releases/download/$v/$a" &&
+  curl -fsSLO "https://github.com/googleworkspace/cli/releases/download/$v/$a.sha256" &&
+  echo "$(cut -d' ' -f1 "$a.sha256")  $a" | sha256sum -c - &&
+  mkdir -p "$PLAYER_ONE_TOOLS/bin" && tar -xzf "$a" -C "$PLAYER_ONE_TOOLS/bin" ./gws
+}
 gws --version
 ```
 
-If the npm-installed binary is incompatible with the image, install the matching static musl release into `$PLAYER_ONE_TOOLS/bin`. Do not bake `gws` or `gcloud` into the tenant image.
+- **The static musl release is the install.** The npm package `@googleworkspace/cli` ships a binary built against glibc 2.39, newer than the image's, so it fails with ``GLIBC_2.39' not found``. The musl build has no such dependency and runs on x86_64 and aarch64.
+- `$PLAYER_ONE_TOOLS/bin` comes first on `PATH`, so this copy wins over any npm copy left behind.
+- The download folder in `/tmp` is left in place on purpose: a recursive `rm -rf` stops for the operator's confirmation, and `/tmp` does not persist anyway.
+- Do not bake `gws` or `gcloud` into the tenant image.
 
 ## Connected OAuth
 
@@ -85,7 +96,7 @@ For a generic request such as "send me an email" or "notify me", use the native 
 
 On load, inspect the attached skill notes for the newest `gws update check YYYY-MM-DD` entry. Check at most once per calendar month, after the active Workspace operation or during setup, never in the middle of a user task.
 
-When due, compare `gws --version` with the stable `@googleworkspace/cli` release and review the official release notes for breaking changes. If safe, update through `npm install -g @googleworkspace/cli@<version>`, then verify `gws --version` and use the current connection ref with a public schema command such as `gws schema drive.files.list`. If verification fails, reinstall and verify the previous version.
+When due, compare `gws --version` with the newest release of `googleworkspace/cli` on GitHub and review its release notes for breaking changes. If safe, run the lines inside the install block's braces, which replace the binary in place; to pin a version, set `v` to its tag instead of the latest. Then verify `gws --version` and use the current connection ref with a public schema command such as `gws schema drive.files.list`. If verification fails, install the previous tag the same way and verify it.
 
 Record every due check with `save_memory({ skill: "gws-shared", lesson: "gws update check YYYY-MM-DD: installed <version>; available <version>; outcome <updated|current|deferred|rolled back>." })`. Record a deferred or failed check too, so another agent does not repeat it in the same month.
 
