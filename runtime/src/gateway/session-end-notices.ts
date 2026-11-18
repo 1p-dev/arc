@@ -11,7 +11,13 @@ import {
 } from "../agents/session-end-notice.js";
 import { countWaitingSessionInputsForSession } from "../agents/session-input/store.js";
 import { pendingReasons, type PendingReason } from "../agents/session-pending-work.js";
-import { managerToldSince, noteEndSettled, noteManagerTold } from "../agents/session-told.js";
+import {
+  managerToldSince,
+  noteEndSettled,
+  noteManagerTold,
+  noteSessionClosed,
+  sessionClosedSince,
+} from "../agents/session-told.js";
 import { getSubagentRunByChildSessionKey } from "../agents/subagent-registry.js";
 import { writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
 import { listActiveLockRows } from "../locks/store.js";
@@ -47,11 +53,18 @@ function log() {
 
 /**
  * How long a harness's task cut short waits before its manager is told
- * (`SessionEndNoticeDeps.settleCut`). The Trash's own Stop and its move are a
- * request or two apart, and a harness takes longer than that to stop, so the
- * move has landed well before this.
+ * (`SessionEndNoticeDeps.settleCut`). The Trash's own Stop comes a request or
+ * two before its move for one chat, and one round of Stops through the tree
+ * before it for a tree, so the move has landed well before this.
  */
-export const CUT_SETTLE_MS = 3_000;
+export const CUT_SETTLE_MS = 10_000;
+
+/**
+ * How long before a cut's end a move to the Trash still makes it the Trash's:
+ * the Stop came first, and a harness takes up to seven seconds to end after
+ * it (acpx's cancel, then its process tree ended).
+ */
+const CUT_CLOSE_LEAD_MS = 30_000;
 
 /** Keys told in this process, newest last; the lead's queue and transcript dedupe across a restart. */
 const TOLD_MAX = 2_000;
@@ -177,7 +190,8 @@ export function gatewaySessionEndDeps(): SessionEndNoticeDeps {
       new Promise<void>((resolve) => {
         setTimeout(resolve, CUT_SETTLE_MS).unref?.();
       }),
-    inTrash: (sessionKey, row) =>
+    closedAfterCut: (sessionKey, row, cutAt) =>
+      sessionClosedSince(sessionKey, cutAt - CUT_CLOSE_LEAD_MS) ||
       readSafely(() => Boolean(row.sessionId) && isChatGenerationTrashed(sessionKey, row.sessionId ?? ""), false),
     wake: async (notice: SessionEndNotice) => {
       try {
@@ -229,6 +243,10 @@ export async function noticeGatewaySessionEnd(
   facts: SessionEndFacts,
   deps: SessionEndNoticeDeps = gatewaySessionEndDeps(),
 ): Promise<void> {
+  // A harness's task cut short is settled as of its cut, not after the wait
+  // before it is told: by then a newer message's turn may run, and its own
+  // end must not read as settled.
+  const cutAt = facts.cut ? Date.now() : undefined;
   try {
     const decision = await noticeSessionEnd(facts, deps);
     // A resume is no end: the session carries on, and marking it here would
@@ -237,10 +255,12 @@ export async function noticeGatewaySessionEnd(
     // Settled whether it told or skipped: the heartbeat finds what neither did
     // (`gateway/harness-heartbeat.ts`), and a write that threw lands in the catch.
     if (ended) {
-      noteEndSettled(facts.sessionKey);
+      noteEndSettled(facts.sessionKey, cutAt);
     }
     if (decision.tell) {
-      if (ended) {
+      // Not for a cut: the cut turn has ended and cannot die, and the mark
+      // would cover the failure of the turn that runs after it.
+      if (ended && !facts.cut) {
         noteManagerTold(facts.sessionKey);
       }
       log().info(
@@ -325,6 +345,11 @@ export async function noticeHaltedSessionStopped(params: {
 export function noticeSessionsClosed(sessionKeys: readonly string[]): Promise<void> {
   const moved = new Set(sessionKeys);
   const at = Date.now();
+  // Before anything is awaited: a harness's turn the Trash's own Stop cut is
+  // then the Trash's, not the operator's stop (`closedAfterCut`).
+  for (const sessionKey of sessionKeys) {
+    noteSessionClosed(sessionKey, at);
+  }
   const closed = sessionKeys.flatMap((sessionKey) => {
     const row = readSafely(() => loadSessionEntry(sessionKey).entry ?? undefined, undefined);
     const lead = row ? leadKeyOf(row) : null;

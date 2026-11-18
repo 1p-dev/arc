@@ -47,6 +47,7 @@ class Stamps {
 
 const told = new Stamps();
 const settled = new Stamps();
+const closed = new Stamps();
 
 /** The session's manager was told about it now. */
 export function noteManagerTold(sessionKey: string, at: number = Date.now()): void {
@@ -68,7 +69,24 @@ export function endSettledSince(sessionKey: string, since: number): boolean {
   return settled.since(sessionKey, since);
 }
 
+/**
+ * The session's chat was moved to the Trash now (`gateway/session-end-notices.ts`).
+ * The Trash stops each chat with the operator's Stop just before it moves it,
+ * so a harness's turn cut then reads as the operator's stop until this says
+ * it was the Trash's; kept here, as a purge may remove the chat's Trash row
+ * before the stop is told.
+ */
+export function noteSessionClosed(sessionKey: string, at: number = Date.now()): void {
+  closed.note(sessionKey, at);
+}
+
+/** Was the session's chat moved to the Trash at or after `since`? */
+export function sessionClosedSince(sessionKey: string, since: number): boolean {
+  return closed.since(sessionKey, since);
+}
+
 export function resetSessionToldForTest(): void {
   told.clear();
   settled.clear();
+  closed.clear();
 }

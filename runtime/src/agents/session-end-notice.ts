@@ -35,16 +35,16 @@ import type { PendingReason } from "./session-pending-work.js";
  * died without anyone knowing, or one past the reset it waited for, and sent it
  * on again. It wakes nobody; the line is the manager's news.
  *
- * One stop wakes the manager: a coding harness's task that someone else cut
- * short, the operator with Stop or a new message, or another session with a
- * message of its own (`cut`, from the turn's end, `commands/agent.ts`). The
- * task the manager gave it will bring no answer, and the harness keeps its
- * session, so the manager has something to do about it (Frank, 18 Nov: "it
- * should cause a turn"). It is told to the manager that gave that task only,
- * never to one that cut it, and it interrupts as the harness's own report of
- * a finished task would have. A harness moved to the Trash is told by its
- * closed line alone, as any session is: it takes no turn there, so there is
- * nothing to send it on with.
+ * One stop wakes the manager: a coding harness's task the operator cut short,
+ * with Stop or by typing into its chat (`cut`, from the turn's end,
+ * `commands/agent.ts`). The task the manager gave it will bring no answer, and
+ * the harness keeps its session, so the manager has something to do about it
+ * (Frank, 18 Nov: "it should cause a turn"). It interrupts as the harness's own
+ * report of a finished task would have. A task another session cut short with
+ * a message of its own is a line, as any stop by another is. Either is told to
+ * the manager that gave that task only, never to one that cut it. A harness
+ * moved to the Trash is told by its closed line alone, as any session is: it
+ * takes no turn there, so there is nothing to send it on with.
  *
  * The journal's lifecycle event stays the record (`journal/lifecycle-events.ts`);
  * this is the telling. Pure decisions here; the gateway's reads and writes are
@@ -217,14 +217,15 @@ export function decideSessionEndNotice(input: {
   }
   const reported = reportedInRun(row);
   const cut = facts.outcome === "stopped" ? facts.cut : undefined;
+  // A task the operator cut short always wakes it: no answer is coming.
+  const operatorCut = cut !== undefined && facts.stoppedBy === "operator";
   return {
     tell: true,
     leadKey,
     // A death found more than a day late is a line, not a turn: the manager
     // has moved on, and a first beat may find many (`gateway/harness-heartbeat.ts`).
-    // A task someone else cut short always wakes it: no answer is coming.
-    wake: cut !== undefined || (outcomeWaitsOnWork(facts.outcome) && !reported && facts.died !== "too-old"),
-    ...(cut ? { interrupt: true as const } : {}),
+    wake: operatorCut || (outcomeWaitsOnWork(facts.outcome) && !reported && facts.died !== "too-old"),
+    ...(operatorCut ? { interrupt: true as const } : {}),
     text: buildSessionEndText({
       sessionKey: facts.sessionKey,
       label: row.label,
@@ -339,8 +340,8 @@ export type SessionEndNoticeDeps = {
    * for a stop and then told it was closed.
    */
   settleCut?: () => Promise<void>;
-  /** Is the session's chat in the Trash now? Its closed line is then its news. */
-  inTrash?: (sessionKey: string, row: SessionEndRow) => boolean;
+  /** Was the session's chat moved to the Trash since a cut made at `cutAt`? Its closed line is then its news. */
+  closedAfterCut?: (sessionKey: string, row: SessionEndRow, cutAt: number) => boolean;
 };
 
 export async function noticeSessionEnd(
@@ -359,7 +360,7 @@ export async function noticeSessionEnd(
   if ("skip" in receiver || !row) {
     return { tell: false, skip: "skip" in receiver ? receiver.skip : "no-row" };
   }
-  if (facts.cut && deps.inTrash?.(facts.sessionKey, row)) {
+  if (facts.cut && deps.closedAfterCut?.(facts.sessionKey, row, facts.at)) {
     return { tell: false, skip: "in-the-trash" };
   }
   const stopperLabel =

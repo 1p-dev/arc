@@ -256,18 +256,34 @@ describe("a coding harness's run that ends without a resume", () => {
       });
     });
 
-    it("marks the manager told and the end settled, so a death of that run is not told as well", async () => {
-      await noticeGatewaySessionEnd(cut(nextRun(), "stop"), cutDeps());
+    it("settles the end as of the cut and marks nobody told, so the turn after it is still told if it dies", async () => {
+      const before = Date.now();
+      await noticeGatewaySessionEnd(cut(nextRun(), "new-message"), {
+        ...deps(),
+        // The wait before the line: the newer message's turn starts meanwhile.
+        settleCut: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        },
+      });
+      const replacementStartedAt = Date.now();
       mocks.deliver.mockClear();
 
-      expect(managerToldSince(HARNESS, 100)).toBe(true);
-      expect(endSettledSince(HARNESS, 0)).toBe(true);
+      expect(endSettledSince(HARNESS, before)).toBe(true);
+      expect(endSettledSince(HARNESS, replacementStartedAt)).toBe(false);
+      expect(managerToldSince(HARNESS, 0)).toBe(false);
       await noticeGatewaySessionEnd(
-        { sessionKey: HARNESS, outcome: "died", died: "run-failed", at: 250, runId: nextRun(), row: HARNESS_ROW },
+        {
+          sessionKey: HARNESS,
+          outcome: "died",
+          died: "run-failed",
+          at: replacementStartedAt + 1,
+          runId: nextRun(),
+          row: { ...HARNESS_ROW, startedAt: replacementStartedAt },
+        },
         deps(),
       );
-      expect(mocks.deliver).not.toHaveBeenCalled();
-      expect(mocks.append).not.toHaveBeenCalled();
+      expect(mocks.deliver).toHaveBeenCalledTimes(1);
+      expect(mocks.deliver.mock.calls[0]?.[0]).toMatchObject({ input: { data: { outcome: "died" } } });
     });
 
     it("says nothing once its chat is in the Trash: the Trash stops it first, and its closed line tells it", async () => {
@@ -278,6 +294,16 @@ describe("a coding harness's run that ends without a resume", () => {
       expect(mocks.deliver).not.toHaveBeenCalled();
       expect(mocks.append).not.toHaveBeenCalled();
       expect(endSettledSince(HARNESS, 0)).toBe(true);
+    });
+
+    it("says nothing when the Trash moved it after its Stop, though a purge took its Trash row since", async () => {
+      await noticeSessionsClosed([HARNESS]);
+      mocks.append.mockClear();
+
+      await noticeGatewaySessionEnd({ ...cut(nextRun(), "stop"), at: Date.now() }, cutDeps());
+
+      expect(mocks.deliver).not.toHaveBeenCalled();
+      expect(mocks.append).not.toHaveBeenCalled();
     });
   });
 

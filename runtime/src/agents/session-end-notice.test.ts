@@ -284,10 +284,16 @@ describe("a harness's task is cut short by someone else", () => {
         settleCut: async () => {
           settled += 1;
         },
-        inTrash: () => false,
+        closedAfterCut: () => false,
       },
     });
-    const stop = { sessionKey: HARNESS, outcome: "stopped", stoppedBy: "operator", cut: "stop", startedBy: byLead } as const;
+    const stop = {
+      sessionKey: HARNESS,
+      outcome: "stopped",
+      stoppedBy: "operator",
+      cut: "stop",
+      startedBy: byLead,
+    } as const;
 
     await end(stop);
     await end(stop);
@@ -312,12 +318,30 @@ describe("a harness's task is cut short by someone else", () => {
   it("wakes it for the operator's new message too, saying the harness works on that message now", async () => {
     const { woken, end } = setup({ rows: harnessRows });
 
-    await end({ sessionKey: HARNESS, outcome: "stopped", stoppedBy: "operator", cut: "new-message", startedBy: byLead });
+    await end({
+      sessionKey: HARNESS,
+      outcome: "stopped",
+      stoppedBy: "operator",
+      cut: "new-message",
+      startedBy: byLead,
+    });
 
     expect(woken).toHaveLength(1);
     expect(woken[0]).toMatchObject({ wake: true, interrupt: true, data: { cut: "new-message" } });
     expect(woken[0]?.text).toContain("was sent a new message by the operator at 2026-11-16T10:00:00.000Z");
     expect(woken[0]?.text).toContain("it works on that message now");
+  });
+
+  it("is a line that wakes nobody when another session's new message cut it, naming that session", async () => {
+    const { woken, written, end } = setup({ rows: harnessRows });
+
+    await end({ sessionKey: HARNESS, outcome: "stopped", stoppedBy: ABOVE, cut: "new-message", startedBy: byLead });
+
+    expect(woken).toEqual([]);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toMatchObject({ wake: false, data: { stoppedBy: ABOVE, cut: "new-message" } });
+    expect(written[0]).not.toHaveProperty("interrupt");
+    expect(written[0]?.text).toContain('was sent a new message by "boss" at 2026-11-16T10:00:00.000Z');
   });
 
   it("tells nobody when the manager cut it itself, with a newer message of its own", async () => {
@@ -345,7 +369,10 @@ describe("a harness's task is cut short by someone else", () => {
   });
 
   it("leaves a harness moved to the Trash to its closed line: the Trash's own Stop comes just before the move", async () => {
-    const { woken, written, end } = setup({ rows: harnessRows, deps: { inTrash: (key) => key === HARNESS } });
+    const { woken, written, end } = setup({
+      rows: harnessRows,
+      deps: { closedAfterCut: (key, _row, cutAt) => key === HARNESS && cutAt === AT },
+    });
 
     expect(
       await end({ sessionKey: HARNESS, outcome: "stopped", stoppedBy: "operator", cut: "stop", startedBy: byLead }),
