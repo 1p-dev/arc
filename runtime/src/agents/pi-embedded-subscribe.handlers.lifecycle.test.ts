@@ -302,6 +302,43 @@ describe("handleAgentEnd", () => {
     ]);
   });
 
+  // #87: a call that thought through its whole output allowance is a failed
+  // attempt; ended as a finish, the chat took the run as done and a teammate's
+  // manager was told it ended while the runner went on.
+  it("ends a call cut off with thinking only as a failed attempt, not the run's end", () => {
+    const onAgentEvent = vi.fn();
+    const ctx = createContext(
+      {
+        role: "assistant",
+        stopReason: "length",
+        provider: "anthropic",
+        model: "claude-opus-5-5",
+        content: [{ type: "thinking", thinking: "still weighing it" }],
+      },
+      { onAgentEvent },
+    );
+
+    endContext(ctx);
+
+    const phases = onAgentEvent.mock.calls.map(([event]) => (event as { data: { phase: string } }).data.phase);
+    expect(phases).toEqual(["attempt_error"]);
+    expect(vi.mocked(ctx.log.warn).mock.calls[0]?.[1]).toMatchObject({
+      event: "embedded_agent_attempt_output_spent_on_thinking",
+    });
+  });
+
+  it("still ends the run for a call cut off with a reply in it", () => {
+    const onAgentEvent = vi.fn();
+    const ctx = createContext(
+      { role: "assistant", stopReason: "length", content: [{ type: "text", text: "A long answer that was" }] },
+      { onAgentEvent },
+    );
+
+    endContext(ctx);
+
+    expect(onAgentEvent.mock.calls.map(([event]) => event)).toEqual([{ stream: "lifecycle", data: { phase: "end" } }]);
+  });
+
   it("defers a structured request timeout to the run-level lifecycle owner", () => {
     const onAgentEvent = vi.fn();
     const controller = new AbortController();

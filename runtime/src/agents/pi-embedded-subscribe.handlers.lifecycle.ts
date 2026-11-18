@@ -2,6 +2,7 @@ import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createInlineCodeState } from "../markdown/code-spans.js";
 import { readAbortReason } from "./abort-reason.js";
+import { describeOutputSpentOnThinking, isOutputSpentOnThinking } from "./output-spent-on-thinking.js";
 import {
   buildApiErrorObservationFields,
   buildTextObservationFields,
@@ -159,6 +160,27 @@ export function handleAgentEnd(ctx: EmbeddedPiSubscribeContext, event: AgentEndE
     // downgrade thinking, compact overflow, or move to a fallback model under
     // the same runId. Only the run-level owner may emit terminal `error`.
     emitAssistantAttemptErrorLifecycle(ctx, lifecycleError);
+  } else if (isOutputSpentOnThinking(lastAssistant)) {
+    // A call that thought through its whole output allowance is a failed
+    // attempt, not the run's end: the runner continues it at a lower effort,
+    // or fails the run with it named (#87). Ended here as a finish, the chat
+    // took the run as done and its manager was told it ended.
+    const logMessage =
+      "embedded agent attempt spent its output on thinking: " + formatAttemptSummaryForConsole(ctx, summary);
+    ctx.log.warn(logMessage, {
+      event: "embedded_agent_attempt_output_spent_on_thinking",
+      tags: ["lifecycle", "agent_end", "max_tokens"],
+      runId: ctx.params.runId,
+      outcome: summary.outcome,
+      stopReason: summary.stopReason,
+      assistantTurns: summary.assistantTurns,
+      toolResults: summary.toolResults,
+      durationMs: summary.durationMs,
+      model: lastAssistant?.model,
+      provider: lastAssistant?.provider,
+      consoleMessage: logMessage,
+    });
+    emitAssistantAttemptErrorLifecycle(ctx, { error: describeOutputSpentOnThinking({ efforts: [] }), endedAt });
   } else if (deferTimeout) {
     const data = {
       phase: "attempt_timeout",

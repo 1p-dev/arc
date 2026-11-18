@@ -4,6 +4,7 @@ import {
   readAbortReason,
   type AbortReason,
 } from "../agents/abort-reason.js";
+import { OUTPUT_SPENT_ON_THINKING } from "../agents/output-spent-on-thinking.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { turnCutOf, type TurnCutWhy } from "../infra/agent-events.js";
 import { logWarn } from "../logger.js";
@@ -92,7 +93,7 @@ export function taskEventOf(event: LifecycleEventLike): TaskEvent | null {
 export type LifecycleEnd =
   | { outcome: "ended" }
   | { outcome: "stopped"; stoppedBy?: string; cut?: TurnCutWhy }
-  | { outcome: "died"; died: "run-failed" | "timed-out" };
+  | { outcome: "died"; died: "run-failed" | "timed-out" | "output-spent-on-thinking" };
 
 /**
  * The same reading of a run's end, for its manager: a clean finish ended its
@@ -122,7 +123,12 @@ export function lifecycleEndOf(event: LifecycleEventLike): LifecycleEnd | null {
       return isOperatorStopAbortReason(reason) ? { outcome: "stopped", stoppedBy: "operator" } : { outcome: "stopped" };
     }
     case "failed":
-      return { outcome: "died", died: "run-failed" };
+      // A run whose last call thought through its whole output allowance,
+      // also after the run continued it at a lower effort (#87).
+      return {
+        outcome: "died",
+        died: event.data?.errorKind === OUTPUT_SPENT_ON_THINKING ? "output-spent-on-thinking" : "run-failed",
+      };
     case "blocked":
       // A timeout, named. An abort nothing named is the journal's "stuck", but
       // not a death to tell: a reset, a newer message cutting in, a channel's

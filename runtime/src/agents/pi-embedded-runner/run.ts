@@ -7,6 +7,7 @@ import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/
 import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
+import { clampEffortLevel, effortSpecForModel } from "../../catalog/curated-models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
@@ -91,6 +92,12 @@ import {
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
 import { resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
+import {
+  describeOutputSpentOnThinking,
+  isOutputSpentOnThinking,
+  lowerEffortAfterThinkingSpent,
+  OUTPUT_SPENT_ON_THINKING,
+} from "../output-spent-on-thinking.js";
 import {
   formatBillingErrorMessage,
   classifyFailoverReason,
@@ -197,9 +204,9 @@ function emitResolvedRunTerminalError(
   params: RunEmbeddedPiAgentParams,
   error: string,
   onAgentEvent: EmbeddedAgentEventCallback,
-  malformedToolCall?: EmbeddedPiRunResult["meta"]["malformedToolCall"],
+  meta: Pick<EmbeddedPiRunResult["meta"], "malformedToolCall" | "error">,
 ): void {
-  const failureData = buildResolvedRunTerminalErrorData(error, malformedToolCall);
+  const failureData = buildResolvedRunTerminalErrorData(error, meta.malformedToolCall, meta.error?.kind);
   emitAgentEvent({
     runId: params.runId,
     sessionKey: params.sessionKey,
@@ -771,6 +778,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             const initialThinkLevel = params.thinkLevel ?? "off";
             let thinkLevel = initialThinkLevel;
             const attemptedThinking = new Set<ThinkLevel>();
+            // The effort a call ran at when it spent its whole output on
+            // thinking, and the lower one the run continued it at (#87).
+            let thinkingSpentAt: ThinkLevel | undefined;
+            let thinkingSpentContinueAt: ThinkLevel | undefined;
             let apiKeyInfo: ApiKeyInfo | null = null;
             let credentialType: ApiKeyInfo["mode"] | undefined;
             let lastProfileId: string | undefined;
@@ -1379,7 +1390,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               if (!sel || sel.profileId === undefined) {
                 return false;
               }
-              thinkLevel = initialThinkLevel;
+              // Another account keeps a continuation's lower effort: the call
+              // already spent its output at the higher one (#87).
+              thinkLevel = thinkingSpentContinueAt ?? initialThinkLevel;
               attemptedThinking.clear();
               if (rotatingOffPin && preferredProfileId) {
                 notifyPinYield(preferredProfileId, sel.profileId);
@@ -2553,6 +2566,29 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   continue;
                 }
 
+                // A call that thought through its whole output allowance left
+                // nothing to run, and the turn would end there (#87). Continue
+                // it once at a lower effort: the attempt resumes the persisted
+                // turn and leaves the cut-off call out of the request.
+                if (!aborted && !timedOut && thinkingSpentAt === undefined && isOutputSpentOnThinking(lastAssistant)) {
+                  // The level as the row's spec sent it, and the lower ones it
+                  // offers: one it does not offer would be clamped back.
+                  const effortSpec = effortSpecForModel({ provider, id: modelId, reasoning: model.reasoning });
+                  const ranAt = clampEffortLevel(thinkLevel, effortSpec);
+                  const lowerEffort = lowerEffortAfterThinkingSpent(ranAt, effortSpec.levels);
+                  if (lowerEffort) {
+                    log.warn(
+                      `evt=output-spent-on-thinking runId=${params.runId} model=${provider}/${modelId} ` +
+                        `effort=${ranAt} outputTokens=${lastAssistantUsage?.output ?? "unknown"} ` + // secret-scan-ok -- token count
+                        `continueAt=${lowerEffort}`,
+                    );
+                    thinkingSpentAt = ranAt;
+                    thinkingSpentContinueAt = lowerEffort;
+                    thinkLevel = lowerEffort;
+                    continue;
+                  }
+                }
+
                 const authFailure = isAuthAssistantError(lastAssistant);
                 const rateLimitFailure = isRateLimitAssistantError(lastAssistant);
                 const billingFailure = isBillingAssistantError(lastAssistant);
@@ -3045,6 +3081,42 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     agentDir: params.agentDir,
                   });
                 }
+                // Out of output again after the continuation, or with no lower
+                // effort to continue at: the run fails with it named, so the
+                // chat shows it and a teammate's manager is woken (#87).
+                if (!aborted && isOutputSpentOnThinking(lastAssistant)) {
+                  const ranAt = clampEffortLevel(
+                    thinkLevel,
+                    effortSpecForModel({ provider, id: modelId, reasoning: model.reasoning }),
+                  );
+                  const message = describeOutputSpentOnThinking({
+                    efforts: thinkingSpentAt ? [thinkingSpentAt, ranAt] : [ranAt],
+                    outputTokens: lastAssistantUsage?.output, // secret-scan-ok -- token count
+                  });
+                  log.warn(
+                    `evt=output-spent-on-thinking-failed runId=${params.runId} model=${provider}/${modelId} ` +
+                      `effort=${ranAt} continued=${thinkingSpentAt !== undefined}`,
+                  );
+                  return {
+                    payloads: params.suppressAssistantDisplay
+                      ? undefined
+                      : [...payloads, { text: message, isError: true }],
+                    meta: {
+                      durationMs: Date.now() - started,
+                      agentMeta,
+                      aborted,
+                      systemPromptReport: attempt.systemPromptReport,
+                      stopReason: passthroughStopReason(lastAssistant?.stopReason),
+                      error: { kind: OUTPUT_SPENT_ON_THINKING, message },
+                    },
+                    didSendViaMessagingTool: attempt.didSendViaMessagingTool,
+                    didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
+                    messagingToolSentTexts: attempt.messagingToolSentTexts,
+                    messagingToolSentMediaUrls: attempt.messagingToolSentMediaUrls,
+                    messagingToolSentTargets: attempt.messagingToolSentTargets,
+                    successfulCronAdds: attempt.successfulCronAdds,
+                  };
+                }
                 return {
                   payloads: payloads.length ? payloads : undefined,
                   meta: {
@@ -3126,7 +3198,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
           // boundary that knows OAuth/account/thinking/overflow retries are exhausted
           // for the model. Throws stay non-terminal because the outer model-fallback
           // or caller recovery loop may still continue under the same runId.
-          emitResolvedRunTerminalError(params, terminalError, trackedOnAgentEvent, queuedResult.meta.malformedToolCall);
+          emitResolvedRunTerminalError(params, terminalError, trackedOnAgentEvent, queuedResult.meta);
         } else if (
           queuedResult.meta.stopReason === "timeout" &&
           !(params.deferAttemptTimeoutLifecycle === true && queuedResult.meta.abortReason === "candidate_timeout")

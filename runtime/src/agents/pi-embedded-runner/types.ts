@@ -53,6 +53,8 @@ export type EmbeddedPiRunMeta = {
       | "role_ordering"
       | "image_size"
       | "retry_limit"
+      /** The last call spent its whole output allowance on thinking (`agents/output-spent-on-thinking.ts`). */
+      | "output_spent_on_thinking"
       | CompactionImpossibleFitReason;
     message: string;
   };

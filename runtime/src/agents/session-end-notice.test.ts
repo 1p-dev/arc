@@ -402,6 +402,20 @@ describe("a session dies", () => {
     expect(woken).toEqual([]);
     expect(written[0]?.text).toContain("its run timed out.");
   });
+
+  // #87: a helper at effort max thought through its whole output allowance and
+  // stopped mid-task, after messages to its manager earlier in that run.
+  it("wakes its manager when it ran out of output on thinking, even after reporting in that run", async () => {
+    const { woken, written, end } = setup({
+      rows: { [WORKER]: { parentSessionKey: LEAD, startedAt: AT - 60_000, lastReportedAt: AT - 10 } },
+    });
+
+    await end({ outcome: "died", died: "output-spent-on-thinking" });
+
+    expect(written).toEqual([]);
+    expect(woken).toHaveLength(1);
+    expect(woken[0]?.text).toContain("spent its whole output allowance on thinking");
+  });
 });
 
 describe("a session waits for an account to reset", () => {

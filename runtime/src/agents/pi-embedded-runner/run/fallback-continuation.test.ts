@@ -316,6 +316,56 @@ describe("fallback continuation", () => {
     expect(waitForRetry).toHaveBeenCalledOnce();
   });
 
+  // #87: a call that thought through its whole output allowance is continued
+  // at a lower effort, from the input it answered, without that call.
+  describe("a call cut off with thinking only", () => {
+    const spentOnThinking = {
+      role: "assistant",
+      content: [{ type: "thinking", thinking: "still weighing it" }],
+      stopReason: "length",
+      timestamp: 5,
+    } as unknown as AgentMessage;
+
+    it("continues from the tool result it answered, in a tool loop", async () => {
+      const toolUse = {
+        role: "assistant",
+        content: [{ type: "toolCall", id: "call-1", name: "exec", arguments: {} }],
+        stopReason: "toolUse",
+        timestamp: 3,
+      } as unknown as AgentMessage;
+      const toolResult = {
+        role: "toolResult",
+        toolCallId: "call-1",
+        toolName: "exec",
+        content: [{ type: "text", text: "ok" }],
+        isError: false,
+        timestamp: 4,
+      } as unknown as AgentMessage;
+      const harness = createHarness([userMessage, toolUse, toolResult, spentOnThinking]);
+
+      await continueFailedTurn(harness.session);
+
+      expect(harness.getAgentMessages()).toEqual([userMessage, toolUse, toolResult]);
+      expect(harness.continueRun).toHaveBeenCalledOnce();
+    });
+
+    it("continues from the user's message when it was the turn's first call", async () => {
+      const earlierReply = {
+        role: "assistant",
+        content: [{ type: "text", text: "earlier answer" }],
+        stopReason: "stop",
+        timestamp: 0,
+      } as unknown as AgentMessage;
+      const harness = createHarness([earlierReply, userMessage, spentOnThinking]);
+
+      stripTrailingFailedAssistantMessages(harness.session);
+      await continueFailedTurn(harness.session);
+
+      expect(harness.getAgentMessages()).toEqual([earlierReply, userMessage]);
+      expect(harness.continueRun).toHaveBeenCalledOnce();
+    });
+  });
+
   it("removes a timed-out assistant only from model context before continuing", async () => {
     const timedOutAssistant = {
       ...failedAssistant,

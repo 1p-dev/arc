@@ -8,6 +8,7 @@ import {
 } from "../sessions/external-user-input.js";
 import type { CompactableTurnSpan } from "./compaction-policy.js";
 import { hasMeaningfulConversationContent } from "./compaction-real-conversation.js";
+import { isFailedAssistantMessage } from "./session-transcript-repair.js";
 import { extractToolCallsFromAssistant, extractToolResultId } from "./tool-call-id.js";
 
 export type CompactionBranchTurn = CompactableTurnSpan & {
@@ -127,8 +128,9 @@ export const KEPT_PART_MAX_CROSSING_STEP_MULTIPLE = 4;
 /** A move back takes at most this share of what the chosen cut would have summarized. */
 export const KEPT_PART_MAX_PREFIX_SHARE = 0.5;
 
+/** The one owner's judgement (`isFailedAssistantMessage`): an error, an abort, or a call that was all thinking (#87). */
 function isFailedReply(message: AgentMessage): boolean {
-  return message.role === "assistant" && (message.stopReason === "error" || message.stopReason === "aborted");
+  return isFailedAssistantMessage(message as unknown as Record<string, unknown>);
 }
 
 /**

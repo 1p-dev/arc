@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { readToolsLoadNameList } from "../canon/tools-load-call.js";
+import { isOutputSpentOnThinking } from "./output-spent-on-thinking.js";
 import { isGatewayRestartMessage } from "./system-message-context.js";
 import { extractToolCallsFromAssistant, extractToolResultId } from "./tool-call-id.js";
 
@@ -414,10 +415,16 @@ export function stripTrailingAssistantPrefillTurns(messages: AgentMessage[]): Ag
 /**
  * The single owner of "this assistant turn failed". A provider error or an abort
  * leaves a partial generation in the transcript; both are marked on the message
- * itself, so no separate bookkeeping is needed to recognise one later.
+ * itself, so no separate bookkeeping is needed to recognise one later. So does a
+ * call cut off at the output limit with nothing but thinking in it (#87): no
+ * reply to show, no tool call to run, and a continuation of it would be the
+ * prefill the adaptive models refuse.
  */
 export function isFailedAssistantMessage(message: Record<string, unknown> | undefined): boolean {
-  return message?.role === "assistant" && (message.stopReason === "error" || message.stopReason === "aborted");
+  return (
+    message?.role === "assistant" &&
+    (message.stopReason === "error" || message.stopReason === "aborted" || isOutputSpentOnThinking(message))
+  );
 }
 
 /**

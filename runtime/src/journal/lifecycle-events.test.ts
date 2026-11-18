@@ -68,6 +68,12 @@ describe("what a run's end is for its manager", () => {
     ],
     ["a stop named by its stop reason alone stopped it", END({ stopReason: "aborted" }), { outcome: "stopped" }],
     ["a failure killed it", { data: { phase: "error" } }, { outcome: "died", died: "run-failed" }],
+    // #87: the run's own error kind says the output went on thinking.
+    [
+      "a call that spent its whole output on thinking killed it",
+      { data: { phase: "error", errorKind: "output_spent_on_thinking" } },
+      { outcome: "died", died: "output-spent-on-thinking" },
+    ],
     [
       "a named timeout killed it",
       END({ aborted: true, abortReason: "request_timeout" }),
