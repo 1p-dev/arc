@@ -451,11 +451,15 @@ export const REFUSABLE_REQUEST_PARAMS = ["temperature", "top_p", "top_k", "paral
 /**
  * The first release that reads `refusedParams` on an api other than
  * anthropic-messages and bedrock-converse-stream. A release before it refuses
- * the field there outright (its strict read), so such a row carries
- * `minRuntimeVersion` at or above this, which an older runtime drops the row
- * by before it reads it. On the Anthropic and Bedrock rows the field needs no
- * gate: an older runtime drops only the members it does not know and sends
- * as it did before.
+ * the field there outright (its strict read), and with it the whole catalogue,
+ * so the publish gate holds such a row to `minRuntimeVersion` at or above this
+ * (checkSourceProviderFile), which an older runtime drops the row by before it
+ * reads it. It is a gate rule, never a runtime one: a runtime from this release
+ * on reads the field on any api, gated or not, so the rule can go once no
+ * instance that fetches the catalogue runs an older release, and a recommended
+ * row or a successor (which cannot be gated) can carry it from then on. On the
+ * Anthropic and Bedrock rows the field needs no gate: an older runtime drops
+ * only the members it does not know and sends as it did before.
  */
 export const REFUSED_PARAMS_ANY_API_MIN_RUNTIME = "4.0.38";
 export type RefusableRequestParam = (typeof REFUSABLE_REQUEST_PARAMS)[number];
@@ -1898,7 +1902,6 @@ function checkDistinctList(
  */
 function checkRequestShape(value: Record<string, unknown>, label: string, errors: string[]): void {
   const anthropic = value.api === "anthropic-messages";
-  const converse = value.api === "bedrock-converse-stream";
   const adaptive = isObject(value.compat) && value.compat.anthropicAdaptiveThinking === true;
   const levels = isObject(value.effort) && Array.isArray(value.effort.levels) ? value.effort.levels : [];
   if (value.thinkingOff !== undefined) {
@@ -1932,16 +1935,6 @@ function checkRequestShape(value: Record<string, unknown>, label: string, errors
       `${label}.refusedParams`,
       errors,
     );
-    const gate = REFUSED_PARAMS_ANY_API_MIN_RUNTIME;
-    if (
-      !anthropic &&
-      !converse &&
-      (typeof value.minRuntimeVersion !== "string" || !runtimeSatisfiesMinimum(value.minRuntimeVersion, gate))
-    ) {
-      errors.push(
-        `${label}.refusedParams on api ${JSON.stringify(value.api)} needs minRuntimeVersion ${gate} or later: a runtime before it refuses the field off the Anthropic and Bedrock rows`,
-      );
-    }
   }
   if (value.refusedToolTypes !== undefined) {
     checkDistinctList(
@@ -2349,6 +2342,19 @@ export function checkSourceProviderFile(
       }
       if (row.signInClientVersion !== undefined && !signInProvider) {
         errors.push(`${label}.signInClientVersion is only for a sign-in provider (account plan "oauth")`);
+      }
+      // A source rule, not a runtime one (REFUSED_PARAMS_ANY_API_MIN_RUNTIME): a runtime before that release refuses
+      // `refusedParams` off the Anthropic and Bedrock rows, so the row carries the release's minRuntimeVersion.
+      const gate = REFUSED_PARAMS_ANY_API_MIN_RUNTIME;
+      if (
+        row.refusedParams !== undefined &&
+        row.api !== "anthropic-messages" &&
+        row.api !== "bedrock-converse-stream" &&
+        (typeof row.minRuntimeVersion !== "string" || !runtimeSatisfiesMinimum(row.minRuntimeVersion, gate))
+      ) {
+        errors.push(
+          `${label}.refusedParams on api ${JSON.stringify(row.api)} needs minRuntimeVersion ${gate} or later: a runtime before it refuses the field off the Anthropic and Bedrock rows`,
+        );
       }
       if (!options.requireGrades) {
         return;

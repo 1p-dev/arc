@@ -130,25 +130,57 @@ describe("the request-shape fields in the strict read", () => {
       row.thinkingBinding = "prefix";
     });
     expect(strictErrors(moved)).toEqual([
-      `${at}.refusedParams on api "openai-completions" needs minRuntimeVersion ${REFUSED_PARAMS_ANY_API_MIN_RUNTIME} or later: a runtime before it refuses the field off the Anthropic and Bedrock rows`,
       `${at}.refusedToolTypes needs api "anthropic-messages"`,
       `${at}.thinkingBinding needs compat.anthropicAdaptiveThinking`,
       `${at}.signInClientVersion needs api "anthropic-messages"`,
     ]);
   });
 
-  it("takes refusedParams on any api from the release that reads it there", () => {
+  it("is read on any api, gated or not, by a runtime from the release that reads it there", () => {
+    // A recommended row or a successor cannot be gated, so a runtime that refused the field ungated would never take
+    // it on one: the version rule is the publish gate's alone (below).
+    const ungated = withRow(budget.id, (row) => {
+      row.api = "openai-completions";
+      row.refusedParams = ["temperature", "top_p"];
+    });
+    expect(strictErrors(ungated)).toEqual([]);
+    const read = readProviderFile(ungated, {
+      provider: PROVIDER,
+      runtimeVersion: REFUSED_PARAMS_ANY_API_MIN_RUNTIME,
+      lenient: true,
+    });
+    expect(read.ok && read.value.models.find((row) => row.id === budget.id)?.refusedParams).toEqual([
+      "temperature",
+      "top_p",
+    ]);
+  });
+});
+
+describe("the request-shape rules of the publish gate", () => {
+  it("holds refusedParams off the Anthropic and Bedrock rows to the release that reads it there", () => {
+    // A runtime before it refuses the field there, and the whole catalogue with it.
     const at = `${PROVIDER}.models[3] (${budget.id})`;
+    const ungated = withRow(budget.id, (row) => {
+      row.api = "openai-completions";
+      row.refusedParams = ["temperature"];
+    });
+    expect(checkSourceProviderFile(PROVIDER, ungated)).toContain(
+      `${at}.refusedParams on api "openai-completions" needs minRuntimeVersion ${REFUSED_PARAMS_ANY_API_MIN_RUNTIME} or later: a runtime before it refuses the field off the Anthropic and Bedrock rows`,
+    );
     const gated = withRow(budget.id, (row) => {
       row.api = "openai-completions";
       row.refusedParams = ["temperature"];
       row.minRuntimeVersion = REFUSED_PARAMS_ANY_API_MIN_RUNTIME;
     });
-    expect(strictErrors(gated).filter((error) => error.startsWith(`${at}.refusedParams`))).toEqual([]);
+    expect(checkSourceProviderFile(PROVIDER, gated).filter((error) => error.startsWith(`${at}.refusedParams`))).toEqual(
+      [],
+    );
+    // The Anthropic rows need no gate: an older runtime drops only the members it does not know.
+    expect(checkSourceProviderFile(PROVIDER, fixtureFile()).filter((error) => error.includes("refusedParams"))).toEqual(
+      [],
+    );
   });
-});
 
-describe("the request-shape rules of the publish gate", () => {
   it("refuses an adaptive row that can switch thinking off but does not say how", () => {
     const file = withRow(disabled.id, (row) => delete row.thinkingOff);
     // A runtime still reads it (a catalogue published before the field), by the rule it replaced.
