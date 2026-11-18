@@ -164,7 +164,7 @@ for (const viewport of VIEWPORTS) {
       await page.locator("[data-open-dialog]").click();
       const dialog = page.getByRole("alertdialog");
       await expect(dialog).toContainText("OpenAI bills for this");
-      await expect(dialog).toContainText("Spoken replies, Memory search, 31 models");
+      await expect(dialog).toContainText("Spoken replies, Embeddings, 31 models");
       await shoot(page, `dialog-${viewport.name}`);
     });
 
