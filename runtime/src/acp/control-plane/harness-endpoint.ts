@@ -24,6 +24,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   type HarnessEndpointModels,
   heldHarnessSessionKey,
+  recordHarnessSessionRoute,
   takeHeldHarnessSessionKey,
 } from "../../seat-keys/harness-session-registry.js";
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
@@ -63,11 +64,7 @@ export const DEFAULT_HARNESS_ENDPOINT_DEPS: HarnessEndpointDeps = {
   },
 };
 
-/**
- * Route the session through the endpoint when it should be, and answer whether it is. `starting` is the session's own
- * start (`initializeSession`), where the route is decided; every later start of its runtime and every turn keeps it.
- */
-export async function routeHarnessSession(params: {
+type RouteHarnessSessionParams = {
   cfg: PlayerOneConfig;
   sessionKey: string;
   agent: string;
@@ -76,7 +73,27 @@ export async function routeHarnessSession(params: {
   starting?: { resumesOwnSession: boolean };
   /** The model pinned on the session itself, when it has one. */
   pinnedModel?: string;
-}): Promise<boolean> {
+};
+
+/**
+ * Route the session through the endpoint when it should be, and answer whether it is. `starting` is the session's own
+ * start (`initializeSession`), where the route is decided; every later start of its runtime and every turn keeps it.
+ *
+ * The answer is recorded beside the session's key (`recordHarnessSessionRoute`), and outlives it: a process spawned for
+ * a routed session after its key ended (a Trashed chat's cut turn, the probe of a kept handle) is still not given the
+ * harness's own login. A route that cannot be decided records the harness's own login, as it answers.
+ */
+export async function routeHarnessSession(params: RouteHarnessSessionParams): Promise<boolean> {
+  let routed = false;
+  try {
+    routed = await decideHarnessSessionRoute(params);
+    return routed;
+  } finally {
+    recordHarnessSessionRoute(params.sessionKey, routed);
+  }
+}
+
+async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Promise<boolean> {
   const { sessionKey, deps } = params;
   const harness = params.agent.trim().toLowerCase();
   if (params.runtime.routesThroughEndpoint?.({ agent: harness }) !== true) {

@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
+import {
+  harnessSessionGoesThroughEndpoint,
+  holdHarnessSessionKey,
+  readHarnessSessionEndpointAccess,
+  resetHarnessSessionKeysForTests,
+  takeHeldHarnessSessionKey,
+} from "../../seat-keys/harness-session-registry.js";
 import type { AcpRuntime } from "../runtime/types.js";
 import { type HarnessEndpointDeps, routeHarnessSession } from "./harness-endpoint.js";
 
@@ -250,5 +256,49 @@ describe("whether a harness session goes through Arc's endpoint", () => {
       }),
     ).toBe(true);
     expect(failing.endKey).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The route as the session's processes read it (`harnessSessionGoesThroughEndpoint`): it outlives the session's key, so
+ * a process spawned after the key ended is not given the harness's own login. Roll 126 on mai: a keyed harness whose
+ * chat was Trashed mid-turn had its key taken first, and the cut turn's cancel and status spawns then projected the
+ * operator's Claude login over `~/.claude/.credentials.json`.
+ */
+describe("the route a routed session's processes read", () => {
+  const start = (d: HarnessEndpointDeps) =>
+    routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d, starting: START });
+
+  it("stays routed after its key is taken, as a Trashed chat's is before its cut turn's cancel", async () => {
+    holdHarnessSessionKey({
+      keyId: "ak_trashed",
+      sessionKey: SESSION,
+      harness: "claude",
+      access: { token: "ek_trashed", endpoints: {} }, // secret-scan-ok: a test fixture
+    });
+    expect(await start(deps())).toBe(true);
+
+    takeHeldHarnessSessionKey(SESSION);
+
+    expect(readHarnessSessionEndpointAccess(SESSION)).toBeUndefined();
+    expect(harnessSessionGoesThroughEndpoint(SESSION)).toBe(true);
+    expect(harnessSessionGoesThroughEndpoint(SESSION.toUpperCase())).toBe(true);
+  });
+
+  it("is the harness's own login again once a start decides so, and for every session that never routed", async () => {
+    expect(await start(deps())).toBe(true);
+    expect(await start(deps({ plan: false }))).toBe(false);
+
+    expect(harnessSessionGoesThroughEndpoint(SESSION)).toBe(false);
+    expect(harnessSessionGoesThroughEndpoint("agent:claude:acp:never-routed")).toBe(false);
+  });
+
+  it("is the harness's own login when its route could not be decided, as the start goes on", async () => {
+    expect(await start(deps())).toBe(true);
+    const failing = deps();
+    failing.ensureKey.mockRejectedValueOnce(new Error("seat store busy"));
+
+    await expect(start(failing)).rejects.toThrow("seat store busy");
+    expect(harnessSessionGoesThroughEndpoint(SESSION)).toBe(false);
   });
 });

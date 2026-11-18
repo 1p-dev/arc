@@ -58,6 +58,18 @@ const registry = resolveGlobalSingleton<Map<string, HeldHarnessSessionKey>>(
   () => new Map(),
 );
 
+/**
+ * The sessions whose route the manager last decided goes through the endpoint (`routeHarnessSession`), kept apart from
+ * their keys. A key can end before the last process spawned for its session: a Trashed chat's cut turn sends acpx's
+ * cancel and asks its status after its key went, and the next turn probes a kept handle before it makes a new key.
+ * Such a process is still a routed session's, so its harness's own login is not projected for it (roll 126 on mai).
+ * Memory only: a restart forgets it with the keys, and a session's next start decides its route again before it spawns.
+ */
+const routedSessions = resolveGlobalSingleton<Set<string>>(
+  Symbol.for("player-one.seat-keys.harness-session-routed"),
+  () => new Set(),
+);
+
 /** The registry's key for a session: the manager's runtime cache folds case and spaces the same way. */
 function slot(sessionKey: string): string {
   return sessionKey.trim().toLowerCase();
@@ -133,6 +145,24 @@ export function readHarnessSessionEndpointAccess(sessionKey: string): HarnessSes
   return registry.get(slot(sessionKey))?.access;
 }
 
+/** The manager's route for the session, as it last decided it: through the endpoint, or on the harness's own login. */
+export function recordHarnessSessionRoute(sessionKey: string, routed: boolean): void {
+  if (routed) {
+    routedSessions.add(slot(sessionKey));
+  } else {
+    routedSessions.delete(slot(sessionKey));
+  }
+}
+
+/**
+ * Whether the session goes through the endpoint, whether or not it holds a key at this moment: a process spawned for it
+ * is never given its harness's own login.
+ */
+export function harnessSessionGoesThroughEndpoint(sessionKey: string): boolean {
+  return routedSessions.has(slot(sessionKey));
+}
+
 export function resetHarnessSessionKeysForTests(): void {
   registry.clear();
+  routedSessions.clear();
 }
