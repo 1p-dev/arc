@@ -60,6 +60,9 @@ document.documentElement.classList.toggle("dark", theme === "dark");
 // The person's setting, as the app has it in this browser before its first paint.
 showPanelsSide(params.get("side") === "left" ? "left" : "right");
 const count = Math.max(1, Math.min(4, Number(params.get("tabs") ?? "3") || 3));
+// For the shooter: the person's change of side, made live while the chat is open (what the setting, another browser or an
+// agent does), so the split's own handling of a flip is measured and not only a load on either side.
+(window as unknown as { __setPanelsSide: typeof showPanelsSide }).__setPanelsSide = showPanelsSide;
 
 const gateway = createShellGateway();
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

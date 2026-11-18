@@ -103,6 +103,37 @@ for (const theme of ["light", "dark"]) {
     await context.close();
   }
 }
+
+// A live flip: the chat is open with the tabs on the right, and the setting changes under it, as the Chat settings row,
+// another browser or an agent's panels call would do it. The split must land where a load on that side lands, the
+// tabs' share unchanged, with the chat still the same element (not remounted).
+{
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(`flip: ${String(e).slice(0, 300)}`));
+  page.on("console", (m) => m.type() === "error" && errors.push(`flip: ${m.text().slice(0, 300)}`));
+  await page.goto(`${base}/dev-cards/gallery-panels-side.html?theme=light&side=right&tabs=3`, { waitUntil: "load", timeout: 60_000 });
+  await page.waitForSelector("body[data-gallery-ready]", { timeout: 60_000 });
+  await page.waitForSelector("[data-panels-band]", { timeout: 30_000 });
+  await sleep(900);
+  const divider = `(() => { const e = document.querySelector('[aria-label="Resize the chat and the tabs"]'); return e ? Math.round(e.getBoundingClientRect().x) : null; })()`;
+  const host = `(() => { const e = document.querySelector("[data-panels-host]"); if (!e) return null; const r = e.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width) }; })()`;
+  // Mark the chat's composer: if the flip remounts the chat, the mark is gone.
+  await page.evaluate(`document.querySelector("[data-thread-composer-area]")?.setAttribute("data-flip-mark", "same")`);
+  const steps = [["right (loaded)", null]];
+  for (const next of ["left", "right", "left"]) steps.push([`flipped to ${next}`, next]);
+  for (const [label, next] of steps) {
+    if (next) {
+      await page.evaluate((side) => window.__setPanelsSide(side), next);
+      await sleep(700);
+    }
+    const mark = await page.evaluate(`document.querySelector("[data-flip-mark]") !== null`);
+    const tabsRect = await page.evaluate(host);
+    const tabsShare = Math.round(((tabsRect?.w ?? 0) / 1440) * 100);
+    console.log(`flip: ${label}: divider x=${await page.evaluate(divider)}, tabs host x=${tabsRect?.x} w=${tabsRect?.w} (${tabsShare}%), chat kept its mark = ${mark}, tabs in the strip = ${await page.locator("[data-panels-band] [role=tab], [data-panels-band] [data-tab]").count()}`);
+  }
+  await context.close();
+}
 await browser.close();
 console.log(`console errors: ${errors.length}`);
 for (const e of errors.slice(0, 20)) console.log(` - ${e}`);
