@@ -772,7 +772,7 @@ function resolveFallbackCandidates(params: {
   cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
-  /** Optional explicit fallbacks list; when provided (even empty), replaces agents.defaults.model.fallbacks. */
+  /** Optional explicit fallbacks list; when provided (even empty), replaces the fallbacks the router gives for an empty context. */
   fallbacksOverride?: string[];
   /** The one rule for a chat row, for the subscription step. */
   judge?: ChatRowJudge;
@@ -1154,7 +1154,7 @@ export async function runWithModelFallback<T>(params: {
   model: string;
   runId?: string;
   agentDir?: string;
-  /** Optional explicit fallbacks list; when provided (even empty), replaces agents.defaults.model.fallbacks. */
+  /** Optional explicit fallbacks list; when provided (even empty), replaces the fallbacks the router gives for an empty context. */
   fallbacksOverride?: string[];
   /**
    * Current thread's accumulated input-token usage. When provided (> 0),

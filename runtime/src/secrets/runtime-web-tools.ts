@@ -95,8 +95,8 @@ export async function resolveRuntimeWebTools(params: {
       const diagnostic: RuntimeWebDiagnostic = {
         code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
         message: disabledPlugin
-          ? `tools.web.search.provider is "${rawProvider}", but ${disabledPlugin}. Falling back to auto-detect precedence.`
-          : `tools.web.search.provider is "${rawProvider}". Falling back to auto-detect precedence.`,
+          ? `tools.web.search.provider is "${rawProvider}", but ${disabledPlugin}. Web search uses its list order instead.`
+          : `tools.web.search.provider is "${rawProvider}". Web search uses its list order instead.`,
         path: "tools.web.search.provider",
       };
       diagnostics.push(diagnostic);

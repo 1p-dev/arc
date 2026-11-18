@@ -589,7 +589,7 @@ function RuleEditModal(props: {
               subtitle={
                 isAutoPick(draft.use)
                   ? "Optional: Auto chooses among these, and they serve until it picks."
-                  : "Primary first, then fallbacks in order."
+                  : "Tried in order: the first that can serve answers, the next when it cannot."
               }
               modelList={chain}
               onChange={(models) => setDraft({ ...draft, use: withAutoPick(models, isAutoPick(draft.use)) })}
@@ -931,14 +931,15 @@ const MODELS_PANEL = {
 const MODELS_ASSIST_DEFS = [
   defineAssist({
     id: "settings-models-default",
-    title: "Default model chain",
+    title: "Default order",
     coverage: {
       level: "full",
       notes: "Provider sign-in and auth ordering live on the Accounts page.",
     },
     summary:
-      "Admin → Agent Models, Default tab: the catch-all model chain editor. The first entry is the " +
-      "primary model, the rest are ordered fallbacks tried when a provider fails. Rows carry " +
+      "Admin → Agent Models, Default tab: the Default order, used when no pin, agent's models or rule " +
+      "answers first. The first model that can serve answers; the rest are tried in order when it " +
+      "cannot. Rows carry " +
       "capability badges plus state pills: \"Ignored\" when the operator ignored the model and " +
       "\"Off\"/\"Provider off\" when they turned its accounts or provider off — both in the " +
       "red-with-white of operator intent — and amber \"Cooling/Locked until\" when its accounts are " +
@@ -952,7 +953,7 @@ const MODELS_ASSIST_DEFS = [
         label: "Help me choose a model",
         prompt:
           "Help me choose the right model setup. Ask me what I mainly use my agents for and my " +
-          "priorities (capability, speed, cost), then recommend a default chain.",
+          "priorities (capability, speed, cost), then recommend a default order.",
       },
       MAKE_RULE_PROMPT,
     ],
@@ -1030,7 +1031,7 @@ const MODELS_ASSIST_DEFS = [
         label: "Explain this resolution",
         prompt:
           "Run the routing simulation for the context I'm looking at and explain why it resolves " +
-          "the way it does: which rule matched (or fell through to the default chain) and what " +
+          "the way it does: which rule matched (or fell through to the default order) and what " +
           "would change it.",
       },
       MAKE_RULE_PROMPT,
