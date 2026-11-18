@@ -88,10 +88,10 @@
     // runs on). Deliberately NOT `recommended`: gpt-6-sol is the codex default. This tier burns subscription credit
     // fastest and its rollout is plan-gated and phased, so it must not become the silent default for every session.
     //
-    // Evidence is first-party but not live. OpenAI's Help Center puts Astra on Pro, Business and Enterprise plans "in
-    // Chat, ChatGPT Work and Codex as it rolls out", and the Codex changelog adds gpt-6-astra as a configurable model
-    // (same slug as the API, not a -codex variant). The per-account authority, GET /backend-api/codex/models, was not
-    // queried: mai's OAuth profiles are vault-managed and were not resolved for a read-only probe.
+    // Evidence is first-party. OpenAI's Help Center puts Astra on Pro, Business and Enterprise plans "in Chat, ChatGPT
+    // Work and Codex as it rolls out", and the Codex changelog adds gpt-6-astra as a configurable model (same slug as
+    // the API, not a -codex variant). mai's account list (GET /backend-api/codex/models, read 2026-11-18; see the
+    // header) names it at low through max with a Fast tier ("priority", 2x speed, increased usage).
     {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
