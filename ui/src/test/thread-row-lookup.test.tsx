@@ -10,9 +10,10 @@
  * history is one). The store moves first and React follows, so for a moment a row's id is no longer in the thread, and
  * any read through the row in that moment asked for a key that was gone (ThreadMessageList.tsx).
  *
- * Under test is the real runtime and the real keyed list. The moment is made reachable by a sibling that listens to the
- * store ahead of the list and draws a row's descendant at once (`flushSync`), as anything drawing for its own reason
- * would.
+ * Under test is the real runtime and the real keyed list, and two ways into the moment: the provider drawing again
+ * while the store's own update is still queued (its commit moves the clients and tells nobody), and a listener of the
+ * store that draws a row's descendant ahead of the list (`flushSync`). Anything drawing for its own reason, a layout
+ * effect's state or a measurement, is such a draw.
  */
 
 import { Component, useEffect, useSyncExternalStore, type ReactNode } from "react";
@@ -20,7 +21,7 @@ import { flushSync } from "react-dom";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
-import { useAui, useAuiState } from "@assistant-ui/store";
+import { useAui, useAuiState, type AssistantClient } from "@assistant-ui/store";
 import { ThreadMessageList, type ThreadRowComponents } from "@/components/assistant-ui/thread/ThreadMessageList";
 
 const identity = (message: ThreadMessageLike): ThreadMessageLike => message;
@@ -53,8 +54,11 @@ const redraw = (() => {
   };
 })();
 
+const renders = { count: 0 };
+
 /** What a row draws: the id of the message it is scoped to. */
 function RowId() {
+  renders.count += 1;
   useSyncExternalStore(redraw.subscribe, redraw.get);
   const id = useAuiState((s) => s.message.id);
   return <div data-testid="row-id">{id}</div>;
@@ -62,7 +66,7 @@ function RowId() {
 const ID_ROWS: ThreadRowComponents = { UserMessage: RowId, AssistantMessage: RowId, SystemMessage: RowId };
 
 /** The store's listener in the moment: it draws a row's descendant before the list has heard of the change. */
-const moment = { armed: false };
+const moment: { armed: boolean; drawn: { rows: number; shown: string[] } | null } = { armed: false, drawn: null };
 function DrawInTheMoment() {
   const aui = useAui();
   useEffect(
@@ -70,17 +74,28 @@ function DrawInTheMoment() {
       aui.subscribe(() => {
         if (!moment.armed) return;
         moment.armed = false;
+        const before = renders.count;
         flushSync(() => redraw.bump());
+        moment.drawn = { rows: renders.count - before, shown: rowIds() };
       }),
     [aui],
   );
   return null;
 }
 
+/** The store's client as the thread's reader sees it, to say where the thread is while the rows are not. */
+const reader: { aui: AssistantClient | null } = { aui: null };
+function Reader() {
+  reader.aui = useAui();
+  return null;
+}
+const threadIds = () => (reader.aui?.thread().getState().messages ?? []).map((message) => message.id);
+
 function Chat({ messages, isRunning, rows }: { messages: ThreadMessageLike[]; isRunning: boolean; rows: ThreadRowComponents }) {
   const runtime = useExternalStoreRuntime({ messages, isRunning, convertMessage: identity, onNew: async () => {} });
   return (
     <AssistantRuntimeProvider runtime={runtime}>
+      <Reader />
       <DrawInTheMoment />
       <ThreadMessageList components={rows} />
     </AssistantRuntimeProvider>
@@ -109,41 +124,85 @@ const rowIds = () => screen.queryAllByTestId("row-id").map((node) => node.textCo
 afterEach(() => {
   cleanup();
   moment.armed = false;
+  moment.drawn = null;
+  reader.aui = null;
   vi.restoreAllMocks();
 });
 
+/** Every argument of every console.error: React and the notifier log the error itself after their own words. */
+const loggedErrors = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map((call) => call.map(String).join(" ")).join("\n");
+
 describe("a row whose message left the thread", () => {
-  it("keeps drawing what it had when something draws it before the list hears of the change", async () => {
+  const actEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+  const setActEnvironment = (value: boolean | undefined) => {
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = value;
+  };
+  afterEach(() => setActEnvironment(actEnvironment));
+
+  it("keeps drawing what it had when the provider draws again before the store's own update lands", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const { rerender } = render(tree([user("u1", "Hello")], true, ID_ROWS));
-    // The pending reply's placeholder takes its first random id.
-    const actEnvironment = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
-    try {
-      await sleep(30);
-      const first = rowIds();
-      expect(first).toHaveLength(2);
-      expect(first[0]).toBe("u1");
-      expect(first[1]).toMatch(/^__optimistic__/);
+    await act(async () => {
+      await sleep(0);
+    });
+    const first = rowIds();
+    expect(first).toHaveLength(2);
+    expect(first[0]).toBe("u1");
+    expect(first[1]).toMatch(/^__optimistic__/);
 
-      // A store update with the reply still pending (a history reload after a reconnect): same rows, a new array,
-      // so the placeholder is made again under a fresh id.
-      rerender(tree([user("u1", "Hello")], true, ID_ROWS));
-      moment.armed = true;
-      await sleep(30);
+    // A store update with the reply still pending (a history reload after a reconnect): the same rows in a new array,
+    // so the placeholder is made again under a fresh id. The store publishes on a macrotask, which these synchronous
+    // renders do not reach.
+    const reloaded = [user("u1", "Hello")];
+    rerender(tree(reloaded, true, ID_ROWS));
+    // The provider draws again (anything above it drawing does it): its commit moves the clients to the runtime's
+    // state, and nobody is told, because the store's own update is still queued.
+    rerender(tree(reloaded, true, ID_ROWS));
+    expect(threadIds(), "the thread has moved on").not.toContain(first[1]);
+    expect(rowIds(), "and the rows have not heard").toEqual(first);
 
-      expect(moment.armed, "the row was drawn in the moment").toBe(false);
-      expect(screen.queryByTestId("app-crashed")?.textContent ?? null).toBeNull();
-      expect(screen.queryByText("This message could not be displayed.")).toBeNull();
-      // And once React has followed, the row is scoped to the new placeholder.
-      const settled = rowIds();
-      expect(settled).toHaveLength(2);
-      expect(settled[1]).toMatch(/^__optimistic__/);
-      expect(settled[1]).not.toBe(first[1]);
-      expect(errors.mock.calls.map((call) => String(call[0])).join("\n")).not.toContain("not found");
-    } finally {
-      (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = actEnvironment;
-    }
+    // A row's descendant draws for its own reason in that moment.
+    act(() => redraw.bump());
+    expect(screen.queryByTestId("app-crashed")?.textContent ?? null).toBeNull();
+    expect(screen.queryByText("This message could not be displayed.")).toBeNull();
+    expect(rowIds()).toEqual(first);
+
+    // Once the store publishes, the row is handed the new placeholder and draws it.
+    await act(async () => {
+      await sleep(30);
+    });
+    const settled = rowIds();
+    expect(settled).toHaveLength(2);
+    expect(settled[1]).toMatch(/^__optimistic__/);
+    expect(settled[1]).not.toBe(first[1]);
+    expect(settled[1]).toBe(threadIds()[1]);
+    expect(loggedErrors(errors)).not.toContain("not found");
+  });
+
+  it("keeps drawing what it had when the store's listener draws a row ahead of the list", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { rerender } = render(tree([user("u1", "Hello")], true, ID_ROWS));
+    // Real scheduling from here on, as the page has it: the store publishes on a macrotask and React follows in a
+    // microtask.
+    setActEnvironment(false);
+    await sleep(30);
+    const first = rowIds();
+    expect(first).toHaveLength(2);
+    expect(first[1]).toMatch(/^__optimistic__/);
+
+    rerender(tree([user("u1", "Hello")], true, ID_ROWS));
+    moment.armed = true;
+    await sleep(30);
+
+    expect(moment.armed, "the listener ran").toBe(false);
+    expect(moment.drawn?.rows, "a row drew in the moment").toBeGreaterThan(0);
+    expect(moment.drawn?.shown, "while the list still held the old placeholder").toEqual(first);
+    expect(screen.queryByTestId("app-crashed")?.textContent ?? null).toBeNull();
+    expect(screen.queryByText("This message could not be displayed.")).toBeNull();
+    const settled = rowIds();
+    expect(settled).toHaveLength(2);
+    expect(settled[1]).not.toBe(first[1]);
+    expect(loggedErrors(errors)).not.toContain("not found");
   });
 });
 

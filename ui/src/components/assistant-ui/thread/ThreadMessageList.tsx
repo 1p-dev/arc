@@ -102,11 +102,16 @@ const MessageRow = memo(function MessageRow({ id, components }: { id: string; co
       get: (client) => rowMessageClient(client, idRef.current, lastClient).composer(),
     }),
   });
+  // A read that fell back to the dropped message's client saw no change, so
+  // the row's readers have not been told to read again; React skips a memoised
+  // one that is handed no new props. A new context value, made as the row is
+  // handed another id, has every reader under the row read through the new id.
+  const scope = useMemo(() => Object.create(aui, { rowMessageId: { value: id } }) as AssistantClient, [aui, id]);
   // One message that cannot be drawn is that message's notice, never the app's
   // crash screen; the row gets another try when the list hands it another id.
   return (
     <ErrorBoundary label="message-row" resetKey={id} fallback={<RowCouldNotDraw />}>
-      <AuiProvider value={aui}>
+      <AuiProvider value={scope}>
         <RowByRole components={components} />
       </AuiProvider>
     </ErrorBoundary>

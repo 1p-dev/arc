@@ -63,6 +63,20 @@ describe("ErrorBoundary", () => {
       </ErrorBoundary>,
     );
     expect(screen.getByText("drawn")).toBeTruthy();
+
+    // A key that moves while the children still throw leaves the fallback up, and a key that then holds keeps it.
+    rerender(
+      <ErrorBoundary resetKey="c" fallback={<div>fallback shown</div>}>
+        <Child fail />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("fallback shown")).toBeTruthy();
+    rerender(
+      <ErrorBoundary resetKey="c" fallback={<div>fallback shown</div>}>
+        <Child fail={false} />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByText("fallback shown")).toBeTruthy();
     spy.mockRestore();
   });
 });
