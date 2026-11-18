@@ -392,7 +392,7 @@ describe("the panel", () => {
     await openPicker();
     expect(segment("Your routing")).toHaveAttribute("aria-checked", "true");
     expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(
-      `Your routing chooses the model. It gives ${FLAGSHIP.name} now.`,
+      `Your routing settings choose the model. Right now that is ${FLAGSHIP.name}.`,
     );
     // Nothing to apply: the chat already follows it.
     expect(applyButton()).toBeDisabled();
@@ -410,7 +410,7 @@ describe("the panel", () => {
     mocks.ctx = chatModel({ routingModel: ref(MINI), effectiveModel: ref(MINI), defaultModel: ref(FLAGSHIP) });
     renderPicker();
     await openPicker();
-    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`It gives ${MINI.name} now.`);
+    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent(`Right now that is ${MINI.name}.`);
     // The default star marks what following gives, too.
     expect(within(row(MINI)).getByLabelText("routing default")).toBeInTheDocument();
     expect(within(row(FLAGSHIP)).queryByLabelText("routing default")).toBeNull();
@@ -957,7 +957,7 @@ describe("the bar's choice of who picks (Your routing, Auto)", () => {
     renderPicker();
     await openPicker();
     fireEvent.click(segment("Auto"));
-    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent("Reads your first message");
+    expect(document.querySelector("[data-model-use-bar]")).toHaveTextContent("Arc picks the best model for this chat from your first message.");
     expect(applyButton()).toBeEnabled();
     fireEvent.click(applyButton());
     expect((ctx() as unknown as { selectAuto: ReturnType<typeof vi.fn> }).selectAuto).toHaveBeenCalled();
@@ -1430,7 +1430,7 @@ describe("on a desktop", () => {
     expect(bar.querySelector("[role=group][aria-label]")?.className).toContain("h-[34px]");
     const line = bar.querySelector<HTMLElement>("p[id]")!;
     expect(line.className).toContain("sm:row-start-2");
-    expect(line).toHaveTextContent("Your routing chooses the model.");
+    expect(line).toHaveTextContent("Your routing settings choose the model.");
     // The model's name is set in bold, and a choice the chat already has says so.
     expect(within(line).getByText(FLAGSHIP.name).tagName).toBe("B");
     expect(within(line).getByText("In use")).toBeInTheDocument();

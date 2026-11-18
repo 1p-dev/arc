@@ -207,13 +207,13 @@ const listCalls = () => state.gateway.request.mock.calls.filter(([method]) => me
 describe("the open picker follows the gateway", () => {
   it("re-resolves the route on a routing-table change: trigger, the bar and the star move", async () => {
     await renderOpenPicker();
-    expect(bar()).toHaveTextContent(`It gives ${FLAGSHIP.name} now.`);
+    expect(bar()).toHaveTextContent(`Right now that is ${FLAGSHIP.name}.`);
 
     state.agentRoute = { primary: ref(THINKER), efforts: { [ref(THINKER)]: "adaptive" } };
     emit("routing.event", { type: "route.table_updated" });
 
     await waitFor(() => expect(modelLabel()).toBe(THINKER.name));
-    expect(bar()).toHaveTextContent(`It gives ${THINKER.name} now.`);
+    expect(bar()).toHaveTextContent(`Right now that is ${THINKER.name}.`);
     await waitFor(() => expect(within(row(THINKER)!).getByLabelText("routing default")).toBeInTheDocument());
     expect(effortLabel()).toBe("Auto");
   });
@@ -554,11 +554,11 @@ describe("the picker against the chat's own session", () => {
     );
     await waitFor(() => expect(actorLabel()).toBe("Auto (route: coding)"));
     await openPanel();
-    await waitFor(() => expect(bar()?.textContent).toContain(`Auto chose ${OTHER.name} for this chat from its first message (route: coding).`));
+    await waitFor(() => expect(bar()?.textContent).toContain(`Arc picked ${OTHER.name} for this chat from your first message (route: coding).`));
     expect(within(bar()!).getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
     expect(bar()?.textContent).toContain("In use");
     fireEvent.click(screen.getByRole("radio", { name: "Your routing" }));
-    await waitFor(() => expect(bar()?.textContent).toContain(`Your routing alone gives ${FLAGSHIP.name} now. Auto chose for this chat instead.`));
+    await waitFor(() => expect(bar()?.textContent).toContain(`Your routing gives ${FLAGSHIP.name} now. This chat uses what Arc picked instead.`));
   });
 
   it("says what chose a chat that follows routing, asking the route with the chat's own context", async () => {
@@ -629,7 +629,9 @@ describe("the picker against the chat's own session", () => {
     await waitFor(() => expect(modelLabel()).toBe("Auto"));
     fireEvent.click(trigger());
     await waitFor(() => expect(row(FLAGSHIP)).toBeTruthy());
-    expect(bar()?.textContent).toContain("Auto pick");
+    // In plain words, not the router's: no "Auto pick" for a person to decode.
+    expect(bar()?.textContent).toContain("Arc picks the best model for each chat from your first message.");
+    expect(bar()?.textContent).not.toContain("Auto pick");
     // Your routing already means Auto, so the separate Auto segment is not offered.
     expect(autoRow()).toBeNull();
     // Picking a model still takes the chat off Auto.
@@ -651,7 +653,7 @@ describe("the picker against the chat's own session", () => {
     await waitFor(() => expect(autoRow()).toBeTruthy());
     await waitFor(() => expect(autoRow()).toBeDisabled());
     expect(document.querySelector("[data-auto-unavailable]")?.textContent).toBe(
-      "Auto needs a model that is used automatically, and none is now.",
+      "Arc has no model to pick from yet. Allow one to be used automatically first.",
     );
     fireEvent.click(autoRow()!);
     expect(context!.autoModel).toBe(false);

@@ -229,7 +229,7 @@ export function ModelPickerPanel({
   // runtime's answer, runtime agents/auto-model/available.ts). A chat already on Auto keeps the choice it made.
   const autoUnavailable =
     purposes?.auto?.routable === false && !state.autoModel
-      ? "Auto needs a model that is used automatically, and none is now."
+      ? "Arc has no model to pick from yet. Allow one to be used automatically first."
       : undefined;
 
   // What a click highlights and Use applies. It opens on the chat's own
@@ -291,24 +291,24 @@ export function ModelPickerPanel({
       </>
     ) : draft.kind === "auto" && autoChose ? (
       <>
-        Auto chose <b className="font-semibold">{nameOfRef(state.activeModel ?? autoChose.model ?? "")}</b> for this
-        chat from its first message
+        Arc picked <b className="font-semibold">{nameOfRef(state.activeModel ?? autoChose.model ?? "")}</b> for this
+        chat from your first message
         {autoChose.route ? ` (route: ${autoChose.route})` : ""}.
       </>
     ) : draft.kind === "auto" ? (
-      "Reads your first message, then picks the model and effort."
+      "Arc picks the best model for this chat from your first message."
     ) : autoChose && routingLabel ? (
       <>
-        Your routing alone gives <b className="font-semibold">{routingLabel}</b> now. Auto chose for this chat instead.
+        Your routing gives <b className="font-semibold">{routingLabel}</b> now. This chat uses what Arc picked instead.
       </>
     ) : routeIsAutoPick ? (
-      "Your routing is an Auto pick: it chooses from your first message."
+      "Arc picks the best model for each chat from your first message."
     ) : routingLabel ? (
       <>
-        Your routing chooses the model. It gives <b className="font-semibold">{routingLabel}</b> now.
+        Your routing settings choose the model. Right now that is <b className="font-semibold">{routingLabel}</b>.
       </>
     ) : (
-      "Your routing chooses the model. It has not answered yet."
+      "Your routing settings choose the model. It is not known yet."
     );
   const onBarChoose = (kind: PickerChoice["kind"]) => {
     if (kind === "model") {
