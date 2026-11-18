@@ -11,9 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 219,
-  "news": "## OpenAI Codex\\n\\nOpenAI Codex now uses **GPT-6.2 Sol** by default, in place of GPT-6 Sol. GPT-6 Sol stays available, and a chat or setting that names it keeps it. OpenAI lists GPT-6.2 for Plus, Pro, Enterprise and Edu but not Business, so on a ChatGPT Business workspace choose GPT-6 Sol.",
+  "revision": 221,
+  "news": "## Kimi Code\\n\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed** are now on Kimi Code. HighSpeed needs a Pro or Allegretto plan or higher.\\n- **Kimi for Coding**, the Kimi Code default, now runs **Kimi K2.8 Preview** in place of Kimi K2.7 Code.",
   "newsHistory": [
+    {
+      "revision": 219,
+      "text": "## OpenAI Codex\\n\\nOpenAI Codex now uses **GPT-6.2 Sol** by default, in place of GPT-6 Sol. GPT-6 Sol stays available, and a chat or setting that names it keeps it. OpenAI lists GPT-6.2 for Plus, Pro, Enterprise and Edu but not Business, so on a ChatGPT Business workspace choose GPT-6 Sol."
+    },
     {
       "revision": 218,
       "text": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **GPT-6.2 Astra** and **GPT-6.2 Sol**, on OpenAI, OpenAI Codex, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **Kimi K3.1 Pro** and **Kimi K3.1 Pro HighSpeed**, on the Kimi API: a post-trained Kimi K3, cheaper than K3, with a 1M-token context.\\n- **Gemini Decision 1**, Google's decision model, on Google, OpenRouter and Vercel AI Gateway: it answers typed questions with probabilities and writes no text. Choose it under Admin, Models, Decision Models.\\n- **Jev 1.13, Perplexity Decider 1.2, Microsoft Decision-1 and GPT-6 Luna Decisions**, decision models on OpenRouter: they answer typed questions with probabilities and write no text. Choose one under Admin, Models, Decision Models.\\n- **Gemini 4 Carbon** and **Gemini 4 Argon**, on Google, OpenRouter, Vercel AI Gateway, OpenCode Zen and GitHub Copilot.\\n- **Claude Fable 5.2**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6.1 Terra**, on OpenAI, OpenRouter, Venice and Vercel AI Gateway.\\n- **Claude Haiku 5.5**, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- **Gemini Nano Banana 2.1**, an image model, on Google and OpenRouter.\\n- **Sonar** and **Nemotron 3.5 Super**, on Perplexity.\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, Amazon Bedrock, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Amazon Bedrock**, at Bedrock's own prices: connect a Bedrock API key under Providers, or keep your server's AWS credentials. Claude Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1, GLM 5.3, Kimi K3 and Amazon Nova 2 Lite come through the Global inference profile, and Mistral Large 3 and DeepSeek V3.2 In-Region. What is listed depends on your region: all nine in US East (N. Virginia), US East (Ohio) and US West (Oregon); elsewhere only the Claude models and Kimi K3, with Sonnet 5.5 not in Tokyo or Osaka, where AWS states no price for it, and Kimi K3 only in the regions its AWS model card lists; none in AWS GovCloud or China. Other Bedrock models are no longer listed (see Replaced models for saved choices).\\n- **Perplexity**, at Perplexity's own prices: connect a Perplexity API key under Providers. Kimi K3, GLM 5.3, GLM 5.3 Flash, DeepSeek V4 Pro, Nemotron 3.5 Super and Sonar run on its Agent API. Sonar answers without Perplexity's web search here.\\n- **Brave Search, Exa, Tavily and Firecrawl**, the web search providers, now connect under Providers like any other provider. Web search runs on its provider's connection: Gemini search on Google's, Kimi's on the Kimi API's, Perplexity's on Perplexity's, and OpenRouter has a search of its own, so connecting one of them is all web search needs.\\n- **Player One Provider** transcribes your voice notes, included with Player One and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- GPT-6 Astra moves to GPT-6.2 Astra on OpenAI, OpenCode Zen and Vercel AI Gateway, and GPT-6.1 Sol moves to GPT-6.2 Sol on OpenAI, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- Kimi K2.7 Code and K2.7 Code HighSpeed move to Kimi K3.1 Pro and K3.1 Pro HighSpeed, on the Kimi API: Moonshot no longer offers the K2 series to new accounts and retires it by the end of December.\\n- Claude Fable 5.1 moves to Claude Fable 5.2, on Anthropic on Vertex, Amazon Bedrock, OpenCode Zen and Vercel AI Gateway.\\n- Claude Haiku 4.5 moves to Claude Haiku 5.5, on Anthropic, Anthropic on Vertex and Amazon Bedrock.\\n- On Amazon Bedrock, Global choices of Claude Opus 4.5, 4.6, 4.7, 4.8 and Opus 5 move to Claude Opus 5.5, Sonnet 4, 4.5, 4.6 and Sonnet 5 to Claude Sonnet 5.5, and Fable 5 to Fable 5.1. Any other Bedrock choice the catalogue does not carry is never moved: a regional (\`us.\`, \`eu.\`) or In-Region one would send its data elsewhere on a Global model, and another Global one is a different model. It stays saved and is refused, with the model to choose instead, until you pick one.\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, except GPT-5.6 Terra on OpenAI and Vercel AI Gateway, which moves to GPT-6.1 Terra, and GPT-5.5 Pro moves to GPT-6.2 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### Starting effort\\n\\nA chat now starts a model at its middle effort level, not its highest: medium where the model offers low, medium and high, and high where it goes up to xhigh or max. Gemini 4 Carbon and Argon start at medium too. A level you chose in a chat, or set for a model, stays.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Decision Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models."
@@ -62,13 +66,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "moonshot",
-      "sha256": "75c55f65858b68cc7a6521b46ea05c6f0d2d8e7d44111a8e98527996dd007be3",
-      "url": "moonshot.75c55f65858b68cc.json"
+      "sha256": "d805d9eb9d14f572b1da140d978bd81d371ed6b987323a24e291ff2e9332fdfb",
+      "url": "moonshot.d805d9eb9d14f572.json"
     },
     {
       "id": "kimi",
-      "sha256": "5bd1ef978e631b87f7d143c6f2a7cd56fe014b10f943839a4e4f530bf486fb83",
-      "url": "kimi.5bd1ef978e631b87.json"
+      "sha256": "20298c60f7c67c9c42cb95a6bd9ede8e81588c286860f87f3850eaa395ad9709",
+      "url": "kimi.20298c60f7c67c9c.json"
     },
     {
       "id": "fal",
@@ -4711,8 +4715,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low/high/max."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 2.8T flagship: 1M context, always thinking",
-      "description": "Kimi K3 (16 Jul 2026): Moonshot AI's 2.8T-parameter MoE flagship (Kimi Delta Attention, 16-of-896 active experts) with a 1M-token context, native vision and always-on thinking, built for long-horizon coding and end-to-end knowledge work. Vision input takes base64 or uploaded files only (no public URLs). Output defaults to 131k tokens and can be raised to 1M.",
+      "tagline": "Moonshot's previous 2.8T flagship: 1M context, always thinking",
+      "description": "Kimi K3 (16 Jul 2026): Moonshot AI's previous-generation flagship, before K3.1 Pro: a 2.8T-parameter MoE (Kimi Delta Attention, 16-of-896 active experts) with a 1M-token context, native vision and always-on thinking, built for long-horizon coding and end-to-end knowledge work. Vision input takes base64 or uploaded files only (no public URLs). Output defaults to 131k tokens and can be raised to 1M.",
       "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-quickstart"
     },
     {
@@ -4798,6 +4802,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Always thinks; effort is reasoning_effort low/high/max."
       },
+      "releasedAt": "2026-10-23",
       "tagline": "K3.1 Pro served 2-3x faster at twice the price",
       "description": "Kimi K3.1 Pro HighSpeed: the same intelligence as K3.1 Pro on a faster serving tier, about 2 to 3 times the speed, at double the per-token price. Pick it when wall-clock latency matters more than cost.",
       "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart"
@@ -4889,7 +4894,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     {
       "id": "kimi-for-coding",
       "name": "Kimi for Coding",
-      "family": "kimi-k2.7-code",
+      "family": "kimi-k2.8-preview",
       "otherIds": [
         "kimi-code",
         "k2p5"
@@ -4912,6 +4917,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "grades": {
         "power": 5,
         "speed": 1,
+        "speedBasis": "estimate",
         "cost": 0
       },
       "tokenizerFamily": "kimi",
@@ -4921,16 +4927,19 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
-          "adaptive"
+          "off",
+          "low",
+          "high",
+          "max"
         ],
-        "native": "adaptive",
-        "default": "adaptive",
-        "adaptive": true,
-        "note": "Always thinks — effort is not configurable on this model."
+        "native": "max",
+        "default": "high",
+        "note": "Thinks at low, high or max effort (Kimi's own default is max); off answers without thinking."
       },
-      "releasedAt": "2026-06-12",
-      "tagline": "Kimi K2.7 Code on the coding subscription — the default",
-      "description": "Kimi for Coding: Kimi K2.7 Code served on the Kimi Code subscription — plan-billed coding with a 256k-token context, vision and always-on thinking. The default Kimi Code model, available on every paid membership tier."
+      "releasedAt": "2026-09-11",
+      "tagline": "Kimi K2.8 Preview on the coding subscription, the default",
+      "description": "Kimi for Coding: Kimi K2.8 Preview on the Kimi Code subscription, close to K3 in performance with more efficient thinking, and good at code completion and routine development. Plan-billed, with vision and thinking at low, high or max effort, or off. The default Kimi Code model, on every plan with coding quota.",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
     },
     {
       "id": "k3",
@@ -4971,8 +4980,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "note": "Always thinks; effort is reasoning_effort low/high/max (default high)."
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Kimi K3 flagship with the full 1M context",
-      "description": "Kimi K3 on the Kimi Code subscription: the 2.8T flagship with the full 1M-token context, vision and configurable thinking (low/high/max, default high). Requires the Allegretto tier or higher; the 1M context draws roughly twice the quota of k3-256k."
+      "tagline": "Kimi K3, the previous flagship, with the full 1M context",
+      "description": "Kimi K3 on the Kimi Code subscription: the previous-generation 2.8T flagship, before K3.1 Pro, with vision and configurable thinking (low/high/max, default high). On Plus or Moderato plans and higher; the full 1M-token context needs Pro or Allegretto or higher (256k below that), and it draws roughly twice the quota of k3-256k.",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
     },
     {
       "id": "k3-256k",
@@ -5014,7 +5024,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-07-16",
       "tagline": "Kimi K3 capped at 256k for lighter quota use",
-      "description": "Kimi K3 on the Kimi Code subscription capped at a 256k-token context: the same K3 quality within 256k at roughly half the quota of the full 1M row. Requires the Moderato tier or higher."
+      "description": "Kimi K3 on the Kimi Code subscription capped at a 256k-token context: the same K3 within 256k at roughly half the quota of the full 1M row, with image input (no video). On Plus or Moderato plans and higher.",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
     },
     {
       "id": "kimi-for-coding-highspeed",
@@ -5054,7 +5065,93 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-07-09",
       "tagline": "K2.7 Code on Kimi Code's fast serving tier",
-      "description": "Kimi for Coding HighSpeed: the same K2.7 Code model on Kimi Code's fast serving tier at higher quota consumption. Requires the Allegretto tier or higher."
+      "description": "Kimi for Coding HighSpeed: Kimi K2.7 Code, the model before K2.8 Preview, on Kimi Code's fast serving tier, at about six times the speed and three times the quota. On Pro or Allegretto plans and higher.",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+    },
+    {
+      "id": "k3.1-pro",
+      "name": "Kimi K3.1 Pro (subscription)",
+      "family": "kimi-k3.1-pro",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
+      },
+      "tokenizerFamily": "kimi",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low/high/max (default high)."
+      },
+      "releasedAt": "2026-10-23",
+      "tagline": "Kimi's latest flagship, K3.1 Pro, on the coding subscription",
+      "description": "Kimi K3.1 Pro on the Kimi Code subscription: Kimi's latest flagship, a post-trained K3 of 3T-class parameters, with vision, a 1M-token context and thinking that is always on, at low, high or max effort (default high). On Plus or Moderato plans and higher; the full 1M-token context needs Pro or Allegretto or higher (256k below that).",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
+    },
+    {
+      "id": "k3.1-pro-highspeed",
+      "name": "Kimi K3.1 Pro HighSpeed (subscription)",
+      "family": "kimi-k3.1-pro",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": {
+        "input": 0,
+        "output": 0,
+        "cacheRead": 0,
+        "cacheWrite": 0
+      },
+      "grades": {
+        "power": 8,
+        "speed": 0,
+        "cost": 0
+      },
+      "tokenizerFamily": "kimi",
+      "capabilities": {
+        "agentic": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "high",
+          "max"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low/high/max (default high)."
+      },
+      "releasedAt": "2026-10-23",
+      "tagline": "K3.1 Pro 2 to 3 times faster, at twice the quota",
+      "description": "Kimi K3.1 Pro HighSpeed on the Kimi Code subscription: the same K3.1 Pro on a faster serving tier, about 2 to 3 times the speed at twice the quota, with a 1M-token context and thinking that is always on. On Pro or Allegretto plans and higher.",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html"
     }
   ],
   "superseded": {},

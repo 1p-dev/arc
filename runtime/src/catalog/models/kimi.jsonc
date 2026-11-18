@@ -3,16 +3,23 @@
 // api.kimi.com/coding (Anthropic Messages; an OpenAI-compatible /coding/v1 twin exists on each). Plan-billed like ChatGPT Codex, so cost is zero: quota refreshes on a
 // rolling window shared across all keys and devices, plus an optional pay-per-use "Extra Usage" overflow.
 //
-// Official model list + tiers verified www.kimi.com/code/docs 2026-08-12: kimi-for-coding (K2.7 Code, the DEFAULT)
-// serves every paid tier; k3-256k needs Moderato+, and the full 1M k3 and the HighSpeed tier need Allegretto+ (a
-// lower-plan dispatch fails with a plan error). The real flagship id is `k3` (1M) with `k3-256k` its 256k-capped
-// sibling; `k3[1m]` is Claude Code environment syntax, NOT a served model id, so it is not curated. Keys come from
-// each service's own console: https://www.kimi.ai/code/console (Overseas) or https://www.kimi.com/code/console (China).
+// Official model list, read 2026-11-18 (https://www.kimi.com/code/docs/en/kimi-code/models.html): "Kimi Code currently
+// offers six model IDs across K3.1 Pro (including K3.1 Pro Highspeed), K3 (including its 256K context variant), K2.8
+// Preview, and K2.7 Code Highspeed": k3.1-pro, k3.1-pro-highspeed, k3, k3-256k, kimi-for-coding (K2.8 Preview) and
+// kimi-for-coding-highspeed (K2.7 Code Highspeed). Plans come in a new line (Go, Plus, Pro and above) and a legacy one
+// (Andante, Moderato, Allegretto and above); Go has "No coding quota"
+// (https://www.kimi.com/code/docs/en/third-party-tools/claude-code.html, read 2026-11-18), and a model or context the
+// plan does not include is refused with a 403. The served ids carry no `[1m]`: that is Claude Code environment syntax,
+// not a model id. Keys come from each service's own console: https://www.kimi.ai/code/console (Overseas) or
+// https://www.kimi.com/code/console (China).
 //
-// Effort: K3 / k3-256k take reasoning_effort low/high/max (default high on this surface; the open platform defaults
-// max). Thinking cannot be turned off here. K2.7 Code (kimi-for-coding + HighSpeed) is thinking-on and not
-// configurable. "off" is never offered because a thinking-off request is served by Kimi K2.6 -- a silent model swap,
-// not a genuine disable.
+// Effort (models page, "Effort mapping and routing rules"): K3.1 Pro, the K3 series and K2.8 Preview take low/high/max,
+// and with no effort run at high (K3.1 Pro, K3) or max (K2.8 Preview); "K2.7 Code Highspeed does not support adjustable
+// thinking effort". With thinking off, "K3.1 Pro models: requests with thinking disabled are rejected (HTTP 400)", and
+// "K3 series, K2.8 Preview, and K2.7 Code Highspeed: requests with thinking disabled are served by K2.8 Preview without
+// thinking". So `off` is offered only on kimi-for-coding, where it is the same model without thinking; on the K3 and
+// HighSpeed rows it would be a silent model swap, and on the K3.1 Pro rows a refusal. Kimi Code publishes no output cap
+// for any row, and says nothing on sampling parameters.
 {
   "provider": "kimi",
   // The provider's own pages, read 2026-09-25 (research/l9-links.md). Kimi Code runs two services with separate
@@ -56,10 +63,22 @@
     "note": "nothing measures Kimi Code's endpoint; each row takes Moonshot's API timing",
   },
   "models": [
+    // Kimi K2.8 Preview since 2026-09-11 (https://www.kimi.com/code/docs/en/kimi-code/whats-new.html, read 2026-11-18:
+    // "K2.8 Preview is now fully rolled out in Kimi Code! The Model ID is unchanged — still kimi-for-coding"); K2.7 Code
+    // before it. Models page (read 2026-11-18): "Performance close to K3 with more efficient thinking; good at code
+    // completion and routine development tasks", "reasoning_effort:low / high / max (default max)", context "Up to
+    // 1048576", "Image, video", on "Plus and above" (new plans) and "Andante and above" (legacy): every plan with coding
+    // quota, which is why it stays the default.
+    // The context is held at 262144, below the 1M Kimi serves on every plan ("A context window of up to 1M is available
+    // across all membership tiers", whats-new.html). At 1M this row would lose the provider Test's tie-break among equal
+    // plan rows (the smaller window wins, selectProviderTestModel in canon/test-model.ts) to kimi-for-coding-highspeed,
+    // which needs a Pro or Allegretto plan, so the Test could fail on Plus, Andante and Moderato accounts. Raise it once
+    // the Test's pick no longer turns on the window, or on the operator's word. Output: Kimi publishes no cap for K2.8
+    // Preview; 32768 is the cap this id served as K2.7 Code, and the move needed "no configuration changes".
     {
       "id": "kimi-for-coding",
       "name": "Kimi for Coding",
-      "family": "kimi-k2.7-code",
+      "family": "kimi-k2.8-preview",
       // This extension's own older names for the same model: the coding endpoint serves them as kimi-for-coding, so a
       // pin written with either still names this row.
       "otherIds": ["kimi-code", "k2p5"],
@@ -70,24 +89,34 @@
       "contextWindow": 262144,
       "maxTokens": 32768,
       "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 5, Kimi K2.7 Code reasoning (no effort label)
-      // index 25.8; speed 1 at its own default, 46.55 s for 500 tokens on Kimi (AA's reasoning (no effort label)
-      // timing).
-      "grades": { "power": 5, "speed": 1 },
+      // Grades are ESTIMATES: Artificial Analysis lists no K2.8 Preview (https://artificialanalysis.ai/providers/kimi,
+      // read 2026-11-18). Both are K2.7 Code's readings, the model this id served before (v4.3.2, 2026-09-24: power 5,
+      // reasoning index 25.8; speed 1, 46.55 s for 500 tokens on Kimi), as volcengine-plan's K2.8 Preview row takes
+      // them. Kimi says K2.8 Preview is close to K3 (power 7 here) with "significantly more efficient thinking than K2.7
+      // Code", so both should rise; replace them when a measurement arrives.
+      "grades": { "power": 5, "speed": 1, "speedBasis": "estimate" },
       "tokenizerFamily": "kimi",
       "capabilities": { "agentic": "native", "coding": "native" },
-      // K2.7 Code is thinking-on only.
+      // Kimi's own default is max; a row with a rung above high starts at high (models-runbook, Effort). Off is the same
+      // model without thinking ("served by K2.8 Preview without thinking").
       "effort": {
-        "levels": ["adaptive"],
-        "native": "adaptive",
-        "default": "adaptive",
-        "adaptive": true,
-        "note": "Always thinks — effort is not configurable on this model.",
+        "levels": ["off", "low", "high", "max"],
+        "native": "max",
+        "default": "high",
+        "note": "Thinks at low, high or max effort (Kimi's own default is max); off answers without thinking.",
       },
-      "releasedAt": "2026-06-12",
-      "tagline": "Kimi K2.7 Code on the coding subscription — the default",
-      "description": "Kimi for Coding: Kimi K2.7 Code served on the Kimi Code subscription — plan-billed coding with a 256k-token context, vision and always-on thinking. The default Kimi Code model, available on every paid membership tier.",
+      "releasedAt": "2026-09-11",
+      "tagline": "Kimi K2.8 Preview on the coding subscription, the default",
+      "description": "Kimi for Coding: Kimi K2.8 Preview on the Kimi Code subscription, close to K3 in performance with more efficient thinking, and good at code completion and routine development. Plan-billed, with vision and thinking at low, high or max effort, or off. The default Kimi Code model, on every plan with coding quota.",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
     },
+    // Models page (read 2026-11-18): "The previous-generation flagship model, with 2.8T parameters and a 1M context
+    // window", "reasoning_effort:low / high / max (default high)", "Image, video"; on "Plus and above, 1M context for Pro
+    // and above" (new plans) and "Moderato and above, 1M context for Allegretto and above" (legacy), and 262144 on the
+    // plans below that (third-party-tools/claude-code.html). "k3 (1M) consumes about twice as much quota as k3-256k".
+    // Not superseded by k3.1-pro: Kimi still serves it, and its page asks that an existing K3 session not be switched to
+    // K3.1 Pro ("doing so degrades output quality and reduces cache hits"), which a supersede does to a pinned chat on
+    // its next turn.
     {
       "id": "k3",
       "name": "Kimi K3 (subscription)",
@@ -110,9 +139,12 @@
         "note": "Always thinks; effort is reasoning_effort low/high/max (default high).",
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Kimi K3 flagship with the full 1M context",
-      "description": "Kimi K3 on the Kimi Code subscription: the 2.8T flagship with the full 1M-token context, vision and configurable thinking (low/high/max, default high). Requires the Allegretto tier or higher; the 1M context draws roughly twice the quota of k3-256k.",
+      "tagline": "Kimi K3, the previous flagship, with the full 1M context",
+      "description": "Kimi K3 on the Kimi Code subscription: the previous-generation 2.8T flagship, before K3.1 Pro, with vision and configurable thinking (low/high/max, default high). On Plus or Moderato plans and higher; the full 1M-token context needs Pro or Allegretto or higher (256k below that), and it draws roughly twice the quota of k3-256k.",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
     },
+    // Models page (read 2026-11-18): "The 256K context version of K3", "Up to 262144", "Image only", on "Plus and above"
+    // (new plans) and "Moderato and above" (legacy).
     {
       "id": "k3-256k",
       "name": "Kimi K3 256k (subscription)",
@@ -136,8 +168,13 @@
       },
       "releasedAt": "2026-07-16",
       "tagline": "Kimi K3 capped at 256k for lighter quota use",
-      "description": "Kimi K3 on the Kimi Code subscription capped at a 256k-token context: the same K3 quality within 256k at roughly half the quota of the full 1M row. Requires the Moderato tier or higher.",
+      "description": "Kimi K3 on the Kimi Code subscription capped at a 256k-token context: the same K3 within 256k at roughly half the quota of the full 1M row, with image input (no video). On Plus or Moderato plans and higher.",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
     },
+    // Kimi K2.7 Code Highspeed, the model kimi-for-coding served before K2.8 Preview. Models page (read 2026-11-18): "The
+    // high-speed version of K2.7 Code, with the same coding ability and ~5–6× faster output", "approximately 6× speed,
+    // 3× quota usage", "Up to 262144", "Thinking:ON" (no adjustable effort, and thinking off is served by K2.8 Preview,
+    // a model swap, so no off), "Image, video", on "Pro and above" (new plans) and "Allegretto and above" (legacy).
     {
       "id": "kimi-for-coding-highspeed",
       "name": "Kimi for Coding HighSpeed",
@@ -155,8 +192,8 @@
       // assumed 2,229 reasoning tokens + 500 at 180 tok/s = 18.03 s.
       "grades": { "power": 5, "speed": 3 },
       "tokenizerFamily": "kimi",
-      // Same model as kimi-for-coding; kept out of the coding route so the higher-quota duplicate never becomes a
-      // silent fallback. Thinking-on only.
+      // Kept out of the coding route so the higher-quota K2.7 Code tier never becomes a silent fallback. Thinking-on
+      // only.
       "capabilities": { "agentic": "native" },
       "effort": {
         "levels": ["adaptive"],
@@ -167,7 +204,78 @@
       },
       "releasedAt": "2026-07-09",
       "tagline": "K2.7 Code on Kimi Code's fast serving tier",
-      "description": "Kimi for Coding HighSpeed: the same K2.7 Code model on Kimi Code's fast serving tier at higher quota consumption. Requires the Allegretto tier or higher.",
+      "description": "Kimi for Coding HighSpeed: Kimi K2.7 Code, the model before K2.8 Preview, on Kimi Code's fast serving tier, at about six times the speed and three times the quota. On Pro or Allegretto plans and higher.",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+    },
+    // Kimi K3.1 Pro on Kimi Code, live since 2026-10-23 (whats-new.html, read 2026-11-18: "K3.1 Pro Series is live
+    // October 23, 2026", "K3.1 Pro is now fully rolled out in Kimi Code"). Models page (read 2026-11-18): "Kimi's latest
+    // flagship model: 3T-class parameters, a 1M context window, and thinking mode only", "Up to 1048576 (for higher-tier
+    // members)", "reasoning_effort:low / high / max (default high; thinking cannot be disabled)", "Image, video"; on
+    // "Plus and above, 1M context for Pro and above" (new plans) and "Moderato and above, 1M context for Allegretto and
+    // above" (legacy), and 262144 on the plans below that (third-party-tools/claude-code.html). "Requests with thinking
+    // disabled are rejected", so no off. Output: Kimi Code states no cap; 131072 is Moonshot's API default for the same
+    // model ("max_completion_tokens defaults to 131072 and can be set up to 1048576",
+    // https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart, read 2026-11-18), as the K3 rows here take K3's.
+    // Not `recommended`: kimi-for-coding stays the default, being on every plan with coding quota (Andante has no
+    // K3.1 Pro). Appended last, so no existing row's place in the coding route moves.
+    {
+      "id": "k3.1-pro",
+      "name": "Kimi K3.1 Pro (subscription)",
+      "family": "kimi-k3.1-pro",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      // The Kimi API row's grades (moonshot.jsonc), as this provider's speedSource says: power 8, Artificial Analysis
+      // Intelligence Index 46 on v5.0.1 (https://artificialanalysis.ai/providers/kimi, read 2026-11-18); speed 0, 152.96
+      // s to the first answer token on Kimi's API before the 500 tokens.
+      "grades": { "power": 8, "speed": 0 },
+      "tokenizerFamily": "kimi",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low/high/max (default high).",
+      },
+      "releasedAt": "2026-10-23",
+      "tagline": "Kimi's latest flagship, K3.1 Pro, on the coding subscription",
+      "description": "Kimi K3.1 Pro on the Kimi Code subscription: Kimi's latest flagship, a post-trained K3 of 3T-class parameters, with vision, a 1M-token context and thinking that is always on, at low, high or max effort (default high). On Plus or Moderato plans and higher; the full 1M-token context needs Pro or Allegretto or higher (256k below that).",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
+    },
+    // Kimi K3.1 Pro HighSpeed on Kimi Code, launched with K3.1 Pro on 2026-10-23 (whats-new.html: "We also launched
+    // K3.1 Pro Highspeed. With the same model quality, it delivers approximately 2–3× the speed of K3.1 Pro"). Models
+    // page (read 2026-11-18): "The high-speed version of K3.1 Pro, with the same capabilities, faster output, and about
+    // twice the quota usage of the regular version", "approximately 2–3× speed, 2× quota usage", the same context,
+    // effort and inputs as K3.1 Pro, on "Pro and above" (new plans) and "Allegretto and above" (legacy). Grades are the
+    // Kimi API row's: power 8 (Artificial Analysis 46, as K3.1 Pro), speed 0 (74.79 s to the first answer token on
+    // Kimi's API, https://artificialanalysis.ai/providers/kimi, read 2026-11-18). Like kimi-for-coding-highspeed, it
+    // stays out of the coding route, so the double-quota twin never becomes a silent fallback.
+    {
+      "id": "k3.1-pro-highspeed",
+      "name": "Kimi K3.1 Pro HighSpeed (subscription)",
+      "family": "kimi-k3.1-pro",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1048576,
+      "maxTokens": 131072,
+      "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 },
+      "grades": { "power": 8, "speed": 0 },
+      "tokenizerFamily": "kimi",
+      "capabilities": { "agentic": "native" },
+      "effort": {
+        "levels": ["low", "high", "max"],
+        "native": "high",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low/high/max (default high).",
+      },
+      "releasedAt": "2026-10-23",
+      "tagline": "K3.1 Pro 2 to 3 times faster, at twice the quota",
+      "description": "Kimi K3.1 Pro HighSpeed on the Kimi Code subscription: the same K3.1 Pro on a faster serving tier, about 2 to 3 times the speed at twice the quota, with a 1M-token context and thinking that is always on. On Pro or Allegretto plans and higher.",
+      "docs": "https://www.kimi.com/code/docs/en/kimi-code/models.html",
     },
   ],
   "superseded": {},

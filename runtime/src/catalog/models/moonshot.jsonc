@@ -75,8 +75,10 @@
         "note": "Always thinks; effort is reasoning_effort low/high/max.",
       },
       "releasedAt": "2026-07-16",
-      "tagline": "Moonshot's 2.8T flagship: 1M context, always thinking",
-      "description": "Kimi K3 (16 Jul 2026): Moonshot AI's 2.8T-parameter MoE flagship (Kimi Delta Attention, 16-of-896 active experts) with a 1M-token context, native vision and always-on thinking, built for long-horizon coding and end-to-end knowledge work. Vision input takes base64 or uploaded files only (no public URLs). Output defaults to 131k tokens and can be raised to 1M.",
+      // Moonshot now calls it "Kimi’s previous-generation flagship", K3.1 Pro being "Kimi’s most capable flagship to
+      // date" (https://platform.kimi.ai/docs/models, read 2026-11-18).
+      "tagline": "Moonshot's previous 2.8T flagship: 1M context, always thinking",
+      "description": "Kimi K3 (16 Jul 2026): Moonshot AI's previous-generation flagship, before K3.1 Pro: a 2.8T-parameter MoE (Kimi Delta Attention, 16-of-896 active experts) with a 1M-token context, native vision and always-on thinking, built for long-horizon coding and end-to-end knowledge work. Vision input takes base64 or uploaded files only (no public URLs). Output defaults to 131k tokens and can be raised to 1M.",
       "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-quickstart",
     },
     // Kimi K3.1 Pro: "a post-trained version of Kimi K3", "our most capable 3T-class open-weight model to date"
@@ -87,8 +89,9 @@
     // quickstart's "Video file" tab), so `input` lists text and image. Price $2.00 in, $10.00 out, $0.20 cache hit,
     // $2.00 a 5-minute cache write (pricing page): cheaper than K3, so it is Moonshot's image-description model in
     // place of kimi-k2.7-code, which new accounts can no longer call. Not `recommended`: moving the Kimi API's default
-    // route off K3 is the operator's call. Released 2026-10-23 per Artificial Analysis; Moonshot's changelog names it
-    // first in October 2026 (Batch API support) and gives no launch date.
+    // route off K3 is the operator's call. Released 2026-10-23: Moonshot's Kimi Code changelog dates the series ("K3.1
+    // Pro Series is live October 23, 2026", https://www.kimi.com/code/docs/en/kimi-code/whats-new.html, read
+    // 2026-11-18), as Artificial Analysis does; the platform changelog names it first in October 2026 (Batch API).
     {
       "id": "kimi-k3.1-pro",
       "name": "Kimi K3.1 Pro",
@@ -124,7 +127,8 @@
     // the same model's. Grades: power 8, as K3.1 Pro (AA lists it at 46 too); speed 0: 71.68 s to the first answer
     // token on Kimi's API (https://artificialanalysis.ai/providers/kimi), plus 500 tokens at 2 to 3 times K3.1 Pro's 31
     // tok/s, about 78 s. Like the K2.7 Code HighSpeed it replaces, it stays out of the coding route, so the 2x-priced
-    // twin never becomes a silent fallback. No release date: neither Moonshot nor AA gives one.
+    // twin never becomes a silent fallback. Released with K3.1 Pro on 2026-10-23: "We also launched K3.1 Pro Highspeed"
+    // (https://www.kimi.com/code/docs/en/kimi-code/whats-new.html, read 2026-11-18).
     {
       "id": "kimi-k3.1-pro-highspeed",
       "name": "Kimi K3.1 Pro HighSpeed",
@@ -144,6 +148,7 @@
         "default": "high",
         "note": "Always thinks; effort is reasoning_effort low/high/max.",
       },
+      "releasedAt": "2026-10-23",
       "tagline": "K3.1 Pro served 2-3x faster at twice the price",
       "description": "Kimi K3.1 Pro HighSpeed: the same intelligence as K3.1 Pro on a faster serving tier, about 2 to 3 times the speed, at double the per-token price. Pick it when wall-clock latency matters more than cost.",
       "docs": "https://platform.kimi.ai/docs/guide/kimi-k3-1-pro-quickstart",
