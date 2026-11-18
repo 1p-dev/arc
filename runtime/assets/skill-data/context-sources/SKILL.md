@@ -85,13 +85,7 @@ The older `context_search` actions `set_defaults`, `add_defaults` and `remove_de
 
 ## Connect only what the work needs
 
-Every connected source is searched on every call: it takes one of the eight places and makes a remote search each time, and the places go to Memory Spaces first. A project with many connected spaces therefore drops its code and Workspaces from search without anyone noticing (an arc's division spaces did this to Arc's own code index on 18 November 2026). So connect a source only to the projects whose work needs it, and set one that is needed only now and then to be searched only when named:
-
-```text
-context_connections({ action: "inheritance_update", item_type: "memory"|"workspace"|"source", item_id, search_mode: "named" })
-```
-
-It stays connected and readable, saves to it are unchanged, and it takes no place: every automatic search lists it under Skipped, so it is one name away in `sources`. `search_mode: "auto"` puts it back. The setting covers the project and those below it, and `inspect` shows each row's `searchMode`. The caller's own primary Memory and Workspace are always searched.
+Every connected source is searched on every call and takes one of the eight places, Memory Spaces first, so too many push code out of search. Connect a source only where the work needs it, and set one needed now and then to search only when named (`search_mode`).
 
 ## Knowledge from the levels above
 
