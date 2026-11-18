@@ -69,7 +69,7 @@ Bad (caught by linter rule C8):
 
 ```markdown
 **SEND** to alice@example.com and bob@example.org the draft.
-**ASK** "Frank" for approval.
+**ASK** "Carol" for approval.
 **NOTIFY** the team at admins@example.com.
 ```
 
@@ -98,7 +98,7 @@ Bad:
 ```
 
 If the caller doesn't have contact ids yet (e.g. the operator typed
-"send to dev and francis"), the caller resolves them via
+"send to dev and carol"), the caller resolves them via
 `contacts_find` BEFORE invoking the flow. The flow itself only sees
 verified contact ids.
 
@@ -276,7 +276,7 @@ with a channel. If it doesn't:
 | **Planning owner** | during the compact compile context | The simple coding worker, or the reasoning planner for a complex flow, verifies every named-person `contact:<id>` ref and records any gap in section 2. |
 | **Compile worker** | during artifact write | Embeds `validateContactRef` calls at `main()` entry for every contact-id argument; emits `target:{kind:"contact", id}` for every human send/notify/ask. |
 | **Artifact at run time** | first action of `main()` | Verifies every contact-id input resolves to a live contact; fails fast with `code: "missing_contact"` if not. |
-| **Operator at chat time** | when calling the flow | The caller agent runs `contacts_find` to map natural-language names ("dev", "francis") to contact ids BEFORE firing the entry point. If a name is ambiguous or missing, the agent asks the operator. |
+| **Operator at chat time** | when calling the flow | The caller agent runs `contacts_find` to map natural-language names ("dev", "carol") to contact ids BEFORE firing the entry point. If a name is ambiguous or missing, the agent asks the operator. |
 
 ## Tag-based selection (write to all admins, etc.)
 

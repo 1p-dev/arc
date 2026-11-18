@@ -322,7 +322,7 @@ Stay in `main` for:
 - One-off contacts that don't belong to a cohort
 
 When the operator says *"send a meeting invite to dev and
-francis"* and neither is in any list yet, ask:
+sam"* and neither is in any list yet, ask:
 
 > *"Are these one-off invitees, or part of a cohort I should make
 > a list for (e.g. for a project or recurring meeting)?"*

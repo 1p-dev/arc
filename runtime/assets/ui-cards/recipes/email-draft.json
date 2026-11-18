@@ -5,7 +5,7 @@
   "hint": "an email to check and edit before it goes",
   "when": "An email you are about to send for the operator: the recipients, subject and body in fields they can edit, then Send or suggest changes. Show it before every send from the web chat, never on a channel.",
   "vary": "Fill: data shaped like the sample (to, cc, bcc, subject, body, attachments, notes); addresses comma-separated, cc and bcc empty when unused; the body in Markdown; attachments the files prepared for it, each path in offered and again in kept; notes always empty",
-  "title": "Email to Frank",
+  "title": "Email to Sam",
   "components": [
     {"id":"root","component":"Column","children":["to","cc","bcc","subject","body","attachments","notes","actions"],"hideTitle":true},
     {"id":"to","component":"TextField","label":"To","labelStyle":"inline","required":true,"variant":"shortText","value":{"path":"/to"}},
@@ -20,11 +20,11 @@
     {"id":"send","component":"Button","label":"Send","icon":"send","doneLabel":"Sent","action":{"event":{"name":"send"}},"variant":"primary"}
   ],
   "data": {
-    "to": "Alex Morgan <frank@example.com>",
+    "to": "Sam Taylor <sam@example.com>",
     "cc": "",
     "bcc": "",
     "subject": "Quarterly numbers",
-    "body": "Hi Frank,\n\nHere is the summary you asked for:\n\n- **Revenue** up 12% on last quarter\n- Two new customers in October\n\nBest,\ncontributor",
+    "body": "Hi Sam,\n\nHere is the summary you asked for:\n\n- **Revenue** up 12% on last quarter\n- Two new customers in October\n\nBest,\nAlex",
     "attachments": {
       "offered": [{"value": "outbox/quarterly-numbers.pdf", "label": "quarterly-numbers.pdf", "description": "240 KB"}],
       "kept": ["outbox/quarterly-numbers.pdf"]

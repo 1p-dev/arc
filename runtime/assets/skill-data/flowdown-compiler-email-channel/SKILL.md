@@ -216,7 +216,7 @@ that replies with `subject: "Re: Weather: <city>"` won't loop because
 
 When the artifact calls `send` / `notify_human` / `ask_human` against
 the email channel, the runtime's SMTP adapter sends FROM the account's
-configured `from` (e.g. `"Frank <ops@example.com>"`). The artifact
+configured `from` (e.g. `"Sam <ops@example.com>"`). The artifact
 should NOT try to override the `from` — that path doesn't exist in the
 runtime SDK by design (anti-spoofing).
 

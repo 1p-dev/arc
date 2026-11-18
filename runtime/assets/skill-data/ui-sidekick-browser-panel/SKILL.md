@@ -20,7 +20,7 @@ You cannot see the panel, open it, or press anything in it. What you can do is n
 
 One row at the top, always there:
 
-- **The host and the connection's state**, such as `host.example.com  Connected · Observe only`, or `Paused`, with **needs sign in** after the host when its sign in has ended. While Arc is in a tab the state gives way to that tab; the Connection view still shows it. Pressing it opens a menu: their other connections (a row switches to it), the active one again (which opens the **Connection view** below), **Add connection**, and **Pause all access**.
+- **The host and the connection's state**, such as `arc.example.com  Connected · Observe only`, or `Paused`, with **needs sign in** after the host when its sign in has ended. While Arc is in a tab the state gives way to that tab; the Connection view still shows it. Pressing it opens a menu: their other connections (a row switches to it), the active one again (which opens the **Connection view** below), **Add connection**, and **Pause all access**.
 - **While Player One is working in a page**, the strip names that tab by its title and site, with **Stop**, a cross, at the end of the row. When the tab is not the one they are looking at, it says **On another tab** first, and the tab's name is a button that brings that tab to the front and changes nothing about what Arc may do.
 - **Stop** lets go of the page at once. The strip then reads **Paused:** with **Hand back**; everything is refused until they press it, and the first thing you do afterwards has to be a fresh look at the page. This cross is not the one at the right of the chat's own header, which closes the side panel.
 

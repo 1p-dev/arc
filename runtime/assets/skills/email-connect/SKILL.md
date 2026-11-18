@@ -74,8 +74,8 @@ ui_show({
     { id: "address", component: "TextField", label: "Your email address", description: "The inbox you want Arc to read and reply from.",
       placeholder: "you@example.com", required: true, variant: "shortText", value: { path: "/answers/address" } },
     { id: "displayName", component: "TextField", label: "Your name", description: "What recipients see on outgoing messages. Skip and we'll fall back to your address.",
-      placeholder: "Alex Morgan", variant: "shortText", value: { path: "/answers/displayName" } },
-    { id: "shortLabel", component: "TextField", label: "Short label for this inbox", description: "A lower-case slug Arc uses internally to identify this account. Examples: `gmail`, `work`, `frank-gmail`.",
+      placeholder: "Sam Taylor", variant: "shortText", value: { path: "/answers/displayName" } },
+    { id: "shortLabel", component: "TextField", label: "Short label for this inbox", description: "A lower-case slug Arc uses internally to identify this account. Examples: `gmail`, `work`, `sam-gmail`.",
       placeholder: "gmail", required: true, variant: "shortText", value: { path: "/answers/shortLabel" } }
   ],
   data: { answers: { address: "", displayName: "", shortLabel: "" } },
@@ -101,7 +101,7 @@ ui_show({
 
 Notes for you (don't narrate):
 
-- The "Short label" is what becomes the `accountLabel` in config. If the operator gives you `gmail`, store as `gmail`. If they skip, derive from the address (`alex@example.com` → `gmail`) and don't ask twice.
+- The "Short label" is what becomes the `accountLabel` in config. If the operator gives you `gmail`, store as `gmail`. If they skip, derive from the address's domain (an address at `gmail.com` → `gmail`) and don't ask twice.
 - `persist.name` is `email-<shortLabel>`. The encrypted item lives in the persistent vault and the trusted email integration resolves its native reference server-side after restarts. Say *"saving it where Arc can find it next time"* if you need to say anything at all.
 - For Custom IMAP/SMTP, after the secret card, ask host/port/secure with another `form` card with one text field per server setting: *"Incoming mail server"*, *"Incoming server port"*, *"Outgoing mail server"*, *"Outgoing server port"*.
 
@@ -343,7 +343,7 @@ Admit the operator plus everyone at their company, and reject one address:
 ```
 gateway({ action: "config.patch", raw: JSON.stringify({
   channels: { email: { accounts: { "gmail": { filters: {
-    allowFrom: ["frank@example.com", "@acme.com"],
+    allowFrom: ["sam@example.com", "@acme.com"],
     blockFrom: ["billing@acme.com"]
   } } } } }
 }) })

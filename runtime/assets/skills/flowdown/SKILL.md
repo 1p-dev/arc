@@ -187,7 +187,7 @@ Every person the flow talks to is referenced through the **contacts directory**.
 ✓  **SEND** to `contact:alice` and `contact:bob` the draft schedule.
 ✓  **NOTIFY** every `contact-list:list_main` member tagged `admin`.
 
-✗  **ASK** "Frank" for approval.
+✗  **ASK** "Carol" for approval.
 ✗  **SEND** the draft to alice@example.com and bob@example.org.
 ✗  **NOTIFY** the team at admins@example.com.
 ```

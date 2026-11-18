@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Contacts — the system's phone book
 
-A flow says "ask the operator", "draft a reply for Frank", "send the
+A flow says "ask the operator", "draft a reply for Sam", "send the
 agenda to all conference attendees". The contacts directory is what
 turns those words into a real channel + address + delivery decision.
 

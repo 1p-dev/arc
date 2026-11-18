@@ -138,7 +138,7 @@ C8: People are first-class contacts. Anyone the flow addresses (ASK
        contact ids before invoking.
 
     3. **Named person without a backticked contact ref.** "Send the
-       recap to Frank" / "Notify Sarah" / "Ask the team lead" without
+       recap to Carol" / "Notify Sarah" / "Ask the team lead" without
        `` `contact:<id>` `` or `` `contact-list:<id>` ``. Sentence-case
        names in business rules count.
 

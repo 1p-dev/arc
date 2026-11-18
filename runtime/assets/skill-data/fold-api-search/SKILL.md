@@ -75,7 +75,7 @@ Limits: 5000 lines per request, 10 MB per file. Binary files return JSON `{ "bin
 
 ```bash
 curl -s -H "Authorization: Bearer $FOLD_TOKEN" \
-  "$FOLD_URL/projects/$PROJECT/memories?author=operator&tags=architecture&sort_by=updated_at&sort_dir=desc&limit=20"
+  "$FOLD_URL/projects/$PROJECT/memories?author=<author>&tags=architecture&sort_by=updated_at&sort_dir=desc&limit=20"
 ```
 
 Query params: `source`, `author`, `tags` (comma-separated, AND-filtered), `q` (basic text match, not semantic), `created_after`/`created_before`/`updated_after`/`updated_before`, `offset`, `limit`, `sort_by` (`created_at`|`updated_at`|`title`), `sort_dir`. Use this for "what did this author write", "what's tagged X", "what changed recently", anything where you know the metadata but don't have a semantic question.

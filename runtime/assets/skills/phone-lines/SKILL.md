@@ -110,14 +110,14 @@ For the key, POST the line key and the URL to Vapi's `/credential` endpoint thro
 - Vonage: `"provider": "vonage"`, `"number"`, `"credentialId"` for the credential added in the dashboard.
 - Telnyx: supported for import, and its field names are *confirm in the provider dashboard*.
 
-**3b. Set the assistant's endpointing so a pause is not a turn.** By default Vapi ends the caller's turn quickly, so one sentence spoken with a pause arrives as two or three requests, each answered separately (seen on mai, 2026-09-03: "Having a 10" / "Having a tendency to not actually reply..." / "...What's the reason for that?"). The provider owns endpointing; the bridge answers every request as it comes and never waits for more words. Set these on the assistant when creating it (field names confirmed against docs.vapi.ai, 2026-09-03):
+**3b. Set the assistant's endpointing so a pause is not a turn.** By default Vapi ends the caller's turn quickly, so one sentence spoken with a pause arrives as two or three requests, each answered separately (seen live, 2026-09-03: "Having a 10" / "Having a tendency to not actually reply..." / "...What's the reason for that?"). The provider owns endpointing; the bridge answers every request as it comes and never waits for more words. Set these on the assistant when creating it (field names confirmed against docs.vapi.ai, 2026-09-03):
 
 - `startSpeakingPlan.waitSeconds`: how long the caller must be silent before the assistant starts. Default 0.4; use 1.0 for callers who pause mid-sentence.
 - `startSpeakingPlan.smartEndpointingPlan: { "provider": "livekit" }`: the model-based end-of-turn detector; recommended for English.
 - `startSpeakingPlan.transcriptionEndpointingPlan.onNoPunctuationSeconds` (default 1.5) and `onPunctuationSeconds`: how long to wait after a transcript without, and with, closing punctuation.
 - `stopSpeakingPlan.numWords`: how many words the caller must say before the assistant stops talking. Default 0; use 2 so a brief "mm-hm" does not interrupt the assistant.
 - `stopSpeakingPlan.voiceSeconds` (0.2) and `stopSpeakingPlan.backoffSeconds` (1): how long the caller must be speaking to count as an interruption, and how long the assistant stays quiet after one.
-- `silenceTimeoutSeconds`: how long a call may go quiet before Vapi ends it (its end reason `silence-timed-out`, carded as "Ended after a silence"). The default is 30 s, which is shorter than a job the caller has asked to wait for (seen on mai, 2026-09-04: ended 28 s after "we can wait here"). Set it to the longest wait the operator wants a call to hold; ask them for the number. `channel-voice` has the agent speak every fifteen to twenty seconds while waiting, whatever the value.
+- `silenceTimeoutSeconds`: how long a call may go quiet before Vapi ends it (its end reason `silence-timed-out`, carded as "Ended after a silence"). The default is 30 s, which is shorter than a job the caller has asked to wait for (seen live, 2026-09-04: ended 28 s after "we can wait here"). Set it to the longest wait the operator wants a call to hold; ask them for the number. `channel-voice` has the agent speak every fifteen to twenty seconds while waiting, whatever the value.
 
 **4. Point end-of-call events at the line's webhook.** Set `assistant.server.url` to the webhook URL from the receipt, and include `end-of-call-report` in the assistant's server messages. Vapi sends events to exactly one server URL, chosen in this order: custom tool, assistant, phone number, account-wide. Set it on the assistant so a shared account setting cannot take the events away. The webhook secret from the receipt authenticates the callback: give it to Vapi through `player-one-vault` as the server URL secret (`WEBHOOK_SECRET='vault:{webhook-secret-item}'`), which Vapi sends back as `x-vapi-secret`; the bridge also accepts it as a bearer. Whether that goes on `assistant.server.credentialId` or a dedicated field is *confirm in the provider dashboard*.
 
@@ -144,7 +144,7 @@ Register the line with `flushToken: "<flush />"` as well (a line that already ex
   "phoneNumberId": "<phone number id>",
   "customer": { "number": "+447700900000" },
   "assistantOverrides": {
-    "firstMessage": "Hello Paul, this is Mai calling for Felix about tomorrow's delivery.",
+    "firstMessage": "Hello Paul, this is Arc calling for Sam about tomorrow's delivery.",
     "firstMessageMode": "assistant-speaks-first"
   }
 }
