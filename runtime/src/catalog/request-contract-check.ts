@@ -65,10 +65,15 @@ function adaptiveThinkingViolations(contract: RequestContract, request: Json): s
     );
   }
   const effort = valueAt(request, ["output_config", "effort"]);
-  // `off` and `adaptive` are thinking settings, never an effort value, whatever the row lists.
+  // `off` and `adaptive` are thinking settings, never an effort value, whatever the row lists, and `minimal` is the
+  // shaper's off setting at effort low: Anthropic's efforts are the rungs above it.
   if (
     effort !== undefined &&
-    !((contract.effort.levels as readonly unknown[]).includes(effort) && isEffortRung(effort as EffortLevel))
+    !(
+      (contract.effort.levels as readonly unknown[]).includes(effort) &&
+      isEffortRung(effort as EffortLevel) &&
+      effort !== "minimal"
+    )
   ) {
     found.push(
       `effort ${JSON.stringify(effort)}, which is not on the row's levels (${contract.effort.levels.join(", ")})`,

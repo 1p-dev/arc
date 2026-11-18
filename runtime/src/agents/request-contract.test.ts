@@ -126,7 +126,7 @@ function swappedBodies(handle: ModelHandle): Array<Record<string, unknown>> {
     { ...base, thinking: { type: "enabled", budget_tokens: 31_999 } },
     { ...base, thinking: { type: "disabled" } },
     { ...base, thinking: { type: "between_tools" } },
-    ...["low", "medium", "high", "xhigh", "max"].flatMap((effort) =>
+    ...["minimal", "low", "medium", "high", "xhigh", "max"].flatMap((effort) =>
       settings.map((thinking) => ({ ...base, output_config: { effort }, ...(thinking ? { thinking } : {}) })),
     ),
   ];

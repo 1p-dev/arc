@@ -45,14 +45,17 @@ const EFFORT_PATH = ["output_config", "effort"] as const;
 
 const KEEP: AnthropicThinkingPlan = { kind: "keep" };
 
-/** A body's effort put on the row's ladder; undefined when no rung names it (an unknown word, `off`, `adaptive`). */
+/**
+ * A body's effort put on the row's ladder, as an effort Anthropic's wire takes; undefined when no rung names it (an
+ * unknown word, `off`, `adaptive`). `minimal` is no Anthropic effort: the shaper writes it as effort low.
+ */
 function effortOnLadder(value: unknown, spec: EffortSpec): EffortLevel | undefined {
-  const level = EFFORT_LEVEL_ORDER.find((rung) => rung === value);
+  const level = value === "minimal" ? "low" : EFFORT_LEVEL_ORDER.find((rung) => rung === value);
   if (!level || !isEffortRung(level)) {
     return undefined;
   }
   const held = clampEffortLevel(level, spec);
-  return isEffortRung(held) ? held : undefined;
+  return isEffortRung(held) && held !== "minimal" ? held : undefined;
 }
 
 /**

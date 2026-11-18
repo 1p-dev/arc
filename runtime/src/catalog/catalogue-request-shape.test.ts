@@ -175,6 +175,14 @@ describe("the request-shape rules of the publish gate", () => {
     expect(checkSourceProviderFile(PROVIDER, gated).filter((error) => error.startsWith(`${at}.refusedParams`))).toEqual(
       [],
     );
+    // A paused row is held to it too, since it comes back as it is.
+    const paused = fixtureFile();
+    const [row] = paused.models.splice(3, 1);
+    expect(row?.id).toBe(budget.id);
+    paused.disabled = [{ ...row, api: "openai-completions", refusedParams: ["temperature"] }];
+    expect(checkSourceProviderFile(PROVIDER, paused)).toContain(
+      `${PROVIDER}.disabled[0] (${budget.id}).refusedParams on api "openai-completions" needs minRuntimeVersion ${REFUSED_PARAMS_ANY_API_MIN_RUNTIME} or later: a runtime before it refuses the field off the Anthropic and Bedrock rows`,
+    );
     // The Anthropic rows need no gate: an older runtime drops only the members it does not know.
     expect(checkSourceProviderFile(PROVIDER, fixtureFile()).filter((error) => error.includes("refusedParams"))).toEqual(
       [],

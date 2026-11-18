@@ -277,9 +277,9 @@ describe("adaptive Claude thinking, as the Anthropic shaper writes it", () => {
   it("is a violation as off or adaptive in the effort's place, which are thinking settings, whatever the row lists", () => {
     const listsBoth = contract("anthropic-messages", {
       adaptiveThinking: { offType: "disabled" },
-      effort: { levels: ["off", "low", "high", "adaptive"], native: "adaptive", default: "high" },
+      effort: { levels: ["off", "minimal", "low", "high", "adaptive"], native: "adaptive", default: "high" },
     });
-    for (const effort of ["off", "adaptive"]) {
+    for (const effort of ["off", "adaptive", "minimal"]) {
       expect(
         requestViolations(listsBoth, { thinking: { type: "adaptive" }, output_config: { effort } }),
         effort,
