@@ -7,10 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { getSource, listSources, syncSources } from "../../runtime/src/context-sources/service.js";
 import {
+  addProjectFoldSource,
   createManualFoldSource,
   deleteManualFoldSource,
+  listProjectFoldSources,
   upsertFoldSource,
 } from "../../runtime/src/context-sources/store.js";
+import { createProject } from "../../runtime/src/projects/store.js";
 import {
   closeOrchestrationDb as closeDb,
   setOrchestrationDbPathForTests as setDbPathForTests,
@@ -20,6 +23,7 @@ const ENDPOINT = "https://fold.invalid";
 const RENAMED = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const BY_HAND = "33333333-3333-4333-8333-333333333333";
+const UNNAMED = "44444444-4444-4444-8444-444444444444";
 
 let directory: string;
 let listed: Array<{ id: string; slug: string; name: string }>;
@@ -68,25 +72,23 @@ afterEach(() => {
 
 describe("discovery's sync, one project at a time", () => {
   it("skips a project it cannot write and still writes the rest of the endpoint's list", async () => {
-    // The project was discovered under its old slug; Fold now lists it under a
-    // new one, whose row the identity index refuses.
+    // Fold lists the project with no name, which the store refuses to write.
     upsertFoldSource({
-      id: "fold:old-slug",
-      name: "Old slug",
-      config: { slug: "old-slug", projectId: RENAMED, url: ENDPOINT },
+      id: "fold:unnamed",
+      name: "Was named",
+      config: { slug: "unnamed", projectId: UNNAMED, url: ENDPOINT },
     });
     listed = [
-      { id: RENAMED, slug: "new-slug", name: "New slug" },
+      { id: UNNAMED, slug: "unnamed", name: " " },
       { id: OTHER, slug: "other", name: "Other" },
     ];
 
     const { synced } = await syncSources();
 
     expect(synced).toBe(1);
-    expect(getSource("fold:new-slug")).toBeNull();
     expect(getSource("fold:other")).toMatchObject({ name: "Other" });
     // The endpoint answered and listed the project, so its row is not judged missing.
-    expect(getSource("fold:old-slug")).toMatchObject({ name: "Old slug", availability: "ok" });
+    expect(getSource("fold:unnamed")).toMatchObject({ name: "Was named", availability: "ok" });
   });
 
   it("writes a project discovered after the source added by hand for it was deleted", async () => {
@@ -104,5 +106,58 @@ describe("discovery's sync, one project at a time", () => {
     expect(synced).toBe(1);
     expect(getSource(byHand.id)).toBeNull();
     expect(getSource("fold:by-hand")).toMatchObject({ name: "Found on Fold", isManual: false });
+  });
+});
+
+describe("a Fold project renamed between two refreshes", () => {
+  function bindProject(sourceId: string): string {
+    const project = createProject({ name: "Docs" });
+    addProjectFoldSource(project.id, sourceId, 1);
+    return project.id;
+  }
+
+  it("stays one source, still bound, with the new slug and name", async () => {
+    listed = [{ id: RENAMED, slug: "old-slug", name: "Old name" }];
+    await syncSources();
+    const projectId = bindProject("fold:old-slug");
+    listed = [{ id: RENAMED, slug: "new-slug", name: "New name" }];
+
+    const { synced, sources } = await syncSources();
+
+    expect(synced).toBe(1);
+    // One row, under the id the project was first stored with, which is what the link names.
+    expect(sources).toHaveLength(1);
+    expect(getSource("fold:new-slug")).toBeNull();
+    expect(getSource("fold:old-slug")).toMatchObject({
+      name: "New name",
+      availability: "ok",
+      config: { slug: "new-slug", projectId: RENAMED, rootPath: "/new-slug" },
+    });
+    expect(listProjectFoldSources(projectId).map((link) => link.sourceId)).toEqual(["fold:old-slug"]);
+  });
+
+  it("does not let a project that takes the old slug take over the renamed project's row", async () => {
+    listed = [{ id: RENAMED, slug: "docs", name: "Docs" }];
+    await syncSources();
+    const projectId = bindProject("fold:docs");
+    // The new project is listed first, so it is written before the rename is seen.
+    listed = [
+      { id: OTHER, slug: "docs", name: "New docs" },
+      { id: RENAMED, slug: "handbook", name: "Handbook" },
+    ];
+
+    const { synced } = await syncSources();
+
+    expect(synced).toBe(2);
+    expect(getSource("fold:docs")).toMatchObject({
+      name: "Handbook",
+      config: { projectId: RENAMED, slug: "handbook" },
+    });
+    expect(getSource("fold:docs-22222222")).toMatchObject({
+      name: "New docs",
+      config: { projectId: OTHER, slug: "docs" },
+    });
+    expect(listSources()).toHaveLength(2);
+    expect(listProjectFoldSources(projectId).map((link) => link.sourceId)).toEqual(["fold:docs"]);
   });
 });

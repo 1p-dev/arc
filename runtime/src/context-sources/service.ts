@@ -1120,6 +1120,9 @@ async function readEndpointProjects(
       }
       try {
         upsertSource({
+          // The id a project NEW to this instance is stored under. One already
+          // stored keeps its row and its id through a rename: the store finds
+          // it by endpoint and project id, and updates its slug and name.
           id: `fold:${p.slug}`,
           type: "fold",
           name: p.name,
@@ -1140,10 +1143,10 @@ async function readEndpointProjects(
         });
         synced++;
       } catch (error) {
-        // One project that cannot be written (another row already holds its
-        // identity, as after a slug change) is skipped. The endpoint did
-        // answer, and the project stays in the reading, so the rest of the
-        // list is still written and no row is judged on half a reading.
+        // One project that cannot be written (an unnamed one, or a row the
+        // store refuses) is skipped. The endpoint did answer, and the project
+        // stays in the reading, so the rest of the list is still written and
+        // no row is judged on half a reading.
         log.warn(
           `sync skipped Fold project ${p.slug || p.id} on ${endpointKey}: ${error instanceof Error ? error.message : String(error)}`,
         );

@@ -309,6 +309,35 @@ describe("1p.db Fold-source store", () => {
       expect(getFoldSource(promoted.id)).toMatchObject({ name: "Own Fold", config: found("Own Fold").config });
     });
 
+    it("writes a renamed project to its promoted row, which keeps its name and restores the new slug on a delete", () => {
+      upsertFoldSource(found("Own Fold"));
+      const promoted = createOrPromoteManualFoldSource({
+        endpointUrl,
+        foldProjectId,
+        name: "My own Fold",
+        config: { slug: "own-fold", credentialRef },
+      });
+      const renamed = {
+        id: "fold:own-fold-renamed",
+        name: "Own Fold renamed",
+        description: "Own Fold renamed on Fold",
+        config: { slug: "own-fold-renamed", projectId: foldProjectId, url: endpointUrl, tokenVar: "FOLD_TOKEN" },
+      };
+
+      upsertFoldSource(renamed);
+
+      expect(listFoldSources()).toHaveLength(1);
+      expect(getFoldSource(renamed.id)).toBeNull();
+      expect(getFoldSource(promoted.id)).toMatchObject({ name: "My own Fold", isManual: true });
+      expect(getFoldSource(promoted.id)?.config).toMatchObject({ credentialRef });
+      expect(deleteManualFoldSource(promoted.id)).toBe(true);
+      expect(getFoldSource(promoted.id)).toMatchObject({
+        name: "Own Fold renamed",
+        isManual: false,
+        config: renamed.config,
+      });
+    });
+
     it("leaves a project held by a source added by hand under its own id, without failing the sync", () => {
       const byHand = createManualFoldSource({
         id: "manual-fold:by-hand",

@@ -405,10 +405,12 @@ export function findFoldSourceByIdentity(endpointUrl: string, foldProjectId: str
  * nobody added by hand and rewrites it whole. A row somebody added or made
  * their own (`is_manual`) keeps its name, description and config, a captured
  * credential among them; discovery only refreshes the copy of what it found,
- * which a delete gives back (`demoteManualFoldSource`). A project whose
- * identity a manual row of another id already holds is that row's, so
- * discovery leaves it alone rather than failing the endpoint's whole reading
- * on the identity index.
+ * which a delete gives back (`demoteManualFoldSource`).
+ *
+ * The row a project belongs to is found by its identity, not its id
+ * (`discoveredTarget`): a project renamed on Fold is written to the row it
+ * already has, under the id it already has, with the new slug and name. The
+ * id is what links, agents' pins and memory bindings name, so it never moves.
  */
 export function upsertFoldSource(source: FoldSourceUpsert): void {
   const id = source.id.trim();
@@ -425,9 +427,9 @@ export function upsertFoldSource(source: FoldSourceUpsert): void {
   const db = getPlayerOneDb();
   db.exec("BEGIN IMMEDIATE");
   try {
-    const manual = manualRowHolding(db, id, identity);
-    if (manual) {
-      keepDiscoveredCopy(db, manual, id, identity, { name, description, config: source.config });
+    const target = discoveredTarget(db, id, identity);
+    if (target.row?.is_manual === 1) {
+      keepDiscoveredCopy(db, target.row, identity, { name, description, config: source.config });
     } else {
       db.prepare(
         `INSERT INTO fold_sources
@@ -442,7 +444,7 @@ export function upsertFoldSource(source: FoldSourceUpsert): void {
            fold_project_id = excluded.fold_project_id,
            updated_at = excluded.updated_at`,
       ).run(
-        id,
+        target.id,
         name,
         description,
         serializeConfig(source.config),
@@ -459,39 +461,57 @@ export function upsertFoldSource(source: FoldSourceUpsert): void {
   }
 }
 
-/** The manual row a discovered project belongs to: the row with its id, or
- *  failing that the row holding its identity. */
-function manualRowHolding(
+/**
+ * The row a discovered project is written to, and the id to write it under.
+ *
+ * The row already holding the project's identity (endpoint and Fold project
+ * id) is the project's, whatever it is called now: a project Fold renamed
+ * keeps its row, so its project links stay, and no second row is made for the
+ * identity index to refuse. Failing that, the id discovery would give it. If
+ * that id is a slug a renamed project left behind and this project has since
+ * taken, the id is another project's row, which this one must not take over,
+ * so it gets an id of its own.
+ */
+function discoveredTarget(
   db: DatabaseSync,
   id: string,
   identity: { endpointUrl: string | null; foldProjectId: string | null },
-): FoldSourceRow | null {
+): { id: string; row: FoldSourceRow | null } {
+  const { endpointUrl, foldProjectId } = identity;
+  if (endpointUrl && foldProjectId) {
+    const owned = db
+      .prepare(selectFoldSourceSql("WHERE endpoint_url = ? AND fold_project_id = ?"))
+      .get(endpointUrl, foldProjectId) as FoldSourceRow | undefined;
+    if (owned) {
+      return { id: owned.id, row: owned };
+    }
+  }
   const byId = db.prepare(selectFoldSourceSql("WHERE id = ?")).get(id) as FoldSourceRow | undefined;
-  if (byId) {
-    return byId.is_manual === 1 ? byId : null;
+  if (!byId) {
+    return { id, row: null };
   }
-  if (!identity.endpointUrl || !identity.foldProjectId) {
-    return null;
+  if (!endpointUrl || !foldProjectId || !byId.endpoint_url || !byId.fold_project_id) {
+    return { id, row: byId };
   }
-  const byIdentity = db
-    .prepare(selectFoldSourceSql("WHERE endpoint_url = ? AND fold_project_id = ?"))
-    .get(identity.endpointUrl, identity.foldProjectId) as FoldSourceRow | undefined;
-  return byIdentity?.is_manual === 1 ? byIdentity : null;
+  const ownId = `${id}-${foldProjectId.slice(0, 8)}`;
+  if (db.prepare("SELECT 1 FROM fold_sources WHERE id = ?").get(ownId)) {
+    throw new Error("fold_source_id_taken");
+  }
+  return { id: ownId, row: null };
 }
 
 /** Keep a promoted row's copy of what discovery found up to date, so a later
  *  delete restores today's name; a row promoted before copies were kept gets
- *  one. Only for the discovered row itself: a row added by hand under another
- *  id, or an id that now names another project, has nothing to restore. */
+ *  one. Only for a row discovery gave its id to, and for the project it holds:
+ *  a row added by hand under an id of its own has nothing to restore. */
 function keepDiscoveredCopy(
   db: DatabaseSync,
   row: FoldSourceRow,
-  discoveredId: string,
   identity: { endpointUrl: string | null; foldProjectId: string | null },
   found: DiscoveredRow,
 ): void {
   const sameProject = identity.endpointUrl === row.endpoint_url && identity.foldProjectId === row.fold_project_id;
-  if (row.id !== discoveredId || !sameProject) {
+  if (!row.id.startsWith(DISCOVERED_ID_PREFIX) || !sameProject) {
     return;
   }
   const config = rowToFoldSource(row).config;
@@ -538,6 +558,9 @@ function requireConnectableSource(db: DatabaseSync, sourceId: string): FoldSourc
   }
   throw new Error("fold_source_not_manual");
 }
+
+/** The ids discovery gives the rows it writes (`syncSources`). */
+const DISCOVERED_ID_PREFIX = "fold:";
 
 /**
  * Where a discovered row that somebody made their own keeps what discovery
@@ -802,9 +825,6 @@ export function countFoldSourceProjectLinks(sourceId: string): number {
 export function demoteManualFoldSource(sourceIdValue: string): boolean {
   return releaseManualFoldSource(sourceIdValue, "demote");
 }
-
-/** The ids discovery gives the rows it writes (`syncSources`). */
-const DISCOVERED_ID_PREFIX = "fold:";
 
 /**
  * Delete a source somebody added or made their own. A row discovery found
