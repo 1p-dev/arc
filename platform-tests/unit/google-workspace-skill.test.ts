@@ -154,7 +154,8 @@ describe("Google Workspace skill contract", () => {
     expect(shared).not.toContain("PLAYER_ONE_AGENT_CACHE_DIR");
     expect(shared).not.toContain('GOOGLE_WORKSPACE_CLI_CONFIG_DIR="');
     expect(shared).not.toContain("$PWD/.1p");
-    expect(shared).not.toContain("mktemp -d");
+    // No GWS state in a temporary folder: the one mktemp is the install block's download folder.
+    expect(shared.split("\n").filter((line) => line.includes("mktemp"))).toEqual(['  cd "$(mktemp -d)" &&']);
     expect(agenda).toContain("/calendar/v3/users/me/settings/timezone");
     expect(agenda).toContain("/calendar/v3/users/me/calendarList");
     expect(agenda).toContain("/calendar/v3/calendars/");
