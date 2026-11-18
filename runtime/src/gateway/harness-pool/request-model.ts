@@ -6,8 +6,17 @@
  * same: a release's own default, a background model its settings did not reach. Only on the provider the request
  * named, since the pool, its sticky account and its limits were opened for that one. A served id is served as named,
  * and any other key's 404 stands.
+ *
+ * A model the catalogue has moved to a successor is served as that successor first, when the endpoint serves it and
+ * its row is no bigger than the session model's (no dearer, nor more powerful at an equal price), as a stored pin on
+ * it is moved: the size the harness asked for, never a bigger model than the operator chose. A harness's own background calls name its
+ * release's models, which no setting reaches: codex-acp's thread title asks for `gpt-5.6-luna` (a constant in its
+ * TitleGenerator), and Codex's memory and approval-review calls name `gpt-5.6-luna` and `gpt-5.6-terra`. On roll 133 on
+ * mai the title was served as the session's GPT-6.2 Sol, where the catalogue moves `gpt-5.6-luna` to `gpt-6-luna`.
  */
 
+import { blendedPricePerMillion } from "../../catalog/catalogue-format.js";
+import { curatedRowsForProvider, curatedSuccessor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { harnessSessionModelOfKey } from "../../seat-keys/harness-session-registry.js";
 import { parseProtocolProxyModel } from "../protocol-proxy-endpoints.js";
@@ -18,6 +27,26 @@ import { logHarnessModelMapped, qualifyHarnessModel } from "./model-id.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A `provider/model`'s blended list price and power grade from its row, each undefined where the row says none. */
+function sizeOf(ref: string): { price?: number; power?: number } {
+  const parsed = parseProtocolProxyModel(ref);
+  const row = parsed && curatedRowsForProvider(parsed.provider).find((candidate) => candidate.id === parsed.model);
+  return { price: row?.cost ? blendedPricePerMillion(row.cost) : undefined, power: row?.grades?.power };
+}
+
+/**
+ * Whether `moved` is no bigger a model than `own`, by their rows: no dearer, and at an equal price (every row of a plan
+ * surface costs nothing per token) no more powerful, so a plan's quota is not spent faster either. A fact a row does
+ * not give holds nothing back.
+ */
+function noBiggerThan(moved: string, own: string): boolean {
+  const [a, b] = [sizeOf(moved), sizeOf(own)];
+  if (a.price !== undefined && b.price !== undefined && a.price !== b.price) {
+    return a.price < b.price;
+  }
+  return a.power === undefined || b.power === undefined || a.power <= b.power;
 }
 
 /** `resolve` the request's model, falling back to the session's own for a harness's key the endpoint 404s. */
@@ -51,6 +80,20 @@ export async function resolveHarnessRequestModel(params: {
       !isRecord(request)
     ) {
       throw error;
+    }
+    const successor = requested ? curatedSuccessor(requested.provider, requested.model) : undefined;
+    const moved = requested && successor ? `${requested.provider}/${successor}` : undefined;
+    if (moved && moved !== asked && moved !== own && noBiggerThan(moved, own)) {
+      request.model = moved;
+      try {
+        const served = await params.resolve(request);
+        logHarnessModelMapped({ keyId, asked, served: moved });
+        return served;
+      } catch (movedError) {
+        if (!(movedError instanceof ProtocolRequestError) || movedError.status !== 404) {
+          throw movedError;
+        }
+      }
     }
     request.model = own;
     const served = await params.resolve(request);
