@@ -58,7 +58,7 @@ It's **experience**, written down. Not the fundamentals the model already owns, 
 
 Every line costs every agent that loads the skill.
 
-1. **Is the change right at all, and does it belong in a skill?** Would someone who knows this craft, given the same context and goal, need to be told it? If no, drop it. If it is not needed on every load, it is a memory save. If yes, it is a real specific (a constraint, a preference, a quirk, the *way* we do it here): keep it, and say *why*.
+1. **Is the change right at all, and does it belong in a skill?** Would someone who knows this craft, given the same context and goal, need to be told it? If no, drop it; if it isn't needed on every load, save it as memory instead. Otherwise it is a real specific (a constraint, a preference, a quirk, the *way* we do it here): keep it, and say *why*.
 2. **Bloat.** Measure the size before and after, and justify any growth. Trim rather than add: fold the change into an existing line, cut what it supersedes, and use the fewest words.
 
 ---
