@@ -128,7 +128,7 @@ describe("a row whose message left the thread", () => {
 
       // A store update with the reply still pending (a history reload after a reconnect): same rows, a new array,
       // so the placeholder is made again under a fresh id.
-      act(() => rerender(tree([user("u1", "Hello")], true, ID_ROWS)));
+      rerender(tree([user("u1", "Hello")], true, ID_ROWS));
       moment.armed = true;
       await sleep(30);
 

@@ -9,8 +9,10 @@
  * re-renders only when the ids, roles or newest transcript entries change,
  * never on a streamed chunk.
  */
-import { memo, useMemo, useRef, type ComponentType } from "react";
-import { AuiProvider, Derived, useAui, useAuiState } from "@assistant-ui/store";
+import { memo, useMemo, useRef, type ComponentType, type MutableRefObject } from "react";
+import { AuiProvider, Derived, useAui, useAuiState, type AssistantClient } from "@assistant-ui/store";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { Notice, NoticeText } from "@/components/ui/notice";
 import { newestSeqOf } from "./prepend-anchor";
 import { assignRowKeys, EMPTY_ROW_KEYS, type RowIdentity, type RowKeyState } from "./row-keys";
 
@@ -43,6 +45,42 @@ const RowByRole = ({ components }: { components: ThreadRowComponents }) => {
   return <Component />;
 };
 
+type RowMessageClient = ReturnType<ReturnType<AssistantClient["thread"]>["message"]>;
+
+/**
+ * The row's message client for `id`; once the thread has dropped `id`, the last client this row found.
+ *
+ * The thread's store moves first and React follows: for a moment the thread no longer holds an id the row was
+ * rendered with, and anything that reads through the row in that moment (a descendant drawing for its own reason,
+ * a subscriber of the store) used to hit assistant-ui's `tapClientLookup: Key "..." not found`. The running
+ * reply is the usual case: its "Thinking" placeholder takes a fresh `__optimistic__<random>` id on every store
+ * update, so a reconnect that reloads history while a reply is pending swaps it under the row. A dropped
+ * message's client still answers with the state it last had, so the row keeps drawing that until the list
+ * hands it the new id (or unmounts it); the first lookup of a row has nothing to fall back on and throws.
+ */
+function rowMessageClient(
+  client: AssistantClient,
+  id: string,
+  last: MutableRefObject<RowMessageClient | null>,
+): RowMessageClient {
+  try {
+    const found = client.thread().message({ id });
+    last.current = found;
+    return found;
+  } catch (error) {
+    if (last.current) return last.current;
+    throw error;
+  }
+}
+
+function RowCouldNotDraw() {
+  return (
+    <Notice role="status" thread>
+      <NoticeText className="text-muted-foreground">This message could not be displayed.</NoticeText>
+    </Notice>
+  );
+}
+
 const MessageRow = memo(function MessageRow({ id, components }: { id: string; components: ThreadRowComponents }) {
   // A row inherits its key when the running reply's id changes in place, so
   // the id it reads can change under the same row. The engine latches a
@@ -51,22 +89,27 @@ const MessageRow = memo(function MessageRow({ id, components }: { id: string; co
   // through a ref written during render keeps every read on the current one.
   const idRef = useRef(id);
   idRef.current = id;
+  const lastClient = useRef<RowMessageClient | null>(null);
   const aui = useAui({
     message: Derived({
       source: "thread",
       query: { type: "id", id },
-      get: (client) => client.thread().message({ id: idRef.current }),
+      get: (client) => rowMessageClient(client, idRef.current, lastClient),
     }),
     composer: Derived({
       source: "message",
       query: {},
-      get: (client) => client.thread().message({ id: idRef.current }).composer(),
+      get: (client) => rowMessageClient(client, idRef.current, lastClient).composer(),
     }),
   });
+  // One message that cannot be drawn is that message's notice, never the app's
+  // crash screen; the row gets another try when the list hands it another id.
   return (
-    <AuiProvider value={aui}>
-      <RowByRole components={components} />
-    </AuiProvider>
+    <ErrorBoundary label="message-row" resetKey={id} fallback={<RowCouldNotDraw />}>
+      <AuiProvider value={aui}>
+        <RowByRole components={components} />
+      </AuiProvider>
+    </ErrorBoundary>
   );
 });
 

@@ -6,10 +6,16 @@ interface Props {
   fallback?: ReactNode;
   /** Tag for the console error, e.g. "sidebar-folders". */
   label?: string;
+  /**
+   * Clears a caught error when it changes, so the children get another try. For a subtree whose failure comes from
+   * what it was handed (a row whose message is not there yet), not from its own code.
+   */
+  resetKey?: unknown;
 }
 
 interface State {
   hasError: boolean;
+  resetKey: unknown;
 }
 
 /**
@@ -21,10 +27,14 @@ interface State {
  * guarding at the call site.
  */
 export class ErrorBoundary extends Component<Props, State> {
-  state: State = { hasError: false };
+  state: State = { hasError: false, resetKey: this.props.resetKey };
 
-  static getDerivedStateFromError(): State {
+  static getDerivedStateFromError(): Partial<State> {
     return { hasError: true };
+  }
+
+  static getDerivedStateFromProps(props: Props, state: State): Partial<State> | null {
+    return props.resetKey === state.resetKey ? null : { hasError: false, resetKey: props.resetKey };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
