@@ -159,6 +159,27 @@ describe("the models-publish gate (check.mjs)", () => {
     throw new Error("no droppable row");
   });
 
+  it("sweeps the request contract over every row: a row whose output cap is above its window is refused", () => {
+    const dir = copySources();
+    const provider = firstChatProvider(dir);
+    const file = path.join(dir, `${provider}.jsonc`);
+    const doc = readJsonc(file) as { models: Array<{ id: string; contextWindow?: number; maxTokens?: number }> };
+    const row = doc.models.find((candidate) => candidate.contextWindow !== undefined);
+    if (!row?.contextWindow) {
+      throw new Error(`no ${provider} row carries a context window`);
+    }
+    const doubled = row.contextWindow * 2;
+    doc.models = doc.models.map((candidate) => (candidate === row ? { ...candidate, maxTokens: doubled } : candidate)); // secret-scan-ok: output-token limit
+    fs.writeFileSync(file, JSON.stringify(doc));
+    raiseRevision(dir);
+
+    const result = runCheck(dir);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain(
+      `${provider}/${row.id}: maxTokens ${row.contextWindow * 2} is above its contextWindow`,
+    );
+  });
+
   it("refuses changed content under an unchanged revision (the revision lock)", () => {
     const dir = copySources();
     const file = path.join(dir, `${firstChatProvider(dir)}.jsonc`);

@@ -241,7 +241,7 @@
       // reasoning.effort of any value answers 400 "invalid request" (probed 2026-11-12, every value, with and without
       // tools or a system message), while reasoning.summary alone is accepted. The model thinks, though its usage
       // reports 0 reasoning tokens (a three-word answer used 55 to 161 output tokens). Adaptive-only rows get no effort
-      // field on any path (agents/reasoning-effort-contract.ts).
+      // field on any path (agents/request-contract.ts).
       "effort": {
         "levels": ["adaptive"],
         "native": "adaptive",

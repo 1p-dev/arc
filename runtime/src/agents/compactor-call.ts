@@ -14,7 +14,6 @@ import { withSignInClaimHeaders } from "./anthropic-oauth.js";
 import { DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS, resolveCompactorInputBudget } from "./compaction-policy.js";
 import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
-import { BEDROCK_CONVERSE_API } from "./pi-embedded-runner/bedrock-request-shape.js";
 import { extractAssistantText } from "./pi-embedded-utils.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 import { reportSystemUsage } from "./usage-sink.js";
@@ -192,16 +191,15 @@ export async function runPlayerOneCompactorCall(params: {
   };
   const invoke = params.complete ?? (completeSimple as CompleteSimpleLike);
   const reasoning = resolveCompactorReasoningLevel(params.model);
-  // Amazon Bedrock: the request goes through the Converse shaper, as every
-  // other Bedrock call does (simple-completion-transport.ts). It drops the
-  // models.json marker a SigV4 host's registry hands back as its "key", pins
-  // the request to its endpoint's region, refuses a key bound for any other
-  // host, and sends the row's own reasoning fields at the compactor's level
-  // rather than pi-ai's thinking budget, which Opus 5.5 and Haiku 5.5 refuse.
-  const sendModel =
-    params.model.api === BEDROCK_CONVERSE_API
-      ? prepareModelForSimpleCompletion({ model: params.model, thinking: reasoning as ThinkLevel })
-      : params.model;
+  // The request is shaped from the row at the compactor's level, as every
+  // other one-shot call's is (simple-completion-transport.ts), on every
+  // provider: pi-ai alone sends an adaptive Claude row a thinking budget, which
+  // Opus 5.5 and the Fable rows refuse on Anthropic's API as on Bedrock. On
+  // Bedrock the Converse shaper also drops the models.json marker a SigV4
+  // host's registry hands back as its "key", pins the request to its
+  // endpoint's region and refuses a key bound for any other host; on Ollama
+  // the level is the request's `think`.
+  const sendModel = prepareModelForSimpleCompletion({ model: params.model, thinking: reasoning as ThinkLevel });
   // Ask for the target, bounded only by what the model can physically emit.
   //
   // This used to shrink the answer by subtracting our ESTIMATE of the source

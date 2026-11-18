@@ -22,6 +22,11 @@ vi.mock("./pi-api-registry.js", () => {
   };
 });
 
+// The row's request shape is simple-completion-transport's to pin; these pins are about the side question.
+vi.mock("./simple-completion-transport.js", () => ({
+  prepareModelForSimpleCompletion: ({ model }: { model: unknown }) => model,
+}));
+
 vi.mock("@earendil-works/pi-coding-agent/core/session-manager", () => ({
   SessionManager: {
     open: () => ({

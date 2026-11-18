@@ -26,6 +26,15 @@
 // ships); that module must be what the files generate. Exits non-zero with one
 // line per problem.
 //
+// The request contract (src/catalog/request-contract.ts), the rules every request
+// to a row is held to on every path, is swept over every row, current and
+// paused: each row's worst-case request on its wire (every effort value a path
+// writes, every refusable parameter, an output cap past any model's, a forced
+// tool choice), held to the row, must carry nothing the row says its model
+// refuses, and the row's output cap must fit its window. So a revision cannot
+// publish a row the runtime would send something its model refuses: a row on a
+// wire the contract does not know fails here until the runtime learns it.
+//
 // `--as-of` turns on the retirement rule: a current row whose `retiresOn` is on
 // or before that date is refused, and one retiring within 30 days is named as a
 // notice. The models-publish workflow passes today's UTC date. Without it there
@@ -54,6 +63,10 @@ import {
   REVISION_LOCK_FILE,
   sha256Hex,
 } from "../../src/catalog/catalogue-format.ts";
+// Before the request contract loads: it imports the catalogue format by `.js`, as the runtime does.
+import "./ts-specifiers.mjs";
+
+const { sweepRowRequestContract } = await import("../../src/catalog/request-contract-check.ts");
 
 const USAGE =
   "usage: check.mjs [--as-of YYYY-MM-DD] [--replace-news] <catalogue source dir> [previous: a published models/ dir, or models.json]";
@@ -138,6 +151,15 @@ if (indexRead.ok && files.size === index.providers.length) {
   };
   for (const problem of checkFamilyRules(familyInput)) {
     fail(problem);
+  }
+}
+
+// The request contract, over every row a request can be sent to (see the header).
+for (const [provider, file] of files) {
+  for (const row of [...file.models, ...file.disabled]) {
+    for (const problem of sweepRowRequestContract(provider, row)) {
+      fail(problem);
+    }
   }
 }
 

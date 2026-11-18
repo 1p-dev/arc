@@ -2,7 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FIXTURE_CATALOGUE_DIR, fixtureModel, installFixtureCatalogue } from "../../test/helpers/models.js";
-import { checkSourceProviderFile, parseJsonc, readProviderFile } from "./catalogue-format.js";
+import {
+  checkSourceProviderFile,
+  parseJsonc,
+  readProviderFile,
+  REFUSED_PARAMS_ANY_API_MIN_RUNTIME,
+} from "./catalogue-format.js";
 import { curatedRequestShape, curatedSignInClientVersions } from "./curated-models.js";
 
 // The row fields that shape an Anthropic request (thinkingOff, refusedParams,
@@ -84,7 +89,7 @@ describe("the request-shape fields in the strict read", () => {
   it("refuses refused-parameter and tool-type lists with unknown, badly shaped or repeated members", () => {
     const at = `${PROVIDER}.models[0] (${between.id})`;
     expect(strictErrors(withRow(between.id, (row) => (row.refusedParams = ["temperature", "seed"])))).toEqual([
-      `${at}.refusedParams[1] must be one of temperature, top_p, top_k, not "seed"`,
+      `${at}.refusedParams[1] must be one of temperature, top_p, top_k, parallel_tool_calls, verbosity, not "seed"`,
     ]);
     expect(strictErrors(withRow(between.id, (row) => (row.refusedParams = ["top_p", "top_p"])))).toEqual([
       `${at}.refusedParams repeats a member`,
@@ -114,21 +119,32 @@ describe("the request-shape fields in the strict read", () => {
     expect(strictErrors(file)).toEqual([`${PROVIDER}.signIn: unknown field "userAgent"`]);
   });
 
-  it("allows the fields only on the rows whose requests the shaper writes", () => {
+  it("allows the fields only on the rows whose requests the shaper writes, and refusedParams on every api", () => {
     const at = `${PROVIDER}.models[3] (${budget.id})`;
     const moved = withRow(budget.id, (row) => {
       row.api = "openai-completions";
-      row.refusedParams = ["temperature"];
+      // The request contract holds it on every api (request-contract.ts).
+      row.refusedParams = ["temperature", "parallel_tool_calls", "verbosity"];
       row.refusedToolTypes = ["fixture_computer_20250101"];
       row.signInClientVersion = "2.1.400";
       row.thinkingBinding = "prefix";
     });
     expect(strictErrors(moved)).toEqual([
-      `${at}.refusedParams needs api "anthropic-messages" or "bedrock-converse-stream"`,
+      `${at}.refusedParams on api "openai-completions" needs minRuntimeVersion ${REFUSED_PARAMS_ANY_API_MIN_RUNTIME} or later: a runtime before it refuses the field off the Anthropic and Bedrock rows`,
       `${at}.refusedToolTypes needs api "anthropic-messages"`,
       `${at}.thinkingBinding needs compat.anthropicAdaptiveThinking`,
       `${at}.signInClientVersion needs api "anthropic-messages"`,
     ]);
+  });
+
+  it("takes refusedParams on any api from the release that reads it there", () => {
+    const at = `${PROVIDER}.models[3] (${budget.id})`;
+    const gated = withRow(budget.id, (row) => {
+      row.api = "openai-completions";
+      row.refusedParams = ["temperature"];
+      row.minRuntimeVersion = REFUSED_PARAMS_ANY_API_MIN_RUNTIME;
+    });
+    expect(strictErrors(gated).filter((error) => error.startsWith(`${at}.refusedParams`))).toEqual([]);
   });
 });
 

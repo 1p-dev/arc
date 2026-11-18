@@ -22,7 +22,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
 import { withEndpointKeyHeader } from "./endpoint-key-header.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
-import { withReasoningEffortContract } from "./reasoning-effort-contract.js";
+import { withRequestContract } from "./request-contract.js";
 
 export type ApiStreamFunction = (
   model: Model<Api>,
@@ -58,9 +58,10 @@ const apiProviderRegistry = new Map<Api, ApiProviderRegistryEntry>();
 // #683: every provider stream this runtime takes passes through here, which is
 // why the leaked-special-token rule is applied at this seam and nowhere else.
 // A token stripped further downstream has already been rendered, persisted and
-// replayed by the time anyone sees it. The catalogue's effort contract is
-// applied here for the same reason: a model whose effort is not adjustable gets
-// no reasoning effort on any path (reasoning-effort-contract.ts). So is the
+// replayed by the time anyone sees it. The catalogue's request contract is
+// applied here for the same reason: what a model's row says it refuses (an
+// effort off its ladder, a refused parameter, an output cap past its own, a
+// forced tool choice) is held on every path (request-contract.ts). So is the
 // header an endpoint takes its key in (Azure's `api-key`), filled from the
 // call's key, the connection's, never from the config (endpoint-key-header.ts).
 function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
@@ -71,7 +72,7 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
     if (model.api !== api) {
       throw new Error(`Mismatched api: ${model.api} expected ${api}`);
     }
-    const sendOptions = withEndpointKeyHeader(model, withReasoningEffortContract(model, options)) as TOptions;
+    const sendOptions = withEndpointKeyHeader(model, withRequestContract(model, options)) as TOptions;
     return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
   };
 }
@@ -84,7 +85,7 @@ function wrapStreamSimple<TApi extends Api>(
     if (model.api !== api) {
       throw new Error(`Mismatched api: ${model.api} expected ${api}`);
     }
-    const sendOptions = withEndpointKeyHeader(model, withReasoningEffortContract(model, options));
+    const sendOptions = withEndpointKeyHeader(model, withRequestContract(model, options));
     return wrapAssistantStreamSpecialTokens(streamFn(model as Model<TApi>, context, sendOptions), model);
   };
 }

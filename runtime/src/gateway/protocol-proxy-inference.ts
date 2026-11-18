@@ -18,7 +18,7 @@ import {
 } from "../agents/pi-embedded-runner/bedrock-request-shape.js";
 import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
-import { withReasoningEffortContract } from "../agents/reasoning-effort-contract.js";
+import { withRequestContract } from "../agents/request-contract.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -248,12 +248,14 @@ export function refuseTrailingAssistantPrefill(model: Pick<Model<Api>, "api">, c
  * the effort the caller asked for is sent as adaptive thinking rather than
  * pi-ai's budget, which that generation refuses; with none asked for, thinking
  * is left as the caller's request built it; and what the row says the model
- * refuses is stripped. Every other model is sent as the caller built it, less
- * any reasoning effort to a row whose effort is not adjustable, and with the
- * "none" pi-ai writes for a caller that asked for no effort sent as the row's
- * lowest rung where the row cannot switch thinking off, as on every path
- * (agents/reasoning-effort-contract.ts; these fixed transports bypass the
- * registry seam that applies it elsewhere). A request to an
+ * refuses is stripped. Every other model is sent as the caller built it, held
+ * to its row's request contract as on every path (agents/request-contract.ts;
+ * these fixed transports bypass the registry seam that applies it elsewhere):
+ * no reasoning effort to a row whose effort is not adjustable, an effort off
+ * the row's ladder (pi-ai's "none" for a caller that asked for none, to a row
+ * that cannot switch thinking off) put on it, no parameter the row refuses, no
+ * output cap past the row's, and a forced tool choice as auto where the row
+ * refuses one. A request to an
  * `anthropic-messages` row that ends on an assistant turn is refused before
  * anything is sent (refuseTrailingAssistantPrefill).
  *
@@ -286,7 +288,7 @@ export function runProtocolProxyModel(params: {
     delete options.headers;
   }
   const transport: ProtocolProxyModel["stream"] = (model, context, streamOptions) =>
-    params.resolved.stream(model, context, withReasoningEffortContract(model, streamOptions));
+    params.resolved.stream(model, context, withRequestContract(model, streamOptions));
   const effort = options.thinkingEnabled === true ? options.effort : undefined;
   // Amazon Bedrock (a vault or environment Bedrock API key; host AWS
   // credentials are never forwardable): pinned to the region of the key's

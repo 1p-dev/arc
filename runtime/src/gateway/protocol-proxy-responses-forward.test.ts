@@ -4,6 +4,7 @@ import { Writable } from "node:stream";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
+import type { RequestContract } from "../catalog/request-contract.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import type { ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
@@ -24,7 +25,10 @@ import { scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
 
 const inference = vi.hoisted(() => ({ resolve: vi.fn(), run: vi.fn() }));
 const usage = vi.hoisted(() => ({ event: vi.fn(), client: vi.fn() }));
-const effort = vi.hoisted(() => ({ takesNone: vi.fn((_model: unknown) => false) }));
+// The made-up provider has no catalogue row; a test that needs one hands the request contract a row's.
+const contract = vi.hoisted(() => ({
+  of: vi.fn((_provider: string, _id: string, _api: string): RequestContract | undefined => undefined),
+}));
 const providers = vi.hoisted(() => ({ forward: vi.fn() }));
 
 vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({
@@ -40,9 +44,9 @@ vi.mock("../plugins/provider-runtime.js", async (importOriginal) => ({
   // what these pins are about.
   readProviderAccountLimitWithPlugin: () => undefined,
 }));
-vi.mock("../agents/reasoning-effort-contract.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../agents/reasoning-effort-contract.js")>()),
-  takesNoReasoningEffort: effort.takesNone,
+vi.mock("../catalog/curated-models.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../catalog/curated-models.js")>()),
+  curatedRequestContract: contract.of,
 }));
 vi.mock("./usage-db/store.js", () => ({ recordUsageEvent: usage.event }));
 vi.mock("./client-usage-store.js", () => ({ recordClientUsage: usage.client }));
@@ -266,7 +270,7 @@ beforeEach(() => {
   providers.forward.mockImplementation(({ provider }: { provider: string }) =>
     provider === "acme" ? ACME : undefined,
   );
-  effort.takesNone.mockReturnValue(false);
+  contract.of.mockReturnValue(undefined);
   reply = () => streamed(sse([{ type: "response.created", response: { id: "resp_1" } }, COMPLETED]), 64);
   globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
     const raw = typeof init?.body === "string" ? init.body : "";
@@ -564,7 +568,12 @@ describe("a Responses request to a provider that forwards it", () => {
   });
 
   it("leaves out an effort the catalogue says the row does not take, and keeps the rest of reasoning", async () => {
-    effort.takesNone.mockReturnValue(true);
+    contract.of.mockReturnValue({
+      api: "openai-responses",
+      effort: { levels: ["adaptive"], native: "adaptive", default: "adaptive" },
+      refusedParams: [],
+      forcedToolChoice: true,
+    });
 
     await respond(KEY_A, codexRequest(makeRow().id));
 

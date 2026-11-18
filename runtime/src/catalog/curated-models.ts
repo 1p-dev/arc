@@ -156,6 +156,8 @@ import {
   type LoadedKindBlock,
   type LoadedProvider,
 } from "./catalogue-holder.js";
+import { isEffortRung } from "./effort-ladder.js";
+import { type RequestContract, requestContractOf } from "./request-contract.js";
 
 export type {
   AuthoredModelGrades,
@@ -203,6 +205,8 @@ export type {
   ThinkingOffType,
   TranscriptionRow,
 } from "./catalogue-format.js";
+export { clampEffortLevel, isEffortAdjustable } from "./effort-ladder.js";
+export type { RequestContract } from "./request-contract.js";
 export {
   blendedPricePerMillion,
   costGrade,
@@ -497,23 +501,6 @@ function effectiveEffortSpec(m: CuratedModel): EffortSpec {
   const toggles = m.fast ? { ...otherToggles, fast: true } : otherToggles;
   const { toggles: _toggles, ...rest } = spec;
   return Object.keys(toggles).length > 0 ? { ...rest, toggles } : rest;
-}
-
-/** `off` is an absence and `adaptive` a delegation; every other level is a rung a request can name. */
-function isEffortRung(level: EffortLevel): boolean {
-  return level !== "off" && level !== "adaptive";
-}
-
-/**
- * Whether a request may carry a reasoning effort for this row: it lists at
- * least one rung. A row whose levels are only `adaptive` (always-on reasoning
- * at the model's own depth, grok-build-0.1) or only `off` (no reasoning
- * control at all) takes no effort field, and a provider can refuse the field's
- * mere presence (xAI: 400 "does not support parameter reasoningEffort"). The
- * transport seam enforces it (agents/reasoning-effort-contract.ts).
- */
-export function isEffortAdjustable(spec: Pick<EffortSpec, "levels">): boolean {
-  return spec.levels.some(isEffortRung);
 }
 
 /**
@@ -2196,6 +2183,18 @@ export function curatedRequestShape(provider: string, id: string): CuratedReques
 }
 
 /**
+ * What a request to this model may carry on `api`, the wire it is built for
+ * (request-contract.ts): its effort ladder, the parameters it refuses, its
+ * output cap and whether it takes a forced tool choice. Undefined for an
+ * uncurated id, whose request goes out as its caller built it. Read by the
+ * transport seam (agents/request-contract.ts), the one place it is held.
+ */
+export function curatedRequestContract(provider: string, id: string, api: string): RequestContract | undefined {
+  const row = findCuratedRowFuzzy(provider, id);
+  return row ? requestContractOf(row, effectiveEffortSpec(row), api) : undefined;
+}
+
+/**
  * A model id as its maker spells it: a gateway's `<maker>/` prefix goes, a `.`
  * reads as `-` (`<maker>/<family>-5.5` and `<family>-5-5` name one model), and
  * case goes. For matching one model across providers that spell it their own
@@ -2372,44 +2371,6 @@ export function sharesTokenizerFamily(
   b: { provider: string; id: string },
 ): boolean {
   return curatedTokenizerFamily(a.provider, a.id) === curatedTokenizerFamily(b.provider, b.id);
-}
-
-/**
- * Snap a level onto what the model supports: nearest ordinal by rank, the
- * HIGHER side winning a tie (a user asking xhigh on a 4.6-generation model —
- * whose ladder tops out at max — means "above high": snap up to max, not down
- * to high); "adaptive" falls back to the spec default; fixed models
- * (single-entry levels) always return that entry. A non-off request never
- * silently clamps TO "off" (disabling reasoning is a mode change, not "less"),
- * unless off is all the model has. Clamp-and-notice is the platform policy
- * (operator decision 2026-07-05) — never hard-reject.
- */
-export function clampEffortLevel(level: EffortLevel, spec: EffortSpec): EffortLevel {
-  if (spec.levels.includes(level)) {
-    return level;
-  }
-  if (level === "adaptive") {
-    return spec.default;
-  }
-  let ordinals = spec.levels.filter((l) => l !== "adaptive");
-  if (level !== "off" && ordinals.length > 1) {
-    ordinals = ordinals.filter((l) => l !== "off");
-  }
-  if (ordinals.length === 0) {
-    return spec.levels[0] ?? spec.native;
-  }
-  const rank = (l: EffortLevel) => EFFORT_LEVEL_ORDER.indexOf(l);
-  const target = rank(level);
-  let best = ordinals[0];
-  let bestDist = Number.POSITIVE_INFINITY;
-  for (const candidate of ordinals) {
-    const dist = Math.abs(rank(candidate) - target);
-    if (dist < bestDist || (dist === bestDist && rank(candidate) > rank(best))) {
-      best = candidate;
-      bestDist = dist;
-    }
-  }
-  return best;
 }
 
 /**

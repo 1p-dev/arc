@@ -1,0 +1,235 @@
+import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
+import type { CuratedModel, EffortSpec } from "./catalogue-format.js";
+import { requestViolations, sweepRowRequestContract } from "./request-contract-check.js";
+import { holdOptions, holdRequest, type RequestContract, requestContractOf } from "./request-contract.js";
+
+// The request contract's rules, one per field a model can refuse, on each wire
+// (request-contract.ts), and the sweep the publish gate runs over every row
+// (request-contract-check.ts). The paths that send are swept against the
+// shipped catalogue in agents/request-contract.test.ts.
+
+const LADDER: EffortSpec = { levels: ["low", "medium", "high", "xhigh", "max"], native: "high", default: "high" };
+const WITH_OFF: EffortSpec = { levels: ["off", "low", "medium", "high"], native: "medium", default: "medium" };
+const TWO_RUNGS: EffortSpec = { levels: ["low", "high"], native: "high", default: "high" };
+const ADAPTIVE_ONLY: EffortSpec = { levels: ["adaptive"], native: "adaptive", default: "adaptive" };
+
+function contract(api: string, over: Partial<RequestContract> = {}): RequestContract {
+  return { api, effort: LADDER, refusedParams: [], forcedToolChoice: true, ...over };
+}
+
+describe("reasoning effort on the OpenAI-shaped wires", () => {
+  it("sends none as the lowest rung to a row that cannot switch thinking off", () => {
+    const request = { reasoning: { effort: "none", summary: "auto" } };
+    expect(holdRequest(contract("openai-responses"), request)).toEqual([
+      { field: "effort", detail: "none sent as low" },
+    ]);
+    expect(request.reasoning).toEqual({ effort: "low", summary: "auto" });
+  });
+
+  it("keeps none for a row that lists off, and a level the row lists", () => {
+    for (const effort of ["none", "high"]) {
+      const request = { reasoning_effort: effort };
+      expect(holdRequest(contract("openai-completions", { effort: WITH_OFF }), request)).toEqual([]);
+      expect(request.reasoning_effort).toBe(effort);
+    }
+  });
+
+  it("puts a level the row does not list on its ladder", () => {
+    const minimal = { reasoning: { effort: "minimal" } };
+    holdRequest(contract("openai-responses"), minimal);
+    expect(minimal.reasoning.effort).toBe("low");
+    // A proxied caller's medium to a row of low and high: the tie goes up.
+    const medium = { reasoning_effort: "medium" };
+    holdRequest(contract("openai-completions", { effort: TWO_RUNGS }), medium);
+    expect(medium.reasoning_effort).toBe("high");
+  });
+
+  it("sends no effort to a row that takes none, keeping the rest of reasoning", () => {
+    const request: Record<string, unknown> = {
+      reasoning: { effort: "high", summary: "auto" },
+      reasoning_effort: "high",
+    };
+    holdRequest(contract("openai-responses", { effort: ADAPTIVE_ONLY }), request);
+    expect(request).toEqual({ reasoning: { summary: "auto" } });
+  });
+
+  it("never edits the caller's own nested objects", () => {
+    const reasoning = { effort: "none" };
+    const request = { reasoning };
+    holdRequest(contract("openai-responses"), request);
+    expect(reasoning.effort).toBe("none");
+    expect(request.reasoning).toEqual({ effort: "low" });
+  });
+
+  it("leaves effort on the other wires to their own shapers", () => {
+    const request = { reasoning_effort: "none" };
+    expect(holdRequest(contract("anthropic-messages"), request)).toEqual([]);
+  });
+});
+
+describe("refused parameters, wherever each wire carries them", () => {
+  const refusedParams = ["temperature", "top_p", "top_k", "parallel_tool_calls", "verbosity"] as const;
+
+  it.each([
+    [
+      "openai-completions",
+      { temperature: 0.3, top_p: 0.9, top_k: 40, parallel_tool_calls: true, verbosity: "low" },
+      {},
+    ],
+    [
+      "openai-codex-responses",
+      { temperature: 0.3, parallel_tool_calls: true, text: { verbosity: "low", format: { type: "text" } } },
+      { text: { format: { type: "text" } } },
+    ],
+    ["anthropic-messages", { temperature: 0.3, top_p: 0.9, top_k: 40 }, {}],
+    [
+      "google-generative-ai",
+      { config: { temperature: 0.3, topP: 0.9, topK: 40, maxOutputTokens: 10 } },
+      { config: { maxOutputTokens: 10 } },
+    ],
+    [
+      "bedrock-converse-stream",
+      { inferenceConfig: { temperature: 0.3, topP: 0.9, maxTokens: 10 }, additionalModelRequestFields: { top_k: 40 } },
+      { inferenceConfig: { maxTokens: 10 }, additionalModelRequestFields: {} },
+    ],
+    ["ollama", { options: { temperature: 0.3, top_p: 0.9, top_k: 40, num_ctx: 8 } }, { options: { num_ctx: 8 } }],
+  ])("are left out on %s", (api, request, expected) => {
+    const held = contract(api, { refusedParams });
+    expect(requestViolations(held, request).length).toBeGreaterThan(0);
+    holdRequest(held, request);
+    expect(request).toEqual(expected);
+    expect(requestViolations(held, request)).toEqual([]);
+  });
+
+  it("are left alone where the row takes them", () => {
+    const request = { temperature: 0.3, top_p: 0.9 };
+    expect(holdRequest(contract("openai-completions"), request)).toEqual([]);
+    expect(request).toEqual({ temperature: 0.3, top_p: 0.9 });
+  });
+});
+
+describe("the output cap", () => {
+  it.each([
+    [
+      "openai-completions",
+      { max_tokens: 99_999, max_completion_tokens: 99_999 },
+      { max_tokens: 64_000, max_completion_tokens: 64_000 },
+    ],
+    ["openai-responses", { max_output_tokens: 99_999 }, { max_output_tokens: 64_000 }],
+    ["google-generative-ai", { config: { maxOutputTokens: 99_999 } }, { config: { maxOutputTokens: 64_000 } }],
+    ["bedrock-converse-stream", { inferenceConfig: { maxTokens: 99_999 } }, { inferenceConfig: { maxTokens: 64_000 } }],
+    ["ollama", { options: { num_predict: 99_999 } }, { options: { num_predict: 64_000 } }],
+  ])("is at most the row's maxTokens on %s", (api, request, expected) => {
+    holdRequest(contract(api, { maxOutputTokens: 64_000 }), request);
+    expect(request).toEqual(expected);
+  });
+
+  it("keeps an Anthropic thinking budget under a lowered cap", () => {
+    const request = { max_tokens: 99_999, thinking: { type: "enabled", budget_tokens: 80_000 } };
+    holdRequest(contract("anthropic-messages", { maxOutputTokens: 64_000 }), request);
+    expect(request).toEqual({ max_tokens: 64_000, thinking: { type: "enabled", budget_tokens: 63_999 } });
+  });
+
+  it("is left alone under the cap, and where the row gives none", () => {
+    const under = { max_tokens: 512 };
+    expect(holdRequest(contract("anthropic-messages", { maxOutputTokens: 64_000 }), under)).toEqual([]);
+    const uncapped = { max_tokens: 99_999 };
+    expect(holdRequest(contract("anthropic-messages"), uncapped)).toEqual([]);
+  });
+});
+
+describe("a forced tool choice, where the row refuses one", () => {
+  it.each([
+    ["openai-completions", { tool_choice: "required" }, { tool_choice: "auto" }],
+    ["openai-responses", { tool_choice: { type: "function", name: "lookup" } }, { tool_choice: "auto" }],
+    [
+      "anthropic-messages",
+      { tool_choice: { type: "tool", name: "lookup", disable_parallel_tool_use: true } },
+      { tool_choice: { type: "auto", disable_parallel_tool_use: true } },
+    ],
+    [
+      "google-generative-ai",
+      { config: { toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["lookup"] } } } },
+      { config: { toolConfig: { functionCallingConfig: { mode: "AUTO" } } } },
+    ],
+    [
+      "bedrock-converse-stream",
+      { toolConfig: { toolChoice: { tool: { name: "lookup" } } } },
+      { toolConfig: { toolChoice: { auto: {} } } },
+    ],
+  ])("is sent as auto on %s", (api, request, expected) => {
+    holdRequest(contract(api, { forcedToolChoice: false }), request);
+    expect(request).toEqual(expected);
+  });
+
+  it("is sent as asked where the row takes one, and auto is never touched", () => {
+    const forced = { tool_choice: "required" };
+    expect(holdRequest(contract("openai-completions"), forced)).toEqual([]);
+    const auto = { tool_choice: "auto" };
+    expect(holdRequest(contract("openai-completions", { forcedToolChoice: false }), auto)).toEqual([]);
+  });
+});
+
+describe("the stream options, before a request is built", () => {
+  it("leave out a refused temperature and top_p, cap the output and relax a forced choice", () => {
+    const held = holdOptions(
+      contract("ollama", { refusedParams: ["temperature", "top_p"], maxOutputTokens: 4_096, forcedToolChoice: false }),
+      { temperature: 0.3, topP: 0.9, maxTokens: 8_000, toolChoice: "any", sessionId: "s" },
+    );
+    expect(held.options).toEqual({ maxTokens: 4_096, toolChoice: "auto", sessionId: "s" });
+    expect(held.changes.map((change) => change.field)).toEqual(["temperature", "top_p", "maxTokens", "tool_choice"]);
+  });
+
+  it("are handed back as they were when nothing changes", () => {
+    const options = { temperature: 0.3, maxTokens: 512 };
+    expect(holdOptions(contract("openai-completions", { maxOutputTokens: 4_096 }), options).options).toBe(options);
+  });
+});
+
+describe("adaptive Claude thinking, as the Anthropic shaper writes it", () => {
+  const adaptive = (offType?: "disabled" | "between_tools") =>
+    contract("anthropic-messages", { adaptiveThinking: offType ? { offType } : {} });
+
+  it("is a violation as a budget, or as an off setting the row does not have", () => {
+    expect(requestViolations(adaptive(), { thinking: { type: "enabled", budget_tokens: 2_048 } })).toHaveLength(1);
+    expect(requestViolations(adaptive(), { thinking: { type: "disabled" } })).toHaveLength(1);
+    expect(requestViolations(adaptive("between_tools"), { thinking: { type: "disabled" } })).toHaveLength(1);
+    expect(
+      requestViolations(adaptive(), { thinking: { type: "adaptive" }, output_config: { effort: "minimal" } }),
+    ).toHaveLength(1);
+  });
+
+  it("is clean as adaptive at a level the row lists, or its own off setting", () => {
+    expect(requestViolations(adaptive(), { thinking: { type: "adaptive" }, output_config: { effort: "low" } })).toEqual(
+      [],
+    );
+    expect(requestViolations(adaptive("disabled"), { thinking: { type: "disabled" } })).toEqual([]);
+  });
+});
+
+describe("the publish gate's sweep (sweepRowRequestContract)", () => {
+  it("finds nothing the contract cannot serve on any row the catalogue ships", () => {
+    const problems = realCatalogue.all().flatMap((handle) => sweepRowRequestContract(handle.provider, handle.row));
+    expect(problems).toEqual([]);
+  });
+
+  const row = (over: Partial<CuratedModel>): CuratedModel =>
+    ({ ...realCatalogue.recommended("openai").row, ...over }) as CuratedModel;
+
+  it("refuses a row on a wire the contract does not know", () => {
+    const problems = sweepRowRequestContract("openai", row({ api: "made-up-wire" as CuratedModel["api"] }));
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('api "made-up-wire" has no request contract');
+  });
+
+  it("refuses a row whose output cap is above its window", () => {
+    const problems = sweepRowRequestContract("openai", row({ contextWindow: 8_000, maxTokens: 16_000 }));
+    expect(problems).toEqual([`openai/${row({}).id}: maxTokens 16000 is above its contextWindow 8000`]);
+  });
+
+  it("holds each wire's worst case to its row: a request the contract left unchanged would fail", () => {
+    const held = requestContractOf(row({}), LADDER, "openai-responses");
+    expect(requestViolations(held, { reasoning: { effort: "none" }, max_output_tokens: 2 ** 31 - 1 })).not.toEqual([]);
+  });
+});

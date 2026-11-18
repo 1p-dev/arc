@@ -439,8 +439,25 @@ export type BedrockReasoning = (typeof BEDROCK_REASONING_MECHANISMS)[number];
 export const THINKING_OFF_TYPES = ["disabled", "between_tools"] as const;
 export type ThinkingOffType = (typeof THINKING_OFF_TYPES)[number];
 
-/** The request parameters a row can say its model refuses (`refusedParams`): the sampling parameters. */
-export const REFUSABLE_REQUEST_PARAMS = ["temperature", "top_p", "top_k"] as const;
+/**
+ * The request parameters a row can say its model refuses (`refusedParams`), on
+ * any api: the sampling parameters, and two that pi-ai writes on the Codex wire
+ * whatever the model (`parallel_tool_calls: true`, `text.verbosity: "low"`;
+ * `verbosity` is also Chat Completions' top-level field). The request contract
+ * leaves each one out wherever its wire carries it (request-contract.ts).
+ */
+export const REFUSABLE_REQUEST_PARAMS = ["temperature", "top_p", "top_k", "parallel_tool_calls", "verbosity"] as const;
+
+/**
+ * The first release that reads `refusedParams` on an api other than
+ * anthropic-messages and bedrock-converse-stream. A release before it refuses
+ * the field there outright (its strict read), so such a row carries
+ * `minRuntimeVersion` at or above this, which an older runtime drops the row
+ * by before it reads it. On the Anthropic and Bedrock rows the field needs no
+ * gate: an older runtime drops only the members it does not know and sends
+ * as it did before.
+ */
+export const REFUSED_PARAMS_ANY_API_MIN_RUNTIME = "4.0.38";
 export type RefusableRequestParam = (typeof REFUSABLE_REQUEST_PARAMS)[number];
 
 /**
@@ -816,9 +833,10 @@ export interface CuratedModel extends CuratedModelMeta {
    */
   thinkingOff?: CuratedThinkingOff;
   /**
-   * The request parameters this model refuses, on an anthropic-messages row. The
-   * shaper strips each one from every request and logs it, rather than send it
-   * and take a 400. Absent: the model takes them.
+   * The request parameters this model refuses, on any api. The request
+   * contract (request-contract.ts) leaves each one out of every request on
+   * every path and logs it, rather than send it and take a 400; the Anthropic
+   * and Bedrock shapers read it too. Absent: the model takes them.
    */
   refusedParams?: RefusableRequestParam[];
   /**
@@ -1875,7 +1893,8 @@ function checkDistinctList(
  * bound to, and the client version its sign-in needs. Each is read by a request
  * shaper (the Anthropic one, and the Bedrock Converse one for the fields it
  * renders), so each is allowed only where a shaper reads it: a field no adapter
- * reads would be a switch that does nothing.
+ * reads would be a switch that does nothing. `refusedParams` is held on every
+ * api, by the request contract (request-contract.ts).
  */
 function checkRequestShape(value: Record<string, unknown>, label: string, errors: string[]): void {
   const anthropic = value.api === "anthropic-messages";
@@ -1913,8 +1932,15 @@ function checkRequestShape(value: Record<string, unknown>, label: string, errors
       `${label}.refusedParams`,
       errors,
     );
-    if (!anthropic && !converse) {
-      errors.push(`${label}.refusedParams needs api "anthropic-messages" or "bedrock-converse-stream"`);
+    const gate = REFUSED_PARAMS_ANY_API_MIN_RUNTIME;
+    if (
+      !anthropic &&
+      !converse &&
+      (typeof value.minRuntimeVersion !== "string" || !runtimeSatisfiesMinimum(value.minRuntimeVersion, gate))
+    ) {
+      errors.push(
+        `${label}.refusedParams on api ${JSON.stringify(value.api)} needs minRuntimeVersion ${gate} or later: a runtime before it refuses the field off the Anthropic and Bedrock rows`,
+      );
     }
   }
   if (value.refusedToolTypes !== undefined) {

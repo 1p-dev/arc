@@ -550,8 +550,9 @@ export async function summarizeText(params: {
         },
         {
           apiKey,
+          // No temperature: it bought a summary nothing, and a model may refuse one (the
+          // catalogue's refusedParams; Moonshot answers anything but its own fixed value with an error).
           maxTokens: Math.ceil(targetLength / 2),
-          temperature: 0.3,
           // The cheap pick's level; none for off or a configured summaryModel (the provider's own default).
           ...(selection.thinking && selection.thinking !== "off"
             ? { reasoning: mapThinkingLevel(selection.thinking) as SimpleStreamOptions["reasoning"] }

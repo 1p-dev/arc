@@ -1,0 +1,198 @@
+// The catalogue's request contract: what a request to a row may carry, read
+// from the row alone and held on every request, whatever path built it.
+//
+// One rule per field a model can refuse, placed by wire (the request's api):
+//   - reasoning effort on the OpenAI-shaped wires (`reasoning_effort`,
+//     `reasoning.effort`): none at all for a row whose effort is not adjustable
+//     (isEffortAdjustable); otherwise a value the row does not list is put on
+//     its ladder (clampEffortLevel), so the "none" pi-ai writes for a call with
+//     no level reaches a row that cannot switch thinking off as its lowest rung,
+//     and a proxied "medium" reaches a row of low and high as high. The
+//     Anthropic, Bedrock, Google and Ollama wires carry effort in shapes of
+//     their own, written from the row by their own shapers;
+//   - the parameters the row says its model refuses (`refusedParams`): left out;
+//   - the output cap: no more than the row's `maxTokens`, the most the model
+//     serves on that surface;
+//   - a forced tool choice, where the row says the model refuses one
+//     (`forcedToolChoice: false`): sent as auto.
+//
+// A request's own fields are held both before it is built (holdOptions, which
+// is how the Ollama stream, which has no payload hook, is held) and once built
+// (holdRequest), so no layer can put a refused value back. request-contract-check.ts
+// says what a request carries that its row refuses, for the tests that sweep
+// every row over every path and for the publish gate.
+//
+// Where each wire carries those fields is request-wires.ts. Pure, with no
+// import but the catalogue format, so the publish gate
+// (scripts/models-catalogue/check.mjs) loads it as the runtime does. The
+// runtime applies it at the transport seam (agents/request-contract.ts).
+
+import type {
+  CuratedModel,
+  EffortLevel,
+  EffortSpec,
+  RefusableRequestParam,
+  ThinkingOffType,
+} from "./catalogue-format.js";
+import { clampEffortLevel, isEffortAdjustable } from "./effort-ladder.js";
+import { isJsonObject, type Json, openAiEffortOf, REQUEST_WIRES, setAt, valueAt } from "./request-wires.js";
+
+/** What a request to one row may carry, on the wire the request is built for. */
+export interface RequestContract {
+  /** The request's api: the model's own, which a custom route may give another name than the row's. */
+  api: string;
+  effort: EffortSpec;
+  refusedParams: readonly RefusableRequestParam[];
+  /** The row's `maxTokens`; absent when the row does not say. */
+  maxOutputTokens?: number;
+  /** False where the row says the model refuses a forced tool choice. */
+  forcedToolChoice: boolean;
+  /** An adaptive Claude row, with its off setting where it has one (`thinkingOff.type`). */
+  adaptiveThinking?: { offType?: ThinkingOffType };
+}
+
+type ContractRow = Pick<CuratedModel, "maxTokens" | "refusedParams" | "forcedToolChoice" | "compat" | "thinkingOff">;
+
+export function requestContractOf(row: ContractRow, effort: EffortSpec, api: string): RequestContract {
+  return {
+    api,
+    effort,
+    refusedParams: [...(row.refusedParams ?? [])],
+    ...(typeof row.maxTokens === "number" && row.maxTokens > 0 ? { maxOutputTokens: row.maxTokens } : {}), // secret-scan-ok: output-token limit
+    forcedToolChoice: row.forcedToolChoice !== false,
+    ...(row.compat?.anthropicAdaptiveThinking === true
+      ? { adaptiveThinking: row.thinkingOff ? { offType: row.thinkingOff.type } : {} }
+      : {}),
+  };
+}
+
+/** One field the contract changed in a request, for the caller's log line. */
+export interface ContractChange {
+  field: string;
+  detail: string;
+}
+
+/** A wire effort as the level it names: OpenAI spells `off` "none". */
+export const levelOfWireEffort = (value: string): string => (value === "none" ? "off" : value);
+
+/** Whether the row lists this wire effort: a rung, or "none" on a row that lists `off`. */
+export function rowListsWireEffort(spec: EffortSpec, value: string): boolean {
+  const level = levelOfWireEffort(value);
+  return level !== "adaptive" && (spec.levels as readonly string[]).includes(level);
+}
+
+function holdOpenAiEffort(spec: EffortSpec, r: Json, changes: ContractChange[]): void {
+  const value = openAiEffortOf(r);
+  if (typeof value !== "string") {
+    return;
+  }
+  const adjustable = isEffortAdjustable(spec);
+  if (adjustable && rowListsWireEffort(spec, value)) {
+    return;
+  }
+  // A row that lists no rung takes no effort, and `adaptive` (the model's own
+  // depth, where a clamp can land) is a level no wire value names: both are
+  // sent with the effort left out.
+  const target = adjustable ? clampEffortLevel(levelOfWireEffort(value) as EffortLevel, spec) : "adaptive";
+  const wire = target === "adaptive" ? undefined : target === "off" ? "none" : target;
+  if (wire === value) {
+    return;
+  }
+  if (r.reasoning_effort !== undefined) {
+    setAt(r, ["reasoning_effort"], wire);
+  }
+  if (isJsonObject(r.reasoning) && r.reasoning.effort !== undefined) {
+    setAt(r, ["reasoning", "effort"], wire);
+    if (Object.keys(r.reasoning as Json).length === 0) {
+      delete r.reasoning;
+    }
+  }
+  changes.push({ field: "effort", detail: wire ? `${value} sent as ${wire}` : `${value} left out` });
+}
+
+/** Holds a built request to the contract, in place, and says what it changed. */
+export function holdRequest(contract: RequestContract, request: unknown): ContractChange[] {
+  const wire = REQUEST_WIRES[contract.api];
+  if (!wire || !isJsonObject(request)) {
+    return [];
+  }
+  const changes: ContractChange[] = [];
+  if (wire.openAiEffort) {
+    holdOpenAiEffort(contract.effort, request, changes);
+  }
+  for (const param of contract.refusedParams) {
+    for (const path of wire.params[param] ?? []) {
+      if (valueAt(request, path) !== undefined) {
+        setAt(request, path, undefined);
+        changes.push({ field: param, detail: "left out" });
+      }
+    }
+  }
+  const cap = contract.maxOutputTokens;
+  for (const path of cap === undefined ? [] : wire.maxOutput) {
+    const asked = valueAt(request, path);
+    if (typeof asked === "number" && cap !== undefined && asked > cap) {
+      setAt(request, path, cap);
+      changes.push({ field: path.join("."), detail: `${asked} sent as ${cap}` });
+      keepThinkingBudgetUnder(request, cap);
+    }
+  }
+  if (!contract.forcedToolChoice && wire.toolChoice?.forced(request)) {
+    wire.toolChoice.relax(request);
+    changes.push({ field: "tool_choice", detail: "forced choice sent as auto" });
+  }
+  return changes;
+}
+
+/** Anthropic's thinking budget must stay below `max_tokens`, so a lowered cap lowers a budget at or above it. */
+function keepThinkingBudgetUnder(request: Json, cap: number): void {
+  const budget = valueAt(request, ["thinking", "budget_tokens"]);
+  if (typeof budget === "number" && budget >= cap) {
+    setAt(request, ["thinking", "budget_tokens"], Math.max(1024, cap - 1));
+  }
+}
+
+/** The stream options a caller passes before the request is built: the fields every adapter writes from them. */
+export interface ContractOptions {
+  temperature?: number;
+  /** The OpenAI WebSocket stream's `top_p`. */
+  topP?: number;
+  maxTokens?: number;
+  toolChoice?: unknown;
+}
+
+/** A forced tool choice as stream options spell it on any api: `required`, `any`, or one named tool. */
+const isForcedToolChoiceOption = (choice: unknown): boolean =>
+  choice === "required" ||
+  choice === "any" ||
+  (isJsonObject(choice) && choice.type !== "auto" && choice.type !== "none");
+
+/** The options with the contract held, a copy when anything changed, and what changed. */
+export function holdOptions<T extends ContractOptions>(
+  contract: RequestContract,
+  options: T | undefined,
+): { options: T | undefined; changes: ContractChange[] } {
+  if (!options) {
+    return { options, changes: [] };
+  }
+  const held: ContractOptions = { ...options };
+  const changes: ContractChange[] = [];
+  if (held.temperature !== undefined && contract.refusedParams.includes("temperature")) {
+    delete held.temperature;
+    changes.push({ field: "temperature", detail: "left out" });
+  }
+  if (held.topP !== undefined && contract.refusedParams.includes("top_p")) {
+    delete held.topP;
+    changes.push({ field: "top_p", detail: "left out" });
+  }
+  const cap = contract.maxOutputTokens;
+  if (typeof held.maxTokens === "number" && cap !== undefined && held.maxTokens > cap) {
+    changes.push({ field: "maxTokens", detail: `${held.maxTokens} sent as ${cap}` });
+    held.maxTokens = cap;
+  }
+  if (!contract.forcedToolChoice && isForcedToolChoiceOption(held.toolChoice)) {
+    held.toolChoice = "auto";
+    changes.push({ field: "tool_choice", detail: "forced choice sent as auto" });
+  }
+  return changes.length > 0 ? { options: held as T, changes } : { options, changes };
+}

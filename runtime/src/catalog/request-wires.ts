@@ -1,0 +1,168 @@
+// Where each wire carries the fields the request contract holds
+// (request-contract.ts): the effort, each refusable parameter, the output cap
+// and the tool choice, by api, with the small path helpers that read and edit
+// a request at those places. A wire is a request format, never a provider: a
+// provider's own quirks are row facts.
+//
+// Pure, with no import but the catalogue format, so the publish gate loads it
+// as the runtime does.
+
+import type { RefusableRequestParam } from "./catalogue-format.js";
+
+export type Json = Record<string, unknown>;
+type Path = readonly string[];
+
+export const isJsonObject = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The value at `path`, or undefined. */
+export function valueAt(request: Json, path: Path): unknown {
+  let at: unknown = request;
+  for (const key of path) {
+    if (!isJsonObject(at)) {
+      return undefined;
+    }
+    at = at[key];
+  }
+  return at;
+}
+
+/**
+ * Sets (or, with undefined, removes) the value at `path`. Every object on the
+ * way is copied, never edited: a caller's nested objects may be shared with
+ * the body it was given (the Responses forward route copies only the top).
+ */
+export function setAt(request: Json, path: Path, value: unknown): void {
+  const [key, ...rest] = path;
+  if (rest.length === 0) {
+    if (value === undefined) {
+      delete request[key];
+    } else {
+      request[key] = value;
+    }
+    return;
+  }
+  const child = request[key];
+  if (!isJsonObject(child)) {
+    return;
+  }
+  const copy = { ...child };
+  setAt(copy, rest, value);
+  request[key] = copy;
+}
+
+/** How one wire carries the fields the contract holds. */
+export interface Wire {
+  /** The effort is OpenAI's `reasoning_effort` or `reasoning.effort`. */
+  openAiEffort: boolean;
+  /** Where each refusable parameter sits; a parameter with no place here is never sent on this wire. */
+  params: Partial<Record<RefusableRequestParam, readonly Path[]>>;
+  /** Where the output cap sits. */
+  maxOutput: readonly Path[];
+  /** Whether a request forces a tool choice, how to send it as auto, and a forced one (for the gate's sweep). */
+  toolChoice?: { forced: (request: Json) => boolean; relax: (request: Json) => void; force: (request: Json) => void };
+}
+
+const top = (...keys: string[]): Path[] => keys.map((key) => [key]);
+
+const OPENAI_TOOL_CHOICE: NonNullable<Wire["toolChoice"]> = {
+  // "required", one named tool, or a list of allowed tools in required mode.
+  forced: (r) => r.tool_choice === "required" || (isJsonObject(r.tool_choice) && r.tool_choice.mode !== "auto"),
+  relax: (r) => {
+    r.tool_choice = "auto";
+  },
+  force: (r) => {
+    r.tool_choice = "required";
+  },
+};
+
+const OPENAI_RESPONSES: Wire = {
+  openAiEffort: true,
+  params: {
+    temperature: top("temperature"),
+    top_p: top("top_p"),
+    parallel_tool_calls: top("parallel_tool_calls"),
+    verbosity: [["text", "verbosity"]],
+  },
+  maxOutput: top("max_output_tokens"),
+  toolChoice: OPENAI_TOOL_CHOICE,
+};
+
+/** The wires the contract knows, by api. A row on any other api fails the publish gate. */
+export const REQUEST_WIRES: Readonly<Record<string, Wire>> = {
+  "openai-completions": {
+    openAiEffort: true,
+    params: {
+      temperature: top("temperature"),
+      top_p: top("top_p"),
+      top_k: top("top_k"),
+      parallel_tool_calls: top("parallel_tool_calls"),
+      verbosity: top("verbosity"),
+    },
+    maxOutput: top("max_tokens", "max_completion_tokens"),
+    toolChoice: OPENAI_TOOL_CHOICE,
+  },
+  "openai-responses": OPENAI_RESPONSES,
+  "openai-codex-responses": OPENAI_RESPONSES,
+  "azure-openai-responses": OPENAI_RESPONSES,
+  "anthropic-messages": {
+    openAiEffort: false,
+    params: { temperature: top("temperature"), top_p: top("top_p"), top_k: top("top_k") },
+    maxOutput: top("max_tokens"),
+    toolChoice: {
+      forced: (r) => isJsonObject(r.tool_choice) && (r.tool_choice.type === "any" || r.tool_choice.type === "tool"),
+      relax: (r) => {
+        const { name: _name, ...rest } = r.tool_choice as Json;
+        r.tool_choice = { ...rest, type: "auto" };
+      },
+      force: (r) => {
+        r.tool_choice = { type: "any" };
+      },
+    },
+  },
+  "google-generative-ai": {
+    openAiEffort: false,
+    params: { temperature: [["config", "temperature"]], top_p: [["config", "topP"]], top_k: [["config", "topK"]] },
+    maxOutput: [["config", "maxOutputTokens"]],
+    toolChoice: {
+      forced: (r) => valueAt(r, ["config", "toolConfig", "functionCallingConfig", "mode"]) === "ANY",
+      relax: (r) => setAt(r, ["config", "toolConfig", "functionCallingConfig"], { mode: "AUTO" }),
+      force: (r) => {
+        r.config = {
+          ...(isJsonObject(r.config) ? r.config : {}),
+          toolConfig: { functionCallingConfig: { mode: "ANY" } },
+        };
+      },
+    },
+  },
+  "bedrock-converse-stream": {
+    openAiEffort: false,
+    params: {
+      temperature: [["inferenceConfig", "temperature"]],
+      top_p: [["inferenceConfig", "topP"]],
+      top_k: [["additionalModelRequestFields", "top_k"]],
+    },
+    maxOutput: [["inferenceConfig", "maxTokens"]],
+    toolChoice: {
+      forced: (r) => {
+        const choice = valueAt(r, ["toolConfig", "toolChoice"]);
+        return isJsonObject(choice) && ("any" in choice || "tool" in choice);
+      },
+      relax: (r) => setAt(r, ["toolConfig", "toolChoice"], { auto: {} }),
+      force: (r) => {
+        r.toolConfig = { ...(isJsonObject(r.toolConfig) ? r.toolConfig : {}), toolChoice: { any: {} } };
+      },
+    },
+  },
+  // The Ollama stream (agents/ollama-stream.ts) sends no tool choice.
+  ollama: {
+    openAiEffort: false,
+    params: { temperature: [["options", "temperature"]], top_p: [["options", "top_p"]], top_k: [["options", "top_k"]] },
+    maxOutput: [["options", "num_predict"]],
+  },
+};
+
+/** The effort an OpenAI-shaped request carries, in either shape. */
+export function openAiEffortOf(request: Json): unknown {
+  return request.reasoning_effort ?? (isJsonObject(request.reasoning) ? request.reasoning.effort : undefined);
+}

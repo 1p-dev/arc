@@ -282,16 +282,15 @@ export async function runBtwSideQuestion(params: RunBtwSideQuestionParams): Prom
     await blockEmitChain;
   };
 
-  // Amazon Bedrock: the region pin and the row's request shape
-  // (simple-completion-transport.ts), as a chat turn has them.
-  const sendModel =
-    model.api === "bedrock-converse-stream"
-      ? prepareModelForSimpleCompletion({
-          model,
-          cfg: params.cfg,
-          ...(params.resolvedThinkLevel ? { thinking: params.resolvedThinkLevel } : {}),
-        })
-      : model;
+  // The row's request shape (simple-completion-transport.ts), as a chat turn
+  // has it, on every provider: pi-ai alone sends an adaptive Claude row a
+  // thinking budget, or `disabled` with no level, which a row that cannot
+  // switch thinking off refuses. On Bedrock it is also the region pin.
+  const sendModel = prepareModelForSimpleCompletion({
+    model,
+    cfg: params.cfg,
+    ...(params.resolvedThinkLevel ? { thinking: params.resolvedThinkLevel } : {}),
+  });
   const stream = streamSimple(
     sendModel,
     {

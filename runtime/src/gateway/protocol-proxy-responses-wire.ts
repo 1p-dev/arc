@@ -1,10 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { calculateCost, type Api, type Model, type Usage } from "@earendil-works/pi-ai";
-import {
-  liftNoneEffortForModel,
-  stripReasoningEffort,
-  takesNoReasoningEffort,
-} from "../agents/reasoning-effort-contract.js";
+import { holdRequestForModel } from "../agents/request-contract.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { parsePromptCacheKey, scopePromptCacheKey } from "./protocol-proxy-responses-compat.js";
 import { isObject, type JsonObject, ProtocolRequestError, type ProxyUsageKey } from "./protocol-proxy-shared.js";
@@ -62,10 +58,13 @@ export function refuseStatefulResponsesRequest(body: JsonObject): void {
  * - `prompt_cache_key` is the session scoped to the calling key
  *   (`scopedResponsesSession`), or left out.
  * - `store` is `false`, whatever was sent (a `true` was refused before this).
- * - `reasoning.effort` is left out for a row whose catalogue says it takes
- *   none, and "none" is sent as the row's lowest rung to a row that cannot
- *   switch thinking off, as every other request to such a row is
- *   (reasoning-effort-contract.ts).
+ * - the body is held to the row's request contract, as every other request
+ *   to the row is (agents/request-contract.ts): `reasoning.effort` left out
+ *   for a row that takes none and put on the row's ladder otherwise ("none"
+ *   to a row that cannot switch thinking off is its lowest rung), a parameter
+ *   the row refuses left out, `max_output_tokens` no more than the row's
+ *   `maxTokens`, and a forced `tool_choice` sent as auto where the row
+ *   refuses one.
  *
  * Everything else, the tools above all, is the caller's own JSON. `streaming`
  * is read from what goes upstream, because that is what the reply will be.
@@ -86,11 +85,7 @@ export function upstreamResponsesBody(
   } else {
     delete edited.prompt_cache_key;
   }
-  if (takesNoReasoningEffort(model)) {
-    stripReasoningEffort(edited);
-  } else {
-    liftNoneEffortForModel(model, edited);
-  }
+  holdRequestForModel(model, edited);
   return { json: JSON.stringify(edited), cacheKey, dropped, streaming: edited.stream === true };
 }
 

@@ -1,89 +1,37 @@
-import type { StreamFn } from "@earendil-works/pi-agent-core";
-import type { Api, Context, Model } from "@earendil-works/pi-ai";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue, type ModelHandle } from "../../test/helpers/models.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { isEffortAdjustable, toModelEntry } from "../catalog/curated-models.js";
-import type { PlayerOneConfig } from "../config/config.js";
-import { runProtocolProxyModel } from "../gateway/protocol-proxy-inference.js";
 import { upstreamResponsesBody } from "../gateway/protocol-proxy-responses-wire.js";
 import type { ProviderResponsesForward } from "../plugins/types.js";
 import { resolveCompactorReasoningLevel } from "./compactor-call.js";
-import { completeSimple, getBuiltInApiProvider, streamSimple } from "./pi-api-registry.js";
-import { __testing as extraParamsTesting, applyExtraParamsToAgent } from "./pi-embedded-runner/extra-params.js";
-import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
-import { __testing as providerCapabilitiesTesting } from "./provider-capabilities.js";
-import { accountProbeDeps, probeProviderAccount } from "./providers/account-probe.js";
+import { completeSimple } from "./pi-api-registry.js";
+import {
+  type Body,
+  captureRequests,
+  chatTurn as runChatTurn,
+  context,
+  modelOf,
+  providerTest as runProviderTest,
+  proxied as runProxied,
+  sentBodies,
+} from "./request-contract.test-support.js";
 
-// The catalogue's effort contract (reasoning-effort-contract.ts): a row whose
-// effort is not adjustable gets no reasoning effort in its request, on every
-// path. xAI refused grok-build-0.1's with 400 "Model grok-build-0.1 does not
-// support parameter reasoningEffort" on the provider Test and on chat.
+// The catalogue's effort contract (the effort rule of catalog/request-contract.ts,
+// held at the transport seam by agents/request-contract.ts): a row whose effort
+// is not adjustable gets no reasoning effort in its request, on every path. xAI
+// refused grok-build-0.1's with 400 "Model grok-build-0.1 does not support
+// parameter reasoningEffort" on the provider Test and on chat.
 //
 // The requests are the real ones: pi-ai's own serialisers under the runtime's
-// stacks, read from the body fetch receives. Nothing is dispatched: fetch
-// answers 400, which every adapter treats as final.
+// stacks, read from the body fetch receives (request-contract.test-support.ts).
 
-type Body = Record<string, unknown>;
-
-let bodies: Body[] = [];
-let realFetch: typeof globalThis.fetch;
-
-beforeAll(() => {
-  // The provider plugin hooks are not what this pins, and a provider outside
-  // the static capability table would load the whole plugin registry.
-  extraParamsTesting.setProviderRuntimeDepsForTest({
-    prepareProviderExtraParams: () => undefined,
-    wrapProviderStreamFn: () => undefined,
-  });
-  providerCapabilitiesTesting.setResolveProviderCapabilitiesWithPluginForTest(() => undefined);
-});
-
-afterAll(() => {
-  extraParamsTesting.resetProviderRuntimeDepsForTest();
-  providerCapabilitiesTesting.resetDepsForTests();
-});
-
-beforeEach(() => {
-  bodies = [];
-  realFetch = globalThis.fetch;
-  globalThis.fetch = ((_input: unknown, init?: { body?: unknown }) => {
-    if (typeof init?.body === "string") {
-      bodies.push(JSON.parse(init.body) as Body);
-    }
-    return Promise.resolve(new Response(JSON.stringify({ error: { message: "captured" } }), { status: 400 }));
-  }) as typeof globalThis.fetch;
-});
-
-afterEach(() => {
-  globalThis.fetch = realFetch;
-});
-
-function modelOf(handle: ModelHandle): Model<Api> {
-  const { row } = handle;
-  return {
-    id: row.id,
-    name: row.name,
-    api: row.api,
-    provider: handle.provider,
-    baseUrl: handle.provider === "xai" ? "https://api.x.ai/v1" : "https://fixture.example/v1",
-    reasoning: row.reasoning,
-    input: row.input.filter((kind) => kind !== "document"),
-    cost: row.cost,
-    contextWindow: row.contextWindow ?? 128_000,
-    maxTokens: row.maxTokens ?? 8_000, // secret-scan-ok: output-token limit
-  } as Model<Api>;
-}
-
-const context: Context = {
-  systemPrompt: "You are helpful.",
-  messages: [{ role: "user", content: "hello", timestamp: 0 }],
-};
+captureRequests();
 
 /** The one request fetch received. */
 function sentBody(): Body {
-  expect(bodies, "one request reached fetch").toHaveLength(1);
-  return bodies[0];
+  expect(sentBodies(), "one request reached fetch").toHaveLength(1);
+  return sentBodies()[0];
 }
 
 /** The reasoning effort a request carries, in either OpenAI shape. */
@@ -91,66 +39,18 @@ function effortOf(body: Body): unknown {
   return body.reasoning_effort ?? (body.reasoning as { effort?: unknown } | undefined)?.effort;
 }
 
-/**
- * A chat turn as run/attempt.ts sends it: the runtime's stream stack over the
- * registry's streamSimple, and pi-agent-core's reasoning option from the
- * chat's level (mapThinkingLevel; off sends none).
- */
 async function chatTurn(handle: ModelHandle, level: ThinkLevel, onPayload?: (payload: unknown) => void): Promise<Body> {
-  const agent = { streamFn: streamSimple as unknown as StreamFn };
-  applyExtraParamsToAgent(agent, undefined, handle.provider, handle.id, undefined, level, "main");
-  const reasoning = mapThinkingLevel(level);
-  const stream = await agent.streamFn(
-    modelOf(handle) as never,
-    context as never,
-    {
-      apiKey: "test-key", // secret-scan-ok: fake test key
-      ...(reasoning === "off" ? {} : { reasoning }),
-      ...(onPayload ? { onPayload } : {}),
-    } as never,
-  );
-  await stream.result();
+  await runChatTurn(handle, level, onPayload);
   return sentBody();
 }
 
-/** The provider Test: probeProviderAccount's own completeSimple call, with only the model lookup and the credential stubbed. */
 async function providerTest(handle: ModelHandle): Promise<Body> {
-  const saved = { ...accountProbeDeps };
-  const model = modelOf(handle);
-  Object.assign(accountProbeDeps, {
-    discoverAuthStorage: () => ({}),
-    discoverModels: async () => ({}),
-    resolveModelWithRegistry: () => model,
-    getApiKeyForModel: async () => ({ apiKey: "test-key", mode: "api-key", source: "test" }), // secret-scan-ok: fake test key
-    prepareProviderRuntimeAuth: async () => undefined,
-    prepareModelForSimpleCompletion: () => model,
-  });
-  try {
-    await probeProviderAccount({
-      config: {} as PlayerOneConfig,
-      provider: handle.provider,
-      model: handle.id,
-      timeoutMs: 5_000,
-      maxTokens: 16,
-    });
-  } finally {
-    Object.assign(accountProbeDeps, saved);
-  }
+  await runProviderTest(handle);
   return sentBody();
 }
 
-/** A proxied request: the protocol proxy's fixed transport for the row's API. */
 async function proxied(handle: ModelHandle): Promise<Body> {
-  const model = modelOf(handle);
-  const transport = getBuiltInApiProvider(model.api);
-  if (!transport) {
-    throw new Error(`no fixed transport for ${model.api}`);
-  }
-  const stream = runProtocolProxyModel({
-    resolved: { id: handle.ref, model, apiKey: "test-key", stream: transport.stream }, // secret-scan-ok: fake test key
-    context,
-  });
-  await stream.result();
+  await runProxied(handle);
   return sentBody();
 }
 

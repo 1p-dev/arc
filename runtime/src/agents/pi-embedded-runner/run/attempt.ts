@@ -142,6 +142,7 @@ import { isTurnFromInside } from "../../pins/turn-from-inside.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
 import { sidekickEntriesHiddenFrom } from "../../prompt/sidekick-lines.js";
+import { withRequestContractStream } from "../../request-contract.js";
 import { resolveSandboxContext } from "../../sandbox.js";
 import { resolveSandboxRuntimeStatus } from "../../sandbox/runtime-status.js";
 import { repairSessionFileIfNeeded } from "../../session-file-repair.js";
@@ -3082,7 +3083,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // the model's accepted `think` form (bool / "high" / "max" / omitted).
           thinkingLevel: params.thinkLevel,
         });
-        activeSession.agent.streamFunction = ollamaStreamFn;
+        // The request contract (request-contract.ts) here and on the two direct
+        // transports below, which do not pass through the API registry's seam.
+        activeSession.agent.streamFunction = withRequestContractStream(ollamaStreamFn);
         ensureCustomApiRegistered(params.model.api, ollamaStreamFn);
       } else if (params.model.api === "openai-responses" && params.provider === "openai") {
         // pi 0.82: the credential store no longer exposes getApiKey; read the
@@ -3090,9 +3093,11 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         const wsCredential = await params.authStorage.read(params.provider); // secret-scan-ok: store read, no literal
         const wsApiKey = wsCredential?.type === "api_key" ? wsCredential.key : undefined; // secret-scan-ok: store read
         if (wsApiKey) {
-          activeSession.agent.streamFunction = createOpenAIWebSocketStreamFn(wsApiKey, params.sessionId, {
-            signal: runAbortController.signal,
-          });
+          activeSession.agent.streamFunction = withRequestContractStream(
+            createOpenAIWebSocketStreamFn(wsApiKey, params.sessionId, {
+              signal: runAbortController.signal,
+            }),
+          );
           compactionCacheCallTurnTransport = OPENAI_WEBSOCKET_CACHE_CALL_TRANSPORT;
         } else {
           log.warn(`[ws-stream] no API key for provider=${params.provider}; using HTTP transport`);
@@ -3101,7 +3106,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       } else if (params.model.provider === "anthropic-vertex") {
         // Anthropic Vertex AI: inject AnthropicVertex client into pi-ai's
         // streamAnthropic for GCP IAM auth instead of Anthropic API keys.
-        activeSession.agent.streamFunction = createAnthropicVertexStreamFnForModel(params.model);
+        activeSession.agent.streamFunction = withRequestContractStream(
+          createAnthropicVertexStreamFnForModel(params.model),
+        );
       } else {
         // Force the stable runtime-owned API-registry stream reference.
         activeSession.agent.streamFunction = streamSimple;

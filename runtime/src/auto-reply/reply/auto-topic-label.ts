@@ -65,8 +65,8 @@ export async function generateTopicLabel(params: {
     routingScope: AUTO_TITLE_ROUTING_SCOPE,
     ...(job ? { account: job.account } : {}),
     attended: true,
+    // No temperature, as for chat titles (auto-title/titler.ts): a model may refuse one.
     maxTokens: 100,
-    temperature: 0.3,
     timeoutMs: TIMEOUT_MS,
     logLabel: "auto-topic-label",
   });
