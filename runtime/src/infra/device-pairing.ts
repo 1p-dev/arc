@@ -1372,9 +1372,9 @@ export async function markDevicePairingConnected(
     }
     const stamped: PairedDevice = { ...existing, lastConnectedAtMs: atMs ?? Date.now() };
     // A device showing a number this store gave takes its machine's own name
-    // back once no other device shows it, or once the one showing it is stale
-    // or the same machine: the device in use keeps the plain name (operator
-    // ruling 2026-11-18), and two live devices never swap.
+    // back once no other device shows it, or once the one showing it is stale:
+    // the device in use keeps the plain name (operator ruling 2026-11-18), and
+    // two live devices never swap.
     const plainNamed =
       stamped.labelNumbered && isDeviceNameMovable(stamped)
         ? withPlainNameIfFree(state, stamped, options.connectedDeviceIds)

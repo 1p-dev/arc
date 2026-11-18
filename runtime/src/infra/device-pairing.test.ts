@@ -1451,8 +1451,8 @@ describe("a forgotten device that comes back", () => {
  * enough to name a browser with `node` (operator ruling 2026-11-17), and the
  * device in use keeps the plain one while duplicates nobody uses take the
  * numbers (operator ruling 2026-11-18). A name moves only off a device that is
- * not connected and is stale or the same machine, so two live computers never
- * swap names, and a name given by hand is never renamed.
+ * not connected and is stale, so two live computers never swap names, and a
+ * name given by hand is never renamed.
  */
 describe("paired devices have names of their own", () => {
   async function pairBrowser(
@@ -1706,13 +1706,13 @@ describe("paired devices have names of their own", () => {
     await pair("studio", "e".repeat(64), {});
     await setPairedDeviceLabel("studio", "Studio", baseDir);
     await pair("pc", "f".repeat(64), {});
-    // The same PC approved as a new device beside its old row, which is not
-    // here: the same machine, so the new row takes the name.
+    // Approved as a new device beside a row of the same machine id that was
+    // seen lately: perhaps a clone of one image, so the name stays put.
     await pair("pc-again", "f".repeat(64), { replace: false, connectedDeviceIds: new Set() });
     expect(await shownNames(baseDir)).toEqual({
       studio: "Studio",
-      pc: "host.example.com (2)",
-      "pc-again": "host.example.com",
+      pc: "host.example.com",
+      "pc-again": "host.example.com (2)",
     });
 
     const studio = await pair("studio-new", "e".repeat(64), {});

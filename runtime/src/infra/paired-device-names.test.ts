@@ -132,15 +132,15 @@ describe("the device that gives its name to one pairing or connecting now", () =
       connectedDeviceIds: connected ? new Set(connected) : undefined,
       isStale: (candidate) => STALE.has(candidate.deviceId),
     })?.deviceId;
-  const newPc = device("new", "PC", { role: "node", machineId: "m1" });
+  const newPc = device("new", "PC", { role: "node" });
 
-  it("is a stale device, or a dead row of the same machine, that is not connected", () => {
+  it("is a stale device that is not connected", () => {
     expect(giving(newPc, device("stale", "PC", { role: "node" }), [])).toBe("stale");
-    expect(giving(newPc, device("same", "PC", { role: "node", machineId: "m1" }), [])).toBe("same");
   });
 
-  it("is never a second computer seen lately, a connected one, or one whose connection is unknown", () => {
-    expect(giving(newPc, device("asleep", "PC", { role: "node", machineId: "m2" }), [])).toBeUndefined();
+  // A clone of one image shares its machine id and is a computer of its own.
+  it("is never a computer seen lately, a connected one, or one whose connection is unknown", () => {
+    expect(giving(newPc, device("asleep", "PC", { role: "node" }), [])).toBeUndefined();
     expect(giving(newPc, device("stale", "PC", { role: "node" }), ["stale"])).toBeUndefined();
     expect(giving(newPc, device("stale", "PC", { role: "node" }))).toBeUndefined();
   });

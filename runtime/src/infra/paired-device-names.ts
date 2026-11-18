@@ -28,10 +28,10 @@ import {
  *   agent set by hand is theirs and is never renamed, and neither are the
  *   names of the runtime's own connections.
  * - **Two live devices never swap names.** At pairing and at a connect, a name
- *   moves only off a device that is not connected and is stale or the same
- *   machine (`deviceGivingNameTo`), because a name moved between two working
- *   computers sends what an agent, a memory or a scheduled job meant for one
- *   to the other. Only the one-time pass ranks by use outright.
+ *   moves only off a device that is not connected and is stale
+ *   (`deviceGivingNameTo`), because a name moved between two working computers
+ *   sends what an agent, a memory or a scheduled job meant for one to the
+ *   other. Only the one-time pass ranks by use outright.
  *
  * Pure: the store (`device-pairing.ts`) reads and writes, and calls this at
  * pairing, at a connect, at boot and in the one-time pass that gave mai's live
@@ -45,7 +45,6 @@ export type NamedPairedDevice = {
   label?: string;
   labelNumbered?: boolean;
   clientId?: string;
-  machineId?: string;
   role?: string;
   roles?: string[];
   createdAtMs: number;
@@ -106,11 +105,13 @@ export function compareDevicesInUse(a: NamedPairedDevice, b: NamedPairedDevice):
  * A Sidekick device takes it from a browser sign-in, connected or not, and
  * never gives it to one. Otherwise the name moves only off a device that is
  * not connected right now and is stale (`isStale`, the Devices page's
- * fourteen days) or the same machine by `machineId`: a reinstall's dead row
- * gives way, a second computer that is asleep does not. With no
- * `connectedDeviceIds` (the CLI, which has no connection table) nothing of the
- * same kind gives way. Only a device whose own machine name is that name gives
- * it up, so a label "PC (2)" never yields to a machine called "PC-2".
+ * fourteen days): a reinstall's dead row gives way once it is stale, a second
+ * computer that is asleep does not. Sharing a `machineId` is no exception,
+ * because clones of one image share one and would swap the name each time one
+ * reconnected while the other was away. With no `connectedDeviceIds` (the CLI,
+ * which has no connection table) nothing of the same kind gives way. Only a
+ * device whose own machine name is that name gives it up, so a label "PC (2)"
+ * never yields to a machine called "PC-2".
  */
 export function deviceGivingNameTo<T extends NamedPairedDevice>(
   device: NamedPairedDevice,
@@ -137,8 +138,7 @@ export function deviceGivingNameTo<T extends NamedPairedDevice>(
   if (!connectedDeviceIds || connectedDeviceIds.has(holder.deviceId)) {
     return undefined;
   }
-  const sameMachine = Boolean(device.machineId) && device.machineId === holder.machineId;
-  return sameMachine || params.isStale(holder) ? holder : undefined;
+  return params.isStale(holder) ? holder : undefined;
 }
 
 /**
