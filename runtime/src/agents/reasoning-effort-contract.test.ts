@@ -279,8 +279,13 @@ describe("a row that cannot switch thinking off gets its lowest rung, never none
   });
 
   it("on compaction, which asks for the cheapest level the row lists", async () => {
-    const level = resolveCompactorReasoningLevel(modelOf(alwaysOn()));
-    expect(alwaysOn().row.effort?.levels).toContain(level);
+    const model = modelOf(alwaysOn());
+    await completeSimple(model, context, {
+      apiKey: "test-key", // secret-scan-ok: fake test key
+      maxTokens: 64,
+      reasoning: resolveCompactorReasoningLevel(model) as never,
+    });
+    expect(effortOf(sentBody())).toBe("low");
   });
 
   it("when a layer above writes none after pi has built the request", async () => {
@@ -306,12 +311,16 @@ describe("a row that cannot switch thinking off gets its lowest rung, never none
   });
 });
 
-describe("every shipped Responses row that cannot switch thinking off is never sent none", () => {
+// The Codex wire is left out: pi-ai sends it no effort at all without a level,
+// and its client needs a signed-in account's token before it builds a request.
+const SWEPT_APIS: ReadonlySet<string> = new Set(["openai-responses", "azure-openai-responses", "openai-completions"]);
+
+describe("every shipped OpenAI-shaped row that cannot switch thinking off is never sent none", () => {
   const rows = realCatalogue
     .all()
     .filter(
       (handle) =>
-        handle.row.api === "openai-responses" &&
+        SWEPT_APIS.has(handle.row.api ?? "") &&
         handle.row.reasoning === true &&
         lowestRung(handle) !== undefined &&
         !handle.row.effort?.levels.includes("off"),
