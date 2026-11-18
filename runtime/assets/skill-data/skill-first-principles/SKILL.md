@@ -54,21 +54,12 @@ It's **experience**, written down. Not the fundamentals the model already owns, 
 - **A `parent:` in front matter names a loadable skill, never a nano skill.** The nano layer is the base prompt every agent already carries; it is not a skill to load, so it is never a parent, and a skill's description never tells the reader to load one. A child skill that sits behind base-prompt guidance simply has no `parent:`.
 - **A helper you ship with a skill fails loudly when its credentials are missing.** A script that swallows a missing key, an absent config file or a refused login and answers "nothing found" reports a clean empty result for as long as nobody checks it, which is worse than an error because nobody ever looks. Resolve a state-directory path through `PLAYER_ONE_STATE_DIR` (the current location first, then any legacy one) rather than hardcoding it, and raise when the credentials are not there.
 
-## The test
+## Two checks before any edit
 
-Before adding a line to a skill, ask:
+Every line costs every agent that loads the skill.
 
-> Would someone who already knows this craft, handed the same context and the same goal, need to be told this?
-
-If no, delete it. The model doesn't need it either.
-
-If yes, it's a real specific: a constraint, a preference, a domain quirk, a non-obvious invariant, the *way* we do it here. Keep it, and say *why*.
-
-## Why this matters
-
-Skills bloat fast. Every line of "how to do the basics" is a line the model has to read, weigh, and reconcile against everything it already knows. Worse, it crowds out the lines that actually matter: the specifics only you can supply.
-
-Tell the model what's true about *this* thing. Let it bring the rest.
+1. **Is the change right at all, and does it belong in a skill?** Would someone who knows this craft, given the same context and goal, need to be told it? If no, drop it; if it isn't needed on every load, save it as memory instead. Otherwise it is a real specific (a constraint, a preference, a quirk, the *way* we do it here): keep it, and say *why*.
+2. **Bloat.** Measure the size before and after, and justify any growth. Trim rather than add: fold the change into an existing line, cut what it supersedes, and use the fewest words.
 
 ---
 

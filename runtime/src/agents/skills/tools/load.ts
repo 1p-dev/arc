@@ -244,7 +244,7 @@ function hasNotes(notes: SkillNoteSources | null): boolean {
 }
 
 const SKILL_CHANGE_ELIGIBILITY =
-  "A change that would hold wherever this skill is used, by any agent on any task (a wrong or missing step, a better method, a case it misses), belongs in the skill itself, by the route above. Only reusable guidance that changes future use of this skill belongs in the skill or its notes, and a note has to pass both halves of the test: it relates to this skill, AND it is needed on every load of it. Relating to the skill is only half -- a note is prompt text every future load pays for, so knowledge that is not needed every time is a Memory Space save, found by search when it matters. Usage history stays in the task or session record.";
+  "Before any change, check it is right at all and needed on every load of this skill, since each load pays for every line. One that holds wherever the skill is used (a wrong or missing step, a better method, a missed case) goes in the skill by the route above; one not needed every time is a Memory Space save, found by search when it matters; usage history stays in the task or session record. Measure the size before and after, justify any growth, and trim rather than add, in the fewest words.";
 
 function formatChangeGuidance(
   name: string,
