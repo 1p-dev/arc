@@ -61,6 +61,7 @@ const mocks = vi.hoisted(() => ({
     onVoiceEnd: vi.fn(),
   },
   threadProps: [] as Record<string, unknown>[],
+  threadMounts: 0,
   hostProps: [] as Record<string, unknown>[],
   isMobile: false,
   panelsOpen: vi.fn(async () => ({ ok: true })),
@@ -85,12 +86,18 @@ vi.mock("@/gateway/store", async () => {
   return { GatewayContext: react.createContext(mocks.gateway) };
 });
 
-vi.mock("@/components/assistant-ui/thread", () => ({
-  default: (props: Record<string, unknown>) => {
-    mocks.threadProps.push(props);
-    return null;
-  },
-}));
+vi.mock("@/components/assistant-ui/thread", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
+  return {
+    default: (props: Record<string, unknown>) => {
+      mocks.threadProps.push(props);
+      react.useEffect(() => {
+        mocks.threadMounts += 1;
+      }, []);
+      return null;
+    },
+  };
+});
 vi.mock("@/components/assistant-ui/thread/ChatHeaderControls", () => ({ ChatHeaderControls: () => null }));
 vi.mock("@/components/chat/AgentSlider", () => ({ AgentSlider: () => null }));
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
@@ -308,10 +315,9 @@ describe("the side of the chat the tabs open on (Frank, 2026-11-18)", () => {
     expect(order()).toEqual(["chat", "divider", "tabs"]);
     expect(mocks.hostProps.at(-1)?.side).toBe("right");
     expect(mocks.threadProps.at(-1)?.tabsSide).toBe("right");
-    expect(toggle()?.querySelector("svg")?.getAttribute("class")).toContain("lucide-panel-right");
   });
 
-  it("draws the tabs, the divider and the chat on the left: the order, the band, the narrow chat and the toggle's glyph all follow", async () => {
+  it("draws the tabs, the divider and the chat on the left: the order, the band and the narrow chat all follow", async () => {
     showPanelsSide("left");
     render(workspace());
     await act(async () => {});
@@ -323,7 +329,6 @@ describe("the side of the chat the tabs open on (Frank, 2026-11-18)", () => {
     expect(mocks.hostProps.at(-1)?.side).toBe("left");
     expect(mocks.threadProps.at(-1)?.tabsSide).toBe("left");
     expect(mocks.threadProps.at(-1)?.squeezed).toBe(true);
-    expect(toggle()?.querySelector("svg")?.getAttribute("class")).toContain("lucide-panel-left");
     // The tabs still hide and come back from the toggle, which stays in the corner.
     fireEvent.click(screen.getByRole("button", { name: "Hide the tabs" }));
     expect(screen.queryByTestId("panel-host")).toBeNull();
@@ -334,8 +339,11 @@ describe("the side of the chat the tabs open on (Frank, 2026-11-18)", () => {
     render(workspace());
     await act(async () => {});
     expect(order()).toEqual(["chat", "divider", "tabs"]);
+    const mounted = mocks.threadMounts;
     await act(async () => showPanelsSide("left"));
     expect(order()).toEqual(["tabs", "divider", "chat"]);
+    // The chat is not remounted by the flip: its scroll, and the Chat settings window the person flips from, stay.
+    expect(mocks.threadMounts).toBe(mounted);
     expect(mocks.hostProps.at(-1)?.side).toBe("left");
     expect(mocks.gateway.request).not.toHaveBeenCalledWith("panels.close", expect.anything());
     await act(async () => showPanelsSide("right"));

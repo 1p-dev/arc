@@ -85,6 +85,11 @@ export async function loadUiPrefs(
   return pending;
 }
 
+/** Whether the instance's prefs have been read in full: a failed read leaves the cache empty and not complete. */
+export function uiPrefsLoaded(gateway: GatewayClient): boolean {
+  return cacheFor(gateway).complete;
+}
+
 export function patchCachedUiPrefs(
   gateway: GatewayClient,
   patch: UiPrefs,

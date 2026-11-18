@@ -16,6 +16,8 @@ export type PanelsSide = (typeof PANELS_SIDES)[number];
 export const DEFAULT_PANELS_SIDE: PanelsSide = "right";
 export const PANELS_SIDE_PREFS_KEY = "panels.side";
 export const PANELS_SIDE_STORAGE_KEY = "player-one:panels-side";
+/** A side chosen in this browser that the instance has not taken yet (`usePanelsSide`'s `sendPanelsSide`). */
+export const PANELS_SIDE_UNSENT_KEY = "player-one:panels-side-unsent";
 
 /** The words for each side, in the order the choice shows them. */
 export const PANELS_SIDE_LABEL: Record<PanelsSide, string> = {
@@ -45,6 +47,25 @@ export function writePanelsSideMirror(side: PanelsSide): void {
     else window.localStorage.setItem(PANELS_SIDE_STORAGE_KEY, side);
   } catch {
     /* storage refused: the server copy still holds */
+  }
+}
+
+export function readUnsentPanelsSide(): PanelsSide | null {
+  try {
+    const raw = window.localStorage.getItem(PANELS_SIDE_UNSENT_KEY);
+    return raw === null ? null : readPanelsSide(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** Marks `side` as not yet taken by the instance, or, with null, as taken. */
+export function writeUnsentPanelsSide(side: PanelsSide | null): void {
+  try {
+    if (side === null) window.localStorage.removeItem(PANELS_SIDE_UNSENT_KEY);
+    else window.localStorage.setItem(PANELS_SIDE_UNSENT_KEY, side);
+  } catch {
+    /* storage refused: a write that fails is then this tab's only */
   }
 }
 

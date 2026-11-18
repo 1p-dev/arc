@@ -497,6 +497,7 @@ const TOOL_ACTION_LABELS: Record<string, ToolActionLabels> = {
       focus: "Switching tab",
       update: "Updating tab",
       close: "Closing tab",
+      side: "Choosing the tabs' side",
     },
   },
   message: {

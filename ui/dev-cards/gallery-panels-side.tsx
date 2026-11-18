@@ -101,13 +101,13 @@ function Split() {
     }),
     [tabs, activeTabId],
   );
-  // What the workspace tells the shell while tabs are open: the sidebar hides, the corner shrinks to the bell and the
-  // tabs' toggle, and the toggle's glyph follows the side.
+  // What the workspace tells the shell while tabs are open: the sidebar hides, and the corner shrinks to the bell and
+  // the tabs' toggle.
   useEffect(() => {
     setPreviewActive(true);
     requestHide();
     setPanelsOpen(true);
-    setPanelsToggle({ mode: "hide", count: tabs.length, attention: null, onToggle: noop, side });
+    setPanelsToggle({ mode: "hide", count: tabs.length, attention: null, onToggle: noop });
     return () => {
       setPanelsOpen(false);
       setPanelsToggle(null);
@@ -145,7 +145,8 @@ function Split() {
         <div className="relative h-full min-h-0 min-w-0 overflow-hidden">
           <ResizablePanelGroup key={side} direction="horizontal" className="min-w-0">
             {side === "left" ? <>{tabsPanel}{tabsHandle}</> : null}
-            <ResizablePanel id="chat" order={side === "left" ? 2 : 1} defaultSize={60} minSize={15} className="min-w-0">
+            {/* The workspace gives the chat 60 and then sets the tabs' share exactly; here the chat is what is left of it. */}
+            <ResizablePanel id="chat" order={side === "left" ? 2 : 1} defaultSize={100 - readPanelsSplit(CHAT_SPLIT)} minSize={15} className="min-w-0">
               <div className="flex h-full min-h-0 flex-col">
                 <Thread
                   squeezed

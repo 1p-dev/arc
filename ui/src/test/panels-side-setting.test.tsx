@@ -48,6 +48,7 @@ import {
   DEFAULT_PANELS_SIDE,
   getPanelsSide,
   PANELS_SIDE_STORAGE_KEY,
+  PANELS_SIDE_UNSENT_KEY,
   readPanelsSide,
   showPanelsSide,
 } from "@/lib/panels-side";
@@ -132,6 +133,42 @@ describe("the tab side on the instance", () => {
     showPanelsSide("left");
     render(<PanelsSideSync />);
     await waitFor(() => expect(prefsWrites()).toEqual([expect.objectContaining({ prefs: { "panels.side": "left" } })]));
+    expect(getPanelsSide()).toBe("left");
+  });
+
+  it("keeps a side the instance did not take as unsent, and forgets it once the instance takes one", async () => {
+    fake.gateway.request.mockImplementation(async (method: string) =>
+      method === "ui.prefs.set" ? Promise.reject(new Error("Not connected")) : { ok: true, payload: { prefs: {} } },
+    );
+    renderDisplay();
+    fireEvent.click(within(row()).getByRole("radio", { name: "Left" }));
+    await waitFor(() => expect(prefsWrites()).toHaveLength(1));
+    expect(window.localStorage.getItem(PANELS_SIDE_UNSENT_KEY)).toBe("left");
+
+    fake.gateway.request.mockImplementation(async () => ({ ok: true, payload: {} }));
+    fireEvent.click(within(row()).getByRole("radio", { name: "Right" }));
+    await waitFor(() => expect(window.localStorage.getItem(PANELS_SIDE_UNSENT_KEY)).toBeNull());
+  });
+
+  it("sends a side this browser chose that the instance never took, instead of taking the instance's older one", async () => {
+    fake.prefs = { "panels.side": "right" };
+    showPanelsSide("left");
+    window.localStorage.setItem(PANELS_SIDE_UNSENT_KEY, "left");
+    render(<PanelsSideSync />);
+    await waitFor(() => expect(prefsWrites()).toEqual([expect.objectContaining({ prefs: { "panels.side": "left" } })]));
+    await waitFor(() => expect(window.localStorage.getItem(PANELS_SIDE_UNSENT_KEY)).toBeNull());
+    expect(getPanelsSide()).toBe("left");
+  });
+
+  it("does not take a failed read for an instance with no choice, so it never sends over a choice it could not see", async () => {
+    showPanelsSide("left");
+    fake.gateway.request.mockImplementation(async (method: string) =>
+      method === "ui.prefs.get" ? { ok: false, error: { message: "unavailable" } } : { ok: true, payload: {} },
+    );
+    render(<PanelsSideSync />);
+    await waitFor(() => expect(fake.gateway.request).toHaveBeenCalledWith("ui.prefs.get", {}));
+    await act(async () => {});
+    expect(prefsWrites()).toEqual([]);
     expect(getPanelsSide()).toBe("left");
   });
 

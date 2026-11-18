@@ -210,7 +210,7 @@ export default function PanelHost({
                 bandHidden && "-translate-y-full",
               )
             : side === "left"
-              ? // The sidebar's icon floats over the band's left end (12px in, 30px wide, an 8px gap: the 50px the
+              ? // The sidebar's icon floats over the band's left end (12px in, 32px wide, a 6px gap: the 50px the
                 // chat's own controls clear it by); the corner is over the chat, so the right end needs no room.
                 "pl-[50px] pr-2"
               : // The corner's bell floats over the band's right end; its width is kept clear here.

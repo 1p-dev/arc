@@ -65,14 +65,25 @@ for (const theme of ["light", "dark"]) {
     if (process.env.SHOTS_AS_BASE64 === "1") console.log(`SHOT ${name} ${readFileSync(file).toString("base64")}`);
 
     if (theme === "light") {
-      // The focus order: what the first presses of Tab meet, from the top of the page.
-      await page.evaluate("document.activeElement && document.activeElement.blur()");
-      const met = [];
-      for (let i = 0; i < 9; i += 1) {
+      // The focus order: one whole turn of Tab through the page, from the top, as runs of where each stop is.
+      await page.evaluate("document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0)");
+      await page.mouse.click(2, 2);
+      const where = `(() => { const a = document.activeElement; if (!a || a === document.body) return "body"; if (a.closest("[data-panels-host]")) return "tabs"; if (a.getAttribute("aria-label") === "Resize the chat and the tabs") return "divider"; if (a.closest("[data-chat-transcript-region], [data-thread-composer-area], [data-thread-corner-band], [data-thread-top-left]")) return "chat"; return "shell"; })()`;
+      const stops = [];
+      let first = null;
+      for (let i = 0; i < 60; i += 1) {
         await page.keyboard.press("Tab");
-        met.push(await page.evaluate(`(() => { const a = document.activeElement; if (!a || a === document.body) return "body"; const inTabs = !!a.closest("[data-panels-host]"); const inChat = !!a.closest("[data-chat-transcript-region], [data-thread-composer-area], [data-thread-corner-band]"); return (inTabs ? "tabs: " : inChat ? "chat: " : "shell: ") + ((a.getAttribute("aria-label") || a.textContent || a.tagName).trim().slice(0, 28)); })()`));
+        const id = await page.evaluate(`(() => { const a = document.activeElement; return a ? (a.getAttribute("aria-label") || a.textContent || a.tagName).trim().slice(0, 24) : ""; })()`);
+        if (first === null) first = id;
+        else if (id === first && stops.length > 3) break;
+        stops.push(await page.evaluate(where));
       }
-      console.log(`${name}: Tab meets ${JSON.stringify(met)}`);
+      const runs = [];
+      for (const stop of stops) {
+        if (runs.length && runs[runs.length - 1][0] === stop) runs[runs.length - 1][1] += 1;
+        else runs.push([stop, 1]);
+      }
+      console.log(`${name}: one turn of Tab meets ${runs.map(([stop, n]) => `${stop} x${n}`).join(", ")}`);
       // The divider's keys and a drag move the tabs' share the way the pointer goes.
       const handle = page.locator('[aria-label="Resize the chat and the tabs"]');
       const before = await m('[aria-label="Resize the chat and the tabs"]');

@@ -1239,11 +1239,9 @@ function ChatArtifactWorkspaceView({
   const toggleCount = panels.state.tabs.length;
   useEffect(() => {
     setPanelsToggle(
-      toggleMode
-        ? { mode: toggleMode, count: toggleCount, attention: toggleAttention, onToggle: togglePanels, side: panelsSide }
-        : null,
+      toggleMode ? { mode: toggleMode, count: toggleCount, attention: toggleAttention, onToggle: togglePanels } : null,
     );
-  }, [toggleMode, toggleCount, toggleAttention, togglePanels, panelsSide]);
+  }, [toggleMode, toggleCount, toggleAttention, togglePanels]);
   useEffect(() => () => setPanelsToggle(null), []);
 
   // The person's own way into the panel. Until now the workspace browser only
@@ -1290,7 +1288,7 @@ function ChatArtifactWorkspaceView({
     if (!panel) return;
     if (rightPanelVisible) panel.expand();
     else panel.collapse();
-    // A flip of sides remounts the group (below), so it settles again on the new panel.
+    // A flip of sides moves the tabs' panel, which registers anew: it settles again on the new side.
   }, [isMobile, rightPanelVisible, panelsSide]);
 
   // Tabs take the wide split, hide the sidebar and narrow the chat to its
@@ -1311,6 +1309,9 @@ function ChatArtifactWorkspaceView({
   // The person's drag, remembered while tabs are open; iframes take no pointer
   // events during it, or the one under the pointer swallows the moves (B7).
   const [dividerDragging, setDividerDragging] = useState(false);
+  // A flip from another browser or an agent can take the divider away mid-drag, and the library only says a drag has
+  // ended from its own pointer-up: without this the tabs' frames stay deaf to the pointer.
+  useEffect(() => setDividerDragging(false), [panelsSide]);
   const handleRightPanelResize = useCallback(
     (size: number) => {
       if (hasTabs && dividerDragging && size > 0) savePanelsSplit(CHAT_SPLIT, size);
@@ -1489,9 +1490,10 @@ function ChatArtifactWorkspaceView({
             </div>
           ) : (
             <div ref={panelGroupRef} className={cn("relative h-full min-h-0 min-w-0 overflow-hidden", dividerDragging && "[&_iframe]:pointer-events-none")}>
-              {/* Keyed on the side, so a flip of sides settles the split afresh: the tabs' share stays what it was. */}
-              <ResizablePanelGroup key={panelsSide} direction="horizontal" className="min-w-0">
-                {/* On the left the tabs come first, so the focus order, the divider's keys and the drag all follow the sides. */}
+              <ResizablePanelGroup direction="horizontal" className="min-w-0">
+                {/* On the left the tabs come first, so the focus order, the divider's keys and the drag all follow the
+                    sides. The chat holds the same slot between the two, so a flip leaves it mounted (its scroll, and the
+                    Chat settings window the person flips from, stay); only the tabs and the divider move. */}
                 {!hideRightPanel && panelsSide === "left" ? <>{tabsPanel}{tabsHandle}</> : null}
                 <ResizablePanel id="chat" order={panelsSide === "left" ? 2 : 1} defaultSize={rightPanelVisible ? 60 : 100} minSize={isWidePreview ? 15 : 45} className="min-w-0">
                   <div className="flex h-full min-h-0 flex-col">

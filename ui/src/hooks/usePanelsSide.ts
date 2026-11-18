@@ -3,7 +3,13 @@ import type { GatewayClient } from "@/gateway/client";
 import { useGateway } from "@/gateway/hooks";
 import { patchCachedUiPrefs } from "@/gateway/uiPrefsCache";
 import { usePanelsSideValue } from "@/hooks/usePanelsSideValue";
-import { PANELS_SIDE_PREFS_KEY, showPanelsSide, type PanelsSide } from "@/lib/panels-side";
+import {
+  PANELS_SIDE_PREFS_KEY,
+  readUnsentPanelsSide,
+  showPanelsSide,
+  writeUnsentPanelsSide,
+  type PanelsSide,
+} from "@/lib/panels-side";
 
 /** Per-tab id sent with every write, so the tab can tell its own echo apart (`PanelsSideSync`). */
 export const PANELS_SIDE_SOURCE_ID = (() => {
@@ -14,15 +20,23 @@ export const PANELS_SIDE_SOURCE_ID = (() => {
   }
 })();
 
-/** Writes `side` to the instance's ui.prefs, optimistically: the tab has already shown it. */
+/**
+ * Writes `side` to the instance's ui.prefs, optimistically: the tab has already shown it. Until the instance takes it,
+ * it is marked as unsent in this browser, so a write that fails (offline, a dropped connection, a tab closed mid-write)
+ * is sent again when `PanelsSideSync` next connects, rather than lost to the instance's older value.
+ */
 export function sendPanelsSide(gateway: GatewayClient, side: PanelsSide): void {
+  writeUnsentPanelsSide(side);
   patchCachedUiPrefs(gateway, { [PANELS_SIDE_PREFS_KEY]: side });
+  const taken = (answer: { ok?: boolean } | undefined) => {
+    if (answer?.ok && readUnsentPanelsSide() === side) writeUnsentPanelsSide(null);
+  };
   try {
     void gateway
       .request("ui.prefs.set", { prefs: { [PANELS_SIDE_PREFS_KEY]: side }, sourceId: PANELS_SIDE_SOURCE_ID })
-      .catch(() => {});
+      .then(taken, () => {});
   } catch {
-    /* not connected: this browser keeps it until the instance is back */
+    /* not connected: sent when the instance is back */
   }
 }
 
