@@ -82,7 +82,11 @@ function sameAuthority(a: URL, b: URL, protocol: string): boolean {
 
 /**
  * The content address as an origin, or undefined when none is set or the one
- * set is not usable: not an http(s) origin, or the UI's own host.
+ * set is not usable: not an http(s) origin, the UI's own host, or set on an
+ * instance that does not know its own public address. Without that address
+ * the two hosts cannot be told apart, and a content address that turned out
+ * to be the UI's host would serve pages unsandboxed on the origin whose
+ * storage holds the operator's key.
  */
 export function resolveContentOrigin(
   env: NodeJS.ProcessEnv = process.env,
@@ -99,7 +103,11 @@ export function resolveContentOrigin(
   }
   const content = new URL(parsed.url);
   const publicOrigin = readPublicOrigin();
-  if (publicOrigin && sameAuthority(new URL(publicOrigin), content, content.protocol)) {
+  if (!publicOrigin) {
+    warnOnce(raw, "the instance has no public address (PLAYER_ONE_PUBLIC_URL) to tell the UI's host from it");
+    return undefined;
+  }
+  if (sameAuthority(new URL(publicOrigin), content, content.protocol)) {
     warnOnce(raw, "it is the instance's own public address, where the UI is");
     return undefined;
   }
@@ -153,20 +161,48 @@ export function contentOriginLocation(origin: string, requestUrl: string | undef
   return `${origin}${url.pathname}${url.search}`;
 }
 
+/** One media type with optional parameters, and nothing else: a comma would be a second type. */
+const SINGLE_MEDIA_TYPE = /^\s*([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)\s*(?:;[^,]*)?$/i;
+
+const INERT_TYPE_PREFIXES = ["image/", "audio/", "video/", "font/"];
+
+/** Types a browser never runs script in when it opens them (with `nosniff`, which every response carries). */
+const INERT_TYPES = new Set([
+  "application/pdf",
+  "application/json",
+  "application/octet-stream",
+  "application/zip",
+  "application/gzip",
+  "application/wasm",
+  "text/plain",
+  "text/csv",
+  "text/markdown",
+  "text/css",
+  "text/javascript",
+  "application/javascript",
+]);
+
 /**
- * Whether a response of this type is a document a browser runs script in when
- * it is opened: HTML, and every XML type (SVG, XHTML, and plain XML, which runs
- * XHTML-namespaced script). Pictures, media, PDF, text, JSON, scripts and
- * styles are not: with `nosniff` they are never read as a page.
+ * Whether a response of this type may be opened as a page that runs script.
+ * Decided by what is known to be inert, never by what is known to be a page:
+ * a `serve_file` type is the agent's own string, and a browser reads
+ * `text/plain, text/html` as HTML. So only one well-formed type from the inert
+ * list (pictures other than SVG, sound, video, fonts, PDF, text, JSON, scripts,
+ * styles, downloads) is inert; HTML, every XML type, anything unknown and
+ * anything malformed may run as a page.
  */
-export function isScriptableDocumentType(contentType: string): boolean {
-  const type = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
-  return type === "text/html" || type === "text/xml" || type === "application/xml" || type.endsWith("+xml");
+export function mayRunAsPage(contentType: string): boolean {
+  const match = SINGLE_MEDIA_TYPE.exec(contentType);
+  const essence = match?.[1]?.toLowerCase();
+  if (!essence || essence.includes("xml")) {
+    return true;
+  }
+  return !(INERT_TYPES.has(essence) || INERT_TYPE_PREFIXES.some((prefix) => essence.startsWith(prefix)));
 }
 
 /** The sandbox header for an agent-made document under this delivery, when it needs one. */
 export function hostedDocumentPolicy(delivery: HostedDelivery, contentType: string): Record<string, string> {
-  return delivery.kind === "sandboxed" && isScriptableDocumentType(contentType)
+  return delivery.kind === "sandboxed" && mayRunAsPage(contentType)
     ? { "Content-Security-Policy": HOSTED_DOCUMENT_SANDBOX_CSP }
     : {};
 }

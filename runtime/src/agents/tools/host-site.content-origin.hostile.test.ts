@@ -103,11 +103,16 @@ function ask(
 async function serveInline(
   name: string,
   body: string,
-  opts: { disposition?: "inline" | "attachment" } = {},
+  opts: { disposition?: "inline" | "attachment"; contentType?: string } = {},
 ): Promise<string> {
   const file = path.join(root, "served", name);
   await fs.writeFile(file, body, "utf-8");
-  const entry = serveFilePath(file, { filename: name, disposition: opts.disposition ?? "inline", servedFor: "test" });
+  const entry = serveFilePath(file, {
+    filename: name,
+    disposition: opts.disposition ?? "inline",
+    servedFor: "test",
+    ...(opts.contentType === undefined ? {} : { contentType: opts.contentType }),
+  });
   served.push(entry.token);
   return entry.token;
 }
@@ -280,6 +285,29 @@ describe("with a content address, a hosted site lives on the content host only",
     const saved = await ask(UI_HOST, `/__files__/${download}`);
     expect(saved.status).toBe(200);
     expect(saved.headers["content-disposition"]).toMatch(/^attachment;/);
+    // The content host carries pages only: not a picture, not a download (a backup part is one).
+    for (const token of [png, download]) {
+      expect((await ask(CONTENT_HOST, `/__files__/${token}`)).status, token).toBe(404);
+    }
+  });
+
+  it("sends a serve there whatever type the agent names for it, unless the type is known to be inert", async () => {
+    for (const contentType of [
+      "text/plain, text/html",
+      "image/png,text/html",
+      "TEXT/HTML",
+      "application/x-unknown",
+      "text/xml",
+    ]) {
+      const token = await serveInline("page.txt", "<script>alert(1)</script>", { contentType });
+      const res = await ask(UI_HOST, `/__files__/${token}`);
+      expect(res.status, contentType).toBe(307);
+      expect(res.body, contentType).not.toContain("<script");
+    }
+    const inert = await serveInline("notes.txt", "<script>alert(1)</script>", {
+      contentType: "text/plain; charset=utf-8",
+    });
+    expect((await ask(UI_HOST, `/__files__/${inert}`)).status).toBe(200);
   });
 });
 
@@ -313,6 +341,15 @@ describe("with no content address, a hosted page is sandboxed to an opaque origi
     );
     expect((await ask(UI_HOST, `/__files__/${png}`)).headers["content-security-policy"]).toBeUndefined();
     expect((await ask(UI_HOST, `/__files__/${download}`)).headers["content-security-policy"]).toBeUndefined();
+  });
+
+  it("sandboxes a serve whatever type the agent names for it, unless the type is known to be inert", async () => {
+    for (const contentType of ["text/plain, text/html", "image/png,text/html", "application/x-unknown"]) {
+      const token = await serveInline("page.txt", "<script>alert(1)</script>", { contentType });
+      const res = await ask(UI_HOST, `/__files__/${token}`);
+      expect(res.status, contentType).toBe(200);
+      expect(res.headers["content-security-policy"], contentType).toBe(HOSTED_DOCUMENT_SANDBOX_CSP);
+    }
   });
 
   it("lets the sandboxed page's shim post: the browser's check is answered, and the post needs the token", async () => {

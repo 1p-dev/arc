@@ -36,6 +36,7 @@ import {
 } from "@/lib/workspace-link";
 import { workspaceLinkIcon, workspaceLinkRoute } from "@/lib/workspace-link-kind";
 import { isHostedSitePath, sitePathOf, workspaceFileTargetOf } from "@/lib/site-link";
+import { chatEmbedSandbox } from "@/lib/chat-embed-sandbox";
 
 const mediaSanitizeSchema = {
   ...defaultSchema,
@@ -1143,7 +1144,8 @@ const MarkdownTextInner = ({
         iframe: ({ node: _node, style, ...props }: ComponentPropsWithoutRef<"iframe"> & { node?: unknown }) => (
           <iframe
             {...props}
-            sandbox="allow-scripts allow-same-origin"
+            // An embed served from this site never keeps its origin, whose storage holds the device's key (#61).
+            sandbox={chatEmbedSandbox(props.src, siteOrigins, typeof window === "undefined" ? "http://localhost/" : window.location.href)}
             loading="lazy"
             className="not-prose my-2 w-full rounded-lg border border-border"
             // Apply the embed's own style first, then force our containment

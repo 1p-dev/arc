@@ -13,7 +13,7 @@ import {
   hostedDeliveryFor,
   hostedDocumentPolicy,
   isContentHostRequest,
-  isScriptableDocumentType,
+  mayRunAsPage,
   resetContentOriginWarningForTests,
   resolveContentOrigin,
   setContentHostHandler,
@@ -22,7 +22,7 @@ import {
 const CONTENT = "https://a1b2c3d4e5f6.us1.1p-ugc.link";
 const env = (value: string | undefined, extra: Record<string, string> = {}) =>
   ({ ...(value === undefined ? {} : { [CONTENT_URL_ENV_NAME]: value }), ...extra }) as NodeJS.ProcessEnv;
-const noPublic = () => undefined;
+const tenantPublic = () => "https://tenant.example";
 const asked = (host: string | undefined) => ({ headers: host === undefined ? {} : { host } });
 
 afterEach(() => {
@@ -32,8 +32,8 @@ afterEach(() => {
 
 describe("the content address", () => {
   it("is the origin the environment names, without a trailing slash", () => {
-    expect(resolveContentOrigin(env(`${CONTENT}/`), noPublic)).toBe(CONTENT);
-    expect(resolveContentOrigin(env(" http://localhost:18789 "), noPublic)).toBe("http://localhost:18789");
+    expect(resolveContentOrigin(env(`${CONTENT}/`), tenantPublic)).toBe(CONTENT);
+    expect(resolveContentOrigin(env(" http://localhost:18789 "), tenantPublic)).toBe("http://localhost:18789");
   });
 
   it("is absent when unset, and when what is set is not a usable origin", () => {
@@ -49,7 +49,7 @@ describe("the content address", () => {
       "http://0.0.0.0:18789",
       "javascript:alert(1)",
     ]) {
-      expect(resolveContentOrigin(env(value), noPublic), String(value)).toBeUndefined();
+      expect(resolveContentOrigin(env(value), tenantPublic), String(value)).toBeUndefined();
     }
   });
 
@@ -67,6 +67,10 @@ describe("the content address", () => {
     }
     expect(resolveContentOrigin(env(CONTENT, { PLAYER_ONE_PUBLIC_URL: CONTENT }))).toBeUndefined();
     expect(resolveContentOrigin(env(CONTENT), () => "https://a1b2c3d4e5f6.us1.1p.dev")).toBe(CONTENT);
+  });
+
+  it("is absent on an instance that does not know its own public address, which could not tell the UI's host from it", () => {
+    expect(resolveContentOrigin(env(CONTENT), () => undefined)).toBeUndefined();
   });
 });
 
@@ -122,30 +126,48 @@ describe("delivering an agent-made page", () => {
     expect(hostedDocumentPolicy({ kind: "sandboxed" }, "image/png")).toEqual({});
   });
 
-  it("treats HTML and every XML type as a document that runs script, and media, PDF, text and scripts as not", () => {
+  it("treats only one well-formed type from the inert list as inert: pictures, media, PDF, text, JSON, scripts, styles, downloads", () => {
+    for (const type of [
+      "image/png",
+      "IMAGE/JPEG",
+      "image/webp; q=1",
+      "audio/mpeg",
+      "video/mp4",
+      "font/woff2",
+      "application/pdf",
+      "text/plain; charset=utf-8",
+      "application/json",
+      "text/javascript",
+      "text/css",
+      "application/octet-stream",
+    ]) {
+      expect(mayRunAsPage(type), type).toBe(false);
+    }
+  });
+
+  it("treats HTML, every XML type, and anything unknown, empty or malformed as a page (the agent picks a serve's type)", () => {
     for (const type of [
       "text/html",
       "TEXT/HTML; charset=utf-8",
+      " text/html ",
       "image/svg+xml",
       "application/xhtml+xml",
       "text/xml",
       "application/xml",
       "application/rss+xml",
-    ]) {
-      expect(isScriptableDocumentType(type), type).toBe(true);
-    }
-    for (const type of [
-      "image/png",
-      "application/pdf",
-      "text/plain",
-      "application/json",
-      "text/javascript",
-      "text/css",
-      "video/mp4",
-      "application/octet-stream",
+      "application/xml-dtd",
+      // A browser takes the last of several types: this one is read as HTML.
+      "text/plain, text/html",
+      "image/png,text/html",
+      "text/plain; x=1, text/html",
+      "multipart/x-mixed-replace; boundary=x",
+      "application/x-unknown",
+      "text/html\u0000",
+      "text",
       "",
+      "/",
     ]) {
-      expect(isScriptableDocumentType(type), type).toBe(false);
+      expect(mayRunAsPage(type), JSON.stringify(type)).toBe(true);
     }
   });
 });

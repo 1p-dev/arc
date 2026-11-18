@@ -22,7 +22,7 @@ import {
   contentOriginLocation,
   hostedDeliveryFor,
   hostedDocumentPolicy,
-  isScriptableDocumentType,
+  mayRunAsPage,
 } from "../../gateway/content-origin.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
 import {
@@ -627,13 +627,21 @@ export async function serveFileHttpHandler(req: any, res: any) {
     return;
   }
 
-  // A page served inline (HTML, SVG, XML) is the agent's script: it goes to
-  // the content host, or is sandboxed here. Pictures, media, PDFs and every
-  // download are served as before, on whichever host was asked.
-  const inlinePage = entry.disposition === "inline" && isScriptableDocumentType(entry.contentType);
+  // A file served inline whose type is not known to be inert (HTML, SVG, any
+  // XML, anything unknown or malformed: the type may be the agent's own
+  // string) may run as a page, so it goes to the content host, or is
+  // sandboxed here. Pictures, media, PDFs and every download are served as
+  // before on the UI's host, and never on the content host, which carries
+  // pages only.
+  const inlinePage = entry.disposition === "inline" && mayRunAsPage(entry.contentType);
   if (inlinePage && delivery.kind === "redirect") {
     res.writeHead(307, { Location: contentOriginLocation(delivery.origin, req.url), "Cache-Control": "no-store" });
     res.end();
+    return;
+  }
+  if (!inlinePage && delivery.kind === "own-origin") {
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("File not found or expired");
     return;
   }
 

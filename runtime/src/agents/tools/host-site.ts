@@ -1311,7 +1311,8 @@ export const HOSTED_SANDBOX_NOTE =
   "This install serves hosted pages sandboxed, because it has no separate content address: scripts, forms, " +
   "pop-ups, fetches of the site's own files and PlayerOne posts work, but the page has no localStorage, " +
   "sessionStorage, IndexedDB or cookies, and touching them throws. Keep state with the agent (PlayerOne.post) " +
-  "or in the workspace. The operator gets them back by giving the install a content address (PLAYER_ONE_CONTENT_URL).";
+  "or in the workspace. The operator gets them back by giving the install a content address (PLAYER_ONE_CONTENT_URL, " +
+  "beside its PLAYER_ONE_PUBLIC_URL).";
 
 export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
   const ownerSessionKey = ctx?.sessionKey;
