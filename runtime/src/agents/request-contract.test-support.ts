@@ -4,7 +4,7 @@
 // treats as final.
 
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import type { Api, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
+import type { Api, Context, Model, ProviderStreamOptions, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, beforeAll, beforeEach } from "vitest";
 import type { ModelHandle } from "../../test/helpers/models.js";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
@@ -147,10 +147,7 @@ export async function providerTest(handle: ModelHandle): Promise<void> {
 }
 
 /** A proxied request: the protocol proxy's fixed transport for the row's API, with the caller's own options. */
-export async function proxied(
-  handle: ModelHandle,
-  options?: { temperature?: number; maxTokens?: number },
-): Promise<void> {
+export async function proxied(handle: ModelHandle, options?: Omit<ProviderStreamOptions, "apiKey">): Promise<void> {
   const model = modelOf(handle);
   const transport = getBuiltInApiProvider(model.api);
   if (!transport) {

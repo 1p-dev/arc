@@ -13,6 +13,7 @@
 import type { CuratedModel, EffortSpec } from "./catalogue-format.js";
 import { isEffortAdjustable } from "./effort-ladder.js";
 import {
+  GOOGLE_THINKING_LEVEL_PATH,
   holdRequest,
   OPENAI_EFFORT_PATHS,
   type RequestContract,
@@ -37,6 +38,18 @@ function effortViolations(spec: EffortSpec, request: Json): string[] {
     }
   }
   return found;
+}
+
+function googleThinkingViolations(spec: EffortSpec, request: Json): string[] {
+  const value = valueAt(request, GOOGLE_THINKING_LEVEL_PATH);
+  if (typeof value !== "string" || value === "THINKING_LEVEL_UNSPECIFIED" || !isEffortAdjustable(spec)) {
+    return [];
+  }
+  return value === value.toUpperCase() && rowListsWireEffort(spec, value.toLowerCase())
+    ? []
+    : [
+        `thinkingLevel ${JSON.stringify(value)}, which is not one of the row's levels (${spec.levels.join(", ")}) as Google spells it`,
+      ];
 }
 
 /** An adaptive Claude row's thinking, as its shaper writes it (agents/pi-embedded-runner/anthropic-request-shape.ts). */
@@ -66,7 +79,12 @@ export function requestViolations(contract: RequestContract, request: unknown): 
   if (!wire || !isJsonObject(request)) {
     return [];
   }
-  const found = wire.openAiEffort ? effortViolations(contract.effort, request) : [];
+  const found =
+    wire.effort === "openai"
+      ? effortViolations(contract.effort, request)
+      : wire.effort === "google"
+        ? googleThinkingViolations(contract.effort, request)
+        : [];
   if (contract.api === "anthropic-messages" && contract.adaptiveThinking) {
     found.push(...adaptiveThinkingViolations(contract, request));
   }
@@ -120,7 +138,14 @@ function worstCaseRequests(api: string): Json[] {
     setAt(base, path, UNBOUNDED_OUTPUT);
   }
   wire.toolChoice?.force(base);
-  if (!wire.openAiEffort) {
+  if (wire.effort === "google") {
+    // Each level Google spells, and the proxy's lowercase word as it used to send it.
+    return ["MINIMAL", "LOW", "MEDIUM", "HIGH", "medium"].map((thinkingLevel) => ({
+      ...base,
+      config: { ...(base.config as Json), thinkingConfig: { includeThoughts: true, thinkingLevel } },
+    }));
+  }
+  if (wire.effort !== "openai") {
     return [base];
   }
   return WIRE_EFFORTS.flatMap((effort) => [

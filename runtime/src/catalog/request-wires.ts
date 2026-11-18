@@ -53,8 +53,13 @@ export function setAt(request: Json, path: Path, value: unknown): void {
 
 /** How one wire carries the fields the contract holds. */
 export interface Wire {
-  /** The effort is OpenAI's `reasoning_effort` or `reasoning.effort`. */
-  openAiEffort: boolean;
+  /**
+   * How the wire carries a reasoning effort the contract holds: OpenAI's
+   * `reasoning_effort` or `reasoning.effort`, or Google's
+   * `config.thinkingConfig.thinkingLevel`. Absent: the wire's shaper writes
+   * effort from the row (Anthropic, Bedrock) or the stream does (Ollama's `think`).
+   */
+  effort?: "openai" | "google";
   /** Where each refusable parameter sits; a parameter with no place here is never sent on this wire. */
   params: Partial<Record<RefusableRequestParam, readonly Path[]>>;
   /** Where the output cap sits. */
@@ -83,7 +88,7 @@ const OPENAI_TOOL_CHOICE: NonNullable<Wire["toolChoice"]> = {
 };
 
 const OPENAI_RESPONSES: Wire = {
-  openAiEffort: true,
+  effort: "openai",
   params: {
     temperature: top("temperature"),
     top_p: top("top_p"),
@@ -101,7 +106,7 @@ const OPENAI_RESPONSES: Wire = {
  */
 const WIRES: Readonly<Record<CuratedModelApi | "azure-openai-responses", Wire>> = {
   "openai-completions": {
-    openAiEffort: true,
+    effort: "openai",
     params: {
       temperature: top("temperature"),
       top_p: top("top_p"),
@@ -116,7 +121,6 @@ const WIRES: Readonly<Record<CuratedModelApi | "azure-openai-responses", Wire>> 
   "openai-codex-responses": OPENAI_RESPONSES,
   "azure-openai-responses": OPENAI_RESPONSES,
   "anthropic-messages": {
-    openAiEffort: false,
     params: { temperature: top("temperature"), top_p: top("top_p"), top_k: top("top_k") },
     maxOutput: top("max_tokens"),
     toolChoice: {
@@ -131,7 +135,7 @@ const WIRES: Readonly<Record<CuratedModelApi | "azure-openai-responses", Wire>> 
     },
   },
   "google-generative-ai": {
-    openAiEffort: false,
+    effort: "google",
     params: { temperature: [["config", "temperature"]], top_p: [["config", "topP"]], top_k: [["config", "topK"]] },
     maxOutput: [["config", "maxOutputTokens"]],
     toolChoice: {
@@ -146,7 +150,6 @@ const WIRES: Readonly<Record<CuratedModelApi | "azure-openai-responses", Wire>> 
     },
   },
   "bedrock-converse-stream": {
-    openAiEffort: false,
     params: {
       temperature: [["inferenceConfig", "temperature"]],
       top_p: [["inferenceConfig", "topP"]],
@@ -166,7 +169,6 @@ const WIRES: Readonly<Record<CuratedModelApi | "azure-openai-responses", Wire>> 
   },
   // The Ollama stream (agents/ollama-stream.ts) sends no tool choice.
   ollama: {
-    openAiEffort: false,
     params: { temperature: [["options", "temperature"]], top_p: [["options", "top_p"]], top_k: [["options", "top_k"]] },
     maxOutput: [["options", "num_predict"]],
   },

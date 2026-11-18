@@ -132,7 +132,12 @@ describe("every shipped row's requests carry nothing its row says the model refu
       }
       found.push(
         ...(await violationsOf(handle, "a proxied request", () =>
-          proxied(handle, { temperature: 0.3, maxTokens: UNBOUNDED }),
+          proxied(handle, {
+            temperature: 0.3,
+            maxTokens: UNBOUNDED,
+            // A caller's effort on Google as the proxy passes it on (applyReasoningEffort).
+            ...(api === "google-generative-ai" ? { thinking: { enabled: true, level: "low" } } : {}),
+          }),
         )),
       );
     }

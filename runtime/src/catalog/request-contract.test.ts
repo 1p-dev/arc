@@ -75,6 +75,31 @@ describe("reasoning effort on the OpenAI-shaped wires", () => {
   });
 });
 
+describe("Google's thinking level", () => {
+  const GEMINI: EffortSpec = { levels: ["minimal", "medium", "high"], native: "high", default: "high" };
+  const level = (thinkingLevel: string) => ({ config: { thinkingConfig: { includeThoughts: true, thinkingLevel } } });
+
+  it("is sent in Google's spelling, the proxy's lowercase word included", () => {
+    const request = level("medium");
+    expect(holdRequest(contract("google-generative-ai", { effort: GEMINI }), request)).toEqual([
+      { field: "thinkingLevel", detail: "medium sent as MEDIUM" },
+    ]);
+    expect(request).toEqual(level("MEDIUM"));
+  });
+
+  it("is put on the row's ladder when the row does not list it", () => {
+    const request = level("LOW");
+    holdRequest(contract("google-generative-ai", { effort: GEMINI }), request);
+    expect(request).toEqual(level("MEDIUM"));
+    expect(requestViolations(contract("google-generative-ai", { effort: GEMINI }), level("LOW"))).toHaveLength(1);
+  });
+
+  it("is left as built where the row lists it, and alone on a row that takes no effort", () => {
+    expect(holdRequest(contract("google-generative-ai", { effort: GEMINI }), level("HIGH"))).toEqual([]);
+    expect(holdRequest(contract("google-generative-ai", { effort: ADAPTIVE_ONLY }), level("LOW"))).toEqual([]);
+  });
+});
+
 describe("refused parameters, wherever each wire carries them", () => {
   const refusedParams = ["temperature", "top_p", "top_k", "parallel_tool_calls", "verbosity"] as const;
 

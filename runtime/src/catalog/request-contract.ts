@@ -7,9 +7,10 @@
 //     (isEffortAdjustable); otherwise a value the row does not list is put on
 //     its ladder (clampEffortLevel), so the "none" pi-ai writes for a call with
 //     no level reaches a row that cannot switch thinking off as its lowest rung,
-//     and a proxied "medium" reaches a row of low and high as high. The
-//     Anthropic, Bedrock, Google and Ollama wires carry effort in shapes of
-//     their own, written from the row by their own shapers;
+//     and a proxied "medium" reaches a row of low and high as high. Google's
+//     thinking level is held to the ladder the same way, in Google's spelling.
+//     The Anthropic, Bedrock and Ollama wires carry effort in shapes of their
+//     own, written from the row by their own shapers;
 //   - the parameters the row says its model refuses (`refusedParams`): left out;
 //   - the output cap: no more than the row's `maxTokens`, the most the model
 //     serves on that surface;
@@ -113,6 +114,32 @@ function holdOpenAiEffort(spec: EffortSpec, r: Json, changes: ContractChange[]):
   }
 }
 
+/** Where Google's request carries its thinking level, spelt as Google's enum (`LOW`). */
+export const GOOGLE_THINKING_LEVEL_PATH: readonly string[] = ["config", "thinkingConfig", "thinkingLevel"];
+
+/**
+ * Google's thinking level, held to the row's ladder as the chat turn's Google
+ * wrapper holds it (google-stream-wrappers.ts), for every other path: pi-ai
+ * picks a level from the model id, and the protocol proxy passes the caller's
+ * word through as it came. A level the row lists is sent in Google's own
+ * spelling; one it does not list is put on its ladder; `adaptive` leaves the
+ * level to Google's own default.
+ */
+function holdGoogleThinkingLevel(spec: EffortSpec, r: Json, changes: ContractChange[]): void {
+  const value = valueAt(r, GOOGLE_THINKING_LEVEL_PATH);
+  if (typeof value !== "string" || value === "THINKING_LEVEL_UNSPECIFIED" || !isEffortAdjustable(spec)) {
+    return;
+  }
+  const level = value.toLowerCase();
+  const target = rowListsWireEffort(spec, level) ? level : clampEffortLevel(level as EffortLevel, spec);
+  const wire = target === "adaptive" ? undefined : (target === "off" ? "minimal" : target).toUpperCase();
+  if (wire === value) {
+    return;
+  }
+  setAt(r, GOOGLE_THINKING_LEVEL_PATH, wire);
+  changes.push({ field: "thinkingLevel", detail: wire ? `${value} sent as ${wire}` : `${value} left out` });
+}
+
 /** Holds a built request to the contract, in place, and says what it changed. */
 export function holdRequest(contract: RequestContract, request: unknown): ContractChange[] {
   const wire = requestWire(contract.api);
@@ -120,8 +147,10 @@ export function holdRequest(contract: RequestContract, request: unknown): Contra
     return [];
   }
   const changes: ContractChange[] = [];
-  if (wire.openAiEffort) {
+  if (wire.effort === "openai") {
     holdOpenAiEffort(contract.effort, request, changes);
+  } else if (wire.effort === "google") {
+    holdGoogleThinkingLevel(contract.effort, request, changes);
   }
   for (const param of contract.refusedParams) {
     for (const path of wire.params[param] ?? []) {
