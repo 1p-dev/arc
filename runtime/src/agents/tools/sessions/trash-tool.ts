@@ -310,7 +310,10 @@ export function createTrashTool(ctx: TrashToolContext = {}) {
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
       const turn = ctx.operatorDeviceTurn ?? { sessionKey, agentId };
       if (!turn.sessionKey?.trim() && !turn.runId?.trim() && !turn.origin) {
-        return err("operator_only", "The Trash is reached from a chat; this call names none. Nothing was read or changed.");
+        return err(
+          "operator_only",
+          "The Trash is reached from a chat; this call names none. Nothing was read or changed.",
+        );
       }
       const denial = resolveOperatorDeviceDenial(turn);
       if (denial) {

@@ -114,9 +114,8 @@ describe("a trash-purge card's Allow", () => {
     const { outcomeData } = await applyTrashPurgeRequest(card, deps);
 
     expect(outcomeData).toEqual({ deleted: 3, failed: [], left: [] });
-    expect(
-      mocks.runDeleteOp.mock.calls.map((call) => `${String(call[1])} ${String(call[2])}`).toSorted((a, b) => a.localeCompare(b)),
-    ).toEqual([`${LOOSE} permanent`, `${ROOT} permanent`]);
+    const deletes = mocks.runDeleteOp.mock.calls.map((call) => `${String(call[1])} ${String(call[2])}`);
+    expect(deletes.toSorted((a, b) => a.localeCompare(b))).toEqual([`${LOOSE} permanent`, `${ROOT} permanent`]);
     expect(inTrash(ELSEWHERE)).toBe(true);
   });
 
