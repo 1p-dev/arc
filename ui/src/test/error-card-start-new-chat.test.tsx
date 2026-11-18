@@ -71,15 +71,70 @@ describe("the transcript-corrupt card's Start a new chat", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("says so when the reset is refused", async () => {
-    state.request.mockResolvedValue({ ok: false, error: { message: "missing scope: operator.admin" } });
+  it("says the runtime's own sentence when the reset is refused, so a chat in the Trash is told to be restored first", async () => {
+    state.request.mockResolvedValue({
+      ok: false,
+      error: {
+        code: "INVALID_REQUEST",
+        message: "This chat is in the Trash. Restore the chat from the Trash first.",
+        details: { code: "chat_in_trash" },
+      },
+    });
     renderCorruptCard();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Start a new chat" }));
     });
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not start a new chat. Try again.");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("This chat is in the Trash. Restore the chat from the Trash first.");
+    expect(alert).not.toHaveTextContent("Try again");
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("passes any other refusal's sentence through as the runtime said it", async () => {
+    state.request.mockResolvedValue({ ok: false, error: { code: "INVALID_REQUEST", message: "missing scope: operator.admin" } });
+    renderCorruptCard();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start a new chat" }));
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("missing scope: operator.admin");
+  });
+
+  it("falls back to its own line when the runtime gave no sentence, or no answer", async () => {
+    state.request.mockResolvedValueOnce({ ok: false, error: { code: "UNAVAILABLE", message: "  " } });
+    renderCorruptCard();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start a new chat" }));
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not start a new chat. Try again.");
+
+    state.request.mockRejectedValueOnce(new Error("not connected"));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start a new chat" }));
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not start a new chat. Try again.");
+  });
+
+  it("clears the refusal when the reset is tried again and goes through", async () => {
+    state.request.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "This chat is in the Trash. Restore the chat from the Trash first." },
+    });
+    renderCorruptCard();
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start a new chat" }));
+    });
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    state.request.mockResolvedValueOnce({ ok: true, payload: { ok: true, key: "agent:main:aa:chat-1" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start a new chat" }));
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

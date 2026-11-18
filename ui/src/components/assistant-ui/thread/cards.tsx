@@ -577,6 +577,9 @@ function stripLeadingWarningEmoji(text: string): string {
   return text.slice(i);
 }
 
+/** The line under "Start a new chat" when the runtime gave no sentence of its own: it did not answer, or refused without a reason. */
+const RESET_FAILED_LINE = "Could not start a new chat. Try again.";
+
 const ErrorBubbleCard = ({
   message,
   model,
@@ -593,7 +596,9 @@ const ErrorBubbleCard = ({
   const sendRef = useChatModelSendRef();
   const sessionKeyRef = useChatModelSessionKeyRef();
   const gateway = useGateway();
-  const [resetFailed, setResetFailed] = useState(false);
+  // What the card says when the reset did not happen: the runtime's own sentence for a refusal (a chat in the Trash
+  // is told to be restored first), or the card's general line when nothing was answered.
+  const [resetProblem, setResetProblem] = useState<string | null>(null);
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
   // Each switch target's account kind ("API", "Subscription" or "Included"),
   // so an escape from a failed model never lands on an API key unseen.
@@ -679,12 +684,12 @@ const ErrorBubbleCard = ({
   const startNewChat = () => {
     const key = sessionKeyRef.current;
     if (!key) return;
-    setResetFailed(false);
+    setResetProblem(null);
     gateway.request("sessions.reset", { key, reason: "reset" }).then(
       (res) => {
-        if (!res.ok) setResetFailed(true);
+        if (!res.ok) setResetProblem(res.error?.message?.trim() || RESET_FAILED_LINE);
       },
-      () => setResetFailed(true),
+      () => setResetProblem(RESET_FAILED_LINE),
     );
   };
 
@@ -806,9 +811,9 @@ const ErrorBubbleCard = ({
               >
                 Start a new chat
               </button>
-              {resetFailed && (
+              {resetProblem && (
                 <p role="alert" className="mt-1 text-[11px] text-destructive">
-                  Could not start a new chat. Try again.
+                  {resetProblem}
                 </p>
               )}
             </div>
