@@ -415,6 +415,11 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
       return [...readPassOnOffItemIds(projectId, itemType)];
     },
 
+    async listNamedOnly(projectId, itemType) {
+      const { readNamedOnlyItemIds } = await import("../projects/knowledge-inheritance.js");
+      return [...readNamedOnlyItemIds(projectId, itemType)];
+    },
+
     async updateInheritance(input) {
       const [{ updateKnowledgeInheritance }, { projectDirectSourceAccess }] = await Promise.all([
         import("../projects/knowledge-inheritance-update.js"),

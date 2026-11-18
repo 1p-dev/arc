@@ -358,6 +358,8 @@ export type ProjectsBackupState = {
     itemId: string;
     passOn: boolean;
     inheritedAccess: "use" | "none" | null;
+    /** Absent in snapshots made before the setting existed: automatic. */
+    searchMode?: "named" | null;
     updatedAt: string;
   }>;
 };

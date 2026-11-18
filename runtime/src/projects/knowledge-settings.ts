@@ -23,6 +23,8 @@ export type KnowledgeSettingRow = {
   itemId: string;
   passOn: boolean;
   inheritedAccess: "use" | "none" | null;
+  /** `named`: connected, but searched only when a call names it. Absent or null: searched automatically. */
+  searchMode?: "named" | null;
   updatedAt: string;
 };
 
@@ -32,6 +34,7 @@ type Row = {
   item_id: string;
   pass_on: number;
   inherited_access: string | null;
+  search_mode: string | null;
   updated_at: string;
 };
 
@@ -43,6 +46,10 @@ function parseItemType(value: string): KnowledgeItemType | null {
 
 function parseInheritedAccess(value: string | null): "use" | "none" | null {
   return value === "use" || value === "none" ? value : null;
+}
+
+function parseSearchMode(value: string | null | undefined): "named" | null {
+  return value === "named" ? "named" : null;
 }
 
 /** Settings for these projects, keyed by project id and then item id. */
@@ -58,15 +65,18 @@ export function readKnowledgeSettings(
   const placeholders = projectIds.map(() => "?").join(", ");
   const rows = db
     .prepare(
-      `SELECT project_id, item_id, pass_on, inherited_access FROM project_knowledge_settings
+      `SELECT project_id, item_id, pass_on, inherited_access, search_mode FROM project_knowledge_settings
         WHERE item_type = ? AND project_id IN (${placeholders})`,
     )
-    .all(itemType, ...projectIds) as Array<Pick<Row, "project_id" | "item_id" | "pass_on" | "inherited_access">>;
+    .all(itemType, ...projectIds) as Array<
+    Pick<Row, "project_id" | "item_id" | "pass_on" | "inherited_access" | "search_mode">
+  >;
   for (const row of rows) {
     const settings = out.get(row.project_id) ?? new Map<string, KnowledgeSetting>();
     settings.set(row.item_id, {
       passOn: row.pass_on !== 0,
       inheritedAccess: parseInheritedAccess(row.inherited_access),
+      ...(parseSearchMode(row.search_mode) ? { searchMode: "named" as const } : {}),
     });
     out.set(row.project_id, settings);
   }
@@ -123,16 +133,20 @@ export function setKnowledgeSetting(input: {
   itemId: string;
   passOn?: boolean;
   inheritedAccess?: "use" | "none" | null;
+  /** `named` keeps the item connected but out of automatic search; null returns it to automatic. */
+  searchMode?: "named" | null;
 }): KnowledgeSetting {
   const db = getPlayerOneDb();
   const defaults = knowledgeSettingDefaults(db, input.projectId, input.itemType, input.itemId);
   const current =
     readKnowledgeSettings(db, [input.projectId], input.itemType).get(input.projectId)?.get(input.itemId) ?? defaults;
+  const searchMode = input.searchMode === undefined ? (current.searchMode ?? null) : input.searchMode;
   const next: KnowledgeSetting = {
     passOn: input.passOn ?? current.passOn,
     inheritedAccess: input.inheritedAccess === undefined ? current.inheritedAccess : input.inheritedAccess,
+    ...(searchMode === "named" ? { searchMode } : {}),
   };
-  if (next.passOn === defaults.passOn && next.inheritedAccess === null) {
+  if (next.passOn === defaults.passOn && next.inheritedAccess === null && !next.searchMode) {
     db.prepare("DELETE FROM project_knowledge_settings WHERE project_id = ? AND item_type = ? AND item_id = ?").run(
       input.projectId,
       input.itemType,
@@ -141,11 +155,12 @@ export function setKnowledgeSetting(input: {
     return next;
   }
   db.prepare(
-    `INSERT INTO project_knowledge_settings (project_id, item_type, item_id, pass_on, inherited_access, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO project_knowledge_settings (project_id, item_type, item_id, pass_on, inherited_access, search_mode, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(project_id, item_type, item_id) DO UPDATE SET
        pass_on = excluded.pass_on,
        inherited_access = excluded.inherited_access,
+       search_mode = excluded.search_mode,
        updated_at = excluded.updated_at`,
   ).run(
     input.projectId,
@@ -153,6 +168,7 @@ export function setKnowledgeSetting(input: {
     input.itemId,
     next.passOn ? 1 : 0,
     next.inheritedAccess,
+    next.searchMode ?? null,
     new Date().toISOString(),
   );
   return next;
@@ -171,7 +187,7 @@ export function deleteKnowledgeSettingsForItem(itemType: KnowledgeItemType, item
 export function exportKnowledgeSettings(db: DatabaseSync = getPlayerOneDb()): KnowledgeSettingRow[] {
   const rows = db
     .prepare(
-      `SELECT project_id, item_type, item_id, pass_on, inherited_access, updated_at
+      `SELECT project_id, item_type, item_id, pass_on, inherited_access, search_mode, updated_at
          FROM project_knowledge_settings
         ORDER BY project_id, item_type, item_id`,
     )
@@ -186,6 +202,7 @@ export function exportKnowledgeSettings(db: DatabaseSync = getPlayerOneDb()): Kn
             itemId: row.item_id,
             passOn: row.pass_on !== 0,
             inheritedAccess: parseInheritedAccess(row.inherited_access),
+            ...(parseSearchMode(row.search_mode) ? { searchMode: "named" as const } : {}),
             updatedAt: row.updated_at,
           },
         ]
@@ -202,14 +219,23 @@ export function exportKnowledgeSettings(db: DatabaseSync = getPlayerOneDb()): Kn
  */
 export function insertKnowledgeSettings(db: DatabaseSync, rows: readonly KnowledgeSettingRow[]): void {
   const insert = db.prepare(
-    `INSERT INTO project_knowledge_settings (project_id, item_type, item_id, pass_on, inherited_access, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO project_knowledge_settings (project_id, item_type, item_id, pass_on, inherited_access, search_mode, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(project_id, item_type, item_id) DO UPDATE SET
        pass_on = excluded.pass_on,
        inherited_access = excluded.inherited_access,
+       search_mode = excluded.search_mode,
        updated_at = excluded.updated_at`,
   );
   for (const row of rows) {
-    insert.run(row.projectId, row.itemType, row.itemId, row.passOn ? 1 : 0, row.inheritedAccess, row.updatedAt);
+    insert.run(
+      row.projectId,
+      row.itemType,
+      row.itemId,
+      row.passOn ? 1 : 0,
+      row.inheritedAccess,
+      parseSearchMode(row.searchMode),
+      row.updatedAt,
+    );
   }
 }

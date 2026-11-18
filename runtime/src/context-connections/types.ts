@@ -102,6 +102,8 @@ export type ContextConnectionMemoryItem = {
   fromProject?: ContextConnectionFromProject;
   /** Present only when the project has sub-projects: whether it passes the Space on. */
   passOn?: boolean;
+  /** On a connected row: `auto`, searched on every call, or `named`, only when a call names it. */
+  searchMode?: "auto" | "named";
 };
 
 export type ContextConnectionWorkspaceItem = {
@@ -123,6 +125,8 @@ export type ContextConnectionWorkspaceItem = {
   fromProject?: ContextConnectionFromProject;
   /** Present only when the project has sub-projects: whether it passes the Workspace on. */
   passOn?: boolean;
+  /** On a connected row: `auto`, searched on every call, or `named`, only when a call names it. */
+  searchMode?: "auto" | "named";
 };
 
 export type ContextConnectionSourceItem = {
@@ -138,6 +142,8 @@ export type ContextConnectionSourceItem = {
   fromProject?: ContextConnectionFromProject;
   /** Present only when the project has sub-projects: whether it passes the source on. */
   passOn?: boolean;
+  /** On a connected row: `auto`, searched on every call, or `named`, only when a call names it. */
+  searchMode?: "auto" | "named";
   /** Whether the source's Fold project still exists, as the availability sweep
    *  last found it. `missing` is not connectable and is skipped by search;
    *  `unreachable` means the endpoint could not be asked (#700). */
@@ -334,6 +340,8 @@ export type ContextConnectionsInheritanceUpdateInput = {
   passOn?: boolean;
   /** What this project takes of an inherited item; `manage` follows the level above. */
   access?: "use" | "manage" | "none";
+  /** `named`: connected, but searched only when a call names it; `auto`: searched automatically. */
+  searchMode?: "auto" | "named";
 };
 
 export type ContextConnectionsInheritanceUpdateResult = {
@@ -342,6 +350,8 @@ export type ContextConnectionsInheritanceUpdateResult = {
   itemType: "memory" | "workspace" | "source";
   itemId: string;
   passOn: boolean;
+  /** How this project's searches use the item after the change. */
+  searchMode: "auto" | "named";
   /** The inherited access after the change; null when the item does not reach the project from above. */
   access: "use" | "manage" | "none" | null;
   /** The project and every project below it. */

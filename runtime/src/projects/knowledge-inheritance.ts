@@ -118,6 +118,27 @@ export function resolveInheritedAccess(
  * The items whose pass-on switch is off at this project: those it stored off,
  * and its own default Workspace unless it stored that on.
  */
+/**
+ * The items this project reaches that are set to be searched only when named,
+ * by this project or by any level above it. Nothing set anywhere means
+ * automatic, which is every connection made before the setting existed. Only
+ * the search reads this; access and saves never do.
+ */
+export function readNamedOnlyItemIds(projectId: string, itemType: KnowledgeItemType): Set<string> {
+  const db = getPlayerOneDb();
+  const levels = [projectId, ...listProjectAncestors(projectId).map((level) => level.id)];
+  const settings = readKnowledgeSettings(db, levels, itemType);
+  const decided = new Map<string, boolean>();
+  for (const level of levels) {
+    for (const [itemId, setting] of settings.get(level) ?? []) {
+      if (!decided.has(itemId) && setting.searchMode === "named") {
+        decided.set(itemId, true);
+      }
+    }
+  }
+  return new Set(decided.keys());
+}
+
 export function readPassOnOffItemIds(projectId: string, itemType: KnowledgeItemType): Set<string> {
   const db = getPlayerOneDb();
   const settings = readKnowledgeSettings(db, [projectId], itemType).get(projectId);

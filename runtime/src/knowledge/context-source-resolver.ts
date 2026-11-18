@@ -122,6 +122,12 @@ export type ContextSourceProvenance = {
 
 export type EffectiveContextSources = {
   allowedSourceIds: string[];
+  /**
+   * Automatic selection only: sources this call could reach but left out
+   * because their connection is set to be searched only when named. Each is
+   * still searchable by naming it in `sources`.
+   */
+  namedOnlySourceIds?: string[];
   provenance: Record<string, ContextSourceProvenance>;
   rejected: ContextSourceRejection[];
   usableDynamicSource: boolean;
@@ -140,6 +146,18 @@ export type EffectiveContextSources = {
 export type EffectiveContextProjectScope = {
   projectId: string;
   projectSources: readonly ProjectContextSourceBinding[];
+  /**
+   * Connections set to be searched only when named (`search_mode = 'named'` in
+   * `project_knowledge_settings`, on this project or a level above), keyed as
+   * each kind is: Memory Space slug, Workspace id, standalone source id. They
+   * stay reachable to an explicit `sources` call; only the automatic fan-out
+   * leaves them out. Absent means none.
+   */
+  namedOnly?: {
+    memories: ReadonlySet<string>;
+    workspaces: ReadonlySet<string>;
+    sources: ReadonlySet<string>;
+  };
 };
 
 export type ResolveEffectiveContextSourcesInput = {
@@ -267,8 +285,13 @@ function managementProvenance(source: ContextSourcePolicySource): "management_ca
  * binding is depth 0 and the order is exactly what it always was.
  */
 function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string[] {
-  const connected = input.projectScope?.projectSources ?? [];
+  const named = input.projectScope?.namedOnly;
+  const connected = (input.projectScope?.projectSources ?? []).filter(
+    (binding) => !named?.sources.has(binding.sourceId),
+  );
   const memories = input.memoryBindings
+    // The caller's own Space is never set aside: it is searched on every call.
+    .filter((binding) => memoryBindingOwnedByCaller(binding) || !named?.memories.has(binding.memoryId))
     .filter((binding) => binding.searchAccess && memoryBindingInAutomaticScope(binding))
     .toSorted(
       (left, right) =>
@@ -277,6 +300,7 @@ function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string
         left.sourceId.localeCompare(right.sourceId),
     );
   const workspaces = input.workspaceBindings
+    .filter((binding) => binding.owner || !named?.workspaces.has(binding.workspaceId))
     .filter((binding) => binding.readAccess)
     .toSorted(
       (left, right) =>
@@ -299,6 +323,46 @@ function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string
       ...workspaces.filter((binding) => (binding.inheritedDepth ?? 0) === depth).map((binding) => binding.sourceId),
     ]),
   );
+}
+
+/**
+ * The sources an automatic call left out only because their connection is set
+ * to be searched when named: each one that a named call would reach, and that
+ * the automatic set does not already hold through another path.
+ */
+function namedOnlySourceIds(input: ResolveEffectiveContextSourcesInput, allowed: readonly string[]): string[] {
+  const named = input.projectScope?.namedOnly;
+  if (!named) {
+    return [];
+  }
+  const searched = new Set(allowed);
+  const out: string[] = [];
+  for (const binding of input.projectScope?.projectSources ?? []) {
+    if (named.sources.has(binding.sourceId)) {
+      out.push(binding.sourceId);
+    }
+  }
+  for (const binding of input.memoryBindings) {
+    if (
+      named.memories.has(binding.memoryId) &&
+      !memoryBindingOwnedByCaller(binding) &&
+      binding.readAccess &&
+      (binding.projectRelation !== null || binding.global)
+    ) {
+      out.push(binding.sourceId);
+    }
+  }
+  for (const binding of input.workspaceBindings) {
+    if (
+      named.workspaces.has(binding.workspaceId) &&
+      !binding.owner &&
+      binding.readAccess &&
+      (binding.projectRelation !== null || binding.global)
+    ) {
+      out.push(binding.sourceId);
+    }
+  }
+  return uniqueInOrder(out).filter((sourceId) => !searched.has(sourceId));
 }
 
 function projectSourceBinding(
@@ -481,6 +545,7 @@ export function resolveEffectiveContextSources(input: ResolveEffectiveContextSou
 
   return {
     allowedSourceIds,
+    ...(input.selection.kind === "automatic" ? { namedOnlySourceIds: namedOnlySourceIds(input, allowedSourceIds) } : {}),
     provenance,
     rejected,
     usableDynamicSource: allowedSourceIds.length > 0,

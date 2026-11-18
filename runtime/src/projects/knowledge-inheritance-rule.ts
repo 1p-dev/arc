@@ -29,6 +29,13 @@ export type KnowledgeSetting = {
   passOn: boolean;
   /** This project's cap on the item it inherits. Null follows the level above. */
   inheritedAccess: "use" | "none" | null;
+  /**
+   * `named`: the item stays connected and reachable, but `context_search`
+   * searches it only when a call names it in `sources`. Null or absent: it is
+   * searched automatically, as every connection always was. Search only;
+   * access and saves are unchanged.
+   */
+  searchMode?: "named" | null;
 };
 
 /** One level of the tree, as the rule reads it. */

@@ -43,4 +43,12 @@ export function ensureProjectParentsSchema(db: DatabaseSync): void {
       PRIMARY KEY (project_id, item_type, item_id)
     )
   `);
+  // A connection kept out of automatic search: `named` means context_search
+  // reaches the item only when a call names it. NULL is automatic, so every
+  // existing row keeps its behaviour. Added after the table, so a database
+  // created before it gains the column here.
+  const settingColumns = db.prepare("PRAGMA table_info(project_knowledge_settings)").all() as Array<{ name: string }>;
+  if (!settingColumns.some((column) => column.name === "search_mode")) {
+    db.exec("ALTER TABLE project_knowledge_settings ADD COLUMN search_mode TEXT CHECK (search_mode IN ('named'))");
+  }
 }

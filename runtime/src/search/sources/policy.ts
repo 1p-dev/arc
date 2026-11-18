@@ -50,6 +50,10 @@ export type PolicySources = {
    *  did not name: never searched, and listed with the reason, each by the
    *  name `sources` takes (`foldSourceRef`). */
   waitingForPick: string[];
+  /** Sources this chat reaches whose connection is set to be searched only when
+   *  named, left out of this automatic call, each by the name `sources` takes.
+   *  Empty when the call named its sources. */
+  namedOnly?: string[];
   /** The searched sources a paying account serves because the call named them. */
   pickedSourceIds: ReadonlySet<string>;
   /** Where each searched Fold source's files are (`foldRootLocations`). */
@@ -126,6 +130,7 @@ export function resolvePolicySources(
   // Explicit `sources` only narrows the structurally available set. It never
   // bypasses project/global policy, primary ownership or legacy direct grants.
   let dynamicSourceIds: string[];
+  let namedOnlySourceIds: string[] = [];
   let ignoredSourceIds: string[] = [];
   let sourceNote: string | undefined;
   let pinned = !!named && named.length > 0;
@@ -155,6 +160,7 @@ export function resolvePolicySources(
       resourceSnapshot,
     );
     dynamicSourceIds = resolution.allowedSourceIds;
+    namedOnlySourceIds = named ? [] : (resolution.namedOnlySourceIds ?? []);
     if (named && resolution.rejected.length > 0) {
       // Operator ruling: a pinned source this chat cannot search is ignored,
       // never fatal and never searched. The rest of the pin is searched, or
@@ -236,6 +242,7 @@ export function resolvePolicySources(
     trimmedSources,
     unusableSourceIds,
     waitingForPick: waitingForPick.map(shownAs),
+    namedOnly: namedOnlySourceIds.filter((id) => !ownFoldIds.has(id)).map(shownAs),
     pickedSourceIds: picked,
     foldRoots,
     ignoredSourceIds,

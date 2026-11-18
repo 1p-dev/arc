@@ -198,6 +198,8 @@ export type ContextConnectionsServiceDependencies = {
   hasSubProjects?(projectId: string): Awaitable<boolean>;
   /** The items this project does not pass on to its sub-projects. */
   listPassOnOff?(projectId: string, itemType: KnowledgeItemKind): Awaitable<string[]>;
+  /** The items this project's searches reach only when a call names them (its setting or a level above's). */
+  listNamedOnly?(projectId: string, itemType: KnowledgeItemKind): Awaitable<string[]>;
   /** Write one project's pass-on or inherited-access setting; throws the project refusal codes. */
   updateInheritance?(input: ConnectionInheritanceUpdate): Awaitable<ConnectionInheritanceUpdateResult>;
 };
@@ -545,14 +547,24 @@ export function createContextConnectionsService(
   async function inheritanceFor(
     projectId: string,
     itemType: KnowledgeItemKind,
-  ): Promise<{ inherited: Map<string, ConnectionInheritedItem>; passOnOff: Set<string> | null }> {
-    const [inherited, hasSubProjects] = await Promise.all([
+  ): Promise<{
+    inherited: Map<string, ConnectionInheritedItem>;
+    passOnOff: Set<string> | null;
+    namedOnly: Set<string>;
+  }> {
+    const [inherited, hasSubProjects, namedOnly] = await Promise.all([
       deps.listInheritedKnowledge ? deps.listInheritedKnowledge(projectId, itemType) : [],
       deps.hasSubProjects ? deps.hasSubProjects(projectId) : false,
+      deps.listNamedOnly ? deps.listNamedOnly(projectId, itemType) : [],
     ]);
     const passOnOff =
       hasSubProjects && deps.listPassOnOff ? new Set(await deps.listPassOnOff(projectId, itemType)) : null;
-    return { inherited: new Map(inherited.map((item) => [item.itemId, item])), passOnOff };
+    return { inherited: new Map(inherited.map((item) => [item.itemId, item])), passOnOff, namedOnly: new Set(namedOnly) };
+  }
+
+  /** How searches use a reachable row: on every call, or only when named. Absent on an unconnected row. */
+  function searchModeField(state: { linked: boolean }, itemId: string, namedOnly: ReadonlySet<string>) {
+    return state.linked ? { searchMode: namedOnly.has(itemId) ? ("named" as const) : ("auto" as const) } : {};
   }
 
   async function inspect(
@@ -634,6 +646,7 @@ export function createContextConnectionsService(
             ...(agentId ? { access: effectiveAccess(memory, agentId, state) } : {}),
             ...(state.fromProject ? { fromProject: state.fromProject } : {}),
             ...passOnField(state, memory.id, inheritance.passOnOff),
+            ...searchModeField(state, memory.id, inheritance.namedOnly),
           };
         });
     } else if (input.kind === "workspaces") {
@@ -667,6 +680,7 @@ export function createContextConnectionsService(
               : ("not_attached" as const),
           ...(state.fromProject ? { fromProject: state.fromProject } : {}),
           ...passOnField(state, workspace.id, inheritance.passOnOff),
+          ...searchModeField(state, workspace.id, inheritance.namedOnly),
         };
       });
     } else {
@@ -706,6 +720,7 @@ export function createContextConnectionsService(
             ...(source.availabilityCheckedAt ? { availabilitySince: source.availabilityCheckedAt } : {}),
             ...(state.fromProject ? { fromProject: state.fromProject } : {}),
             ...passOnField(state, source.id, inheritance.passOnOff),
+            ...searchModeField(state, source.id, inheritance.namedOnly),
           };
         });
     }
