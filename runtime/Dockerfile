@@ -108,7 +108,7 @@ ARG PLAYER_ONE_VARIANT
 ARG PLAYER_ONE_DOCKER_APT_UPGRADE
 
 # OCI base-image metadata for downstream image consumers.
-LABEL org.opencontainers.image.source="https://github.com/1p-dev/1p" \
+LABEL org.opencontainers.image.source="https://github.com/1p-dev/arc" \
   org.opencontainers.image.url="https://1p.dev" \
   org.opencontainers.image.licenses="MIT" \
   org.opencontainers.image.title="Player One" \

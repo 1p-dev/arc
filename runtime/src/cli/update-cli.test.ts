@@ -567,15 +567,15 @@ describe("update-cli", () => {
           mockPackageInstallStatus(createCaseDir("player-one-update"));
           await updateCommand({ yes: true, tag: "main" });
         },
-        expectedSpec: "github:1p-dev/1p#main",
+        expectedSpec: "github:1p-dev/arc#main",
       },
       {
         name: "explicit git package spec",
         run: async () => {
           mockPackageInstallStatus(createCaseDir("player-one-update"));
-          await updateCommand({ yes: true, tag: "github:1p-dev/1p#main" });
+          await updateCommand({ yes: true, tag: "github:1p-dev/arc#main" });
         },
-        expectedSpec: "github:1p-dev/1p#main",
+        expectedSpec: "github:1p-dev/arc#main",
       },
       {
         name: "PLAYER_ONE_UPDATE_PACKAGE_SPEC override",

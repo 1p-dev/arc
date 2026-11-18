@@ -67,9 +67,9 @@ describe("update global helpers", () => {
     expect(
       resolveGlobalInstallSpec({
         packageName: "player-one",
-        tag: "github:1p-dev/1p#feature/my-branch",
+        tag: "github:1p-dev/arc#feature/my-branch",
       }),
-    ).toBe("github:1p-dev/1p#feature/my-branch");
+    ).toBe("github:1p-dev/arc#feature/my-branch");
     expect(
       resolveGlobalInstallSpec({
         packageName: "player-one",
@@ -83,7 +83,7 @@ describe("update global helpers", () => {
     expect(isMainPackageTarget(" MAIN ")).toBe(true);
     expect(isMainPackageTarget("beta")).toBe(false);
 
-    expect(isExplicitPackageInstallSpec("github:1p-dev/1p#main")).toBe(true);
+    expect(isExplicitPackageInstallSpec("github:1p-dev/arc#main")).toBe(true);
     expect(isExplicitPackageInstallSpec("https://example.com/player-one-main.tgz")).toBe(true);
     expect(isExplicitPackageInstallSpec("file:/tmp/player-one-main.tgz")).toBe(true);
     expect(isExplicitPackageInstallSpec("beta")).toBe(false);
@@ -91,7 +91,7 @@ describe("update global helpers", () => {
     expect(canResolveRegistryVersionForPackageTarget("latest")).toBe(true);
     expect(canResolveRegistryVersionForPackageTarget("2026.3.22")).toBe(true);
     expect(canResolveRegistryVersionForPackageTarget("main")).toBe(false);
-    expect(canResolveRegistryVersionForPackageTarget("github:1p-dev/1p#main")).toBe(false);
+    expect(canResolveRegistryVersionForPackageTarget("github:1p-dev/arc#main")).toBe(false);
   });
 
   it("detects install managers from resolved roots and on-disk presence", async () => {

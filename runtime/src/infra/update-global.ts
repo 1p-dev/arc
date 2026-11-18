@@ -14,7 +14,7 @@ export type CommandRunner = (
 
 const ALL_PACKAGE_NAMES = [PLAYER_ONE_PACKAGE_NAME] as const;
 const GLOBAL_RENAME_PREFIX = ".";
-export const PLAYER_ONE_MAIN_PACKAGE_SPEC = "github:1p-dev/1p#main";
+export const PLAYER_ONE_MAIN_PACKAGE_SPEC = "github:1p-dev/arc#main";
 const NPM_GLOBAL_INSTALL_QUIET_FLAGS = ["--no-fund", "--no-audit", "--loglevel=error"] as const;
 const NPM_GLOBAL_INSTALL_OMIT_OPTIONAL_FLAGS = ["--omit=optional", ...NPM_GLOBAL_INSTALL_QUIET_FLAGS] as const;
 

@@ -6,7 +6,7 @@
   "author": "Player One",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/1p-dev/1p.git",
+    "url": "git+https://github.com/1p-dev/arc.git",
     "directory": "packages/web-sdk"
   },
   "keywords": [
