@@ -12,7 +12,7 @@
  * business, from a turn the operator is driving. The ui-trash skill says when and how. Deferred: loaded on demand.
  */
 
-import { TRASH_KEYS_MAX, TRASH_PURGE_SCOPES, type TrashPurgeScopeName } from "../../../canon/permission-requests-trash.js";
+import { TRASH_KEYS_MAX, TRASH_PURGE_SCOPES } from "../../../canon/permission-requests-trash.js";
 import { withLoopbackGateway } from "../../../gateway/loopback/client.js";
 import { resolveProjectIdByIdOrName } from "../../../projects/store.js";
 import { trashChatCount, trashChatList, trashChatProjectCounts } from "../../../trash/chat-trash.js";
@@ -187,7 +187,7 @@ async function restore(params: Record<string, unknown>) {
 function purgeScope(
   params: Record<string, unknown>,
 ): { ok: true; scope: TrashPurgeScope; projectName?: string } | { ok: false; message: string } {
-  const name = TRASH_PURGE_SCOPES.find((one) => one === params.scope) as TrashPurgeScopeName | undefined;
+  const name = TRASH_PURGE_SCOPES.find((one) => one === params.scope);
   if (!name) {
     return {
       ok: false,
@@ -197,7 +197,9 @@ function purgeScope(
   const includeHidden = params.includeHidden === true;
   if (name === "selection") {
     const read = readKeys(params.keys);
-    return read.ok ? { ok: true, scope: { scope: "selection", keys: read.keys } } : { ok: false, message: read.message };
+    return read.ok
+      ? { ok: true, scope: { scope: "selection", keys: read.keys } }
+      : { ok: false, message: read.message };
   }
   if (name === "project") {
     const projectId = readProjectId(params.projectId);
@@ -225,10 +227,8 @@ async function purge(ctx: TrashToolContext, agentId: string, params: Record<stri
   }
   const scope = read.scope;
   const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
-  const reason =
-    typeof params.reason === "string" && params.reason.trim()
-      ? params.reason.trim()
-      : "Emptying the Trash, as you asked.";
+  // No reason line: the card is the runtime's own words, the scope and the count, with nothing an agent wrote
+  // beside them to make a large delete read as a small one.
   const asking = await askForAccess({
     requesterId: agentId,
     change: {
@@ -240,7 +240,7 @@ async function purge(ctx: TrashToolContext, agentId: string, params: Record<stri
       count: set.count,
       digest: set.digest,
     },
-    reason,
+    reason: "",
     sessionKey,
     operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey, agentId },
   });
@@ -270,7 +270,7 @@ export function createTrashTool(ctx: TrashToolContext = {}) {
       "The Trash (/trash): deleted chats, every agent's, in every project, until they are restored or permanently deleted. " +
       "action=list (projectId: an id or exact name, left out: every project; limit up to 200, offset; includeHidden): newest first, with each project's count; a chat with parentKey is a linked child chat. The cron, subagent and flowdown runs the page leaves out are listed only with includeHidden: true. " +
       `action=restore (keys: up to ${TRASH_KEYS_MAX} exact keys from list): each comes back with its linked child chats, as the page restores them. ` +
-      "action=purge (scope: selection with keys, project with projectId, or all; includeHidden; reason: one sentence for the card): permanently deletes, linked child chats included, and only on the operator's yes on a card in this chat that names the scope and the exact count; nothing is deleted before, and nothing if the Trash changes before they answer. " +
+      "action=purge (scope: selection with keys, project with projectId, or all; includeHidden): permanently deletes, linked child chats included, and only on the operator's yes on a card in this chat that names the scope and the exact count; nothing is deleted before, and nothing if the Trash changes before they answer. Tell the operator what it deletes in your reply too. " +
       "Use exact keys from list, never a guess from a title. Main and owner only.",
     parameters: {
       type: "object",
@@ -297,7 +297,6 @@ export function createTrashTool(ctx: TrashToolContext = {}) {
           enum: [...TRASH_PURGE_SCOPES],
           description: "purge: selection (keys), project (projectId) or all. Required: it never defaults to all.",
         },
-        reason: { type: "string", description: "purge: why, one sentence the operator reads on the card." },
       },
       required: [],
     },
@@ -309,7 +308,11 @@ export function createTrashTool(ctx: TrashToolContext = {}) {
         return err("sandboxed_agent", "A sandboxed agent does not reach the Trash. Ask the operator's main agent.");
       }
       const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
-      const denial = resolveOperatorDeviceDenial(ctx.operatorDeviceTurn ?? { sessionKey, agentId });
+      const turn = ctx.operatorDeviceTurn ?? { sessionKey, agentId };
+      if (!turn.sessionKey?.trim() && !turn.runId?.trim() && !turn.origin) {
+        return err("operator_only", "The Trash is reached from a chat; this call names none. Nothing was read or changed.");
+      }
+      const denial = resolveOperatorDeviceDenial(turn);
       if (denial) {
         return err(
           "operator_only",

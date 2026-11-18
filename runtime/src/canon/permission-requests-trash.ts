@@ -110,13 +110,21 @@ export function describeTrashPurgeChangeAsked(change: TrashPurgeRequestChange): 
 /** What an approved purge answered (`trash-purge.ts`), read by field. */
 function purgeResult(outcomeData: Record<string, unknown> | undefined): {
   deleted: number;
-  failed: Array<{ key: string; error: string }>;
+  failed: Array<{ key: string; chats: number; error: string }>;
   left: string[];
 } {
   const failed = Array.isArray(outcomeData?.failed)
     ? (outcomeData.failed as unknown[]).flatMap((row) => {
         const entry = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
-        return typeof entry.key === "string" ? [{ key: entry.key, error: String(entry.error ?? "failed") }] : [];
+        return typeof entry.key === "string"
+          ? [
+              {
+                key: entry.key,
+                chats: typeof entry.chats === "number" && entry.chats > 0 ? entry.chats : 1,
+                error: typeof entry.error === "string" ? entry.error : "failed",
+              },
+            ]
+          : [];
       })
     : [];
   const left = Array.isArray(outcomeData?.left)
@@ -136,9 +144,10 @@ export function describeTrashPurgeRequestOutcome(
   switch (status) {
     case "approved": {
       const { deleted, failed, left } = purgeResult(outcomeData);
+      const kept = failed.reduce((sum, row) => sum + row.chats, 0);
       const failures =
         failed.length > 0
-          ? ` ${chats(failed.length)} could not be deleted and ${failed.length === 1 ? "is" : "are"} still in the Trash: ${failed
+          ? ` ${chats(kept)} could not be deleted and ${kept === 1 ? "is" : "are"} still listed in the Trash, though some of ${kept === 1 ? "its" : "their"} files may already be gone: ${failed
               .slice(0, 10)
               .map((row) => `${row.key} (${row.error})`)
               .join("; ")}${failed.length > 10 ? ` and ${failed.length - 10} more` : ""}.`

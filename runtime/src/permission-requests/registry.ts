@@ -35,6 +35,9 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 export const PERMISSION_REQUEST_ENTRY_TYPE = "permission-request";
 
+/** How long a card whose window closed while a change ran stays open after that change failed. */
+const PERMISSION_REQUEST_RETRY_GRACE_MS = 2 * 60 * 1000;
+
 /** The reserved system agent, whose tool surface is fixed. */
 const PROTECTED_AGENT_ID = "engram";
 
@@ -391,7 +394,11 @@ export async function resolvePermissionRequest(params: {
   if (!record) {
     return { ok: false, reason: "This request has expired or is not known here. Nothing was changed." };
   }
-  if (record.status !== "pending" || state.applying.has(record.id)) {
+  if (state.applying.has(record.id)) {
+    // A long change (emptying the Trash) outlasts the browser's wait; answering again asks how it is going.
+    return { ok: false, reason: "This answer is still being applied. Try again in a moment.", record };
+  }
+  if (record.status !== "pending") {
     return { ok: false, reason: `This request was already answered (${record.status}).`, record };
   }
   const host = state.host;
@@ -405,6 +412,12 @@ export async function resolvePermissionRequest(params: {
       const applied = await host.apply(record);
       outcomeData = applied ? applied.outcomeData : undefined;
     } catch (error) {
+      // The card stays open with the reason. Its window may have closed while the change ran, when the expiry let
+      // it finish: the operator gets a short while to answer again before it expires.
+      if (Date.now() >= record.expiresAtMs) {
+        state.timers.get(record.id)?.forEach(clearTimeout);
+        state.timers.set(record.id, [setTimeout(() => void expire(record.id), PERMISSION_REQUEST_RETRY_GRACE_MS)]);
+      }
       return {
         ok: false,
         reason: error instanceof Error ? error.message : String(error),

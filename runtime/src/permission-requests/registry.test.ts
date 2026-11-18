@@ -255,6 +255,27 @@ describe("answering a request", () => {
     expect(host.deliverTurn).not.toHaveBeenCalled();
   });
 
+  it("says a long change is still being applied when answered again, and gives a card whose window closed meanwhile a short while", async () => {
+    const record = await raise();
+    let finish: (error?: Error) => void = () => {};
+    host.apply.mockImplementationOnce(
+      () => new Promise<void>((resolve, reject) => (finish = (error) => (error ? reject(error) : resolve()))),
+    );
+
+    const first = resolvePermissionRequest({ id: record.id, decision: "approve", resolvedBy: "operator" });
+    await vi.advanceTimersByTimeAsync(PERMISSION_REQUEST_WINDOW_MS + 1);
+    const again = await resolvePermissionRequest({ id: record.id, decision: "approve", resolvedBy: "operator" });
+    expect(again).toMatchObject({ ok: false, reason: "This answer is still being applied. Try again in a moment." });
+    // The window passed while it ran, and the expiry let it finish.
+    expect(getPermissionRequest(record.id)?.status).toBe("pending");
+
+    finish(new Error("Nothing was deleted: the Trash changed since this was asked. Ask again."));
+    expect(await first).toMatchObject({ ok: false });
+    expect(getPermissionRequest(record.id)?.status).toBe("pending");
+    await vi.advanceTimersByTimeAsync(2 * 60 * 1000 + 1);
+    expect(getPermissionRequest(record.id)?.status).toBe("expired");
+  });
+
   it("changes nothing on Deny, and says so", async () => {
     const record = await raise();
 

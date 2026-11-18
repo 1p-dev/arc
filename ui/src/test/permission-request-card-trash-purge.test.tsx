@@ -82,7 +82,7 @@ describe("the trash-purge request card", () => {
     });
     render(card(purge));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Still working on it. This card updates when it is done."));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Still working on it. This card updates when it is done; answer again in a moment to see how it went."));
     expect(JSON.stringify(mocks.request.mock.calls[0])).toContain("approve");
   });
 

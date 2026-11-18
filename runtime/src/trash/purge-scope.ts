@@ -51,7 +51,7 @@ export type TrashPurgeSet = {
   /** Every chat it deletes, sorted. */
   keys: string[];
   count: number;
-  /** sha256 of `keys`, one per line: what the card holds. */
+  /** sha256 of `keys` as JSON: what the card holds. */
   digest: string;
   /** selection: the chosen keys that are not in the Trash. */
   missing: string[];
@@ -60,7 +60,7 @@ export type TrashPurgeSet = {
 const PAGE = 500;
 
 function digestOf(keys: readonly string[]): string {
-  return createHash("sha256").update(keys.join("\n")).digest("hex");
+  return createHash("sha256").update(JSON.stringify(keys)).digest("hex");
 }
 
 /** The roots a set of keys reduces to: every key not inside another key's subtree. */
@@ -106,9 +106,7 @@ export function readTrashPurgeSet(scope: TrashPurgeScope): TrashPurgeSet {
     });
     // A row whose parent is listed goes with its parent; any other row is a root of its own.
     const listedKeys = new Set(listed.map((row) => row.key));
-    candidates = listed
-      .filter((row) => !row.parentKey || !listedKeys.has(row.parentKey))
-      .map((row) => row.key);
+    candidates = listed.filter((row) => !row.parentKey || !listedKeys.has(row.parentKey)).map((row) => row.key);
   }
   const { roots, keys } = rootsOf(candidates);
   const sorted = [...keys].toSorted();

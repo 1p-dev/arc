@@ -13,6 +13,7 @@
 import type { TrashPurgeRequestChange } from "../../../canon/permission-requests-trash.js";
 import { withLoopbackGateway, type LoopbackGatewayClient } from "../../../gateway/loopback/client.js";
 import { createSubsystemLogger } from "../../../logging/subsystem.js";
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { trashChatSubtreeKeys } from "../../../trash/chat-trash.js";
 import {
   readTrashPurgeSet,
@@ -66,16 +67,22 @@ export function checkTrashPurgeChange(change: TrashPurgeRequestChange): string |
   return differs ? `the Trash changed while this was asked (${differs}); read it again and ask again` : null;
 }
 
-/** The live chats linked under a chat in the Trash, which deleting its tree would take with it. */
+/**
+ * The live chats linked under a chat in the Trash, which deleting its tree would take with it, or the chat itself when
+ * its key resolves to another one. Read without side effects, before the delete stops any run in the tree.
+ */
 async function liveChatsUnder(c: LoopbackGatewayClient, root: string): Promise<string[]> {
   const group = await c.request<{ activeKey?: string; members?: Array<{ key?: string; childKeys?: string[] }> }>(
     "session_group.get",
     { key: root },
   );
+  const start = group?.activeKey?.trim() || root;
+  if (start !== root) {
+    return [start];
+  }
   const byKey = new Map(
     (group?.members ?? []).filter((member) => typeof member.key === "string").map((member) => [member.key!, member]),
   );
-  const start = group?.activeKey?.trim() || root;
   const seen = new Set<string>([start]);
   const queue = [...(byKey.get(start)?.childKeys ?? [])];
   const live: string[] = [];
@@ -95,7 +102,8 @@ async function liveChatsUnder(c: LoopbackGatewayClient, root: string): Promise<s
 
 export type TrashPurgeOutcome = {
   deleted: number;
-  failed: Array<{ key: string; error: string }>;
+  /** Roots not deleted, each with the chats its tree holds and why. */
+  failed: Array<{ key: string; chats: number; error: string }>;
   /** Roots that left the Trash between the check and their turn, untouched. */
   left: string[];
 };
@@ -105,48 +113,83 @@ export type TrashPurgeDeps = {
 };
 
 /**
+ * One purge at a time, so a second card's check reads the Trash the first one left, not the one it is emptying.
+ * On `globalThis`: the plugin loader may evaluate this module twice.
+ */
+const queue = resolveGlobalSingleton<{ tail: Promise<unknown> }>(Symbol.for("player-one.trash-purge.queue"), () => ({
+  tail: Promise.resolve(),
+}));
+
+async function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const turn = queue.tail.then(work, work);
+  queue.tail = turn.catch(() => undefined);
+  return await turn;
+}
+
+/** Deletes one root's tree within the counted keys, or says why not. */
+async function purgeRoot(
+  c: LoopbackGatewayClient,
+  root: string,
+  counted: ReadonlySet<string>,
+  outcome: TrashPurgeOutcome,
+): Promise<void> {
+  if (!getTrashItem(CHAT_TRASH_TYPE, root)) {
+    outcome.left.push(root);
+    return;
+  }
+  const subtree = trashChatSubtreeKeys(root);
+  const refuse = (error: string) => outcome.failed.push({ key: root, chats: subtree.length, error });
+  // Trashed under it since the card: not in the count the operator said yes to.
+  const uncounted = subtree.filter((key) => !counted.has(key));
+  if (uncounted.length > 0) {
+    refuse(`${uncounted.join(", ")} went into the Trash under it after the card, so its tree was kept`);
+    return;
+  }
+  try {
+    const live = await liveChatsUnder(c, root);
+    if (live.length > 0) {
+      refuse(`a chat not in the Trash is linked under it (${live.join(", ")}), so its tree was kept`);
+      return;
+    }
+    await runDeleteOp(c, root, "permanent", counted);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    refuse(message.slice(0, 200));
+  }
+  outcome.deleted += subtree.filter((key) => !getTrashItem(CHAT_TRASH_TYPE, key)).length;
+}
+
+/**
  * Delete what the card counted, or nothing. Throws, with words for the card, when the Trash changed since it was
- * shown or when not one chat could be deleted; the card then stays open with the reason.
+ * shown or when not one chat could be deleted; the card then stays open with the reason, and Delete again picks up
+ * what a failed delete left (a file already gone reads as gone).
  */
 export async function applyTrashPurgeRequest(
   change: TrashPurgeRequestChange,
   deps: TrashPurgeDeps = { withGateway: withLoopbackGateway },
 ): Promise<{ outcomeData: TrashPurgeOutcome }> {
-  const set = readTrashPurgeSet(trashPurgeScopeOf(change));
-  const differs = changedSince(change, set);
-  if (differs) {
-    throw new Error(`Nothing was deleted: the Trash changed since this was asked (${differs}). Ask again.`);
-  }
-  const outcome: TrashPurgeOutcome = { deleted: 0, failed: [], left: [] };
-  await deps.withGateway(async (c) => {
-    for (const root of set.roots) {
-      if (!getTrashItem(CHAT_TRASH_TYPE, root)) {
-        outcome.left.push(root);
-        continue;
-      }
-      try {
-        const live = await liveChatsUnder(c, root);
-        if (live.length > 0) {
-          outcome.failed.push({
-            key: root,
-            error: `a chat not in the Trash is linked under it (${live.join(", ")}), so its tree was kept`,
-          });
-          continue;
-        }
-        const subtree = trashChatSubtreeKeys(root);
-        await runDeleteOp(c, root, "permanent");
-        outcome.deleted += subtree.filter((key) => !getTrashItem(CHAT_TRASH_TYPE, key)).length;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        outcome.failed.push({ key: root, error: message.slice(0, 200) });
-      }
+  return await oneAtATime(async () => {
+    const set = readTrashPurgeSet(trashPurgeScopeOf(change));
+    const differs = changedSince(change, set);
+    if (differs) {
+      throw new Error(`Nothing was deleted: the Trash changed since this was asked (${differs}). Ask again.`);
     }
+    const counted = new Set(set.keys);
+    const outcome: TrashPurgeOutcome = { deleted: 0, failed: [], left: [] };
+    await deps.withGateway(async (c) => {
+      for (const root of set.roots) {
+        await purgeRoot(c, root, counted, outcome);
+      }
+    });
+    log.info(
+      `evt=trash-purged scope=${change.scope} counted=${change.count} deleted=${outcome.deleted} failed=${outcome.failed.length} left=${outcome.left.length}`,
+    );
+    if (outcome.deleted === 0 && outcome.failed.length > 0) {
+      throw new Error(
+        `Nothing was fully deleted: ${outcome.failed[0].error}. The chats are still listed in the Trash, though some ` +
+          "of their files may already be gone; Delete again finishes them, or No leaves them.",
+      );
+    }
+    return { outcomeData: outcome };
   });
-  log.info(
-    `evt=trash-purged scope=${change.scope} counted=${change.count} deleted=${outcome.deleted} failed=${outcome.failed.length} left=${outcome.left.length}`,
-  );
-  if (outcome.deleted === 0 && outcome.failed.length > 0) {
-    throw new Error(`Nothing was deleted: ${outcome.failed[0].error}`);
-  }
-  return { outcomeData: outcome };
 }

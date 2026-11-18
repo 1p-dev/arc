@@ -4,8 +4,8 @@
  * proof, or delete it permanently. Every agent surface that touches the Trash
  * calls these: `oc_sessions_delete`, `oc_sessions_restore_from_trash` and
  * `oc_sessions_batch` (session-recovery.ts), and the `trash` tool and the purge
- * its card applies (trash-tool.ts, `trash/purge-request.ts`). The Trash page
- * runs the same gateway methods in the same order from the browser
+ * its card applies (trash-tool.ts, trash-purge.ts). The Trash page runs the
+ * same gateway methods in the same order from the browser
  * (ui/src/lib/chat-trash.ts).
  */
 
@@ -146,8 +146,21 @@ async function resolveTrashTree(
   throw new Error("chat_tree_did_not_quiesce");
 }
 
-async function syncTrashTree(c: LoopbackGatewayClient, key: string) {
+/**
+ * A purge deletes only what its card counted: a tree naming any other chat (a live one linked under it, or one
+ * trashed under it since the card) is refused before it is moved, and again before anything is deleted. Absent for
+ * every other caller, which deletes the tree as it finds it.
+ */
+function refuseUncounted(items: readonly { key: string }[], expectedKeys: ReadonlySet<string> | undefined): void {
+  const extra = expectedKeys ? items.map((item) => item.key).filter((key) => !expectedKeys.has(key)) : [];
+  if (extra.length > 0) {
+    throw new Error(`trash_purge_tree_uncounted:${extra.join(",")}`);
+  }
+}
+
+async function syncTrashTree(c: LoopbackGatewayClient, key: string, expectedKeys?: ReadonlySet<string>) {
   const resolved = await resolveTrashTree(c, key);
+  refuseUncounted(resolved.items, expectedKeys);
   const moved = await c.request<{
     moved?: boolean;
     items?: TrashTreeItem[];
@@ -189,12 +202,14 @@ async function syncTrashTree(c: LoopbackGatewayClient, key: string) {
       key: item.key,
     }));
   }
+  const items = moved?.alreadyAbsent === true ? resolved.items : Array.isArray(moved?.items) ? moved.items : [];
+  refuseUncounted(items, expectedKeys);
   return {
     rootKey: resolved.rootKey,
     moved: moved?.moved === true,
     alreadyAbsent: moved?.alreadyAbsent === true,
     alreadyAbsentKeys,
-    items: moved?.alreadyAbsent === true ? resolved.items : Array.isArray(moved?.items) ? moved.items : [],
+    items,
   };
 }
 
@@ -308,12 +323,14 @@ export async function runRestoreFromTrashOp(
 /**
  * Move a chat to Trash, or permanently remove its store/transcript/index data.
  * The mode is explicit at this boundary; every caller defaults to reversible
- * Trash unless it deliberately passes `permanent`.
+ * Trash unless it deliberately passes `permanent`. `expectedKeys` is a purge's
+ * count: a tree naming any other chat is refused before it is deleted.
  */
 export async function runDeleteOp(
   c: LoopbackGatewayClient,
   key: string,
   mode: SessionDeleteMode,
+  expectedKeys?: ReadonlySet<string>,
 ): Promise<{
   canonicalKey: string;
   storeDeleted: boolean;
@@ -321,7 +338,7 @@ export async function runDeleteOp(
   alreadyAbsent: boolean;
 }> {
   const forceTrashGeneration = mode === "force_permanent";
-  let tree = forceTrashGeneration ? await readExistingTrashTree(c, key) : await syncTrashTree(c, key);
+  let tree = forceTrashGeneration ? await readExistingTrashTree(c, key) : await syncTrashTree(c, key, expectedKeys);
   if (tree.alreadyAbsent) {
     await verifyAlreadyAbsentTree(c, tree.items);
     const verifiedSessionKeys = tree.items.map((item) => item.key);
@@ -396,7 +413,9 @@ export async function runDeleteOp(
       }
       verifiedSessionKeys.add(item.key);
     }
-    tree = forceTrashGeneration ? await readExistingTrashTree(c, tree.rootKey) : await syncTrashTree(c, tree.rootKey);
+    tree = forceTrashGeneration
+      ? await readExistingTrashTree(c, tree.rootKey)
+      : await syncTrashTree(c, tree.rootKey, expectedKeys);
     stable = tree.items.every((item) => verifiedSessionKeys.has(item.key));
     if (stable) {
       break;

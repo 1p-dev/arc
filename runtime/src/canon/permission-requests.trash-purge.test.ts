@@ -86,12 +86,14 @@ describe("the trash-purge permission request", () => {
         left: [],
       }),
     ).toBe(
-      "The operator approved your request: of the 3 chats in the Trash of the project Scratch, 2 were permanently deleted. 1 chat could not be deleted and is still in the Trash: agent:main:x (permanent_delete_unverified). Tell the operator plainly, and continue the task.",
+      "The operator approved your request: of the 3 chats in the Trash of the project Scratch, 2 were permanently deleted. 1 chat could not be deleted and is still listed in the Trash, though some of its files may already be gone: agent:main:x (permanent_delete_unverified). Tell the operator plainly, and continue the task.",
     );
     expect(
       describePermissionRequestOutcome(parties, change, "approved", { deleted: 2, failed: [], left: ["agent:main:y"] }),
     ).toContain("1 chat had left the Trash meanwhile and was not touched.");
-    expect(describePermissionRequestOutcome(parties, change, "denied")).toMatch(/^The operator said no .* Nothing was deleted/);
+    expect(describePermissionRequestOutcome(parties, change, "denied")).toMatch(
+      /^The operator said no .* Nothing was deleted/,
+    );
     expect(describePermissionRequestOutcome(parties, change, "expired")).toMatch(/so nothing was deleted/);
   });
 });

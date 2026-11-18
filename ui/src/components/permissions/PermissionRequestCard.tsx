@@ -472,7 +472,7 @@ export function PermissionRequestNoticeCard({ system }: { system: { data?: Recor
       // No answer in time is not a no: the change may still be running (a long purge), and the card follows it.
       setFailure(
         error instanceof GatewayRequestError && error.reason === "timeout"
-          ? "Still working on it. This card updates when it is done."
+          ? "Still working on it. This card updates when it is done; answer again in a moment to see how it went."
           : error instanceof Error
             ? error.message
             : "This answer could not be saved. Try again.",

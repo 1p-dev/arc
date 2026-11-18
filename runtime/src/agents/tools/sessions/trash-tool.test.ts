@@ -133,9 +133,7 @@ describe("trash action=list", () => {
       parentKey: ROOT,
       project: "Scratch",
     });
-    expect(result.projects).toEqual(
-      expect.arrayContaining([{ projectId, project: "Scratch", count: 3 }]),
-    );
+    expect(result.projects).toEqual(expect.arrayContaining([{ projectId, project: "Scratch", count: 3 }]));
     expect(String(result.note)).toContain("1 more is a run the Trash page leaves out");
     expect(mocks.request).not.toHaveBeenCalled();
   });
@@ -182,11 +180,12 @@ describe("trash action=restore", () => {
 
 describe("trash action=purge", () => {
   it("asks on a card naming the scope and the exact count, linked children included, and deletes nothing", async () => {
-    const result = await run({ action: "purge", scope: "project", projectId: "Scratch", reason: "Clearing out" });
+    const result = await run({ action: "purge", scope: "project", projectId: "Scratch", reason: "only two old tests" });
 
     expect(mocks.askForAccess).toHaveBeenCalledTimes(1);
     const asked = mocks.askForAccess.mock.calls[0][0] as { change: Record<string, unknown>; reason: string };
-    expect(asked.reason).toBe("Clearing out");
+    // The card is the runtime's words alone: nothing the agent wrote sits beside the count.
+    expect(asked.reason).toBe("");
     expect(asked.change).toMatchObject({
       kind: "trash-purge",
       scope: "project",
@@ -245,8 +244,9 @@ describe("who reaches the Trash", () => {
     expect(inTrash(ROOT)).toBe(true);
   });
 
-  it("declares itself owner-only, and needs a caller", async () => {
+  it("declares itself owner-only, and needs a caller and a chat", async () => {
     expect(createTrashTool({ agentId: "main" }).ownerOnly).toBe(true);
     expect(await createTrashTool({}).execute("call-1", {})).toMatchObject({ error: "caller_identity_required" });
+    expect(await createTrashTool({ agentId: "main" }).execute("call-1", {})).toMatchObject({ error: "operator_only" });
   });
 });

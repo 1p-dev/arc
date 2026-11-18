@@ -39,8 +39,8 @@ import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "../../
 import { isTypedSystemEntry } from "../../../sessions/system-entry-reader.js";
 import { readTranscript } from "../../../sessions/transcript-read.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
-import { runDeleteOp, runRestoreFromTrashOp, sessionDeleteMode, type SessionDeleteMode } from "./trash-ops.js";
 import { getTrashItem } from "../../../trash/store.js";
+import { runDeleteOp, runRestoreFromTrashOp, sessionDeleteMode, type SessionDeleteMode } from "./trash-ops.js";
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };

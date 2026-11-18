@@ -64,9 +64,7 @@ const LOOSE = "agent:main:loose";
 const ELSEWHERE = "agent:main:elsewhere";
 
 /** The card the trash tool would raise for this scope now. */
-function cardFor(
-  change: Omit<TrashPurgeRequestChange, "kind" | "count" | "digest">,
-): TrashPurgeRequestChange {
+function cardFor(change: Omit<TrashPurgeRequestChange, "kind" | "count" | "digest">): TrashPurgeRequestChange {
   const set = readTrashPurgeSet(
     change.scope === "selection"
       ? { scope: "selection", keys: change.keys ?? [] }
@@ -116,10 +114,9 @@ describe("a trash-purge card's Allow", () => {
     const { outcomeData } = await applyTrashPurgeRequest(card, deps);
 
     expect(outcomeData).toEqual({ deleted: 3, failed: [], left: [] });
-    expect(mocks.runDeleteOp.mock.calls.map((call) => [call[1], call[2]]).toSorted()).toEqual([
-      [LOOSE, "permanent"],
-      [ROOT, "permanent"],
-    ]);
+    expect(
+      mocks.runDeleteOp.mock.calls.map((call) => `${String(call[1])} ${String(call[2])}`).toSorted((a, b) => a.localeCompare(b)),
+    ).toEqual([`${LOOSE} permanent`, `${ROOT} permanent`]);
     expect(inTrash(ELSEWHERE)).toBe(true);
   });
 
@@ -187,11 +184,31 @@ describe("a trash-purge card's Allow", () => {
     expect(outcomeData.failed).toEqual([
       {
         key: ROOT,
+        chats: 2,
         error: "a chat not in the Trash is linked under it (agent:main:restored-on-its-own), so its tree was kept",
       },
     ]);
     expect(mocks.runDeleteOp.mock.calls.map((call) => call[1])).toEqual([LOOSE]);
     expect(inTrash(ROOT) && inTrash(CHILD)).toBe(true);
+  });
+
+  it("keeps a tree that took a chat into the Trash after the check, and tells the delete what was counted", async () => {
+    const card = cardFor({ scope: "project", projectId, projectName: "Scratch" });
+    // During the first root's delete, a chat is trashed under the other root: it is in nobody's count.
+    mocks.runDeleteOp.mockImplementationOnce(async (_client: unknown, key: string) => {
+      deleteTrashItems(CHAT_TRASH_TYPE, trashChatSubtreeKeys(key));
+      importTrashItems([chat("agent:main:trashed-late", projectId, ROOT)]);
+      return { canonicalKey: key, storeDeleted: true, indexDeleted: true, alreadyAbsent: false };
+    });
+
+    const { outcomeData } = await applyTrashPurgeRequest(card, deps);
+
+    expect(mocks.runDeleteOp.mock.calls.map((call) => call[1])).toEqual([LOOSE]);
+    expect([...(mocks.runDeleteOp.mock.calls[0][3] as Set<string>)].toSorted()).toEqual([CHILD, LOOSE, ROOT]);
+    expect(outcomeData.failed).toEqual([
+      expect.objectContaining({ key: ROOT, chats: 3, error: expect.stringContaining("agent:main:trashed-late") }),
+    ]);
+    expect(inTrash(ROOT) && inTrash(CHILD) && inTrash("agent:main:trashed-late")).toBe(true);
   });
 
   it("leaves a chat that left the Trash between the check and its turn untouched", async () => {
@@ -214,7 +231,7 @@ describe("a trash-purge card's Allow", () => {
     mocks.runDeleteOp.mockRejectedValue(new Error("permanent_delete_unverified:agent:main:loose:unverified"));
 
     await expect(applyTrashPurgeRequest(card, deps)).rejects.toThrow(
-      "Nothing was deleted: permanent_delete_unverified:agent:main:loose:unverified",
+      /^Nothing was fully deleted: permanent_delete_unverified:agent:main:loose:unverified\. .*Delete again finishes them/,
     );
     expect(inTrash(LOOSE)).toBe(true);
   });
