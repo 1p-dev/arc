@@ -72,6 +72,10 @@ const isMacOS = process.platform === "darwin" || process.env.RUNNER_OS === "macO
 const isWindows = process.platform === "win32" || process.env.RUNNER_OS === "Windows";
 const isWindowsCi = isCI && isWindows;
 const hostCpuCount = os.cpus().length;
+// The CPUs this process may use, which sizes the workers: a container's CPU
+// quota (cgroup cpu.max) caps it, where `os.cpus()` counts the whole host. The
+// host count stays the denominator of the host-wide load average below.
+const usableCpuCount = os.availableParallelism();
 const hostMemoryGiB = Math.floor(os.totalmem() / 1024 ** 3);
 // Keep aggressive local defaults for high-memory workstations (Mac Studio class).
 const highMemLocalHost = !isCI && hostMemoryGiB >= 96;
@@ -824,10 +828,10 @@ const defaultTopLevelParallelLimit = disableIsolation
       ? 2
       : 4
     : highMemLocalHost
-      ? Math.min(16, hostCpuCount)
+      ? Math.min(16, usableCpuCount)
       : lowMemLocalHost
-        ? Math.min(8, hostCpuCount)
-        : Math.min(12, hostCpuCount)
+        ? Math.min(8, usableCpuCount)
+        : Math.min(12, usableCpuCount)
   : testProfile === "serial"
     ? 1
     : testProfile === "low"
@@ -859,7 +863,7 @@ const parallelRuns = keepGatewaySerial ? runs.filter((entry) => entry.name !== "
 const serialRuns = keepGatewaySerial ? runs.filter((entry) => entry.name === "gateway") : [];
 const serialPrefixRuns = parallelRuns.filter((entry) => entry.serialPhase);
 const deferredParallelRuns = parallelRuns.filter((entry) => !entry.serialPhase);
-const baseLocalWorkers = Math.max(4, Math.min(16, hostCpuCount));
+const baseLocalWorkers = Math.max(4, Math.min(16, usableCpuCount));
 const loadAwareDisabledRaw = process.env.PLAYER_ONE_TEST_LOAD_AWARE?.trim().toLowerCase();
 const loadAwareDisabled = loadAwareDisabledRaw === "0" || loadAwareDisabledRaw === "false";
 const loadRatio =

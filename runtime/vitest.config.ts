@@ -15,7 +15,11 @@ import { loadVitestExperimentalConfig, resolveVitestCompileCacheDir } from "./vi
 const repoRoot = path.dirname(fileURLToPath(import.meta.url));
 const isCI = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
 const isWindows = process.platform === "win32";
-const localWorkers = Math.max(4, Math.min(16, os.cpus().length));
+// A worker per CPU this process may use, at least four. `os.availableParallelism()`
+// honours a container's CPU quota (cgroup cpu.max) and `os.cpus()` does not: on
+// the runners it counted the host's 8 or 6 CPUs for a container allowed 6 or
+// 3.5, and every extra fork is memory the container does not have to spare.
+const localWorkers = Math.max(4, Math.min(16, os.availableParallelism()));
 
 // Node's V8 compile cache for the externalised npm packages every fork loads.
 // It is read at process start, so this assignment -- in the config module, the
