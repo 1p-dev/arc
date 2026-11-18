@@ -1,4 +1,4 @@
-import { PanelRight } from "lucide-react";
+import { PanelLeft, PanelRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePanelsToggle } from "@/lib/panels-toggle-store";
 import { ShellTouchReach } from "@/components/shell/corner-segments";
@@ -9,7 +9,8 @@ const SHORTCUT_LABEL =
 
 /**
  * The tabs' one toggle at the top right, the mirror of the sidebar's icon at
- * the top left (private-repo/1p/plans/panels/ ruling 31): a round item on the floating row's
+ * the top left (private-repo/1p/plans/panels/ ruling 31), whichever side of the chat the tabs are on (the person
+ * can put them on the left, `lib/panels-side.ts`; the toggle stays in the corner and its glyph follows): a round item on the floating row's
  * surface, at the same spot whether the tabs are out or collapsed. It hides the tabs on screen or brings collapsed ones back (their count on
  * it), or opens the Files tab, and shows only while a press can do one of those. It replaces the flap on the
  * divider, which sat over the chat and moved with the divider.
@@ -17,7 +18,9 @@ const SHORTCUT_LABEL =
 export function PanelsToggle() {
   const toggle = usePanelsToggle();
   if (!toggle) return null;
-  const { mode, count, attention, onToggle } = toggle;
+  const { mode, count, attention, onToggle, side } = toggle;
+  // The glyph is the panel's own side, so tabs on the left read as a left panel though the button stays in the corner.
+  const Glyph = side === "left" ? PanelLeft : PanelRight;
   const label = mode === "hide" ? "Hide the tabs" : mode === "show" ? `Show the tabs (${count})` : "Open the files";
   return (
     <button
@@ -34,7 +37,7 @@ export function PanelsToggle() {
         attention === "activity" && "panel-activity-flash",
       )}
     >
-      <PanelRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+      <Glyph className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
       {mode === "show" && count > 0 ? (
         <span
           aria-hidden="true"

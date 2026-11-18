@@ -151,6 +151,25 @@ describe("the band", () => {
   });
 });
 
+describe("the band on the left of the chat (the person's setting, 2026-11-18)", () => {
+  const band = () => document.querySelector("[data-panels-band]")?.className ?? "";
+  const one = () => api({ tabs: [tab("t1", "A")], activeTabId: "t1", rev: 1 });
+
+  it("keeps the sidebar icon's room clear on its left, where the icon floats, and no corner room on its right", () => {
+    render(<PanelHost panels={one()} side="left" />);
+    expect(band()).toContain("pl-[50px]");
+    expect(band()).not.toContain("--shell-corner-w");
+    expect(band()).toContain("h-[calc(var(--subtab-height)+1px)]");
+  });
+
+  it("keeps the corner's room clear on its right, and not the icon's on its left, on the right, as always", () => {
+    render(<PanelHost panels={one()} />);
+    expect(band()).toContain("pl-1");
+    expect(band()).not.toContain("pl-[50px]");
+    expect(band()).toContain("pr-[calc(var(--shell-corner-w,44px)+20px)]");
+  });
+});
+
 describe("the page's copy of a chat's tabs", () => {
   beforeEach(() => resetPanelsStoreForTest());
 

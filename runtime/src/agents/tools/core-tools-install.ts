@@ -668,6 +668,10 @@ export function installCoreAgentTools(): void {
     createPanelsTool({
       ...workspaceCallerContext(ctx),
       ...(typeof ctx?.messageChannel === "string" ? { messageChannel: ctx.messageChannel } : {}),
+      // The run's facts decide whether this turn may change the person's tab side, as for pins and compaction.
+      runId: ctx?.runId,
+      senderIsOwner: ctx?.senderIsOwner,
+      ownerAuthoritySource: ctx?.ownerAuthoritySource,
     }),
   );
   api.registerTool((ctx: any) => createPanelCommandTool(workspaceCallerContext(ctx)));

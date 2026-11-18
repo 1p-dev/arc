@@ -1111,9 +1111,9 @@ export const PanelsInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["open", "list", "focus", "update", "close"],
+      enum: ["open", "list", "focus", "update", "close", "side"],
       description:
-        "open: show something in a tab (focuses the existing tab if the same thing is already open). list: the open tabs. focus: make a tab the visible one. update: rename a tab, point it at something else of the same kind, or reload it. close: close a tab.",
+        "open: show something in a tab (focuses the existing tab if the same thing is already open). list: the open tabs. focus: make a tab the visible one. update: rename a tab, point it at something else of the same kind, or reload it. close: close a tab. side: read which side of the chat the tabs open on, or set it with side (the person's own setting for every chat; it works on any channel and needs no open tab).",
     },
     kind: {
       type: "string",
@@ -1163,6 +1163,12 @@ export const PanelsInput = {
       description: "open only. false opens the tab without switching the person's view to it. Default true.",
     },
     reload: { type: "boolean", description: "update only. true reloads the tab's content." },
+    side: {
+      type: "string",
+      enum: ["right", "left"],
+      description:
+        "side only, optional: right (the default) or left, the side of the chat the tabs open on. Omit it to read the current side. Wide screens only; a phone shows the tabs as a tab of its own.",
+    },
   },
 } as const;
 

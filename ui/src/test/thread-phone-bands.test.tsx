@@ -82,7 +82,12 @@ const Bare = ({ children }: { children: ReactNode }) => <>{children}</>;
 
 function renderThread(
   messages = MESSAGES,
-  { sidebar = false, lane = false, squeezed = false }: { sidebar?: boolean; lane?: boolean; squeezed?: boolean } = {},
+  {
+    sidebar = false,
+    lane = false,
+    squeezed = false,
+    tabsSide,
+  }: { sidebar?: boolean; lane?: boolean; squeezed?: boolean; tabsSide?: "left" | "right" } = {},
 ) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // The shell's sidebar state, when a test asks for it; otherwise the context's default (pinned).
@@ -103,6 +108,7 @@ function renderThread(
                     <Thread
                       compact={surface.mobile}
                       squeezed={squeezed}
+                      tabsSide={tabsSide}
                       topLeft={<div data-testid="corner-controls">controls</div>}
                       placeholder="Write to Mai..."
                     />
@@ -287,6 +293,23 @@ describe("the chat controls in the narrow chat beside tabs (private-repo/1p/plan
     // No floating clear band on top, and the pill row's room at the end (the 2026-10-13 shell live check, S6).
     expect(viewport().className).not.toMatch(/\bpt-16\b/);
     expect(viewport().className).toMatch(/\bpb-12\b/);
+  });
+});
+
+describe("the narrow chat with the tabs on its left (the person's setting, 2026-11-18)", () => {
+  it("keeps the corner's width clear on its right, where the bell and the tabs' toggle float over it", async () => {
+    surface.mobile = false;
+    renderThread(MESSAGES, { squeezed: true, tabsSide: "left" });
+    const band = (await screen.findByTestId("corner-controls")).closest("[data-thread-corner-band]");
+    expect(band?.className).toContain("pr-[calc(var(--shell-corner-w,44px)+8px)]");
+    expect(band?.className).toContain("justify-center");
+  });
+
+  it("asks nothing of the right edge with the tabs on the right, where the corner is over the tabs' band", async () => {
+    surface.mobile = false;
+    renderThread(MESSAGES, { squeezed: true, tabsSide: "right" });
+    const band = (await screen.findByTestId("corner-controls")).closest("[data-thread-corner-band]");
+    expect(band?.className).not.toContain("--shell-corner-w");
   });
 });
 

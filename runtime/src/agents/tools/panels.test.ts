@@ -1,8 +1,28 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PanelsService } from "../../panels/service.js";
 import { EMPTY_PANELS_STATE, type PanelsState, type PanelTab } from "../../panels/types.js";
 import { createPanelsTool, PANELS_TOOL_NAME } from "./panels.js";
 import { PanelsInput } from "./registry/tool-schemas.js";
+
+const side = vi.hoisted(() => ({ current: "right" as "right" | "left", refusal: undefined as undefined | "reach" | "outside" }));
+vi.mock("../../panels/side.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../panels/side.js")>()),
+  readPanelsSide: () => side.current,
+  setPanelsSide: (next: "right" | "left") => {
+    const previous = side.current;
+    side.current = next;
+    return { side: next, previous };
+  },
+}));
+vi.mock("./inside-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./inside-turn.js")>()),
+  readInsideTurnRefusal: () => side.refusal,
+}));
+
+beforeEach(() => {
+  side.current = "right";
+  side.refusal = undefined;
+});
 
 type ToolResult = { content: Array<{ text: string }> };
 
@@ -36,7 +56,8 @@ function fakeService(): PanelsService & { open: ReturnType<typeof vi.fn> } {
 describe("the panels tool", () => {
   it("is named panels and advertises every action and kind", () => {
     expect(PANELS_TOOL_NAME).toBe("panels");
-    expect(PanelsInput.properties.action.enum).toEqual(["open", "list", "focus", "update", "close"]);
+    expect(PanelsInput.properties.action.enum).toEqual(["open", "list", "focus", "update", "close", "side"]);
+    expect(PanelsInput.properties.side.enum).toEqual(["right", "left"]);
     expect(PanelsInput.properties.kind.enum).toEqual([
       "file",
       "folder",
@@ -85,5 +106,52 @@ describe("the panels tool", () => {
       message: "No tab.",
     });
     expect(payload(await tool.execute("c", { action: "explode" }))).toMatchObject({ error: "invalid_action" });
+  });
+
+  describe("the side action, the person's own setting for which side of the chat the tabs open on", () => {
+    it("reads the side, and says a phone has none, with no chat's tabs needed", async () => {
+      const tool = createPanelsTool({ sessionKey: "agent:main:aa:x" }, fakeService);
+      const result = payload(await tool.execute("c", { action: "side" }));
+      expect(result).toMatchObject({ side: "right", default: "right" });
+      expect(result.note).toContain("phone");
+    });
+
+    it("sets it for the operator's turn and says what it was", async () => {
+      const tool = createPanelsTool({ sessionKey: "agent:main:aa:x" }, fakeService);
+      expect(payload(await tool.execute("c", { action: "side", side: "left" }))).toMatchObject({
+        side: "left",
+        previous: "right",
+      });
+      expect(payload(await tool.execute("c", { action: "side" }))).toMatchObject({ side: "left" });
+    });
+
+    it("works on a messaging channel, which has no tabs but a person with a layout", async () => {
+      const tool = createPanelsTool({ sessionKey: "agent:main:telegram:1", messageChannel: "telegram" }, fakeService);
+      expect(payload(await tool.execute("c", { action: "side", side: "left" }))).toMatchObject({ side: "left" });
+    });
+
+    it("refuses a word that is not a side, and changes nothing", async () => {
+      const tool = createPanelsTool({ sessionKey: "agent:main:aa:x" }, fakeService);
+      expect(payload(await tool.execute("c", { action: "side", side: "top" }))).toMatchObject({ error: "invalid_side" });
+      expect(side.current).toBe("right");
+    });
+
+    it.each([
+      ["a turn from outside", "outside" as const, "outside this installation"],
+      ["a session that must not reach it", "reach" as const, "sandboxed session"],
+    ])("refuses %s, which leaves the person's layout alone, though it may read", async (_name, refusal, words) => {
+      side.refusal = refusal;
+      const tool = createPanelsTool({ sessionKey: "agent:main:aa:x" }, fakeService);
+      const refused = payload(await tool.execute("c", { action: "side", side: "left" }));
+      expect(refused).toMatchObject({ error: "forbidden" });
+      expect(refused.message).toContain(words);
+      expect(side.current).toBe("right");
+      expect(payload(await tool.execute("c", { action: "side" }))).toMatchObject({ side: "right" });
+    });
+
+    it("has no chat to change the layout from without a session", async () => {
+      const tool = createPanelsTool({}, fakeService);
+      expect(payload(await tool.execute("c", { action: "side", side: "left" }))).toMatchObject({ error: "no_chat" });
+    });
   });
 });

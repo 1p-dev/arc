@@ -1,9 +1,9 @@
 ---
 name: panels
 parent: channel-webchat
-description: "Showing things in tabs beside the web chat with the panels tool: which kind to open (a workspace file, including HTML pages, documents, images, video and 3D; a folder browser; a hosted site or any URL; the managed browser's live view; a flow; the agent template catalogue; a provider approval; a card; a team), titling tabs, one tab per thing (update rather than open another), closing tabs, reading the open-tabs state and the silent entries when the person opens, switches, edits or moves within a tab, and a site that refuses to be shown in a frame. Applies whenever something the operator would look at is made or changed in the web chat (show it without being asked), or the operator asks to open, preview or show something beside the chat. Other channels get a file or link in the reply instead."
+description: "Showing things in tabs beside the web chat with the panels tool: which kind to open (a workspace file, including HTML pages, documents, images, video and 3D; a folder browser; a hosted site or any URL; the managed browser's live view; a flow; the agent template catalogue; a provider approval; a card; a team), titling tabs, one tab per thing (update rather than open another), closing tabs, reading the open-tabs state and the silent entries when the person opens, switches, edits or moves within a tab, which side of the chat the tabs open on (left or right, the person's own setting), and a site that refuses to be shown in a frame. Applies whenever something the operator would look at is made or changed in the web chat (show it without being asked), or the operator asks to open, preview or show something beside the chat. Other channels get a file or link in the reply instead."
 tier: deferred
-tags: [tabs, tab, panel, preview, show, beside-the-chat, open-tabs, panel-event, file, folder, site, url, browser, flow, forge, provider-approval]
+tags: [tabs, tab, panel, preview, show, beside-the-chat, left, right, side, open-tabs, panel-event, file, folder, site, url, browser, flow, forge, provider-approval]
 metadata:
   {"player-one": {"emoji": "🗂️", "guides": ["panels"]}}
 disable-model-invocation: true
@@ -73,6 +73,10 @@ Take it as exactly that. A closed tab is not a request to reopen it, a switch is
 ## A site that refuses to be shown
 
 Some sites forbid being shown inside another page. The open still succeeds, the result carries a `note`, and the tab gives the person an "Open in a new tab" button. Tell them plainly that the site opens in its own browser tab, and do not retry it as another kind.
+
+## Which side the tabs open on
+
+The tabs open on the right of the chat unless the person has put them on the left. It is their own layout setting, one for every chat and kept on the instance, so it follows them to every browser; they change it in Chat settings, under All chats, Display, Tabs beside the chat. When they ask you to put the tabs on the left, or back on the right, call `panels` with `action: "side"` and `side: "left"` or `"right"`; every browser they have open takes it at once, and the result says what it was. `action: "side"` with no `side` reads it. It works from any channel they ask on and needs no open tab. Only the person's own turns can change it: a channel contact, a hook or another instance gets `forbidden`. Do not flip it unasked, and do not mention the side when you open a tab. A phone shows the tabs as a tab of its own beside Chat, so there the side has no effect.
 
 ## Other surfaces
 

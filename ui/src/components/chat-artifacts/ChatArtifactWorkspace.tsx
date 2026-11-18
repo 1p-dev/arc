@@ -41,6 +41,7 @@ import { setPanelsToggle } from "@/lib/panels-toggle-store";
 import { onPanelsReveal } from "@/lib/panels-reveal";
 import PanelHost from "@/components/panels/PanelHost";
 import { CHAT_SPLIT, readPanelsSplit, savePanelsSplit } from "@/components/panels/panels-split";
+import { usePanelsSideValue } from "@/hooks/usePanelsSideValue";
 import { usePanels } from "@/components/panels/usePanels";
 import { loadPanels } from "@/components/panels/panels-store";
 
@@ -333,6 +334,10 @@ function ChatArtifactWorkspaceView({
   flowEditTarget?: { workspaceId: string; path: string; flowName?: string };
 }) {
   const isMobile = useIsMobile();
+  // Which side of the chat the tabs open on is the person's setting (lib/panels-side.ts); a phone has no side, its
+  // tabs are a tab of their own, so only the desktop and wide windows read it.
+  const panelsSideSetting = usePanelsSideValue();
+  const panelsSide = isMobile ? "right" : panelsSideSetting;
   const navigate = useNavigate();
   // `forgeGallery` is true for BOTH a fresh `?forge=gallery` bootstrap and
   // for any session previously persisted with `kind="forge"` in
@@ -1234,9 +1239,11 @@ function ChatArtifactWorkspaceView({
   const toggleCount = panels.state.tabs.length;
   useEffect(() => {
     setPanelsToggle(
-      toggleMode ? { mode: toggleMode, count: toggleCount, attention: toggleAttention, onToggle: togglePanels } : null,
+      toggleMode
+        ? { mode: toggleMode, count: toggleCount, attention: toggleAttention, onToggle: togglePanels, side: panelsSide }
+        : null,
     );
-  }, [toggleMode, toggleCount, toggleAttention, togglePanels]);
+  }, [toggleMode, toggleCount, toggleAttention, togglePanels, panelsSide]);
   useEffect(() => () => setPanelsToggle(null), []);
 
   // The person's own way into the panel. Until now the workspace browser only
@@ -1283,7 +1290,8 @@ function ChatArtifactWorkspaceView({
     if (!panel) return;
     if (rightPanelVisible) panel.expand();
     else panel.collapse();
-  }, [isMobile, rightPanelVisible]);
+    // A flip of sides remounts the group (below), so it settles again on the new panel.
+  }, [isMobile, rightPanelVisible, panelsSide]);
 
   // Tabs take the wide split, hide the sidebar and narrow the chat to its
   // compact column (ruling 2). The split is whatever the person last dragged
@@ -1298,7 +1306,7 @@ function ChatArtifactWorkspaceView({
     } else {
       requestShow();
     }
-  }, [isWidePreview, isMobile, requestHide, requestShow, setPreviewActive]);
+  }, [isWidePreview, isMobile, requestHide, requestShow, setPreviewActive, panelsSide]);
 
   // The person's drag, remembered while tabs are open; iframes take no pointer
   // events during it, or the one under the pointer swallows the moves (B7).
@@ -1323,6 +1331,49 @@ function ChatArtifactWorkspaceView({
       setPreviewActive(false);
     };
   }, [requestShow, setPreviewActive]);
+
+  // The tabs' divider and panel, which stand either side of the chat (the person's setting, lib/panels-side.ts). They
+  // are built once and placed in the group below: the divider's own pixel is the same either way, and the slide-in
+  // comes from the side the tabs are on.
+  const tabsHandle = (
+    <div className="relative flex w-px">
+      <PanelResizeHandle
+        disabled={!rightPanelVisible}
+        onDragging={setDividerDragging}
+        // Named, and a stop for the keyboard only while there is a split to move (the 2026-10-13 audit).
+        aria-label="Resize the chat and the tabs"
+        tabIndex={rightPanelVisible ? 0 : -1}
+        className={cn(
+          "flex w-px bg-border",
+          "after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2",
+          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+          !rightPanelVisible && "pointer-events-none",
+        )}
+      />
+    </div>
+  );
+
+  const tabsPanel = (
+    <ResizablePanel
+      id="tabs"
+      order={panelsSide === "left" ? 1 : 2}
+      ref={rightPanelRef}
+      defaultSize={rightPanelVisible ? readPanelsSplit(CHAT_SPLIT) : 0}
+      minSize={35}
+      collapsible
+      collapsedSize={0}
+      onResize={handleRightPanelResize}
+      className="min-w-0 overflow-hidden"
+    >
+      {hasTabs ? (
+        // Keyed on the first tab's arrival, so the slide-in plays when the panel appears, not on every switch.
+        <div className={cn("h-full animate-in fade-in duration-200 ease-out motion-reduce:animate-none", panelsSide === "left" ? "slide-in-from-left-8" : "slide-in-from-right-8")}>
+          {/* The tabs this browser last saw, still on their way from the runtime: the panel holds their room. */}
+          {tabCount > 0 ? <PanelHost panels={panels} side={panelsSide} sessionKey={sessionKey} onOpenFiles={filesOpener} onWorkspaceOpen={handleWorkspaceOpen} /> : <div className="h-full bg-card" />}
+        </div>
+      ) : null}
+    </ResizablePanel>
+  );
 
   return (
     <AgentRuntimeProvider
@@ -1438,11 +1489,15 @@ function ChatArtifactWorkspaceView({
             </div>
           ) : (
             <div ref={panelGroupRef} className={cn("relative h-full min-h-0 min-w-0 overflow-hidden", dividerDragging && "[&_iframe]:pointer-events-none")}>
-              <ResizablePanelGroup direction="horizontal" className="min-w-0">
-                <ResizablePanel defaultSize={rightPanelVisible ? 60 : 100} minSize={isWidePreview ? 15 : 45} className="min-w-0">
+              {/* Keyed on the side, so a flip of sides settles the split afresh: the tabs' share stays what it was. */}
+              <ResizablePanelGroup key={panelsSide} direction="horizontal" className="min-w-0">
+                {/* On the left the tabs come first, so the focus order, the divider's keys and the drag all follow the sides. */}
+                {!hideRightPanel && panelsSide === "left" ? <>{tabsPanel}{tabsHandle}</> : null}
+                <ResizablePanel id="chat" order={panelsSide === "left" ? 2 : 1} defaultSize={rightPanelVisible ? 60 : 100} minSize={isWidePreview ? 15 : 45} className="min-w-0">
                   <div className="flex h-full min-h-0 flex-col">
                     <Thread
                       squeezed={isWidePreview}
+                      tabsSide={panelsSide}
                       readOnly={readOnly}
                       readOnlyNotice={readOnlyNotice}
                       aboveComposer={readOnly ? undefined : <AgentSlider sessionKey={sessionKey} />}
@@ -1478,44 +1533,7 @@ function ChatArtifactWorkspaceView({
                       />
                   </div>
                 </ResizablePanel>
-
-                {!hideRightPanel && (
-                  <>
-                    <div className="relative flex w-px">
-                      <PanelResizeHandle
-                        disabled={!rightPanelVisible}
-                        onDragging={setDividerDragging}
-                        // Named, and a stop for the keyboard only while there is a split to move (the 2026-10-13 audit).
-                        aria-label="Resize the chat and the tabs"
-                        tabIndex={rightPanelVisible ? 0 : -1}
-                        className={cn(
-                          "flex w-px bg-border",
-                          "after:absolute after:inset-y-0 after:left-1/2 after:w-1 after:-translate-x-1/2",
-                          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                          !rightPanelVisible && "pointer-events-none",
-                        )}
-                      />
-                    </div>
-
-                    <ResizablePanel
-                      ref={rightPanelRef}
-                      defaultSize={rightPanelVisible ? readPanelsSplit(CHAT_SPLIT) : 0}
-                      minSize={35}
-                      collapsible
-                      collapsedSize={0}
-                      onResize={handleRightPanelResize}
-                      className="min-w-0 overflow-hidden"
-                    >
-                      {hasTabs ? (
-                        // Keyed on the first tab's arrival, so the slide-in plays when the panel appears, not on every switch.
-                        <div className="h-full animate-in fade-in slide-in-from-right-8 duration-200 ease-out motion-reduce:animate-none">
-                          {/* The tabs this browser last saw, still on their way from the runtime: the panel holds their room. */}
-                          {tabCount > 0 ? <PanelHost panels={panels} sessionKey={sessionKey} onOpenFiles={filesOpener} onWorkspaceOpen={handleWorkspaceOpen} /> : <div className="h-full bg-card" />}
-                        </div>
-                      ) : null}
-                    </ResizablePanel>
-                  </>
-                )}
+                {!hideRightPanel && panelsSide === "right" ? <>{tabsHandle}{tabsPanel}</> : null}
               </ResizablePanelGroup>
 
             </div>

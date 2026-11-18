@@ -291,6 +291,9 @@ interface ThreadProps {
    *  right-side user avatar (keeps the name), and prevents horizontal scroll.
    *  Distinct from `compact` (mobile) so the other chat forms stay untouched. */
   squeezed?: boolean;
+  /** With `squeezed`: which side of this chat the tabs are on (lib/panels-side.ts). On the left the status corner sits
+   *  over this narrow column's top right, so its band keeps the corner's width clear on the right. Right is the default. */
+  tabsSide?: "left" | "right";
   /** The conversation's top-left corner: in a chat, its own controls (ChatHeaderControls), whose Share and Chat
    *  settings gear stand in a strip beside the input where the thread has room (ChatControlsDockContext). */
   topLeft?: ReactNode;
@@ -667,6 +670,7 @@ const Thread = ({
   placeholder,
   compact,
   squeezed,
+  tabsSide = "right",
   topLeft,
   topRight,
   hideScrollbar = false,
@@ -1614,7 +1618,12 @@ const Thread = ({
         // band's height, so it covers nothing either.
         <div
           data-thread-corner-band
-          className="pointer-events-none relative z-[60] flex h-[calc(var(--subtab-height)+1px)] shrink-0 items-center justify-center gap-2 px-3"
+          className={cn(
+            "pointer-events-none relative z-[60] flex h-[calc(var(--subtab-height)+1px)] shrink-0 items-center justify-center gap-2 px-3",
+            // The corner (its bell and the tabs' toggle) floats over this column's top right when the tabs are on the
+            // left: the centred controls keep its width clear (--shell-corner-w counts its 12px inset).
+            tabsSide === "left" && "pr-[calc(var(--shell-corner-w,44px)+8px)]",
+          )}
         >
           {topLeft != null && <div data-thread-top-left className="flex items-center gap-2">{topLeft}</div>}
           {topRight != null && <div className="absolute right-3 flex items-center gap-2">{topRight}</div>}

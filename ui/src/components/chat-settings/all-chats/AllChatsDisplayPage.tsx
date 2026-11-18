@@ -5,7 +5,10 @@ import { Switch } from "@/components/ui/switch";
 import { useOperatorTeamChatDisplay } from "@/contexts/OperatorIdentityContext";
 import { useSubagentInline } from "@/contexts/SubagentInlineContext";
 import { useChatTextSize } from "@/hooks/useChatTextSize";
+import { usePanelsSide } from "@/hooks/usePanelsSide";
+import { useSurface } from "@/hooks/use-surface";
 import { CHAT_TEXT_SIZE_LABEL, CHAT_TEXT_SIZES, type ChatTextSize } from "@/lib/chat-text-size";
+import { PANELS_SIDE_LABEL, PANELS_SIDES, type PanelsSide } from "@/lib/panels-side";
 import {
   readTeamChatDisplayMode,
   TEAM_CHAT_DISPLAY_LABEL,
@@ -37,10 +40,17 @@ function TextSizeSample() {
  * (also in the actions menu), and the working animation (from Admin › User; its pop-up still turns it off). Each change applies at once,
  * where it is kept: the text size and messages between agents on this instance, so in every browser; helper chats
  * and the working animation in this browser.
+ *
+ * Layout holds the side of the chat the tabs open on (Frank, 2026-11-18: "put the preview tabs on the left ... so you
+ * can flip sides"), also kept on this instance. It is shown on a desktop and in a wide window only: a phone shows the
+ * tabs as a tab of its own beside Chat, and the Sidekick panel has no tabs beside its chat, so there it is left out.
  */
 export default function AllChatsDisplayPage(_props: ChatSettingsPageProps) {
   const textHeading = useId();
   const showsHeading = useId();
+  const layoutHeading = useId();
+  const { desktop } = useSurface();
+  const [panelsSide, setPanelsSide] = usePanelsSide();
   const [size, setSize] = useChatTextSize();
   const team = useOperatorTeamChatDisplay();
   const [teamProblem, setTeamProblem] = useState(false);
@@ -73,6 +83,31 @@ export default function AllChatsDisplayPage(_props: ChatSettingsPageProps) {
           </ChatWideSettingRow>
         </div>
       </section>
+
+      {desktop ? (
+        <section aria-labelledby={layoutHeading} className="space-y-3">
+          <SubsectionHeader
+            headingId={layoutHeading}
+            title="Layout"
+            description="How a chat and the tabs that open beside it are arranged on a wide screen."
+          />
+          <div className={SECTION_LIST_CLASS}>
+            <ChatWideSettingRow
+              title="Tabs beside the chat"
+              help="Which side of the chat the tabs open on. Kept on this instance, so it follows you to every browser. A phone shows the tabs as a tab of their own, so it has no side."
+              control={() => (
+                <SegmentedFilter<PanelsSide>
+                  label="Tabs beside the chat"
+                  value={panelsSide}
+                  options={PANELS_SIDES.map((value) => ({ value, label: PANELS_SIDE_LABEL[value] }))}
+                  onChange={setPanelsSide}
+                  onCard
+                />
+              )}
+            />
+          </div>
+        </section>
+      ) : null}
 
       <section aria-labelledby={showsHeading} className="space-y-3">
         <SubsectionHeader

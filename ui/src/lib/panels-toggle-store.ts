@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { PanelsSide } from "@/lib/panels-side";
 
 /**
  * The tabs' one toggle, for the shell (private-repo/1p/plans/panels/ ruling 31). The chat on
@@ -18,6 +19,8 @@ export type PanelsToggle = {
   /** The first-time breathing ring, or the brief flash after a background write (B50). */
   attention: "discover" | "activity" | null;
   onToggle: () => void;
+  /** Which side of the page the tabs are on, so the button's glyph shows it. Absent means right, where tabs open. */
+  side?: PanelsSide;
 };
 
 let current: PanelsToggle | null = null;
@@ -31,7 +34,8 @@ export function setPanelsToggle(next: PanelsToggle | null): void {
       current.mode === next.mode &&
       current.count === next.count &&
       current.attention === next.attention &&
-      current.onToggle === next.onToggle)
+      current.onToggle === next.onToggle &&
+      current.side === next.side)
   ) {
     return;
   }

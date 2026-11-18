@@ -42,6 +42,7 @@ import { VoiceSessionProvider } from "./contexts/VoiceSessionContext";
 import { VoiceSettingsProvider } from "./contexts/VoiceSettingsContext";
 import { GatewayProvider } from "./gateway/store";
 import { ChatTextSizeSync } from "./components/ChatTextSizeSync";
+import { PanelsSideSync } from "./components/panels/PanelsSideSync";
 import { SiteAssistProvider, SiteAssistRouteSync } from "./site-assist/SiteAssistContext";
 import SiteAssistButton from "./site-assist/SiteAssistButton";
 import { DeferredSiteAssistPanel } from "@/site-assist/DeferredSiteAssistPanel";
@@ -386,6 +387,8 @@ const App = () => {
         <OperatorIdentityProvider>
         {/* The chat's text size, the operator's for every chat, kept the server's (lib/chat-text-size.ts). */}
         <ChatTextSizeSync />
+        {/* Which side of the chat the tabs open on, the person's for every chat, kept the server's (lib/panels-side.ts). */}
+        <PanelsSideSync />
         {/* This browser's timezone, a hint for agents, once per connection. */}
         <BrowserTimezoneHint />
         <BrowserLanguageHint />

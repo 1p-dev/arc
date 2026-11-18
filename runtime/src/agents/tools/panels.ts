@@ -14,10 +14,13 @@
  */
 
 import { getPanelsService, type PanelsService } from "../../panels/service.js";
+import { DEFAULT_PANELS_SIDE, PANELS_SIDES, readPanelsSide, setPanelsSide } from "../../panels/side.js";
 import { panelTabsForAgent, type PanelRefusal } from "../../panels/state.js";
 import type { PanelsState } from "../../panels/types.js";
+import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
 import type { WorkspaceCallerContext } from "../../workspaces/access.js";
+import { INSIDE_TURN_WHO, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "./inside-turn.js";
 import { jsonToolResult as ok, toolErrorResult as err } from "./registry/tool-result.js";
 import { PanelsInput } from "./registry/tool-schemas.js";
 
@@ -29,9 +32,43 @@ export const PANELS_TOOL_DESCRIPTION =
   "The person sees one tab at a time under a strip of tab names; while any tab is open the sidebar hides and the chat narrows beside it. " +
   "Every tab needs a short title (at most 24 characters) naming the thing shown. Opening something already open focuses its tab instead of adding another. " +
   "Each result lists every open tab with its id; the person can switch and close tabs too, and you are told what they did. " +
+  "The person also chooses which side of the chat the tabs open on, left or right, for every chat: the side action reads or sets it. " +
   "Load the panels skill for when to use which kind.";
 
-export type PanelsToolContext = WorkspaceCallerContext & { messageChannel?: string };
+/** The run's own facts, which decide whether a turn may change the person's layout setting (`inside-turn.ts`). */
+export type PanelsToolContext = WorkspaceCallerContext & {
+  messageChannel?: string;
+  runId?: string;
+  senderIsOwner?: boolean;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
+};
+
+const SIDE_NOTE =
+  "The side applies on a desktop or a wide window. A phone shows the tabs as a tab of its own beside Chat, so it has no side.";
+const SIDE_FROM_OUTSIDE = `${OUTSIDE_TURN_WHO}, so it cannot change where the person's tabs open. ${INSIDE_TURN_WHO}`;
+const SIDE_NOT_AVAILABLE =
+  "This session cannot change where the person's tabs open: a sandboxed session, a turn a remote peer started and a chat another instance opened leave the person's layout alone.";
+
+/** `side`: read the person's tab side, or set it. It is the person's setting, not a tab, so it needs no chat's tabs. */
+function sideAction(ctx: PanelsToolContext, params: Record<string, unknown>) {
+  const requested = params.side;
+  if (requested === undefined || requested === null || requested === "") {
+    return ok({ side: readPanelsSide(), default: DEFAULT_PANELS_SIDE, note: SIDE_NOTE });
+  }
+  if (typeof requested !== "string" || !(PANELS_SIDES as readonly string[]).includes(requested)) {
+    return err("invalid_side", `side must be one of: ${PANELS_SIDES.join(", ")}.`);
+  }
+  const sessionKey = ctx.sessionKey ?? "";
+  if (!sessionKey) {
+    return err("no_chat", "This run has no chat to change the person's layout from.");
+  }
+  const refusal = readInsideTurnRefusal({ ...ctx, sessionKey });
+  if (refusal) {
+    return err("forbidden", refusal === "reach" ? SIDE_NOT_AVAILABLE : SIDE_FROM_OUTSIDE);
+  }
+  const changed = setPanelsSide(requested as (typeof PANELS_SIDES)[number]);
+  return ok({ side: changed.side, previous: changed.previous, note: SIDE_NOTE });
+}
 
 function sourceFrom(params: Record<string, unknown>): Record<string, unknown> {
   const source: Record<string, unknown> = {};
@@ -58,6 +95,10 @@ export function createPanelsTool(ctx: PanelsToolContext, service: () => PanelsSe
     description: PANELS_TOOL_DESCRIPTION,
     parameters: PanelsInput,
     async execute(_id: string, params: Record<string, unknown>) {
+      // The person's layout setting, not this chat's tabs: it works from any channel they ask on.
+      if (params.action === "side") {
+        return sideAction(ctx, params);
+      }
       if (ctx.messageChannel && ctx.messageChannel !== INTERNAL_MESSAGE_CHANNEL) {
         return err(
           "panels_unsupported_channel",
@@ -117,7 +158,7 @@ export function createPanelsTool(ctx: PanelsToolContext, service: () => PanelsSe
           return result.ok ? withTabs(result.state, { closed: result.change.tab.id }) : refused(result);
         }
         default:
-          return err("invalid_action", "action must be one of: open, list, focus, update, close.");
+          return err("invalid_action", "action must be one of: open, list, focus, update, close, side.");
       }
     },
   };

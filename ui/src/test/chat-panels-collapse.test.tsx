@@ -10,6 +10,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ChatArtifactWorkspace from "@/components/chat-artifacts/ChatArtifactWorkspace";
 import { PanelsToggle } from "@/components/panels/PanelsToggle";
+import { showPanelsSide } from "@/lib/panels-side";
 
 const mocks = vi.hoisted(() => ({
   toast: vi.fn(),
@@ -60,6 +61,8 @@ const mocks = vi.hoisted(() => ({
     onVoiceEnd: vi.fn(),
   },
   threadProps: [] as Record<string, unknown>[],
+  hostProps: [] as Record<string, unknown>[],
+  isMobile: false,
   panelsOpen: vi.fn(async () => ({ ok: true })),
   panelsState: { tabs: [] as Array<Record<string, unknown>>, activeTabId: null as string | null, rev: 0 },
   panelsLoaded: true,
@@ -109,7 +112,7 @@ vi.mock("@/contexts/SidebarCollapseContext", async (importOriginal) => {
     useSidebarCollapse: () => ({ ...actual.SIDEBAR_COLLAPSE_DEFAULT_VALUE, ...mocks.sidebar }),
   };
 });
-vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mocks.isMobile }));
 vi.mock("@/components/right-panel", () => ({
   RightPanel: () => null,
   RightPanelProvider: ({ children }: { children: ReactNode }) => children,
@@ -120,7 +123,12 @@ vi.mock("@/components/ui/tabs", () => ({
   TabsContent: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("@/lib/mobile-preview-store", () => ({ setMobilePreviewActive: vi.fn() }));
-vi.mock("@/components/panels/PanelHost", () => ({ default: () => <div data-testid="panel-host" /> }));
+vi.mock("@/components/panels/PanelHost", () => ({
+  default: (props: Record<string, unknown>) => {
+    mocks.hostProps.push(props);
+    return <div data-testid="panel-host" />;
+  },
+}));
 vi.mock("@/components/panels/usePanels", () => ({
   usePanels: () => ({
     state: mocks.panelsState,
@@ -133,13 +141,18 @@ vi.mock("@/components/panels/usePanels", () => ({
   }),
 }));
 // The panel library needs a real layout to collapse; this test is about wiring.
+// It draws the group's children in the order given, each panel and the divider named, so the order can be read.
 vi.mock("@/components/ui/resizable", () => ({
-  ResizablePanelGroup: ({ children }: { children: ReactNode }) => children,
-  ResizablePanel: ({ children }: { children: ReactNode }) => children,
+  ResizablePanelGroup: ({ children }: { children: ReactNode }) => <div data-testid="split">{children}</div>,
+  ResizablePanel: ({ children, id, order }: { children: ReactNode; id?: string; order?: number }) => (
+    <div data-split-part={id} data-order={order}>
+      {children}
+    </div>
+  ),
   ResizableHandle: () => null,
 }));
 vi.mock("react-resizable-panels", () => ({
-  PanelResizeHandle: () => null,
+  PanelResizeHandle: () => <div data-split-part="divider" />,
 }));
 
 const CHAT = "agent:main:chat-collapse";
@@ -162,6 +175,9 @@ describe("the flap that collapses the tabs", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    showPanelsSide("right");
+    mocks.isMobile = false;
+    mocks.hostProps.length = 0;
     mocks.api.getSessionIndexEntry.mockReset();
     mocks.api.getSessionIndexEntry.mockImplementation(async () => ({}));
     mocks.gateway.request.mockReset();
@@ -269,3 +285,71 @@ describe("the flap that collapses the tabs", () => {
   });
 });
 
+describe("the side of the chat the tabs open on (Frank, 2026-11-18)", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    showPanelsSide("right");
+    mocks.isMobile = false;
+    mocks.hostProps.length = 0;
+    mocks.threadProps.length = 0;
+    mocks.gateway.request.mockReset();
+    mocks.gateway.request.mockResolvedValue({ ok: true });
+    mocks.panelsState = { tabs: [tab("t1", "Report"), tab("t2", "Site")], activeTabId: "t1", rev: 2 };
+  });
+
+  /** The split's parts in the order they are drawn, which is the order the pointer, the keys and the focus meet them. */
+  const order = () => [...document.querySelectorAll("[data-split-part]")].map((part) => part.getAttribute("data-split-part"));
+  const toggle = () => document.querySelector("[data-panels-toggle]");
+
+  it("draws the chat, the divider and the tabs, in that order, on the right, as they have always been", async () => {
+    render(workspace());
+    await act(async () => {});
+    expect(order()).toEqual(["chat", "divider", "tabs"]);
+    expect(mocks.hostProps.at(-1)?.side).toBe("right");
+    expect(mocks.threadProps.at(-1)?.tabsSide).toBe("right");
+    expect(toggle()?.querySelector("svg")?.getAttribute("class")).toContain("lucide-panel-right");
+  });
+
+  it("draws the tabs, the divider and the chat on the left: the order, the band, the narrow chat and the toggle's glyph all follow", async () => {
+    showPanelsSide("left");
+    render(workspace());
+    await act(async () => {});
+    // The tabs come first, so the drag, the divider's keys and the tab order all run from the left.
+    expect(order()).toEqual(["tabs", "divider", "chat"]);
+    // The registered order says the same, so the library's own pivot is the divider between them.
+    expect(document.querySelector('[data-split-part="tabs"]')?.getAttribute("data-order")).toBe("1");
+    expect(document.querySelector('[data-split-part="chat"]')?.getAttribute("data-order")).toBe("2");
+    expect(mocks.hostProps.at(-1)?.side).toBe("left");
+    expect(mocks.threadProps.at(-1)?.tabsSide).toBe("left");
+    expect(mocks.threadProps.at(-1)?.squeezed).toBe(true);
+    expect(toggle()?.querySelector("svg")?.getAttribute("class")).toContain("lucide-panel-left");
+    // The tabs still hide and come back from the toggle, which stays in the corner.
+    fireEvent.click(screen.getByRole("button", { name: "Hide the tabs" }));
+    expect(screen.queryByTestId("panel-host")).toBeNull();
+    expect(order()).toEqual(["tabs", "divider", "chat"]);
+  });
+
+  it("flips a chat with its tabs open when the person changes the setting, without closing any tab", async () => {
+    render(workspace());
+    await act(async () => {});
+    expect(order()).toEqual(["chat", "divider", "tabs"]);
+    await act(async () => showPanelsSide("left"));
+    expect(order()).toEqual(["tabs", "divider", "chat"]);
+    expect(mocks.hostProps.at(-1)?.side).toBe("left");
+    expect(mocks.gateway.request).not.toHaveBeenCalledWith("panels.close", expect.anything());
+    await act(async () => showPanelsSide("right"));
+    expect(order()).toEqual(["chat", "divider", "tabs"]);
+  });
+
+  it("has no side on a phone, where the tabs are a tab of their own beside Chat", async () => {
+    showPanelsSide("left");
+    mocks.isMobile = true;
+    render(workspace());
+    await act(async () => {});
+    expect(document.querySelector("[data-testid=split]")).toBeNull();
+    expect(mocks.hostProps.at(-1)?.side ?? "right").toBe("right");
+    // No toggle on a phone at all.
+    expect(toggle()).toBeNull();
+  });
+});

@@ -24,6 +24,7 @@ import { PANEL_BAND_BUTTON, PanelBandControls, PanelBandPager, PanelControlsSlot
 import type { PanelsApi } from "./usePanels";
 import type { PanelTab } from "./types";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
+import type { PanelsSide } from "@/lib/panels-side";
 
 // A flow tab's pane carries the Flowdown parser and the hand-drawn canvas (roughjs): it loads when a flow tab opens,
 // not with every chat that has tabs.
@@ -59,10 +60,17 @@ export default function PanelHost({
   onChatAboutFile,
   onWorkspaceOpen,
   fileTabSteps = false,
+  side = "right",
 }: {
   panels: PanelsApi;
   sessionKey?: string;
   className?: string;
+  /**
+   * Which side of the chat the tabs are on (the person's setting, `lib/panels-side.ts`). On the right the corner's bell
+   * floats over the band's right end and its width is kept clear; on the left the sidebar's icon floats over the
+   * band's left end and its room is kept clear instead. Beside a page the tabs stay on the right.
+   */
+  side?: PanelsSide;
   /**
    * How the chat opens a workspace file (ChatArtifactWorkspace's `handleWorkspaceOpen`, the transcript's own opener):
    * a card in a tab opens its files through it, as the same card in the transcript does.
@@ -194,15 +202,19 @@ export default function PanelHost({
         className={cn(
           BAND_HEIGHT,
           // The page gutter is for pages; beside the chat the strip starts near the panel's edge.
-          "shrink-0 pl-1",
+          "shrink-0",
           fullscreen
             ? // Floating over the tab in full screen, where the shell's corner is not on screen.
               cn(
-                "absolute inset-x-0 top-0 z-40 shadow-floating transition-transform duration-200 ease-out motion-reduce:transition-none",
+                "pl-1 absolute inset-x-0 top-0 z-40 shadow-floating transition-transform duration-200 ease-out motion-reduce:transition-none",
                 bandHidden && "-translate-y-full",
               )
-            : // The corner's bell floats over the band's right end; its width is kept clear here.
-              "pr-[calc(var(--shell-corner-w,44px)+20px)]",
+            : side === "left"
+              ? // The sidebar's icon floats over the band's left end (12px in, 30px wide, an 8px gap: the 50px the
+                // chat's own controls clear it by); the corner is over the chat, so the right end needs no room.
+                "pl-[50px] pr-2"
+              : // The corner's bell floats over the band's right end; its width is kept clear here.
+                "pl-1 pr-[calc(var(--shell-corner-w,44px)+20px)]",
         )}
         persistentActions={
           <div className="flex items-center gap-1">
