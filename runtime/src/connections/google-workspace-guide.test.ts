@@ -30,7 +30,14 @@ describe("Google Workspace setup guide", () => {
   it("gives the instance's own callback to paste as the redirect address", () => {
     const key = guideFor(["drive"]).find((step) => step.copy);
     expect(key?.copy).toEqual({ label: "Redirect address", value: CALLBACK });
-    expect(key?.tip).toContain("not Authorized JavaScript origins");
+    expect(key?.body).toContain("not Authorized JavaScript origins");
+  });
+
+  it("tells someone reusing a key to add the address, save, then add a secret, since Google never shows an old one again", () => {
+    const tip = guideFor(["gmail"]).at(-1)?.tip ?? "";
+    expect(tip).toContain("click Save");
+    expect(tip).toContain("Add secret");
+    expect(tip.indexOf("click Save")).toBeLessThan(tip.indexOf("Add secret"));
   });
 
   it("asks for an Internal app and says what a personal Gmail account can do instead", () => {
@@ -73,9 +80,7 @@ describe("Google Workspace setup guide", () => {
       ),
     );
     expect(refused.at(-1)?.tip).toContain("Google will refuse this address");
-    expect(guideFor(["gmail"]).at(-1)?.tip).toBe(
-      "Paste it under Authorized redirect URIs, not Authorized JavaScript origins.",
-    );
+    expect(guideFor(["gmail"]).at(-1)?.tip).not.toContain("Google will refuse");
   });
 
   it("refuses a plain http redirect address unless it is localhost, as Google does", () => {

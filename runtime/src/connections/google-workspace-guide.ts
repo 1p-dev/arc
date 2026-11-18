@@ -72,7 +72,10 @@ export function googleTakesRedirect(callbackUrl: string): boolean {
  * words of the person doing them. They follow the skill's walkthrough
  * (`runtime/assets/skills/google-workspace/SKILL.md`): an Internal app, never
  * External, the exact callback in Authorized redirect URIs, and the project
- * checked on every page, because Google reopens the last one used.
+ * checked on every page, because Google reopens the last one used. A key made
+ * before is reused with a new secret: Google shows a secret only when it is
+ * made, and the JSON must be downloaded after the address is saved, since a
+ * JSON that does not list this instance's callback is refused.
  */
 export function googleWorkspaceSetupGuide(requirements: GoogleWorkspaceRequirements): ConnectionSetupGuideStep[] {
   return [
@@ -98,11 +101,11 @@ export function googleWorkspaceSetupGuide(requirements: GoogleWorkspaceRequireme
     },
     {
       title: "Create the key",
-      body: "Click Create client and choose Web application as the type. Under Authorized redirect URIs click Add URI and paste the address below. Click Create, then Download JSON.",
+      body: "Click Create client and choose Web application as the type. Under Authorized redirect URIs, not Authorized JavaScript origins, click Add URI and paste the address below. Click Create, then Download JSON.",
       links: [{ label: "Create the key", url: `${CONSOLE}/auth/clients` }],
       copy: { label: "Redirect address", value: requirements.callbackUrl },
       tip: googleTakesRedirect(requirements.callbackUrl)
-        ? "Paste it under Authorized redirect URIs, not Authorized JavaScript origins."
+        ? "Already made a key before? Open it, add the address under Authorized redirect URIs and click Save. Then click Add secret and download the JSON beside the new secret: Google never shows an older secret again, and the JSON must include this address."
         : "Google will refuse this address: it takes only an https address whose name ends in a public domain, such as .com, or plain localhost on this computer. Give this installation an address like that, then come back and start again.",
     },
   ];
