@@ -23,6 +23,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   type HarnessEndpointModels,
+  harnessSessionGoesThroughEndpoint,
   heldHarnessSessionKey,
   recordHarnessSessionRoute,
   takeHeldHarnessSessionKey,
@@ -79,9 +80,10 @@ type RouteHarnessSessionParams = {
  * Route the session through the endpoint when it should be, and answer whether it is. `starting` is the session's own
  * start (`initializeSession`), where the route is decided; every later start of its runtime and every turn keeps it.
  *
- * The answer is recorded beside the session's key (`recordHarnessSessionRoute`), and outlives it: a process spawned for
- * a routed session after its key ended (a Trashed chat's cut turn, the probe of a kept handle) is still not given the
- * harness's own login. A route that cannot be decided records the harness's own login, as it answers.
+ * The answer is the route, recorded beside the session's key (`recordHarnessSessionRoute`), and it outlives the key: a
+ * process spawned for a routed session after its key ended (a Trashed chat's cut turn, the probe of a kept handle) or
+ * while none can be made (its chat halted, the seat store busy at a renewal) is not given the harness's own login. A
+ * route that cannot be decided records the harness's own login, as it answers.
  */
 export async function routeHarnessSession(params: RouteHarnessSessionParams): Promise<boolean> {
   let routed = false;
@@ -106,9 +108,12 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
       ? !params.starting.resumesOwnSession && (await deps.hasPlanAccount({ harness, cfg: params.cfg }))
       : heldHarnessSessionKey(sessionKey) !== undefined || (await deps.wasRouted(sessionKey));
   } catch (error) {
-    // Unreadable now: a session that holds a key keeps it, one that does not keeps its own login.
+    // Unreadable now: a session that holds a key, or that this gateway already routed, keeps its route; a start, or a
+    // session never routed here, keeps its own login.
     log.warn(`evt=harness-endpoint-route-unread session=${sessionKey} harness=${harness} error=${String(error)}`);
-    routes = heldHarnessSessionKey(sessionKey)?.access !== undefined;
+    routes =
+      heldHarnessSessionKey(sessionKey)?.access !== undefined ||
+      (!params.starting && harnessSessionGoesThroughEndpoint(sessionKey));
   }
   let models: HarnessEndpointModels | undefined;
   if (routes) {
@@ -137,5 +142,8 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
     await deps.endKey(sessionKey, "released");
     return false;
   }
-  return await deps.ensureKey({ sessionKey, harness, ...(models ? { models } : {}) });
+  const keyed = await deps.ensureKey({ sessionKey, harness, ...(models ? { models } : {}) });
+  // A start with no key keeps its own login for that start. A session already routed keeps its route when no key can be
+  // made this time: its processes get neither the endpoint nor its harness's own login, and its next turn asks again.
+  return keyed || !params.starting;
 }

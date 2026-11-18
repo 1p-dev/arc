@@ -293,6 +293,30 @@ describe("the route a routed session's processes read", () => {
     expect(harnessSessionGoesThroughEndpoint("agent:claude:acp:never-routed")).toBe(false);
   });
 
+  it("stays routed when no key can be made for it this time (its chat halted), so no login is projected for it", async () => {
+    // Found reviewing the roll 126 fix: a key refused for a halted chat sent its delete's spawns to its own login.
+    expect(await start(deps())).toBe(true);
+    const refused = deps({ wasRouted: true, ensured: false });
+
+    expect(
+      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: refused }),
+    ).toBe(true);
+    expect(refused.ensureKey).toHaveBeenCalled();
+    expect(refused.endKey).not.toHaveBeenCalled();
+    expect(harnessSessionGoesThroughEndpoint(SESSION)).toBe(true);
+  });
+
+  it("stays routed when its route cannot be read, once this gateway has routed it", async () => {
+    expect(await start(deps())).toBe(true);
+    const unreadable = deps();
+    unreadable.wasRouted.mockRejectedValueOnce(new Error("session store busy"));
+
+    expect(
+      await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: unreadable }),
+    ).toBe(true);
+    expect(harnessSessionGoesThroughEndpoint(SESSION)).toBe(true);
+  });
+
   it("is the harness's own login when its route could not be decided, as the start goes on", async () => {
     expect(await start(deps())).toBe(true);
     const failing = deps();
