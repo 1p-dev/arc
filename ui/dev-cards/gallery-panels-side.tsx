@@ -72,7 +72,7 @@ function tabsFor(n: number): PanelTab[] {
     id: `t${i + 1}`,
     kind: "url",
     title,
-    source: { url: `/dev-cards/button-frames.html?tab=${i + 1}` },
+    source: { url: `/dev-cards/button-frames.html?tab=${i + 1}&theme=${theme}` },
     openedBy: "agent",
     openedAt: i,
   }));
