@@ -11,8 +11,8 @@
  * The access boundary (independent review of #127): a tool that may only touch
  * part of the disk -- a workspace tool's granted folder, a workspace-only
  * `read` -- passes that folder as `boundary`, and discovery never looks past
- * it. The repository root must be inside it, and so must every rule file's
- * real path, so a symlinked `AGENTS.md` pointing elsewhere is never named. A
+ * it. The repository root must be inside it, and so must every rule file; a
+ * symlinked rule file is never named. A
  * grant to a sub-folder of a repository whose root is outside the grant
  * therefore gets no line, by design: the read was allowed, a look outside it
  * was not. Everything is compared on real paths, so two spellings of one
@@ -88,16 +88,21 @@ function walkToRepoRoot(start: string, boundary: string | undefined): RepoRuleFi
   }
 }
 
-/** A regular file whose real path stays inside its repository and the boundary. */
+/**
+ * A regular file, not a symlink, inside its repository and the boundary. A
+ * symlinked rule file is left out (re-review of #127): its link spelling and
+ * its real path are two identities, so a whole read of it could be pointed
+ * back at itself, and its target may lie anywhere. The folders on the way are
+ * already real paths, so the name here is the file's one identity.
+ */
 function ruleFileInside(file: string, root: string, boundary: string | undefined): boolean {
   try {
-    if (!fs.statSync(file).isFile()) {
+    if (!fs.lstatSync(file).isFile()) {
       return false;
     }
-    const real = fs.realpathSync(file);
     return (
-      isWithin(root, real, { realpath: false }) &&
-      (boundary === undefined || isWithin(boundary, real, { realpath: false }))
+      isWithin(root, file, { realpath: false }) &&
+      (boundary === undefined || isWithin(boundary, file, { realpath: false }))
     );
   } catch {
     return false;

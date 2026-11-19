@@ -182,6 +182,27 @@ describe("the access boundary and real paths", () => {
     expect(localRepoRulesNotice({ sessionKey: SESSION, folder: linked })).toBeUndefined();
   });
 
+  it("never names a symlinked rule file, even one pointing inside the repository", () => {
+    // Two identities for one file (link spelling, real path) let a whole read
+    // be pointed back at itself; the line names regular files only.
+    const inner = path.join(repo, "docs", "RULES.md");
+    touch(inner);
+    const linked = path.join(root, "linked-in");
+    fs.mkdirSync(path.join(linked, ".git"), { recursive: true });
+    fs.symlinkSync(path.join(linked, "real-rules.md"), path.join(linked, "AGENTS.md"));
+    touch(path.join(linked, "real-rules.md"));
+    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: linked })).toBeUndefined();
+  });
+
+  it("a whole read of a rule file through a symlinked folder is recorded under the name the line uses", () => {
+    const alias = path.join(root, "alias-to-repo");
+    fs.symlinkSync(repo, alias);
+    markRepoRuleFileRead({ sessionKey: SESSION, file: path.join(alias, "AGENTS.md") });
+    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: repo })).toBe(
+      repoRulesLine([path.join(repo, "CLAUDE.md")]),
+    );
+  });
+
   it("says nothing for a folder reached through a symlink that leaves the grant", () => {
     const grant = path.join(root, "grant");
     fs.mkdirSync(grant, { recursive: true });

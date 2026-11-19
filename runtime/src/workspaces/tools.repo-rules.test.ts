@@ -8,15 +8,23 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SESSION = "agent:coder:subagent:a2a-ws";
-const grant = { root: "", basePath: undefined as string | undefined };
+const { grant, denied } = vi.hoisted(() => ({
+  grant: { root: "", basePath: undefined as string | undefined, entitlement: "workspace" as "workspace" | "memory" },
+  denied: new Set<string>(),
+}));
 
 vi.mock("./access.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  requireWorkspaceFileAccess: async (workspaceId: string) => ({
-    workspace: { id: workspaceId, localPath: grant.root },
-    basePath: grant.basePath,
-    entitlement: "workspace" as const,
-  }),
+  requireWorkspaceFileAccess: async (workspaceId: string, _base: unknown, relativePath: string | undefined) => {
+    if (relativePath && denied.has(relativePath)) {
+      throw new Error("memory_read_access_required");
+    }
+    return {
+      workspace: { id: workspaceId, localPath: grant.root },
+      basePath: grant.basePath,
+      entitlement: grant.entitlement,
+    };
+  },
   requireWorkspaceBasePathAccess: async (workspaceId: string) => ({
     workspace: { id: workspaceId, localPath: grant.root },
     basePath: grant.basePath,
@@ -39,6 +47,8 @@ beforeEach(() => {
   resetRepoRulesToldForTests();
   grant.root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ws-repo-rules-")));
   grant.basePath = undefined;
+  grant.entitlement = "workspace";
+  denied.clear();
   const repo = path.join(grant.root, "repos", "demo");
   fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
   fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
@@ -76,6 +86,23 @@ describe("workspace file tools and the repository rules", () => {
       await write.execute("c", { workspaceId: "ws-1", path: "repos/demo/docs/b.md", content: "b\n" }),
     );
     expect(String(result.repoRules)).toContain(LINE);
+  });
+
+  it("names only the rule files the caller may itself read", async () => {
+    fs.writeFileSync(path.join(grant.root, "repos", "demo", "CLAUDE.md"), "read AGENTS.md\n");
+    denied.add("repos/demo/AGENTS.md");
+    const read = createWorkspaceReadFileTool(context);
+    const result = payload(await read.execute("c", { workspaceId: "ws-1", path: "repos/demo/docs/a.md" }));
+    expect(String(result.repoRules)).toContain("CLAUDE.md");
+    expect(String(result.repoRules)).not.toContain("AGENTS.md");
+  });
+
+  it("a Memory-only grant with no basePath gets no line: its effective root is unknown here", async () => {
+    grant.entitlement = "memory";
+    const read = createWorkspaceReadFileTool(context);
+    const result = payload(await read.execute("c", { workspaceId: "ws-1", path: "repos/demo/docs/a.md" }));
+    expect(result.content).toBe("doc\n");
+    expect(result.repoRules).toBeUndefined();
   });
 
   it("a grant scoped to a folder inside the repository names nothing outside it", async () => {
