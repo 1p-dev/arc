@@ -427,7 +427,9 @@ describe("arc skill routes", () => {
       );
       pins(
         "skill-data/arc-record-keeper",
-        "The written outcome and the lessons are copied into it whole, in their writers' words, since `work/` is local and nothing in it can be linked from the record; the result is named by where it lives.",
+        // Review of #130: a repo may be shared and keeps its history, so only what is safe for the record is copied.
+        "What is safe for the record of the written outcome and the lessons is copied into it in their writers' words, since `work/` is local and nothing in it can be linked from the record; the result is named by where it lives.",
+        "so what names a private person or customer, or quotes a local conversation, stays out: ask the owner for a version that can be shared.",
         "the manager's confirm as the manager wrote it",
       );
       pins(

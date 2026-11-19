@@ -97,6 +97,10 @@ describe("base prompt split: router maps and brief pointers are searchable, mark
     expect(misc).toContain("Do not offer overly complex diagnosis");
     // The operator, 2026-11-19: agents quoted days for work that takes them minutes.
     expect(misc).toContain("**Estimate how long work takes in agent time, never in human time.**");
+    // Review of #130: it is about estimates of agent work only, and says nothing of a deadline or a timer,
+    // which may be waiting on a person or an outside date.
+    const estimate = misc.split("\n").find((line) => line.includes("in agent time, never in human time")) ?? "";
+    expect(estimate).not.toMatch(/deadline|timer/);
   });
 
   it("nano-misc's brief-triggered pointers landed in the skills that own their subject", () => {
