@@ -22,7 +22,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A tag whose commit is not on main fails here, before anything is built.
+  release_on_main:
+    uses: ./.github/workflows/release-on-main.yml
+
   publish:
+    needs: [release_on_main]
     runs-on: ubuntu-24.04
     defaults:
       run:

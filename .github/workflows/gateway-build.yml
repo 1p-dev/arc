@@ -17,7 +17,12 @@ env:
   IMAGE_NAME: 1p-dev/1p/gateway
 
 jobs:
+  # A tag whose commit is not on main fails here, before anything is built.
+  release_on_main:
+    uses: ./.github/workflows/release-on-main.yml
+
   player_one_vault:
+    needs: [release_on_main]
     permissions:
       contents: read
       packages: write
@@ -27,7 +32,7 @@ jobs:
     secrets: inherit
 
   build-and-push:
-    needs: [player_one_vault]
+    needs: [release_on_main, player_one_vault]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
