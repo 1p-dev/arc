@@ -441,6 +441,24 @@ describe("arc skill routes", () => {
       );
     });
 
+    // Test arc 11: its record keeper used two points of arc-common's 17 KB. The operator, 2026-11-19: "ok" to a
+    // record keeper that does not carry it.
+    it("has the record keeper's skill stand alone, with the few rules it would lose with arc-common", () => {
+      pins(
+        "skill-data/arc-record-keeper",
+        "This skill stands alone: you do not carry `arc-common`,",
+        "**You answer to the division's manager,** the session that started you.",
+        "**Never in an arc-repo:** local paths, secrets, the journal, the operator's word files and anything from `work/` (`arc-record`).",
+        "**Secrets stay in the Vault:** write the reference, never the value, since the record keeps its history.",
+        "**A halt stands until your manager, or the operator, messages you.**",
+      );
+      pins(
+        "skill-data/arc-reorg",
+        "with `arc-record-keeper`, its `goal.md` and `filing.md` pinned and no `arc-common`, which its own skill stands in for,",
+      );
+      pins("skill-data/arc-manager", "a record keeper `arc-record-keeper` in place of `arc-common`");
+    });
+
     // Harness trial of 2026-11-19: one harness read arc-harness and wrote no journal entry, its brief having set no pace.
     it("has a manager ask a harness outright for a journal entry at its start and at its end", () => {
       pins(
