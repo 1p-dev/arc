@@ -24,8 +24,9 @@ The hook is a single gate that runs two steps in order:
    maintain.
 2. **Lint + format** by delegating to `runtime/git-hooks/pre-commit`. This step
    runs only once its helper scripts (`scripts/pre-commit/*`) are present, so a
-   half-landed setup never blocks commits; it activates automatically when those
-   land.
+   half-landed setup never blocks commits. They are not there today: the helpers sit in
+   `runtime/scripts/pre-commit/`, not `scripts/pre-commit/`, so this step is
+   dormant and only the secret scan runs.
 
 Both steps run from one `core.hooksPath` (this folder), so the secret scan and
 the lint/format checks coexist instead of fighting over the hook path.
