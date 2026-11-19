@@ -122,8 +122,12 @@ describe("workspace file tools and the repository rules", () => {
     const read = createWorkspaceReadFileTool(context);
     const result = payload(await read.execute("c", { workspaceId: "ws-1", basePath: "repos/demo", path: "docs/a.md" }));
     expect(result.content).toBe("doc\n");
-    expect(String(result.repoRules)).toContain(JSON.stringify("repos/demo/AGENTS.md"));
+    // Printed relative to the job's grant, so it reads back with the same workspaceId and basePath.
+    expect(String(result.repoRules)).toContain(JSON.stringify("AGENTS.md"));
     expect(String(result.repoRules)).not.toContain("CLAUDE.md");
+    expect(String(result.repoRules)).not.toContain(grant.root);
+    const back = payload(await read.execute("c", { workspaceId: "ws-1", basePath: "repos/demo", path: "AGENTS.md" }));
+    expect(back.content).toBe("rules\n");
   });
 
   it("a job grant rooted in a sub-folder of a repository gets no line: the root's rule file is above the grant", async () => {

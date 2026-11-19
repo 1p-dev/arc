@@ -19,6 +19,7 @@ vi.mock("../session-project-workspace.js", async (importOriginal) => ({
 }));
 vi.mock("../../search/hydrate/record.runtime.js", () => ({ forgetHydratedRecord: vi.fn(async () => {}) }));
 
+import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { resetProcessRegistryForTests } from "../bash-process-registry.js";
 import { createExecTool } from "../bash-tools.exec.js";
 import { recordCompactionEdge } from "../compaction-service.js";
@@ -133,9 +134,31 @@ describe("through the coding tools the run builds", () => {
       timeoutSec: 10,
       sessionKey: SESSION,
       cwd: agentWorkspace,
+      protectedPathPolicy: createAgentProtectedPathPolicy({ capabilityRoots: [agentWorkspace] }),
     });
     expect(textOf(await exec.execute("c", { command: "pwd", workdir: repo }))).toContain(LINE);
     expect(textOf(await exec.execute("c", { command: "pwd", workdir: repo }))).not.toContain(LINE);
+  });
+});
+
+describe("exec uses the run's own protected-path policy", () => {
+  it("names nothing that policy refuses, and gives no line without a policy", async () => {
+    const base = {
+      security: "full" as const,
+      ask: "off" as const,
+      allowBackground: false,
+      timeoutSec: 10,
+      sessionKey: SESSION,
+      cwd: agentWorkspace,
+    };
+    const refusing = createAgentProtectedPathPolicy({
+      capabilityRoots: [agentWorkspace],
+      additionalProtectedPaths: [{ path: path.join(repo, "AGENTS.md"), kind: "file", label: "test" }],
+    });
+    const guarded = createExecTool({ ...base, protectedPathPolicy: refusing });
+    expect(textOf(await guarded.execute("c", { command: "pwd", workdir: repo }))).not.toContain(LINE);
+    const bare = createExecTool(base);
+    expect(textOf(await bare.execute("c", { command: "pwd", workdir: repo }))).not.toContain(LINE);
   });
 });
 

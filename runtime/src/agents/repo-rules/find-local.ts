@@ -18,8 +18,9 @@
  * was not. Everything is compared on real paths, so two spellings of one
  * checkout are one repository, and a worktree's real path is its own.
  *
- * Answers are cached for `CACHE_MS` only, so a `git init`, a new rule file or a
- * deleted one shows within seconds. What a session has been told is kept apart
+ * Discovery (the root and the candidate names) is cached for `CACHE_MS` only,
+ * so a `git init` shows within seconds; whether each candidate exists and is
+ * safe to name is checked again on every call. What a session has been told is kept apart
  * (`told.ts`).
  */
 
@@ -54,16 +55,23 @@ export function findLocalRepoRules(
   }
   const now = options.now ?? Date.now();
   const key = `${boundary ?? ""}\0${start}`;
-  const cached = byFolder.get(key);
-  if (cached && now - cached.at < CACHE_MS) {
-    return cached.value;
+  let found = byFolder.get(key);
+  if (!found || now - found.at >= CACHE_MS) {
+    found = { at: now, value: walkToRepoRoot(start, boundary) };
+    if (byFolder.size >= MAX_CACHED_FOLDERS) {
+      byFolder.clear();
+    }
+    byFolder.set(key, found);
   }
-  const value = walkToRepoRoot(start, boundary);
-  if (byFolder.size >= MAX_CACHED_FOLDERS) {
-    byFolder.clear();
+  if (!found.value) {
+    return null;
   }
-  byFolder.set(key, { at: now, value });
-  return value;
+  // Only discovery is cached -- the root and the candidate names. What each
+  // name is now (a regular file with one link, inside the repository and the
+  // boundary) is checked on every call, so a file swapped for a link while the
+  // cache is warm is never named (re-review 4 of #127).
+  const { root } = found.value;
+  return { root, files: found.value.files.filter((file) => ruleFileInside(file, root, boundary)) };
 }
 
 function walkToRepoRoot(start: string, boundary: string | undefined): RepoRuleFiles | null {
@@ -73,11 +81,11 @@ function walkToRepoRoot(start: string, boundary: string | undefined): RepoRuleFi
     onTheWay.push(current);
     if (exists(nodePath.join(current, ".git"))) {
       const root = current;
-      // Root first, then down to the folder, so the root's own file leads the line.
+      // Root first, then down to the folder, so the root's own file leads the
+      // line. Every candidate name; the caller checks each one on every call.
       const files = onTheWay
         .toReversed()
-        .flatMap((dir) => REPO_RULE_FILE_NAMES.map((name) => nodePath.join(dir, name)))
-        .filter((file) => ruleFileInside(file, root, boundary));
+        .flatMap((dir) => REPO_RULE_FILE_NAMES.map((name) => nodePath.join(dir, name)));
       return { root, files };
     }
     const parent = nodePath.dirname(current);
@@ -90,8 +98,7 @@ function walkToRepoRoot(start: string, boundary: string | undefined): RepoRuleFi
 
 /**
  * A regular file with one name -- not a symlink, not a hard link -- inside its
- * repository and the boundary. A
- * symlinked rule file is left out (re-review of #127): its link spelling and
+ * repository and the boundary, checked now. A symlinked rule file is left out (re-review of #127): its link spelling and
  * its real path are two identities, so a whole read of it could be pointed
  * back at itself, and its target may lie anywhere. The folders on the way are
  * already real paths, so the name here is the file's one identity.

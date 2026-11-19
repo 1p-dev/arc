@@ -252,6 +252,20 @@ describe("the access boundary and real paths", () => {
 });
 
 describe("freshness", () => {
+  it("rechecks each candidate on every call: a rule file swapped for a link while the cache is warm is not named", async () => {
+    const t0 = 2_000_000;
+    expect(findLocalRepoRules(repo, { now: t0 })?.files).toContain(path.join(repo, "AGENTS.md"));
+    fs.rmSync(path.join(repo, "AGENTS.md"));
+    touch(path.join(root, "outside.md"));
+    fs.linkSync(path.join(root, "outside.md"), path.join(repo, "AGENTS.md"));
+    expect(findLocalRepoRules(repo, { now: t0 + 1_000 })?.files).not.toContain(path.join(repo, "AGENTS.md"));
+    fs.rmSync(path.join(repo, "AGENTS.md"));
+    fs.symlinkSync(path.join(root, "outside.md"), path.join(repo, "AGENTS.md"));
+    expect(findLocalRepoRules(repo, { now: t0 + 2_000 })?.files).not.toContain(path.join(repo, "AGENTS.md"));
+    fs.rmSync(path.join(repo, "AGENTS.md"));
+    expect(findLocalRepoRules(repo, { now: t0 + 3_000 })?.files).not.toContain(path.join(repo, "AGENTS.md"));
+  });
+
   it("sees a repository and a rule file that appear after the folder was first checked", async () => {
     const later = path.join(root, "later");
     fs.mkdirSync(later, { recursive: true });

@@ -476,6 +476,7 @@ export function createPlayerOneCodingTools(options?: {
     notifyOnExit: options?.exec?.notifyOnExit ?? execConfig.notifyOnExit,
     notifyOnExitEmptySuccess: options?.exec?.notifyOnExitEmptySuccess ?? execConfig.notifyOnExitEmptySuccess,
     operatorDeviceTurn,
+    protectedPathPolicy,
     sandbox: sandbox
       ? {
           containerName: sandbox.containerName,

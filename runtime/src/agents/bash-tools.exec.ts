@@ -13,7 +13,6 @@ import {
   parseGoogleWorkspaceSchemaCommand,
 } from "../connections/google-workspace-runtime.js";
 import type { ConnectionRef, ConnectionRuntime } from "../connections/types.js";
-import { createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import {
   type ExecHost,
@@ -1413,18 +1412,17 @@ export function createExecTool(
               action: "ran",
             });
             // A jailed command's cwd is a path inside its container, not on this host.
-            // Rule files pass the same protected-path policy the file tools use,
-            // so the line never names a file in one of the gateway's own stores.
-            const repoRules = sandbox
-              ? undefined
-              : await repoRulesNoticeFor({
-                  sessionKey: defaults?.sessionKey,
-                  folder: run.session.cwd,
-                  agentWorkspaceDir: defaults?.cwd,
-                  mayName: policyMayName(
-                    createAgentProtectedPathPolicy({ capabilityRoots: defaults?.cwd ? [defaults.cwd] : [] }),
-                  ),
-                });
+            // Rule files pass the run's own protected-path policy, the one its
+            // file tools use; without it there is no line (re-review 4 of #127).
+            const repoRules =
+              sandbox || !defaults?.protectedPathPolicy
+                ? undefined
+                : await repoRulesNoticeFor({
+                    sessionKey: defaults.sessionKey,
+                    folder: run.session.cwd,
+                    agentWorkspaceDir: defaults.cwd,
+                    mayName: policyMayName(defaults.protectedPathPolicy),
+                  });
             resolve(
               buildExecForegroundResult({
                 outcome,

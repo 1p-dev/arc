@@ -1,3 +1,4 @@
+import type { AgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import type { ExecAsk, ExecHost, ExecSecurity } from "../infra/exec-approvals.js";
 import type { SafeBinProfileFixture } from "../infra/exec-safe-bin-policy.js";
 import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
@@ -60,6 +61,12 @@ export type ExecToolDefaults = {
    * owner verdict, so a construction site that says nothing is judged strictly.
    */
   operatorDeviceTurn?: OperatorDeviceTurn;
+  /**
+   * The run's protected-path policy, the one its file tools use. The
+   * repository-rules line names a rule file only if this admits reading it
+   * (`repo-rules/`); absent, the line is not given.
+   */
+  protectedPathPolicy?: AgentProtectedPathPolicy;
 };
 
 export type ExecElevatedDefaults = {

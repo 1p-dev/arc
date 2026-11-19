@@ -312,9 +312,11 @@ async function repoRulesField(
         );
         return true;
       },
-      // Named as this tool takes a path: relative to the workspace, so the
-      // line neither needs translating nor shows the installation's layout.
-      display: (file) => path.relative(realpathSync(resolved.workspaceRoot), file).split(path.sep).join("/"),
+      // Named as this tool takes a path: relative to the grant root, so it
+      // reads back with the same workspaceId and basePath (a job's grant is
+      // its basePath folder), and shows nothing of the installation's layout.
+      // The told record keeps the absolute path (re-review 4 of #127).
+      display: (file) => path.relative(grantRoot, file).split(path.sep).join("/"),
     });
     return repoRules ? { repoRules } : {};
   } catch {
