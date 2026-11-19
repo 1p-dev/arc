@@ -123,11 +123,19 @@ describe("workspace file tools and the repository rules", () => {
     const result = payload(await read.execute("c", { workspaceId: "ws-1", basePath: "repos/demo", path: "docs/a.md" }));
     expect(result.content).toBe("doc\n");
     // Printed relative to the job's grant, so it reads back with the same workspaceId and basePath.
-    expect(String(result.repoRules)).toContain(JSON.stringify("AGENTS.md"));
+    const match = /^This repo has its own rules for working in it: ("AGENTS\.md")\. Read them in full/.exec(
+      String(result.repoRules),
+    );
+    expect(match?.[1]).toBe('"AGENTS.md"');
     expect(String(result.repoRules)).not.toContain("CLAUDE.md");
     expect(String(result.repoRules)).not.toContain(grant.root);
-    const back = payload(await read.execute("c", { workspaceId: "ws-1", basePath: "repos/demo", path: "AGENTS.md" }));
+    if (!match) {
+      throw new Error("The job notice did not contain a readable path");
+    }
+    const printedPath: string = JSON.parse(match[1]);
+    const back = payload(await read.execute("c", { workspaceId: "ws-1", basePath: "repos/demo", path: printedPath }));
     expect(back.content).toBe("rules\n");
+    expect(back.repoRules).toBeUndefined();
   });
 
   it("a job grant rooted in a sub-folder of a repository gets no line: the root's rule file is above the grant", async () => {

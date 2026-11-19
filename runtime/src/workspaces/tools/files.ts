@@ -272,10 +272,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
  */
 async function repoRulesField(
   context: WorkspaceCallerContext,
-  resolved: Pick<
-    Awaited<ReturnType<typeof resolveAccessibleRef>>,
-    "ref" | "entitlement" | "workspaceId" | "basePath" | "workspaceRoot"
-  >,
+  resolved: Pick<Awaited<ReturnType<typeof resolveAccessibleRef>>, "ref" | "entitlement" | "workspaceId" | "basePath">,
   filePath: string,
   options: { readWhole?: boolean } = {},
 ): Promise<{ repoRules?: string }> {
@@ -297,7 +294,7 @@ async function repoRulesField(
       sessionKey: context.sessionKey,
       agentWorkspaceDir: agentWorkspaceDirOf(context.agentId),
       folder: path.dirname(absolute),
-      boundary: ref.uri,
+      boundary: grantRoot,
       // Checked as the tool itself was: under the same authorised basePath,
       // so a job grant still reaches its own branch and a Memory root inside
       // the grant still applies its stricter per-file check (re-review 2).

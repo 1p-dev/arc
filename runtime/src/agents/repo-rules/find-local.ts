@@ -26,7 +26,7 @@
 
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
-import { isWithin } from "../../canon/paths.js";
+import { isSamePath, isWithin } from "../../canon/paths.js";
 import { REPO_RULE_FILE_NAMES, type RepoRuleFiles } from "./line.js";
 
 const CACHE_MS = 5_000;
@@ -96,25 +96,19 @@ function walkToRepoRoot(start: string, boundary: string | undefined): RepoRuleFi
   }
 }
 
-/**
- * A regular file with one name -- not a symlink, not a hard link -- inside its
- * repository and the boundary, checked now. A symlinked rule file is left out (re-review of #127): its link spelling and
- * its real path are two identities, so a whole read of it could be pointed
- * back at itself, and its target may lie anywhere. The folders on the way are
- * already real paths, so the name here is the file's one identity.
- */
 function ruleFileInside(file: string, root: string, boundary: string | undefined): boolean {
+  return (
+    isWithin(root, file, { realpath: false }) &&
+    (boundary === undefined || isWithin(boundary, file, { realpath: false })) &&
+    isCanonicalRepoRuleFile(file)
+  );
+}
+
+/** A discovered path must still resolve to the same single-link regular file name. */
+export function isCanonicalRepoRuleFile(file: string): boolean {
   try {
-    // A hard link is another name for a file that may live anywhere: refused,
-    // as workspace_read_file refuses one (re-review 3 of #127).
     const stat = fs.lstatSync(file);
-    if (!stat.isFile() || stat.nlink > 1) {
-      return false;
-    }
-    return (
-      isWithin(root, file, { realpath: false }) &&
-      (boundary === undefined || isWithin(boundary, file, { realpath: false }))
-    );
+    return stat.isFile() && stat.nlink === 1 && isSamePath(file, fs.realpathSync(file), { realpath: false });
   } catch {
     return false;
   }

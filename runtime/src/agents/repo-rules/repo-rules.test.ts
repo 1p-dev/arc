@@ -252,7 +252,25 @@ describe("the access boundary and real paths", () => {
 });
 
 describe("freshness", () => {
-  it("rechecks each candidate on every call: a rule file swapped for a link while the cache is warm is not named", async () => {
+  it("checks again before naming a rule file if the tool's read check awaited I/O", async () => {
+    const candidate = path.join(repo, "AGENTS.md");
+    const elsewhere = path.join(root, "elsewhere.md");
+    touch(elsewhere);
+    const line = await localRepoRulesNotice({
+      sessionKey: SESSION,
+      folder: repo,
+      mayName: async (file) => {
+        if (file === candidate) {
+          fs.unlinkSync(candidate);
+          fs.linkSync(elsewhere, candidate);
+        }
+        return true;
+      },
+    });
+    expect(line).toBe(repoRulesLine([path.join(repo, "CLAUDE.md")]));
+  });
+
+  it("rechecks each candidate on every call: a rule file swapped for a link while the cache is warm is not named", () => {
     const t0 = 2_000_000;
     expect(findLocalRepoRules(repo, { now: t0 })?.files).toContain(path.join(repo, "AGENTS.md"));
     fs.rmSync(path.join(repo, "AGENTS.md"));

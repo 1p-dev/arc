@@ -21,7 +21,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { AgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
-import { findLocalRepoRules } from "./find-local.js";
+import { findLocalRepoRules, isCanonicalRepoRuleFile } from "./find-local.js";
 import { instructionFilesInPrompt, logRepoRulesSkip, REPO_RULE_FILE_NAMES, repoRulesNotice } from "./line.js";
 import { takeUntoldRuleFiles } from "./told.js";
 
@@ -59,7 +59,9 @@ export async function repoRulesNoticeFor(params: RepoRulesNoticeParams): Promise
     return repoRulesNotice({
       sessionKey: params.sessionKey,
       where: GATEWAY,
-      rules: { ...rules, files: allowed },
+      // The tool guard can await disk or database I/O; never name a path that
+      // changed underneath the check.
+      rules: { ...rules, files: allowed.filter(isCanonicalRepoRuleFile) },
       exclude: instructionFilesInPrompt({ sessionKey: params.sessionKey, agentWorkspaceDir: params.agentWorkspaceDir }),
       display: params.display,
     });
