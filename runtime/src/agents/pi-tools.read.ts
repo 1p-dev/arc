@@ -496,7 +496,7 @@ export function wrapToolRepoRulesOnRead(
       // the file in full, and two coders read only its top third (2026-11-19).
       const params = normalizeToolParams(args) as { offset?: unknown; limit?: unknown } | undefined;
       const ranged = (typeof params?.offset === "number" && params.offset > 1) || params?.limit !== undefined;
-      if (!ranged && !extractReadTruncationDetails(result as AgentToolResult<unknown>)) {
+      if (!ranged && !extractReadTruncationDetails(result)) {
         markRepoRuleFileRead({ sessionKey, file: filePath });
       }
       const line = localRepoRulesNotice({ sessionKey, folder: path.dirname(filePath), agentWorkspaceDir: root });
