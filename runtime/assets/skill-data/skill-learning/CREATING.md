@@ -93,10 +93,11 @@ After the frontmatter, the body tells the model what to do once the skill fires.
   ```
 - **Examples to pattern-match.** One or two realistic good examples in `examples/` beat ten mediocre ones. Link them from the body.
 - **The contract.** What the skill delivers and what it does not, so the caller knows it gets them A → B, not A → C.
+- **Other skills and resources by name, not by file path.** Name the skill (`the-name`) and let the runtime find it: paths differ across hosts (bare metal vs k8s), go stale on a move, and tempt the agent to read the file instead of loading the skill, which attaches its NOTES.
 
-Keep the body to the surface, the contract, and the quirks. The rules live in `skill-first-principles` -- both what to *leave out* (don't re-teach the fundamentals, don't prescribe rigid steps, who the output is for) and how to shape what you do write.
+Keep the body to the surface, the contract where no tool schema already gives it, and the quirks. The rules live in `skill-first-principles` -- both what to *leave out* (don't re-teach the fundamentals, don't prescribe rigid steps) and how to shape what you do write.
 
-**Check each step as you draft it:** no instruction asks the agent to compare, subtract or reconcile lists, the data source does the selecting, and a decision procedure is one ordered walk. `skill-first-principles` carries the rule and why it costs what it costs.
+**Keep bookkeeping out of reasoning, and check each step for it as you draft.** A model reasons well and keeps books badly: clerical work handed to it is done in natural language (identifiers compared one at a time, overlaps hunted by hand, a count re-derived because two attempts disagreed), and that one short line is the most expensive in the prompt. Push set logic into the data source: search syntax, SQL and filters deduplicate exactly and for free, so write queries whose results are already disjoint (`SAFE -RISK`, `SAFE RISK`, `-SAFE` instead of three overlapping ones) and there is nothing left to subtract. A prompt that asks an agent to compare, subtract or reconcile lists of identifiers is one to rewrite, not to word more firmly. A decision procedure is one ordered walk, first match wins, and says so: "do not revisit".
 
 ## Keep it lean
 
@@ -106,7 +107,7 @@ Target 100-150 lines for SKILL.md. Past that, split: the core decisions stay in 
 
 Skills are probabilistic. For anything that must be byte-identical — data transforms, exact API calls, format conversions — write a script and have the skill call it. Reserve the skill itself for reasoning, judgement, and synthesis.
 
-A script you ship is bound by the rules too: make it fail loudly when its credentials or its config are missing, and resolve a state-directory path rather than hardcoding one (`skill-first-principles`). A helper that answers "nothing found" because it never connected is a false negative nobody goes looking for.
+A script you ship is bound by the rules too: make it fail loudly when its credentials or its config are missing, and resolve a state-directory path through `PLAYER_ONE_STATE_DIR` (the current location first, then any legacy one) rather than hardcoding one. A helper that answers "nothing found" because it never connected is a false negative nobody goes looking for.
 
 ## Testing and validating skills
 
@@ -145,5 +146,5 @@ Before shipping:
 - [ ] **Name** is lowercase-kebab-case, matches the folder, under 64 chars.
 - [ ] **Body** gives output format, edge cases, and the contract — not a re-teach of the fundamentals.
 - [ ] **Lean**: SKILL.md under ~150 lines, reference material in siblings.
-- [ ] **Frontmatter is well-formed**: single-line description, flat metadata, no `<` or `>`.
+- [ ] **Frontmatter is well-formed**: single-line description, flat metadata, no `<` or `>`; a `parent:` names a loadable skill, never a nano skill (the nano layer is the base prompt every agent already carries, so a child behind it has no `parent:`).
 - [ ] **Trigger set** passes at 90%+, output basket at 80%+.

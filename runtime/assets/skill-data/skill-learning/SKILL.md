@@ -56,7 +56,7 @@ This is **not** a fire-and-forget capture. You are co-designing with the operato
 
 3. **Draft the description together.** The description is the routing signal (see CREATING.md). Show the operator a draft; ask for the actual phrases they (or their team) would use to invoke it -- those go verbatim into the description. Single line, at most 1,200 characters, no `<` or `>`, and a first sentence that stands alone.
 
-4. **Scaffold the body.** Output format, edge cases, examples, the contract. Target 100-150 lines; push longer reference into `REFERENCE.md` or `examples/`. Follow CREATING.md for the mechanics and `skill-first-principles` for the rules -- what to leave out, and how to shape what you write so it does not hand the model clerical work.
+4. **Scaffold the body.** Output format, edge cases, examples, the contract. Target 100-150 lines; push longer reference into `REFERENCE.md` or `examples/`. Follow CREATING.md for the mechanics and `skill-first-principles` for the rules -- what to leave out, and how to shape what you write.
 
 5. **Run trigger tests with the operator.** Build a 10-15 phrase set (5-8 should-trigger, 5-7 should-NOT). Walk each with the operator. Below 90% accuracy or any false positive -> refine the description and re-test. This is the loop that turns a draft into a working skill.
 
