@@ -40,9 +40,17 @@ export function findLocalRepoRules(
     return null;
   }
   const start = realOrNull(folder);
-  const boundary = options.boundary === undefined ? undefined : realOrNull(options.boundary);
-  if (!start || (options.boundary !== undefined && (!boundary || !isWithin(boundary, start, { realpath: false })))) {
+  if (!start) {
     return null;
+  }
+  let boundary: string | undefined;
+  if (options.boundary !== undefined) {
+    // A boundary that cannot be resolved admits nothing: fail closed.
+    const real = realOrNull(options.boundary);
+    if (!real || !isWithin(real, start, { realpath: false })) {
+      return null;
+    }
+    boundary = real;
   }
   const now = options.now ?? Date.now();
   const key = `${boundary ?? ""}\0${start}`;
