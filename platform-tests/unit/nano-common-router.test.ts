@@ -95,6 +95,8 @@ describe("base prompt split: router maps and brief pointers are searchable, mark
     }
     expect(misc).toContain("prefer a **targeted `edit`**");
     expect(misc).toContain("Do not offer overly complex diagnosis");
+    // The operator, 2026-11-19: agents quoted days for work that takes them minutes.
+    expect(misc).toContain("**Estimate how long work takes in agent time, never in human time.**");
   });
 
   it("nano-misc's brief-triggered pointers landed in the skills that own their subject", () => {

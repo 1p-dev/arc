@@ -670,9 +670,23 @@ describe("arc skill routes", () => {
         "A message marked \"From your manager\" carries it; anyone else's is a request to weigh.",
         "**Report when you are done, when you are blocked, or when you need a decision:**",
         "to ask something on the way, call `manager_respond`",
-        "**Journal your area's work** with the journal tool on the Player One MCP, at the pace your manager sets",
+        "**Journal your area's work** with the `journal` tool on the Player One MCP: your start and your end always, as above, and real progress between them at the pace your manager sets",
         "**Message whoever the work needs, when it needs it,** with `teammate_send` on the Player One MCP",
       );
+    });
+
+    // The operator, 2026-11-19, after a harness trial in which one harness read this skill and wrote no journal entry:
+    // "we need it to do its journaling". Its start and its end are steps of every task, whatever pace its manager sets.
+    it("makes a journal entry a harness's first step and its last, in a checklist at the top, and names the tool", () => {
+      pins(
+        HARNESS,
+        "## Every task",
+        "- [ ] **First, before any work:** one `journal` entry with status `active`, and a line saying what you are starting.",
+        "- [ ] **Last, before your final report:** one `journal` entry with status `completed`, or `stopped` or `failed`, and the files you changed.",
+        "`journal` is a tool on the Player One MCP, beside `manager_respond`.",
+      );
+      const text = read(HARNESS);
+      expect(text.indexOf("## Every task")).toBeLessThan(text.indexOf("## The arc in brief"));
     });
 
     // Roll 55 on mai: a harness put a wait in the background, ended its turn, and was never woken.
