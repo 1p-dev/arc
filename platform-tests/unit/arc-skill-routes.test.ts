@@ -440,6 +440,14 @@ describe("arc skill routes", () => {
         "- [ ] Its record keeper started in the division, after its manager, by you, the manager above that founded it,",
       );
     });
+
+    // Harness trial of 2026-11-19: one harness read arc-harness and wrote no journal entry, its brief having set no pace.
+    it("has a manager ask a harness outright for a journal entry at its start and at its end", () => {
+      pins(
+        "skill-data/arc-coding",
+        "Ask for it outright in your instructions, a journal entry at its start and one at its end at the least: a harness that is set no pace may write none.",
+      );
+    });
   });
 
   describe("arc-planner", () => {
