@@ -24,6 +24,7 @@ import {
   isOpenCompactionStatusState,
   readCompactionStatusEdgesFromTranscriptTail,
 } from "./compaction-status.js";
+import { forgetRepoRulesTold } from "./repo-rules/told.js";
 
 /**
  * The one owner of a compaction episode.
@@ -257,6 +258,7 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
   // for one compaction (an engine path over the direct one) clears once.
   if (params.state === "completed") {
     void forgetHydratedRecord(params.sessionKey);
+    forgetRepoRulesTold(params.sessionKey);
   }
   if (params.signalRunId && params.state !== "requested") {
     // Named for the chat, so its tab hears the frame whatever run carries it.

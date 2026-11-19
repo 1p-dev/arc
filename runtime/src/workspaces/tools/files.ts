@@ -4,9 +4,10 @@
  * consumer and no seam entry changed.
  */
 
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import * as path from "path";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
+import { agentWorkspaceDirOf, markRepoRuleFileRead, repoRulesNoticeFor } from "../../agents/repo-rules/notice.js";
 import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
@@ -39,7 +40,7 @@ import {
   formatPayloadBytes as formatBytes,
   recordFullRewrite,
 } from "../../plugin-sdk/tool-payload-bounds.js";
-import { type WorkspaceCallerContext } from "../access.js";
+import { requireWorkspaceFileAccess, type WorkspaceCallerContext } from "../access.js";
 import {
   deleteWorkspaceFile,
   deleteWorkspaceTree,
@@ -200,6 +201,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
             encoding: "reference",
             truncated: true,
             workspaceLink,
+            ...(await repoRulesField(context, resolved, relPath)),
             preview: isText ? result.bytes.toString("utf-8") : result.bytes.toString("base64"),
             message:
               `File is ${formatBytes(result.size)}, above the ${formatBytes(WORKSPACE_TOOL_INLINE_BYTE_LIMIT)} inline limit, ` +
@@ -241,6 +243,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
           encoding: fileContent.encoding,
           workspaceLink,
           ...(readWarning ? { payloadNote: readWarning } : {}),
+          ...(await repoRulesField(context, resolved, relPath, { readWhole: fileContent.kind === "text" })),
           content: fileContent.payloadText,
         };
         if (fileContent.kind === "text" && detectLlmSteppedFlowMd(linkPath, fileContent.payloadText)) {
@@ -252,6 +255,70 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
       }
     },
   };
+}
+
+/**
+ * The first read or write inside a git repository in a workspace (the plan
+ * repos sit in one) points to that repository's rule files, as `read`, `write`
+ * and `exec` do (`agents/repo-rules/`).
+ *
+ * Never past what this caller may read (independent re-review of #127). The
+ * notice is given only where the access check named its authorised root -- a
+ * Workspace or a job's basePath, both `ref.uri` -- and not for a Memory grant,
+ * whose effective root the check does not return: an unknown scope gets no
+ * notice. Every file the line would name then passes the same per-file read
+ * check the tool itself applied, under the same basePath, and is dropped if it
+ * fails.
+ */
+async function repoRulesField(
+  context: WorkspaceCallerContext,
+  resolved: Pick<Awaited<ReturnType<typeof resolveAccessibleRef>>, "ref" | "entitlement" | "workspaceId" | "basePath">,
+  filePath: string,
+  options: { readWhole?: boolean } = {},
+): Promise<{ repoRules?: string }> {
+  const { ref } = resolved;
+  if (ref.provider !== "local" || callerIsJailed(context) || !context.sessionKey) {
+    return {};
+  }
+  if (resolved.entitlement !== "workspace" && resolved.entitlement !== "job") {
+    return {};
+  }
+  try {
+    const absolute = path.join(ref.uri, filePath);
+    // A rule file read whole needs no pointer to itself; a cut-off read still gets one.
+    if (options.readWhole) {
+      markRepoRuleFileRead({ sessionKey: context.sessionKey, file: absolute });
+    }
+    const grantRoot = realpathSync(ref.uri);
+    const repoRules = await repoRulesNoticeFor({
+      sessionKey: context.sessionKey,
+      agentWorkspaceDir: agentWorkspaceDirOf(context.agentId),
+      folder: path.dirname(absolute),
+      boundary: grantRoot,
+      // Checked as the tool itself was: under the same authorised basePath,
+      // so a job grant still reaches its own branch and a Memory root inside
+      // the grant still applies its stricter per-file check (re-review 2).
+      // The hard-link refusal workspace_read_file applies is in discovery.
+      mayName: async (file) => {
+        await requireWorkspaceFileAccess(
+          resolved.workspaceId,
+          resolved.basePath,
+          path.relative(grantRoot, file),
+          context,
+          "use",
+        );
+        return true;
+      },
+      // Named as this tool takes a path: relative to the grant root, so it
+      // reads back with the same workspaceId and basePath (a job's grant is
+      // its basePath folder), and shows nothing of the installation's layout.
+      // The told record keeps the absolute path (re-review 4 of #127).
+      display: (file) => path.relative(grantRoot, file).split(path.sep).join("/"),
+    });
+    return repoRules ? { repoRules } : {};
+  } catch {
+    return {};
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -500,6 +567,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           workspaceLink,
           ...(payloadWarning ? { payloadNote: payloadWarning } : {}),
           ...(defaultNote ? { workspaceNote: defaultNote } : {}),
+          ...(await repoRulesField(context, resolved, result.path)),
           message: `File written: ${result.path}`,
           hint: 'ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. To show media inline, use ![description](workspace://WORKSPACE_ID/PATH) for an image, or <video controls src="workspace://WORKSPACE_ID/PATH"> or <audio controls src="workspace://WORKSPACE_ID/PATH">. Before sending any message, check for bare file names (e.g. \'report.md\') and replace them with workspace links.',
         });
@@ -565,10 +633,12 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
       // Resolve the ref BEFORE taking the lock so the key is the canonical
       // absolute path (folds away basePath/path-split aliases of one file).
       let ref: WorkspaceRef;
+      let access: Awaited<ReturnType<typeof resolveAccessibleRef>>;
       let effectiveWorkspaceId: string;
       let effectiveBasePath: string | undefined;
       try {
         const resolved = await resolveAccessibleRef(chosenWsId, rawBasePath, context, "manage", relPath);
+        access = resolved;
         ref = resolved.ref;
         effectiveWorkspaceId = resolved.workspaceId;
         effectiveBasePath = resolved.basePath;
@@ -678,6 +748,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
             replacements,
             replaceAll: !!replaceAll,
             workspaceLink,
+            ...(await repoRulesField(context, access, result.path)),
             message: `Edited ${result.path} (${replacements} replacement${replacements === 1 ? "" : "s"}).`,
           });
         } catch (error) {

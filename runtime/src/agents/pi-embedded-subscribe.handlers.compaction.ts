@@ -11,6 +11,7 @@ import {
   isOpenCompactionStatusState,
 } from "./compaction-status.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
+import { forgetRepoRulesTold } from "./repo-rules/told.js";
 import { makeZeroUsageSnapshot } from "./usage.js";
 
 function appendDurableCompactionStatus(params: {
@@ -131,6 +132,8 @@ export function handleAutoCompactionEnd(
     // Pi's own compaction does not pass the compaction service's completed
     // edge, which clears the hydrated search's record; clear it here too.
     void forgetHydratedRecord(ctx.params.sessionKey, { agentId: ctx.params.agentId });
+    // The summary keeps neither the rule-file line nor what was read: point to them again.
+    forgetRepoRulesTold(ctx.params.sessionKey);
   }
   if (willRetry) {
     ctx.noteCompactionRetry();

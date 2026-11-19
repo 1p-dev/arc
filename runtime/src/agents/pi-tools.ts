@@ -39,6 +39,7 @@ import {
   wrapToolWorkspaceRootGuard,
   wrapToolWorkspaceRootGuardWithOptions,
   wrapToolParamNormalization,
+  wrapToolRepoRulesOnRead,
   wrapToolWorkspaceWriteNotice,
 } from "./pi-tools.read.js";
 import { cleanToolSchemaForGemini, normalizeToolParameters } from "./pi-tools.schema.js";
@@ -412,9 +413,12 @@ export function createPlayerOneCodingTools(options?: {
           containerWorkdir: sandbox.containerWorkdir,
         })
       : read
-    : workspaceOnly
-      ? wrapToolWorkspaceRootGuard(read, workspaceRoot)
-      : read;
+    : wrapToolRepoRulesOnRead(
+        workspaceOnly ? wrapToolWorkspaceRootGuard(read, workspaceRoot) : read,
+        workspaceRoot,
+        options?.sessionKey,
+        { workspaceOnly, protectedPathPolicy },
+      );
   const base: AnyAgentTool[] = [guardedRead];
   if (!sandboxRoot) {
     const edit = createHostWorkspaceEditTool(workspaceRoot, {
@@ -425,7 +429,8 @@ export function createPlayerOneCodingTools(options?: {
       workspaceOnly,
       protectedPathPolicy,
     });
-    const notice = (tool: AnyAgentTool) => wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey);
+    const notice = (tool: AnyAgentTool) =>
+      wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey, { workspaceOnly, protectedPathPolicy });
     base.push(
       notice(workspaceOnly ? wrapToolWorkspaceRootGuard(edit, workspaceRoot) : edit),
       notice(workspaceOnly ? wrapToolWorkspaceRootGuard(write, workspaceRoot) : write),
@@ -471,6 +476,7 @@ export function createPlayerOneCodingTools(options?: {
     notifyOnExit: options?.exec?.notifyOnExit ?? execConfig.notifyOnExit,
     notifyOnExitEmptySuccess: options?.exec?.notifyOnExitEmptySuccess ?? execConfig.notifyOnExitEmptySuccess,
     operatorDeviceTurn,
+    protectedPathPolicy,
     sandbox: sandbox
       ? {
           containerName: sandbox.containerName,

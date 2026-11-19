@@ -30,6 +30,7 @@ import {
   wrapToolParamNormalization,
 } from "./pi-tools.params.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
+import { markRepoRuleFileRead, policyMayName, repoRulesNoticeFor } from "./repo-rules/notice.js";
 import { assertSandboxPath, resolveSandboxInputPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { sanitizeToolResultImages } from "./tool-images.js";
@@ -435,17 +436,31 @@ export function wrapToolWorkspaceWriteNotice(
   tool: AnyAgentTool,
   root: string,
   sessionKey: string | undefined,
+  /** Set when the tool may only touch `root`: the rules pointer never looks past it either. */
+  options: { workspaceOnly?: boolean; protectedPathPolicy?: AgentProtectedPathPolicy } = {},
 ): AnyAgentTool {
+  const mayName = policyMayName(resolveProtectedPathPolicy(root, options.protectedPathPolicy));
   return {
     ...tool,
     execute: async (toolCallId, args, signal, onUpdate) => {
       const result = await tool.execute(toolCallId, args, signal, onUpdate);
+      const targetDir = resolveWrittenDir(args, root);
       const notice = workspaceWriteNotice({
-        targetDir: resolveWrittenDir(args, root),
+        targetDir,
         sessionKey,
         remedy: "use workspace_write_file",
       });
-      if (!notice.text) {
+      // The first write inside a repository also points to its rule files (`repo-rules/`).
+      // Each rule file passes this tool's own protected-path policy before it is named.
+      const repoRules = await repoRulesNoticeFor({
+        sessionKey,
+        folder: targetDir,
+        agentWorkspaceDir: root,
+        mayName,
+        ...(options.workspaceOnly ? { boundary: root } : {}),
+      });
+      const text = [notice.text, repoRules].filter(Boolean).join("\n");
+      if (!text) {
         return result;
       }
       const content = (result as { content?: unknown }).content;
@@ -454,10 +469,70 @@ export function wrapToolWorkspaceWriteNotice(
       }
       return {
         ...(result as object),
-        content: [{ type: "text", text: notice.text }, ...content],
+        content: [{ type: "text", text }, ...content],
       } as typeof result;
     },
   };
+}
+
+/**
+ * A host `read` inside a repository brings the repository-rules line too
+ * (`repo-rules/`): an agent's first touch in a repository is often a read of
+ * the file it is about to change, and a line that waits for the edit arrives
+ * after the change it was meant to come before (live proof on the dev host,
+ * 2026-11-19). A rule file read whole is marked as told first, so an agent
+ * that opens the repository's `AGENTS.md` itself is not pointed to it; a
+ * partial read is not, since the line asks for the file in full. Text results
+ * only: an image read keeps its blocks as they are.
+ */
+export function wrapToolRepoRulesOnRead(
+  tool: AnyAgentTool,
+  root: string,
+  sessionKey: string | undefined,
+  options: { workspaceOnly?: boolean; protectedPathPolicy?: AgentProtectedPathPolicy } = {},
+): AnyAgentTool {
+  const mayName = policyMayName(resolveProtectedPathPolicy(root, options.protectedPathPolicy));
+  return {
+    ...tool,
+    execute: async (toolCallId, args, signal, onUpdate) => {
+      const result = await tool.execute(toolCallId, args, signal, onUpdate);
+      const content = (result as { content?: unknown }).content;
+      if (!sessionKey || !Array.isArray(content) || content.some((block) => block?.type !== "text")) {
+        return result;
+      }
+      const filePath = resolveReadPath(args, root);
+      if (!filePath) {
+        return result;
+      }
+      // Only a whole read counts as having read a rule file: the line asks for
+      // the file in full, and two coders read only its top third (2026-11-19).
+      const params = normalizeToolParams(args) as { offset?: unknown; limit?: unknown } | undefined;
+      const ranged = (typeof params?.offset === "number" && params.offset > 1) || params?.limit !== undefined;
+      if (!ranged && !extractReadTruncationDetails(result)) {
+        markRepoRuleFileRead({ sessionKey, file: filePath });
+      }
+      const line = await repoRulesNoticeFor({
+        sessionKey,
+        folder: path.dirname(filePath),
+        agentWorkspaceDir: root,
+        mayName,
+        ...(options.workspaceOnly ? { boundary: root } : {}),
+      });
+      if (!line) {
+        return result;
+      }
+      return { ...(result as object), content: [{ type: "text", text: line }, ...content] } as typeof result;
+    },
+  };
+}
+
+function resolveReadPath(args: unknown, root: string): string | undefined {
+  const filePath = normalizeToolParams(args)?.path;
+  if (typeof filePath !== "string" || !filePath.trim()) {
+    return undefined;
+  }
+  const local = /^file:\/\//i.test(filePath) ? (trySafeFileURLToPath(filePath) ?? filePath) : filePath;
+  return resolveSandboxInputPath(local, root);
 }
 
 /**
