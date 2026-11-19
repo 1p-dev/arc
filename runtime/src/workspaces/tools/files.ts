@@ -272,6 +272,8 @@ function repoRulesField(
   if (ref.provider !== "local" || callerIsJailed(context)) {
     return {};
   }
+  // The granted folder is the boundary: a scoped grant (a job's basePath, one
+  // Space) must not reveal rule files outside it (independent review of #127).
   const absolute = path.join(ref.uri, filePath);
   // A rule file read whole needs no pointer to itself; a cut-off read still gets one.
   if (options.readWhole && context.sessionKey) {
@@ -281,6 +283,7 @@ function repoRulesField(
     sessionKey: context.sessionKey,
     agentId: context.agentId,
     folder: path.dirname(absolute),
+    boundary: ref.uri,
   });
   return repoRules ? { repoRules } : {};
 }

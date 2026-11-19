@@ -1,0 +1,88 @@
+// workspace_read_file and workspace_write_file bring the repository-rules line
+// for a repository inside the granted folder, and never name rule files
+// outside a scoped grant (independent review of #127).
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const SESSION = "agent:coder:subagent:a2a-ws";
+const grant = { root: "", basePath: undefined as string | undefined };
+
+vi.mock("./access.js", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  requireWorkspaceFileAccess: async (workspaceId: string) => ({
+    workspace: { id: workspaceId, localPath: grant.root },
+    basePath: grant.basePath,
+    entitlement: "workspace" as const,
+  }),
+  requireWorkspaceBasePathAccess: async (workspaceId: string) => ({
+    workspace: { id: workspaceId, localPath: grant.root },
+    basePath: grant.basePath,
+    entitlement: "workspace" as const,
+  }),
+}));
+vi.mock("../agents/registry/agent-workspace.js", () => ({ resolveAgentWorkspaceDirSync: () => "/nowhere/agent" }));
+
+const { createWorkspaceReadFileTool, createWorkspaceWriteFileTool } = await import("./tools.js");
+const { resetLocalRepoRulesForTests } = await import("../agents/repo-rules/find-local.js");
+const { resetRepoRulesToldForTests } = await import("../agents/repo-rules/told.js");
+
+const LINE = "This repo has its own rules for working in it:";
+const context = { agentId: "coder", sessionKey: SESSION, sandboxed: false };
+const payload = (result: unknown) =>
+  JSON.parse((result as { content: { text: string }[] }).content[0].text) as Record<string, unknown>;
+
+beforeEach(() => {
+  resetLocalRepoRulesForTests();
+  resetRepoRulesToldForTests();
+  grant.root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ws-repo-rules-")));
+  grant.basePath = undefined;
+  const repo = path.join(grant.root, "repos", "demo");
+  fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+  fs.mkdirSync(path.join(repo, "docs"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "AGENTS.md"), "rules\n");
+  fs.writeFileSync(path.join(repo, "docs", "a.md"), "doc\n");
+});
+
+afterEach(() => {
+  fs.rmSync(grant.root, { recursive: true, force: true });
+});
+
+describe("workspace file tools and the repository rules", () => {
+  it("the first workspace_read_file in a repository carries the line; the next read does not", async () => {
+    const read = createWorkspaceReadFileTool(context);
+    const first = payload(await read.execute("c", { workspaceId: "ws-1", path: "repos/demo/docs/a.md" }));
+    expect(String(first.repoRules)).toContain(LINE);
+    expect(String(first.repoRules)).toContain(JSON.stringify(path.join(grant.root, "repos", "demo", "AGENTS.md")));
+    const second = payload(await read.execute("c", { workspaceId: "ws-1", path: "repos/demo/docs/a.md" }));
+    expect(second.repoRules).toBeUndefined();
+  });
+
+  it("reading the rule file itself whole needs no pointer", async () => {
+    const read = createWorkspaceReadFileTool(context);
+    expect(
+      payload(await read.execute("c", { workspaceId: "ws-1", path: "repos/demo/AGENTS.md" })).repoRules,
+    ).toBeUndefined();
+    expect(
+      payload(await read.execute("c", { workspaceId: "ws-1", path: "repos/demo/docs/a.md" })).repoRules,
+    ).toBeUndefined();
+  });
+
+  it("a write is a trigger too", async () => {
+    const write = createWorkspaceWriteFileTool(context);
+    const result = payload(
+      await write.execute("c", { workspaceId: "ws-1", path: "repos/demo/docs/b.md", content: "b\n" }),
+    );
+    expect(String(result.repoRules)).toContain(LINE);
+  });
+
+  it("a grant scoped to a folder inside the repository names nothing outside it", async () => {
+    grant.basePath = "repos/demo/docs";
+    const read = createWorkspaceReadFileTool(context);
+    const result = payload(await read.execute("c", { workspaceId: "ws-1", basePath: "repos/demo/docs", path: "a.md" }));
+    expect(result.content).toBe("doc\n");
+    expect(result.repoRules).toBeUndefined();
+  });
+});

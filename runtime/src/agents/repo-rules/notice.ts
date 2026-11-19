@@ -1,32 +1,41 @@
 /**
- * The repository-rules pointer as the tools ask for it: one call per place a
- * tool can run or write (this host, a paired computer). Everything here only
- * decorates a result that has already happened, so nothing throws.
+ * The repository-rules pointer as the tools ask for it, on the gateway host.
+ * Everything here only decorates a result that has already happened, so
+ * nothing throws.
+ *
+ * A paired computer gets no pointer yet. A probe there was in the first draft
+ * of #127 and came out on review: it ran an extra command on someone's
+ * computer against an access snapshot that could be stale, and Windows
+ * Sidekick does not run `cmd`. It returns as its own task once Sidekick can
+ * enforce the access mode when a probe is dispatched.
  */
 
+import * as fs from "node:fs";
 import * as path from "node:path";
-import type { ExecAsk } from "../../infra/exec-approvals.js";
-import type { NodeListNode } from "../../shared/node-list-types.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import { findLocalRepoRules } from "./find-local.js";
 import { instructionFilesInPrompt, logRepoRulesSkip, REPO_RULE_FILE_NAMES, repoRulesNotice } from "./line.js";
-import { findNodeRepoRules } from "./probe-node.js";
 import { takeUntoldRuleFiles } from "./told.js";
 
 const GATEWAY = "gateway";
 
-/** The line for a command run or a file written in `folder` on this host, or undefined. */
+/** The line for a read, command or write in `folder` on this host, or undefined. */
 export function localRepoRulesNotice(params: {
   sessionKey: string | undefined;
   folder: string | undefined;
   /** The agent's own workspace, whose AGENTS.md the prompt already carries. */
   agentWorkspaceDir?: string;
+  /** The folder the calling tool may reach; discovery never looks past it. */
+  boundary?: string;
 }): string | undefined {
+  if (!params.sessionKey) {
+    return undefined;
+  }
   try {
     return repoRulesNotice({
       sessionKey: params.sessionKey,
       where: GATEWAY,
-      rules: findLocalRepoRules(params.folder),
+      rules: findLocalRepoRules(params.folder, { boundary: params.boundary }),
       exclude: instructionFilesInPrompt({
         sessionKey: params.sessionKey,
         agentWorkspaceDir: params.agentWorkspaceDir,
@@ -38,11 +47,12 @@ export function localRepoRulesNotice(params: {
   }
 }
 
-/** The same for a workspace tool, which knows the calling agent rather than its workspace folder. */
+/** The same for a workspace tool, which knows the calling agent and the folder it was granted. */
 export function workspaceToolRepoRulesNotice(params: {
   sessionKey: string | undefined;
   agentId: string | undefined;
   folder: string | undefined;
+  boundary: string;
 }): string | undefined {
   let agentWorkspaceDir: string | undefined;
   try {
@@ -50,29 +60,22 @@ export function workspaceToolRepoRulesNotice(params: {
   } catch {
     // An agent with no workspace here has no AGENTS.md in the prompt to leave out.
   }
-  return localRepoRulesNotice({ sessionKey: params.sessionKey, folder: params.folder, agentWorkspaceDir });
+  return localRepoRulesNotice({ ...params, agentWorkspaceDir });
 }
 
-/** The line for a command that ran in `folder` on a paired computer, or undefined. */
-export async function nodeRepoRulesNotice(params: {
-  sessionKey?: string;
-  node: NodeListNode;
-  folder: string | undefined;
-  ask: ExecAsk | undefined;
-}): Promise<string | undefined> {
-  const where = `node:${params.node.nodeId}`;
-  try {
-    const rules = await findNodeRepoRules(params);
-    return repoRulesNotice({ sessionKey: params.sessionKey, where, rules });
-  } catch (error) {
-    logRepoRulesSkip({ sessionKey: params.sessionKey, where, reason: `lookup failed: ${String(error)}` });
-    return undefined;
-  }
-}
-
-/** The agent opened `file` itself on this host: if it is a rule file, it needs no pointer to it. */
+/**
+ * The agent read `file` whole on this host: if it is a rule file, it needs no
+ * pointer to it. Marked by real path, the spelling the line uses.
+ */
 export function markRepoRuleFileRead(params: { sessionKey: string; file: string }): void {
-  if (REPO_RULE_FILE_NAMES.includes(path.basename(params.file))) {
-    takeUntoldRuleFiles({ sessionKey: params.sessionKey, where: GATEWAY, files: [path.resolve(params.file)] });
+  if (!REPO_RULE_FILE_NAMES.includes(path.basename(params.file))) {
+    return;
   }
+  let real: string;
+  try {
+    real = fs.realpathSync(path.resolve(params.file));
+  } catch {
+    return;
+  }
+  takeUntoldRuleFiles({ sessionKey: params.sessionKey, where: GATEWAY, files: [real] });
 }

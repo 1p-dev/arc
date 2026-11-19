@@ -1,18 +1,14 @@
-// Gate 2 part 3 (T-7b2e5d9a3c46): a session working in a repository is pointed,
-// once per rule file, to that repository's AGENTS.md and CLAUDE.md, on this
-// host and on a paired computer.
+// Gate 2 part 3 (T-7b2e5d9a3c46): a session working in a repository on the
+// gateway host is pointed, once per rule file, to that repository's AGENTS.md
+// and CLAUDE.md, never past the folder the calling tool may reach.
 
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
-  callGatewayTool: vi.fn(),
-  siteFile: "/nowhere/ALL-AGENTS.md",
-}));
+const mocks = vi.hoisted(() => ({ siteFile: "/nowhere/ALL-AGENTS.md" }));
 
-vi.mock("../tools/gateway.js", () => ({ callGatewayTool: mocks.callGatewayTool }));
 vi.mock("../../instructions/store.js", () => ({
   AGENT_INSTRUCTIONS_FILENAME: "AGENTS.md",
   resolveAllAgentsFilePath: () => mocks.siteFile,
@@ -21,12 +17,9 @@ vi.mock("../../instructions/store.js", () => ({
 vi.mock("../../projects/store.js", () => ({ getSessionProjectId: () => "p1" }));
 vi.mock("../registry/agent-workspace.js", () => ({ resolveAgentWorkspaceDirSync: () => "/nowhere/agent" }));
 
-import { withSidekickAccessCaps } from "../../infra/sidekick-mode.js";
-import type { NodeListNode } from "../../shared/node-list-types.js";
-import { resetLocalRepoRulesForTests } from "./find-local.js";
+import { findLocalRepoRules, resetLocalRepoRulesForTests } from "./find-local.js";
 import { repoRulesLine, resetRepoRulesLogForTests } from "./line.js";
-import { localRepoRulesNotice, nodeRepoRulesNotice } from "./notice.js";
-import { parseProbeOutput, REPO_RULES_PROBE_COMMAND, resetNodeRepoRulesForTests } from "./probe-node.js";
+import { localRepoRulesNotice, markRepoRuleFileRead } from "./notice.js";
 import { forgetRepoRulesTold, resetRepoRulesToldForTests } from "./told.js";
 
 const SESSION = "agent:coder:subagent:a2a-1";
@@ -41,11 +34,9 @@ function touch(file: string, content = "rules\n"): void {
 
 beforeEach(() => {
   resetLocalRepoRulesForTests();
-  resetNodeRepoRulesForTests();
   resetRepoRulesToldForTests();
   resetRepoRulesLogForTests();
-  mocks.callGatewayTool.mockReset();
-  root = fs.mkdtempSync(path.join(os.tmpdir(), "repo-rules-"));
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "repo-rules-")));
   repo = path.join(root, "arc");
   fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
   touch(path.join(repo, "AGENTS.md"));
@@ -60,7 +51,7 @@ afterEach(() => {
 });
 
 describe("the pointer on this host", () => {
-  it("points the first command in a repository to its rule files, as one line naming paths and not content", () => {
+  it("points the first time in a repository to its rule files, as one line naming paths and not content", () => {
     const line = localRepoRulesNotice({ sessionKey: SESSION, folder: path.join(repo, "runtime", "src") });
     expect(line).toBe(repoRulesLine([path.join(repo, "AGENTS.md"), path.join(repo, "CLAUDE.md")]));
     expect(line).toContain("Read them in full before you change anything here.");
@@ -81,10 +72,14 @@ describe("the pointer on this host", () => {
     );
   });
 
-  it("points again after the session compacts", () => {
+  it("points again after the session compacts, but never to a rule file deleted since", () => {
     localRepoRulesNotice({ sessionKey: SESSION, folder: repo });
     forgetRepoRulesTold(SESSION);
-    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: repo })).toBeDefined();
+    fs.rmSync(path.join(repo, "CLAUDE.md"));
+    resetLocalRepoRulesForTests();
+    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: repo })).toBe(
+      repoRulesLine([path.join(repo, "AGENTS.md")]),
+    );
   });
 
   it("keeps sessions apart", () => {
@@ -100,6 +95,17 @@ describe("the pointer on this host", () => {
     fs.mkdirSync(path.join(worktree, "src"), { recursive: true });
     expect(localRepoRulesNotice({ sessionKey: SESSION, folder: path.join(worktree, "src") })).toBe(
       repoRulesLine([path.join(worktree, "AGENTS.md")]),
+    );
+  });
+
+  it("treats a nested repository as its own, stopping at its .git", () => {
+    const nested = path.join(repo, "vendor", "lib");
+    fs.mkdirSync(path.join(nested, ".git"), { recursive: true });
+    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: nested })).toBeUndefined();
+    touch(path.join(nested, "AGENTS.md"));
+    resetLocalRepoRulesForTests();
+    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: nested })).toBe(
+      repoRulesLine([path.join(nested, "AGENTS.md")]),
     );
   });
 
@@ -130,116 +136,79 @@ describe("the pointer on this host", () => {
   it("needs a session to remember it told", () => {
     expect(localRepoRulesNotice({ sessionKey: undefined, folder: repo })).toBeUndefined();
   });
-});
 
-describe("the probe's answer from a paired computer", () => {
-  const STDOUT =
-    "/home/sam/git/arc\nui/src/\nAGENTS.md\nCLAUDE.md\nruntime/AGENTS.md\nruntime/assets/templates/AGENTS.md\nui/AGENTS.md\n";
-
-  it("keeps the rule files on the way from the folder up to the root, root first", () => {
-    expect(parseProbeOutput(STDOUT, false)).toEqual({
-      root: "/home/sam/git/arc",
-      files: ["/home/sam/git/arc/AGENTS.md", "/home/sam/git/arc/CLAUDE.md", "/home/sam/git/arc/ui/AGENTS.md"],
-    });
-  });
-
-  it("keeps only the root's files at the root", () => {
-    expect(parseProbeOutput("/r\n\nAGENTS.md\nui/AGENTS.md\n", false)?.files).toEqual(["/r/AGENTS.md"]);
-  });
-
-  it("reads a Windows answer with the computer's separator", () => {
-    expect(parseProbeOutput("C:/Users/Sam/git/arc\r\n\r\nAGENTS.md\r\n", true)?.files).toEqual([
-      "C:\\Users\\Sam\\git\\arc\\AGENTS.md",
-    ]);
-  });
-
-  it("is git alone, the same text in cmd and sh", () => {
-    expect(REPO_RULES_PROBE_COMMAND).toBe(
-      'git rev-parse --show-toplevel --show-prefix && git ls-files --full-name -- ":(top)*AGENTS.md" ":(top)*CLAUDE.md"',
+  it("does not point to a rule file the session has read whole already", () => {
+    markRepoRuleFileRead({ sessionKey: SESSION, file: path.join(repo, "AGENTS.md") });
+    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: repo })).toBe(
+      repoRulesLine([path.join(repo, "CLAUDE.md")]),
     );
+  });
+
+  it("quotes each path, so a control character cannot change the line's shape", () => {
+    const odd = path.join(root, "odd\nname");
+    fs.mkdirSync(path.join(odd, ".git"), { recursive: true });
+    touch(path.join(odd, "AGENTS.md"));
+    const line = localRepoRulesNotice({ sessionKey: SESSION, folder: odd });
+    expect(line?.split("\n")).toHaveLength(1);
+    expect(line).toContain(JSON.stringify(path.join(odd, "AGENTS.md")));
   });
 });
 
-describe("the pointer on a paired computer", () => {
-  const FULL_ACCESS: NodeListNode = {
-    nodeId: "pc-1",
-    platform: "linux",
-    connected: true,
-    commands: ["shell.run", "shell.close"],
-    caps: withSidekickAccessCaps([], "full-access"),
-  };
-
-  function answer(stdout: string, exitCode = 0) {
-    mocks.callGatewayTool.mockImplementation(async (_method: string, _opts: unknown, body: { command: string }) =>
-      body.command === "shell.run"
-        ? {
-            payload: { exitCode, timedOut: false, stdout, stderr: "", session: {}, shell: {}, computer: {} },
-          }
-        : { payload: { ok: true } },
-    );
-  }
-
-  it("asks once per folder in a shell of its own, closes it, and points once", async () => {
-    answer("/home/sam/git/arc\n\nAGENTS.md\n");
-    const ask = { sessionKey: SESSION, node: FULL_ACCESS, folder: "/home/sam/git/arc", ask: "off" as const };
-    expect(await nodeRepoRulesNotice(ask)).toBe(repoRulesLine(["/home/sam/git/arc/AGENTS.md"]));
-    expect(await nodeRepoRulesNotice(ask)).toBeUndefined();
-
-    const runs = mocks.callGatewayTool.mock.calls.filter((call) => call[2].command === "shell.run");
-    expect(runs).toHaveLength(1);
-    const run = runs[0][2].params;
-    expect(run.shellSessionKey).toMatch(/^repo-rules:/);
-    expect(run.shellSessionKey).not.toBe(SESSION);
-    expect(run.shell).toBe("sh");
-    expect(run.cwd).toBe("/home/sam/git/arc");
-    expect(run.sessionKey).toBeUndefined();
-    await vi.waitFor(() =>
-      expect(mocks.callGatewayTool.mock.calls.some((call) => call[2].command === "shell.close")).toBe(true),
-    );
-  });
-
-  it("uses cmd on Windows", async () => {
-    answer("C:/git/arc\n\nAGENTS.md\n");
-    await nodeRepoRulesNotice({
-      sessionKey: SESSION,
-      node: { ...FULL_ACCESS, platform: "windows" },
-      folder: "C:\\git\\arc",
-      ask: "off",
-    });
-    expect(mocks.callGatewayTool.mock.calls[0][2].params.shell).toBe("cmd");
-  });
-
-  it("treats no git or no repository as no rules, silently", async () => {
-    answer("", 128);
+describe("the access boundary and real paths", () => {
+  it("names nothing outside the folder a tool was granted, even when the rule applies", () => {
+    // A grant to `runtime/` of a repository whose root is outside the grant:
+    // the read was allowed, a look past it was not.
     expect(
-      await nodeRepoRulesNotice({ sessionKey: SESSION, node: FULL_ACCESS, folder: "/tmp", ask: "off" }),
+      localRepoRulesNotice({
+        sessionKey: SESSION,
+        folder: path.join(repo, "runtime", "src"),
+        boundary: path.join(repo, "runtime"),
+      }),
     ).toBeUndefined();
   });
 
-  it("never asks a computer that is not in Full access, or when exec ask is always", async () => {
-    const changeThings = { ...FULL_ACCESS, caps: withSidekickAccessCaps([], "control", ["shell"]) };
-    await nodeRepoRulesNotice({ sessionKey: SESSION, node: changeThings, folder: "/r", ask: "off" });
-    await nodeRepoRulesNotice({ sessionKey: SESSION, node: FULL_ACCESS, folder: "/r", ask: "always" });
-    expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  it("names the rule files of a repository that sits wholly inside the grant", () => {
+    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: path.join(repo, "runtime"), boundary: root })).toBe(
+      repoRulesLine([path.join(repo, "AGENTS.md"), path.join(repo, "CLAUDE.md")]),
+    );
   });
 
-  it("does not hold up the result for a slow probe, and points on the next command there", async () => {
-    let release: (value: unknown) => void = () => {};
-    mocks.callGatewayTool.mockImplementation(async (_m: string, _o: unknown, body: { command: string }) =>
-      body.command === "shell.run"
-        ? new Promise((resolve) => {
-            release = resolve;
-          })
-        : { payload: { ok: true } },
-    );
-    const ask = { sessionKey: SESSION, node: FULL_ACCESS, folder: "/slow", ask: "off" as const };
-    const started = Date.now();
-    expect(await nodeRepoRulesNotice({ ...ask })).toBeUndefined();
-    expect(Date.now() - started).toBeLessThan(3_000);
-    release({
-      payload: { exitCode: 0, timedOut: false, stdout: "/slow\n\nAGENTS.md\n", stderr: "", session: {}, shell: {} },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(await nodeRepoRulesNotice(ask)).toBe(repoRulesLine(["/slow/AGENTS.md"]));
+  it("never names a rule file whose symlink points outside the repository", () => {
+    const outside = path.join(root, "secret", "AGENTS.md");
+    touch(outside);
+    const linked = path.join(root, "linked");
+    fs.mkdirSync(path.join(linked, ".git"), { recursive: true });
+    fs.symlinkSync(outside, path.join(linked, "AGENTS.md"));
+    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: linked })).toBeUndefined();
+  });
+
+  it("says nothing for a folder reached through a symlink that leaves the grant", () => {
+    const grant = path.join(root, "grant");
+    fs.mkdirSync(grant, { recursive: true });
+    fs.symlinkSync(repo, path.join(grant, "escape"));
+    expect(
+      localRepoRulesNotice({ sessionKey: SESSION, folder: path.join(grant, "escape"), boundary: grant }),
+    ).toBeUndefined();
+  });
+
+  it("finds the real repository root through a symlinked alias, and two spellings are one repository", () => {
+    const alias = path.join(root, "alias-to-runtime");
+    fs.symlinkSync(path.join(repo, "runtime"), alias);
+    expect(findLocalRepoRules(alias)?.root).toBe(repo);
+    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: alias })).toBeDefined();
+    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: path.join(repo, "runtime") })).toBeUndefined();
+  });
+});
+
+describe("freshness", () => {
+  it("sees a repository and a rule file that appear after the folder was first checked", () => {
+    const later = path.join(root, "later");
+    fs.mkdirSync(later, { recursive: true });
+    const t0 = 1_000_000;
+    expect(findLocalRepoRules(later, { now: t0 })).toBeNull();
+    fs.mkdirSync(path.join(later, ".git"));
+    touch(path.join(later, "AGENTS.md"));
+    expect(findLocalRepoRules(later, { now: t0 + 1_000 })).toBeNull();
+    expect(findLocalRepoRules(later, { now: t0 + 6_000 })?.files).toEqual([path.join(later, "AGENTS.md")]);
   });
 });

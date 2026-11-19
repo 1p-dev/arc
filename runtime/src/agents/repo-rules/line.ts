@@ -26,9 +26,14 @@ export const REPO_RULE_FILE_NAMES: readonly string[] = ["AGENTS.md", "CLAUDE.md"
 /** A repository root and the rule files on the way from the working folder up to it, root first. */
 export type RepoRuleFiles = { root: string; files: string[] };
 
-/** "In full": two coders this morning read only the top third of a 241-line file. */
+/**
+ * "In full": two coders this morning read only the top third of a 241-line
+ * file. Each path is JSON-quoted, so a name holding a newline or a control
+ * character cannot change the line's shape.
+ */
 export function repoRulesLine(files: readonly string[]): string {
-  return `This repo has its own rules for working in it: ${files.join(", ")}. Read them in full before you change anything here.`;
+  const named = files.map((file) => JSON.stringify(file)).join(", ");
+  return `This repo has its own rules for working in it: ${named}. Read them in full before you change anything here.`;
 }
 
 /**
@@ -37,7 +42,7 @@ export function repoRulesLine(files: readonly string[]): string {
  */
 export function repoRulesNotice(params: {
   sessionKey: string | undefined;
-  /** "gateway" for this host, or a paired computer's node id. */
+  /** Where the files are; "gateway" for this host, the only place discovered today. */
   where: string;
   rules: RepoRuleFiles | null;
   exclude?: readonly string[];

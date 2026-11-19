@@ -436,6 +436,8 @@ export function wrapToolWorkspaceWriteNotice(
   tool: AnyAgentTool,
   root: string,
   sessionKey: string | undefined,
+  /** Set when the tool may only touch `root`: the rules pointer never looks past it either. */
+  options: { workspaceOnly?: boolean } = {},
 ): AnyAgentTool {
   return {
     ...tool,
@@ -448,7 +450,12 @@ export function wrapToolWorkspaceWriteNotice(
         remedy: "use workspace_write_file",
       });
       // The first write inside a repository also points to its rule files (`repo-rules/`).
-      const repoRules = localRepoRulesNotice({ sessionKey, folder: targetDir, agentWorkspaceDir: root });
+      const repoRules = localRepoRulesNotice({
+        sessionKey,
+        folder: targetDir,
+        agentWorkspaceDir: root,
+        ...(options.workspaceOnly ? { boundary: root } : {}),
+      });
       const text = [notice.text, repoRules].filter(Boolean).join("\n");
       if (!text) {
         return result;
@@ -479,6 +486,7 @@ export function wrapToolRepoRulesOnRead(
   tool: AnyAgentTool,
   root: string,
   sessionKey: string | undefined,
+  options: { workspaceOnly?: boolean } = {},
 ): AnyAgentTool {
   return {
     ...tool,
@@ -499,7 +507,12 @@ export function wrapToolRepoRulesOnRead(
       if (!ranged && !extractReadTruncationDetails(result)) {
         markRepoRuleFileRead({ sessionKey, file: filePath });
       }
-      const line = localRepoRulesNotice({ sessionKey, folder: path.dirname(filePath), agentWorkspaceDir: root });
+      const line = localRepoRulesNotice({
+        sessionKey,
+        folder: path.dirname(filePath),
+        agentWorkspaceDir: root,
+        ...(options.workspaceOnly ? { boundary: root } : {}),
+      });
       if (!line) {
         return result;
       }
