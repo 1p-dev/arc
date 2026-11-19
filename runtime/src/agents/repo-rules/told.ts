@@ -23,11 +23,7 @@ const toldBySession = new Map<string, Set<string>>();
  * The files of `files` this session has not been pointed to on `where` (the
  * gateway host, or one paired computer), now marked as told.
  */
-export function takeUntoldRuleFiles(params: {
-  sessionKey: string;
-  where: string;
-  files: readonly string[];
-}): string[] {
+export function takeUntoldRuleFiles(params: { sessionKey: string; where: string; files: readonly string[] }): string[] {
   let told = toldBySession.get(params.sessionKey);
   if (!told) {
     told = new Set();

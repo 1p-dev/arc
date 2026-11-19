@@ -4,7 +4,6 @@ import { isSessionCompacting, markSessionCompacting, readCompactingEpisodeId } f
 import type { AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { generateSecureToken } from "../infra/secure-random.js";
 import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
-import { forgetRepoRulesTold } from "./repo-rules/told.js";
 import {
   closeCompactionActivity,
   type CompactionActivityOutcome,
@@ -25,6 +24,7 @@ import {
   isOpenCompactionStatusState,
   readCompactionStatusEdgesFromTranscriptTail,
 } from "./compaction-status.js";
+import { forgetRepoRulesTold } from "./repo-rules/told.js";
 
 /**
  * The one owner of a compaction episode.

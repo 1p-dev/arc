@@ -4,9 +4,9 @@
  * decorates a result that has already happened, so nothing throws.
  */
 
-import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
-import type { NodeListNode } from "../../shared/node-list-types.js";
 import type { ExecAsk } from "../../infra/exec-approvals.js";
+import type { NodeListNode } from "../../shared/node-list-types.js";
+import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import { findLocalRepoRules } from "./find-local.js";
 import { instructionFilesInPrompt, logRepoRulesSkip, repoRulesNotice } from "./line.js";
 import { findNodeRepoRules } from "./probe-node.js";

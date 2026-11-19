@@ -9,12 +9,12 @@
  * repository owner's text; Arc points to them and does not vouch for them.
  */
 
-import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   AGENT_INSTRUCTIONS_FILENAME,
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
 } from "../../instructions/store.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { takeUntoldRuleFiles } from "./told.js";
 

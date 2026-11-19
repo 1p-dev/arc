@@ -114,7 +114,9 @@ describe("the pointer on this host", () => {
     const workspace = path.join(root, "agent-ws");
     fs.mkdirSync(path.join(workspace, ".git"), { recursive: true });
     touch(path.join(workspace, "AGENTS.md"));
-    expect(localRepoRulesNotice({ sessionKey: SESSION, folder: workspace, agentWorkspaceDir: workspace })).toBeUndefined();
+    expect(
+      localRepoRulesNotice({ sessionKey: SESSION, folder: workspace, agentWorkspaceDir: workspace }),
+    ).toBeUndefined();
     mocks.siteFile = path.join(repo, "AGENTS.md");
     try {
       expect(localRepoRulesNotice({ sessionKey: SESSION, folder: repo })).toBe(

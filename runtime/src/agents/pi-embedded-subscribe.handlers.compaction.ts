@@ -4,7 +4,6 @@ import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
-import { forgetRepoRulesTold } from "./repo-rules/told.js";
 import { closeCompactionActivity, compactionEdgeOutcome, openCompactionActivity } from "./compaction-activity.js";
 import {
   appendCompactionStatusToLiveSession,
@@ -12,6 +11,7 @@ import {
   isOpenCompactionStatusState,
 } from "./compaction-status.js";
 import type { EmbeddedPiSubscribeContext } from "./pi-embedded-subscribe.handlers.types.js";
+import { forgetRepoRulesTold } from "./repo-rules/told.js";
 import { makeZeroUsageSnapshot } from "./usage.js";
 
 function appendDurableCompactionStatus(params: {
