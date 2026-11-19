@@ -20,7 +20,6 @@ import { describe, expect, it } from "vitest";
 // looser grep names them and they are not members.
 const ALLOWED_READERS = [
   "src/agents/agent-scope.ts",
-  "src/agents/model-fallback.ts",
   "src/agents/pi-embedded-runner/model.ts",
   "src/agents/routing/migrate.ts",
   "src/agents/test-helpers/model-fallback-config-fixture.ts",

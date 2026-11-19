@@ -110,7 +110,7 @@ describe("runtime web tools metadata", () => {
     const expected = {
       code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
       path: "tools.web.search.provider",
-      message: 'tools.web.search.provider is "invalid-provider". Falling back to auto-detect precedence.',
+      message: 'tools.web.search.provider is "invalid-provider". Web search uses its list order instead.',
     };
     expect(metadata.search.providerConfigured).toBeUndefined();
     expect(metadata.search.providerSource).toBe("auto-detect");
@@ -128,7 +128,7 @@ describe("runtime web tools metadata", () => {
 
     const message =
       'tools.web.search.provider is "brave", but the brave plugin is switched off ' +
-      "(plugins.entries.brave.enabled is false). Falling back to auto-detect precedence.";
+      "(plugins.entries.brave.enabled is false). Web search uses its list order instead.";
     expect(metadata.search.diagnostics).toContainEqual({
       code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
       path: "tools.web.search.provider",
@@ -151,7 +151,7 @@ describe("runtime web tools metadata", () => {
         code: "WEB_SEARCH_PROVIDER_INVALID_AUTODETECT",
         message:
           'tools.web.search.provider is "gemini", but the google plugin is switched off (plugins.deny lists google). ' +
-          "Falling back to auto-detect precedence.",
+          "Web search uses its list order instead.",
       }),
     );
   });
