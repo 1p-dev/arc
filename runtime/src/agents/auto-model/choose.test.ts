@@ -236,14 +236,17 @@ const codingPin: AutoWorkChoice = {
 };
 
 describe("chooseAutoModel, with the operator's note and routes for kinds of work", () => {
-  it("tells the effort question that a question about Arc itself is never low, and is medium", async () => {
+  it("tells both questions that a question about Arc itself gets neither the lightest model nor low effort", async () => {
     const judge = vi.fn(async (_request: JudgeRequest) => reply({ opus: 0.9, flash: 0.1 }, { medium: 1 }));
     await chooseAutoModel({ ...base, prompt: "Do we have a calendar tool?", choices: [opus, flash] }, { judge });
-    const criteria = (
-      judge.mock.calls[0][0] as unknown as { questions: Record<string, { criteria: Record<string, string> }> }
-    ).questions.effort.criteria;
-    expect(criteria.low).toMatch(/never a question about Arc itself/);
-    expect(criteria.medium).toMatch(/a question about Arc itself/);
+    const questions = (
+      judge.mock.calls[0][0] as unknown as {
+        questions: Record<string, { instructions: string; criteria: Record<string, string> }>;
+      }
+    ).questions;
+    expect(questions.model.instructions).toMatch(/Never for a question about Arc itself.*at least a mid-range model/);
+    expect(questions.effort.criteria.low).toMatch(/never a question about Arc itself/);
+    expect(questions.effort.criteria.medium).toMatch(/a question about Arc itself/);
   });
 
   it("says the operator's note in every question", async () => {
