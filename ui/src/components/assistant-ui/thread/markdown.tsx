@@ -542,7 +542,7 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
   const autoplayTargets = useContext(ChatAudioAutoplayTargetsContext);
   const playbackEvents = useContext(ChatAudioPlaybackEventsContext);
 
-  const { target: parsed, signedUrl } = useSignedWorkspaceFile(src);
+  const { target: parsed, signedUrl, failed: signingFailed } = useSignedWorkspaceFile(src);
 
   const directUrl = useMemo(() => {
     if (parsed) return null;
@@ -590,6 +590,15 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
   // so the browser still gets one clean media load without an empty-src cycle.
   if (compact && mediaType === "audio") {
     return <CompactAudio src={signedUrl} caption={caption} variant="assistant" />;
+  }
+
+  if (!signedUrl && signingFailed) {
+    return (
+      <div className="not-prose my-2 flex items-center gap-2 text-sm text-muted-foreground">
+        <ImageOff aria-hidden="true" className="h-4 w-4 shrink-0" />
+        The {mediaType} failed to load.
+      </div>
+    );
   }
 
   if (!signedUrl) {
@@ -696,7 +705,7 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
         className="not-prose my-2 inline-flex items-center gap-2 text-sm text-muted-foreground"
       >
         <span aria-hidden="true" className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
-        Loading image…
+        Loading image...
       </span>
     );
   }
