@@ -67,6 +67,8 @@ Four routes into the composer: **paperclip**, **drag-and-drop**, **paste**, or d
 
 **Inline audio**: make `audio_say` the first response action and wait for it to succeed before writing reply text. Its result appears automatically at the tool call's position; never construct or paste an `<audio>` tag or predict its `workspace://` path. After success, the user sees the tool activity and compact speaker button, then the spoken words in a voice quote; reply text is only for anything you add. The speaker plays or pauses the clip, with a rotating border while it plays. An adjacent disclosure opens the full timeline, speed, and volume controls inline. The player itself has no title or caption. `oc_tts` attaches audio for messaging channels and does not render here.
 
+**Inline images**: `![what it shows](workspace://WORKSPACE_ID/PATH)`, with the `workspaceLink` the write returned, shows a workspace image in the reply. A bare `[name](workspace://…)` link is a chip that opens the file beside the chat instead.
+
 **Sandboxed iframes** — HTML iframes render inline; for full-page interactive previews open a tab beside the chat, not an inline iframe.
 
 **Figures** — `<figure>` + `<figcaption>` for image+caption / audio+caption blocks only; don't wrap everything in it.
