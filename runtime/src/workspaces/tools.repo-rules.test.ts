@@ -124,6 +124,16 @@ describe("workspace file tools and the repository rules", () => {
     expect(String(result.repoRules)).not.toContain("CLAUDE.md");
   });
 
+  it("a job grant rooted in a sub-folder of a repository gets no line: the root's rule file is above the grant", async () => {
+    // Expected and stated in the PR: never name a file the session cannot read.
+    grant.entitlement = "job";
+    grant.basePath = "repos/demo/docs";
+    const read = createWorkspaceReadFileTool(context);
+    const result = payload(await read.execute("c", { workspaceId: "ws-1", basePath: "repos/demo/docs", path: "a.md" }));
+    expect(result.content).toBe("doc\n");
+    expect(result.repoRules).toBeUndefined();
+  });
+
   it("a Memory-only grant with no basePath gets no line: its effective root is unknown here", async () => {
     grant.entitlement = "memory";
     const read = createWorkspaceReadFileTool(context);
