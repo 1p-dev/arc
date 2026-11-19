@@ -419,6 +419,27 @@ describe("arc skill routes", () => {
         "- [ ] Its record keeper started in the division, after its manager,",
       );
     });
+    // Test arc 11 (2026-11-19, a small and a medium task run on these skills): what its sessions found unclear.
+    it("says what test arc 11 found missing: where a pin may live, what is copied into a task file, and who starts the record keeper", () => {
+      pins(
+        "skill-data/arc-manager",
+        "- [ ] Each pinned file inside the new session's own workspace or its project's, since one outside is refused",
+      );
+      pins(
+        "skill-data/arc-record-keeper",
+        "The written outcome and the lessons are copied into it whole, in their writers' words, since `work/` is local and nothing in it can be linked from the record; the result is named by where it lives.",
+        "the manager's confirm as the manager wrote it",
+      );
+      pins(
+        "skill-data/arc-common",
+        "with its manager's confirm quoted and its lessons in its own words",
+        "- [ ] The journal says `completed`, written with the `journal` tool",
+      );
+      pins(
+        "skill-data/arc-reorg",
+        "- [ ] Its record keeper started in the division, after its manager, by you, the manager above that founded it,",
+      );
+    });
   });
 
   describe("arc-planner", () => {
