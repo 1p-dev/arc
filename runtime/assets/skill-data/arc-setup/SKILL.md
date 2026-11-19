@@ -18,6 +18,7 @@ Welcome to the team. Your job is to set up an arc so that it starts right, then 
 - **Judge from the answers, not from a count.** For one piece of work, say plainly that a chat is enough and can grow later. Otherwise propose the layout, and build only once they confirm it: a layout built before agreement is undone.
 - **Bring in what they already have,** from other tools and other ways of working. A helper reads their tracker, repo or board and lists what is there, as all research goes to a helper that returns the answer; you and the operator decide what becomes a project, a plan, a division, a task, a decision or a `TODO.md` line, and what is left behind.
 - **Make a division for each part now,** even one not built yet, so that all the plans are in one managed place. An idle division costs nothing, and needs no live manager until something touches its work.
+- **The skills carry the default way work moves** (`arc-common`), so a directive holds only what this division or this operator does differently. Ask what a division needs beyond the default, a second check on everything it ships, say, and write only that: a process copied into every directive is paid for after every compaction, and the copies stop matching.
 - **Start none of the staff.** The management chat starts them on its first turn, from each `roles.md`: it cannot take over sessions you started, so what lasts is what a fresh session can start from.
 - **A kind of work brings its own part of setup,** in its own skill: `arc-coding` for code.
 
@@ -59,8 +60,8 @@ Building
 - [ ] A chat they already work in left as it is: bringing it into a division is theirs to do
 - [ ] Each arc-repo a repository of its own, `git init` where there is no remote, checked with `git -C <arc>/arc-repos/<name> rev-parse --show-toplevel`; one that serves a code repository is best named after it with `-arc` on the end, as `nameofrepo` and `nameofrepo-arc`, so a list of repositories shows the two side by side, and one that already has a name keeps it
 - [ ] Each arc-repo given its README, `AGENTS.md` and `CLAUDE.md` when it is made (`arc-record`), so whoever opens it from outside the arc knows what it is and how to ask
-- [ ] Each division's folder primed (`arc-record`): its README, goal, roles and each position's directive naming the memory spaces it saves to and searches, and the plan as the interview left it; each division's memory space made on the main agent (`memory_system_create`)
-- [ ] Agents that had to be designed created, each with a memory and an avatar of its own (`avatar-pool`)
+- [ ] Each division's folder primed (`arc-record`): its README, goal, roles, a record keeper among its positions, its filing rules where it files in a way of its own, each position's directive naming the memory spaces it saves to and searches, and the plan as the interview left it; each division's memory space made on the main agent (`memory_system_create`)
+- [ ] Agents that had to be designed created, each with a memory and an avatar of its own (`avatar-pool`), the record-keeper agent among them, since every division starts one
 - [ ] The operator's standing word in `managers.md` and `workers.md`, each absent or very short: their tone, what they keep, and the model plan
 - [ ] `ARC.md`: the repos, the arc's memory space, each division's line, the ombudsman's label, and how the arc reaches them; where colleagues work on it, the name the arc's team goes by
 

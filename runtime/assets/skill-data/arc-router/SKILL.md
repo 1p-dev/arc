@@ -22,7 +22,7 @@ Every session starts with nothing in mind. Its context is its short-term memory:
 - **The operator** has the highest word, in whichever chat they speak, and the session there knows whose word it hears.
 - **The management chat** plans and decides, and does none of the work. It is an ordinary manager with a directive of its own, and the operator mostly sits there.
 - **A division** is the unit: a purpose, its roles and one or more managers. The manager above it is its main manager. Teams fill its positions.
-- **Workers and specialists** each do one task or hold one subject, as a planner holds a plan. A session manages or works, never both.
+- **Workers and specialists:** a worker owns a task, a whole outcome of any size, and a specialist holds one subject, as a record keeper keeps a division's records and a planner shapes one large task. A session manages or works, never both.
 - **Teams** are pools of agents, with no reporting lines: a division that drew from one keeps no link back.
 - **The record** is each division's folder in an arc-repo, a git repository of divisions kept side by side, in layers from intent to detail. An arc is local to one machine; its repos are portable, so a colleague running their own Arc builds an arc of their own around the same repos. The arc's own folder holds its map and the operator's word.
 
@@ -41,7 +41,8 @@ Setup tells the operator this in plain words, as choices, never as a manual.
 - **A division for each part,** made early even when its build is far off, so that every plan is in one managed place. An idle division costs nothing, since nothing polls it.
 - **A division cloned in one step,** "make the Paris division from the Berlin one": the shape and never the work.
 - **Memory that grows:** each role has an agent of its own, which learns its job everywhere it works, and the arc and each division have a memory space.
-- **Plans kept true at every level** by planners, and decisions filed so the same question is not asked twice.
+- **Records kept by a record keeper in each division,** and decisions filed so the same question is not asked twice.
+- **Work that goes straight from whoever asks to whoever does it,** with paperwork that follows its size: a small task files nothing.
 - **Coding,** with coding workers and harnesses directed by managers (`arc-coding`).
 - **The operator stepping into any chat,** to change work while it is live, with the session's manager told what changed.
 - **Colleagues** on their own Arc, sharing repos and talking through a room.
@@ -60,7 +61,7 @@ There is no size below which Arc does not apply, only a point where the form ear
 
 - **On a yes** it pins `arc-common` and `arc-manager`, without also loading them, since a pinned skill is in its prompt from the next run, agrees a short directive with the operator, and writes the goal and the map from what was already said.
 - **The first work to hand off** goes to a worker, and from then on the chat does none of it. Handing on needs no search: `teammate` starts, messages and moves sessions.
-- **Several parts** get a division each, with its manager, and a planner to keep the plan.
+- **Several parts** get a division each, with its manager and a record keeper. A large task gets a planner of its own, for as long as it lasts.
 - **Once there are managers,** an ombudsman, and a review of the organization's health now and then.
 - **Several projects** get a management chat each, under the first.
 
@@ -70,7 +71,8 @@ Each holds the detail of one part, with its why. Load one by name when its job s
 
 - `arc-common`: what every session shares. Pinned to all.
 - `arc-manager`: a manager's own job. Pinned to managers.
-- `arc-planner`: keeping a plan.
+- `arc-planner`: planning one large task.
+- `arc-record-keeper`: keeping a division's records.
 - `arc-record`: the record, its layers and its repos of divisions.
 - `arc-recovery`: stopping and halting, waking a stopped tree, a session that ended, and replacing one.
 - `arc-reorg`: founding, moving, adding a manager, splitting, merging, cloning and closing a division.

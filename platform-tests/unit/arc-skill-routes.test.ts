@@ -32,6 +32,7 @@ const PROTOCOL = [
   "arc-manager",
   "arc-planner",
   "arc-record",
+  "arc-record-keeper",
   "arc-reorg",
   "arc-recovery",
   "arc-review",
@@ -87,7 +88,7 @@ describe("arc skill routes", () => {
   });
 
   describe("the set", () => {
-    it("ships the ten, arc-coding and arc-harness, and none of the skills they replaced", () => {
+    it("ships the eleven, arc-coding and arc-harness, and none of the skills they replaced", () => {
       expect(ships(ROUTER)).toBe(true);
       const children = readdirSync(path.join(assets, "skill-data"))
         .filter((name) => name.startsWith("arc-"))
@@ -231,7 +232,8 @@ describe("arc skill routes", () => {
         "skill-data/arc-common",
         "**Message whoever the work needs, when it needs it:** a sibling whose files you are crossing, a session in another division, a manager above yours, as teammates do in Claude Code.",
         "Settle what two of you can settle between you, and tell the session you report to in a line when it changes a plan.",
-        "A message shows who sent it and where they sit, and it is a message, not an order: nobody commands upwards, and only the session you report to directs your work.",
+        // The operator, 2026-11-19: whoever asks briefs the owner first-hand, so a task may come from outside a session's own chain.
+        "A message shows who sent it and where they sit, and it is a message, not an order: nobody commands upwards, and a task comes to you from a manager or from a session the operator is speaking in, never from a peer on its own account.",
       );
     });
 
@@ -374,12 +376,60 @@ describe("arc skill routes", () => {
     });
   });
 
+  // The operator, 2026-11-19: the first real arc passed every small step through the chain of managers, with a
+  // task file, a brief, a check and a report for each. The unit of work is a whole outcome with one owner.
+  describe("how work moves: a task is a whole outcome with one owner", () => {
+    it("tells every session what a task is, that the chain is for decisions, and that small is the default", () => {
+      pins(
+        "skill-data/arc-common",
+        "The unit of work is a task: a whole outcome with one owner.",
+        "**One session owns a task from understanding it to finishing it.**",
+        "**Steps are the owner's own.**",
+        "**The chain of managers is for decisions.**",
+        "**Small is the default, and the paperwork follows the size.**",
+        "**Whoever asks finds the owner, briefs it first-hand and keeps the deadline.**",
+        "The operator may ask in any session, and that session is then whoever asks.",
+        "These are examples and not the full list, and their details mean nothing.",
+        "Nothing is written down or filed: two sessions, and the journal has it.",
+        "**A harness is not a worker.**",
+      );
+    });
+
+    it("gives a manager one look before the start and one confirm at the end, and never the brief", () => {
+      pins(
+        "skill-data/arc-manager",
+        "The brief is not yours to carry: whoever asked gives it first-hand.",
+        "**One look before a medium task starts, for clashes only,**",
+        "**One confirm at the end, against the written outcome,**",
+        "Your division's directive may ask for more structure, and where it does, the directive wins.",
+      );
+    });
+
+    it("has the record keeper join at the end, file the original, and never judge the work", () => {
+      pins(
+        "skill-data/arc-record-keeper",
+        "You join at the end. Nothing waits on you, and you do nothing between.",
+        "**File the original, never a retelling.**",
+        "**A task gets one file, in one place, for life.**",
+        "A small task files nothing and never reaches you.",
+        "You never plan, shape a task, judge the work or decide.",
+      );
+      pins(
+        "skill-data/arc-reorg",
+        "- [ ] Its record keeper started in the division, after its manager,",
+      );
+    });
+  });
+
   describe("arc-planner", () => {
-    it("keeps one division's plan, and decides nothing but a contradiction it can resolve", () => {
+    // The operator, 2026-11-19: a planner is started for one large task and ends with it.
+    it("plans one large task and ends with it, and decides nothing but a contradiction it can resolve", () => {
       pins(
         "skill-data/arc-planner",
         "Load `arc-record` once, before your first write",
         "**Nothing but a contradiction you can resolve yourself.**",
+        "You were started for one large task, more than one session can hold.",
+        "The division's records are the record keeper's: you write nothing in the division's folder.",
       );
     });
   });
@@ -391,7 +441,9 @@ describe("arc skill routes", () => {
         "skill-data/arc-record",
         "**No division's folder holds another's.** Where one sits in the organization is the \"reports to\" line of its own README, so a move changes that line and",
         "**A relationship is written as a position with the session that holds it now:**",
-        "**A task's state is the folder its file sits in,** so no list is kept by hand.",
+        // The operator, 2026-11-19: a task file never moves, since a move breaks every link into it.
+        "**A task's file stays in one place for life, and its state is the status line inside it:** open, active or done.",
+        "A small task has no file",
       );
     });
 

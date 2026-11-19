@@ -59,6 +59,6 @@ Writing to another team, as a manager
 - [ ] Nothing local in a pointer or an inbox file
 
 Emptying an inbox, as the owner
-- [ ] A task moved to `tasks/open/`, a request answered, and a notice or an explanation deleted once read
+- [ ] A task filed as an open task, a request answered, and a notice or an explanation deleted once read
 - [ ] Committed small and pushed often, with the name your arc's team goes by and the task's id in the message
 - [ ] A refused push: the room that pulls asked to pull now, then pushed again
