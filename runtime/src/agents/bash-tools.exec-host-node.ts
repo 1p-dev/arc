@@ -15,6 +15,7 @@ import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
 import { buildNodeShellCommand } from "../infra/node-shell.js";
 import { parsePreparedSystemRunPayload } from "../infra/system-run-approval-context.js";
 import { logInfo } from "../logger.js";
+import type { NodeListNode } from "../shared/node-list-types.js";
 import { type ExecApprovalGrant, renderApprovedRunOutput } from "./bash-tools.exec-approval-followup.js";
 import {
   buildExecApprovalRequesterContext,
@@ -28,6 +29,7 @@ import type { NodeOutputConfig } from "./bash-tools.exec-node-output.js";
 import { isSidekickShellNode, selectExecNode } from "./bash-tools.exec-node-select.js";
 import { createApprovalSlug } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
+import { nodeRepoRulesNotice } from "./repo-rules/notice.js";
 import { callGatewayTool } from "./tools/gateway.js";
 import { listNodes } from "./tools/nodes-utils.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
@@ -122,7 +124,7 @@ export async function executeNodeHostCommand(
   if (isSidekickShellNode(nodeInfo)) {
     // A Sidekick computer runs commands in a shell that lives across calls,
     // so it takes its own path end to end; `system.run` below is untouched.
-    return await executeNodeShellCommand({
+    const result = await executeNodeShellCommand({
       node: nodeInfo,
       command: params.command,
       requestedWorkdir: params.requestedWorkdir,
@@ -140,6 +142,12 @@ export async function executeNodeHostCommand(
       agentId: params.agentId,
       notifyOnExit: params.notifyOnExit,
       warnings: params.warnings,
+    });
+    return await withNodeRepoRulesNotice(result, {
+      sessionKey: params.sessionKey,
+      node: nodeInfo,
+      // The ask this computer resolves to, so a probe is skipped where a command would be asked about.
+      ask: hostAsk,
     });
   }
   if (params.envVaultRefusal) {
@@ -498,4 +506,25 @@ export async function executeNodeHostCommand(
       cwd: params.workdir,
     } satisfies ExecToolDetails,
   };
+}
+
+/**
+ * The repository-rules line in front of a finished Sidekick command's result,
+ * the first time this session works in that repository on that computer
+ * (`repo-rules/`). A started run's folder is known only from its ack and it
+ * gets the line on its next finished command there.
+ */
+async function withNodeRepoRulesNotice(
+  result: AgentToolResult<ExecToolDetails>,
+  params: { sessionKey?: string; node: NodeListNode; ask: ExecAsk },
+): Promise<AgentToolResult<ExecToolDetails>> {
+  const details = result.details;
+  if (!details || (details.status !== "completed" && details.status !== "failed")) {
+    return result;
+  }
+  const line = await nodeRepoRulesNotice({ ...params, folder: details.cwd });
+  if (!line) {
+    return result;
+  }
+  return { ...result, content: [{ type: "text", text: line }, ...result.content] };
 }

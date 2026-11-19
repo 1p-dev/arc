@@ -4,6 +4,7 @@ import { resolveGenericPluginHookRunner } from "../engram/runtime-policy.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
+import { forgetRepoRulesTold } from "./repo-rules/told.js";
 import { closeCompactionActivity, compactionEdgeOutcome, openCompactionActivity } from "./compaction-activity.js";
 import {
   appendCompactionStatusToLiveSession,
@@ -131,6 +132,8 @@ export function handleAutoCompactionEnd(
     // Pi's own compaction does not pass the compaction service's completed
     // edge, which clears the hydrated search's record; clear it here too.
     void forgetHydratedRecord(ctx.params.sessionKey, { agentId: ctx.params.agentId });
+    // The summary keeps neither the rule-file line nor what was read: point to them again.
+    forgetRepoRulesTold(ctx.params.sessionKey);
   }
   if (willRetry) {
     ctx.noteCompactionRetry();

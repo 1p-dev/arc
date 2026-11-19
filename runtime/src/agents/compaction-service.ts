@@ -4,6 +4,7 @@ import { isSessionCompacting, markSessionCompacting, readCompactingEpisodeId } f
 import type { AppendSystemEntryResult } from "../gateway/system-entry.js";
 import { generateSecureToken } from "../infra/secure-random.js";
 import { forgetHydratedRecord } from "../search/hydrate/record.runtime.js";
+import { forgetRepoRulesTold } from "./repo-rules/told.js";
 import {
   closeCompactionActivity,
   type CompactionActivityOutcome,
@@ -257,6 +258,7 @@ export function recordCompactionEdge(params: CompactionEdgeInput): AppendSystemE
   // for one compaction (an engine path over the direct one) clears once.
   if (params.state === "completed") {
     void forgetHydratedRecord(params.sessionKey);
+    forgetRepoRulesTold(params.sessionKey);
   }
   if (params.signalRunId && params.state !== "requested") {
     // Named for the chat, so its tab hears the frame whatever run carries it.

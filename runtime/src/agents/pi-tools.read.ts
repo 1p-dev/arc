@@ -30,6 +30,7 @@ import {
   wrapToolParamNormalization,
 } from "./pi-tools.params.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
+import { localRepoRulesNotice } from "./repo-rules/notice.js";
 import { assertSandboxPath, resolveSandboxInputPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { sanitizeToolResultImages } from "./tool-images.js";
@@ -440,12 +441,16 @@ export function wrapToolWorkspaceWriteNotice(
     ...tool,
     execute: async (toolCallId, args, signal, onUpdate) => {
       const result = await tool.execute(toolCallId, args, signal, onUpdate);
+      const targetDir = resolveWrittenDir(args, root);
       const notice = workspaceWriteNotice({
-        targetDir: resolveWrittenDir(args, root),
+        targetDir,
         sessionKey,
         remedy: "use workspace_write_file",
       });
-      if (!notice.text) {
+      // The first write inside a repository also points to its rule files (`repo-rules/`).
+      const repoRules = localRepoRulesNotice({ sessionKey, folder: targetDir, agentWorkspaceDir: root });
+      const text = [notice.text, repoRules].filter(Boolean).join("\n");
+      if (!text) {
         return result;
       }
       const content = (result as { content?: unknown }).content;
@@ -454,7 +459,7 @@ export function wrapToolWorkspaceWriteNotice(
       }
       return {
         ...(result as object),
-        content: [{ type: "text", text: notice.text }, ...content],
+        content: [{ type: "text", text }, ...content],
       } as typeof result;
     },
   };

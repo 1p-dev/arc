@@ -7,6 +7,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import * as path from "path";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
+import { workspaceToolRepoRulesNotice } from "../../agents/repo-rules/notice.js";
 import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
@@ -252,6 +253,27 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
       }
     },
   };
+}
+
+/**
+ * The first write inside a git repository in a workspace (the plan repos sit in
+ * one) points to that repository's rule files, as `write` and `exec` do
+ * (`agents/repo-rules/`). `ref.uri` is the local folder the path is under.
+ */
+function repoRulesField(
+  context: WorkspaceCallerContext,
+  ref: WorkspaceRef,
+  writtenPath: string,
+): { repoRules?: string } {
+  if (ref.provider !== "local" || callerIsJailed(context)) {
+    return {};
+  }
+  const repoRules = workspaceToolRepoRulesNotice({
+    sessionKey: context.sessionKey,
+    agentId: context.agentId,
+    folder: path.dirname(path.join(ref.uri, writtenPath)),
+  });
+  return repoRules ? { repoRules } : {};
 }
 
 // ---------------------------------------------------------------------------
@@ -500,6 +522,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           workspaceLink,
           ...(payloadWarning ? { payloadNote: payloadWarning } : {}),
           ...(defaultNote ? { workspaceNote: defaultNote } : {}),
+          ...repoRulesField(context, ref, result.path),
           message: `File written: ${result.path}`,
           hint: 'ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. To show media inline, use ![description](workspace://WORKSPACE_ID/PATH) for an image, or <video controls src="workspace://WORKSPACE_ID/PATH"> or <audio controls src="workspace://WORKSPACE_ID/PATH">. Before sending any message, check for bare file names (e.g. \'report.md\') and replace them with workspace links.',
         });
@@ -678,6 +701,7 @@ export function createWorkspaceEditFileTool(context: WorkspaceCallerContext = {}
             replacements,
             replaceAll: !!replaceAll,
             workspaceLink,
+            ...repoRulesField(context, ref, result.path),
             message: `Edited ${result.path} (${replacements} replacement${replacements === 1 ? "" : "s"}).`,
           });
         } catch (error) {

@@ -105,6 +105,7 @@ import {
 import { resolveExecApprovalLeadChat } from "./exec-approval-lead.js";
 import { cleanConfirmReason } from "./exec-confirm/reason.js";
 import { recordConfirmedRun } from "./exec-confirm/record.js";
+import { localRepoRulesNotice } from "./repo-rules/notice.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
@@ -1410,12 +1411,20 @@ export function createExecTool(
               remedy: "omit workdir",
               action: "ran",
             });
+            // A jailed command's cwd is a path inside its container, not on this host.
+            const repoRules = sandbox
+              ? undefined
+              : localRepoRulesNotice({
+                  sessionKey: defaults?.sessionKey,
+                  folder: run.session.cwd,
+                  agentWorkspaceDir: defaults?.cwd,
+                });
             resolve(
               buildExecForegroundResult({
                 outcome,
                 cwd: run.session.cwd,
                 workspace: notice.workspace,
-                workspaceNotice: notice.text,
+                workspaceNotice: [notice.text, repoRules].filter(Boolean).join("\n") || undefined,
                 warningText: getWarningText(),
                 outputFile: run.session.outputFile,
               }),
