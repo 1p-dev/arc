@@ -89,7 +89,8 @@ function walkToRepoRoot(start: string, boundary: string | undefined): RepoRuleFi
 }
 
 /**
- * A regular file, not a symlink, inside its repository and the boundary. A
+ * A regular file with one name -- not a symlink, not a hard link -- inside its
+ * repository and the boundary. A
  * symlinked rule file is left out (re-review of #127): its link spelling and
  * its real path are two identities, so a whole read of it could be pointed
  * back at itself, and its target may lie anywhere. The folders on the way are
@@ -97,7 +98,10 @@ function walkToRepoRoot(start: string, boundary: string | undefined): RepoRuleFi
  */
 function ruleFileInside(file: string, root: string, boundary: string | undefined): boolean {
   try {
-    if (!fs.lstatSync(file).isFile()) {
+    // A hard link is another name for a file that may live anywhere: refused,
+    // as workspace_read_file refuses one (re-review 3 of #127).
+    const stat = fs.lstatSync(file);
+    if (!stat.isFile() || stat.nlink > 1) {
       return false;
     }
     return (

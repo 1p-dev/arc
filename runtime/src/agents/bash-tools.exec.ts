@@ -13,6 +13,7 @@ import {
   parseGoogleWorkspaceSchemaCommand,
 } from "../connections/google-workspace-runtime.js";
 import type { ConnectionRef, ConnectionRuntime } from "../connections/types.js";
+import { createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import {
   type ExecHost,
@@ -105,7 +106,7 @@ import {
 import { resolveExecApprovalLeadChat } from "./exec-approval-lead.js";
 import { cleanConfirmReason } from "./exec-confirm/reason.js";
 import { recordConfirmedRun } from "./exec-confirm/record.js";
-import { localRepoRulesNotice } from "./repo-rules/notice.js";
+import { policyMayName, repoRulesNoticeFor } from "./repo-rules/notice.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
@@ -1398,7 +1399,7 @@ export function createExecTool(
         }
 
         settledRunPromise
-          .then((outcome) => {
+          .then(async (outcome) => {
             if (yieldTimer) {
               clearTimeout(yieldTimer);
             }
@@ -1412,12 +1413,17 @@ export function createExecTool(
               action: "ran",
             });
             // A jailed command's cwd is a path inside its container, not on this host.
+            // Rule files pass the same protected-path policy the file tools use,
+            // so the line never names a file in one of the gateway's own stores.
             const repoRules = sandbox
               ? undefined
-              : localRepoRulesNotice({
+              : await repoRulesNoticeFor({
                   sessionKey: defaults?.sessionKey,
                   folder: run.session.cwd,
                   agentWorkspaceDir: defaults?.cwd,
+                  mayName: policyMayName(
+                    createAgentProtectedPathPolicy({ capabilityRoots: defaults?.cwd ? [defaults.cwd] : [] }),
+                  ),
                 });
             resolve(
               buildExecForegroundResult({

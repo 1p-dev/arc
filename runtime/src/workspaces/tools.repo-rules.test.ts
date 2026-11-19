@@ -79,7 +79,9 @@ describe("workspace file tools and the repository rules", () => {
     const read = createWorkspaceReadFileTool(context);
     const first = payload(await read.execute("c", { workspaceId: "ws-1", path: "repos/demo/docs/a.md" }));
     expect(String(first.repoRules)).toContain(LINE);
-    expect(String(first.repoRules)).toContain(JSON.stringify(path.join(grant.root, "repos", "demo", "AGENTS.md")));
+    // Named as workspace_read_file takes a path: relative to the workspace.
+    expect(String(first.repoRules)).toContain(JSON.stringify("repos/demo/AGENTS.md"));
+    expect(String(first.repoRules)).not.toContain(grant.root);
     const second = payload(await read.execute("c", { workspaceId: "ws-1", path: "repos/demo/docs/a.md" }));
     expect(second.repoRules).toBeUndefined();
   });
@@ -120,7 +122,7 @@ describe("workspace file tools and the repository rules", () => {
     const read = createWorkspaceReadFileTool(context);
     const result = payload(await read.execute("c", { workspaceId: "ws-1", basePath: "repos/demo", path: "docs/a.md" }));
     expect(result.content).toBe("doc\n");
-    expect(String(result.repoRules)).toContain(JSON.stringify(path.join(grant.root, "repos", "demo", "AGENTS.md")));
+    expect(String(result.repoRules)).toContain(JSON.stringify("repos/demo/AGENTS.md"));
     expect(String(result.repoRules)).not.toContain("CLAUDE.md");
   });
 

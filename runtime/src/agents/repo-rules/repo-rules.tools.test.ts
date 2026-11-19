@@ -90,6 +90,42 @@ describe("through the coding tools the run builds", () => {
     expect(await call("read", { path: path.join(repo, "greeting.txt") })).not.toContain(LINE);
   });
 
+  it("an edit that comes first brings the line", async () => {
+    expect(
+      await call("edit", { path: path.join(repo, "greeting.txt"), edits: [{ oldText: "Helo", newText: "Hello" }] }),
+    ).toContain(LINE);
+  });
+
+  it("an un-ranged read of a rule file that came back cut off is not counted as read", async () => {
+    fs.writeFileSync(
+      path.join(repo, "AGENTS.md"),
+      Array.from({ length: 4_000 }, (_, i) => `rule ${i + 1}: ${"x".repeat(40)}`).join("\n"),
+    );
+    const cut = await call("read", { path: path.join(repo, "AGENTS.md") });
+    expect(cut).toContain(LINE);
+    expect(cut).toMatch(/offset|continue|truncat/i);
+  });
+
+  it("names nothing the read tool's own protected-path policy refuses", async () => {
+    const guarded = path.join(root, "guarded");
+    fs.mkdirSync(path.join(guarded, ".git"), { recursive: true });
+    fs.writeFileSync(path.join(guarded, "AGENTS.md"), "rules\n");
+    fs.writeFileSync(path.join(guarded, "note.txt"), "x\n");
+    const tools = createPlayerOneCodingTools({
+      sessionKey: SESSION,
+      workspaceDir: agentWorkspace,
+      // The agent's own runtime state is protected: here, the repository itself.
+      agentDir: guarded,
+    }) as unknown as Tool[];
+    const read = tools.find((entry) => entry.name === "read") as Tool;
+    const text = textOf(
+      await read
+        .execute("c", { path: path.join(guarded, "note.txt") })
+        .catch((error) => ({ content: [{ text: String(error) }] })),
+    );
+    expect(text).not.toContain(LINE);
+  });
+
   it("a foreground exec in a repository brings the line", async () => {
     const exec = createExecTool({
       security: "full",

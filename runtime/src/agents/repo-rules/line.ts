@@ -31,8 +31,8 @@ export type RepoRuleFiles = { root: string; files: string[] };
  * file. Each path is JSON-quoted, so a name holding a newline or a control
  * character cannot change the line's shape.
  */
-export function repoRulesLine(files: readonly string[]): string {
-  const named = files.map((file) => JSON.stringify(file)).join(", ");
+export function repoRulesLine(files: readonly string[], display: (file: string) => string = (file) => file): string {
+  const named = files.map((file) => JSON.stringify(display(file))).join(", ");
   return `This repo has its own rules for working in it: ${named}. Read them in full before you change anything here.`;
 }
 
@@ -46,6 +46,8 @@ export function repoRulesNotice(params: {
   where: string;
   rules: RepoRuleFiles | null;
   exclude?: readonly string[];
+  /** How the line spells a file; the told record keeps the absolute path either way. */
+  display?: (file: string) => string;
 }): string | undefined {
   if (!params.sessionKey || !params.rules) {
     return undefined;
@@ -53,7 +55,7 @@ export function repoRulesNotice(params: {
   const exclude = new Set(params.exclude ?? []);
   const files = params.rules.files.filter((file) => !exclude.has(file));
   const untold = takeUntoldRuleFiles({ sessionKey: params.sessionKey, where: params.where, files });
-  return untold.length > 0 ? repoRulesLine(untold) : undefined;
+  return untold.length > 0 ? repoRulesLine(untold, params.display) : undefined;
 }
 
 /**

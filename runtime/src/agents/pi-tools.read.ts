@@ -30,7 +30,7 @@ import {
   wrapToolParamNormalization,
 } from "./pi-tools.params.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
-import { localRepoRulesNotice, markRepoRuleFileRead } from "./repo-rules/notice.js";
+import { markRepoRuleFileRead, policyMayName, repoRulesNoticeFor } from "./repo-rules/notice.js";
 import { assertSandboxPath, resolveSandboxInputPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { sanitizeToolResultImages } from "./tool-images.js";
@@ -437,8 +437,9 @@ export function wrapToolWorkspaceWriteNotice(
   root: string,
   sessionKey: string | undefined,
   /** Set when the tool may only touch `root`: the rules pointer never looks past it either. */
-  options: { workspaceOnly?: boolean } = {},
+  options: { workspaceOnly?: boolean; protectedPathPolicy?: AgentProtectedPathPolicy } = {},
 ): AnyAgentTool {
+  const mayName = policyMayName(resolveProtectedPathPolicy(root, options.protectedPathPolicy));
   return {
     ...tool,
     execute: async (toolCallId, args, signal, onUpdate) => {
@@ -450,10 +451,12 @@ export function wrapToolWorkspaceWriteNotice(
         remedy: "use workspace_write_file",
       });
       // The first write inside a repository also points to its rule files (`repo-rules/`).
-      const repoRules = localRepoRulesNotice({
+      // Each rule file passes this tool's own protected-path policy before it is named.
+      const repoRules = await repoRulesNoticeFor({
         sessionKey,
         folder: targetDir,
         agentWorkspaceDir: root,
+        mayName,
         ...(options.workspaceOnly ? { boundary: root } : {}),
       });
       const text = [notice.text, repoRules].filter(Boolean).join("\n");
@@ -486,8 +489,9 @@ export function wrapToolRepoRulesOnRead(
   tool: AnyAgentTool,
   root: string,
   sessionKey: string | undefined,
-  options: { workspaceOnly?: boolean } = {},
+  options: { workspaceOnly?: boolean; protectedPathPolicy?: AgentProtectedPathPolicy } = {},
 ): AnyAgentTool {
+  const mayName = policyMayName(resolveProtectedPathPolicy(root, options.protectedPathPolicy));
   return {
     ...tool,
     execute: async (toolCallId, args, signal, onUpdate) => {
@@ -507,10 +511,11 @@ export function wrapToolRepoRulesOnRead(
       if (!ranged && !extractReadTruncationDetails(result)) {
         markRepoRuleFileRead({ sessionKey, file: filePath });
       }
-      const line = localRepoRulesNotice({
+      const line = await repoRulesNoticeFor({
         sessionKey,
         folder: path.dirname(filePath),
         agentWorkspaceDir: root,
+        mayName,
         ...(options.workspaceOnly ? { boundary: root } : {}),
       });
       if (!line) {

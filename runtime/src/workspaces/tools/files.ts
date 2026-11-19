@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import * as path from "path";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
-import { markRepoRuleFileRead, workspaceToolRepoRulesNotice } from "../../agents/repo-rules/notice.js";
+import { agentWorkspaceDirOf, markRepoRuleFileRead, repoRulesNoticeFor } from "../../agents/repo-rules/notice.js";
 import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
@@ -272,7 +272,10 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
  */
 async function repoRulesField(
   context: WorkspaceCallerContext,
-  resolved: Pick<Awaited<ReturnType<typeof resolveAccessibleRef>>, "ref" | "entitlement" | "workspaceId" | "basePath">,
+  resolved: Pick<
+    Awaited<ReturnType<typeof resolveAccessibleRef>>,
+    "ref" | "entitlement" | "workspaceId" | "basePath" | "workspaceRoot"
+  >,
   filePath: string,
   options: { readWhole?: boolean } = {},
 ): Promise<{ repoRules?: string }> {
@@ -289,23 +292,29 @@ async function repoRulesField(
     if (options.readWhole) {
       markRepoRuleFileRead({ sessionKey: context.sessionKey, file: absolute });
     }
-    const repoRules = await workspaceToolRepoRulesNotice({
+    const grantRoot = realpathSync(ref.uri);
+    const repoRules = await repoRulesNoticeFor({
       sessionKey: context.sessionKey,
-      agentId: context.agentId,
+      agentWorkspaceDir: agentWorkspaceDirOf(context.agentId),
       folder: path.dirname(absolute),
       boundary: ref.uri,
       // Checked as the tool itself was: under the same authorised basePath,
       // so a job grant still reaches its own branch and a Memory root inside
       // the grant still applies its stricter per-file check (re-review 2).
+      // The hard-link refusal workspace_read_file applies is in discovery.
       mayName: async (file) => {
-        const inGrant = path.relative(realpathSync(ref.uri), file);
-        try {
-          await requireWorkspaceFileAccess(resolved.workspaceId, resolved.basePath, inGrant, context, "use");
-          return true;
-        } catch {
-          return false;
-        }
+        await requireWorkspaceFileAccess(
+          resolved.workspaceId,
+          resolved.basePath,
+          path.relative(grantRoot, file),
+          context,
+          "use",
+        );
+        return true;
       },
+      // Named as this tool takes a path: relative to the workspace, so the
+      // line neither needs translating nor shows the installation's layout.
+      display: (file) => path.relative(realpathSync(resolved.workspaceRoot), file).split(path.sep).join("/"),
     });
     return repoRules ? { repoRules } : {};
   } catch {

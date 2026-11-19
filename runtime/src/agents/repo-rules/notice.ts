@@ -3,6 +3,13 @@
  * Everything here only decorates a result that has already happened, so
  * nothing throws.
  *
+ * Every file the line would name first passes the calling tool's own read
+ * guards (`mayName`): the host file tools' protected-path policy, a workspace
+ * tool's per-file access check. A file that fails is left out silently and is
+ * not recorded as told, so a later call that may read it can still name it.
+ * Discovery itself (`find-local.ts`) already refuses symlinked and hard-linked
+ * rule files.
+ *
  * A paired computer gets no pointer yet. A probe there was in the first draft
  * of #127 and came out on review: it ran an extra command on someone's
  * computer against an access snapshot that could be stale, and Windows
@@ -12,92 +19,79 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import type { AgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import { findLocalRepoRules } from "./find-local.js";
-import {
-  instructionFilesInPrompt,
-  logRepoRulesSkip,
-  REPO_RULE_FILE_NAMES,
-  type RepoRuleFiles,
-  repoRulesNotice,
-} from "./line.js";
+import { instructionFilesInPrompt, logRepoRulesSkip, REPO_RULE_FILE_NAMES, repoRulesNotice } from "./line.js";
 import { takeUntoldRuleFiles } from "./told.js";
 
 const GATEWAY = "gateway";
 
-type LocalNoticeParams = {
+export type RepoRulesNoticeParams = {
   sessionKey: string | undefined;
   folder: string | undefined;
   /** The agent's own workspace, whose AGENTS.md the prompt already carries. */
   agentWorkspaceDir?: string;
   /** The folder the calling tool may reach; discovery never looks past it. */
   boundary?: string;
+  /** The calling tool's read guards for one candidate file; a false or a throw leaves it out. */
+  mayName: (file: string) => Promise<boolean>;
+  /** How the line spells a file, in the form the calling tool accepts (absolute by default). */
+  display?: (file: string) => string;
 };
 
 /** The line for a read, command or write in `folder` on this host, or undefined. */
-export function localRepoRulesNotice(params: LocalNoticeParams): string | undefined {
-  const rules = discover(params);
-  return rules ? noticeFor(params, rules) : undefined;
-}
-
-/**
- * The same for a workspace tool, which knows the calling agent and the folder
- * it was granted, and checks each file the line would name against the
- * caller's own read access (`mayName`) before naming it.
- */
-export async function workspaceToolRepoRulesNotice(params: {
-  sessionKey: string | undefined;
-  agentId: string | undefined;
-  folder: string | undefined;
-  boundary: string;
-  mayName: (file: string) => Promise<boolean>;
-}): Promise<string | undefined> {
-  let agentWorkspaceDir: string | undefined;
-  try {
-    agentWorkspaceDir = params.agentId ? resolveAgentWorkspaceDirSync(params.agentId) : undefined;
-  } catch {
-    // An agent with no workspace here has no AGENTS.md in the prompt to leave out.
-  }
-  const local: LocalNoticeParams = { ...params, agentWorkspaceDir };
-  const rules = discover(local);
-  if (!rules) {
-    return undefined;
-  }
-  const allowed: string[] = [];
-  for (const file of rules.files) {
-    if (await params.mayName(file)) {
-      allowed.push(file);
-    }
-  }
-  return noticeFor(local, { ...rules, files: allowed });
-}
-
-function discover(params: LocalNoticeParams): RepoRuleFiles | undefined {
+export async function repoRulesNoticeFor(params: RepoRulesNoticeParams): Promise<string | undefined> {
   if (!params.sessionKey) {
     return undefined;
   }
   try {
-    return findLocalRepoRules(params.folder, { boundary: params.boundary }) ?? undefined;
+    const rules = findLocalRepoRules(params.folder, { boundary: params.boundary });
+    if (!rules) {
+      return undefined;
+    }
+    const allowed: string[] = [];
+    for (const file of rules.files) {
+      if (await params.mayName(file).catch(() => false)) {
+        allowed.push(file);
+      }
+    }
+    return repoRulesNotice({
+      sessionKey: params.sessionKey,
+      where: GATEWAY,
+      rules: { ...rules, files: allowed },
+      exclude: instructionFilesInPrompt({ sessionKey: params.sessionKey, agentWorkspaceDir: params.agentWorkspaceDir }),
+      display: params.display,
+    });
   } catch (error) {
     logRepoRulesSkip({ sessionKey: params.sessionKey, where: GATEWAY, reason: `lookup failed: ${String(error)}` });
     return undefined;
   }
 }
 
-function noticeFor(params: LocalNoticeParams, rules: RepoRuleFiles): string | undefined {
-  return repoRulesNotice({
-    sessionKey: params.sessionKey,
-    where: GATEWAY,
-    rules,
-    exclude: instructionFilesInPrompt({ sessionKey: params.sessionKey, agentWorkspaceDir: params.agentWorkspaceDir }),
-  });
+/** The host file tools' guard: the same protected-path policy their own reads go through. */
+export function policyMayName(policy: AgentProtectedPathPolicy): (file: string) => Promise<boolean> {
+  return async (file) => {
+    await policy.assertPath({ path: file, operation: "read" });
+    return true;
+  };
+}
+
+/** The agent's own workspace for a workspace tool, which knows the agent but not its folder. */
+export function agentWorkspaceDirOf(agentId: string | undefined): string | undefined {
+  try {
+    return agentId ? resolveAgentWorkspaceDirSync(agentId) : undefined;
+  } catch {
+    // An agent with no workspace here has no AGENTS.md in the prompt to leave out.
+    return undefined;
+  }
 }
 
 /**
  * The agent read `file` whole on this host: if it is a rule file, it needs no
  * pointer to it. Recorded under the identity the line uses -- the folder's real
- * path joined with the name -- and only for a regular file, since a symlinked
- * rule file is never named.
+ * path joined with the name -- and only for a single-link regular file, since
+ * no other rule file is ever named.
  */
 export function markRepoRuleFileRead(params: { sessionKey: string; file: string }): void {
   if (!REPO_RULE_FILE_NAMES.includes(path.basename(params.file))) {
@@ -106,7 +100,8 @@ export function markRepoRuleFileRead(params: { sessionKey: string; file: string 
   let named: string;
   try {
     named = path.join(fs.realpathSync(path.dirname(path.resolve(params.file))), path.basename(params.file));
-    if (!fs.lstatSync(named).isFile()) {
+    const stat = fs.lstatSync(named);
+    if (!stat.isFile() || stat.nlink > 1) {
       return;
     }
   } catch {

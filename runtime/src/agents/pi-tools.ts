@@ -417,7 +417,7 @@ export function createPlayerOneCodingTools(options?: {
         workspaceOnly ? wrapToolWorkspaceRootGuard(read, workspaceRoot) : read,
         workspaceRoot,
         options?.sessionKey,
-        { workspaceOnly },
+        { workspaceOnly, protectedPathPolicy },
       );
   const base: AnyAgentTool[] = [guardedRead];
   if (!sandboxRoot) {
@@ -430,7 +430,7 @@ export function createPlayerOneCodingTools(options?: {
       protectedPathPolicy,
     });
     const notice = (tool: AnyAgentTool) =>
-      wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey, { workspaceOnly });
+      wrapToolWorkspaceWriteNotice(tool, workspaceRoot, options?.sessionKey, { workspaceOnly, protectedPathPolicy });
     base.push(
       notice(workspaceOnly ? wrapToolWorkspaceRootGuard(edit, workspaceRoot) : edit),
       notice(workspaceOnly ? wrapToolWorkspaceRootGuard(write, workspaceRoot) : write),
