@@ -200,7 +200,10 @@ export function parseInheritanceUpdate(input: ContextConnectionsInheritanceUpdat
     throw new ContextConnectionsError("project_knowledge_setting_required", "search_mode must be auto or named.");
   }
   if (input.passOn === undefined && input.access === undefined && input.searchMode === undefined) {
-    throw new ContextConnectionsError("project_knowledge_setting_required", "Give pass_on, inherited_access or search_mode.");
+    throw new ContextConnectionsError(
+      "project_knowledge_setting_required",
+      "Give pass_on, inherited_access or search_mode.",
+    );
   }
   return {
     itemType,

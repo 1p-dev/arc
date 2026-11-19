@@ -545,7 +545,9 @@ export function resolveEffectiveContextSources(input: ResolveEffectiveContextSou
 
   return {
     allowedSourceIds,
-    ...(input.selection.kind === "automatic" ? { namedOnlySourceIds: namedOnlySourceIds(input, allowedSourceIds) } : {}),
+    ...(input.selection.kind === "automatic"
+      ? { namedOnlySourceIds: namedOnlySourceIds(input, allowedSourceIds) }
+      : {}),
     provenance,
     rejected,
     usableDynamicSource: allowedSourceIds.length > 0,
