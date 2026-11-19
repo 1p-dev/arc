@@ -53,7 +53,7 @@ export function workspaceToolRepoRulesNotice(params: {
 
 /** The line for a command that ran in `folder` on a paired computer, or undefined. */
 export async function nodeRepoRulesNotice(params: {
-  sessionKey: string | undefined;
+  sessionKey?: string;
   node: NodeListNode;
   folder: string | undefined;
   ask: ExecAsk | undefined;
