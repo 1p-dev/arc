@@ -62,7 +62,7 @@ Before adding a line to a skill, ask:
 
 If no, delete it. The model doesn't need it either.
 
-If yes, it's a real specific: a constraint, a preference, a domain quirk, a non-obvious invariant, the *way* we do it here. Keep it, and say *why*. Then weigh it against what it costs: measure the skill before and after, give any growth a reason, and fold the change into an existing line or cut what it replaces.
+If yes, it's a real specific: a constraint, a preference, a domain quirk, a non-obvious invariant, the *way* we do it here. Keep it, and say *why*.
 
 ## Why this matters
 
