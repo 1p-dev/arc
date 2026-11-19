@@ -83,7 +83,8 @@ const EFFORT_INSTRUCTIONS =
 
 const EFFORT_CRITERIA: Record<string, string> = {
   low: "Little: a greeting, a quick answer, a lookup, a translation, a short message or a small edit; never a question about Arc itself, however short.",
-  medium: "The usual: ordinary work, and a question about Arc itself: what it can do, whether it has something, how it is set up.",
+  medium:
+    "The usual: ordinary work, and a question about Arc itself: what it can do, whether it has something, how it is set up.",
   high: "More than usual: planning, design, debugging, writing or changing code, research, or a problem with several steps.",
   max: "As much as possible: the hardest work, where getting it right matters more than time or cost.",
 };
