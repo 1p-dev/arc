@@ -106,24 +106,23 @@ describe("through the coding tools the run builds", () => {
     expect(cut).toMatch(/offset|continue|truncat/i);
   });
 
-  it("names nothing the read tool's own protected-path policy refuses", async () => {
+  it("never names a rule file the read tool's own protected-path policy refuses, while the read itself succeeds", async () => {
     const guarded = path.join(root, "guarded");
     fs.mkdirSync(path.join(guarded, ".git"), { recursive: true });
     fs.writeFileSync(path.join(guarded, "AGENTS.md"), "rules\n");
+    fs.writeFileSync(path.join(guarded, "CLAUDE.md"), "read AGENTS.md\n");
     fs.writeFileSync(path.join(guarded, "note.txt"), "x\n");
     const tools = createPlayerOneCodingTools({
       sessionKey: SESSION,
       workspaceDir: agentWorkspace,
-      // The agent's own runtime state is protected: here, the repository itself.
-      agentDir: guarded,
+      // Protected as the agent's runtime state: only AGENTS.md, not the repository.
+      agentDir: path.join(guarded, "AGENTS.md"),
     }) as unknown as Tool[];
     const read = tools.find((entry) => entry.name === "read") as Tool;
-    const text = textOf(
-      await read
-        .execute("c", { path: path.join(guarded, "note.txt") })
-        .catch((error) => ({ content: [{ text: String(error) }] })),
-    );
-    expect(text).not.toContain(LINE);
+    const text = textOf(await read.execute("c", { path: path.join(guarded, "note.txt") }));
+    expect(text).toContain("x");
+    expect(text).toContain(`${LINE} ${JSON.stringify(path.join(guarded, "CLAUDE.md"))}.`);
+    expect(text).not.toContain('AGENTS.md"');
   });
 
   it("a foreground exec in a repository brings the line", async () => {
