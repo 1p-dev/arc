@@ -37,6 +37,7 @@ import {
 import { workspaceLinkIcon, workspaceLinkRoute } from "@/lib/workspace-link-kind";
 import { isHostedSitePath, sitePathOf, workspaceFileTargetOf } from "@/lib/site-link";
 import { chatEmbedSandbox } from "@/lib/chat-embed-sandbox";
+import { useSignedWorkspaceFile } from "./workspace-file-url";
 
 const mediaSanitizeSchema = {
   ...defaultSchema,
@@ -522,40 +523,6 @@ const autoplayCoordinator: AutoplayCoordinator = {
   },
 };
 
-/** Module-scope cache of signed URLs so a remount doesn't flash a fresh
- *  fetch + audio reload. Keyed by the gateway-URL string we'd request a
- *  signature for, so different runtimes (or path changes) miss the cache
- *  as intended.
- *
- *  Paired in-flight map: gateway.signedUrl() is NOT idempotent (each call
- *  returns a fresh URL with a new token/timestamp). When multiple audio
- *  components mount in parallel and all miss the cache, each one races a
- *  separate fetch, each gets a different signed URL, the cache stores
- *  whichever wrote last, and the others' state drifts out of sync with
- *  the cache -- every subsequent effect run then "corrects" their state
- *  to the cached value, which changes the audio `src` attribute and
- *  triggers a browser reload. The in-flight map deduplicates parallel
- *  fetches so every caller for the same key gets the same URL. */
-const signedUrlCache = new Map<string, string>();
-const signedUrlInflight = new Map<string, Promise<string>>();
-
-function fetchSignedUrlOnce(
-  key: string,
-  gateway: { signedUrl: (u: string) => Promise<string> },
-): Promise<string> {
-  const cached = signedUrlCache.get(key);
-  if (cached) return Promise.resolve(cached);
-  const inflight = signedUrlInflight.get(key);
-  if (inflight) return inflight;
-  const p = gateway.signedUrl(key).then((signed) => {
-    signedUrlCache.set(key, signed);
-    signedUrlInflight.delete(key);
-    return signed;
-  });
-  signedUrlInflight.set(key, p);
-  return p;
-}
-
 /** Resolves a workspace:// URL to a signed HTTP URL and renders via FileViewer.
  *  For short audio clips, pass `compact` to render the native HTML5 player
  *  instead of the WaveSurfer-based FileViewer (which is overkill for ~60s
@@ -575,27 +542,7 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
   const autoplayTargets = useContext(ChatAudioAutoplayTargetsContext);
   const playbackEvents = useContext(ChatAudioPlaybackEventsContext);
 
-  const parsed = useMemo(() => {
-    if (!src.startsWith(WORKSPACE_LINK_PREFIX)) return null;
-    return parseWorkspaceHref(src);
-  }, [src]);
-
-  // Stable cache key for the signing request. Used both to seed initial
-  // signedUrl state (avoiding the "Loading audio..." flash on remount) and
-  // to memoise the fetch.
-  const cacheKey = useMemo(() => {
-    if (!parsed?.workspaceId || !parsed?.path) return null;
-    const base = gateway.httpBaseUrl;
-    if (!base) return null;
-    const u = new URL("/__jobs__/workspace-file", base);
-    u.searchParams.set("workspaceId", parsed.workspaceId);
-    u.searchParams.set("path", parsed.path);
-    return u.toString();
-  }, [parsed, gateway.httpBaseUrl]);
-
-  const [signedUrl, setSignedUrl] = useState<string | undefined>(() =>
-    cacheKey ? signedUrlCache.get(cacheKey) : undefined,
-  );
+  const { target: parsed, signedUrl, failed: signingFailed } = useSignedWorkspaceFile(src);
 
   const directUrl = useMemo(() => {
     if (parsed) return null;
@@ -607,22 +554,6 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
 
   const fileName = parsed?.path?.split("/").pop() ?? "";
   const mimeType = useMemo(() => mime.getType(fileName) ?? (mediaType === "video" ? "video/webm" : "audio/mpeg"), [fileName, mediaType]);
-
-  useEffect(() => {
-    // Once we have a signed URL for this component, never overwrite it. Every
-    // re-render that touches the runtime object (token rotation, stream
-    // chunks bumping context, etc.) used to drop us back through this effect
-    // and re-set the URL, which the browser sees as a real `src` change and
-    // unloads + reloads the audio -- visible as constant flicker during
-    // streaming. The fetch-once helper handles the multi-mount race separately.
-    if (signedUrl) return;
-    if (!cacheKey || !gateway.token) return;
-    let cancelled = false;
-    fetchSignedUrlOnce(cacheKey, gateway).then((url) => {
-      if (!cancelled) setSignedUrl(url);
-    });
-    return () => { cancelled = true; };
-  }, [cacheKey, gateway, signedUrl]);
 
   const playableAudioUrl = parsed ? signedUrl : directUrl;
   const selectedForAutoplay =
@@ -659,6 +590,15 @@ const InlineWorkspaceMedia = memo(function InlineWorkspaceMedia({ src, mediaType
   // so the browser still gets one clean media load without an empty-src cycle.
   if (compact && mediaType === "audio") {
     return <CompactAudio src={signedUrl} caption={caption} variant="assistant" />;
+  }
+
+  if (!signedUrl && signingFailed) {
+    return (
+      <div className="not-prose my-2 flex items-center gap-2 text-sm text-muted-foreground">
+        <ImageOff aria-hidden="true" className="h-4 w-4 shrink-0" />
+        The {mediaType} failed to load.
+      </div>
+    );
   }
 
   if (!signedUrl) {
@@ -728,10 +668,11 @@ function MarkdownAudio({
 
 /** Resolves relative runtime paths (`/__files__/`, `/__jobs__/`) against the
  *  runtime origin so markdown images work outside same-origin deployments
- *  (e.g. local Vite at :3248 talking to a runtime on another port). Renders an
- *  inline expiry/error notice on load failure — serve-file URLs are
- *  short-lived, so a broken image otherwise becomes a permanent dead pixel in
- *  chat history. */
+ *  (e.g. local Vite at :3248 talking to a runtime on another port), and signs a
+ *  `workspace://` file the way inline video and audio are signed: the browser
+ *  cannot fetch that scheme, so a raw one only ever failed. Renders an inline
+ *  expiry/error notice on load failure — serve-file URLs are short-lived, so a
+ *  broken image otherwise becomes a permanent dead pixel in chat history. */
 function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
   const gateway = useGateway();
   const [errored, setErrored] = useState(false);
@@ -740,9 +681,11 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
   // the browser (SIDEBAR.md, "Previews"). In the ordinary web app it is
   // undefined and the image below renders exactly as it always has.
   const { onImagePreviewOpen } = useContext(MessageCallbacksContext);
+  const workspaceFile = useSignedWorkspaceFile(src);
 
   const resolvedSrc = useMemo(() => {
     if (!src) return "";
+    if (workspaceFile.target) return workspaceFile.signedUrl ?? "";
     if (src.startsWith("/") && gateway.httpBaseUrl) {
       try {
         return new URL(src, gateway.httpBaseUrl).toString();
@@ -751,11 +694,23 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
       }
     }
     return src;
-  }, [src, gateway.httpBaseUrl]);
+  }, [src, gateway.httpBaseUrl, workspaceFile.target, workspaceFile.signedUrl]);
 
-  if (!resolvedSrc) return null;
+  if (!src) return null;
 
-  if (errored) {
+  if (workspaceFile.target && !resolvedSrc && !workspaceFile.failed) {
+    return (
+      <span
+        role="status"
+        className="not-prose my-2 inline-flex items-center gap-2 text-sm text-muted-foreground"
+      >
+        <span aria-hidden="true" className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
+        Loading image...
+      </span>
+    );
+  }
+
+  if (errored || workspaceFile.failed || !resolvedSrc) {
     const isQr = (alt ?? "").toLowerCase().includes("qr") || (src ?? "").toLowerCase().includes("qr");
     return (
       <span className="not-prose my-2 inline-flex items-center gap-2 rounded-md border border-border bg-muted/50 px-3 py-1.5 text-sm text-muted-foreground">

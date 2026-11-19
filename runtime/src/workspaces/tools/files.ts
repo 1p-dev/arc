@@ -501,7 +501,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
           ...(payloadWarning ? { payloadNote: payloadWarning } : {}),
           ...(defaultNote ? { workspaceNote: defaultNote } : {}),
           message: `File written: ${result.path}`,
-          hint: 'ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. For media files (video, audio, images), also add an inline player using <video controls src="workspace://WORKSPACE_ID/PATH"> or <audio controls src="workspace://WORKSPACE_ID/PATH">. Before sending any message, check for bare file names (e.g. \'report.md\') and replace them with workspace links.',
+          hint: 'ALWAYS use the workspaceLink above when referencing this file in messages -- it renders as a clickable card in the UI. To show media inline, use ![description](workspace://WORKSPACE_ID/PATH) for an image, or <video controls src="workspace://WORKSPACE_ID/PATH"> or <audio controls src="workspace://WORKSPACE_ID/PATH">. Before sending any message, check for bare file names (e.g. \'report.md\') and replace them with workspace links.',
         });
       } catch (error) {
         return err("workspace_write_file_failed", workspaceFailureMessage(error, relPath));
