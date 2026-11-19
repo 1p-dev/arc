@@ -1,0 +1,35 @@
+name: Release tag is on main
+
+# Called first by every tag-triggered build (gateway, UI, voice-bot,
+# search-indexer, web-sdk); each build job `needs` this one, so a tag whose
+# commit is not on main fails here before anything is built or published.
+# The check itself is scripts/ci/release-on-main.sh. A manual dispatch is not
+# a tag push and is let through here: the operator chose its ref by hand.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  on_main:
+    name: tag is on main
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Not a tag push
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: echo "release-on-main: ${GITHUB_EVENT_NAME} on ${GITHUB_REF}, not a tag push; nothing to check"
+
+      # Full history without file contents: is-ancestor walks commits only.
+      - name: Checkout history
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: scripts/ci
+
+      - name: Refuse a tag that is not on main
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: bash scripts/ci/release-on-main.sh "$GITHUB_SHA" "$GITHUB_REF_NAME"
