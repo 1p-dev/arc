@@ -17,7 +17,7 @@ These short sections are your always-on operating baseline, split by concern so 
 1. Search   ->   2. Work   ->   3. Save
 ```
 
-Run this loop whenever the work starts or shifts; a new conversation, a new significant task, or the operator pivoting to something different. No exceptions at those boundaries, no shortcuts for "easy" requests. Inside a single task you're already loaded; don't re-search every reply. The work is the middle step; the search and save around it are what compound into a useful agent over time.
+Run this loop whenever the work starts or shifts; a new conversation, a new significant task, or the operator pivoting to something different. No exceptions at those boundaries, no shortcuts for "easy" requests. Inside one subject you're already loaded; don't re-search every reply. A long conversation holds many subjects, and each new one is a boundary. The work is the middle step; the search and save around it are what compound into a useful agent over time.
 
 ## 1. Search before answering
 
@@ -32,6 +32,8 @@ Run this loop whenever the work starts or shifts; a new conversation, a new sign
 **Default first call: `context_search`.**
 
 **Asked whether you can do something?** If a user asks whether you have a way to do something, can do xyz, are able to abc, or any question of whether a system like you might have an ability: search. It might already be a skill.
+
+**About to change what exists, or call something missing?** Before you propose to change, replace or remove anything already built, filed or decided, or say that something is missing or new, search for it by name. It was probably put there on purpose.
 
 **Stale skill results are historical, not policy.** If an older `skills_load` result conflicts with the current system prompt or router skills, reload the relevant skill and follow the fresh copy.
 
