@@ -4,12 +4,14 @@
  * decorates a result that has already happened, so nothing throws.
  */
 
+import * as path from "node:path";
 import type { ExecAsk } from "../../infra/exec-approvals.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import { findLocalRepoRules } from "./find-local.js";
-import { instructionFilesInPrompt, logRepoRulesSkip, repoRulesNotice } from "./line.js";
+import { instructionFilesInPrompt, logRepoRulesSkip, REPO_RULE_FILE_NAMES, repoRulesNotice } from "./line.js";
 import { findNodeRepoRules } from "./probe-node.js";
+import { takeUntoldRuleFiles } from "./told.js";
 
 const GATEWAY = "gateway";
 
@@ -65,5 +67,12 @@ export async function nodeRepoRulesNotice(params: {
   } catch (error) {
     logRepoRulesSkip({ sessionKey: params.sessionKey, where, reason: `lookup failed: ${String(error)}` });
     return undefined;
+  }
+}
+
+/** The agent opened `file` itself on this host: if it is a rule file, it needs no pointer to it. */
+export function markRepoRuleFileRead(params: { sessionKey: string; file: string }): void {
+  if (REPO_RULE_FILE_NAMES.includes(path.basename(params.file))) {
+    takeUntoldRuleFiles({ sessionKey: params.sessionKey, where: GATEWAY, files: [path.resolve(params.file)] });
   }
 }

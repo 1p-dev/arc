@@ -30,7 +30,7 @@ import {
   wrapToolParamNormalization,
 } from "./pi-tools.params.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
-import { localRepoRulesNotice } from "./repo-rules/notice.js";
+import { localRepoRulesNotice, markRepoRuleFileRead } from "./repo-rules/notice.js";
 import { assertSandboxPath, resolveSandboxInputPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
 import { sanitizeToolResultImages } from "./tool-images.js";
@@ -463,6 +463,58 @@ export function wrapToolWorkspaceWriteNotice(
       } as typeof result;
     },
   };
+}
+
+/**
+ * A host `read` inside a repository brings the repository-rules line too
+ * (`repo-rules/`): an agent's first touch in a repository is often a read of
+ * the file it is about to change, and a line that waits for the edit arrives
+ * after the change it was meant to come before (live proof on the dev host,
+ * 2026-11-19). A rule file read whole is marked as told first, so an agent
+ * that opens the repository's `AGENTS.md` itself is not pointed to it; a
+ * partial read is not, since the line asks for the file in full. Text results
+ * only: an image read keeps its blocks as they are.
+ */
+export function wrapToolRepoRulesOnRead(
+  tool: AnyAgentTool,
+  root: string,
+  sessionKey: string | undefined,
+): AnyAgentTool {
+  return {
+    ...tool,
+    execute: async (toolCallId, args, signal, onUpdate) => {
+      const result = await tool.execute(toolCallId, args, signal, onUpdate);
+      const content = (result as { content?: unknown }).content;
+      if (!sessionKey || !Array.isArray(content) || content.some((block) => block?.type !== "text")) {
+        return result;
+      }
+      const filePath = resolveReadPath(args, root);
+      if (!filePath) {
+        return result;
+      }
+      // Only a whole read counts as having read a rule file: the line asks for
+      // the file in full, and two coders read only its top third (2026-11-19).
+      const params = normalizeToolParams(args) as { offset?: unknown; limit?: unknown } | undefined;
+      const ranged = (typeof params?.offset === "number" && params.offset > 1) || params?.limit !== undefined;
+      if (!ranged && !extractReadTruncationDetails(result as AgentToolResult<unknown>)) {
+        markRepoRuleFileRead({ sessionKey, file: filePath });
+      }
+      const line = localRepoRulesNotice({ sessionKey, folder: path.dirname(filePath), agentWorkspaceDir: root });
+      if (!line) {
+        return result;
+      }
+      return { ...(result as object), content: [{ type: "text", text: line }, ...content] } as typeof result;
+    },
+  };
+}
+
+function resolveReadPath(args: unknown, root: string): string | undefined {
+  const filePath = normalizeToolParams(args)?.path;
+  if (typeof filePath !== "string" || !filePath.trim()) {
+    return undefined;
+  }
+  const local = /^file:\/\//i.test(filePath) ? (trySafeFileURLToPath(filePath) ?? filePath) : filePath;
+  return resolveSandboxInputPath(local, root);
 }
 
 /**

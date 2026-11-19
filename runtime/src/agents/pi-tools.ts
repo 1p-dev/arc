@@ -39,6 +39,7 @@ import {
   wrapToolWorkspaceRootGuard,
   wrapToolWorkspaceRootGuardWithOptions,
   wrapToolParamNormalization,
+  wrapToolRepoRulesOnRead,
   wrapToolWorkspaceWriteNotice,
 } from "./pi-tools.read.js";
 import { cleanToolSchemaForGemini, normalizeToolParameters } from "./pi-tools.schema.js";
@@ -412,9 +413,11 @@ export function createPlayerOneCodingTools(options?: {
           containerWorkdir: sandbox.containerWorkdir,
         })
       : read
-    : workspaceOnly
-      ? wrapToolWorkspaceRootGuard(read, workspaceRoot)
-      : read;
+    : wrapToolRepoRulesOnRead(
+        workspaceOnly ? wrapToolWorkspaceRootGuard(read, workspaceRoot) : read,
+        workspaceRoot,
+        options?.sessionKey,
+      );
   const base: AnyAgentTool[] = [guardedRead];
   if (!sandboxRoot) {
     const edit = createHostWorkspaceEditTool(workspaceRoot, {

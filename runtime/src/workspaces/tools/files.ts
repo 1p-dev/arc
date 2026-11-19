@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import * as path from "path";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
-import { workspaceToolRepoRulesNotice } from "../../agents/repo-rules/notice.js";
+import { markRepoRuleFileRead, workspaceToolRepoRulesNotice } from "../../agents/repo-rules/notice.js";
 import {
   jsonToolResult as ok,
   jsonToolResultWithBlocks as okWithBlocks,
@@ -201,6 +201,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
             encoding: "reference",
             truncated: true,
             workspaceLink,
+            ...repoRulesField(context, ref, relPath),
             preview: isText ? result.bytes.toString("utf-8") : result.bytes.toString("base64"),
             message:
               `File is ${formatBytes(result.size)}, above the ${formatBytes(WORKSPACE_TOOL_INLINE_BYTE_LIMIT)} inline limit, ` +
@@ -242,6 +243,7 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
           encoding: fileContent.encoding,
           workspaceLink,
           ...(readWarning ? { payloadNote: readWarning } : {}),
+          ...repoRulesField(context, ref, relPath, { readWhole: fileContent.kind === "text" }),
           content: fileContent.payloadText,
         };
         if (fileContent.kind === "text" && detectLlmSteppedFlowMd(linkPath, fileContent.payloadText)) {
@@ -256,22 +258,29 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
 }
 
 /**
- * The first write inside a git repository in a workspace (the plan repos sit in
- * one) points to that repository's rule files, as `write` and `exec` do
- * (`agents/repo-rules/`). `ref.uri` is the local folder the path is under.
+ * The first read or write inside a git repository in a workspace (the plan
+ * repos sit in one) points to that repository's rule files, as `read`, `write`
+ * and `exec` do (`agents/repo-rules/`). `ref.uri` is the local folder the path
+ * is under.
  */
 function repoRulesField(
   context: WorkspaceCallerContext,
   ref: WorkspaceRef,
-  writtenPath: string,
+  filePath: string,
+  options: { readWhole?: boolean } = {},
 ): { repoRules?: string } {
   if (ref.provider !== "local" || callerIsJailed(context)) {
     return {};
   }
+  const absolute = path.join(ref.uri, filePath);
+  // A rule file read whole needs no pointer to itself; a cut-off read still gets one.
+  if (options.readWhole && context.sessionKey) {
+    markRepoRuleFileRead({ sessionKey: context.sessionKey, file: absolute });
+  }
   const repoRules = workspaceToolRepoRulesNotice({
     sessionKey: context.sessionKey,
     agentId: context.agentId,
-    folder: path.dirname(path.join(ref.uri, writtenPath)),
+    folder: path.dirname(absolute),
   });
   return repoRules ? { repoRules } : {};
 }
