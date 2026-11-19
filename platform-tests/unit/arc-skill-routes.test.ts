@@ -437,7 +437,9 @@ describe("arc skill routes", () => {
       );
       pins(
         "skill-data/arc-reorg",
-        "- [ ] Its record keeper started in the division, after its manager, by you, the manager above that founded it,",
+        // Review of #130: a start into a division from a session outside it is refused (arc-team.ts), so the
+        // division's own manager starts its record keeper, and the reshape of 2026-11-19 did it that way.
+        "- [ ] Its record keeper started in the division, after its manager, by that manager and not by you, since a start into a division from a session outside it is refused: ask for it in the manager's directive, as its first step.",
       );
     });
 
@@ -456,7 +458,11 @@ describe("arc skill routes", () => {
         "skill-data/arc-reorg",
         "with `arc-record-keeper`, its `goal.md` and `filing.md` pinned and no `arc-common`, which its own skill stands in for,",
       );
-      pins("skill-data/arc-manager", "a record keeper `arc-record-keeper` in place of `arc-common`");
+      pins(
+        "skill-data/arc-manager",
+        "a record keeper `arc-record-keeper` in place of `arc-common`",
+        "**Start your own division's record keeper, as your first step in a division you lead:**",
+      );
     });
 
     // Harness trial of 2026-11-19: one harness read arc-harness and wrote no journal entry, its brief having set no pace.
