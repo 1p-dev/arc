@@ -14,6 +14,7 @@ import {
 import { collapseProviderRows, displayModelName, isSubscriptionServed, providerRow } from "@/components/modelProviders";
 import { accountKindFor } from "@/lib/providerAccountKind";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
+import { clampEffortToSpec, effortName } from "@/lib/effort";
 import { nearestAvailabilityDeadline } from "@/lib/modelAvailability";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import { splitModelRef } from "@/monitors/hooks";
@@ -21,7 +22,12 @@ import { cn } from "@/lib/utils";
 import { EffortControl } from "./EffortControl";
 import { ModelRow } from "./ModelRow";
 import { ModelUseBar } from "./ModelUseBar";
-import { choiceKey, currentChoice, sameChoice, type PickerChoice } from "./pickerChoice";
+import {
+  choiceKey,
+  currentChoice,
+  sameChoice,
+  type PickerChoice,
+} from "./pickerChoice";
 import { ProviderLogo } from "./ProviderLogo";
 import {
   buildPickerFamilies,
@@ -284,8 +290,23 @@ export function ModelPickerPanel({
     const [provider, id] = splitModelRef(ref);
     return displayModelName({ id: id ?? ref, provider: provider ?? undefined });
   };
+  // A move to Your routing that carries an effort set here (from Auto, or on
+  // the segment itself) says what Use will do, not what routing gives now.
+  const routingEdit =
+    draft.kind === "routing" && !draftIsCurrent && routingModel && effortEdit?.ref === routingModel ? effortEdit : null;
+  const routingEditWords = routingEdit
+    ? [
+        routingEdit.level ? ` at ${effortName(routingEdit.level)}` : "",
+        routingEdit.fast !== undefined ? `, Fast ${routingEdit.fast ? "on" : "off"}` : "",
+      ].join("")
+    : "";
   const barDescription: ReactNode =
-    draft.kind === "model" ? (
+    routingEdit && routingEditWords && routingLabel ? (
+      <>
+        Use to follow your routing: <b className="font-semibold">{routingLabel}</b>
+        {routingEditWords}.
+      </>
+    ) : draft.kind === "model" ? (
       <>
         <b className="font-semibold">{nameOfRef(draft.ref)}</b> answers every message in this chat.
       </>
@@ -553,9 +574,33 @@ export function ModelPickerPanel({
   // keeps the live control, which applies as it is set.
   const drafting = !draftIsCurrent && draft.kind !== "auto";
   const effortRef = effortRefOf(draft);
-  const draftRow =
-    drafting && effortRef ? (rowOf(effortRef) ?? (matchesModelRef(effortRef, effectiveModel) ? state.current : null)) : null;
+  const rowForEffort = (ref: string) => rowOf(ref) ?? (matchesModelRef(ref, effectiveModel) ? state.current : null);
+  const draftRow = drafting && effortRef ? rowForEffort(effortRef) : null;
   const edit = effortRef && effortEdit?.ref === effortRef ? effortEdit : null;
+  // Auto sets the model and its effort, so an effort set while Auto is
+  // highlighted cannot go with it: the highlight moves to Your routing, even
+  // when routing gives another model than the one Auto picked (the operator's
+  // ruling, T-ca78baf884a5), and the level goes with it, snapped to the
+  // nearest level the routed model has, drafted until Use. A choice the chat
+  // is already on takes the change live, as the live control always does.
+  const leaveAuto = (change: { level?: string; fast?: boolean }) => {
+    const next: PickerChoice = { kind: "routing" };
+    choose(next);
+    if (sameChoice(next, current)) {
+      if (change.level !== undefined) state.pickEffort(change.level);
+      if (change.fast !== undefined) state.setFast(change.fast);
+      return;
+    }
+    const ref = effortRefOf(next);
+    const spec = ref ? rowForEffort(ref)?.effort : undefined;
+    if (!ref || !spec) return;
+    setEffortEdit({
+      ref,
+      level: change.level !== undefined ? clampEffortToSpec(change.level, spec) : undefined,
+      fast: change.fast !== undefined && spec.toggles?.fast === true ? change.fast : undefined,
+    });
+  };
+  const onAuto = draft.kind === "auto";
   const effort =
     drafting && effortRef && draftRow ? (
       <EffortControl
@@ -576,8 +621,8 @@ export function ModelPickerPanel({
         routeLevel={state.routeLevel}
         fast={state.fast}
         pendingApply={state.pendingApply}
-        onPick={state.pickEffort}
-        onFast={state.setFast}
+        onPick={onAuto ? (level) => leaveAuto({ level }) : state.pickEffort}
+        onFast={onAuto ? (on) => leaveAuto({ fast: on }) : state.setFast}
       />
     );
 
