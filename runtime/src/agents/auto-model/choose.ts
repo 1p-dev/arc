@@ -73,14 +73,17 @@ const MODEL_INSTRUCTIONS =
 /**
  * The effort question moves routing's own level for the chosen model rather
  * than replacing it (effort.ts): `low` lowers it, `medium` keeps it, `high`
- * and `max` raise it.
+ * and `max` raise it. A question about Arc itself is never `low`, however
+ * short: a light answer there is a wrong one, since the model has to look at
+ * what this instance has (Frank, task T-c9eeaf26ec9d). Saying it in the
+ * criteria keeps it one signal, in the question that already decides effort.
  */
 const EFFORT_INSTRUCTIONS =
   "How much thinking does the request in `request` need from the model that runs it, compared with ordinary work?";
 
 const EFFORT_CRITERIA: Record<string, string> = {
-  low: "Little: a greeting, a quick answer, a lookup, a translation, a short message or a small edit.",
-  medium: "The usual: ordinary work.",
+  low: "Little: a greeting, a quick answer, a lookup, a translation, a short message or a small edit; never a question about Arc itself, however short.",
+  medium: "The usual: ordinary work, and a question about Arc itself: what it can do, whether it has something, how it is set up.",
   high: "More than usual: planning, design, debugging, writing or changing code, research, or a problem with several steps.",
   max: "As much as possible: the hardest work, where getting it right matters more than time or cost.",
 };
