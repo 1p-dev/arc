@@ -93,7 +93,9 @@ function globallyLinked(itemType: KnowledgeItemType, itemId: string): boolean {
     return false;
   }
   return Boolean(
-    getPlayerOneDb().prepare("SELECT 1 FROM global_links WHERE entity_type = ? AND entity_id = ?").get(itemType, itemId),
+    getPlayerOneDb()
+      .prepare("SELECT 1 FROM global_links WHERE entity_type = ? AND entity_id = ?")
+      .get(itemType, itemId),
   );
 }
 

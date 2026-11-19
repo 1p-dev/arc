@@ -559,7 +559,11 @@ export function createContextConnectionsService(
     ]);
     const passOnOff =
       hasSubProjects && deps.listPassOnOff ? new Set(await deps.listPassOnOff(projectId, itemType)) : null;
-    return { inherited: new Map(inherited.map((item) => [item.itemId, item])), passOnOff, namedOnly: new Set(namedOnly) };
+    return {
+      inherited: new Map(inherited.map((item) => [item.itemId, item])),
+      passOnOff,
+      namedOnly: new Set(namedOnly),
+    };
   }
 
   /** How searches use a reachable row: on every call, or only when named. Absent on an unconnected row. */

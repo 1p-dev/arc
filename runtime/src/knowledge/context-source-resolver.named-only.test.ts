@@ -13,10 +13,7 @@ import {
  * agent can name it in `sources` when it needs it (Frank, 2026-11-18).
  */
 
-function memory(
-  slug: string,
-  overrides: Partial<ContextSourceMemoryBinding> = {},
-): ContextSourceMemoryBinding {
+function memory(slug: string, overrides: Partial<ContextSourceMemoryBinding> = {}): ContextSourceMemoryBinding {
   return {
     sourceId: `fold:${slug}`,
     memoryId: slug,
