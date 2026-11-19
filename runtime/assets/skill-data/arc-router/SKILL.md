@@ -69,7 +69,7 @@ There is no size below which Arc does not apply, only a point where the form ear
 
 Each holds the detail of one part, with its why. Load one by name when its job starts.
 
-- `arc-common`: what every session shares. Pinned to all.
+- `arc-common`: what every session shares. Pinned to all but a record keeper, whose own skill stands alone.
 - `arc-manager`: a manager's own job. Pinned to managers.
 - `arc-planner`: planning one large task.
 - `arc-record-keeper`: keeping a division's records.
