@@ -89,8 +89,7 @@ doesn't exist. Resolve by class:
   config-default source the flow can read instead, then re-accept.
 When you do escalate, **speak to the operator in plain language** — they are a regular
 person, not a developer. "Your finance list is empty, so this flow has no-one to
-email. Who should be on it?" not "recipient list finance resolved 0 contacts". See
-[[skill-first-principles]] → Who the output is for.
+email. Who should be on it?" not "recipient list finance resolved 0 contacts".
 
 ## Invariants that aren't obvious (the why)
 

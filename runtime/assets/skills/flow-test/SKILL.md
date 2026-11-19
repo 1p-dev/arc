@@ -19,7 +19,7 @@ where you and the user make a built flow correct on the user's REAL cases, and i
 session picks up exactly where the last one stopped.
 
 You are working WITH a regular person, not a developer. Everything you show them is
-plain language, calm, and concrete (see [[skill-first-principles]] → Who the output is for).
+plain language, calm, and concrete.
 
 ## When this runs
 
