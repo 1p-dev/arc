@@ -59,11 +59,13 @@ const WORK_INSTRUCTIONS =
  * model to the work then leaned too light (GPT-6 Sol for planning a coding
  * strategy, Sonnet for a schema design), so hard work is named and given the
  * strongest model, and light models are kept for clearly quick requests.
+ * A short question about Arc itself is not one: answering it means looking at
+ * what this instance has (Frank, task T-c9eeaf26ec9d).
  * Measured against mai's Jev through decide, offline, before shipping.
  */
 const MODEL_INSTRUCTIONS =
   "Choose the model that should run this chat, from the request in `request`. When in doubt, choose the stronger model: a model too weak for the work costs more in a poor answer than a stronger one costs in time. " +
-  "Use a fast, light model only for a clearly quick, simple request: a greeting, a one-line answer, a lookup, a translation, a short message or email, a small edit. " +
+  "Use a fast, light model only for a clearly quick, simple request: a greeting, a one-line answer, a lookup, a translation, a short message or email, a small edit. Never for a question about Arc itself (what it can do, whether it has something, how it is set up), however short: give it at least a mid-range model. " +
   "Planning, design, strategy, architecture, debugging, writing or changing code, research and anything open-ended or with several steps is hard work: give it the strongest model, the one with the highest overall and reasoning grades, or the highest coding grade for code. " +
   "Weigh what the request needs (reasoning, coding, writing, a long context, reading images). " +
   "Each model shows when it was released. Between versions of one line (the same name with a newer number), prefer the newest: it is the maker's current best of that line, and a newer model whose grades are not out yet is not weaker for it. " +
@@ -73,14 +75,18 @@ const MODEL_INSTRUCTIONS =
 /**
  * The effort question moves routing's own level for the chosen model rather
  * than replacing it (effort.ts): `low` lowers it, `medium` keeps it, `high`
- * and `max` raise it.
+ * and `max` raise it. A question about Arc itself is never `low`, however
+ * short: a light answer there is a wrong one, since the model has to look at
+ * what this instance has (Frank, task T-c9eeaf26ec9d). Saying it in the
+ * criteria keeps it one signal, in the question that already decides effort.
  */
 const EFFORT_INSTRUCTIONS =
   "How much thinking does the request in `request` need from the model that runs it, compared with ordinary work?";
 
 const EFFORT_CRITERIA: Record<string, string> = {
-  low: "Little: a greeting, a quick answer, a lookup, a translation, a short message or a small edit.",
-  medium: "The usual: ordinary work.",
+  low: "Little: a greeting, a quick answer, a lookup, a translation, a short message or a small edit; never a question about Arc itself, however short.",
+  medium:
+    "The usual: ordinary work, and a question about Arc itself: what it can do, whether it has something, how it is set up.",
   high: "More than usual: planning, design, debugging, writing or changing code, research, or a problem with several steps.",
   max: "As much as possible: the hardest work, where getting it right matters more than time or cost.",
 };
