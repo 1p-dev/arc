@@ -23,8 +23,6 @@ import { EffortControl } from "./EffortControl";
 import { ModelRow } from "./ModelRow";
 import { ModelUseBar } from "./ModelUseBar";
 import {
-  EFFORT_OFF_AUTO_KEEPS_DIFFERING_PIN,
-  choiceForEffortOffAuto,
   choiceKey,
   currentChoice,
   sameChoice,
@@ -580,12 +578,13 @@ export function ModelPickerPanel({
   const draftRow = drafting && effortRef ? rowForEffort(effortRef) : null;
   const edit = effortRef && effortEdit?.ref === effortRef ? effortEdit : null;
   // Auto sets the model and its effort, so an effort set while Auto is
-  // highlighted cannot go with it: the highlight moves off Auto
-  // (choiceForEffortOffAuto) and the level goes with the new choice, snapped
-  // to the nearest level its model has, drafted until Use. A choice the chat
+  // highlighted cannot go with it: the highlight moves to Your routing, even
+  // when routing gives another model than the one Auto picked (the operator's
+  // ruling, T-ca78baf884a5), and the level goes with it, snapped to the
+  // nearest level the routed model has, drafted until Use. A choice the chat
   // is already on takes the change live, as the live control always does.
   const leaveAuto = (change: { level?: string; fast?: boolean }) => {
-    const next = choiceForEffortOffAuto(activeModel, routingModel, EFFORT_OFF_AUTO_KEEPS_DIFFERING_PIN);
+    const next: PickerChoice = { kind: "routing" };
     choose(next);
     if (sameChoice(next, current)) {
       if (change.level !== undefined) state.pickEffort(change.level);

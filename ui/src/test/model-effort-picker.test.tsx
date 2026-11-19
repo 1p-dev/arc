@@ -23,8 +23,6 @@ const mocks = vi.hoisted(() => ({
   unsettled: new Set<string>(),
   /** The `models.purposes` answer the Auto choice reads. */
   purposes: null as unknown,
-  /** EFFORT_OFF_AUTO_KEEPS_DIFFERING_PIN as the panel reads it. */
-  keepDifferingPin: false,
 }));
 
 vi.mock("@/monitors/hooks", () => ({
@@ -49,15 +47,6 @@ vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => mocks.mobile }));
 vi.mock("@/components/ModelInfoModal", () => ({
   ModelInfoModal: ({ model }: { model: ModelChoice }) => <div data-testid="model-info">{model.name}</div>,
 }));
-vi.mock("@/components/chat/model-picker/pickerChoice", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@/components/chat/model-picker/pickerChoice")>();
-  return {
-    ...real,
-    get EFFORT_OFF_AUTO_KEEPS_DIFFERING_PIN() {
-      return mocks.keepDifferingPin;
-    },
-  };
-});
 vi.mock("@/lib/resolveModelRow", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/resolveModelRow")>();
   return {
@@ -162,7 +151,6 @@ beforeEach(() => {
   mocks.resolveCalls = [];
   mocks.unsettled = new Set();
   mocks.purposes = null;
-  mocks.keepDifferingPin = false;
   mocks.ctx = chatModel();
   delete document.documentElement.dataset.sidebarChatControlsPreserved;
   delete document.documentElement.dataset.sidebarChatModelLabel;
@@ -1046,31 +1034,6 @@ describe("changing the effort while Auto is highlighted (T-ca78baf884a5)", () =>
     fireEvent.click(applyButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(null, null);
     expect(ctx().selectFast).toHaveBeenCalledWith(true);
-  });
-
-  it("with the switch on, keeps Auto's own model when routing gives another", async () => {
-    mocks.keepDifferingPin = true;
-    mocks.ctx = autoChose(FLAGSHIP, ALT);
-    renderPicker();
-    await openPicker();
-    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
-    expect(segment("This model")).toHaveAttribute("aria-checked", "true");
-    expect(effortArea()).toHaveTextContent(`for ${FLAGSHIP.name}`);
-    expect(within(effortArea()).getByRole("radio", { name: "Max" })).toHaveAttribute("aria-checked", "true");
-    expect(applyButton()).toBeEnabled();
-    fireEvent.click(applyButton());
-    expect(ctx().selectModel).toHaveBeenCalledWith(ref(FLAGSHIP), "max");
-  });
-
-  it("with the switch on, still moves to Your routing when routing gives Auto's model", async () => {
-    mocks.keepDifferingPin = true;
-    mocks.ctx = autoChose(FLAGSHIP, FLAGSHIP);
-    renderPicker();
-    await openPicker();
-    fireEvent.click(within(effortArea()).getByRole("radio", { name: "Max" }));
-    expect(segment("Your routing")).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(applyButton());
-    expect(ctx().selectModel).toHaveBeenCalledWith(null, "max");
   });
 
   it("leaves a chat that follows routing as it was: the change applies live", async () => {
