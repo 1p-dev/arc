@@ -42,7 +42,7 @@ A recurring task has a fixed time budget and a workload that does not: unread ma
 - **Cap the iteration in the prompt, and make the task report that it capped.** "Handle the 20 most recent and say how many were left" keeps working at any inbox size; "handle the unread mail" eventually does not.
 - **The cap belongs in the prompt, not in `timeoutSeconds`.** Raising the timeout buys a longer failing run; it does not bound the work.
 - **Size the cap on round trips.** The budget is items times (fetch + classify + act), each one a separate tool call costing seconds rather than tokens -- three to five seconds each is typical, so a hundred items is a quarter of an hour before the model has reasoned about anything.
-- **Let the data source do the selecting.** A prompt that asks the agent to compare, subtract or reconcile two lists of identifiers is doing bookkeeping in reasoning; write disjoint queries so there is nothing to subtract (`skill-first-principles`).
+- **Let the data source do the selecting.** A prompt that asks the agent to compare, subtract or reconcile two lists of identifiers is doing bookkeeping in reasoning; write disjoint queries so there is nothing to subtract.
 - **Deliver first, narrate second.** Produce and send the report, then write any longer account. A restart or an abort during composition loses a write-up that was never sent.
 
 ## Schedule and timing
