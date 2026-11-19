@@ -9,19 +9,33 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const SESSION = "agent:coder:subagent:a2a-ws";
 const { grant, denied } = vi.hoisted(() => ({
-  grant: { root: "", basePath: undefined as string | undefined, entitlement: "workspace" as "workspace" | "memory" },
+  grant: {
+    root: "",
+    basePath: undefined as string | undefined,
+    entitlement: "workspace" as "workspace" | "memory" | "job",
+  },
   denied: new Set<string>(),
 }));
 
 vi.mock("./access.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  requireWorkspaceFileAccess: async (workspaceId: string, _base: unknown, relativePath: string | undefined) => {
-    if (relativePath && denied.has(relativePath)) {
+  // Honours the basePath like the real check: a job-only caller is admitted
+  // only under its own basePath, and only then reaches the "job" branch.
+  requireWorkspaceFileAccess: async (
+    workspaceId: string,
+    basePath: string | undefined,
+    relativePath: string | undefined,
+  ) => {
+    const inWorkspace = [basePath, relativePath].filter(Boolean).join("/");
+    if (denied.has(inWorkspace)) {
       throw new Error("memory_read_access_required");
+    }
+    if (grant.entitlement === "job" && (!basePath || basePath !== grant.basePath)) {
+      throw new Error("workspace_access_required");
     }
     return {
       workspace: { id: workspaceId, localPath: grant.root },
-      basePath: grant.basePath,
+      basePath,
       entitlement: grant.entitlement,
     };
   },
@@ -95,6 +109,19 @@ describe("workspace file tools and the repository rules", () => {
     const result = payload(await read.execute("c", { workspaceId: "ws-1", path: "repos/demo/docs/a.md" }));
     expect(String(result.repoRules)).toContain("CLAUDE.md");
     expect(String(result.repoRules)).not.toContain("AGENTS.md");
+  });
+
+  it("a job-only grant that holds a whole repository gets the line, naming only what it may read", async () => {
+    // The job's folder is the repository itself; the caller has no Workspace access.
+    grant.entitlement = "job";
+    grant.basePath = "repos/demo";
+    fs.writeFileSync(path.join(grant.root, "repos", "demo", "CLAUDE.md"), "read AGENTS.md\n");
+    denied.add("repos/demo/CLAUDE.md");
+    const read = createWorkspaceReadFileTool(context);
+    const result = payload(await read.execute("c", { workspaceId: "ws-1", basePath: "repos/demo", path: "docs/a.md" }));
+    expect(result.content).toBe("doc\n");
+    expect(String(result.repoRules)).toContain(JSON.stringify(path.join(grant.root, "repos", "demo", "AGENTS.md")));
+    expect(String(result.repoRules)).not.toContain("CLAUDE.md");
   });
 
   it("a Memory-only grant with no basePath gets no line: its effective root is unknown here", async () => {

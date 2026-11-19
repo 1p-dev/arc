@@ -267,15 +267,12 @@ export function createWorkspaceReadFileTool(context: WorkspaceCallerContext = {}
  * Workspace or a job's basePath, both `ref.uri` -- and not for a Memory grant,
  * whose effective root the check does not return: an unknown scope gets no
  * notice. Every file the line would name then passes the same per-file read
- * check the tool itself applies, by its path in the workspace, and is dropped
- * if it fails.
+ * check the tool itself applied, under the same basePath, and is dropped if it
+ * fails.
  */
 async function repoRulesField(
   context: WorkspaceCallerContext,
-  resolved: Pick<
-    Awaited<ReturnType<typeof resolveAccessibleRef>>,
-    "ref" | "entitlement" | "workspaceId" | "workspaceRoot"
-  >,
+  resolved: Pick<Awaited<ReturnType<typeof resolveAccessibleRef>>, "ref" | "entitlement" | "workspaceId" | "basePath">,
   filePath: string,
   options: { readWhole?: boolean } = {},
 ): Promise<{ repoRules?: string }> {
@@ -297,10 +294,13 @@ async function repoRulesField(
       agentId: context.agentId,
       folder: path.dirname(absolute),
       boundary: ref.uri,
+      // Checked as the tool itself was: under the same authorised basePath,
+      // so a job grant still reaches its own branch and a Memory root inside
+      // the grant still applies its stricter per-file check (re-review 2).
       mayName: async (file) => {
-        const inWorkspace = path.relative(realpathSync(resolved.workspaceRoot), file);
+        const inGrant = path.relative(realpathSync(ref.uri), file);
         try {
-          await requireWorkspaceFileAccess(resolved.workspaceId, undefined, inWorkspace, context, "use");
+          await requireWorkspaceFileAccess(resolved.workspaceId, resolved.basePath, inGrant, context, "use");
           return true;
         } catch {
           return false;
