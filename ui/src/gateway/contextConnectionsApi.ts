@@ -110,8 +110,8 @@ export type ContextConnectionMemoryItem = {
   entityType: "memory";
   /** The space's registry id: the id bulk_update, entity_projects and inheritance_update take for it. */
   id: string;
-  /** Made on the instance, or connected from a memory account. */
-  kind?: "instance" | "connected";
+  /** Made on the instance, connected from a memory account, or a repository space (a Fold Community project that indexes a git repository, connected from its account). */
+  kind?: "instance" | "connected" | "repository";
   /** The instance's own space's slug, which its page and `memory_systems.*` take. */
   slug?: string;
   name: string;

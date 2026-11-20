@@ -343,17 +343,15 @@ describe("the search setting on a Knowledge row", () => {
     ]);
     renderKnowledge(ACME);
 
-    fireEvent.click(await screen.findByRole("combobox", { name: "How agents search Group policies" }));
+    const trigger = await screen.findByRole("combobox", { name: "How agents search Group policies" });
+    expect(trigger).toHaveTextContent("Only when asked for");
+    fireEvent.click(trigger);
     const list = await screen.findByRole("listbox");
     const automatic = within(list).getByRole("option", { name: /^Search automatically/ });
     expect(automatic).toHaveAttribute("aria-disabled", "true");
     expect(automatic).toHaveTextContent("Northwind Holding searches this only when asked for, so Acme Ltd does too.");
     fireEvent.click(automatic);
     expect(inheritanceCalls()).toHaveLength(0);
-    // The list stays open on a disabled choice, which hides the rest of the page from the accessibility tree.
-    expect(screen.getByRole("combobox", { name: "How agents search Group policies", hidden: true })).toHaveTextContent(
-      "Only when asked for",
-    );
   });
 
   it("choosing the setting the row already has writes nothing", async () => {
