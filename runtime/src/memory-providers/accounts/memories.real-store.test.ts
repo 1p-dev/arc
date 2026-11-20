@@ -69,7 +69,7 @@ vi.mock("../../knowledge/fold-client.js", async (importOriginal) => ({
   // A Fold Community server: it answers with the project's id as Fold keeps it, lower-case.
   FoldClient: class {
     async getProject() {
-      reach.onProbe?.();
+      await reach.onProbe?.();
       return { id: COMMUNITY_PROJECT, slug: "notes", name: "Notes", provider: "local", root_path: "/srv/notes" };
     }
     async listProjects() {

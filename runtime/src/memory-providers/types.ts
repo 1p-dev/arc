@@ -113,7 +113,7 @@ export type SpacesPart = {
    * that space. Null when the key reaches no space by that name. Absent: a
    * space is named by its id alone.
    */
-  identify?(account: AccountAccess, ref: string): Promise<string | null>;
+  identify?: (account: AccountAccess, ref: string) => Promise<string | null>;
 };
 
 /** A provider's own member operations, for one space, with the account's key. The

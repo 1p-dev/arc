@@ -42,14 +42,13 @@ export async function provenSpace(account: StoredMemoryAccount, input: unknown):
     );
   }
   const provider = requireAddableProvider(account.provider);
-  const identify = provider.spaces.identify;
-  if (!identify) {
+  if (!provider.spaces.identify) {
     return { id: named, named };
   }
-  const id = await withTimeout(() => identify(accountAccess(account.id, account), named), {
-    timeoutMs: ACCOUNT_LISTING_DEADLINE_MS,
-    label: `naming ${provider.name}'s ${provider.spaces.noun.one}`,
-  }).catch(() => null);
+  const id = await withTimeout(
+    async () => (await provider.spaces.identify?.(accountAccess(account.id, account), named)) ?? null,
+    { timeoutMs: ACCOUNT_LISTING_DEADLINE_MS, label: `naming ${provider.name}'s ${provider.spaces.noun.one}` },
+  ).catch(() => null);
   if (!id) {
     throw new FoldSourcesError(
       "memory_space_not_found",
