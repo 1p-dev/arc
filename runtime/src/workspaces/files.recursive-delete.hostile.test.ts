@@ -229,7 +229,9 @@ for (const [label, byRealPath] of walks) {
         "invalid_workspace_path",
       );
       expect(fs.readdirSync(other)).toEqual([]);
-      untouchedOutside();
+      // The source keeps its hard link to the auth store, so the store still has two names.
+      expect(outsideIntact()).toEqual(OUTSIDE_NAMES);
+      expect(fs.readFileSync(path.join(outside, "auth-profiles.json"), "utf8")).toBe("outside, must survive");
     });
 
     it("a cross-workspace move that copies removes the source as it goes", async () => {

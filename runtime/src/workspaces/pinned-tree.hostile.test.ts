@@ -275,12 +275,12 @@ describe("the walk by real paths, where the pin holds no descriptor (off Linux)"
   });
 
   describe("on Windows, a read-only file", () => {
-    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    const platform = Object.getOwnPropertyDescriptor(process, "platform") ?? { value: process.platform };
     beforeEach(() => {
       Object.defineProperty(process, "platform", { ...platform, value: "win32" });
     });
     afterEach(() => {
-      Object.defineProperty(process, "platform", platform!);
+      Object.defineProperty(process, "platform", platform);
     });
 
     /** Windows refuses to unlink a read-only file with EPERM; this stands in for it, once per file. */
