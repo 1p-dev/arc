@@ -235,6 +235,7 @@ import { startGatewaySidecars } from "./server-startup.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
 import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
+import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wireContactsChangedEvents } from "./server/contacts-events.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
@@ -253,7 +254,6 @@ import {
   refreshGatewayHealthSnapshot,
 } from "./server/health-state.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
-import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
