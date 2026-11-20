@@ -505,8 +505,7 @@ echo
 if [ -n "$must_run_skips" ]; then
   echo "**RESULT: NO RESULT -- ${must_run_skips}.** A file on the must-run list"
   echo "(\`scripts/ci/must-run-tests.txt\`) was SKIPPED, so those lanes are neither green"
-  echo "nor red for it: it never ran. \`scripts/ci/install-runtime-principal.sh\` is what"
-  echo "gives a runner the identity boundary those suites need."
+  echo "nor red for it: it never ran."
   if [ -n "$harness_faults" ]; then
     echo
     echo "Also a HARNESS FAULT in: ${harness_faults}."

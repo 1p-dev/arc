@@ -1228,7 +1228,7 @@ PY
   if [ "${n_mode:-0}" -gt 0 ] && [ "${n_end:-0}" -eq 0 ] && [ "$sha_end" = "$sha" ]; then
     echo "MODE-ONLY: ${n_mode} file(s) differ by permission bits only; content and HEAD unchanged, so this is NOT drift"
   fi
-  [ -n "${mustrun:-}" ] && echo "MUST-RUN SKIPPED: ${mustrun} -- named in scripts/ci/must-run-tests.txt. Those files did not run, so this run has NO RESULT for them; it is not evidence they pass. On a runner, scripts/ci/install-runtime-principal.sh is what makes the identity suites runnable."
+  [ -n "${mustrun:-}" ] && echo "MUST-RUN SKIPPED: ${mustrun} -- named in scripts/ci/must-run-tests.txt. Those files did not run, so this run has NO RESULT for them; it is not evidence they pass."
   [ -n "${skipped_lanes:-}" ] && echo "SKIPPED LANES: ${skipped_lanes} -- their results must come from a named earlier run; this run does not cover them"
   [ -n "${stopped_early:-}" ] && echo "STOPPED EARLY: sentinel honoured before lane ${stopped_early} -- PARTIAL run, not gate evidence"
   # Repeated here on purpose: a reader who scrolled past the header must not be

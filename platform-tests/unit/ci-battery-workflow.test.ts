@@ -1078,7 +1078,6 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
         "a2a_peer",
         "artefacts",
         "go_mem_limit",
-        "identity",
         "mem_probe",
         "platform_tests",
         "runtime",
@@ -1110,13 +1109,16 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     expect(withArtefacts.sort()).toEqual(["tc-tests", "tests-unit"]);
   });
 
-  it("installs the OS identity boundary for exactly the lanes that need it", () => {
-    // The identity step installs the runtime-principal helper. Since the
-    // single-user model (2026-09-07) no runtime suite needs it to run, and the
-    // step is sweep material; the plan still declares it for the two lanes that
-    // used to gate on it, so this pins the plan until the sweep removes it.
-    const withIdentity = declaredLanes().filter((lane) => plan(lane).identity === "1");
-    expect(withIdentity.sort()).toEqual(["runtime-agents", "runtime-unit"]);
+  it("installs no OS identity boundary: the runtime principals are retired", () => {
+    // The identity step installed the runtime-principal helper and a loopback
+    // sshd for two lanes. Since the single-user model (2026-09-07) no suite
+    // needs it, and the helper itself is gone, so neither the step nor its
+    // installer may come back.
+    const yaml = readFileSync(WORKFLOW, "utf8");
+    expect(yaml).not.toContain("steps.plan.outputs.identity");
+    expect(yaml).not.toContain("install-runtime-principal");
+    expect(existsSync(join(ROOT, "scripts/ci/install-runtime-principal.sh"))).toBe(false);
+    expect(existsSync(join(ROOT, "runtime/scripts/runtime-principal.sh"))).toBe(false);
   });
 
   it("installs the A2A peer fixture for the e2e lane and for nothing else", () => {
@@ -1213,21 +1215,6 @@ describe("every lane has a setup rule, and an unknown lane refuses", () => {
     };
     expect(words({}).slice(-2)).toEqual(["--checkers", "1"]);
     expect(words({ PLAYER_ONE_TSGO_CHECKERS: "2" }).slice(-2)).toEqual(["--checkers", "2"]);
-  });
-
-  it("gates the identity step on that flag, and the installer proves itself", () => {
-    const yaml = readFileSync(WORKFLOW, "utf8");
-    expect(yaml).toMatch(
-      /if: steps\.plan\.outputs\.identity == '1'\s*\n\s+run: bash scripts\/ci\/install-runtime-principal\.sh/,
-    );
-    // Installing and not checking is the state #690 is about: a green step
-    // above a suite that skipped anyway. The installer must END on the same
-    // probe the test helper uses, and refuse.
-    const installer = readFileSync(join(ROOT, "scripts/ci/install-runtime-principal.sh"), "utf8");
-    expect(installer).toContain('sudo -n "$HELPER_PATH"');
-    expect(installer).toContain("fail ");
-    // ...and it must take the helper from the checkout, never a second copy.
-    expect(installer).toContain("runtime/scripts/runtime-principal.sh");
   });
 
   it("the must-run list names files that exist and are test files", () => {
