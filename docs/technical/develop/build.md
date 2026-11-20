@@ -97,7 +97,7 @@ One commit produces two images, and an installation runs both.
 
 | Image | Dockerfile | What goes in |
 |---|---|---|
-| Runtime | `Dockerfile` | The runtime compiled from `runtime/` with production dependencies, the compiled bundled extensions, the bundled content tree (`/app/assets`), the flow runtime CLI, the document toolchain in `/opt/player-one-docs`, a headless Chrome and Playwright pair, the static credential broker, and the sandbox and runtime-principal provisioning helpers |
+| Runtime | `Dockerfile` | The runtime compiled from `runtime/` with production dependencies, the compiled bundled extensions, the bundled content tree (`/app/assets`), the flow runtime CLI, the document toolchain in `/opt/player-one-docs`, a headless Chrome and Playwright pair, the static credential broker, and the sandbox provisioning helper |
 | UI | `Dockerfile.ui` | The built static app served by nginx, with brotli modules compiled against the exact nginx version that runs them |
 
 The runtime image is built in stages: an extension-dependency stage, a build stage that runs `pnpm typecheck` and `pnpm build:docker`, a stage that prunes development dependencies and strips declaration and map files, and a final runtime stage ordered static system installs first and volatile content last so warm builds stay fast. Type declarations and source maps do not reach the final image, and the extension TypeScript source tree is not copied, so the plugin loader never compiles TypeScript at boot.
