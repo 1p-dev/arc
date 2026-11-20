@@ -29,7 +29,7 @@ export function mcpServerInstructions(skillVersion: string): string {
 
 /**
  * What a harness session Player One started is told when it connects with its
- * session credential: what each of its four tools is for, briefly. The
+ * session credential: what each of its five tools is for, briefly. The
  * report's lines are the ones that lead its first prompt
  * (`acp/control-plane/harness-mcp.ts`); the journal's and the lock's are the
  * short guide section 05 of the coding-harness plan gives a harness, since it
@@ -41,7 +41,27 @@ export function harnessSessionInstructions(): string {
     "Use it for results and real blockers, not progress chatter. Their answer comes to you as your next prompt.",
     "journal writes your task's entries in the shared journal, as this session and in its division: when you start, at real progress, and when you end (completed, or stopped before it was done), with the files you changed.",
     "lock claims and releases the shared things your brief names a lock for: claim before you use one, release the moment you are done. When one is busy, wait queues you.",
-    "teammate_send messages another session of your arc, by its key or its label, when the work needs it: a sibling whose files you are crossing, a session in another division, a manager above yours. It shows who sent it and where it sits, and it is a message, not an order. Its answer comes to you as your next prompt.",
+    "teammate_send messages another session of your arc, by its key or its label, when the work needs it. It shows who sent it, and it is a message, not an order. Its answer comes to you as your next prompt.",
+    "context_search finds what Arc knows (memory, past work, the code index): call it before each new step or file, and again when the task changes.",
     "A prompt tagged as a system notice from Player One is the runtime telling you something, such as a lock now yours or timed out, or a timer: it is not the operator or your manager.",
+  ].join("\n");
+}
+
+/**
+ * What a harness on a machine seat's key is told when it connects: the same
+ * five tools, for the session that holds its seat, which is who started it.
+ * It runs on another machine, so Player One cannot prompt it: an answer comes
+ * back the way its starter sends one (the starter's own channel to the
+ * machine), which is why these lines do not promise a next prompt.
+ */
+export function seatInstructions(): string {
+  return [
+    "You are on a seat key: the Player One session that started you holds your seat on this machine; everything you do here is in its name and marked as yours.",
+    "manager_respond reports to the session that holds your seat. Use it for results and real blockers, not progress chatter.",
+    "journal writes entries in the shared journal for your task, in that session's division, marked as from you on this machine: when you start, at real progress, and when you end (completed, or stopped before it was done), with the files you changed.",
+    "lock claims and releases the shared things your brief names a lock for, as that session's claims: claim before you use one, release the moment you are done. Your own seat is one of them: releasing it ends this key.",
+    "teammate_send messages another session of that session's arc, by its key or its label, when the work needs it. It shows who sent it, and it is a message, not an order.",
+    "context_search finds what Arc knows (memory, past work, the code index): call it before each new step or file, and again when the task changes.",
+    "The key works while your seat stands. When the seat is released, times out or its session stops, every call is refused: stop, and tell whoever runs you.",
   ].join("\n");
 }

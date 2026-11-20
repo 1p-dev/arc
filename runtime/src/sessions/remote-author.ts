@@ -254,13 +254,28 @@ export function mcpHarnessKeyId(peerId: string | undefined): string | undefined 
 }
 
 /**
+ * The speaker key of a harness on a seat key (`mcp-server/seat-actor.ts`):
+ * `seat:<key id>`, so its peer id is `mcp:seat:ak_...`. Not the bare key id,
+ * which would read as an MCP key's harness and be looked up for the owner
+ * switch; no API key id starts `seat:`, so that lookup never finds one.
+ */
+export const MCP_SEAT_SPEAKER_PREFIX = "seat:";
+
+export function mcpSeatSpeakerKey(keyId: string): string {
+  return `${MCP_SEAT_SPEAKER_PREFIX}${keyId}`;
+}
+
+/**
  * A peer id that names a harness SESSION Player One started
- * (`mcp:<session key>`, `buildHarnessSessionRemoteAuthor`) rather than an API
- * key's harness (`mcp:ak_...`). The sessions are the ones with no operator
- * delegation behind them, so the steering gate reads this.
+ * (`mcp:<session key>`, `buildHarnessSessionRemoteAuthor`), or a harness on a
+ * seat key (`mcp:seat:ak_...`, `mcpSeatSpeakerKey`), rather than an API key's
+ * harness (`mcp:ak_...`). These are the ones with no operator delegation
+ * behind them, so the steering gate reads this to keep their reports out of
+ * an owner turn.
  */
 export function isHarnessSessionPeerId(peerId: string | undefined): boolean {
-  return mcpHarnessKeyId(peerId)?.startsWith("agent:") === true;
+  const key = mcpHarnessKeyId(peerId);
+  return key?.startsWith("agent:") === true || key?.startsWith(MCP_SEAT_SPEAKER_PREFIX) === true;
 }
 
 /** The author block for one harness, named by its key. */
@@ -277,6 +292,7 @@ export function buildMcpHarnessRemoteAuthor(input: { keyId: string; displayName:
  * looks the key up from the peer id, never finds one for it.
  */
 export function buildHarnessSessionRemoteAuthor(input: {
+  /** The harness session's key, or a seat's speaker key (`mcpSeatSpeakerKey`). */
   sessionKey: string;
   displayName: string;
 }): TeamChatRemoteAuthor {

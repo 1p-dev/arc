@@ -1,7 +1,7 @@
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
 import { ErrorCodes } from "../gateway/protocol/schema/error-codes.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
+import type { McpSessionActor } from "./session-actor.js";
 import {
   type McpConnection,
   type McpSessionToolDefinition,
@@ -146,16 +146,12 @@ export async function runMcpTool(params: {
   );
 }
 
-/** Runs one tool for a harness session Player One started; see `answerToolCall`. */
+/** Runs one session tool, for a harness session Player One started or a harness on a seat key; see `answerToolCall`. */
 export async function runMcpSessionTool(params: {
   tool: McpSessionToolDefinition;
-  session: HarnessSessionPrincipal;
+  actor: McpSessionActor;
   args: Record<string, unknown>;
 }): Promise<McpCallToolResult> {
-  const { tool, session, args } = params;
-  return await answerToolCall(
-    tool.name,
-    `credential=${session.credentialId}`,
-    async () => await tool.run({ session }, args),
-  );
+  const { tool, actor, args } = params;
+  return await answerToolCall(tool.name, actor.logId, async () => await tool.run({ actor }, args));
 }

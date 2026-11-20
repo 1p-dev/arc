@@ -22,6 +22,7 @@ describe("the /mcp budget", () => {
         memory_search: 30,
         manager_respond: 10,
         teammate_send: 20,
+        context_search: 30,
       },
       managerRespondPerStarter: 20,
       chatsListRows: 50,

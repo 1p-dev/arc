@@ -21,6 +21,7 @@ import { stopLockService } from "../../locks/sweeper.js";
 import { readLockClaim } from "../../locks/validate.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { HarnessSessionPrincipal } from "../harness-session/credential.js";
+import { harnessSessionActor } from "../session-actor.js";
 import { runMcpSessionTool } from "../tool-runner.js";
 
 // Hoisted, since the mocks below read them whenever their module is first imported.
@@ -106,7 +107,7 @@ async function call(tool: typeof SESSION_JOURNAL_TOOL, args: Record<string, unkn
   if (!parsed.success) {
     throw new Error(`arguments refused: ${parsed.error.message}`);
   }
-  return await runMcpSessionTool({ tool, session, args: parsed.data });
+  return await runMcpSessionTool({ tool, actor: harnessSessionActor(session), args: parsed.data });
 }
 
 describe("a harness session's journal on the MCP", () => {

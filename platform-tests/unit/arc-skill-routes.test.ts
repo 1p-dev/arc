@@ -715,6 +715,14 @@ describe("arc skill routes", () => {
       expect(text.indexOf("## Every task")).toBeLessThan(text.indexOf("## The arc in brief"));
     });
 
+    // Frank, 2026-11-20 (D-4c33c7141a18): harnesses must search as they go, through the starter agent's context_search.
+    it("makes a context_search before each new step or file a step of every task", () => {
+      pins(
+        HARNESS,
+        "- [ ] **Before each new step or file:** `context_search` on the Player One MCP for what Arc knows about it, and use it; when a search changes what you do, say so in the journal.",
+      );
+    });
+
     // Roll 55 on mai: a harness put a wait in the background, ended its turn, and was never woken.
     it("tells a harness a turn is its whole run, its keys are files, and a halt ends the turn", () => {
       pins(

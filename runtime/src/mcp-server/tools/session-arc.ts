@@ -7,8 +7,10 @@ import {
 } from "../../agents/tools/journal-tool.js";
 import { createLockTool, LOCK_TOOL_NAME, LockInput } from "../../agents/tools/lock-tool.js";
 import { PlatformRefusalError } from "../../agents/tools/tool-refusal.js";
+import { JOURNAL_LIMITS } from "../../journal/fields.js";
+import { defaultJournalServiceDeps, type JournalServiceDeps } from "../../journal/service.js";
+import type { McpSessionActor } from "../session-actor.js";
 import { type McpSessionToolDefinition, McpToolError, type McpToolResult } from "../tool-definition.js";
-import { requireHarnessSessionStanding } from "./session-standing.js";
 
 /**
  * `journal` and `lock` for a coding harness Player One started: Arc's own two
@@ -21,6 +23,12 @@ import { requireHarnessSessionStanding } from "./session-standing.js";
  * from its own row, and a claim is held in its name, exactly as for any
  * worker. Nothing here decides anything: the arguments are the agent tool's
  * own schema, converted for the MCP server, and the answer is its answer.
+ *
+ * A harness on a seat key (`seat-actor.ts`) has no session of its own here,
+ * so it writes and holds as the seat's holder, the session that started it:
+ * its entries are the holder's, with `who` naming the harness and its machine
+ * (`journalDepsFor`), and its claims are the holder's claims, so it releases
+ * what the holder may and nothing of anyone else's.
  *
  * `lock` has `wait`: a queued claim is granted, and a claim that times out
  * is ended, by a typed system entry to its session, which a harness's turn
@@ -45,7 +53,7 @@ const LOCK_DESCRIPTION =
   "When a lock you wait for is yours, when your claim times out, or when your wait_minutes run out, Player One tells you in a prompt tagged as its system notice, after your current turn ends, so do not poll: end your turn, or carry on with other work, and act on the notice when it comes.";
 
 /** An agent tool's TypeBox schema as the MCP server's raw zod shape, so the two cannot drift apart. */
-function zodShapeOf(schema: unknown): z.ZodRawShape {
+export function zodShapeOf(schema: unknown): z.ZodRawShape {
   // Through JSON, which drops TypeBox's own symbol-keyed marks and leaves the plain JSON Schema.
   const converted = z.fromJSONSchema(JSON.parse(JSON.stringify(schema)) as Parameters<typeof z.fromJSONSchema>[0]);
   if (!(converted instanceof z.ZodObject)) {
@@ -81,14 +89,44 @@ async function answerOf(run: () => Promise<unknown>): Promise<McpToolResult> {
   return { text, ...(details ? { structured: details } : {}) };
 }
 
+/**
+ * The journal's own deps, with the writer's `who` marked by the actor when it
+ * acts as a session it is not (a seat, as its holder): the entry is the
+ * holder's, in its branch and division, and its `who` says it came from the
+ * harness on that machine. A field the server sets, so the note keeps all of
+ * its length and nothing the harness writes can unmark it.
+ */
+function journalDepsFor(actor: McpSessionActor): (() => JournalServiceDeps) | undefined {
+  const mark = actor.mark;
+  if (!mark) {
+    return undefined;
+  }
+  return () => {
+    const deps = defaultJournalServiceDeps();
+    return {
+      ...deps,
+      identify: (sessionKey: string) => {
+        const identity = deps.identify(sessionKey);
+        if (!identity) {
+          return null;
+        }
+        return { ...identity, who: mark.journalWho(identity.who).slice(0, JOURNAL_LIMITS.whoChars) };
+      },
+    };
+  };
+}
+
 export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
   name: JOURNAL_TOOL_NAME,
   description: JOURNAL_TOOL_DESCRIPTION,
   inputSchema: zodShapeOf(JournalInput),
   async run(ctx, args) {
-    requireHarnessSessionStanding(ctx.session, STANDING_REFUSAL);
+    const { actor } = ctx;
+    actor.requireStanding(STANDING_REFUSAL);
     // No call id: an MCP call is not replayed, so each write is written.
-    return await answerOf(() => createJournalTool({ sessionKey: ctx.session.sessionKey }).execute("", args));
+    return await answerOf(() =>
+      createJournalTool({ sessionKey: actor.sessionKey }, journalDepsFor(actor)).execute("", args),
+    );
   },
 };
 
@@ -100,9 +138,11 @@ export const SESSION_LOCK_TOOL: McpSessionToolDefinition = {
     action: z.enum(HARNESS_LOCK_ACTIONS).describe("What to do."),
   },
   async run(ctx, args) {
-    requireHarnessSessionStanding(ctx.session, STANDING_REFUSAL);
+    ctx.actor.requireStanding(STANDING_REFUSAL);
+    // Never the owner: `break` is left out of the schema and refused by the agent tool too, so an actor releases
+    // only the claims of the session it acts as, as that session's own agent may.
     return await answerOf(() =>
-      createLockTool({ sessionKey: ctx.session.sessionKey, sandboxed: false, senderIsOwner: false }).execute("", args),
+      createLockTool({ sessionKey: ctx.actor.sessionKey, sandboxed: false, senderIsOwner: false }).execute("", args),
     );
   },
 };

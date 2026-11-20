@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { McpScope } from "../canon/api-key-scopes.js";
 import type { ApiKeyCaller } from "../gateway/api-key-caller.js";
-import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
+import type { McpSessionActor } from "./session-actor.js";
 
 /**
  * One MCP tool: a thin call onto gateway RPCs, made in-process as the harness
@@ -81,11 +81,12 @@ export function defineMcpTool<Shape extends z.ZodRawShape>(tool: {
 
 /**
  * A tool for a harness session Player One started, called with its session
- * credential (`harness-session/`), never with a key. Such a caller sees these
- * tools and no others, and a key never sees them: the server registers one
- * list or the other by who authenticated (`server.runtime.ts`). It holds no
- * synthetic gateway client, so it reaches no RPC; its tool calls the one
- * runtime function it needs, with the session it was bound to.
+ * credential (`harness-session/`), or for a harness on a seat key
+ * (`seat-actor.ts`), never with an MCP key. Such a caller sees these tools and
+ * no others, and an MCP key never sees them: the server registers one list or
+ * the other by who authenticated (`server.runtime.ts`). It holds no synthetic
+ * gateway client, so it reaches no RPC; its tool calls the one runtime
+ * function it needs, for the actor it was bound to (`session-actor.ts`).
  */
 export type McpSessionToolDefinition = {
   name: string;
@@ -95,8 +96,8 @@ export type McpSessionToolDefinition = {
 };
 
 export type McpSessionToolContext = {
-  /** The harness session the credential was minted for, and its starter. */
-  session: HarnessSessionPrincipal;
+  /** Whose session it acts as, whose starter it reports to, how it is named, and whether it still stands. */
+  actor: McpSessionActor;
 };
 
 /** Declares a session tool with its arguments typed from its schema, as `defineMcpTool` does. */

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { MCP_SCOPES } from "../canon/api-key-scopes.js";
+import { type ApiKeyScope, isMcpScope, MCP_SCOPES } from "../canon/api-key-scopes.js";
 import { loadConfig } from "../config/config.js";
+import type { ApiKeyRecord } from "../gateway/api-keys-store.js";
 import { type AuthRateLimiter, createAuthRateLimiter, type RateLimitCheckResult } from "../gateway/auth-rate-limit.js";
 import { authorizeHttpGatewayConnect } from "../gateway/auth.js";
 import { sendGatewayAuthFailure, sendJson, sendMethodNotAllowed, sendUnauthorized } from "../gateway/http-common.js";
@@ -15,9 +16,12 @@ import {
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { reconstructForwardedRequestUrl } from "../infra/net/forwarded-request-url.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { readSeatKeyRow } from "../seat-keys/store.js";
+import type { SeatKeyRow } from "../seat-keys/types.js";
 import { MCP_BUDGET } from "./budget.js";
 import { isHarnessKey, type McpPrincipal } from "./caller.js";
 import { HARNESS_SESSION_TOKEN_PREFIX, resolveHarnessSessionToken } from "./harness-session/credential.js";
+import { type McpSeatPrincipal, seatPrincipalOf } from "./seat-principal.js";
 
 const log = createSubsystemLogger("mcp");
 
@@ -163,6 +167,31 @@ export function mcpRequestOrigin(req: IncomingMessage, trustedProxies: readonly 
   }
 }
 
+/**
+ * What the budgets count a principal by, and how the logs name it (an id,
+ * never a secret). `starterSessionKey` is the chat its `manager_respond`
+ * reaches, for the per-starter cap: a harness session's starter, or a seat's
+ * holder, so every harness one session started, here or on a machine, shares it.
+ */
+function callerOf(principal: McpPrincipal): { budgetId: string; who: string; starterSessionKey?: string } {
+  switch (principal.kind) {
+    case "key":
+      return { budgetId: principal.key.id, who: `key=${principal.key.id}` };
+    case "harness-session":
+      return {
+        budgetId: principal.session.sessionKey,
+        who: `credential=${principal.session.credentialId}`,
+        starterSessionKey: principal.session.starterSessionKey,
+      };
+    case "seat":
+      return {
+        budgetId: principal.seat.keyId,
+        who: `seat=${principal.seat.keyId}`,
+        starterSessionKey: principal.seat.holderSessionKey,
+      };
+  }
+}
+
 function declaredBodyBytes(req: IncomingMessage): number | null {
   const raw = req.headers["content-length"];
   const parsed = typeof raw === "string" ? Number.parseInt(raw, 10) : Number.NaN;
@@ -175,8 +204,9 @@ function declaredBodyBytes(req: IncomingMessage): number | null {
  * own refusals, as the A2A and webhook routes do.
  *
  * In order, and each before anything costs more: POST only (405); an `ek_`
- * key with an MCP scope and a contact, or the `eh_` credential of a harness
- * session Player One started (`harness-session/`), or one identical 401
+ * key with an MCP scope and a contact, a live machine seat's `ek_` key from
+ * any host (`authenticateKey`), or the `eh_` credential of a harness session
+ * Player One started from this machine (`harness-session/`), or one identical 401
  * whatever was wrong with it, failures counted per address; the caller's
  * request budget (429); the body cap (413); the per-tool caps (429). Only
  * then is the MCP half loaded (`server.runtime.ts`), on the first request
@@ -201,10 +231,9 @@ export async function handleMcpHttpRequest(
   if (!principal) {
     return true;
   }
-  // The budgets are the caller's: a key's id, or the harness session's key,
-  // which outlives each credential minted for it.
-  const budgetId = principal.kind === "key" ? principal.key.id : principal.session.sessionKey;
-  const who = principal.kind === "key" ? `key=${principal.key.id}` : `credential=${principal.session.credentialId}`;
+  // The budgets are the caller's: a key's id (a seat key's too), or the
+  // harness session's key, which outlives each credential minted for it.
+  const { budgetId, who, starterSessionKey } = callerOf(principal);
 
   const requestBudget = spend(mcpLimiters().requests, budgetId, REQUEST_SCOPE);
   if (!requestBudget.allowed) {
@@ -257,13 +286,9 @@ export async function handleMcpHttpRequest(
     }
     // Each report starts a turn in the starter's chat, so every harness
     // session one starter runs shares a budget too.
-    if (principal.kind === "harness-session" && tool === "manager_respond") {
+    if (starterSessionKey !== undefined && tool === "manager_respond") {
       const starterCap = MCP_BUDGET.managerRespondPerStarter;
-      const starterBudget = spend(
-        toolLimiter(STARTER_SCOPE, starterCap),
-        principal.session.starterSessionKey,
-        STARTER_SCOPE,
-      );
+      const starterBudget = spend(toolLimiter(STARTER_SCOPE, starterCap), starterSessionKey, STARTER_SCOPE);
       if (!starterBudget.allowed) {
         log.info(
           `evt=mcp_tool_budget_spent ${who} tool=${tool} per=starter retryAfterMs=${starterBudget.retryAfterMs}`,
@@ -291,22 +316,81 @@ export async function handleMcpHttpRequest(
 
 type GatewayNetwork = ReturnType<typeof gatewayNetworkConfig>;
 
-/** A harness key, or null once the refusal has been answered. */
+/**
+ * The scopes an `ek_` key on `/mcp` may hold: any MCP scope, or `completions`,
+ * which is a seat key's one scope. Which keys of them are served is
+ * `mcpKeyKind`'s, so a `completions` key that is not a machine seat's is
+ * refused, and counted, exactly as before.
+ */
+const MCP_ROUTE_SCOPES: readonly ApiKeyScope[] = [...MCP_SCOPES, "completions"];
+
+/**
+ * What a resolved key is to `/mcp`, from its own rows and nothing in the
+ * request: a machine seat's key (its `seat_keys` row, read once here), an MCP
+ * key (not a seat key, holding an MCP scope), or neither. A gateway-made
+ * `harness:` seat's key is neither: its session has the `eh_` credential. A
+ * storage fault refuses.
+ *
+ * A seat key reaches here only once the seat-key gate let it authenticate
+ * (`resolveApiKeyByToken` asks `seat-keys/gate.ts` for every seat key), so an
+ * ended seat's key never does: it is refused by the store, and its 401 is not
+ * counted as a guess (`isKnownSeatKeyToken`, `authorizeHttpGatewayConnect`).
+ */
+function mcpKeyKind(
+  keyId: string,
+  record: ApiKeyRecord,
+): { kind: "seat"; seat: McpSeatPrincipal } | { kind: "key" } | { kind: "refused" } {
+  let row: SeatKeyRow | undefined;
+  try {
+    row = readSeatKeyRow(keyId);
+  } catch {
+    return { kind: "refused" };
+  }
+  if (row) {
+    const seat = seatPrincipalOf(row);
+    return seat ? { kind: "seat", seat } : { kind: "refused" };
+  }
+  return record.scopes.some(isMcpScope) ? { kind: "key" } : { kind: "refused" };
+}
+
+/**
+ * A harness key or a machine seat's key, or null once the refusal has been
+ * answered.
+ *
+ * A SEAT KEY IS TAKEN FROM ANY HOST. It is a bearer `ek_` key made for a
+ * harness on another machine, a paired computer or a server, and it travels
+ * over TLS like every `ek_` key; unlike the `eh_` credential it was never
+ * meant to stay on this machine. What it opens is the session tools and
+ * nothing else (`server.runtime.ts`), for its holder, while its seat stands.
+ */
 async function authenticateKey(
   req: IncomingMessage,
   res: ServerResponse,
   token: string | undefined,
   network: GatewayNetwork,
 ): Promise<McpPrincipal | null> {
+  // Written by the key check's callback below, for the key it accepted.
+  const accepted: { seat?: McpSeatPrincipal } = {};
   const auth = await authorizeHttpGatewayConnect({
     connectAuth: token ? { token, password: token } : null,
     req,
     ...network,
     rateLimiter: mcpLimiters().failedAuth,
-    requiredApiKeyScope: MCP_SCOPES,
+    requiredApiKeyScope: MCP_ROUTE_SCOPES,
+    // Refused here, before the limiter's reset, so a key that is neither counts as a failed guess, as it always did.
+    acceptApiKey: (keyId, record) => {
+      const verdict = mcpKeyKind(keyId, record);
+      accepted.seat = verdict.kind === "seat" ? verdict.seat : undefined;
+      return verdict.kind !== "refused";
+    },
     allowGatewayAuth: false,
   });
-  if (!auth.ok || !auth.apiKey || !isHarnessKey(auth.apiKey)) {
+  const seat = accepted.seat;
+  if (auth.ok && auth.apiKey && seat && seat.keyId === auth.apiKey.id) {
+    return { kind: "seat", seat };
+  }
+  // A seat principal for any other key than the one accepted is never an MCP key: refused.
+  if (!auth.ok || !auth.apiKey || seat || !isHarnessKey(auth.apiKey)) {
     // One answer for a missing, unknown, revoked, expired or non-MCP key, so
     // the response says nothing about which it was.
     if (auth.rateLimited) {
