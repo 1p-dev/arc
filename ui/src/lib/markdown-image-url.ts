@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useSignedWorkspaceFile } from "@/components/assistant-ui/thread/workspace-file-url";
+import { useSignedWorkspaceFile } from "@/lib/workspace-file-url";
 import type { MarkdownAssets } from "@/components/markdown/assets-context";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 

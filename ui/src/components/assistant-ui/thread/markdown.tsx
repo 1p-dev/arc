@@ -38,7 +38,7 @@ import { workspaceLinkIcon, workspaceLinkRoute } from "@/lib/workspace-link-kind
 import { isHostedSitePath, sitePathOf, workspaceFileTargetOf } from "@/lib/site-link";
 import { chatEmbedSandbox } from "@/lib/chat-embed-sandbox";
 import { useMarkdownImageUrl } from "@/lib/markdown-image-url";
-import { useSignedWorkspaceFile } from "./workspace-file-url";
+import { useSignedWorkspaceFile } from "@/lib/workspace-file-url";
 
 const mediaSanitizeSchema = {
   ...defaultSchema,
