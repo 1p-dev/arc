@@ -29,6 +29,6 @@ export function repositorySaveSystem(space: { kind?: string; repository?: Reposi
     id: `repository:${name}${branch ? `@${branch}` : ""}`,
     name: `the ${name} repository's engram`,
     outside: true,
-    how: `Load the \`${REPOSITORY_MEMORY_SKILL}\` skill and follow it: in your own checkout of ${name}, file the note in the repository's engram folder, commit only paths inside it, then rebase and push to ${target}, never forced. With no checkout of it, hand the note to a harness that has one, or tell the operator.`,
+    how: `Load the \`${REPOSITORY_MEMORY_SKILL}\` skill and follow it: in your own checkout of ${name}, file the note in the repository's engram folder, commit only paths inside it, then rebase and push to ${target}, never forced. With no checkout of it, file the note to its engram inbox through a harness that has one, or tell the operator.`,
   };
 }

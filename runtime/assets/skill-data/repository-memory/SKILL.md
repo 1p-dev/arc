@@ -16,7 +16,7 @@ A repository space is a git repository's own memory, its engram folder, which a 
 
 ## Who writes
 
-A writer needs a checkout of the repository and the right to push to it. A coding harness usually has both, so it writes. An agent without a checkout does not clone one to save a note: it hands the note, whole, to a harness connected to this instance that has one (in the harness's chat), or tells the operator what it would have saved and where. Who may push is the repository's own rule, never this instance's.
+A writer needs a checkout of the repository and the right to push to it. A coding harness usually has both, so it writes. An agent without a checkout does not clone one to save a note: it files the note to the repository's engram inbox through a harness connected to this instance that has a checkout (the note whole, in the harness's chat), or tells the operator what it would have saved and where. Who may push is the repository's own rule, never this instance's.
 
 ## The repository's rules come first
 
