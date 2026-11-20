@@ -115,11 +115,12 @@ export function AgentMemoryAccess({ agentId }: { agentId: string }) {
   const showProject = projectsUnavailable || concreteProjectReady;
   // Every space the agent reaches in this view, each once: a space reached two
   // ways (global and also named) is still one space.
+  // By registry id: a project row's id is the space's memory_id.
   const reachable = new Set<string>([
-    ...(primary ? [primary.slug] : []),
-    ...globalMemories.map((memory) => memory.slug),
+    ...(primary ? [primary.memory_id] : []),
+    ...globalMemories.map((memory) => memory.memory_id),
     ...(concreteProjectReady ? projectMemories.map((memory) => memory.id) : []),
-    ...legacyDirect.map(({ system }) => system.slug),
+    ...legacyDirect.map(({ system }) => system.memory_id),
   ]).size;
 
   return (

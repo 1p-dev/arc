@@ -236,7 +236,7 @@ describe("effective Memory Space access", () => {
       w: false,
       s: true,
     });
-    policies.set("shared", policy({ projectLinked: true, projectWrite: true }));
+    policies.set("shared-memory-id", policy({ projectLinked: true, projectWrite: true }));
     expect(accessCheck(row, "project-agent", policies).w).toBe(true);
   });
 

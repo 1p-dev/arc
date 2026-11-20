@@ -114,7 +114,13 @@ function ConnectMemoryForm({
     setBusy(true);
     setError(null);
     try {
-      const request = { projects: chosen, everyProject, access: effectiveAccess };
+      // Choosing use and update in every project here is the operator's own yes to it (the attach path asks for one).
+      const request = {
+        projects: chosen,
+        everyProject,
+        access: effectiveAccess,
+        ...(everyProject && effectiveAccess === "update" ? { confirmGlobalWrite: true } : {}),
+      };
       const answer = memory
         ? await memoryAccountsApi.updateConnection(gateway, { source: memory.sourceId, ...request })
         : await memoryAccountsApi.connect(gateway, {

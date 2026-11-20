@@ -28,6 +28,8 @@ export interface AccessJson {
 
 export interface MemorySystemRow {
   slug: string;
+  /** The space's registry id: the id its project links, every-project link and search settings name it by. */
+  memory_id: string;
   workspace_path: string;
   system_root: string;
   audience: Audience;

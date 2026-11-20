@@ -9,7 +9,8 @@ export function memorySystemMatchesProject(
   projectId: string,
 ): boolean {
   return projectResourceMatchesProject({
-    resourceId: system.slug,
+    // Project links name a memory space by its registry id, its memory_id.
+    resourceId: system.memory_id,
     resourceMembership: memoryMembership,
     ownerAgentId: system.space_kind === "agent" ? system.owner_agent_id : null,
     agentMembership,

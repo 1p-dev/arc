@@ -85,6 +85,8 @@ export function MemorySpacesStep({
           projects: pick.projects,
           everyProject: pick.everyProject,
           access: pick.access,
+          // Ticking use and update in every project is the operator's own yes to it.
+          ...(pick.everyProject && pick.access === "update" ? { confirmGlobalWrite: true } : {}),
         });
         setOutcomes((all) => ({ ...all, [space.id]: { state: "connected" } }));
       } catch (error) {

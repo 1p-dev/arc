@@ -85,6 +85,9 @@ export type MemoryProviderChoice = AccountFacts & {
 };
 
 export type ConnectedMemory = AccountFacts & {
+  /** The space's registry id, the id its project links name it by. */
+  id: string;
+  /** Its provider's index record; the memory accounts' calls take this or the registry id. */
   sourceId: string;
   ref: string;
   name: string;
@@ -190,11 +193,26 @@ export const memoryAccountsApi = {
     call<{ spaces: AccountSpace[] }>(gateway, "memory_accounts.spaces", { id }),
   connect: (
     gateway: GatewayClient,
-    request: { account: string; space: string; title?: string; projects: string[]; everyProject: boolean; access: MemoryAccess },
+    request: {
+      account: string;
+      space: string;
+      title?: string;
+      projects: string[];
+      everyProject: boolean;
+      access: MemoryAccess;
+      /** The operator's yes to use and update in every project, where every agent can then save to it. */
+      confirmGlobalWrite?: boolean;
+    },
   ) => call<{ memory: ConnectedMemory }>(gateway, "memory_accounts.connect", request),
   updateConnection: (
     gateway: GatewayClient,
-    request: { source: string; projects?: string[]; everyProject?: boolean; access?: MemoryAccess },
+    request: {
+      source: string;
+      projects?: string[];
+      everyProject?: boolean;
+      access?: MemoryAccess;
+      confirmGlobalWrite?: boolean;
+    },
   ) => call<{ memory: ConnectedMemory }>(gateway, "memory_accounts.update_connection", request),
   disconnect: (gateway: GatewayClient, source: string) =>
     call<{ disconnected: string }>(gateway, "memory_accounts.disconnect", { source }),

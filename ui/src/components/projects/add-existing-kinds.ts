@@ -58,7 +58,8 @@ export function memorySpacesKind(systems: readonly MemorySystemRow[]): ExistingK
       return {
         unread: [...new Set([...memory.unread, ...agents.unread])],
         items: systems.map((system) => ({
-          id: system.slug,
+          // A project link names a memory space by its registry id, its memory_id.
+          id: system.memory_id,
           name: system.title || system.slug,
           projectIds: projectsWhere(projects, read, (projectId) =>
             memorySystemMatchesProject(system, memory.byProject.get(projectId) ?? null, agents.byProject.get(projectId) ?? null, projectId)),

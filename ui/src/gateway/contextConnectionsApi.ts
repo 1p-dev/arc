@@ -92,7 +92,12 @@ export type ContextConnectionAgentItem = {
 
 export type ContextConnectionMemoryItem = {
   entityType: "memory";
+  /** The space's registry id: the id bulk_update, entity_projects and inheritance_update take for it. */
   id: string;
+  /** Made on the instance, or connected from a memory account. */
+  kind?: "instance" | "connected";
+  /** The instance's own space's slug, which its page and `memory_systems.*` take. */
+  slug?: string;
   name: string;
   description: string | null;
   audience: string;

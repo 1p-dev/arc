@@ -2370,7 +2370,7 @@ function MemoryDetailContent({
           <TabsContent value="projects">
             <EntityProjectsTab
               entityType="memory"
-              entityId={detail.slug}
+              entityId={detail.memory_id}
               entityLabel="this memory"
               ownerAgentId={detail.owner_agent_id}
             />
