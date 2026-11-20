@@ -23,6 +23,7 @@ import type { AccessEffect } from "../access-control/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { SystemSeverity } from "../sessions/system-entry.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import { accessRequestCanBill } from "./provider-key.js";
 import type { VaultAccessRequest, VaultActorRef } from "./types.js";
 
@@ -68,6 +69,13 @@ export type VaultApprovalEntryData = {
    * it runs, can read it. The harness is `recipientLabel`'s id.
    */
   delivery?: "file";
+  /**
+   * Set when the recipient is a flow's webhook: the webhook, not the agent that
+   * asked, gets `use` of the item, and all it does with it is check that each
+   * delivery is signed. The card names the webhook as the recipient; the
+   * project is `recipientLabel`'s.
+   */
+  flowWebhook?: { flow: string; trigger: string };
 };
 
 function bounded(value: string | undefined, limit: number): string | undefined {
@@ -96,6 +104,16 @@ export function vaultReviewPath(requestId: string): string {
   return `/manage/vault?request=${encodeURIComponent(requestId)}`;
 }
 
+function flowWebhookOf(target: VaultActorRef): VaultApprovalEntryData["flowWebhook"] {
+  const webhook = target.principalType === "integration" ? parseFlowWebhookPrincipalId(target.principalId) : null;
+  return webhook
+    ? {
+        flow: bounded(webhook.flowName, MAX_LABEL) ?? webhook.flowName,
+        trigger: bounded(webhook.trigger, MAX_LABEL) ?? webhook.trigger,
+      }
+    : undefined;
+}
+
 export function buildVaultApprovalEntryData(params: {
   event: "requested" | "resolved";
   request: VaultAccessRequest;
@@ -106,6 +124,7 @@ export function buildVaultApprovalEntryData(params: {
   itemIsProviderKey?: boolean;
 }): VaultApprovalEntryData {
   const { request } = params;
+  const flowWebhook = flowWebhookOf(request.target);
   return {
     source: "vault-approval",
     event: params.event,
@@ -120,6 +139,7 @@ export function buildVaultApprovalEntryData(params: {
     ...(bounded(request.reason, MAX_REASON) ? { reason: bounded(request.reason, MAX_REASON) } : {}),
     reviewPath: vaultReviewPath(request.id),
     ...(request.target.principalType === "harness" ? { delivery: "file" as const } : {}),
+    ...(flowWebhook ? { flowWebhook } : {}),
     ...(params.event === "requested" ? { expiresAtMs: request.expiresAt } : {}),
     ...(params.event === "requested" && accessRequestCanBill(request, params.itemIsProviderKey === true)
       ? { canBill: true as const }
@@ -168,6 +188,9 @@ function entryText(data: VaultApprovalEntryData): string {
   if (data.delivery === "file") {
     return fileEntryText(data, item);
   }
+  if (data.flowWebhook) {
+    return flowWebhookEntryText(data, data.flowWebhook, item);
+  }
   if (data.event === "requested") {
     const verb = data.effect === "deny" ? "Vault block requested" : "Vault access requested";
     return [`${verb} for ${data.recipientLabel} (${data.actions.join(", ")}).`, item, VAULT_REQUEST_PENDING_TEXT].join(
@@ -209,6 +232,38 @@ function fileEntryText(data: VaultApprovalEntryData, item: string): string {
     `A Vault file was approved for ${data.recipientLabel}.`,
     item,
     "The grant is live and it is the harness's, not yours: you never receive the key. Name this item in the keys of the teammate start that starts the harness, and it reads the key from a file whose path its first prompt names. Requesting access to this item again would be a no-op.",
+  ].join("\n");
+}
+
+/**
+ * What the model reads about a flow webhook's grant. The grant is the
+ * webhook's: the agent that asked cannot use the item itself, so the approval
+ * says the webhook is ready rather than "use the item". Scoped to this request.
+ */
+function flowWebhookEntryText(
+  data: VaultApprovalEntryData,
+  webhook: NonNullable<VaultApprovalEntryData["flowWebhook"]>,
+  item: string,
+): string {
+  const recipient = `the webhook ${JSON.stringify(webhook.trigger)} of the flow ${JSON.stringify(webhook.flow)}`;
+  if (data.event === "requested") {
+    return [
+      `Vault access requested for ${recipient}, to verify its signed deliveries with the item.`,
+      item,
+      VAULT_REQUEST_PENDING_TEXT,
+    ].join("\n");
+  }
+  if (data.decision === "deny") {
+    return [
+      `The operator did NOT approve ${recipient} verifying with this item, so its signed deliveries are still refused.`,
+      item,
+      "Tell the operator plainly what you cannot do now, and continue with an alternative if you already have one. Do not re-raise this same request for this item unless you have new information or a new instruction.",
+    ].join("\n");
+  }
+  return [
+    `The operator approved ${recipient}: it now verifies its signed deliveries with this item.`,
+    item,
+    "The grant is the webhook's, not yours: you cannot use the item yourself. Tell the operator the webhook is ready, and finish the work that waited for it. Requesting this grant again would be a no-op.",
   ].join("\n");
 }
 

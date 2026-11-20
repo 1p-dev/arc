@@ -87,6 +87,7 @@ import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import {
   VAULT_BILL_NOTE_LEAD,
   VAULT_BILL_NOTE_REST,
+  VAULT_WEBHOOK_NOTE,
   vaultHarnessFileLabel,
   vaultHarnessFileNote,
 } from "@/lib/vaultBillNote";
@@ -920,6 +921,30 @@ type SystemNoticeMeta = {
  * honestly, and a block request is a revocation, so both get Details and the
  * review link with no inline decision.
  */
+/** One piece of the card's question: `bold` for what a person scans for, `name` for text an agent chose. */
+type ApprovalHeadlinePart = { text: string; bold: boolean; name?: boolean };
+
+/**
+ * A name an agent chose, such as a flow's or a trigger's, shown as a chip of its
+ * own and never inside quotation marks. Quotes only mark where a name ends if
+ * the name cannot hold one, and an agent writes the flow, so a name holding a
+ * closing quote could finish the card's sentence and start one of its own. In a
+ * chip every character stays literal and the whole name stays visibly inside it;
+ * `dir` and `unicode-bidi` keep a direction override in the name from reaching
+ * the text around it.
+ */
+function AgentChosenName({ children }: { children: string }) {
+  return (
+    <code
+      dir="ltr"
+      data-vault-approval-name
+      className="break-all rounded bg-muted px-1 py-0.5 font-mono text-[0.92em] font-medium [unicode-bidi:isolate]"
+    >
+      {children}
+    </code>
+  );
+}
+
 function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const gateway = useGateway();
   const text = (key: string): string =>
@@ -936,6 +961,15 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const canBill = system.data?.canBill === true;
   // A request whose recipient is a coding harness asks for a file it reads.
   const isFile = text("delivery") === "file";
+  // A request whose recipient is a flow's webhook: the webhook gets the item,
+  // only to check signatures, and the agent that asked does not.
+  const webhookData = system.data?.flowWebhook;
+  const flowWebhook =
+    webhookData && typeof webhookData === "object" &&
+    typeof (webhookData as { flow?: unknown }).flow === "string" &&
+    typeof (webhookData as { trigger?: unknown }).trigger === "string"
+      ? (webhookData as { flow: string; trigger: string })
+      : undefined;
   const actions = Array.isArray(system.data?.actions)
     ? (system.data.actions as unknown[]).filter((a): a is string => typeof a === "string")
     : [];
@@ -1002,8 +1036,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const canDecideInline =
     event === "requested" && state === "idle" && effect === "allow" && itemKind !== "browser-site";
   const settled = state === "approved" || state === "denied";
+  // A webhook only checks signatures with the key, so it never bills, whatever
+  // an entry says.
   const showsBillingNote =
     canBill &&
+    !flowWebhook &&
     event === "requested" &&
     effect === "allow" &&
     actions.includes("use") &&
@@ -1019,7 +1056,29 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   // sentence together is not. `b` marks a segment as one of the former.
   const b = (value: string) => ({ text: value, bold: true });
   const p = (value: string) => ({ text: value, bold: false });
-  const fileHeadline: Array<{ text: string; bold: boolean }> =
+  // `n` marks text an agent chose, which the card shows as a chip (`AgentChosenName`).
+  const n = (value: string) => ({ text: value, bold: false, name: true });
+  // "the webhook github-pr of the flow gh-pr-events in project Site": the
+  // recipient the operator is granting, named the way the flow names it, with
+  // the two names set apart as chips.
+  const webhookName: ApprovalHeadlinePart[] = flowWebhook
+    ? [
+        p("the webhook "),
+        n(flowWebhook.trigger),
+        p(" of the flow "),
+        n(flowWebhook.flow),
+        ...(askedProject ? [p(" in project "), b(askedProject)] : []),
+      ]
+    : [];
+  const webhookHeadline: ApprovalHeadlinePart[] =
+    state === "approved"
+      ? [b("Approved:"), p(" "), ...webhookName, p(" can verify signed deliveries with "), b(itemName)]
+      : state === "denied"
+        ? [b("Denied:"), p(" "), ...webhookName, p(" cannot verify with "), b(itemName)]
+        : state === "expired"
+          ? [b("Expired:"), p(" "), ...webhookName, p(" never got "), b(itemName)]
+          : [b(who), p(" asks to let "), ...webhookName, p(" verify signed deliveries with "), b(itemName)];
+  const fileHeadline: ApprovalHeadlinePart[] =
     state === "approved"
       ? [b("Approved:"), p(" "), b(fileFor), p(": "), b(itemName)]
       : state === "denied"
@@ -1027,9 +1086,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         : state === "expired"
           ? [b("Expired:"), p(" "), b(fileFor), p(" was never given: "), b(itemName)]
           : [b(who), p(" asks for "), b(fileFor), p(": "), b(itemName)];
-  const headline: Array<{ text: string; bold: boolean }> = isFile
+  const headline: ApprovalHeadlinePart[] = isFile
     ? fileHeadline
-    : state === "approved"
+    : flowWebhook
+      ? webhookHeadline
+      : state === "approved"
       ? [b("Approved:"), p(" "), b(who), p(` can ${grants} `), b(itemName)]
       : state === "denied"
         ? [b("Denied:"), p(" "), b(who), p(" cannot use "), b(itemName)]
@@ -1045,9 +1106,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   // the card shows.
   const showsFileNote =
     isFile && event === "requested" && effect === "allow" && (state === "idle" || state === "running");
+  const showsWebhookNote =
+    Boolean(flowWebhook) && event === "requested" && effect === "allow" && (state === "idle" || state === "running");
   const subline =
     state === "idle" && event === "requested"
-      ? isFile
+      ? isFile || flowWebhook
         ? ""
         : `Requests ${grants} on ${itemName}${askedProject ? ` in ${askedProject}` : ""}`
       : settled
@@ -1056,14 +1119,33 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
           : "The agent was told."
         : "";
 
-  const details: Array<[string, string]> = [
+  const details: Array<[string, ReactNode]> = [
     ["Item", itemKind ? `${itemName} (${itemKind})` : itemName],
     ["Requested by", requester.id || "unknown"],
-    ["Access for", isFile ? `${harnessName} (coding harness)` : recipient.id || "unknown"],
-    ...(askedProject ? ([["Project", askedProject]] as Array<[string, string]>) : []),
-    ["Permissions", isFile ? "A file, for as long as the harness's session lasts" : grants],
-    ...(effect === "deny" ? ([["Effect", "block"]] as Array<[string, string]>) : []),
-    ...(reason ? ([["Reason", reason]] as Array<[string, string]>) : []),
+    [
+      "Access for",
+      isFile
+        ? `${harnessName} (coding harness)`
+        : flowWebhook
+          ? (
+              <>
+                The webhook <AgentChosenName>{flowWebhook.trigger}</AgentChosenName> of the flow{" "}
+                <AgentChosenName>{flowWebhook.flow}</AgentChosenName>
+              </>
+            )
+          : recipient.id || "unknown",
+    ],
+    ...(askedProject ? ([["Project", askedProject]] as Array<[string, ReactNode]>) : []),
+    [
+      "Permissions",
+      isFile
+        ? "A file, for as long as the harness's session lasts"
+        : flowWebhook
+          ? "Verify signed deliveries (use)"
+          : grants,
+    ],
+    ...(effect === "deny" ? ([["Effect", "block"]] as Array<[string, ReactNode]>) : []),
+    ...(reason ? ([["Reason", reason]] as Array<[string, ReactNode]>) : []),
   ];
 
   const settledBadly = state === "denied" || state === "expired" || state === "error";
@@ -1088,11 +1170,15 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
           className="leading-snug text-foreground"
           data-vault-approval-headline
         >
-          {headline.map((part, index) => (
-            <span key={index} className={part.bold ? "font-semibold" : undefined}>
-              {part.text}
-            </span>
-          ))}
+          {headline.map((part, index) =>
+            part.name ? (
+              <AgentChosenName key={index}>{part.text}</AgentChosenName>
+            ) : (
+              <span key={index} className={part.bold ? "font-semibold" : undefined}>
+                {part.text}
+              </span>
+            ),
+          )}
         </p>
         {subline ? (
           <p className="mt-0.5 text-muted-foreground" data-vault-approval-subline>
@@ -1102,6 +1188,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         {showsFileNote ? (
           <p className="mt-0.5 text-muted-foreground" data-vault-approval-file>
             {vaultHarnessFileNote(harnessName)}
+          </p>
+        ) : null}
+        {showsWebhookNote ? (
+          <p className="mt-0.5 text-muted-foreground" data-vault-approval-webhook>
+            {VAULT_WEBHOOK_NOTE}
           </p>
         ) : null}
         {/* A yes to use a provider key lets the agent's own commands spend on

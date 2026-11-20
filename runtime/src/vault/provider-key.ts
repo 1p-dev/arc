@@ -62,13 +62,21 @@ export function isProviderApiKeyItem(metadata: Pick<VaultItemMetadata, "kind" | 
 }
 
 /**
- * Whether approving this request would let the agent's commands bill a provider
- * account: an allow for `use` on a provider API key. A block, and a `discover`
- * or `read` request, spends nothing.
+ * Whether approving this request would let commands bill a provider account: an
+ * allow for `use` on a provider API key. A block, and a `discover` or `read`
+ * request, spends nothing, and neither does a grant to an integration: a flow's
+ * webhook only checks a delivery's signature with the item.
  */
 export function accessRequestCanBill(
-  request: Pick<VaultAccessRequest, "actions" | "effect">,
+  request: Pick<VaultAccessRequest, "actions" | "effect"> & {
+    target: Pick<VaultAccessRequest["target"], "principalType">;
+  },
   itemIsProviderKey: boolean,
 ): boolean {
-  return itemIsProviderKey && request.effect === "allow" && request.actions.includes("use");
+  return (
+    itemIsProviderKey &&
+    request.effect === "allow" &&
+    request.actions.includes("use") &&
+    request.target.principalType !== "integration"
+  );
 }

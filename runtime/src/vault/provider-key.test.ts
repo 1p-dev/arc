@@ -75,18 +75,30 @@ describe("isProviderApiKeyItem", () => {
 });
 
 describe("accessRequestCanBill", () => {
+  const agent = { principalType: "agent" } as const;
+
   it("is true for an allow request that includes use on a provider key", () => {
-    expect(accessRequestCanBill({ actions: ["use"], effect: "allow" }, true)).toBe(true);
-    expect(accessRequestCanBill({ actions: ["discover", "use"], effect: "allow" }, true)).toBe(true);
+    expect(accessRequestCanBill({ actions: ["use"], effect: "allow", target: agent }, true)).toBe(true);
+    expect(accessRequestCanBill({ actions: ["discover", "use"], effect: "allow", target: agent }, true)).toBe(true);
+    // A harness runs commands with the key it reads, so its file can bill too.
+    expect(
+      accessRequestCanBill({ actions: ["use"], effect: "allow", target: { principalType: "harness" } }, true),
+    ).toBe(true);
   });
 
   it("is false for read or discover alone, even on a provider key", () => {
-    expect(accessRequestCanBill({ actions: ["read"], effect: "allow" }, true)).toBe(false);
-    expect(accessRequestCanBill({ actions: ["discover"], effect: "allow" }, true)).toBe(false);
+    expect(accessRequestCanBill({ actions: ["read"], effect: "allow", target: agent }, true)).toBe(false);
+    expect(accessRequestCanBill({ actions: ["discover"], effect: "allow", target: agent }, true)).toBe(false);
   });
 
   it("is false for a block, and for any item that is not a provider key", () => {
-    expect(accessRequestCanBill({ actions: ["use"], effect: "deny" }, true)).toBe(false);
-    expect(accessRequestCanBill({ actions: ["use"], effect: "allow" }, false)).toBe(false);
+    expect(accessRequestCanBill({ actions: ["use"], effect: "deny", target: agent }, true)).toBe(false);
+    expect(accessRequestCanBill({ actions: ["use"], effect: "allow", target: agent }, false)).toBe(false);
+  });
+
+  it("is false for a flow webhook's use of a provider key: it only checks signatures", () => {
+    expect(
+      accessRequestCanBill({ actions: ["use"], effect: "allow", target: { principalType: "integration" } }, true),
+    ).toBe(false);
   });
 });
