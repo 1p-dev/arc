@@ -51,6 +51,18 @@ export type PoolWalkOptions = {
   listed?: readonly string[];
 };
 
+/** How the pool ends a walk that found no account to serve. */
+export type PoolEnd =
+  /** The pool is out until one returns: the endpoint answers 429 with the reset. */
+  | { limit: PoolLimit }
+  /**
+   * Every account still in the walk rests, so the pool would have answered with the first reset, but an account that
+   * refused the request for something that is not a limit is not resting: the pool is not out, and that refusal is the
+   * answer. Only this case. A passing throttle rests nothing, so the pool is not out and the walk's last refusal (the
+   * throttle, which the harness rides out) stays the answer.
+   */
+  | { refusedReady: true };
+
 /** What the endpoint does when a harness's account met a limit and the harness stays on it. */
 export type PoolStay = {
   /** The pool's own answer, when the account rests until a reset its provider stated; otherwise the provider's refusal is relayed. */
@@ -70,11 +82,11 @@ export type HarnessPool = {
   /** An account served the request: the key stays on it, and a session that was waiting is running again. */
   served: (profileId: string | undefined) => Promise<void>;
   /**
-   * The walk ended with no account to serve: the limit to answer, when the pool is out until one returns. `last` is
-   * what the walk's last call came back with: `limit`, `other` (a refusal that is not a limit, relayed as it is), or
-   * `none` when no account was called at all.
+   * The walk ended with no account to serve: how the pool ends it (`PoolEnd`), or undefined when the walk's own last
+   * refusal is the answer. `last` is what the walk's last call came back with: `limit`, `other` (a refusal that is not
+   * a limit, relayed as it is), or `none` when no account was called at all.
    */
-  limitAtEnd: (last: "limit" | "other" | "none") => PoolLimit | undefined;
+  limitAtEnd: (last: "limit" | "other" | "none") => PoolEnd | undefined;
   /** The limit is being answered: the session is waiting for it. */
   announce: (limit: PoolLimit, now: number) => Promise<void>;
 };
@@ -178,19 +190,22 @@ export function openHarnessPool(params: {
         }
         const accounts = now.accounts.filter((account) => !refusedHere.has(account.profileId));
         const own = waits && sticky ? accounts.find((account) => account.profileId === sticky) : undefined;
-        const readyRefused = now.accounts.some(
-          (account) => refusedHere.has(account.profileId) && account.restingUntil === undefined,
-        );
-        const first = readyRefused ? undefined : firstToReturn(accounts);
+        const first = firstToReturn(accounts);
         const limit = own?.restingUntil
           ? limitOf(provider, "account", { until: own.restingUntil, reason: own.reason })
           : first && limitOf(provider, "pool", first);
-        // A rest the runtime only inferred is a guess. With the provider's own refusal in hand, that refusal is the
-        // answer: the harness rides out a throttle inside its turn, as it would have without a pool.
-        if (limit && last === "limit" && !isProviderStatedUsageWindowReason(limit.reason)) {
+        if (!limit) {
           return undefined;
         }
-        return limit;
+        // A rest the runtime only inferred is a guess. With the provider's own refusal in hand, that refusal is the
+        // answer: the harness rides out a throttle inside its turn, as it would have without a pool.
+        if (last === "limit" && !isProviderStatedUsageWindowReason(limit.reason)) {
+          return undefined;
+        }
+        const readyRefused = now.accounts.some(
+          (account) => refusedHere.has(account.profileId) && account.restingUntil === undefined,
+        );
+        return limit.scope === "pool" && readyRefused ? { refusedReady: true } : { limit };
       },
       announce: async (limit, now) => {
         // Only a harness session has the record. And the endpoint answers every retry the harness makes: only a
