@@ -519,6 +519,18 @@ describe("arc skill routes", () => {
     });
   });
 
+  describe("task size", () => {
+    // Frank, 2026-11-20: too much orchestration slows capable models down; give workers good-sized
+    // chunks, and send a follow-up to the worker that already holds the context.
+    it("has a manager err large on task size and follow up with the worker that holds the context", () => {
+      pins(
+        "skill-data/arc-manager",
+        "**Size a task by judgment, and err large.** Models are very capable, and what slows an arc down is the orchestration around them",
+        "Send a follow-up to the worker that did the work, while it still holds the context, rather than briefing a fresh one.",
+      );
+    });
+  });
+
   describe("trimming and scope", () => {
     // The operator, 2026-11-20: a manager's working note grew from 1.7 KB to 8.5 KB in a day, pinned; trimming
     // its pins and tools is a main part of a manager's job, around each compaction, and entries carry a scope.
