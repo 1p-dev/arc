@@ -427,7 +427,7 @@ describe("memory_search", () => {
 
     const plain = await run(harness(), "memory_search", { query: "how do we deploy" });
     expect(searchedProjects.toSorted()).toEqual([OPS_PROJECT_ID, RESEARCH_PROJECT_ID].toSorted());
-    expect(plain.text).toContain(`${ref} (searched only when named`);
+    expect(plain.text).toContain(`Arc (${ref}) (searched only when named`);
 
     searchedProjects = [];
     await run(harness(), "memory_search", { query: "how do we deploy", sources: [ref] });
@@ -478,7 +478,7 @@ describe("memory_search with no space named says which spaces it did not search,
 
     expect(searchedProjects).toEqual([]);
     expect(result.structured?.hits).toEqual([]);
-    expect(result.text).toContain(`${arcRef("ops")}, ${arcRef("research")} (${NO_INDEX}`);
+    expect(result.text).toContain(`ops (${arcRef("ops")}), research (${arcRef("research")}) (${NO_INDEX}`);
   });
 
   it("names them in the ranked answer too", async () => {
@@ -489,7 +489,7 @@ describe("memory_search with no space named says which spaces it did not search,
     });
 
     expect(result.text).toContain("no candidates found");
-    expect(result.text).toContain(`Not searched: ${arcRef("ops")}, ${arcRef("research")} (${NO_INDEX}`);
+    expect(result.text).toContain(`Not searched: ops (${arcRef("ops")}), research (${arcRef("research")}) (${NO_INDEX}`);
   });
 
   it("names a space with no index beside the ones it searched", async () => {
@@ -497,7 +497,7 @@ describe("memory_search with no space named says which spaces it did not search,
     const result = await run(harness(), "memory_search", { query: "pricing" });
 
     expect(searchedProjects).toEqual([RESEARCH_PROJECT_ID]);
-    expect(result.text).toContain(`${arcRef("ops")} (${NO_INDEX}`);
+    expect(result.text).toContain(`ops (${arcRef("ops")}) (${NO_INDEX}`);
   });
 
   it("shows the first few and counts the rest when many spaces have no index", async () => {
@@ -559,7 +559,7 @@ describe("memory_search with no space named says which spaces it did not search,
 
     expect(searchedProjects).not.toContain(REPO_PROJECT_ID);
     expect(result.text).toContain(
-      `fold-community://fold.example.com/${REPO_PROJECT_ID} (only when you pick it: name it in \`sources\` to search it)`,
+      `Billing (fold-community://fold.example.com/${REPO_PROJECT_ID}) (only when you pick it: name it in \`sources\` to search it)`,
     );
   });
 
@@ -572,7 +572,7 @@ describe("memory_search with no space named says which spaces it did not search,
     });
 
     expect(answer.text).toBeUndefined();
-    expect(String(answer.not_searched)).toContain(`${arcRef("ops")} (${NO_INDEX}`);
+    expect(String(answer.not_searched)).toContain(`ops (${arcRef("ops")}) (${NO_INDEX}`);
   });
 
   it("refuses nothing and adds nothing for a space the call named", async () => {
@@ -581,6 +581,56 @@ describe("memory_search with no space named says which spaces it did not search,
 
     expect(searchedProjects).toEqual([RESEARCH_PROJECT_ID]);
     expect(result.text).not.toContain("no search index here");
+  });
+});
+
+// Frank, 2026-11-20, from a live check on an instance with 73 spaces, where
+// every line named a space by `arc://<host>/<uuid>` alone: each space shows
+// its title beside its ref, and the ref stays the thing to copy into `sources`.
+describe("memory_search names each space by its title beside its ref", () => {
+  function title(slug: string, value: string): void {
+    getDb().prepare("UPDATE memory_systems SET title = ? WHERE slug = ?").run(value, slug);
+  }
+
+  function nothingFound(): void {
+    foldSpies.get("search")!.mockImplementation(async (project: string) => {
+      searchedProjects.push(project);
+      return { query: "q", results: [] };
+    });
+  }
+
+  it("on the ranked answer's Searched line", async () => {
+    title("research", "Research notes");
+    title("ops", "Ops runbook");
+    nothingFound();
+    const result = await run(harness(), "memory_search", { query: "pricing", brief: "How seats are priced." });
+
+    const searched = result.text.split("\n").find((line) => line.startsWith("Searched:"));
+    expect(searched).toContain(`Research notes (${arcRef("research")}) 0`);
+    expect(searched).toContain(`Ops runbook (${arcRef("ops")}) 0`);
+  });
+
+  it("on the Not searched and Skipped lines, the ref still taken back by `sources`", async () => {
+    title("ops", "Ops runbook");
+    getDb().prepare("UPDATE memory_systems SET fold_project = NULL, fold_project_id = NULL WHERE slug = 'ops'").run();
+
+    const raw = await run(harness(), "memory_search", { query: "restart order" });
+    const skipped = raw.text.split("\n").find((line) => line.startsWith("Skipped:"));
+    expect(skipped).toContain(`Ops runbook (${arcRef("ops")}) (no search index here`);
+    const ranked = await run(harness(), "memory_search", { query: "restart order", brief: "The restart order." });
+    expect(ranked.text).toContain(`Not searched: Ops runbook (${arcRef("ops")}) (no search index here`);
+
+    searchedProjects = [];
+    await run(harness(), "memory_search", { query: "pricing", sources: [arcRef("research")] });
+    expect(searchedProjects).toEqual([RESEARCH_PROJECT_ID]);
+  });
+
+  it("shows a space with no title of its own by its slug beside its ref", async () => {
+    nothingFound();
+    const result = await run(harness(), "memory_search", { query: "pricing", brief: "How seats are priced." });
+
+    const searched = result.text.split("\n").find((line) => line.startsWith("Searched:"));
+    expect(searched).toContain(`research (${arcRef("research")}) 0`);
   });
 });
 

@@ -293,6 +293,7 @@ export async function connectedSaveMemories(
       {
         space: memory.sourceId,
         ref: memory.ref,
+        title: memory.name,
         description: memory.description,
         system: save,
         everyProject: policy.global,

@@ -108,7 +108,7 @@ save_memory({ target_slug: "<ref or slug>" })    # requires write; returns the s
 save_memory({ skill: "<name>", lesson: "<one-liner>" })   # writes to the skill's NOTES.md (only direct-write route)
 ```
 
-Every memory space has one ref, the name every answer gives it: `arc://<host>/<id>` for this instance's own, `fold-space:<id>` and `fold-community://<host>/<id>` for connected ones. Older names (`fold:<slug>`, a slug) are still taken as input.
+Every memory space has one ref, the name every answer gives it: `arc://<host>/<id>` for this instance's own, `fold-space:<id>` and `fold-community://<host>/<id>` for connected ones. Older names (`fold:<slug>`, a slug) are still taken as input. A list shows a space's title beside its ref, `Ops notes (arc://…)`: a search's `Searched`, `Not searched` and `Skipped` lines, a hit's `[memory space …]` label, and `save_memory({})`'s locations (`Ops notes: \`ops\` arc://…`). Copy the ref (or the slug), never the title, into `sources` or `target_slug`.
 
 A Space's guide says whether search reaches it here. One with no search index is **not searchable yet**: a note saved there is kept, and found only once an index is attached (its Memories page, Connect search, or `memory_system_attach_fold`). Say so when you save there.
 

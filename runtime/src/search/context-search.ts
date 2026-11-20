@@ -617,6 +617,7 @@ export async function handleSearchWithHits(
     workspaceHeaders,
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
     spaceRefs: refsByFoldSlug(foldSources, fan.sourceRefs),
+    spaceLabels: fan.spaceLabels,
     ...(callerPolicy.kind === "operator"
       ? {
           trimmedAdvice:
@@ -639,6 +640,12 @@ export async function handleSearchWithHits(
     text,
     hits: collectHits(results, hasQuery2),
     unsearchedSourceIds,
-    notSearched: notSearchedNote({ buckets, skipped, trimmedSources, sourceRefs: fan.sourceRefs }),
+    notSearched: notSearchedNote({
+      buckets,
+      skipped,
+      trimmedSources,
+      sourceRefs: fan.sourceRefs,
+      spaceLabels: fan.spaceLabels,
+    }),
   };
 }

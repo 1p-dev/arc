@@ -36,6 +36,8 @@ export type SaveLocation = {
   space: string;
   /** The space's ref (`canon/memory-space-ref.ts`), the name every output gives it; absent when it has none here. */
   ref?: string;
+  /** The space's title, shown beside its name (`memory-space-registry/space-label.ts`); absent when it has none. */
+  title?: string;
   /** The space's own summary: what it holds. Empty when it has none. */
   description: string;
   /** When to use it, and why it is offered to this agent now. */
@@ -62,6 +64,8 @@ export type RouteFacts = {
   systemOf: (space: MemorySystemRow) => SaveSystem;
   /** A space's ref, by its slug; absent for one with none here. */
   refOf?: (space: MemorySystemRow) => string | null;
+  /** A space's title as every output gives it (`memory-space-registry/card.ts`); its row's own when absent. */
+  titleOf?: (space: MemorySystemRow) => string;
   /** A space's description as every output gives it (`memory-space-registry/card.ts`), by its slug. */
   descriptionOf?: (space: MemorySystemRow) => string;
   /** Memories connected from a memory account that the caller's project uses
@@ -76,6 +80,8 @@ export type RouteMemory = {
   space: string;
   /** Its ref, the name every output gives it. */
   ref?: string;
+  /** Its title, shown beside its ref. */
+  title?: string;
   /** What it holds. */
   description: string;
   system: SaveSystem;

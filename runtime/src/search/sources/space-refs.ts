@@ -11,6 +11,7 @@ import type { ContextSource, ContextSourceResourceSnapshot } from "../../context
 import { INSTANCE_SPACE_PROVIDER_ID } from "../../memory-providers/space-providers.js";
 import { memorySpaceRef } from "../../memory-space-registry/ref.js";
 import { listConnectedMemorySpaces, listMemorySpaces } from "../../memory-space-registry/registry.js";
+import { spaceLabel } from "../../memory-space-registry/space-label.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
 import { foldSourceSlug } from "../context-search-providers.js";
 
@@ -76,6 +77,31 @@ export function withSpaceRefs(
     shown.set(sourceId, ref);
   }
   return shown;
+}
+
+/**
+ * Each memory space's ref with the label a list shows it by, its title beside
+ * the ref (`space-label.ts`), from the search's own snapshot: the Searched,
+ * Not searched and Skipped lines and a hit's label read it. A space shown by
+ * its source's tag (no ref here) keeps the tag, which its rows already pair
+ * with its slug; one whose title adds nothing to its ref is left out.
+ */
+export function spaceLabelsOf(
+  snapshot: Pick<ContextSourceResourceSnapshot, "memories">,
+  sourceRefs: ReadonlyMap<string, string>,
+): Map<string, string> {
+  const labels = new Map<string, string>();
+  for (const binding of snapshot.memories) {
+    const ref = sourceRefs.get(binding.sourceId);
+    if (!ref || !isSpaceRef(ref) || labels.has(ref)) {
+      continue;
+    }
+    const label = spaceLabel(ref, binding.title);
+    if (label !== ref) {
+      labels.set(ref, label);
+    }
+  }
+  return labels;
 }
 
 /**

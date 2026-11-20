@@ -15,6 +15,7 @@
 
 import type { HelperAttempt, HelperChoice } from "../agents/routing/helper-model.js";
 import { fromFoldPath } from "../canon/paths.js";
+import { labelledName } from "../memory-space-registry/space-label.js";
 import { PUBLIC_CHATS_PARAM, UNTRUSTED_CHAT_NOTICE } from "../sessions/public-chat.js";
 import {
   applyCatalogueGates,
@@ -343,7 +344,10 @@ export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]
   return searchedNote({
     fold: fan.foldSources
       .filter((source) => ran(source.id))
-      .map((source) => ({ id: fan.sourceRefs.get(source.id) ?? source.id, shown: counts.get(source.id) ?? 0 })),
+      .map((source) => ({
+        id: labelledName(fan.sourceRefs.get(source.id) ?? source.id, fan.spaceLabels),
+        shown: counts.get(source.id) ?? 0,
+      })),
     ...(ran("fts5")
       ? { fullText: counts.get("full-text") ?? 0, ...(fan.chatsProject ? { chatsProject: fan.chatsProject } : {}) }
       : {}),
@@ -354,10 +358,12 @@ export function searchedNoteOf(fan: FanOutRan, shown: readonly RankedCandidate[]
 /**
  * What the fan-out could not search, on one line. Sources skipped for the
  * same reason share it: `fold:a, fold:b (no natural-language query -- ...)`
- * rather than the reason once per source.
+ * rather than the reason once per source. A memory space shows with its title
+ * beside its ref (`spaceLabels`), after the grouping, which reads the refs.
  */
 export function notSearchedNote(
-  fan: Pick<FanOutRan, "buckets" | "skipped" | "trimmedSources"> & Partial<Pick<FanOutRan, "sourceRefs">>,
+  fan: Pick<FanOutRan, "buckets" | "skipped" | "trimmedSources"> &
+    Partial<Pick<FanOutRan, "sourceRefs" | "spaceLabels">>,
 ): string | null {
   const items = [
     ...new Set([
@@ -376,7 +382,10 @@ export function notSearchedNote(
       grouped.push(match ? { names: [match[1]], reason: match[2] } : { names: [item] });
     }
   }
-  const parts = grouped.map(({ names, reason }) => (reason ? `${namesWithMore(names)} (${reason})` : names[0]));
+  const label = (name: string) => labelledName(name, fan.spaceLabels);
+  const parts = grouped.map(({ names, reason }) =>
+    reason ? `${namesWithMore(names.map(label))} (${reason})` : label(names[0]),
+  );
   return parts.length > 0 ? `Not searched: ${parts.join("; ")}` : null;
 }
 
@@ -414,7 +423,7 @@ export function memorySpaceTag(candidate: Candidate, fan: FanOutRan, agentId: st
   if (provenance.audience === "internal" && provenance.owners.includes(agentId)) {
     return "";
   }
-  return ` [memory space ${ref ?? provenance.slug}, ${provenance.audience}]`;
+  return ` [memory space ${ref ? labelledName(ref, fan.spaceLabels) : provenance.slug}, ${provenance.audience}]`;
 }
 
 export async function handleRankedSearch(

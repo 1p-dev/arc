@@ -20,18 +20,15 @@
 
 import type { ContextSource } from "../../context-sources/service.js";
 import { memorySpaceCard, type MemorySpaceCard } from "../../memory-space-registry/card.js";
-import { memorySpaceRef } from "../../memory-space-registry/ref.js";
 import {
   listConnectAgainMemorySpaces,
   listMemorySpaces,
-  type ConnectAgainMemorySpace,
   type MemorySpace,
 } from "../../memory-space-registry/registry.js";
 import { namedByDefaultMemoryIds } from "../../memory-space-registry/repository-search.js";
-import { attachSearchIndexStep, CONNECT_AGAIN_FOR_SEARCH_STEP } from "../../memory-space-registry/search-index-step.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
-import { namesWithMore } from "../context-search-format.js";
 import { foldSourceSlug } from "../context-search-providers.js";
+import { unsearchableEntries } from "./unsearchable.js";
 
 /** What a search may cover: memory spaces, and plain Fold sources such as code indexes. */
 export const SEARCH_KINDS = ["memory", "code"] as const;
@@ -65,9 +62,6 @@ export type OperatorReach = {
 
 type ReachOptions = { instanceOnly?: boolean };
 
-/** How many names a group of unsearchable spaces shows before it counts the rest. */
-const UNSEARCHABLE_SHOWN = 3;
-
 /** Every source the operator may search for these kinds, memory spaces first, in registry order. */
 export function operatorCandidates(
   kinds: readonly SearchKind[],
@@ -85,7 +79,13 @@ export function operatorReach(
 ): OperatorReach {
   const { spaces, sourceOf, candidates } = reachOf(kinds, registered, options);
   const unsearchable = kinds.includes("memory")
-    ? unsearchableEntries(spaces, sourceOf, options.instanceOnly ? [] : listConnectAgainMemorySpaces())
+    ? unsearchableEntries(
+        spaces.filter((space) => space.kind === "instance" && !sourceOf.has(space.id)),
+        [
+          ...spaces.filter((space) => space.kind !== "instance" && !sourceOf.has(space.id)),
+          ...(options.instanceOnly ? [] : listConnectAgainMemorySpaces()),
+        ],
+      )
     : [];
   return { candidates, unsearchable };
 }
@@ -132,32 +132,4 @@ function reachOf(
     }
   }
   return { spaces, sourceOf, candidates };
-}
-
-/** A space as an answer names it: by its ref, else the instance's own by its slug, else its title. */
-function shownName(space: MemorySpace | ConnectAgainMemorySpace): string {
-  if (space.kind === "instance") {
-    return memorySpaceRef(space) ?? space.slug;
-  }
-  return memorySpaceRef({ ...space, account: space.account ?? undefined }) ?? JSON.stringify(space.title);
-}
-
-/**
- * The memory spaces the operator's key holds and no search can ask: the
- * instance's own with no search index here, and connected ones with no index
- * record (waiting to be connected again).
- */
-function unsearchableEntries(
-  spaces: readonly MemorySpace[],
-  sourceOf: ReadonlyMap<string, string>,
-  connectAgain: readonly ConnectAgainMemorySpace[],
-): string[] {
-  const unindexed = spaces.filter((space) => space.kind === "instance" && !sourceOf.has(space.id));
-  const unrecorded = spaces.filter((space) => space.kind !== "instance" && !sourceOf.has(space.id));
-  const entry = (group: ReadonlyArray<MemorySpace | ConnectAgainMemorySpace>, reason: string): string[] =>
-    group.length > 0 ? [`${namesWithMore(group.map(shownName), UNSEARCHABLE_SHOWN)} (${reason})`] : [];
-  return [
-    ...entry(unindexed, `no search index here, so not searched: ${attachSearchIndexStep()}`),
-    ...entry([...unrecorded, ...connectAgain], `not connected here, so not searched: ${CONNECT_AGAIN_FOR_SEARCH_STEP}`),
-  ];
 }

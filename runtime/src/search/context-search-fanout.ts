@@ -56,6 +56,8 @@ export type FanOutRan = {
   namedSourceIds: ReadonlySet<string>;
   /** Each Fold source's id with the name answers show it by (`foldSourceRef`). */
   sourceRefs: ReadonlyMap<string, string>;
+  /** Each memory space's shown name with its title beside it, for the lines that list spaces (`spaceLabelsOf`). */
+  spaceLabels?: ReadonlyMap<string, string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
   /** The project whose chats full text was limited to, by name (`SearchPlan`). */
   chatsProject?: string;
@@ -99,6 +101,7 @@ export async function runContextSearchFanOut(
     ...(plan.sourceNote ? { sourceNote: plan.sourceNote } : {}),
     namedSourceIds: plan.namedSourceIds,
     sourceRefs: plan.sourceRefs,
+    spaceLabels: plan.spaceLabels,
     resourceSnapshot: plan.resourceSnapshot,
     ...(plan.chatsProject ? { chatsProject: plan.chatsProject } : {}),
   };

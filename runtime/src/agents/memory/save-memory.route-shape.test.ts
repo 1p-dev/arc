@@ -134,6 +134,20 @@ describe("save_memory({}) gives each writable space its ref, description and how
     expect(text).not.toContain("For one space's own guide");
   });
 
+  // Frank, 2026-11-20: a ref alone tells no space from another.
+  it("names each location by its title beside its slug and ref, where the title says more than the slug", async () => {
+    const project = createProject({ name: "Acme" });
+    const pricing = await sharedSpace("pricing", project.id, "Pricing decisions.", newMemorySpaceWriteContract());
+    const ops = await sharedSpace("ops", project.id, "The runbook.", newMemorySpaceWriteContract());
+    getOrchestrationDb().prepare("UPDATE memory_systems SET title = 'Pricing and plans' WHERE slug = 'pricing'").run();
+
+    const text = String(await save(project.id, {}));
+
+    expect(text).toContain(`. Pricing and plans: \`pricing\` arc://arc.example.com/${pricing} (system: instance)`);
+    // A space whose title is its slug is named as before.
+    expect(text).toMatch(new RegExp(`\\d\\. \`ops\` arc://arc\\.example\\.com/${ops} \\(system: instance\\)`));
+  });
+
   it("takes a space's ref back as target_slug and returns that space's full guide, headed by its ref", async () => {
     const project = createProject({ name: "Acme" });
     const pricing = await sharedSpace("pricing", project.id, "Pricing decisions.", newMemorySpaceWriteContract());

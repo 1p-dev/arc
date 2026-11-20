@@ -10,6 +10,7 @@
 import { LEGACY_FOLD_TAG_PREFIX, legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
 import { fromFoldPath } from "../canon/paths.js";
 import { type MemoryProvenance } from "../context-sources/service.js";
+import { labelledName } from "../memory-space-registry/space-label.js";
 import { toChatReference } from "../sessions/chat-reference.js";
 import { chatRowSpeaker } from "../sessions/chat-row-speaker.js";
 import { chatDescription, chatFenceSender, fenceChatText, UNTRUSTED_CHAT_NOTICE } from "../sessions/public-chat.js";
@@ -44,6 +45,16 @@ export function namesWithMore(names: readonly string[], shown = NAMES_SHOWN): st
   return names.length <= shown
     ? names.join(", ")
     : `${names.slice(0, shown).join(", ")} and ${names.length - shown} more`;
+}
+
+/**
+ * One `name (reason)` entry of a Skipped or Not searched list, with a memory
+ * space's title beside its ref (`spaceLabelsOf`). An entry that already names
+ * its spaces some other way is left as it is.
+ */
+export function labelledEntry(entry: string, labels: ReadonlyMap<string, string> | undefined): string {
+  const match = /^(\S+) \((.+)\)$/.exec(entry);
+  return match ? `${labelledName(match[1], labels)} (${match[2]})` : labelledName(entry, labels);
 }
 
 /** Row slug to the memory space ref its rows are shown by (`sources/space-refs.ts`). */
@@ -372,6 +383,8 @@ export function formatResults(opts: {
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>;
   /** The memory spaces' refs, by row slug: a space's rows are shown by its ref. */
   spaceRefs?: SpaceRefsBySlug;
+  /** Each memory space's shown name with its title beside it, for the lines that list spaces. */
+  spaceLabels?: ReadonlyMap<string, string>;
   /** What to do about the sources the limit left out, where the project's connections are not the cause. */
   trimmedAdvice?: string;
   /** Each memory space row shown by its file ref, and no host root: for a reader that opens no host path. */
@@ -434,7 +447,7 @@ export function formatResults(opts: {
     const searched = opts.searchedSourceCount ?? MAX_SEARCH_SOURCES;
     const total = searched + opts.trimmedSources.length;
     lines.push(
-      `⚠️ SOURCES TRIMMED: searched ${searched}/${total} by priority; skipped ${namesWithMore(opts.trimmedSources)}. ` +
+      `⚠️ SOURCES TRIMMED: searched ${searched}/${total} by priority; skipped ${namesWithMore(opts.trimmedSources.map((name) => labelledName(name, opts.spaceLabels)))}. ` +
         (opts.trimmedAdvice ?? `Trim this project's connections or pin a smaller available sources:[...] list.`),
     );
     lines.push("");
@@ -602,7 +615,7 @@ export function formatResults(opts: {
 
   // Skipped providers (shared across buckets)
   if (opts.skipped.length > 0) {
-    lines.push(`Skipped: ${opts.skipped.join(", ")}`);
+    lines.push(`Skipped: ${opts.skipped.map((entry) => labelledEntry(entry, opts.spaceLabels)).join(", ")}`);
     lines.push("");
   }
 

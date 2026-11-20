@@ -43,10 +43,11 @@ import {
   type MemoryWorkspaceTarget,
 } from "../../memory-providers/fold-community/save-target.js";
 import { saveRoute, spaceDescription, writeScopeLabel } from "../../memory-save/route.js";
-import type { RouteFacts, RouteMemory, SaveRoute } from "../../memory-save/types.js";
+import type { RouteFacts, RouteMemory, SaveLocation, SaveRoute } from "../../memory-save/types.js";
 import { memorySpaceCard, type MemorySpaceCard } from "../../memory-space-registry/card.js";
 import { listInstanceMemorySpaces, listMemorySpaces } from "../../memory-space-registry/registry.js";
 import { resolveMemorySpaceRef } from "../../memory-space-registry/resolve-ref.js";
+import { titleBeside } from "../../memory-space-registry/space-label.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
 import {
   appendProjectSkillNote,
@@ -248,6 +249,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
               policies,
               systemOf: () => INSTANCE_SAVE_SYSTEM,
               refOf: (row) => views.get(row.slug)?.card.ref ?? null,
+              titleOf: (row) => views.get(row.slug)?.card.title ?? row.title ?? row.slug,
               descriptionOf: (row) => views.get(row.slug)?.card.description ?? spaceDescription(row),
               memories: withMemories ? memories : [],
             },
@@ -380,6 +382,17 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
 }
 
 /**
+ * A location as the list names it: its title beside its slug and ref (Frank,
+ * 2026-11-20: a ref alone tells no space from another), the slug being what
+ * `target_slug` takes, and the ref too.
+ */
+function locationName(location: SaveLocation): string {
+  const names = `\`${location.space}\`${location.ref ? ` ${location.ref}` : ""}`;
+  const title = titleBeside(location.title, location.space, location.ref);
+  return title ? `${title}: ${names}` : names;
+}
+
+/**
  * The route, written out (Frank, 15 November 2026: "a short list of the memory
  * systems being used (so there's no duplication) and then each memory location
  * and its description (when to use etc) and a ref to that memory space type").
@@ -397,7 +410,7 @@ function renderSaveRoute(route: SaveRoute, resolved: readonly MemoryWorkspaceRes
   lines.push("", "## Memory locations, most specific first", "");
   route.locations.forEach((location, index) => {
     const tags = [`system: ${location.system}`, ...(location.audience === "public" ? ["public ⚠️"] : [])];
-    lines.push(`${index + 1}. \`${location.space}\`${location.ref ? ` ${location.ref}` : ""} (${tags.join(", ")})`);
+    lines.push(`${index + 1}. ${locationName(location)} (${tags.join(", ")})`);
     for (const line of location.description.split(/\r?\n/)) {
       if (line.trim()) {
         lines.push(`   ${line.trim()}`);

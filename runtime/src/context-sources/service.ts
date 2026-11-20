@@ -743,6 +743,7 @@ export function getContextSourceResourceSnapshot(
       sourceId,
       memoryId: space.id,
       name: space.kind === "instance" ? space.slug : space.title,
+      title: space.title,
       projectRelation: scope?.memoryRelations.get(space.id) ?? null,
       // Only a Space reached through the project scope alone sorts by depth:
       // primary, Global and legacy access come first, as they always have.

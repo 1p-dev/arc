@@ -57,6 +57,8 @@ export type ContextSourceMemoryBinding = {
    * did when it was the id. Absent: the registry id stands in.
    */
   name?: string;
+  /** Its title, as lists show it beside its ref (`memory-space-registry/space-label.ts`). */
+  title?: string;
   /** Null means the Memory Space is outside the effective project scope. */
   projectRelation: ContextProjectRelation | null;
   global: boolean;

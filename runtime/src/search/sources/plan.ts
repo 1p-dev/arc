@@ -8,6 +8,7 @@
  */
 
 import type { ContextSource, ContextSourceResourceSnapshot } from "../../context-sources/service.js";
+import { labelledName } from "../../memory-space-registry/space-label.js";
 import { getProject } from "../../projects/store.js";
 import { searchCallBudgetMs, type FoldRootLocation } from "../context-search-shared.js";
 import { resolvePolicySources, type FanOutRefused } from "./policy.js";
@@ -48,6 +49,8 @@ export type SearchPlan = {
   namedSourceIds: ReadonlySet<string>;
   /** Each Fold source's id with the name answers show it by. */
   sourceRefs: ReadonlyMap<string, string>;
+  /** Each memory space's shown name with its title beside it (`PolicySources`). */
+  spaceLabels: ReadonlyMap<string, string>;
   resourceSnapshot: ContextSourceResourceSnapshot;
   /** The project whose chats full text was limited to, by name, when the
    *  search ran in one: the Searched line says so (`chatsProjectName`). */
@@ -129,7 +132,9 @@ export async function planSearch(
   if (policy.namedOnly?.length) {
     // One entry for the whole set: these are connected and reachable, set by
     // the project to be searched only when a call names them.
-    skipped.push(`${policy.namedOnly.join(", ")} (searched only when named: add to \`sources\` to search)`);
+    skipped.push(
+      `${policy.namedOnly.map((name) => labelledName(name, policy.spaceLabels)).join(", ")} (searched only when named: add to \`sources\` to search)`,
+    );
   }
   // The memory spaces no search can ask here, said rather than dropped, so a
   // search over spaces with no index never reads as "matched nothing".
@@ -163,6 +168,7 @@ export async function planSearch(
     ...(policy.sourceNote ? { sourceNote: policy.sourceNote } : {}),
     namedSourceIds: policy.namedSourceIds,
     sourceRefs: policy.sourceRefs,
+    spaceLabels: policy.spaceLabels,
     resourceSnapshot: policy.resourceSnapshot,
     ...(policy.projectScope ? { chatsProject: chatsProjectName(policy.projectScope.projectId) } : {}),
   };

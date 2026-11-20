@@ -33,7 +33,7 @@ import { unreachableSourcesNote } from "../context-search-sources.js";
 import { sourceIdsForCall } from "./named.js";
 import { operatorReach } from "./operator-reach.js";
 import { foldSourceRefs } from "./refs.js";
-import { withSpaceRefs } from "./space-refs.js";
+import { spaceLabelsOf, withSpaceRefs } from "./space-refs.js";
 import type { ContextSearchCallerPolicy, FanOutQuery } from "./types.js";
 
 /** The call was refused before any source ran; `text` is the answer. */
@@ -77,6 +77,8 @@ export type PolicySources = {
   namedSourceIds: ReadonlySet<string>;
   /** Each registered Fold source's id with the name answers show it by. */
   sourceRefs: ReadonlyMap<string, string>;
+  /** Each memory space's shown name with its title beside it, as lists show it (`spaceLabelsOf`). */
+  spaceLabels: ReadonlyMap<string, string>;
 };
 
 /** The scope a search from this chat runs under: the registered sources, the
@@ -136,6 +138,7 @@ export function resolvePolicySources(
   // A memory space's source is shown by the space's ref; any other by its tag (`foldSourceRef`).
   const sourceRefs = withSpaceRefs(foldSourceRefs(registeredSources), registeredSources, resourceSnapshot);
   const shownAs = (id: string) => sourceRefs.get(id) ?? id;
+  const spaceLabels = spaceLabelsOf(resourceSnapshot, sourceRefs);
 
   // Explicit `sources` only narrows the structurally available set. It never
   // bypasses project/global policy, primary ownership or legacy direct grants.
@@ -286,6 +289,7 @@ export function resolvePolicySources(
     ...(sourceNote ? { sourceNote } : {}),
     namedSourceIds: new Set(pinned ? foldSources.filter((source) => named?.includes(source.id)).map((s) => s.id) : []),
     sourceRefs,
+    spaceLabels,
   };
 }
 
