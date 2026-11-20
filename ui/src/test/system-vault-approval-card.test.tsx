@@ -299,4 +299,70 @@ describe("SystemNoticeCard vault approval", () => {
       expect(headline()).toBe("worker-a needs approval for call the billing API");
     });
   });
+
+  describe("a flow's webhook", () => {
+    const PROJECT = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
+    const webhookPending = (overrides: Record<string, unknown> = {}) =>
+      legacyPending({
+        recipientLabel: `flow-webhook:ws-1:gh-pr-events:github-pr in ${PROJECT}`,
+        flowWebhook: { flow: "gh-pr-events", trigger: "github-pr" },
+        itemName: "GitHub PR secret",
+        actions: ["use"],
+        ...overrides,
+      });
+    const webhookLine = (): string =>
+      document.querySelector("[data-vault-approval-webhook]")?.textContent ?? "";
+
+    it("names the webhook, not the agent, as the one that gets the item", () => {
+      renderCard(webhookPending({ requestId: "req-webhook" }));
+
+      expect(headline()).toBe(
+        "worker-a asks to let the webhook “github-pr” of the flow “gh-pr-events” in project Mai development testing verify signed deliveries with GitHub PR secret",
+      );
+      expect(boldParts()).toEqual([
+        "worker-a",
+        "“github-pr”",
+        "“gh-pr-events”",
+        "Mai development testing",
+        "GitHub PR secret",
+      ]);
+      expect(webhookLine()).toBe(
+        "Only the webhook uses the key, to check that each delivery is signed. The agent that asked never gets it.",
+      );
+      // The raw principal never reaches the headline.
+      expect(headline()).not.toContain("flow-webhook:");
+      fireEvent.click(screen.getByRole("button", { name: /Details/ }));
+      expect(screen.getByText("The webhook “github-pr” of the flow “gh-pr-events”")).toBeInTheDocument();
+      expect(screen.getByText("Verify signed deliveries (use)")).toBeInTheDocument();
+    });
+
+    it("says nothing about billing, since the runtime never marks a webhook's use", () => {
+      renderCard(webhookPending({ requestId: "req-webhook-bills" }));
+      expect(document.querySelector("[data-vault-approval-bills]")).toBeNull();
+    });
+
+    it("says the webhook can verify with the item once approved inline", async () => {
+      mocks.decide.mockClear();
+      renderCard(webhookPending({ requestId: "req-webhook-approve" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(mocks.decide).toHaveBeenCalledWith("req-webhook-approve", "approve"));
+      await waitFor(() =>
+        expect(headline()).toBe(
+          "Approved: the webhook “github-pr” of the flow “gh-pr-events” in project Mai development testing can verify signed deliveries with GitHub PR secret",
+        ),
+      );
+      expect(webhookLine()).toBe("");
+    });
+
+    it("renders a denial that arrived from the Vault page", () => {
+      renderCard(
+        webhookPending({ requestId: "req-webhook-denied", event: "resolved", decision: "deny", expiresAtMs: undefined }),
+        "info",
+      );
+      expect(headline()).toBe(
+        "Denied: the webhook “github-pr” of the flow “gh-pr-events” in project Mai development testing cannot verify with GitHub PR secret",
+      );
+    });
+  });
 });

@@ -1,4 +1,5 @@
 import { normalizeLegacySecretRef } from "../../canon/legacy-names.js";
+import type { VaultRef } from "../../vault/types.js";
 import type { FlowTriggerSubscription } from "../store/trigger-registry.js";
 import { type WebhookIngressExpectation } from "./contract.js";
 
@@ -88,7 +89,7 @@ function isProviderBackedWebhook(subscription: FlowTriggerSubscription): boolean
 function genericWebhookAuthMode(subscription: FlowTriggerSubscription): "path" | "hmac" | null {
   const declaration = subscription.declaration ?? {};
   if (declaration.signingSecretRef !== undefined) {
-    return isVaultRef(declaration.signingSecretRef) ? "hmac" : null;
+    return webhookSigningVaultRef(declaration.signingSecretRef) ? "hmac" : null;
   }
   if (typeof declaration.signingSecretEnv === "string") {
     return null;
@@ -118,22 +119,24 @@ function providerRuntimeEventScope(declaration: Record<string, unknown>): string
 }
 
 /**
- * Read through the legacy registry: a flow compiled before the rename carries a
- * ref with an old provider (`LEGACY_REF_PROVIDERS`) in its declaration, which
- * stays as compiled because the trigger id is hashed over it.
+ * A declaration's `signingSecretRef` as this build reads it, or null when it is
+ * not a native Vault ref. Read through the legacy registry: a flow compiled
+ * before the rename carries a ref with an old provider (`LEGACY_REF_PROVIDERS`)
+ * in its declaration, which stays as compiled because the trigger id is hashed
+ * over it, so the ref is normalized where it is read and nowhere else. The
+ * ingress verifies with this ref and a grant request is checked against it.
  */
-function isVaultRef(configured: unknown): boolean {
+export function webhookSigningVaultRef(configured: unknown): VaultRef | null {
   const value = normalizeLegacySecretRef(configured);
   if (!isPlainObject(value)) {
-    return false;
+    return null;
   }
-  return (
-    value.source === "vault" &&
-    value.provider === "player-one" &&
-    typeof value.id === "string" &&
-    Boolean(value.id.trim()) &&
-    Object.keys(value).every((key) => ["source", "provider", "id"].includes(key))
-  );
+  if (Object.keys(value).some((key) => !["source", "provider", "id"].includes(key))) {
+    return null;
+  }
+  return value.source === "vault" && value.provider === "player-one" && typeof value.id === "string" && value.id.trim()
+    ? { source: "vault", provider: "player-one", id: value.id.trim() }
+    : null;
 }
 
 function uniqueStrings(...values: unknown[]): string[] {

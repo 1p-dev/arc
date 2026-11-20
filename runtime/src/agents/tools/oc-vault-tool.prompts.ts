@@ -198,6 +198,9 @@ export function accessRequestQuestion(input: {
   if (input.target.principalType === "harness" && input.effect === "allow") {
     // The operator reads who can read the file: the harness and what it runs.
     request = `give ${target} a file of ${item}, which it and anything it runs can read`;
+  } else if (input.target.principalType === "integration" && input.effect === "allow") {
+    // A webhook only checks signatures with the item; it runs nothing and bills nothing.
+    request = `let ${target} verify its signed deliveries with ${item}`;
   } else if (input.effect === "deny") {
     request = `block ${target} from ${item}`;
   } else if (input.actions.includes("manage") || input.actions.includes("share")) {

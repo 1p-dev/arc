@@ -43,6 +43,7 @@ import {
   VaultCredentialKindChangeError,
 } from "../../vault/user-prompt-vault.js";
 import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
+import { type FlowWebhookWorkspaceLookup, resolveFlowWebhookRecipient } from "./oc-vault-tool.flow-webhook.js";
 import {
   parseRef,
   parseUsePolicy,
@@ -62,7 +63,6 @@ import {
   VAULT_USE_HELP,
   vaultReviewPath,
 } from "./oc-vault-tool.prompts.js";
-import { type FlowWebhookTriggerLookup, resolveFlowWebhookRecipient } from "./oc-vault-tool.flow-webhook.js";
 import { describeThrownVaultError, errorResult, jsonResult } from "./oc-vault-tool.results.js";
 
 type OcVaultDependencies = {
@@ -73,8 +73,8 @@ type OcVaultDependencies = {
   resolveRuntimeIdentity?: typeof resolveGatewayRuntimeIdentity;
   broker?: Pick<VaultBrokerControlClient, "revoke">;
   resolveProjectId?: VaultProjectIdResolver;
-  /** Test seam for the webhook triggers of the asker's workspace. */
-  lookupFlowWebhooks?: FlowWebhookTriggerLookup;
+  /** Test seam for the asker's workspace and the project its webhooks ask in. */
+  lookupFlowWebhookWorkspace?: FlowWebhookWorkspaceLookup;
 };
 
 export function createOcVaultTool(context: VaultToolContext, dependencies: OcVaultDependencies = {}) {
@@ -240,7 +240,7 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           type: "string",
           maxLength: 300,
           description:
-            "The recipient agent; for a harness its id such as claude or codex; for an integration the flow webhook flow-webhook:<workspaceId>:<flowName>:<trigger>.",
+            "The recipient agent; for a harness its id such as claude or codex; for an integration the flow webhook's vaultPrincipalId as flow_triggers_list shows it (flow-webhook:<workspaceId>:<flowName>:<trigger>).",
         },
         projectId: {
           type: "string",
@@ -576,7 +576,11 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
                     message:
                       "A flow webhook is asked for with access_request and access use; the operator's approval grants it. Do not share it yourself.",
                   } as const)
-                : await resolveFlowWebhookRecipient(context, text(raw.principalId), dependencies.lookupFlowWebhooks)
+                : await resolveFlowWebhookRecipient(
+                    context,
+                    text(raw.principalId),
+                    dependencies.lookupFlowWebhookWorkspace,
+                  )
               : undefined;
           if (flowWebhook && !flowWebhook.ok) {
             return errorResult("invalid_request", { reason: flowWebhook.reason, message: flowWebhook.message });
@@ -605,8 +609,8 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           const projectId = flowWebhook
             ? flowWebhook.projectId
             : requestedProject
-            ? resolveVaultProjectId(requestedProject, dependencies.resolveProjectId)
-            : undefined;
+              ? resolveVaultProjectId(requestedProject, dependencies.resolveProjectId)
+              : undefined;
           if (!projectId) {
             return errorResult("invalid_request", {
               reason: "recipient_project_not_found",

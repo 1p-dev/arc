@@ -3,16 +3,23 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { lookupFlowWebhookFacts } from "../../flowdown/ingress/flow-webhook-facts.js";
 import type { FlowTriggerSubscription } from "../../flowdown/store/trigger-registry.js";
 import { verifyHmacIfConfigured } from "../../gateway/player-one-registrations/webhooks/webhookIngress.js";
+import { flowWebhookPrincipalId } from "../../vault/flow-webhook-principal.js";
 import { StaticVaultKeyProvider } from "../../vault/key-provider.js";
 import { VaultService } from "../../vault/service.js";
 import { VaultStore } from "../../vault/store.js";
 import type { VaultAuthorizationContext } from "../../vault/types.js";
 
-const holder = vi.hoisted(() => ({ service: undefined as unknown }));
+const holder = vi.hoisted(() => ({ service: undefined as unknown, subscriptions: [] as unknown[] }));
 vi.mock("../../vault/runtime.js", () => ({
   getVaultService: async () => holder.service,
+}));
+// The flows the Vault checks a request against, read by the real lookup.
+vi.mock("../../flowdown/list.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../flowdown/list.js")>()),
+  getAllFlowTriggerSubscriptions: async () => holder.subscriptions,
 }));
 // The workspace's one project, as the ingress and the request both look it up.
 vi.mock("../../projects/store.js", async (importOriginal) => ({
@@ -21,8 +28,8 @@ vi.mock("../../projects/store.js", async (importOriginal) => ({
   getProject: () => undefined,
 }));
 
+import type { FlowWebhookWorkspaceLookup } from "./oc-vault-tool.flow-webhook.js";
 import { createOcVaultTool } from "./oc-vault-tool.js";
-import type { FlowWebhookTriggerLookup } from "./oc-vault-tool.flow-webhook.js";
 
 /**
  * A signed flow webhook's secret reaches its webhook through the operator: an
@@ -39,17 +46,15 @@ const principalId = `flow-webhook:${workspaceId}:gh-pr-events:github-pr`;
 const config = { agents: { list: [{ id: "main", default: true }, { id: "worker-a" }] } };
 const notifications: Array<{ question: string }> = [];
 
-const lookup: FlowWebhookTriggerLookup = async (workspaceDir) =>
-  workspaceDir === "/tmp/workspace"
-    ? { workspaceId, projectId, triggers: [{ flowName: "gh-pr-events", trigger: "github-pr" }] }
-    : null;
+const lookup: FlowWebhookWorkspaceLookup = async (workspaceDir) =>
+  workspaceDir === "/tmp/workspace" ? { workspaceId, projectId } : null;
 
 function toolFor(agentId: string) {
   const tool = createOcVaultTool(
     { agentId, sessionKey: `agent:${agentId}:main`, workspaceDir: "/tmp/workspace", projectId, config },
     {
       resolveProjectId: (value) => (value === projectId ? projectId : undefined),
-      lookupFlowWebhooks: lookup,
+      lookupFlowWebhookWorkspace: lookup,
       notifyOperator: async (input) => {
         notifications.push(input);
         return { requestId: `notice-${notifications.length}`, deduplicated: false };
@@ -77,19 +82,19 @@ const operator: VaultAuthorizationContext = {
   operator: true,
 };
 
-const subscription = (wsId = workspaceId): FlowTriggerSubscription =>
+const subscription = (wsId = workspaceId, flowName = "gh-pr-events", trigger = "github-pr"): FlowTriggerSubscription =>
   ({
-    id: "trigger-1",
+    id: `trigger-${flowName}-${trigger}`,
     subscriptionId: "sub-1",
-    flowName: "gh-pr-events",
-    flowPath: "/tmp/workspace/flows/gh-pr-events/FLOW.md",
+    flowName,
+    flowPath: `/tmp/workspace/flows/${flowName}/FLOW.md`,
     workspaceId: wsId,
     type: "event",
     state: "active",
     declaration: {
       eventType: "webhook.fired",
-      name: "github-pr",
-      filter: { name: "github-pr" },
+      name: trigger,
+      filter: { name: trigger },
       signingSecretRef: { source: "vault", provider: "player-one", id: itemIdFor() },
       signingHeader: "x-hub-signature-256",
     },
@@ -109,6 +114,7 @@ describe("oc_vault access_request for a flow's webhook", () => {
   let root: string;
   let store: VaultStore;
   let service: VaultService;
+  let otherItemId = "";
 
   beforeEach(async () => {
     notifications.length = 0;
@@ -121,7 +127,7 @@ describe("oc_vault access_request for a flow's webhook", () => {
         protection: "memory",
       }),
     });
-    service = new VaultService({ store });
+    service = new VaultService({ store, flowWebhooks: lookupFlowWebhookFacts });
     await service.initialize();
     holder.service = service;
     const main: VaultAuthorizationContext = {
@@ -141,6 +147,13 @@ describe("oc_vault access_request for a flow's webhook", () => {
         material: signingMaterial,
       })
     ).id;
+    otherItemId = (
+      await service.createItem(main, {
+        metadata: { kind: "api-key", title: "A provider key", tags: [], aliases: [] },
+        material: Buffer.from("provider-key-material"),
+      })
+    ).id;
+    holder.subscriptions = [subscription()];
   });
 
   afterEach(() => {
@@ -202,6 +215,31 @@ describe("oc_vault access_request for a flow's webhook", () => {
     );
     expect(answer).toMatchObject({ ok: false, reason: "flow_webhook_outside_workspace" });
     expect(store.listAccessRequests({ itemId })).toEqual([]);
+  });
+
+  it("refuses any item but the one the trigger signs with", async () => {
+    // A throwaway signed trigger must not be a way to a grant on a key the agent knows.
+    const answer = await call(
+      toolFor("main"),
+      ask({ ref: { source: "vault", provider: "player-one", id: otherItemId } }),
+    );
+    expect(answer).toMatchObject({ ok: false, error: "access_denied", reason: "flow_webhook_item_mismatch" });
+    expect(store.listAccessRequests({ itemId: otherItemId })).toEqual([]);
+    expect(notifications).toEqual([]);
+  });
+
+  it("grants one webhook, never another whose names join to the same text", async () => {
+    // Flow `a` with trigger `b:c`, and flow `a:b` with trigger `c`.
+    holder.subscriptions = [subscription(workspaceId, "a", "b:c"), subscription(workspaceId, "a:b", "c")];
+    const answer = await call(
+      toolFor("main"),
+      ask({ principalId: flowWebhookPrincipalId({ workspaceId, flowName: "a", trigger: "b:c" }) }),
+    );
+    expect(answer).toMatchObject({ ok: true, status: "pending_operator_approval" });
+    await service.decideAccessRequest(operator, (answer.request as { id: string }).id, { decision: "approve" });
+
+    await expect(deliver(subscription(workspaceId, "a", "b:c"))).resolves.toEqual({ ok: true });
+    await expect(deliver(subscription(workspaceId, "a:b", "c"))).resolves.toMatchObject({ ok: false });
   });
 
   it("refuses a trigger the flow does not declare, and any other integration", async () => {

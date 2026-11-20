@@ -87,6 +87,7 @@ import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import {
   VAULT_BILL_NOTE_LEAD,
   VAULT_BILL_NOTE_REST,
+  VAULT_WEBHOOK_NOTE,
   vaultHarnessFileLabel,
   vaultHarnessFileNote,
 } from "@/lib/vaultBillNote";
@@ -936,6 +937,15 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const canBill = system.data?.canBill === true;
   // A request whose recipient is a coding harness asks for a file it reads.
   const isFile = text("delivery") === "file";
+  // A request whose recipient is a flow's webhook: the webhook gets the item,
+  // only to check signatures, and the agent that asked does not.
+  const webhookData = system.data?.flowWebhook;
+  const flowWebhook =
+    webhookData && typeof webhookData === "object" &&
+    typeof (webhookData as { flow?: unknown }).flow === "string" &&
+    typeof (webhookData as { trigger?: unknown }).trigger === "string"
+      ? (webhookData as { flow: string; trigger: string })
+      : undefined;
   const actions = Array.isArray(system.data?.actions)
     ? (system.data.actions as unknown[]).filter((a): a is string => typeof a === "string")
     : [];
@@ -1019,6 +1029,25 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   // sentence together is not. `b` marks a segment as one of the former.
   const b = (value: string) => ({ text: value, bold: true });
   const p = (value: string) => ({ text: value, bold: false });
+  // "the webhook “github-pr” of the flow “gh-pr-events” in project Site": the
+  // recipient the operator is granting, named the way the flow names it.
+  const webhookName: Array<{ text: string; bold: boolean }> = flowWebhook
+    ? [
+        p("the webhook "),
+        b(`“${flowWebhook.trigger}”`),
+        p(" of the flow "),
+        b(`“${flowWebhook.flow}”`),
+        ...(askedProject ? [p(" in project "), b(askedProject)] : []),
+      ]
+    : [];
+  const webhookHeadline: Array<{ text: string; bold: boolean }> =
+    state === "approved"
+      ? [b("Approved:"), p(" "), ...webhookName, p(" can verify signed deliveries with "), b(itemName)]
+      : state === "denied"
+        ? [b("Denied:"), p(" "), ...webhookName, p(" cannot verify with "), b(itemName)]
+        : state === "expired"
+          ? [b("Expired:"), p(" "), ...webhookName, p(" never got "), b(itemName)]
+          : [b(who), p(" asks to let "), ...webhookName, p(" verify signed deliveries with "), b(itemName)];
   const fileHeadline: Array<{ text: string; bold: boolean }> =
     state === "approved"
       ? [b("Approved:"), p(" "), b(fileFor), p(": "), b(itemName)]
@@ -1029,7 +1058,9 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
           : [b(who), p(" asks for "), b(fileFor), p(": "), b(itemName)];
   const headline: Array<{ text: string; bold: boolean }> = isFile
     ? fileHeadline
-    : state === "approved"
+    : flowWebhook
+      ? webhookHeadline
+      : state === "approved"
       ? [b("Approved:"), p(" "), b(who), p(` can ${grants} `), b(itemName)]
       : state === "denied"
         ? [b("Denied:"), p(" "), b(who), p(" cannot use "), b(itemName)]
@@ -1045,9 +1076,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   // the card shows.
   const showsFileNote =
     isFile && event === "requested" && effect === "allow" && (state === "idle" || state === "running");
+  const showsWebhookNote =
+    Boolean(flowWebhook) && event === "requested" && effect === "allow" && (state === "idle" || state === "running");
   const subline =
     state === "idle" && event === "requested"
-      ? isFile
+      ? isFile || flowWebhook
         ? ""
         : `Requests ${grants} on ${itemName}${askedProject ? ` in ${askedProject}` : ""}`
       : settled
@@ -1059,9 +1092,23 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const details: Array<[string, string]> = [
     ["Item", itemKind ? `${itemName} (${itemKind})` : itemName],
     ["Requested by", requester.id || "unknown"],
-    ["Access for", isFile ? `${harnessName} (coding harness)` : recipient.id || "unknown"],
+    [
+      "Access for",
+      isFile
+        ? `${harnessName} (coding harness)`
+        : flowWebhook
+          ? `The webhook “${flowWebhook.trigger}” of the flow “${flowWebhook.flow}”`
+          : recipient.id || "unknown",
+    ],
     ...(askedProject ? ([["Project", askedProject]] as Array<[string, string]>) : []),
-    ["Permissions", isFile ? "A file, for as long as the harness's session lasts" : grants],
+    [
+      "Permissions",
+      isFile
+        ? "A file, for as long as the harness's session lasts"
+        : flowWebhook
+          ? "Verify signed deliveries (use)"
+          : grants,
+    ],
     ...(effect === "deny" ? ([["Effect", "block"]] as Array<[string, string]>) : []),
     ...(reason ? ([["Reason", reason]] as Array<[string, string]>) : []),
   ];
@@ -1102,6 +1149,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         {showsFileNote ? (
           <p className="mt-0.5 text-muted-foreground" data-vault-approval-file>
             {vaultHarnessFileNote(harnessName)}
+          </p>
+        ) : null}
+        {showsWebhookNote ? (
+          <p className="mt-0.5 text-muted-foreground" data-vault-approval-webhook>
+            {VAULT_WEBHOOK_NOTE}
           </p>
         ) : null}
         {/* A yes to use a provider key lets the agent's own commands spend on

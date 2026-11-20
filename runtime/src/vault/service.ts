@@ -4,6 +4,7 @@ import {
   notifyVaultApprovalResolved,
   type VaultApprovalEntryEmitters,
 } from "./approval-entries.js";
+import { checkFlowWebhookGrant, type FlowWebhookLookup, registeredFlowWebhookLookup } from "./flow-webhook-grant.js";
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
@@ -234,6 +235,8 @@ type VaultServiceOptions = {
   referenceResolver?: (item: VaultStoredItem) => Promise<readonly VaultItemReference[]>;
   /** Test seam for the `vault-approval` transcript entries. */
   approvalEntryEmitters?: VaultApprovalEntryEmitters;
+  /** Test seam for the flows a webhook grant is checked against; the gateway registers the real one. */
+  flowWebhooks?: FlowWebhookLookup;
 };
 
 function normalizedText(value: string): string {
@@ -445,6 +448,7 @@ export class VaultService {
   readonly #useSessions: VaultUseSessionStore;
   readonly #referenceResolver?: VaultServiceOptions["referenceResolver"];
   readonly #approvalEntryEmitters?: VaultApprovalEntryEmitters;
+  readonly #flowWebhooks?: FlowWebhookLookup;
   readonly #index = new Map<string, IndexedItem>();
   /** Bumped by every change to the indexed items; see `generation`. */
   #generation = 0;
@@ -456,6 +460,39 @@ export class VaultService {
     this.#useSessions = options.useSessions ?? new VaultUseSessionStore();
     this.#referenceResolver = options.referenceResolver;
     this.#approvalEntryEmitters = options.approvalEntryEmitters;
+    this.#flowWebhooks = options.flowWebhooks;
+  }
+
+  /**
+   * Refuse a request for a flow webhook's grant unless the webhook exists, is
+   * signed with exactly this item, and asks in the target's project, for `use`
+   * alone. Run when the request is raised and again on approval, since the flow
+   * may have changed in between; `checkFlowWebhookGrant` owns the rule.
+   */
+  async #requireFlowWebhookGrant(
+    context: VaultAuthorizationContext,
+    action: string,
+    item: VaultStoredItem,
+    request: { target: VaultActorRef; effect: "allow" | "deny"; actions: VaultAction[] },
+  ): Promise<void> {
+    const principal = parseFlowWebhookPrincipalId(request.target.principalId);
+    if (!principal) {
+      this.#deny(context, action, item.id, "flow_webhook_invalid");
+    }
+    const lookup = this.#flowWebhooks ?? registeredFlowWebhookLookup();
+    if (!lookup) {
+      this.#deny(context, action, item.id, "flow_webhook_lookup_unavailable");
+    }
+    const check = checkFlowWebhookGrant({
+      facts: await lookup(principal),
+      itemId: item.id,
+      projectId: request.target.projectId,
+      effect: request.effect,
+      actions: request.actions,
+    });
+    if (!check.ok) {
+      this.#deny(context, action, item.id, check.reason, check.detail);
+    }
   }
 
   /**
@@ -956,10 +993,9 @@ export class VaultService {
         target.principalType === "project" &&
         target.principalId === context.projectId &&
         target.projectId === context.projectId;
-      // A flow webhook in the asker's own project, as `oc_vault` checks it is
-      // the webhook of a flow in the asker's own workspace.
-      const targetsOwnFlowWebhook =
-        target.principalType === "integration" && target.projectId === context.projectId;
+      // A flow webhook in the asker's own project; `#requireFlowWebhookGrant`
+      // below checks it is that project's webhook, signed with this item.
+      const targetsOwnFlowWebhook = target.principalType === "integration" && target.projectId === context.projectId;
       const ownsSharing = authorizeVaultAction(grants, "share", context);
       if (!targetsSelf && !targetsOwnProject && !targetsOwnFlowWebhook && !ownsSharing) {
         this.#deny(context, "access_request", item.id, "request_target_denied");
@@ -973,11 +1009,12 @@ export class VaultService {
         "A harness is granted discover and use only: it is handed a file, and reads, manages and shares nothing",
       );
     }
-    if (
-      target.principalType === "integration" &&
-      (input.effect === "deny" || !input.actions.every((action) => action === "use"))
-    ) {
-      throw new Error("A flow webhook is granted use only: it verifies signatures with the item and sees nothing else");
+    if (target.principalType === "integration") {
+      await this.#requireFlowWebhookGrant(context, "access_request", item, {
+        target,
+        effect: input.effect ?? "allow",
+        actions: input.actions,
+      });
     }
     if (input.actions.includes("read") && !isModelReadableVaultItem(item.metadata)) {
       throw new Error("Only secure-note items that were not captured through user_prompt may receive a read grant");
@@ -1124,6 +1161,15 @@ export class VaultService {
     }
     concreteAccessRequestActor(request.requester, "requester");
     const target = concreteAccessRequestActor(request.target, "target");
+    if (target.principalType === "integration") {
+      // Checked again against the flow as it is now: it may have been edited,
+      // rebuilt or deleted since the request was raised.
+      await this.#requireFlowWebhookGrant(context, "access_request_decide", item, {
+        target,
+        effect: request.effect,
+        actions: request.actions,
+      });
+    }
     // The grant and the decision commit together (#603). Previously the grant
     // was written first and the decision second, so a failure between them left
     // a live grant attached to a row the Vault UI still showed as pending --
