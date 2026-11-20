@@ -87,7 +87,14 @@ export type FoldSourcesCallContext = {
    *  connect already checked what else reaches the space. Set only by the
    *  memory accounts' own code, never from a tool's or a page's input. */
   connectingMemoryOf?: string;
+  /** The connected memory's own index record this call may change or take
+   *  again, by its source id: no other source is ever taken over by a
+   *  connect. Set only by the memory accounts' own code, with `connectingMemoryOf`. */
+  memoryIndexRecord?: string;
 };
+
+/** A Fold project's durable id, as Fold writes one: a UUID. Anything else a person types for a project is its slug. */
+export const FOLD_PROJECT_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export class FoldSourcesError extends Error {
   readonly code: string;

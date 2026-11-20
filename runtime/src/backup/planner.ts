@@ -212,6 +212,8 @@ export function buildImportPlan(input: {
   targetFoldSources?: TargetFoldSource[];
   /** Ids of the projects that exist here; a mapped target not among them is created. Absent: every target exists. */
   liveProjectIds?: ReadonlySet<string>;
+  /** The names this instance's own memory spaces answer to, lower-cased, which no connected memory's places take. */
+  instanceSpaceNames?: ReadonlySet<string>;
 }): ImportPlan {
   validateManifestProjectIds(input.manifest);
   for (const [sourceProjectId, targetProjectId] of Object.entries(input.projectIdMap)) {
@@ -471,6 +473,7 @@ export function buildImportPlan(input: {
   const connectedMemoryIds = connectedMemoryIdsToRestore(
     input.manifest,
     instancePlan !== undefined && instancePlan.operation !== "skip",
+    input.instanceSpaceNames,
   );
   const connectedPlaces = plannedConnectedMemoryPlaces(input.manifest, connectedMemoryIds, input.projectIdMap);
   memberships.push(...connectedPlaces.memberships);

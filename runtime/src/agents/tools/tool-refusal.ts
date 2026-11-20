@@ -168,6 +168,8 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "member_target_invalid",
   "member_level_invalid",
   "memory_space_required",
+  // A connect naming a space its provider does not answer to for the account; the sentence names the listing.
+  "memory_space_not_found",
   "projects_required",
   "copy_not_found",
   "unknown_tool",
@@ -633,6 +635,11 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // ("move the files before relocating").
   "fold_not_bound",
   "new_root_missing",
+  // `fold_relocate` refusing a project something else here holds, or one this
+  // instance did not make for the Space (the rule the attach's heal follows);
+  // each sentence names the step that gives the Space an index of its own.
+  "fold_relocate_claimed",
+  "fold_relocate_not_made_here",
   // The Flowdown dispatch gates, written as `cond ? "a" : "b"` in the code slot.
   // Each states that no task was claimed and no worker was started, and names
   // the build chat as the way on; `already_dispatched` names the resume door for

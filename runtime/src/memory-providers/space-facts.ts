@@ -53,7 +53,18 @@ export type AccountSpace = {
 };
 
 /** What an account holds on a space it connected, as kept with the connection. */
-export type SpaceHeld = { level?: SpaceLevel; payer?: SpacePayer; owner?: string };
+export type SpaceHeld = {
+  level?: SpaceLevel;
+  payer?: SpacePayer;
+  owner?: string;
+  /**
+   * When the provider last said the level, in epoch ms: as it said the level
+   * kept here, or, with no level kept, the last time it said one. A connect
+   * whose listing says no level now keeps none, never the old one, so a level
+   * that has since changed at the provider never passes the access cap.
+   */
+  levelKnownAt?: number;
+};
 
 export function heldOf(space: AccountSpace): SpaceHeld {
   return {
@@ -73,6 +84,9 @@ export function readSpaceHeld(value: unknown): SpaceHeld | undefined {
     ...(isSpaceLevel(raw.level) ? { level: raw.level } : {}),
     ...(raw.payer === "you" || raw.payer === "other" ? { payer: raw.payer } : {}),
     ...(typeof raw.owner === "string" && raw.owner ? { owner: raw.owner } : {}),
+    ...(typeof raw.levelKnownAt === "number" && Number.isFinite(raw.levelKnownAt) && raw.levelKnownAt > 0
+      ? { levelKnownAt: Math.trunc(raw.levelKnownAt) }
+      : {}),
   };
   return Object.keys(held).length > 0 ? held : undefined;
 }

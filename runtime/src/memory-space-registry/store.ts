@@ -32,7 +32,11 @@ export type StoredMemorySpace = {
   yes?: "migrated";
   /** The Fold source that is its provider's own index record, for a connected space. */
   indexSource: string | null;
-  /** The index the instance itself created for it, by id. Only that one is ever deleted from here. */
+  /**
+   * The index the instance itself created for it, by id: for one of the
+   * instance's own, its Fold project; for a connected space, the Fold source
+   * its connect made as the index record. Only that one is ever deleted from here.
+   */
   indexMade: string | null;
   createdAt: number;
   updatedAt: number;
@@ -142,15 +146,19 @@ export type ConnectedMemorySpaceWrite = {
   spaceId: string;
   title: string;
   account: string;
-  held?: SpaceHeld;
+  /** What is held now; null says nothing is known now. Absent keeps what the row has. */
+  held?: SpaceHeld | null;
   yes?: "migrated";
   indexSource: string;
+  /** The index record the instance made for this space, when this write is the one that made it. Absent keeps the row's. */
+  indexMade?: string;
 };
 
 /**
  * Records a connected space, or brings the one already held for this provider
  * and space id up to date: what is held now, its title, its account and its
- * index record. A yes the row already has stays. Says whether this call made
+ * index record, and the index record the instance made for it when this write
+ * made it. A yes the row already has stays. Says whether this call made
  * the row, so a connect that is refused after it takes away only what it made,
  * and `before` is the row as it was, for one it changed (`putBackStoredMemorySpace`).
  */
@@ -165,18 +173,40 @@ export function saveConnectedMemorySpace(
   if (existing) {
     db.prepare(
       `UPDATE memory_spaces
-          SET title = ?, account = ?, held_json = COALESCE(?, held_json), yes = COALESCE(?, yes),
-              index_source = ?, updated_at = ?
+          SET title = ?, account = ?, held_json = CASE WHEN ? THEN ? ELSE held_json END, yes = COALESCE(?, yes),
+              index_source = ?, index_made = COALESCE(?, index_made), updated_at = ?
         WHERE id = ?`,
-    ).run(space.title, space.account, held, space.yes ?? null, space.indexSource, now, existing.id);
+    ).run(
+      space.title,
+      space.account,
+      space.held === undefined ? 0 : 1,
+      held,
+      space.yes ?? null,
+      space.indexSource,
+      space.indexMade ?? null,
+      now,
+      existing.id,
+    );
     return { id: existing.id, created: false, before: existing };
   }
   const id = randomUUID();
   db.prepare(
     `INSERT INTO memory_spaces
-       (id, kind, provider, space_id, title, account, held_json, yes, index_source, created_at, updated_at)
-     VALUES (?, 'connected', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, space.provider, spaceId, space.title, space.account, held, space.yes ?? null, space.indexSource, now, now);
+       (id, kind, provider, space_id, title, account, held_json, yes, index_source, index_made, created_at, updated_at)
+     VALUES (?, 'connected', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    space.provider,
+    spaceId,
+    space.title,
+    space.account,
+    held,
+    space.yes ?? null,
+    space.indexSource,
+    space.indexMade ?? null,
+    now,
+    now,
+  );
   return { id, created: true, before: null };
 }
 
@@ -185,7 +215,7 @@ export function putBackStoredMemorySpace(row: StoredMemorySpace): void {
   getPlayerOneDb()
     .prepare(
       `UPDATE memory_spaces
-          SET title = ?, account = ?, held_json = ?, yes = ?, index_source = ?, updated_at = ?
+          SET title = ?, account = ?, held_json = ?, yes = ?, index_source = ?, index_made = ?, updated_at = ?
         WHERE id = ?`,
     )
     .run(
@@ -194,6 +224,7 @@ export function putBackStoredMemorySpace(row: StoredMemorySpace): void {
       row.held ? JSON.stringify(row.held) : null,
       row.yes ?? null,
       row.indexSource,
+      row.indexMade,
       row.updatedAt,
       row.id,
     );

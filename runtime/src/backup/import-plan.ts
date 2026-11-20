@@ -5,6 +5,8 @@
 
 import { readFileSync } from "node:fs";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
+import { instanceSpaceNames } from "../memory-space-registry/restore.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import { DEFAULT_PROJECT_ID, getProject, getProjectLink, listProjects } from "../projects/store.js";
@@ -325,6 +327,7 @@ export function buildPlanForApply(
     liveDependencyIdByKey,
     targetFoldSources: discoverTargetFoldSources(),
     liveProjectIds: new Set(liveProjects.map((project) => project.id)),
+    instanceSpaceNames: instanceSpaceNames(getPlayerOneDb(), getOrchestrationDb()),
   });
 }
 

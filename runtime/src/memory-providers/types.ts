@@ -106,6 +106,14 @@ export type SpacesPart = {
    *  refusal throws, saying what the provider answered. A provider that can
    *  ends its request at `deadlineMs`; the caller's own deadline holds either way. */
   list(account: AccountAccess, options?: { deadlineMs?: number }): Promise<AccountSpace[]>;
+  /**
+   * The id the provider gives a space a caller names some other way it
+   * answers to (a project's slug), asked with the account's key: what a
+   * connect compares and keeps, so a slug can never miss a source already on
+   * that space. Null when the key reaches no space by that name. Absent: a
+   * space is named by its id alone.
+   */
+  identify?: (account: AccountAccess, ref: string) => Promise<string | null>;
 };
 
 /** A provider's own member operations, for one space, with the account's key. The

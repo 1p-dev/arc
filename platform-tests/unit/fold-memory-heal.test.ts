@@ -1359,3 +1359,68 @@ describe("foldDetach", () => {
     expect(await readWorkspaceBinding("ws-detach-down")).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// fold_relocate re-points only an index the instance made for the Space and
+// nothing else here holds: the rule the attach's heal follows (section 10,
+// "One registry"). Review, 2026-11-20: it re-pointed any bound project.
+// ---------------------------------------------------------------------------
+
+describe("relocateFoldForMemorySystem re-points only an index made here that nothing else holds", () => {
+  /** A Space moved to a new root, its files there, bound to `projectId`. */
+  async function movedSpace(slug: string, projectId: string): Promise<{ root: string; moved: string; ws: string }> {
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const ws = path.join(stateDir, `ws-${slug}`);
+    const root = path.join(ws, "memories", slug);
+    const moved = path.join(ws, "moved", slug);
+    seedContractFiles(root);
+    seedContractFiles(moved);
+    registerMemorySystem({ slug, workspace_path: ws, system_root: root, fold_project: slug, fold_project_id: projectId });
+    foldMock.relocateProject.mockResolvedValue({
+      project: { id: projectId, slug, root_path: path.join(moved, "memory") },
+      job_id: null,
+    });
+    return { root, moved, ws };
+  }
+
+  it("refuses a project a Workspace holds, with the step, and changes nothing", async () => {
+    const { relocateFoldForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const { getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const projectId = "0f3e2d1c-1111-4aaa-8bbb-000000000001";
+    const space = await movedSpace("kb-reloc-claimed", projectId);
+    await indexMadeHere("kb-reloc-claimed", projectId);
+    await seedWorkspace("ws-reloc-claim", path.join(stateDir, "agent-reloc"), projectId, "fold");
+
+    await expect(
+      relocateFoldForMemorySystem({ slug: "kb-reloc-claimed", newSystemRoot: space.moved }),
+    ).rejects.toThrow(/^fold_relocate_claimed: .*shared with workspace:ws-reloc-claim.*memory_system_attach_fold slug=kb-reloc-claimed/s);
+    expect(foldMock.relocateProject).not.toHaveBeenCalled();
+    expect(getMemorySystem("kb-reloc-claimed")?.system_root).toBe(space.root);
+  });
+
+  it("refuses a project the instance did not make for the Space, naming the new root in the step", async () => {
+    const { relocateFoldForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const projectId = "0f3e2d1c-2222-4aaa-8bbb-000000000002";
+    const space = await movedSpace("kb-reloc-adopted", projectId);
+
+    await expect(
+      relocateFoldForMemorySystem({ slug: "kb-reloc-adopted", newSystemRoot: space.moved }),
+    ).rejects.toThrow(`system_root=${space.moved}`);
+    await expect(
+      relocateFoldForMemorySystem({ slug: "kb-reloc-adopted", newSystemRoot: space.moved }),
+    ).rejects.toThrow(/^fold_relocate_not_made_here: /);
+    expect(foldMock.relocateProject).not.toHaveBeenCalled();
+  });
+
+  it("re-points the Space's own index and keeps its binding", async () => {
+    const { relocateFoldForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const { getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const projectId = "0f3e2d1c-3333-4aaa-8bbb-000000000003";
+    const space = await movedSpace("kb-reloc-own", projectId);
+    await indexMadeHere("kb-reloc-own", projectId);
+
+    await relocateFoldForMemorySystem({ slug: "kb-reloc-own", newSystemRoot: space.moved });
+    expect(foldMock.relocateProject).toHaveBeenCalledWith(projectId, expect.anything());
+    expect(getMemorySystem("kb-reloc-own")).toMatchObject({ system_root: space.moved, fold_project_id: projectId });
+  });
+});

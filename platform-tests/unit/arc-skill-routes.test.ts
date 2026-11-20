@@ -859,6 +859,68 @@ describe("arc skill routes", () => {
     });
   });
 
+  describe("no coding blind", () => {
+    // Frank, 2026-11-20, after the review of PRs #145 to #150: the harnesses' memory was not attached, so they did not know the
+    // codebase. "always raise an issue if any of their memory spaces they were told to read are not working - this is
+    // IMPORTANT, explicit confirmation is required for them to continue"; "NO CODING BLIND".
+    it("has every coder check its brief's memory spaces first, stop when one fails, and go on only on its manager's explicit word", () => {
+      pins(
+        HARNESS,
+        "- [ ] **Then, before you read or change any code: check that every memory space your brief names works.**",
+        "A space that errors or comes back empty is not working: stop, and end your turn with a report saying which space and what you searched. Go on only when your manager tells you to in so many words. Never code blind.",
+      );
+      pins(
+        "skill-data/arc-coding",
+        "- No coding blind. Before you change anything, search each memory space your brief names for the thing it says is there, and see it come back. If a space errors or comes back empty, stop and report it to your manager: which space, and what you searched. Go on only when your manager tells you to, in so many words.",
+      );
+      pins(
+        "skills/coding-best-practices",
+        "If a source you were told to use errors or finds nothing it should, stop and tell whoever started you, and go on only when they say so in so many words: never code blind.",
+      );
+      const text = read(HARNESS);
+      expect(text.indexOf("check that every memory space your brief names works")).toBeLessThan(text.indexOf("**Then, before the work:** research the brief"));
+    });
+
+    it("has a manager name each space with something to find, check it first, and answer a failed space in so many words", () => {
+      pins(
+        "skill-data/arc-coding",
+        "- **Memory:** each space it must read, the repository's code index first, by the name it is searched by, each with one thing known to be in it, such as the repository's `AGENTS.md`. Search each yourself first and see that thing come back: a harness searches as you do, so a space that fails for you fails for it.",
+        "- **A coder that reports a memory space not working waits for your explicit word.** Fix it, by attaching the space to the project or asking the main chat, search it again yourself, then tell the coder in so many words to go on. Going on without that space is the operator's call, asked through the main chat.",
+        "- [ ] Each memory space in the brief searched by you, and the thing it should hold found",
+      );
+    });
+  });
+
+  describe("attack what you build, and claim only what you checked", () => {
+    // Frank, 2026-11-20, after the review of PRs #140 to #150 found path races, an unbound grant and claims the code did not
+    // keep: "tested, not attacked" and "overclaiming" go into the coding skills.
+    it("has every coder attack its change, and a checker try to break risky work", () => {
+      pins(
+        "skills/coding-best-practices",
+        "- **Attack what you build:** ask how the change could be abused, and test that too.",
+        "A check and then an action on the same path can lose to a link swapped in between.",
+        "Read what a library helper does before trusting it, since a recursive delete or copy may follow links.",
+      );
+      pins(
+        "skill-data/arc-coding",
+        "Work that touches files, paths, links, secrets, permissions or grants is attacked too: the checker tries to break it, and the hostile tests it writes land with the change.",
+        "- Risky work, anything touching files, paths, links, secrets, permissions or grants, gets a review by a helper that did not build it and tries to break it, then a fix, then the checks again; its hostile tests land with the change.",
+      );
+    });
+
+    it("has every coder claim only what it checked, after its last commit", () => {
+      pins(
+        "skills/coding-best-practices",
+        "- **Claim only what you checked:** write a report or a pull request description after your last commit, name the test or the code that keeps each guarantee in it, say what you did not check, and read it again after a rebase or a merge.",
+      );
+      pins(HARNESS, "- **Claim only what you checked.** Write a report or a pull request description after your last commit;");
+      pins(
+        "skill-data/arc-coding",
+        "- Claim only what you checked: write the report or pull request description after your last commit, name the test or code behind each guarantee, say what you did not check, and read it again after a rebase or a merge.",
+      );
+    });
+  });
+
   describe("arc-coding, a harness is one position that runs its own team", () => {
     // Frank, 2026-11-17 (harnesses.md, last entry): one harness runs a whole area with its own team.
     it("gives a whole area to one harness, briefed as a lead engineer, and never one harness for each task", () => {

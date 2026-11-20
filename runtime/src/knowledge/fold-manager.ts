@@ -863,7 +863,10 @@ export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySys
  *
  * Throws on a real failure (not configured / no binding / missing new path /
  * Fold error) so the migration can stop on that system rather than silently
- * losing or re-embedding the index.
+ * losing or re-embedding the index. Refuses, before Fold is asked anything, a
+ * project something else here holds or that the instance did not make for
+ * this Space (`fold_relocate_claimed`, `fold_relocate_not_made_here`): the
+ * attach's heal follows the same rule.
  */
 export async function relocateFoldForMemorySystem(params: {
   slug: string;
@@ -884,6 +887,17 @@ export async function relocateFoldForMemorySystem(params: {
   const projectId = row.fold_project_id ?? row.fold_project;
   if (!projectId) {
     throw new Error("fold_not_bound");
+  }
+  // The rule the attach's heal follows (section 10, "One registry"): only an
+  // index the instance made for this Space is ever re-pointed from here, and
+  // never one something else here holds. Re-pointing either would move
+  // someone else's index onto this Space's files.
+  const relocateRefusal = relocateRefusalFor(row, projectId, {
+    systemRoot: params.newSystemRoot,
+    workspacePath: params.newWorkspacePath ?? row.workspace_path,
+  });
+  if (relocateRefusal) {
+    throw new Error(relocateRefusal);
   }
 
   // The Fold-indexed content is `<system_root>/memory/` (foldIndexedRoot
@@ -913,6 +927,28 @@ export async function relocateFoldForMemorySystem(params: {
   });
 
   return { project: res.project, jobId: res.job_id ?? null, rootPath: res.project.root_path };
+}
+
+/**
+ * Why a Space's project may not be re-pointed from here, as a coded line the
+ * tool reads (`fold_relocate_claimed:` or `fold_relocate_not_made_here:`), or
+ * null when it may. The next step keeps the project as it is and gives the
+ * Space an index of its own at its new root.
+ */
+function relocateRefusalFor(
+  row: { slug: string; memory_id?: string; fold_project: string | null; fold_project_id: string | null },
+  projectId: string,
+  moved: { systemRoot: string; workspacePath: string },
+): string | null {
+  const step = `Leave that project as it is: register the Space at its new root with memory_system_register slug=${row.slug} workspace_path=${moved.workspacePath} system_root=${moved.systemRoot}, then call memory_system_attach_fold slug=${row.slug}, which gives it an index of its own there.`;
+  const claim = foldProjectClaim({ id: row.fold_project_id, slug: row.fold_project }, { memorySlug: row.slug });
+  if (claim) {
+    return `fold_relocate_claimed: the Fold project "${projectId}" is shared with ${claim}, so it was not re-pointed and nothing changed. ${step}`;
+  }
+  if (!memorySpaceIndexMadeHere(row)) {
+    return `fold_relocate_not_made_here: the Fold project "${projectId}" was not made by this instance for "${row.slug}", so it was not re-pointed and nothing changed. ${step}`;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

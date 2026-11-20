@@ -116,9 +116,23 @@ function entityFileProblem(entity: ManifestEntity, stagingDir: string): PreviewI
   return null;
 }
 
-export function validatePlannedGlobalLinkTargets(links: ImportPlan["globalLinks"]): void {
+/**
+ * Refuses an every-project link to anything but a shared space or Workspace
+ * no agent owns. `connected` names the memories connected from an account
+ * whose rows the restore admitted from the archive's own dump and brings at
+ * the next boot (`import-connected-memories.ts`); a link to any other id is
+ * checked as a Memory Space's, so one a hostile archive calls "connected" is
+ * refused unless it is a shared space.
+ */
+export function validatePlannedGlobalLinkTargets(
+  links: ImportPlan["globalLinks"],
+  connected: ReadonlySet<string> = new Set(),
+): void {
   const workspaceById = getDb().prepare("SELECT kind, agentId FROM workspaces WHERE id = ?");
   for (const link of links) {
+    if (link.entityType === "memory" && connected.has(link.targetEntityId)) {
+      continue;
+    }
     if (link.entityType === "memory") {
       const memory = getMemorySystem(link.targetEntityId);
       if (!memory || memory.space_kind !== "shared" || memory.owner_agent_id !== null) {
