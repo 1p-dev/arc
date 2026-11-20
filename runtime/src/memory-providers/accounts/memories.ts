@@ -46,6 +46,7 @@ import {
 } from "./connect-places.js";
 import { oneConnectAtATime, provenSpace, type ProvenSpace } from "./connect-space.js";
 import { requireConnectAgainMemory, requireConnectedMemory, type ConnectedMemoryView } from "./connected.js";
+import { emitMemoryConnectionUpdated } from "./connections-updated.js";
 import { heldNow } from "./held-now.js";
 import { rekeyIndexRecord, removeIndexRecord, writeIndexRecord } from "./index-record-write.js";
 import { indexRecordIsTheMemorys } from "./index-record.js";
@@ -208,6 +209,7 @@ async function connectProvenSpace(
     },
   );
   await retireOldIndexRecord(saved.before, record.sourceId);
+  emitMemoryConnectionUpdated("connect", saved.id);
   return requireConnectedMemory(saved.id);
 }
 
@@ -322,6 +324,7 @@ export async function updateMemoryConnection(input: {
       input.projects === undefined ? current.projectIds : cleanProjects(input.projects),
     );
     attachPlaces(current.id, places, input.confirmGlobalWrite === true);
+    emitMemoryConnectionUpdated("update", current.id);
   }
   if (setting) {
     await applyMemoryKnowledgeSetting(current.id, setting);
@@ -336,6 +339,7 @@ export async function rekeyAccountMemories(accountId: string): Promise<void> {
   for (const space of listConnectedMemorySpaces().filter((entry) => entry.account === accountId)) {
     if (getSource(space.indexSource)) {
       await rekeyIndexRecord({ accountId, space: space.spaceId, sourceId: space.indexSource });
+      emitMemoryConnectionUpdated("rekey", space.id);
     }
   }
 }
@@ -358,6 +362,7 @@ export async function disconnectMemory(input: unknown): Promise<{ disconnected: 
   const ownRecord = indexRecordIsTheMemorys(readStoredMemorySpace(memory.id), memory.sourceId);
   deleteLinksForEntity("memory", memory.id);
   deleteStoredMemorySpace(memory.id);
+  emitMemoryConnectionUpdated("disconnect", memory.id);
   if (memory.sourceId && getSource(memory.sourceId)) {
     if (!ownRecord) {
       log.warn(`evt=memory_disconnect_source_kept source=${memory.sourceId} memory=${memory.id}`);

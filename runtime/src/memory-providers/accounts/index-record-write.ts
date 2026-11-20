@@ -29,6 +29,7 @@ import {
   deleteManualFoldSource,
   findFoldSourceByIdentity,
   getFoldSource,
+  putBackMemoryIndexRecord,
   writeMemoryIndexRecord,
   type FoldSource,
 } from "../../context-sources/store.js";
@@ -163,7 +164,8 @@ function removeRow(sourceId: string): void {
  * Makes the space's index record, or rewrites the memory's own, with the
  * account's key, then runs `register` at once: the registry's row for the
  * memory, which must not await. A refusal anywhere, `register`'s included,
- * leaves no record this call made and no grant it gave.
+ * leaves no record this call made and no grant it gave, and the memory's own
+ * record as it was.
  */
 export async function writeIndexRecord<T>(
   target: IndexRecordTarget,
@@ -205,36 +207,40 @@ export async function writeIndexRecord<T>(
     await takeBackGrant(sourceId, key, granted);
     throw error;
   }
-  // Nothing is awaited from here to the registry's row.
-  const written = writeMemoryIndexRecord({
-    ...foldSourceStoreInput({
-      id: sourceId,
-      displayName: target.title.trim().slice(0, RECORD_NAME_MAX) || spaceId,
-      endpointUrl: account.url,
-      foldProjectId: spaceId,
-      slug: opened.slug,
-      provider: opened.provider,
-      rootPath: opened.rootPath,
-      credentialRef: key,
-      ...(backend === "fold-spaces"
-        ? { backend, ...(account.controlUrl ? { controlUrl: account.controlUrl } : {}) }
-        : {}),
-    }),
-    rewrite: own !== null,
-  });
-  if ("heldBy" in written) {
-    await takeBackGrant(sourceId, key, granted);
-    throw heldRefusal(provider.id, spaceId, written.heldBy);
-  }
-  clearFoldSourceClientCache(sourceId);
   const record: WrittenIndexRecord = { sourceId, spaceId, made: own === null };
+  // What takes the write back if the registry's step refuses: a record this
+  // call made goes, and the memory's own is put back as it was, with the key
+  // its grant still opens.
+  let undo: (() => void) | null = null;
   let registered: T;
   try {
+    // Nothing is awaited from here to the registry's row.
+    const written = writeMemoryIndexRecord({
+      ...foldSourceStoreInput({
+        id: sourceId,
+        displayName: target.title.trim().slice(0, RECORD_NAME_MAX) || spaceId,
+        endpointUrl: account.url,
+        foldProjectId: spaceId,
+        slug: opened.slug,
+        provider: opened.provider,
+        rootPath: opened.rootPath,
+        credentialRef: key,
+        ...(backend === "fold-spaces"
+          ? { backend, ...(account.controlUrl ? { controlUrl: account.controlUrl } : {}) }
+          : {}),
+      }),
+      rewrite: own !== null,
+    });
+    if ("heldBy" in written) {
+      throw heldRefusal(provider.id, spaceId, written.heldBy);
+    }
+    const asItWas = written.before;
+    undo = asItWas ? () => putBackMemoryIndexRecord(asItWas) : () => removeRow(sourceId);
+    clearFoldSourceClientCache(sourceId);
     registered = register(record);
   } catch (error) {
-    if (record.made) {
-      removeRow(sourceId);
-    }
+    undo?.();
+    clearFoldSourceClientCache(sourceId);
     await takeBackGrant(sourceId, key, granted);
     throw error;
   }

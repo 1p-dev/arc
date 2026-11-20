@@ -819,11 +819,12 @@ export type MemoryIndexRecordWrite = ManualFoldSourceInput & {
  * never takes a row anything else holds: whatever holds the space's identity
  * instead (a plain source, a catalogue row, another record), or a rewrite whose
  * record is no longer there, is returned as `heldBy` and nothing is written.
- * The space was just proven, so the row is available.
+ * The space was just proven, so the row is available. A rewrite returns the
+ * record as it was `before`, for `putBackMemoryIndexRecord`.
  */
 export function writeMemoryIndexRecord(
   input: MemoryIndexRecordWrite,
-): { written: FoldSource } | { heldBy: FoldSource | null } {
+): { written: FoldSource; before: FoldSource | null } | { heldBy: FoldSource | null } {
   const id = input.id.trim();
   const name = input.name.trim();
   if (!id) {
@@ -835,6 +836,7 @@ export function writeMemoryIndexRecord(
   const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
   const foldProjectId = requireDurableFoldProjectId(input.foldProjectId, input.config);
   const db = getPlayerOneDb();
+  let before: FoldSource | null = null;
   db.exec("BEGIN IMMEDIATE");
   try {
     const holder = db
@@ -850,7 +852,8 @@ export function writeMemoryIndexRecord(
     }
     const now = new Date().toISOString();
     if (own) {
-      const current = rowToFoldSource(own).config as Record<string, unknown>;
+      before = rowToFoldSource(own);
+      const current = before.config as Record<string, unknown>;
       db.prepare(
         `UPDATE fold_sources
             SET name = ?, description = ?, config_json = ?, is_manual = 1, updated_at = ?,
@@ -887,7 +890,33 @@ export function writeMemoryIndexRecord(
     db.exec("ROLLBACK");
     throw error;
   }
-  return { written: getFoldSource(id)! };
+  return { written: getFoldSource(id)!, before };
+}
+
+/**
+ * Puts a memory's index record back as a rewrite found it (`before` from
+ * `writeMemoryIndexRecord`), when the connect that rewrote it was refused
+ * after the write: a refused connect again leaves the memory's own record as
+ * it was, its key among it, so the grant that key holds still opens it.
+ */
+export function putBackMemoryIndexRecord(before: FoldSource): void {
+  getPlayerOneDb()
+    .prepare(
+      `UPDATE fold_sources
+          SET name = ?, description = ?, config_json = ?, updated_at = ?,
+              availability = ?, availability_checked_at = ?, availability_reason = ?
+        WHERE id = ? AND is_manual = 1`,
+    )
+    .run(
+      before.name,
+      before.description,
+      serializeConfig(before.config as Record<string, unknown>),
+      before.updatedAt,
+      before.availability,
+      before.availabilityCheckedAt,
+      before.availabilityReason,
+      before.id,
+    );
 }
 
 export function listFoldSourceProjectLinks(sourceIdValue: string): ProjectFoldSource[] {
