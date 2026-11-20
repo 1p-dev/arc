@@ -1,3 +1,4 @@
+import { emitArcChanged } from "../arc-live/events.js";
 import { loadConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
@@ -36,6 +37,11 @@ export async function writeArcTeam(params: { sessionKey: string } & ArcStartPlac
     ...(params.role ? { role: params.role } : {}),
     ...(params.teamsLed ? { arcTeamsLed: params.teamsLed } : {}),
   }));
+  const divisionIds = [...new Set([...(params.team ? [params.team] : []), ...(params.teamsLed ?? [])])];
+  if (written !== null && divisionIds.length > 0) {
+    // A page showing the arc live places the session (`arc-live/events.ts`).
+    emitArcChanged({ what: "division", sessionKey: params.sessionKey, divisionIds, reason: "placed" });
+  }
   return written !== null;
 }
 

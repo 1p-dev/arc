@@ -1,3 +1,4 @@
+import { emitArcChanged } from "../arc-live/events.js";
 import { sessionIndexGet, sessionIndexSetLineage } from "../chat-catalog/session-index.js";
 import { loadConfig } from "../config/config.js";
 import { SessionStore } from "../config/sessions.js";
@@ -179,6 +180,11 @@ export async function writeArcMove(params: {
     sessionIndexSetLineage(node.key, { leadKey: node.parentKey, rootKey, depth });
   }
   forgetRootSessionKeys();
+  // A page showing the arc live moves the session, and the branch with it (`arc-live/events.ts`).
+  const divisionIds = [plan.from.division, plan.to.division, plan.founds, ...(plan.teamsLed ?? [])].filter(
+    (id): id is string => Boolean(id),
+  );
+  emitArcChanged({ what: "division", sessionKey: plan.sessionKey, divisionIds: [...new Set(divisionIds)], reason: "moved" });
   return true;
 }
 

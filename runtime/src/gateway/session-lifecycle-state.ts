@@ -1,5 +1,6 @@
 import { isStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
 import type { RunStarter } from "../agents/session-end-notice.js";
+import { announceSessionRun } from "../arc-live/session-announce.js";
 import { updateSessionStoreEntry, type SessionEntry } from "../config/sessions.js";
 import type { AgentEventPayload } from "../infra/agent-events.js";
 import { lifecycleEndOf, writeLifecycleTaskEvent } from "../journal/lifecycle-events.js";
@@ -374,6 +375,8 @@ export async function persistGatewaySessionLifecycleEvent(params: {
   // A teammate's task in and out, on the journal's record without its tokens
   // (`journal/lifecycle-events.ts`; a failure there never reaches the run).
   const teammate = isTeammateSession(sessionEntry.canonicalKey, sessionEntry.entry);
+  // A page showing the arc live sees the run start or end (`arc-live/session-announce.ts`).
+  announceSessionRun({ sessionKey: sessionEntry.canonicalKey, entry: sessionEntry.entry, teammate });
   await writeLifecycleTaskEvent({
     sessionKey: sessionEntry.canonicalKey,
     entry: sessionEntry.entry,

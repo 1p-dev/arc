@@ -1,3 +1,4 @@
+import { emitArcChanged } from "../arc-live/events.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { redactSensitiveText } from "../logging/redact.js";
@@ -56,5 +57,9 @@ export async function writeSessionStatusLine(params: {
     const { statusLine: _previous, ...rest } = existing;
     return params.statusLine ? { ...rest, statusLine: params.statusLine } : rest;
   });
+  if (written !== null) {
+    // A page showing the arc live redraws the line (`arc-live/events.ts`).
+    emitArcChanged({ what: "session", sessionKey: params.sessionKey, reason: "status-line" });
+  }
   return written !== null;
 }

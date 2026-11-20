@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { onArcChanged, type ArcChangedPayload } from "../arc-live/events.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionEntry } from "../config/sessions.js";
 import { MAX_STATUS_LINE_CHARS, parseStatusLine, writeSessionStatusLine } from "./session-status-line.js";
@@ -84,5 +85,19 @@ describe("writeSessionStatusLine", () => {
     const key = "agent:main:subagent:ghost";
     expect(await writeSessionStatusLine({ cfg, sessionKey: key, statusLine: "here" })).toBe(false);
     expect(getSessionEntry(storePath, key)).toBeUndefined();
+  });
+
+  it("tells a page showing the arc live when it writes the line, and not when it writes nothing", async () => {
+    const key = "agent:main:subagent:worker";
+    const { cfg } = storeWith({ [key]: { sessionId: "sid-worker", updatedAt: 1 } });
+    const heard: ArcChangedPayload[] = [];
+    const off = onArcChanged((change) => heard.push(change));
+    try {
+      await writeSessionStatusLine({ cfg, sessionKey: key, statusLine: "running the auth tests" });
+      await writeSessionStatusLine({ cfg, sessionKey: "agent:main:subagent:ghost", statusLine: "here" });
+    } finally {
+      off();
+    }
+    expect(heard).toEqual([{ what: "session", sessionKey: key, reason: "status-line", ts: expect.any(Number) }]);
   });
 });
