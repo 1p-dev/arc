@@ -149,6 +149,40 @@ describe("HTML file tab refresh", () => {
     expect(screen.getByTitle("index.html")).not.toBe(originalFrame);
   });
 
+  // A page's agent often writes the page and several pictures in quick succession: the tab waits out the burst, then redraws once.
+  it("waits 500 ms after the last of a burst of changes, then downloads and remounts once", async () => {
+    render(pane());
+    await act(async () => {});
+    const originalFrame = screen.getByTitle("index.html");
+    const emit = (path: string) =>
+      mocks.eventHandler?.({ type: "workspace.files.updated", workspaceId: target.workspaceId, payload: { paths: [path] } });
+
+    for (const path of [imagePath, target.path, imagePath]) {
+      await act(async () => {
+        emit(path);
+        await vi.advanceTimersByTimeAsync(150);
+      });
+    }
+    // 499 ms after the last event: nothing has redrawn.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(349);
+    });
+    expect(mocks.downloadNamedWorkspaceFile).toHaveBeenCalledTimes(1);
+    expect(screen.getByTitle("index.html")).toBe(originalFrame);
+
+    // 500 ms after the last event.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(mocks.downloadNamedWorkspaceFile).toHaveBeenCalledTimes(2);
+    expect(screen.getByTitle("index.html")).not.toBe(originalFrame);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(mocks.downloadNamedWorkspaceFile).toHaveBeenCalledTimes(2);
+  });
+
   it("ignores a pathless watcher event", async () => {
     render(pane());
     await act(async () => {});

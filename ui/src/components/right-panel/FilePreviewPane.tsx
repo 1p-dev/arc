@@ -94,6 +94,8 @@ interface FilePreviewPaneProps {
 }
 
 const EVENT_DEBOUNCE_MS = 250;
+// An HTML tab waits longer: a page's agent often writes the page and several pictures in quick succession, and each redraw restarts the frame.
+const HTML_EVENT_DEBOUNCE_MS = 500;
 
 /**
  * The file menu's nub, the one every dropdown wears (DropdownMenuContent's
@@ -197,12 +199,12 @@ export default function FilePreviewPane({
   const [revision, setRevision] = useState(0);
   const [contentRevision, setContentRevision] = useState(0);
   const revisionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const bumpRevision = useCallback(() => {
+  const bumpRevision = useCallback((delayMs: number) => {
     if (revisionTimerRef.current) clearTimeout(revisionTimerRef.current);
     revisionTimerRef.current = setTimeout(() => {
       revisionTimerRef.current = null;
       setRevision((r) => r + 1);
-    }, EVENT_DEBOUNCE_MS);
+    }, delayMs);
   }, []);
   const loadIdRef = useRef(0);
   const hasLoadedOnce = useRef(false);
@@ -397,7 +399,7 @@ export default function FilePreviewPane({
         void checkChangedOnDisk();
         return;
       }
-      bumpRevision();
+      bumpRevision(isHtmlFile ? HTML_EVENT_DEBOUNCE_MS : EVENT_DEBOUNCE_MS);
     },
     [target.workspaceId, target.path, bumpRevision, isHtmlFile, checkChangedOnDisk],
   );
