@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { __testing } from "../knowledge/memory-space-descriptor-walk.js";
 import { deleteWorkspacePath, deleteWorkspaceTree } from "./files.js";
 import { pinContainedDirectorySync, type PinnedDirectory } from "./pinned-fs.js";
 import { measurePinnedTree, removePinnedTree } from "./pinned-tree.js";
@@ -194,7 +195,14 @@ describe.skipIf(process.platform !== "linux")("counting what a recursive delete 
   });
 });
 
-describe("where a pin holds no descriptor (off Linux)", () => {
+describe("where the descriptor walk is unavailable (off Linux, or no /proc)", () => {
+  beforeEach(() => {
+    __testing.setDescriptorWalk(false);
+  });
+  afterEach(() => {
+    __testing.setDescriptorWalk(undefined);
+  });
+
   const byName = (): PinnedDirectory => ({
     real: root,
     self: root,
@@ -202,16 +210,43 @@ describe("where a pin holds no descriptor (off Linux)", () => {
     close: () => undefined,
   });
 
-  it("refuses to walk a folder rather than fall back to a delete by path", async () => {
-    await expect(removePinnedTree(byName(), ["tree"])).rejects.toThrow("workspace_tree_walk_unavailable");
-    await expect(measurePinnedTree(byName(), "tree", 10)).rejects.toThrow("workspace_tree_walk_unavailable");
-    expect(fs.existsSync(path.join(root, "tree", "child", "victim.txt"))).toBe(true);
+  it("still deletes a folder, removes a link inside it as the link, and leaves its target outside untouched", async () => {
+    fs.symlinkSync(outside, path.join(root, "tree", "child", "out"));
+    fs.symlinkSync(path.join(outside, "victim.txt"), path.join(root, "tree", "file-link"));
+    const pin = pinRoot();
+    try {
+      expect(await removePinnedTree(pin, ["tree"])).toEqual({ removed: true, entries: 3 });
+    } finally {
+      pin.close();
+    }
+    expect(fs.existsSync(path.join(root, "tree"))).toBe(false);
+    expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
+    expect(fs.readFileSync(path.join(outside, "victim.txt"), "utf8")).toBe("outside, must survive");
   });
 
-  it("still removes a single file or link by its name, which never follows the last segment", async () => {
-    fs.symlinkSync(path.join(outside, "victim.txt"), path.join(root, "link.txt"));
-    expect(await removePinnedTree(byName(), ["link.txt"])).toEqual({ removed: true, entries: 0 });
-    expect(fs.existsSync(path.join(outside, "victim.txt"))).toBe(true);
-    expect(await removePinnedTree(byName(), ["link.txt"], { missingOk: true })).toEqual({ removed: false, entries: 0 });
+  it("deletes through deleteWorkspaceTree and the delete RPC, and through a pin that holds no descriptor", async () => {
+    fs.mkdirSync(path.join(root, "second", "deep"), { recursive: true });
+    fs.symlinkSync(outside, path.join(root, "second", "deep", "out"));
+    fs.mkdirSync(path.join(root, "third"));
+    expect(await deleteWorkspaceTree(ref(), "tree")).toEqual({ path: "tree", entries: 2 });
+    await deleteWorkspacePath(ref(), "second");
+    expect(await removePinnedTree(byName(), ["third"])).toEqual({ removed: true, entries: 0 });
+    expect(fs.readdirSync(root)).toEqual([]);
+    expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
+  });
+
+  it("refuses, and deletes nothing outside, when a child folder is swapped for a link as it is listed", async () => {
+    const swapped = swapOnce((op, real) => op === "readdir" && real === child(), child(), outside);
+    await expect(deleteWorkspaceTree(ref(), "tree")).rejects.toThrow("workspace_directory_changed");
+    expect(swapped()).toBe(true);
+    expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
+  });
+
+  it("counts a link as itself and refuses a folder swapped for one", async () => {
+    fs.symlinkSync(outside, path.join(root, "tree", "out"));
+    expect((await measurePinnedTree(byName(), "tree", 100)).files).toBe(4);
+    const swapped = swapOnce((op, real) => op === "readdir" && real === child(), child(), outside);
+    await expect(measurePinnedTree(byName(), "tree", 100)).rejects.toThrow("workspace_directory_changed");
+    expect(swapped()).toBe(true);
   });
 });

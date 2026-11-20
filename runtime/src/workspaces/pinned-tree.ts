@@ -8,19 +8,22 @@
  * it cannot redirect it. A link is removed as the link it is, which never touches what it points to; an entry that is
  * no longer what it was a moment ago refuses the walk (`workspace_directory_changed`), leaving the rest in place.
  *
- * Linux with /proc only, which is where the runtime runs. Elsewhere Node cannot act relative to a held folder, so both
- * refuse (`workspace_tree_walk_unavailable`).
+ * That needs Linux with /proc, where the runtime runs (`descriptorWalkAvailable()`, the probe the Memory Space walk
+ * uses). Elsewhere Node cannot act relative to a held folder, and both walk by checked real paths instead
+ * (`pinned-tree-by-path.ts`): each folder is re-checked by `lstat`, `realpath` and its inode before it is listed and
+ * before each entry in it is touched, and no link is followed. That narrows the window to the gap between two calls and
+ * does not close it, the limit the 4.0.28 containment work states for every workspace operation off Linux.
  */
 
 import type { Stats } from "node:fs";
 import { lstat, readdir, rmdir, unlink, type FileHandle } from "node:fs/promises";
-import { descriptorPath } from "../knowledge/memory-space-descriptor-walk.js";
+import { descriptorPath, descriptorWalkAvailable } from "../knowledge/memory-space-descriptor-walk.js";
 import { openListedDirectoryAsync } from "../knowledge/memory-space-safe-open.js";
 import type { PinnedDirectory } from "./pinned-fs.js";
+import { measureTreeByPath, removeTreeByPath } from "./pinned-tree-by-path.js";
 
 const CHANGED = "workspace_directory_changed";
 const UNREADABLE = "workspace_tree_unreadable";
-const UNAVAILABLE = "workspace_tree_walk_unavailable";
 
 /** How deep a walk goes before it refuses: each folder on the way holds one descriptor open below it. */
 export const PINNED_TREE_MAX_DEPTH = 256;
@@ -29,11 +32,9 @@ export type FolderIdentity = { dev: number; ino: number };
 
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code;
 
-function heldDescriptor(parent: PinnedDirectory): number {
-  if (parent.fd === undefined) {
-    throw new Error(UNAVAILABLE);
-  }
-  return parent.fd;
+/** The pin's descriptor when the walk can go through it; undefined sends the walk by checked real paths. */
+function walkDescriptor(parent: PinnedDirectory): number | undefined {
+  return parent.fd !== undefined && descriptorWalkAvailable() ? parent.fd : undefined;
 }
 
 /** `name` in the folder open as `dirFd`, as `lstat` sees it there, or null when it is gone. */
@@ -115,9 +116,8 @@ async function removeEntry(dirFd: number, name: string, seen: Stats, depth: numb
  * - `missingOk` answers `removed: false` for an entry, or a folder on the way, that is not there; without it a missing
  *   entry throws `ENOENT`.
  *
- * `entries` is how many names the folder itself held when it was removed (0 for anything else). Where the pin has no
- * descriptor (off Linux) a single file or link is still removed by its name, since an unlink never follows the last
- * segment; a folder, which needs the walk, refuses.
+ * `entries` is how many names the folder itself held when it was removed (0 for anything else). Where the descriptor
+ * walk is unavailable the same is done by checked real paths (`removeTreeByPath`).
  */
 export async function removePinnedTree(
   parent: PinnedDirectory,
@@ -128,12 +128,13 @@ export async function removePinnedTree(
   if (name === undefined) {
     throw new Error("invalid_workspace_path");
   }
-  if (parent.fd === undefined && segments.length === 1 && !options.expected) {
-    return await removeNamedLeaf(parent, name, options.missingOk === true);
+  const held = walkDescriptor(parent);
+  if (held === undefined) {
+    return await removeTreeByPath(parent.real, segments, options, PINNED_TREE_MAX_DEPTH);
   }
   const onTheWay: FileHandle[] = [];
   try {
-    let dirFd = heldDescriptor(parent);
+    let dirFd = held;
     for (const segment of segments.slice(0, -1)) {
       const seen = await look(dirFd, segment);
       if (!seen && options.missingOk) {
@@ -164,40 +165,23 @@ export async function removePinnedTree(
   }
 }
 
-async function removeNamedLeaf(
-  parent: PinnedDirectory,
-  name: string,
-  missingOk: boolean,
-): Promise<{ removed: boolean; entries: number }> {
-  let seen: Stats;
-  try {
-    seen = await lstat(parent.entry(name));
-  } catch (error) {
-    if (missingOk && errorCode(error) === "ENOENT") {
-      return { removed: false, entries: 0 };
-    }
-    throw error;
-  }
-  if (seen.isDirectory()) {
-    throw new Error(UNAVAILABLE);
-  }
-  await unlink(parent.entry(name));
-  return { removed: true, entries: 0 };
-}
-
 export type PinnedTreeMeasure = { files: number; bytes: number };
 
 /**
  * What removing the folder `name` in `parent` would take: its files (anything that is not a folder, a link included)
  * and their bytes, walked as `removePinnedTree` walks, so a link is counted as itself and never followed. The walk stops
  * after `maxEntries` entries, since an agent can fill a folder with any number. A `name` that is not a folder refuses.
+ * Where the descriptor walk is unavailable the count goes by checked real paths (`measureTreeByPath`).
  */
 export async function measurePinnedTree(
   parent: PinnedDirectory,
   name: string,
   maxEntries: number,
 ): Promise<PinnedTreeMeasure> {
-  const dirFd = heldDescriptor(parent);
+  const dirFd = walkDescriptor(parent);
+  if (dirFd === undefined) {
+    return await measureTreeByPath(parent.real, name, maxEntries, PINNED_TREE_MAX_DEPTH);
+  }
   const seen = await lstat(descriptorPath(dirFd, name));
   if (!seen.isDirectory()) {
     throw new Error(CHANGED);
