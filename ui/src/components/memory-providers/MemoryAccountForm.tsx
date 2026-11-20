@@ -10,6 +10,7 @@ import {
   useRefreshMemoryAccounts,
   type AccountSpace,
   type MemoryAccount,
+  type MemoryLeftOnOldKey,
   type MemoryProviderChoice,
 } from "@/gateway/memoryAccountsApi";
 import { createVaultApi, type VaultRef } from "@/gateway/vaultApi";
@@ -32,8 +33,11 @@ export function MemoryAccountForm({
 }: {
   provider: MemoryProviderChoice;
   onBusyChange?: (busy: boolean) => void;
-  /** The account, and the spaces its key reaches, from the answer that kept it. */
-  onAdded: (account: MemoryAccount, spaces: AccountSpace[]) => void;
+  /**
+   * The account, the spaces its key reaches and the memories connected from it that the key did not reach
+   * (empty when every one moved onto it), from the answer that kept it.
+   */
+  onAdded: (account: MemoryAccount, spaces: AccountSpace[], leftOnOldKey: MemoryLeftOnOldKey[]) => void;
 }) {
   const gateway = useGateway();
   const vault = useMemo(() => createVaultApi(gateway), [gateway]);
@@ -84,7 +88,7 @@ export function MemoryAccountForm({
           )
         ).item.ref;
       }
-      const { account, spaces } = await memoryAccountsApi.add(gateway, {
+      const { account, spaces, leftOnOldKey } = await memoryAccountsApi.add(gateway, {
         provider: provider.id,
         url: url.trim(),
         ...(captured ? { credentialRef: captured } : {}),
@@ -92,7 +96,7 @@ export function MemoryAccountForm({
       });
       setKey("");
       refreshAccounts();
-      onAdded(account, spaces ?? []);
+      onAdded(account, spaces ?? [], leftOnOldKey ?? []);
     } catch (err) {
       if (captured) await vault.delete(captured).catch(() => {});
       setError(err instanceof Error ? err.message : String(err));

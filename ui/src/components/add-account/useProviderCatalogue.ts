@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
-import { memoryAccountsApi, type MemoryAccount, type MemoryProviderChoice } from "@/gateway/memoryAccountsApi";
+import {
+  memoryAccountsApi,
+  type ConnectedMemory,
+  type MemoryAccount,
+  type MemoryProviderChoice,
+} from "@/gateway/memoryAccountsApi";
 import { parseConnectableProviders, type ConnectableProvider } from "@/lib/providerConnectCards";
 import type { ConnectedAccount } from "./catalogue";
 
@@ -71,26 +76,29 @@ export function useConnectedAccounts(): ConnectedAccount[] {
   return accounts;
 }
 
+type MemoryCatalogue = { providers: MemoryProviderChoice[]; accounts: MemoryAccount[]; memories: ConnectedMemory[] };
+
 /**
- * The memory providers an account can be added for, and the memory accounts
- * there are (`memory_accounts.list`), so the Memory group has its cards and a
- * card can say it is connected. Read once per mount; a failed read leaves the
- * group out, as it was before memory providers existed.
+ * The memory providers an account can be added for, the memory accounts
+ * there are and the memories connected from them (`memory_accounts.list`), so
+ * the Memory group has its cards, a card can say it is connected, and a memory
+ * an account's new key did not reach is named with its ref and connected again
+ * from its space. Read once per mount; a failed read leaves the group out, as
+ * it was before memory providers existed.
  */
-export function useMemoryProviderCatalogue(): { providers: MemoryProviderChoice[]; accounts: MemoryAccount[] } {
+export function useMemoryProviderCatalogue(): MemoryCatalogue {
   const gw = useGateway();
   const gwRef = useRef(gw);
   gwRef.current = gw;
-  const [state, setState] = useState<{ providers: MemoryProviderChoice[]; accounts: MemoryAccount[] }>({
-    providers: [],
-    accounts: [],
-  });
+  const [state, setState] = useState<MemoryCatalogue>({ providers: [], accounts: [], memories: [] });
   useEffect(() => {
     let cancelled = false;
     void memoryAccountsApi
       .list(gwRef.current)
       .then((answer) => {
-        if (!cancelled) setState({ providers: answer.providers ?? [], accounts: answer.accounts ?? [] });
+        if (!cancelled) {
+          setState({ providers: answer.providers ?? [], accounts: answer.accounts ?? [], memories: answer.memories ?? [] });
+        }
       })
       .catch(() => {
         // No Memory group.

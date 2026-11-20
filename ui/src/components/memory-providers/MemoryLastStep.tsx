@@ -25,11 +25,14 @@ export function MemoryLastStep({
   account,
   onFinished,
   close,
+  notice,
 }: {
   account: MemoryAccount;
   onFinished: () => void;
   /** The dialog's close button, beside the title. */
   close?: ReactNode;
+  /** First in the body: the memories the key did not reach, when it was added again with a new one. */
+  notice?: ReactNode;
 }) {
   const gateway = useGateway();
   const refreshAccounts = useRefreshMemoryAccounts();
@@ -75,6 +78,7 @@ export function MemoryLastStep({
         {close}
       </div>
       <div className={`min-h-0 flex-1 space-y-4 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
+        {notice}
         <UsedForList label={`What ${account.name} will be used for`}>
           <UsedForRowLine
             row={{ kind: "memory", phrase: account.bills }}
