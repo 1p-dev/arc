@@ -334,7 +334,15 @@ describe("arc skill routes", () => {
         "skill-data/arc-manager",
         "**A micro change that affects nothing else (a value, a typo, one simple line) you may make yourself; everything else goes to a worker, or to the manager whose part it is.**",
         "In the management chat even a micro change is ill-advised: its context is the one the whole arc leans on.",
-        "It is `<label>.note.md` in your division's folder",
+      );
+    });
+
+    // Frank, 2026-11-20: a manager's note in the division's folder put session ids and local paths into git.
+    it("keeps a manager's working note in its own space, never in a repo", () => {
+      pins(
+        "skill-data/arc-manager",
+        "It is `note.md` in your own space, `work/<label>/`, and never in a repo",
+        "- [ ] A note of yours still in a division's folder moved to your space, pinned there, and removed from the repo",
       );
     });
 
