@@ -14,7 +14,7 @@ Two pointers remain, each for an explicit request only. The main agent's force-l
 
 | Skill | For |
 |---|---|
-| `arc-common` | What every session in an arc shares, pinned to all: Arc's few words, how work moves (a task is a whole outcome with one owner, told in examples), the operator's word, blurbs, changes, and what must be in files |
+| `arc-common` | What every session in an arc shares, pinned to all but a record keeper, whose own skill stands alone: Arc's few words, how work moves (a task is a whole outcome with one owner, told in examples), the operator's word, blurbs, changes, and what must be in files |
 | `arc-manager` | A manager's own job, pinned beside `arc-common` to every manager and to the management chat: organising and none of the work, what goes up, down and sideways, and re-shaping in brief |
 | `arc-planner` | The planner's role: started for one large task, it shapes the task with whoever asked, hands its plan to the division's manager, holds what was meant, and ends with the task |
 | `arc-record-keeper` | The record keeper's role, one in each division: it joins at the end of a task, files what the owner hands over in the division's own shape, and keeps the list of open tasks |

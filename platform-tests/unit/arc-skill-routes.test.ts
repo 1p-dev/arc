@@ -419,6 +419,61 @@ describe("arc skill routes", () => {
         "- [ ] Its record keeper started in the division, after its manager,",
       );
     });
+    // Test arc 11 (2026-11-19, a small and a medium task run on these skills): what its sessions found unclear.
+    it("says what test arc 11 found missing: where a pin may live, what is copied into a task file, and who starts the record keeper", () => {
+      pins(
+        "skill-data/arc-manager",
+        "- [ ] Each pinned file inside the new session's own workspace or its project's, since one outside is refused",
+      );
+      pins(
+        "skill-data/arc-record-keeper",
+        // Review of #130: a repo may be shared and keeps its history, so only what is safe for the record is copied.
+        "What is safe for the record of the written outcome and the lessons is copied into it in their writers' words, since `work/` is local and nothing in it can be linked from the record; the result is named by where it lives.",
+        "so what names a private person or customer, or quotes a local conversation, stays out: ask the owner for a version that can be shared.",
+        "the manager's confirm as the manager wrote it",
+      );
+      pins(
+        "skill-data/arc-common",
+        "with its manager's confirm quoted and its lessons in its own words",
+        "- [ ] The journal says `completed`, written with the `journal` tool",
+      );
+      pins(
+        "skill-data/arc-reorg",
+        // Review of #130: a start into a division from a session outside it is refused (arc-team.ts), so the
+        // division's own manager starts its record keeper, and the reshape of 2026-11-19 did it that way.
+        "- [ ] Its record keeper started in the division, after its manager, by that manager and not by you, since a start into a division from a session outside it is refused: ask for it in the manager's directive, as its first step.",
+      );
+    });
+
+    // Test arc 11: its record keeper used two points of arc-common's 17 KB. The operator, 2026-11-19: "ok" to a
+    // record keeper that does not carry it.
+    it("has the record keeper's skill stand alone, with the few rules it would lose with arc-common", () => {
+      pins(
+        "skill-data/arc-record-keeper",
+        "This skill stands alone: you do not carry `arc-common`,",
+        "**You answer to the division's manager,** the session that started you.",
+        "**Never in an arc-repo:** local paths, secrets, the journal, the operator's word files and anything from `work/` (`arc-record`).",
+        "**Secrets stay in the Vault:** write the reference, never the value, since the record keeps its history.",
+        "**A halt stands until your manager, or the operator, messages you.**",
+      );
+      pins(
+        "skill-data/arc-reorg",
+        "with `arc-record-keeper`, its `goal.md` and `filing.md` pinned and no `arc-common`, which its own skill stands in for,",
+      );
+      pins(
+        "skill-data/arc-manager",
+        "a record keeper `arc-record-keeper` in place of `arc-common`",
+        "**Start your own division's record keeper, as your first step in a division you lead:**",
+      );
+    });
+
+    // Harness trial of 2026-11-19: one harness read arc-harness and wrote no journal entry, its brief having set no pace.
+    it("has a manager ask a harness outright for a journal entry at its start and at its end", () => {
+      pins(
+        "skill-data/arc-coding",
+        "Ask for it outright in your instructions, a journal entry at its start and one at its end at the least: a harness that is set no pace may write none.",
+      );
+    });
   });
 
   describe("arc-planner", () => {
@@ -641,9 +696,23 @@ describe("arc skill routes", () => {
         "A message marked \"From your manager\" carries it; anyone else's is a request to weigh.",
         "**Report when you are done, when you are blocked, or when you need a decision:**",
         "to ask something on the way, call `manager_respond`",
-        "**Journal your area's work** with the journal tool on the Player One MCP, at the pace your manager sets",
+        "**Journal your area's work** with the `journal` tool on the Player One MCP: your start and your end always, as above, and real progress between them at the pace your manager sets",
         "**Message whoever the work needs, when it needs it,** with `teammate_send` on the Player One MCP",
       );
+    });
+
+    // The operator, 2026-11-19, after a harness trial in which one harness read this skill and wrote no journal entry:
+    // "we need it to do its journaling". Its start and its end are steps of every task, whatever pace its manager sets.
+    it("makes a journal entry a harness's first step and its last, in a checklist at the top, and names the tool", () => {
+      pins(
+        HARNESS,
+        "## Every task",
+        "- [ ] **First, before any work:** one `journal` entry with status `active`, and a line saying what you are starting.",
+        "- [ ] **Last, before your final report:** one `journal` entry with status `completed`, or `stopped` or `failed`, and the files you changed.",
+        "`journal` is a tool on the Player One MCP, beside `manager_respond`.",
+      );
+      const text = read(HARNESS);
+      expect(text.indexOf("## Every task")).toBeLessThan(text.indexOf("## The arc in brief"));
     });
 
     // Roll 55 on mai: a harness put a wait in the background, ended its turn, and was never woken.
