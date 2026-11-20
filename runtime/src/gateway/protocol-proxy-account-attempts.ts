@@ -76,9 +76,9 @@ export async function attemptAccounts<T>(params: {
     const account = await walk.next();
     if (!account) {
       const last = refusal === undefined ? "none" : lastWasLimit ? "limit" : "other";
-      const end = pool.limitAtEnd(last);
-      // Only when the pool withheld its answer for a ready account that refused: a throttle that rested nothing
-      // leaves the last refusal as the answer, for the harness to ride out.
+      const end = pool.limitAtEnd(last, modelCall);
+      // Only when the pool withheld its answer for a ready account that refused (the pool decides for whom): a
+      // throttle that rested nothing leaves the last refusal as the answer, for the harness to ride out.
       if (end && "refusedReady" in end && lastNonLimitRefusal) {
         return { refusal: lastNonLimitRefusal };
       }
@@ -119,9 +119,7 @@ export async function attemptAccounts<T>(params: {
       // to it is held no longer.
       pool.accountRefused(account.profileId);
       walk.liftRestriction();
-      if (modelCall && pool.caller?.harness) {
-        lastNonLimitRefusal = refusal;
-      }
+      lastNonLimitRefusal = refusal;
     }
     log.debug?.(`${refusal.status} from ${provider} on one account, trying the next`);
   }

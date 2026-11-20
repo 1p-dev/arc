@@ -58,8 +58,9 @@ export type PoolEnd =
   /**
    * Every account still in the walk rests, so the pool would have answered with the first reset, but an account that
    * refused the request for something that is not a limit is not resting: the pool is not out, and that refusal is the
-   * answer. Only this case. A passing throttle rests nothing, so the pool is not out and the walk's last refusal (the
-   * throttle, which the harness rides out) stays the answer.
+   * answer. Only this case, and only for a harness's model call: any other caller (a seat key with no harness, a token
+   * count) keeps the pool's limit, as it had before. A passing throttle rests nothing, so the pool is not out and the
+   * walk's last refusal (the throttle, which the harness rides out) stays the answer.
    */
   | { refusedReady: true };
 
@@ -84,9 +85,9 @@ export type HarnessPool = {
   /**
    * The walk ended with no account to serve: how the pool ends it (`PoolEnd`), or undefined when the walk's own last
    * refusal is the answer. `last` is what the walk's last call came back with: `limit`, `other` (a refusal that is not
-   * a limit, relayed as it is), or `none` when no account was called at all.
+   * a limit, relayed as it is), or `none` when no account was called at all. `modelCall` is false for a token count.
    */
-  limitAtEnd: (last: "limit" | "other" | "none") => PoolEnd | undefined;
+  limitAtEnd: (last: "limit" | "other" | "none", modelCall: boolean) => PoolEnd | undefined;
   /** The limit is being answered: the session is waiting for it. */
   announce: (limit: PoolLimit, now: number) => Promise<void>;
 };
@@ -183,7 +184,7 @@ export function openHarnessPool(params: {
           await clearSessionWaiting({ sessionKey: caller.sessionKey, until: caller.waitingUntil, cfg });
         }
       },
-      limitAtEnd: (last) => {
+      limitAtEnd: (last, modelCall) => {
         const now = last === "other" ? undefined : standing();
         if (!now) {
           return undefined;
@@ -202,9 +203,11 @@ export function openHarnessPool(params: {
         if (last === "limit" && !isProviderStatedUsageWindowReason(limit.reason)) {
           return undefined;
         }
-        const readyRefused = now.accounts.some(
-          (account) => refusedHere.has(account.profileId) && account.restingUntil === undefined,
-        );
+        // The one place that decides who is answered with a ready account's refusal (`PoolEnd`).
+        const readyRefused =
+          modelCall &&
+          caller.harness !== undefined &&
+          now.accounts.some((account) => refusedHere.has(account.profileId) && account.restingUntil === undefined);
         return limit.scope === "pool" && readyRefused ? { refusedReady: true } : { limit };
       },
       announce: async (limit, now) => {

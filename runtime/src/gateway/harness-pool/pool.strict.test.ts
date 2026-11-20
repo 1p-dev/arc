@@ -103,7 +103,13 @@ function claudeModel(): Model<"anthropic-messages"> {
 }
 
 function oauth(name: string) {
-  return { type: "oauth", provider: "anthropic", access: `tok-${name}`, refresh: "r", expires: Date.now() + HOUR };
+  return {
+    type: "oauth" as const,
+    provider: "anthropic",
+    access: `tok-${name}`,
+    refresh: "r",
+    expires: Date.now() + HOUR,
+  };
 }
 
 function makeStore(over: Partial<AuthProfileStore> = {}): AuthProfileStore {
@@ -272,7 +278,7 @@ describe("openHarnessPool", () => {
 
     pool.accountRefused("anthropic-b");
 
-    expect(pool.limitAtEnd("limit")).toEqual({ refusedReady: true });
+    expect(pool.limitAtEnd("limit", true)).toEqual({ refusedReady: true });
   });
 });
 
@@ -516,6 +522,49 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
     expect(res.statusCode).toBe(401);
     expect(res.bodyText()).toBe(UNAUTHORIZED.body);
+    expect(world.waiting).toEqual([]);
+  });
+
+  it("answers a seat key that is not a harness's with the pool's limit, not a ready account's refusal", async () => {
+    world.caller = { keyId: "ak_seat", sessionKey: "agent:main:main" };
+    const upstream = stubUpstream({
+      "anthropic-a": MODEL_UNAVAILABLE,
+      "anthropic-b": planLimit(3 * HOUR, "weekly-limit"),
+    });
+
+    const res = await call();
+
+    // Only a harness's model call relays the ready account's refusal; this caller gets the pool's answer, as before.
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(res.statusCode).toBe(429);
+    expect(Number(res.getHeader("retry-after"))).toBeGreaterThan(3 * 3600 - 10);
+    expect(JSON.parse(res.bodyText()).error.message).toMatch(/Every .* account this harness may use is resting/);
+    expect(world.waiting).toEqual([]);
+  });
+
+  it("answers a harness's token count with the pool's limit, not a ready account's refusal", async () => {
+    // c rests until a reset its provider stated, so it is not called; b rests on the runtime's guess, so it is the probe.
+    world.store = makeStore({
+      profiles: { "anthropic-a": oauth("a"), "anthropic-b": oauth("b"), "anthropic-c": oauth("c") },
+      order: { anthropic: ["anthropic-a", "anthropic-b", "anthropic-c"] },
+      usageStats: {
+        "anthropic-b": { usageCooldownUntil: Date.now() + 3 * HOUR, usageCooldownReason: "rate-limit-burst" },
+        "anthropic-c": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "weekly-limit" },
+      },
+    });
+    const upstream = stubUpstream({
+      "anthropic-a": MODEL_UNAVAILABLE,
+      "anthropic-b": planLimit(3 * HOUR, "weekly-limit"),
+    });
+
+    const res = await call("count_tokens");
+
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(res.statusCode).toBe(429);
+    expect(Number(res.getHeader("retry-after"))).toBeGreaterThan(3600 - 10);
+    expect(Number(res.getHeader("retry-after"))).toBeLessThanOrEqual(3600);
+    expect(JSON.parse(res.bodyText()).error.message).toMatch(/Every .* account this harness may use is resting/);
+    // A token count sets no session waiting.
     expect(world.waiting).toEqual([]);
   });
 
