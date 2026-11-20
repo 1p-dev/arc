@@ -163,6 +163,15 @@ describe("linking a Fold Community project that indexes a repository", () => {
     expect(readNamedOnlyMemoryIds(two.id).has(memory.id)).toBe(true);
   });
 
+  it("is connected again from its account as the same repository space, its own index record taken again", async () => {
+    const project = createProject({ name: "Arc work" });
+    const { id } = await communityAccount();
+    const first = await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id] });
+    const again = await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id] });
+    expect(again).toMatchObject({ id: first.id, kind: "repository", sourceId: first.sourceId, repository: REPOSITORY });
+    expect(listStoredMemorySpaces()).toHaveLength(1);
+  });
+
   it("takes use and update, which a plain project on the same account is refused, naming the code", async () => {
     const project = createProject({ name: "Arc work" });
     const { id } = await communityAccount();
