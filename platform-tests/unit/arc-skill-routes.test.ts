@@ -720,7 +720,7 @@ describe("arc skill routes", () => {
     it("makes a context_search before each new step or file, and when the task changes, a step of every task", () => {
       pins(
         HARNESS,
-        "- [ ] **Before each new step or file, and whenever the task changes:** `context_search` on the Player One MCP, with the memory spaces your brief lists named in `sources`, since a plain search skips spaces it does not name; when a search changes what you do, say so in the journal.",
+        "- [ ] **Before each new step or file, and whenever the task changes:** `context_search` on the Player One MCP, with your brief's memory spaces named in `sources`, as a plain search skips spaces searched only when named; when a search changes what you do, say so in the journal.",
       );
     });
 
