@@ -7,6 +7,9 @@
  * the writer.
  */
 
+/** The gateway event's name, owned here so the event list, the scope guard and the wiring import one spelling. */
+export const APPS_CHANGED_EVENT = "apps.changed";
+
 export type AppsChange = { rev: number };
 
 type AppsListener = (change: AppsChange) => void;

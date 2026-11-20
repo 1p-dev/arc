@@ -677,12 +677,12 @@ export function installCoreAgentTools(): void {
   );
   api.registerTool((ctx: any) => createPanelCommandTool(workspaceCallerContext(ctx)));
   // Arc apps (private-repo/1p/plans/panels/ phase 4): the run's facts decide whether this turn may place one.
-  api.registerTool((ctx: any) =>
+  api.registerTool((ctx) =>
     createAppsTool({
       ...workspaceCallerContext(ctx),
-      runId: ctx?.runId,
-      senderIsOwner: ctx?.senderIsOwner,
-      ownerAuthoritySource: ctx?.ownerAuthoritySource,
+      runId: ctx.runId,
+      senderIsOwner: ctx.senderIsOwner,
+      ownerAuthoritySource: ctx.ownerAuthoritySource,
     }),
   );
   // Shares of this chat's files with other instances (private-repo/1p/plans/shared-documents/ D28).

@@ -8,9 +8,7 @@
  * Its own module so the wiring is tested without booting a gateway.
  */
 
-import { onAppsChanged } from "../../apps/events.js";
-
-export const APPS_CHANGED_EVENT = "apps.changed";
+import { APPS_CHANGED_EVENT, onAppsChanged } from "../../apps/events.js";
 
 export function wireAppsChangedEvents(params: { broadcast: (event: string, payload: unknown) => void }): () => void {
   return onAppsChanged((change) => {

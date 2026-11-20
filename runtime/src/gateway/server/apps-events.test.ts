@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { emitAppsChanged } from "../../apps/events.js";
+import { APPS_CHANGED_EVENT, emitAppsChanged } from "../../apps/events.js";
 import { createGatewayBroadcaster } from "../server-broadcast.js";
 import { GATEWAY_EVENTS } from "../server-methods-list.js";
-import { APPS_CHANGED_EVENT, wireAppsChangedEvents } from "./apps-events.js";
+import { wireAppsChangedEvents } from "./apps-events.js";
 import type { GatewayWsClient } from "./ws-types.js";
 
 function connection(connId: string, role: string, scopes: string[]) {

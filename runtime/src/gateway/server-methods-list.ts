@@ -1,3 +1,4 @@
+import { APPS_CHANGED_EVENT } from "../apps/events.js";
 import { listChannelPlugins } from "../channels/plugins/index.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE } from "./events.js";
 import { coreGatewayHandlers } from "./server-methods.js";
@@ -315,7 +316,7 @@ export const GATEWAY_EVENTS = [
   "panels.changed",
   // Arc apps or their placements changed (apps/events.ts); a revision only, to every operator page,
   // which reads `apps.list` or `apps.placements` again.
-  "apps.changed",
+  APPS_CHANGED_EVENT,
   // A share changed (private-repo/1p/plans/shared-documents/ D30); ids and a revision only,
   // to every operator page, which reads `shares.list` or `shares.get` again.
   "shares.changed",

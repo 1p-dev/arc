@@ -8,6 +8,10 @@
  *   tool's `mount` does. `remove` without `confirm: true` only answers what it would remove.
  * - `place` and `unplace` change the operator's own layout, so they run only on the operator's turns
  *   (`inside-turn.ts`), exactly as the panels tool's `side` does.
+ * - A coding agent (the `coding` profile) may only list, get, add and copy (the rule set for part 1, recorded in
+ *   engram/inbox/2026-11-20-apps-registry.md): it writes apps and carries nothing of the web interface, so removing
+ *   an app and the operator's placements are not its to touch. Without this, a coding worker the operator's turn
+ *   passed work to would pass the turn check above, and remove needs only the same `manage` as add.
  * - There is no grant action: what an app may call is the operator's consent, never an agent's.
  *
  * Linked skill: `ui-apps`.
@@ -16,7 +20,10 @@
 import { getAppsService, type AppsService } from "../../apps/service.js";
 import { APP_PLACES, type AppRef } from "../../apps/types.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
+import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
+import type { AgentProfileId } from "../agent-profiles/table.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import { INSIDE_TURN_WHO, OUTSIDE_TURN_WHO, readInsideTurnRefusal } from "./inside-turn.js";
 import { toolErrorResult as err, jsonToolResult as ok } from "./registry/tool-result.js";
@@ -26,10 +33,13 @@ export const APPS_TOOL_NAME = "apps";
 
 export const APPS_TOOL_ACTIONS = ["list", "get", "add", "copy", "remove", "place", "unplace", "placements"] as const;
 
+/** What a coding agent may do with apps. */
+export const CODING_APPS_ACTIONS: readonly string[] = ["list", "get", "add", "copy"];
+
 export const APPS_TOOL_DESCRIPTION =
   "Arc apps: small web apps (a folder with index.html and app.json) the operator can place as a Page on the menu, a Side panel beside a chat, a Dashboard tile, or a Window on its own URL. " +
   "list and get show Arc's own apps and this project's, with why one does not read; add writes a new app into the project, copy copies one under a new name, remove deletes one (confirm: true; without it you see what would go). " +
-  "place and unplace put an app where the operator asked, on their own turns only; placements shows where apps are. " +
+  "place and unplace put an app where the operator asked (page, panel, tile or window), on their own turns only; placements shows where apps are. A coding agent may only list, get, add and copy. " +
   "Not hosting's managed apps (host_site). Load the ui-apps skill before writing an app.";
 
 export type AppsToolContext = WorkspaceCallerContext & {
@@ -43,6 +53,7 @@ export type AppsToolDeps = {
   projectOf?: (sessionKey: string) => string;
   /** Throws unless the caller may manage the project's default workspace. */
   requireManage?: (projectId: string, ctx: AppsToolContext) => Promise<void>;
+  profileOf?: (agentId: string) => AgentProfileId;
 };
 
 const PLACE_FROM_OUTSIDE = `${OUTSIDE_TURN_WHO}, so it cannot change where the operator's apps are placed. ${INSIDE_TURN_WHO}`;
@@ -77,6 +88,7 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
   const service = deps.service ?? getAppsService;
   const projectOf = deps.projectOf ?? getSessionProjectId;
   const requireManage = deps.requireManage ?? requireProjectManage;
+  const profileOf = deps.profileOf ?? resolveAgentProfileId;
 
   const manageRefusal = async (projectId: string) => {
     try {
@@ -105,6 +117,16 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
     description: APPS_TOOL_DESCRIPTION,
     parameters: AppsInput,
     async execute(_id: string, params: Record<string, unknown>) {
+      if (
+        typeof params.action === "string" &&
+        !CODING_APPS_ACTIONS.includes(params.action) &&
+        profileOf(ctx.agentId ?? resolveAgentIdFromSessionKey(ctx.sessionKey)) === "coding"
+      ) {
+        return err(
+          "coding_profile",
+          `A coding agent may ${CODING_APPS_ACTIONS.join(", ")} apps. Removing an app and where apps are placed are for the operator and their main agent.`,
+        );
+      }
       const projectId = projectOf(ctx.sessionKey ?? "");
       const apps = service();
       const target = refFrom(params, projectId);

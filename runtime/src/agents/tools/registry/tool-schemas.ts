@@ -1,5 +1,6 @@
 // Plain JSON Schema objects -- no external dependencies needed for workspace plugins.
 
+import { APP_PLACES } from "../../../apps/types.js";
 import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-identity.js";
 import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../../sessions/public-chat-param.js";
@@ -1184,7 +1185,7 @@ export const AppsInput = {
       type: "string",
       enum: ["list", "get", "add", "copy", "remove", "place", "unplace", "placements"],
       description:
-        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel) or on the Dashboard (tile), on the operator's own turns. unplace: take it out of one place, or every place. placements: where apps are placed now.",
+        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's own turns. unplace: take it out of one place, or every place. placements: where apps are placed now.",
     },
     source: {
       type: "string",
@@ -1212,8 +1213,9 @@ export const AppsInput = {
     },
     place: {
       type: "string",
-      enum: ["page", "panel", "tile"],
-      description: "place (required) and unplace (optional, every place when omitted): page, panel or tile. It must be in the app's manifest places.",
+      enum: APP_PLACES,
+      description:
+        "place (required) and unplace (optional, every place when omitted): page, panel, tile or window (the app on its own URL in a separate browser window). It must be in the app's manifest places.",
     },
     position: { type: "integer", minimum: 0, description: "place only, optional: 0-based position in that place. Default the end." },
     replaces: {
