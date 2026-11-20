@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ensureContextSourceStoreReady } from "../context-sources/service.js";
 import { createManualFoldSource } from "../context-sources/store.js";
 import { listConnectAgainMemorySpaces, listConnectedMemorySpaces } from "../memory-space-registry/registry.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
@@ -53,10 +54,11 @@ afterEach(() => {
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
-/** One instance's stores. */
+/** One instance's stores, made ready as boot makes them: the one-time import from the old source store first. */
 function open(name: string): void {
   setPlayerOneDbPathForTests(path.join(scratch, name, "1p.db"));
   setOrchestrationDbPathForTests(path.join(scratch, name, "orchestration.db"));
+  ensureContextSourceStoreReady();
 }
 
 function account(): void {

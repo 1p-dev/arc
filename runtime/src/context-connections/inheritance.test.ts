@@ -63,6 +63,18 @@ function standaloneWorkspace(id: string): string {
   return id;
 }
 
+/** A shared Memory Space of the instance's own, whose registry id is its slug: a memory setting names a space that exists. */
+function sharedSpace(id: string): string {
+  const now = new Date().toISOString();
+  getOrchestrationDb()
+    .prepare(
+      `INSERT INTO memory_systems (slug, memory_id, workspace_path, system_root, access_json, created_at, updated_at, space_kind)
+       VALUES (?, ?, ?, ?, '{"audience":"internal","owners":[],"agents":{}}', ?, ?, 'shared')`,
+    )
+    .run(id, id, join(directory, "workspaces"), join(directory, "workspaces", id), now, now);
+  return id;
+}
+
 function tree() {
   const g1 = createProject({ name: "Northwind Holding" });
   const europe = createProject({ name: "Europe", parentId: g1.id });
@@ -312,11 +324,19 @@ describe("context_connections with project parents", () => {
       code: "project_knowledge_access_above_parent",
       message: "Europe only uses these files, so Acme Ltd can't update them.",
     });
-    setProjectLink({ projectId: europe.id, entityType: "memory", entityId: "brand-tone", access: "use" });
+    setProjectLink({ projectId: europe.id, entityType: "memory", entityId: sharedSpace("brand-tone"), access: "use" });
     await refused({ project: acme.id, itemType: "memory", itemId: "brand-tone", access: "manage" }).toMatchObject({
       code: "project_knowledge_access_above_parent",
       message: "Europe only uses this as knowledge, so Acme Ltd can't update it.",
     });
+    // A memory setting is written only for a memory space: an id that names none writes no row.
+    await refused({
+      project: europe.id,
+      itemType: "memory",
+      itemId: "no-such-space",
+      searchMode: "named",
+    }).toMatchObject({ code: "memory_space_not_found" });
+    expect(exportKnowledgeSettings().filter((row) => row.itemId === "no-such-space")).toEqual([]);
     await refused({ project: acme.id, itemType: "agent", itemId: "ws-europe", access: "use" }).toMatchObject({
       code: "project_knowledge_item_invalid",
     });

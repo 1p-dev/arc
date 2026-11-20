@@ -82,7 +82,12 @@ describe("a global Memory link", () => {
   it("refuses manage without explicit confirmation, and writes NOTHING when it does", () => {
     expect(() =>
       setGlobalMemoryAccess({ memoryId: "shared-kb", enabled: true, linkPolicy: "manage" }),
-    ).toThrow(/requires explicit confirmation/);
+    ).toThrow(
+      expect.objectContaining({
+        code: "global_write_confirmation_required",
+        message: expect.stringContaining("confirmGlobalWrite: true"),
+      }),
+    );
     expect(getGlobalMemoryAccess("shared-kb")).toEqual({ enabled: false, linkPolicy: "use" });
 
     // Control for the assertion above: the same fixture accepts the same call
@@ -115,7 +120,7 @@ describe("a global Memory link", () => {
         enabled: true,
         linkPolicy: "admin" as unknown as "use",
       }),
-    ).toThrow(/invalid Memory link policy/);
+    ).toThrow(expect.objectContaining({ code: "memory_access_invalid", message: expect.stringContaining('"admin"') }));
   });
 
   it("lists only the spaces that have one, with their policy", () => {
@@ -157,7 +162,10 @@ describe("an agent's primary Memory Space is not scopable", () => {
 
   it("refuses every entry point, so there is no way round it", () => {
     const project = createProject({ name: "Scoped" });
-    const refusal = /cannot be scoped separately/;
+    const refusal = expect.objectContaining({
+      code: "memory_space_follows_agent",
+      message: expect.stringContaining("Attach the agent instead"),
+    });
 
     expect(() => getGlobalMemoryAccess("agent-primary")).toThrow(refusal);
     expect(() => setGlobalMemoryAccess({ memoryId: "agent-primary", enabled: true })).toThrow(refusal);
@@ -175,8 +183,10 @@ describe("an agent's primary Memory Space is not scopable", () => {
   });
 
   it("refuses a space that does not exist at all, and says so differently", () => {
-    // A different message on purpose: "not found" is a caller mistake, while
-    // "cannot be scoped separately" is a rule about a space that does exist.
-    expect(() => getGlobalMemoryAccess("no-such-space")).toThrow(/memory system not found/);
+    // A different code on purpose: "not found" is a caller mistake, while
+    // "follows its agent" is a rule about a space that does exist.
+    expect(() => getGlobalMemoryAccess("no-such-space")).toThrow(
+      expect.objectContaining({ code: "memory_space_not_found", message: expect.stringContaining('"no-such-space"') }),
+    );
   });
 });

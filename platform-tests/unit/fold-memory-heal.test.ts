@@ -663,6 +663,8 @@ describe("runFoldBindingHealSweep", () => {
     await wipeRegistry();
     const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const { createManualFoldSource } = await import("../../runtime/src/context-sources/store.js");
+    // As boot does: the one-time import from the old source store runs before any source is written.
+    (await import("../../runtime/src/context-sources/service.js")).ensureContextSourceStoreReady();
     const { runFoldBindingHealSweep } = await import("../../runtime/src/knowledge/fold-heal.js");
     const mainWs = fs.mkdtempSync(path.join(stateDir, "main-ws-reached-"));
     const ws = path.join(stateDir, "ws-sweep-reached");
@@ -1128,6 +1130,8 @@ describe("deleteFoldProjectForMemorySystem", () => {
 
   it("never deletes an index it made that a Fold source somebody added still reaches", async () => {
     const { createManualFoldSource } = await import("../../runtime/src/context-sources/store.js");
+    // As boot does: the one-time import from the old source store runs before any source is written.
+    (await import("../../runtime/src/context-sources/service.js")).ensureContextSourceStoreReady();
     const { deleteFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
     await wipeRegistry();
     const project = "0e1d2c3b-4a59-4687-9a1b-2c3d4e5f6a7b";
@@ -1308,6 +1312,8 @@ describe("foldDetach", () => {
     const { foldDetach } = await import("../../runtime/src/knowledge/fold-manager.js");
     const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const { createManualFoldSource } = await import("../../runtime/src/context-sources/store.js");
+    // As boot does: the one-time import from the old source store runs before any source is written.
+    (await import("../../runtime/src/context-sources/service.js")).ensureContextSourceStoreReady();
     await wipeRegistry();
     foldMock.deleteProject.mockResolvedValue(undefined);
 

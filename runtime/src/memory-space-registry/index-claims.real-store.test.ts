@@ -2,8 +2,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { addProjectFoldSource, createManualFoldSource, upsertFoldSource } from "../context-sources/store.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { createManualFoldSource, upsertFoldSource } from "../context-sources/store.js";
+import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -86,7 +86,10 @@ describe("a claim on a Fold project", () => {
 
   it("is a discovered row a project searches as a source edge", () => {
     const project = createProject({ name: "Launches" });
-    addProjectFoldSource(project.id, discovered(), 0);
+    // An edge an older build wrote: the connect path takes only a source somebody added.
+    getPlayerOneDb()
+      .prepare("INSERT INTO project_fold_sources (project_id, source_id, priority, created_at) VALUES (?, ?, 0, 'x')")
+      .run(project.id, discovered());
     expect(foldProjectClaim({ id: PROJECT, slug: null })).toBe("fold-source:fold:team-notes");
   });
 
