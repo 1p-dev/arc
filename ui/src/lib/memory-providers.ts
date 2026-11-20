@@ -7,7 +7,13 @@
  * same thing about the same memory.
  */
 
-import type { MemoryAccess, MemoryAccountPlace, MemorySpacePayer, MemoryUse } from "@/gateway/memoryAccountsApi";
+import type {
+  MemoryAccess,
+  MemoryAccountPlace,
+  MemoryRepository,
+  MemorySpacePayer,
+  MemoryUse,
+} from "@/gateway/memoryAccountsApi";
 
 type Where = { runs: "instance" | "outside"; providerName: string; host?: string; own?: boolean; selfRun?: boolean };
 
@@ -94,6 +100,45 @@ export function memoryPayerLine(payer: MemorySpacePayer | undefined): string {
 /** A second way in to a space, with the one step the runtime gave that removes it. */
 export function memoryTwinLine(twin: { name: string; ref: string; step: string }): string {
   return `Also reached here as ${twin.name} (${twin.ref}). ${twin.step}`;
+}
+
+/** The label a repository space wears on the Memories page, in place of its provider's name. */
+export const REPOSITORY_KIND_LABEL = "Repository";
+
+/** The kind a connected memory is labelled with: "Repository" for a repository space, else its provider's name. */
+export function memoryKindLabel(memory: { repository?: MemoryRepository; providerName: string }): string {
+  return memory.repository ? REPOSITORY_KIND_LABEL : memory.providerName;
+}
+
+/** `owner/repo`, as git hosts write it. */
+export function repositoryName(repository: MemoryRepository): string {
+  return `${repository.owner}/${repository.repo}`;
+}
+
+/** The branch a repository space's notes are pushed to, in words. */
+export function repositoryBranchWords(repository: MemoryRepository): string {
+  return repository.branch ?? "the branch Fold indexes";
+}
+
+/** Where a repository space is kept: in its repository, which the account's Fold Community server indexes. */
+export function repositoryKeptAt(repository: MemoryRepository, where: { host?: string }): string {
+  const indexed = where.host ? `, indexed by your Fold Community server at ${where.host}` : "";
+  return `Kept in the ${repositoryName(repository)} repository, on ${repositoryBranchWords(repository)}${indexed}. Agents save to it by pushing notes to its engram folder.`;
+}
+
+/** A repository space joins a project's searches only when asked for, until the project switches it (the runtime sets it so on each new link). */
+export const REPOSITORY_SEARCH_LINE =
+  "Searched only when asked for in each project it joins, until you switch it on that project's Knowledge page.";
+
+/**
+ * What saving to a space allows: a repository space takes its writers' notes whatever its account's memories
+ * take, as the runtime's access cap reads its kind (`memory-space-registry/access-cap.ts`).
+ */
+export function spaceSaveFacts<T extends { takesSaves: boolean; savesFromAgents: boolean }>(
+  account: T,
+  space: { repository?: MemoryRepository } | null | undefined,
+): T {
+  return space?.repository ? { ...account, takesSaves: true, savesFromAgents: true } : account;
 }
 
 /** The projects a connected memory is used in, as a line. */

@@ -8,7 +8,8 @@
  * `context_connections.inspect` reports it, and changing it writes
  * `inheritance_update` with `searchMode`. Rows the runtime gives no setting
  * have no control. Named on a level above holds below, so asking for
- * automatic search there leaves it named and the page says why.
+ * automatic search there leaves it named and the page says why; where inspect
+ * names that project (`searchModeFrom`), the choice is disabled with its name.
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -330,6 +331,26 @@ describe("the search setting on a Knowledge row", () => {
     expect(inheritanceCalls()[0]).toMatchObject({ itemId: "group-policies", searchMode: "auto" });
     expect(searchControl("Group policies")).toHaveTextContent("Only when asked for");
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("a row a project above set named offers Search automatically disabled, naming that project, and writes nothing", async () => {
+    // The runtime names the project above that set it (inspect's searchModeFrom, ruling 5 for repository spaces).
+    state.items.set("acme:memory_spaces", [
+      space("group-policies", "Group policies", {
+        ...fromG1("manage", "named"),
+        searchModeFrom: { projectId: "g1", projectName: "Northwind Holding" },
+      }),
+    ]);
+    renderKnowledge(ACME);
+
+    fireEvent.click(await screen.findByRole("combobox", { name: "How agents search Group policies" }));
+    const list = await screen.findByRole("listbox");
+    const automatic = within(list).getByRole("option", { name: /^Search automatically/ });
+    expect(automatic).toHaveAttribute("aria-disabled", "true");
+    expect(automatic).toHaveTextContent("Northwind Holding searches this only when asked for, so Acme Ltd does too.");
+    fireEvent.click(automatic);
+    expect(inheritanceCalls()).toHaveLength(0);
+    expect(searchControl("Group policies")).toHaveTextContent("Only when asked for");
   });
 
   it("choosing the setting the row already has writes nothing", async () => {

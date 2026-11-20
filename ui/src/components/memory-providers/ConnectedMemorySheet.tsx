@@ -21,11 +21,16 @@ import { billingCanCost } from "@/lib/billingPhrase";
 import {
   MEMORY_ACCESS_WORDS,
   MEMORY_USE_WORDS,
+  REPOSITORY_SEARCH_LINE,
   memoryKeptAt,
+  memoryKindLabel,
   memoryLeavesLine,
   memoryPayerLine,
   memoryTwinLine,
   memoryUsedIn,
+  repositoryBranchWords,
+  repositoryKeptAt,
+  repositoryName,
 } from "@/lib/memory-providers";
 import { toast } from "sonner";
 import { SpaceKindChip } from "./SpaceKindChip";
@@ -95,7 +100,7 @@ export function ConnectedMemorySheet({
               <SheetTitle className="[overflow-wrap:anywhere]">{memory.name}</SheetTitle>
               <SheetDescription asChild>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                  <SpaceKindChip kind={memory.providerName} />
+                  <SpaceKindChip kind={memoryKindLabel(memory)} />
                   <code className="[overflow-wrap:anywhere]">{memory.ref}</code>
                 </div>
               </SheetDescription>
@@ -110,9 +115,20 @@ export function ConnectedMemorySheet({
 
             <dl className="space-y-3">
               <Fact label="Kept">
-                {memoryKeptAt(memory)}
+                {memory.repository ? repositoryKeptAt(memory.repository, memory) : memoryKeptAt(memory)}
                 {leaves ? <span className="mt-0.5 block text-xs text-muted-foreground">{leaves}</span> : null}
               </Fact>
+              {memory.repository ? (
+                <>
+                  <Fact label="Repository">
+                    <code data-memory-repository>{repositoryName(memory.repository)}</code>
+                  </Fact>
+                  <Fact label="Branch">
+                    <span data-memory-branch>{repositoryBranchWords(memory.repository)}</span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{REPOSITORY_SEARCH_LINE}</span>
+                  </Fact>
+                </>
+              ) : null}
               {memory.held?.owner ? <Fact label="Owner">{memory.held.owner}</Fact> : null}
               <Fact label="Account">
                 {memory.account.name} <span className="text-muted-foreground">at {memory.host}</span>
@@ -156,8 +172,9 @@ export function ConnectedMemorySheet({
                 <AlertDialogHeader>
                   <AlertDialogTitle>Disconnect {memory.name}?</AlertDialogTitle>
                   <AlertDialogDescription>
-                    Agents stop searching it here. Nothing at {memory.providerName} is deleted, and you can connect it
-                    again from its account.
+                    Agents stop searching it here. Nothing at {memory.providerName}
+                    {memory.repository ? ` or in ${repositoryName(memory.repository)}` : ""} is deleted, and you can
+                    connect it again from its account.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>

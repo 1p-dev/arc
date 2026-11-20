@@ -80,7 +80,12 @@ type ContextConnectionKnowledgeFields = {
   passOn?: boolean;
   /** Present only on a row the project reaches; absent where the runtime takes no search setting. */
   searchMode?: ContextConnectionSearchMode;
+  /** On a named row, the nearest project above that set it named; this project cannot make it automatic. */
+  searchModeFrom?: ContextConnectionSearchModeFrom;
 };
+
+/** The project above that set a row to be searched only when named. */
+export type ContextConnectionSearchModeFrom = { projectId: string; projectName: string };
 
 export type ContextConnectionAgentItem = {
   entityType: "agent";
