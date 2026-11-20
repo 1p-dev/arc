@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { LEGACY_FOLD_SOURCE_ID_PREFIX, LEGACY_FOLD_TAG_PREFIX } from "../canon/memory-space-ref-legacy.js";
 import { isInstanceFoldEndpoint } from "../knowledge/fold-instance-endpoints.js";
 import { isFoldSpaceId } from "../knowledge/fold-spaces/wire.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
@@ -589,7 +590,7 @@ function requireConnectableSource(db: DatabaseSync, sourceId: string): FoldSourc
 }
 
 /** The ids discovery gives the rows it writes (`syncSources`). */
-const DISCOVERED_ID_PREFIX = "fold:";
+const DISCOVERED_ID_PREFIX = LEGACY_FOLD_TAG_PREFIX;
 
 /**
  * Where a discovered row that somebody made their own keeps what discovery
@@ -727,7 +728,7 @@ export function createOrPromoteManualFoldSource(
         sourceId,
       );
     } else {
-      sourceId = requestedId || `fold-source:${randomUUID()}`;
+      sourceId = requestedId || `${LEGACY_FOLD_SOURCE_ID_PREFIX}${randomUUID()}`;
       if (db.prepare("SELECT 1 FROM fold_sources WHERE id = ?").get(sourceId)) {
         throw new Error("fold_source_id_conflict");
       }

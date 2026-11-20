@@ -108,6 +108,17 @@ export type SpacesPart = {
   list(account: AccountAccess, options?: { deadlineMs?: number }): Promise<AccountSpace[]>;
 };
 
+/**
+ * Reading what a space says about itself, for its description when the
+ * provider's listing gives none (Frank, 2026-11-20: the opening of the
+ * space's own guide, read through its provider). The text of the first guide
+ * file the space has, in the provider's own order, or null when it has none.
+ * Never throws for a missing file; a refusal of the key throws.
+ */
+export type DescribePart = {
+  guide(account: AccountAccess, spaceId: string): Promise<string | null>;
+};
+
 /** A provider's own member operations, for one space, with the account's key. The
  *  provider checks the holder may share the space, and its refusal says why. */
 export type MembersPart = {
@@ -172,6 +183,8 @@ export type MemoryProvider = {
   save?: SaveSystem;
   /** Listing an added account's spaces. Absent: an account connects none. */
   spaces?: SpacesPart;
+  /** Reading a space's own guide, for its description. Absent: only the listing describes it. */
+  describe?: DescribePart;
   /** The provider's own member operations. Absent: it shares nothing itself. */
   members?: MembersPart;
   /** Reading a space's files out whole, for a copy to another provider. */

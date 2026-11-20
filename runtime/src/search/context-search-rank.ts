@@ -7,6 +7,7 @@
  * Split out of `context-search.ts` on 2026-08-30. Bodies verbatim.
  */
 
+import { LEGACY_FOLD_TAG_PREFIX } from "../canon/memory-space-ref-legacy.js";
 import { foldProjectSlugFromProvider } from "./context-search-format.js";
 import {
   DEFAULT_SESSION_RESULTS_PER_CHAT,
@@ -328,7 +329,7 @@ export function orderAndCapProviderRows(
 
 function isFoldOnlyResult(result: UnifiedResult): boolean {
   const providers = result.provider.split("+");
-  return providers.length > 0 && providers.every((provider) => provider.startsWith("fold:"));
+  return providers.length > 0 && providers.every((provider) => provider.startsWith(LEGACY_FOLD_TAG_PREFIX));
 }
 
 /** Fold-only rows by best score, at most FOLD_FINAL_CAP, except that a named
@@ -361,7 +362,7 @@ export function filterFoldFallbackResults(results: UnifiedResult[], named?: Read
       return;
     }
     const providers = result.provider.split("+");
-    const foldOnly = providers.length > 0 && providers.every((provider) => provider.startsWith("fold:"));
+    const foldOnly = providers.length > 0 && providers.every((provider) => provider.startsWith(LEGACY_FOLD_TAG_PREFIX));
     const score = bestResultScore(result);
     if (!foldOnly || score === null || score >= FOLD_STRONG_SCORE || fromNamedSource(result, named)) {
       protectedFoldResults.push(result);

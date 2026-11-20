@@ -60,7 +60,23 @@ export function toMcpToolError(error: unknown): McpToolError {
   if (gatewayCode === ErrorCodes.INVALID_REQUEST) {
     return new McpToolError("invalid_argument", message);
   }
+  // A runtime's own code (snake case, as the memory methods answer) is kept
+  // beside the tool code it falls under, so a harness can tell refusals apart.
+  if (typeof gatewayCode === "string" && /^[a-z][a-z0-9_]*$/.test(gatewayCode)) {
+    return new McpToolError(toolCodeOfReason(gatewayCode), message, gatewayCode);
+  }
   return new McpToolError("unavailable", message);
+}
+
+/** The tool code a runtime refusal falls under: a name that is not here, an argument that is wrong, or anything else. */
+function toolCodeOfReason(reason: string): McpToolErrorCode {
+  if (/(?:^|_)(?:not_found|not_here|elsewhere)$/.test(reason)) {
+    return "not_found";
+  }
+  if (/^(?:not_a_|invalid_)|_ambiguous$/.test(reason)) {
+    return "invalid_argument";
+  }
+  return "unavailable";
 }
 
 /**
@@ -93,7 +109,7 @@ export function createMcpToolContext(
 function toolError(error: McpToolError): McpCallToolResult {
   return {
     content: [{ type: "text", text: error.message }],
-    structuredContent: { code: error.code, message: error.message },
+    structuredContent: { code: error.code, ...(error.reason ? { reason: error.reason } : {}), message: error.message },
     isError: true,
   };
 }

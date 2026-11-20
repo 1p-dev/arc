@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { phraseCanBill } from "../../canon/billing-phrase.js";
 import { normaliseFoldEndpoint } from "../../knowledge/fold-sources/service.js";
 import { FoldSourcesError, parseFoldSourceCredentialRef } from "../../knowledge/fold-sources/types.js";
+import { listedSpaceRef } from "../../memory-space-registry/ref.js";
 import { listConnectAgainMemorySpaces, listConnectedMemorySpaces } from "../../memory-space-registry/registry.js";
 import type { MemoryProviderId } from "../types.js";
 import { accountCredentialPrincipal, listAccountServerSpaces, type AccountSpace } from "./open.js";
@@ -34,6 +35,8 @@ import {
 
 /** A space an account reaches, with what already reaches it here, if anything. */
 export type ListedSpace = AccountSpace & {
+  /** Its memory space ref, the name every output gives it (`memory-space-registry/ref.ts`). */
+  ref?: string;
   /** The sources here that reach it already: a memory connected from this or
    *  another account, or a plain Fold source. Absent when none does. Each
    *  carries the refusal connecting the space would answer with, which names
@@ -41,13 +44,14 @@ export type ListedSpace = AccountSpace & {
   connectedHere?: Array<SpaceTwin & { refusal: string }>;
 };
 
-function withConnectedHere(provider: MemoryProviderId, spaces: readonly AccountSpace[]): ListedSpace[] {
+function withConnectedHere(provider: MemoryProviderId, url: string, spaces: readonly AccountSpace[]): ListedSpace[] {
   return spaces.map((space) => {
     const here = sourcesReachingSpace(provider, space.id).map((twin) => ({
       ...twin,
       refusal: connectRefusal(twin).message,
     }));
-    return here.length > 0 ? { ...space, connectedHere: here } : space;
+    const ref = listedSpaceRef(provider, url, space.id);
+    return { ...space, ...(ref ? { ref } : {}), ...(here.length > 0 ? { connectedHere: here } : {}) };
   });
 }
 
@@ -156,7 +160,10 @@ export async function addMemoryAccount(
     const { rekeyAccountMemories } = await import("./memories.js");
     await rekeyAccountMemories(saved.id, credentialRef);
   }
-  return { account: viewOf(saved, connectedCounts().get(saved.id) ?? 0), spaces: withConnectedHere(provider, spaces) };
+  return {
+    account: viewOf(saved, connectedCounts().get(saved.id) ?? 0),
+    spaces: withConnectedHere(provider, url, spaces),
+  };
 }
 
 /** The last step's answer, or the account row's switch. */
@@ -179,7 +186,7 @@ export async function setMemoryAccountPlace(
 /** The spaces an added account can connect, each with what already reaches it here. */
 export async function listMemoryAccountSpaces(id: unknown): Promise<ListedSpace[]> {
   const account = requireStoredMemoryAccount(id);
-  return withConnectedHere(account.provider, await listAccountServerSpaces(account.id, account));
+  return withConnectedHere(account.provider, account.url, await listAccountServerSpaces(account.id, account));
 }
 
 /** Removes an account: its memories are disconnected first, then its own

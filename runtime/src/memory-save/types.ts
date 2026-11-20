@@ -34,6 +34,8 @@ export type SaveReason =
 export type SaveLocation = {
   /** The slug the agent names. */
   space: string;
+  /** The space's ref (`canon/memory-space-ref.ts`), the name every output gives it; absent when it has none here. */
+  ref?: string;
   /** The space's own summary: what it holds. Empty when it has none. */
   description: string;
   /** When to use it, and why it is offered to this agent now. */
@@ -58,6 +60,10 @@ export type RouteFacts = {
   policies?: ReadonlyMap<string, MemorySystemScopePolicy>;
   /** The system that keeps a space. */
   systemOf: (space: MemorySystemRow) => SaveSystem;
+  /** A space's ref, by its slug; absent for one with none here. */
+  refOf?: (space: MemorySystemRow) => string | null;
+  /** A space's description as every output gives it (`memory-space-registry/card.ts`), by its slug. */
+  descriptionOf?: (space: MemorySystemRow) => string;
   /** Memories connected from a memory account that the caller's project uses
    *  as "Use and update" and whose provider takes saves; already filtered by
    *  access, so the route only orders them. */
@@ -68,6 +74,8 @@ export type RouteFacts = {
 export type RouteMemory = {
   /** What the agent names it by. */
   space: string;
+  /** Its ref, the name every output gives it. */
+  ref?: string;
   /** What it holds. */
   description: string;
   system: SaveSystem;

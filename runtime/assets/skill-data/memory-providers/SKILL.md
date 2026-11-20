@@ -78,7 +78,7 @@ Its places are memory links. **Only the operator (Memories and Knowledge pages) 
 
 ## Searching
 
-`context_search` searches connected memories with the Memory Spaces, under the same project rules. Each goes by the name its card, its hits and the search's lines show, `fold:<slug>` (its source id works too). A memory whose account is "only when you pick it" is listed as not searched, `only when you pick it`, under that name: when the operator or your brief asks for it, name it in `sources` and it is searched. What you name in `sources` comes first: its hits take the result places before anything else, and the rest (your own memory among them) fill what is left. Fold cannot bound a search by date, so a dated search lists fold spaces as not searched; search again without the dates when they matter. Read a hit as usual with its `fold:<slug>` reference.
+`context_search` searches connected memories with the Memory Spaces, under the same project rules. Each goes by its ref, which its card, its hits and every line show: `fold-space:<id>`, or `fold-community://<host>/<id>` (`fold:<slug>` and its source id still work as input). A memory on an "only when you pick it" account is listed as not searched, by its ref: name it in `sources` when the operator or your brief asks. What `sources` names comes first; the rest fill what is left. Fold cannot bound a search by date, so a dated search lists fold spaces as not searched. A space's description is its provider's, else its guide's opening, else a line built here, refreshed whenever its account's spaces are listed.
 
 ## What leaves the instance
 

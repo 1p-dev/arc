@@ -289,11 +289,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "memory_accounts.list",
     "memory_accounts.copy_status",
     "memory_systems.global_access_get",
-    // A file under a Memory Space's indexed root, through the jail boundary.
-    // New in core rather than moved, so it is classified for what it does: it
-    // reads and writes nothing. `mcp.memory` keys reach it through
-    // `memory_read` (private-repo/1p/plans/easy-mcp/PLAN.md).
-    "memory_systems.read_file",
     // A coding harness's inbox (private-repo/1p/plans/easy-mcp/PLAN.md, "Player One to
     // the harness"): rows other speakers wrote in the chats addressed to the key.
     // New in core and classified for what it does: it reads and writes nothing.
@@ -645,6 +640,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "memory_accounts.add",
     // Asks the provider with the account's key, which a paying provider bills.
     "memory_accounts.spaces",
+    // Lists every memory space for the MCP server's `memory_spaces`, and first
+    // asks the accounts whose spaces were not described lately, with their keys.
+    "memory_spaces.list",
+    // One file in any memory space by its ref (`memory_read` on /mcp): a
+    // connected space's through its provider, with the account's key, so a
+    // write like `memory_accounts.spaces`, not the read it was while it read
+    // only the instance's own folders.
+    "memory_systems.read_file",
     "memory_accounts.set_place",
     "memory_accounts.remove",
     "memory_accounts.connect",

@@ -29,7 +29,8 @@ describe("nano skill ownership", () => {
       "[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.",
     );
     expect(memory).not.toContain("Resumable workflow checkpoints");
-    expect(saving).toContain("call `save_memory` immediately");
+    // Frank, 2026-11-20: one rule, the save_memory answer already in the conversation, in place of "call it immediately".
+    expect(saving).toContain("**Use the `save_memory` answer already in this conversation**");
     expect(saving).toContain("`READ.md` is already in your prompt");
     expect(saving).toContain("load that exact tool once with `tools_load`");
     expect(saving).toContain("follow the `Saving changes:` line");

@@ -1,3 +1,4 @@
+import { legacyFoldTag } from "../../canon/memory-space-ref-legacy.js";
 import {
   deleteCoordinatedMemory,
   readCoordinatedMemoryState,
@@ -7,7 +8,6 @@ import {
   writeCoordinatedMemorySettings,
 } from "../../engram/coordinator-bridge.js";
 import { emitMemorySystemsUpdated } from "../../infra/domain-events/publishers.js";
-import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { FoldReindexActionError } from "../../knowledge/fold-runtime/reindex.js";
 import {
   FoldRuntimeServiceError,
@@ -29,7 +29,6 @@ import {
   setMemorySystemTitle,
   updateAccessJson,
   type AccessJson,
-  type MemorySystemRow,
   type MemorySystemSettings,
 } from "../../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -38,9 +37,9 @@ import {
   listGlobalMemoryAccesses,
   setGlobalMemoryAccess,
 } from "../../memory-space-registry/attach.js";
+import { memorySpaceRef } from "../../memory-space-registry/ref.js";
 import { MemorySpaceRefusal } from "../../memory-space-registry/refusal.js";
 import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
-import type { ContextSearchHit } from "../../search/context-search.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -84,115 +83,24 @@ function memoryFoldRpcError(error: unknown): {
  */
 const log = createSubsystemLogger("memory-systems");
 
-// --- Memory Space search and read, for the Memories page and a harness key.
-//
-// `memory_search` and `memory_read` on `/mcp` are these two methods
-// (private-repo/1p/plans/easy-mcp/PLAN.md, "Tools"). A caller names a Memory Space by its
-// slug, never by a Fold project: the row is looked up here and only its own
-// resolved Fold source is searched, so a Fold project with no Memory Space
-// behind it, or a raw Fold id or slug, is refused before any Fold call. ---
-
-/** Fold hits per Memory Space, and in total, when the caller names no limit. */
-const MEMORY_SEARCH_DEFAULT_LIMIT = 10;
-
-type MemorySearchRefusal = { code: "invalid_argument" | "not_found" | "unavailable"; message: string };
-
-/** A Memory Space with the Fold source its search is pinned to. */
-type SearchableMemorySpace = { row: MemorySystemRow; sourceId: string };
-
-/** Loaded once per request by the handler, which imports the search lazily. */
-type SearchWithHits = typeof import("../../search/context-search.js").handleSearchWithHits;
-
-/**
- * One Memory Space searched on its own: Fold only, pinned to its source under
- * the `operator_memory` policy. The all-spaces search calls this once per
- * space rather than pinning every source in one call, because the fan-out's
- * dedup keys on the relative path alone and would merge two spaces' files of
- * the same name into one row under one space's ref.
- */
-async function searchMemorySpace(
-  handleSearchWithHits: SearchWithHits,
-  space: SearchableMemorySpace,
-  query: string,
-  limit: number | undefined,
-  agentId: string,
-): Promise<{ text: string; hits: ContextSearchHit[]; unsearchedSourceIds?: string[] }> {
-  return await handleSearchWithHits(
-    agentId,
-    {
-      query,
-      limit,
-      sources: [space.sourceId],
-      providers: {
-        fold: limit ?? MEMORY_SEARCH_DEFAULT_LIMIT,
-        fts5: 0,
-        skills: 0,
-        flows: 0,
-        triggers: 0,
-        tools: 0,
-        forge_templates: 0,
-        // The agent directory joined the fan-out after this RPC was written,
-        // and its rows are not the Memory Space's: a search here is Fold alone.
-        agents: 0,
-      },
-    },
-    undefined,
-    undefined,
-    { kind: "operator_memory", sourceId: space.sourceId },
-  );
-}
-
-/** A named Memory Space, resolved to its Fold source or refused. `original` is
- *  the refusal the Memories page has always received, kept for its call. */
-async function resolveSearchableMemorySpace(
-  slug: string,
-): Promise<
-  { ok: true; space: SearchableMemorySpace } | { ok: false; refusal: MemorySearchRefusal; original: unknown }
-> {
-  const row = getMemorySystem(slug);
-  if (!row) {
-    const message = `memory system not found: ${slug}`;
-    return { ok: false, refusal: { code: "not_found", message }, original: { message } };
-  }
-  if (!row.fold_project && !row.fold_project_id) {
-    const message = `"${slug}" has no Fold project attached. Attach one before testing search against this memory.`;
-    return { ok: false, refusal: { code: "not_found", message }, original: { error: "no_fold_project", message } };
-  }
-  const { resolveMemorySystemFoldSourceId } = await import("../../context-sources/service.js");
-  // The immutable UUID first, which survives a slug rename; the `fold:<slug>`
-  // source for an older attachment that carries no UUID.
-  const sourceId = resolveMemorySystemFoldSourceId(row);
-  if (!sourceId) {
-    const message = `Couldn't resolve a Fold source for "${slug}" (project_id=${row.fold_project_id ?? "—"}, slug=${row.fold_project ?? "—"}). The endpoint may be unreachable, the project deleted, or the source list out of sync. Re-attach the project from the UI to refresh the binding.`;
-    return {
-      ok: false,
-      refusal: { code: "unavailable", message },
-      original: { error: "fold_source_unresolved", message },
-    };
-  }
-  return { ok: true, space: { row, sourceId } };
-}
-
-/** Best score first; an unscored hit goes after every scored one. Stable. */
-function byScoreDescending(left: { score?: number }, right: { score?: number }): number {
-  const l = left.score ?? Number.NEGATIVE_INFINITY;
-  const r = right.score ?? Number.NEGATIVE_INFINITY;
-  return l === r ? 0 : r > l ? 1 : -1;
-}
-
 export const memorySystemsHandlers: GatewayRequestHandlers = {
   // --- List ---
   "memory_systems.list": async ({ respond }: any) => {
     try {
       const globalAccessByMemory = listGlobalMemoryAccesses();
       // The instance's own spaces, as the one registry of memory spaces lists them.
-      const registered = listInstanceMemorySpaces().map((space) => space.system);
+      const spaces = listInstanceMemorySpaces();
+      const registered = spaces.map((space) => space.system);
+      // Each space's ref, the name every output gives it (Frank, 2026-11-20); absent with no public origin.
+      const refOf = new Map(spaces.map((space) => [space.slug, memorySpaceRef(space)] as const));
       const coordinated = await readCoordinatedMemoryStates(registered.map((row) => row.slug));
       const rows = registered.map((row) => {
         const { settings, coordinator, queue } = coordinated.get(row.slug)!;
         const sleepRunning = queue?.status === "launching" || queue?.status === "running";
+        const ref = refOf.get(row.slug);
         return {
           ...row,
+          ...(ref ? { ref } : {}),
           sleep_enabled: settings.sleep.enabled,
           threshold_files: settings.sleep.threshold_files,
           threshold_minutes: settings.sleep.threshold_minutes,
@@ -662,7 +570,7 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     if (nextSlug) {
       try {
         const { getSource } = await import("../../context-sources/service.js");
-        const source = getSource(`fold:${nextSlug}`);
+        const source = getSource(legacyFoldTag(nextSlug));
         if (source) {
           const cfg = source.config as { projectId?: string; url?: string; tokenVar?: string };
           if (!nextId && cfg.projectId) {
@@ -898,225 +806,6 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
       respond(true, { ok: true, system: getMemorySystem(slug), status, indexing });
     } catch (err: any) {
       respond(false, { message: err?.message ?? "Failed to attach fold" });
-    }
-  },
-
-  // --- UI-facing context search (wraps the agent-side tool's handleSearch
-  //     and returns the same markdown the LLM would see). Used by the
-  //     Memories page per-memory Search tab, and by `memory_search` on /mcp.
-  //
-  //     Fold-only on purpose: the goal is to test what's recallable from
-  //     the Memory Spaces themselves, not to surface unrelated FTS5 / skills /
-  //     flow hits. We force every non-Fold provider to 0 results and pin
-  //     `sources` to each memory's `fold:<project>` source. A named memory
-  //     with no Fold project attached is refused so the UI can prompt the
-  //     operator to attach one.
-  //
-  //     With `slug`, that one Memory Space. Without it, every Memory Space with
-  //     a Fold binding, each searched on its own and merged by score (at most
-  //     MAX_SEARCH_SOURCES of them; the rest are named in `skipped_spaces`).
-  //     `format: "hits"` answers the hits alone, without `text` or
-  //     `indexed_root`, which carry absolute host paths. Outside the original
-  //     call (a slug and no format, which the Memories page makes and which is
-  //     answered exactly as before), every hit carries its `space`, because its
-  //     `file_path` is relative to that space's own root, and a refusal carries
-  //     an MCP error code. ---
-  "memory_systems.context_search": async ({ params, respond }) => {
-    const p = params as { query?: unknown; agent_id?: unknown; slug?: unknown; limit?: unknown; format?: unknown };
-    const slug = typeof p.slug === "string" && p.slug.length > 0 ? p.slug : undefined;
-    const hitsOnly = p.format === "hits";
-    const originalCall = slug !== undefined && p.format === undefined;
-    const refuse = (refusal: MemorySearchRefusal, original?: unknown) => {
-      respond(
-        false,
-        originalCall && original !== undefined ? original : { error: refusal.code, message: refusal.message },
-      );
-    };
-    if (p.format !== undefined && !hitsOnly) {
-      refuse({
-        code: "invalid_argument",
-        message: `format must be "hits" or omitted (got: ${JSON.stringify(p.format)})`,
-      });
-      return;
-    }
-    const query = typeof p.query === "string" ? p.query : "";
-    if (!query) {
-      refuse({ code: "invalid_argument", message: "query is required" }, { error: "query is required" });
-      return;
-    }
-    const limit =
-      typeof p.limit === "number" && Number.isFinite(p.limit) && p.limit >= 1 ? Math.floor(p.limit) : undefined;
-    const agentId = typeof p.agent_id === "string" && p.agent_id ? p.agent_id : "main";
-    try {
-      const { handleSearchWithHits } = await import("../../search/context-search.js");
-      let spaces: SearchableMemorySpace[];
-      let skipped: string[] = [];
-      const unsearched: string[] = [];
-      if (slug !== undefined) {
-        const resolved = await resolveSearchableMemorySpace(slug);
-        if (!resolved.ok) {
-          refuse(resolved.refusal, resolved.original);
-          return;
-        }
-        if (originalCall) {
-          const { text, hits } = await searchMemorySpace(handleSearchWithHits, resolved.space, query, limit, agentId);
-          // `hits` carries the same results structured (file_path, line_start/
-          // line_end, sections) so the UI can build deep links instead of parsing
-          // the markdown; `indexed_root` is the absolute root those file_paths are
-          // relative to. Additive: existing consumers keep reading `text`.
-          let indexedRoot: string | null = null;
-          try {
-            const { indexedRootForSystem } = await import("../../knowledge/sandbox-memory-search.js");
-            indexedRoot = indexedRootForSystem(resolved.space.row);
-          } catch {
-            /* best-effort -- links degrade, text/hits still work */
-          }
-          respond(true, { ok: true, text, hits, indexed_root: indexedRoot });
-          return;
-        }
-        spaces = [resolved.space];
-      } else {
-        const [{ listSources, resolveMemorySystemFoldSourceId }, { MAX_SEARCH_SOURCES }] = await Promise.all([
-          import("../../context-sources/service.js"),
-          import("../../search/context-search-scope.js"),
-        ]);
-        const sources = listSources();
-        const searchable: SearchableMemorySpace[] = [];
-        for (const row of listInstanceMemorySpaces().map((space) => space.system)) {
-          if (!row.fold_project && !row.fold_project_id) {
-            continue;
-          }
-          const sourceId = resolveMemorySystemFoldSourceId(row, sources);
-          if (sourceId) {
-            searchable.push({ row, sourceId });
-          } else {
-            unsearched.push(row.slug);
-          }
-        }
-        // The same fan-out ceiling context_search keeps, and for the same
-        // reason: every space is one Fold search on the shared embedding quota.
-        spaces = searchable.slice(0, MAX_SEARCH_SOURCES);
-        skipped = searchable.slice(MAX_SEARCH_SOURCES).map(({ row }) => row.slug);
-      }
-
-      const settled = await Promise.allSettled(
-        spaces.map((space) => searchMemorySpace(handleSearchWithHits, space, query, limit, agentId)),
-      );
-      const texts: string[] = [];
-      const hits: Array<ContextSearchHit & { space: string }> = [];
-      for (let i = 0; i < settled.length; i++) {
-        const outcome = settled[i];
-        const space = spaces[i].row.slug;
-        if (outcome.status === "rejected") {
-          const reason = outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason);
-          log.warn(`[memory-systems] context_search space=${space} not searched: ${reason}`);
-          unsearched.push(space);
-          continue;
-        }
-        // A strand that failed answers as an empty list; this is what keeps it
-        // from reading as "matched nothing" once the text is dropped.
-        if ((outcome.value.unsearchedSourceIds ?? []).length > 0) {
-          unsearched.push(space);
-        }
-        texts.push(outcome.value.text);
-        for (const hit of outcome.value.hits) {
-          hits.push({ ...hit, space });
-        }
-      }
-      hits.sort(byScoreDescending);
-      respond(true, {
-        ok: true,
-        ...(hitsOnly ? {} : { text: texts.join("\n\n") }),
-        hits: hits.slice(0, limit ?? MEMORY_SEARCH_DEFAULT_LIMIT),
-        searched_spaces: spaces.map(({ row }) => row.slug),
-        ...(skipped.length > 0 ? { skipped_spaces: skipped } : {}),
-        ...(unsearched.length > 0 ? { unsearched_spaces: unsearched } : {}),
-      });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "context_search failed";
-      refuse({ code: "unavailable", message }, { message });
-    }
-  },
-
-  // --- One file under a Memory Space's indexed root, by the path and line
-  //     range a search hit gives: `memory_read` on /mcp. The path goes through
-  //     the jail boundary the sandbox read uses (`readFileUnderRoot`), so `..`,
-  //     an absolute path and a symlink out of the root all answer "not found".
-  //     A model reads the text, so it is clipped through truncateForModel. ---
-  "memory_systems.read_file": async ({ params, respond }) => {
-    const refuse = (code: MemorySearchRefusal["code"], message: string) => {
-      respond(false, { error: code, message });
-    };
-    const slug = typeof params.slug === "string" ? params.slug.trim() : "";
-    const relPath = typeof params.path === "string" ? params.path.trim() : "";
-    const lines = params.lines;
-    if (!slug) {
-      refuse("invalid_argument", "slug is required: the Memory Space to read from");
-      return;
-    }
-    if (!relPath) {
-      refuse(
-        "invalid_argument",
-        "path is required: a file path relative to the Memory Space, as a search hit gives it",
-      );
-      return;
-    }
-    if (lines !== undefined && (typeof lines !== "string" || !lines.trim())) {
-      refuse("invalid_argument", 'lines must look like "120-160" or "120"');
-      return;
-    }
-    try {
-      const row = getMemorySystem(slug);
-      if (!row) {
-        refuse("not_found", `memory system not found: ${slug}`);
-        return;
-      }
-      const { DEFAULT_WINDOW_BYTES, MAX_OVERRIDE_WINDOW_BYTES, indexedRootForSystem, readFileUnderRoot } =
-        await import("../../knowledge/sandbox-memory-search.js");
-      // The whole span asked for in one read, up to the hard ceiling, so the
-      // clip below is the one cut and can say how long the original was.
-      const read = await readFileUnderRoot(
-        indexedRootForSystem(row),
-        relPath,
-        typeof lines === "string"
-          ? { lines, allow_large: true }
-          : { length: MAX_OVERRIDE_WINDOW_BYTES, allow_large: true },
-      );
-      if (!read.ok) {
-        if (read.error === "bad_lines" || read.error === "bad_params") {
-          refuse("invalid_argument", read.message);
-        } else if (read.error === "root_missing") {
-          refuse("unavailable", `Memory Space "${slug}" has no files where its index expects them (tell the operator)`);
-        } else {
-          // Every other refusal is a path that is not a readable file under this
-          // space's root, one that escapes it included, and they all answer
-          // alike so nothing is confirmed about what lies outside.
-          refuse("not_found", `no such file in Memory Space "${slug}": ${relPath}`);
-        }
-        return;
-      }
-      const { file } = read;
-      const content = truncateForModel(file.content, DEFAULT_WINDOW_BYTES, {
-        what: "excerpt",
-        howToGetTheRest: "Ask for a narrower line range to read the rest.",
-      });
-      // Without an end line the caller asked for the rest of the file, so a
-      // window that stops before the end is a cut too.
-      const windowStopsShort = "trimmed" in file && file.trimmed && file.line_end == null;
-      respond(true, {
-        ok: true,
-        space: row.slug,
-        path: file.path,
-        ...(file.line_start != null ? { line_start: file.line_start } : {}),
-        ...(file.line_end != null ? { line_end: file.line_end } : {}),
-        total_size: file.total_size,
-        encoding: "encoding" in file ? file.encoding : "utf8",
-        content,
-        truncated: content !== file.content || read.spanCut || windowStopsShort,
-        ...(file.note ? { note: file.note } : {}),
-      });
-    } catch (err) {
-      refuse("unavailable", err instanceof Error ? err.message : "read_file failed");
     }
   },
 };

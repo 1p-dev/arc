@@ -27,7 +27,7 @@ import {
 } from "./context-search-candidates.js";
 import { HEADER_EXPLANATION, ignoredParameterKey } from "./context-search-explained.js";
 import { namedSourceTags, runContextSearchFanOut, type FanOutRan } from "./context-search-fanout.js";
-import { foldProjectSlugFromProvider } from "./context-search-format.js";
+import { foldProjectSlugFromProvider, namesWithMore } from "./context-search-format.js";
 import {
   assignCandidateKeys,
   buildRankedSearchLog,
@@ -52,7 +52,9 @@ import {
 import { ALL_FTS5_TYPES, resultCap, type ContextSearchParams } from "./context-search-shared.js";
 import { fillBucketBudget, mergeDuplicateCandidates, mergeQueryAngles } from "./sources/merge.js";
 import { foldSourceTag } from "./sources/refs.js";
-import type { FanOutProfile } from "./sources/types.js";
+import { refsByFoldSlug } from "./sources/space-refs.js";
+import type { ContextSearchCallerPolicy, FanOutProfile } from "./sources/types.js";
+import { shownCandidateId } from "./space-ref-ids.js";
 
 // ---------------------------------------------------------------------------
 // The call's shape
@@ -268,6 +270,8 @@ export type RankedSearchContext = {
   agentId: string;
   workspaceDir?: string;
   projectId?: string;
+  /** Who is searching; an agent unless said (`sources/types.ts`). */
+  callerPolicy?: ContextSearchCallerPolicy;
 };
 
 export const NO_RANKER_REASON =
@@ -372,7 +376,7 @@ export function notSearchedNote(
       grouped.push(match ? { names: [match[1]], reason: match[2] } : { names: [item] });
     }
   }
-  const parts = grouped.map(({ names, reason }) => (reason ? `${names.join(", ")} (${reason})` : names[0]));
+  const parts = grouped.map(({ names, reason }) => (reason ? `${namesWithMore(names)} (${reason})` : names[0]));
   return parts.length > 0 ? `Not searched: ${parts.join("; ")}` : null;
 }
 
@@ -402,6 +406,7 @@ function foldRootsOf(fan: FanOutRan): { roots: Map<string, string>; repos: Map<s
  */
 export function memorySpaceTag(candidate: Candidate, fan: FanOutRan, agentId: string): string {
   const slug = candidate.foldSlug ?? foldProjectSlugFromProvider(candidate.source) ?? undefined;
+  const ref = slug ? refsByFoldSlug(fan.foldSources, fan.sourceRefs).get(slug) : undefined;
   const provenance = slug ? fan.resourceSnapshot.memoryProvenanceByFoldSlug.get(slug) : undefined;
   if (!provenance) {
     return "";
@@ -409,7 +414,7 @@ export function memorySpaceTag(candidate: Candidate, fan: FanOutRan, agentId: st
   if (provenance.audience === "internal" && provenance.owners.includes(agentId)) {
     return "";
   }
-  return ` [memory space ${provenance.slug}, ${provenance.audience}]`;
+  return ` [memory space ${ref ?? provenance.slug}, ${provenance.audience}]`;
 }
 
 export async function handleRankedSearch(
@@ -529,6 +534,7 @@ export async function gatherRankedCandidates(
     rankedFanOutProfile(params.providers),
     ctx.workspaceDir,
     ctx.projectId,
+    ctx.callerPolicy,
   );
   if (fan.kind === "refused") {
     return { kind: "refused", text: fan.text };
@@ -653,6 +659,7 @@ async function finishRankedSearch(input: {
   const belowThreshold = regular.shown.length === 0 ? selectBelowThreshold(selectable, thresholds, cap) : undefined;
   const { shown, notShown } = belowThreshold && belowThreshold.shown.length > 0 ? belowThreshold : regular;
   const attached = shown.some(({ candidate }) => candidate.kind === "tool") ? await deps.attachedToolNames() : null;
+  const spaceRefs = refsByFoldSlug(fan.foldSources, fan.sourceRefs);
   const rows: RankedRow[] = shown.map(({ candidate, probability, below }) => ({
     probability,
     ...(below !== undefined ? { below } : {}),
@@ -663,7 +670,7 @@ async function finishRankedSearch(input: {
           ? `${candidate.kind}, via read`
           : candidate.kind
     }${candidate.exact ? `, exact ${candidate.exact}` : ""}`,
-    id: candidate.id,
+    id: shownCandidateId(candidate, spaceRefs, ctx.callerPolicy?.kind === "operator"),
     label: `${candidate.untrusted && candidate.bareLabel ? candidate.bareLabel : candidate.label}${memorySpaceTag(candidate, fan, ctx.agentId)}`,
     ...(candidate.untrusted && candidate.bareLabel ? { untrusted: true as const } : {}),
   }));

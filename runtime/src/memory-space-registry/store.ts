@@ -34,8 +34,25 @@ export type StoredMemorySpace = {
   indexSource: string | null;
   /** The index the instance itself created for it, by id. Only that one is ever deleted from here. */
   indexMade: string | null;
+  /** What it holds and what it is called, as last read (`describe.ts`); absent when never described. */
+  described?: StoredDescription;
   createdAt: number;
   updatedAt: number;
+};
+
+/** Where a space's description came from: its provider, the opening of its own guide, or a line built here. */
+export const DESCRIPTION_SOURCES = ["provider", "guide", "built"] as const;
+export type DescriptionSource = (typeof DESCRIPTION_SOURCES)[number];
+
+/** Where a title came from: its provider, or an override set on this instance. */
+export type TitleSource = "provider" | "local";
+
+export type StoredDescription = {
+  description: string;
+  from: DescriptionSource;
+  titleFrom: TitleSource | null;
+  /** When it was read, in ms. */
+  at: number;
 };
 
 type Row = {
@@ -49,6 +66,10 @@ type Row = {
   yes: string | null;
   index_source: string | null;
   index_made: string | null;
+  title_from?: string | null;
+  description?: string | null;
+  description_from?: string | null;
+  described_at?: number | null;
   created_at: number;
   updated_at: number;
 };
@@ -64,11 +85,25 @@ function heldOfJson(raw: string | null): SpaceHeld | undefined {
   }
 }
 
+function describedOf(row: Row): StoredDescription | undefined {
+  const from = row.description_from;
+  if (!row.description || !from || !(DESCRIPTION_SOURCES as readonly string[]).includes(from)) {
+    return undefined;
+  }
+  return {
+    description: row.description,
+    from: from as DescriptionSource,
+    titleFrom: row.title_from === "provider" || row.title_from === "local" ? row.title_from : null,
+    at: typeof row.described_at === "number" ? row.described_at : 0,
+  };
+}
+
 function spaceOf(row: Row): StoredMemorySpace | null {
   if (!isMemoryProviderId(row.provider) || !(MEMORY_SPACE_KINDS as readonly string[]).includes(row.kind)) {
     return null;
   }
   const held = heldOfJson(row.held_json);
+  const described = describedOf(row);
   return {
     id: row.id,
     kind: row.kind as MemorySpaceKind,
@@ -80,6 +115,7 @@ function spaceOf(row: Row): StoredMemorySpace | null {
     ...(row.yes === "migrated" ? { yes: "migrated" as const } : {}),
     indexSource: row.index_source,
     indexMade: row.index_made,
+    ...(described ? { described } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -213,4 +249,28 @@ export function setStoredMemorySpaceIndexMade(id: string, indexId: string | null
 
 export function deleteStoredMemorySpace(id: string): boolean {
   return Number(getPlayerOneDb().prepare("DELETE FROM memory_spaces WHERE id = ?").run(id).changes ?? 0) > 0;
+}
+
+export type DescriptionWrite = {
+  /** The provider's title; null leaves the title the row has. Never written over a local override. */
+  title: string | null;
+  description: string;
+  from: DescriptionSource;
+};
+
+/**
+ * Records what a space is called and holds, as just read. A title the
+ * operator set here (`title_from = 'local'`) stays: the provider's is the
+ * default, never an override of the operator's. Safe to repeat.
+ */
+export function setStoredMemorySpaceDescription(id: string, write: DescriptionWrite, now = Date.now()): void {
+  getPlayerOneDb()
+    .prepare(
+      `UPDATE memory_spaces
+          SET title = CASE WHEN ? IS NOT NULL AND COALESCE(title_from, '') <> 'local' THEN ? ELSE title END,
+              title_from = CASE WHEN ? IS NOT NULL AND COALESCE(title_from, '') <> 'local' THEN 'provider' ELSE title_from END,
+              description = ?, description_from = ?, described_at = ?
+        WHERE id = ?`,
+    )
+    .run(write.title, write.title, write.title, write.description, write.from, now, id);
 }

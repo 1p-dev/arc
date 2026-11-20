@@ -17,6 +17,7 @@
 
 import path from "node:path";
 import { SKILL_DESCRIPTION_MAX_CHARS } from "../agents/skills/skill-description-limit.js";
+import { LEGACY_FOLD_TAG_PREFIX, legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
 import { isSamePath } from "../canon/paths.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { toChatReference } from "../sessions/chat-reference.js";
@@ -80,6 +81,9 @@ export type Candidate = {
   names?: string[];
   /** A Fold file with no copy on this host: it opens with the read action. */
   foldOnly?: boolean;
+  /** A Fold hit's file relative to its source's root, and its lines (`12-40`),
+   *  from which a memory space's file ref is written (`space-ref-ids.ts`). */
+  refPath?: { path: string; lines?: string };
   /** The source's own relevance score (Fold's), for the memory bucket. */
   retrievalScore?: number;
   /** Chats: the matched text, to merge one message copied to several chats. */
@@ -254,7 +258,7 @@ function sourcesOf(result: UnifiedResult): string[] {
 }
 
 function foldSlugOf(source: string): string | undefined {
-  return source.startsWith("fold:") ? source.slice("fold:".length) : undefined;
+  return source.startsWith(LEGACY_FOLD_TAG_PREFIX) ? source.slice(LEGACY_FOLD_TAG_PREFIX.length) : undefined;
 }
 
 function joinRoot(root: string | undefined, file: string): string | undefined {
@@ -560,7 +564,11 @@ function buildFold(result: UnifiedResult, roots: CandidateRoots): Built {
         ? path.posix.join(localRoot, filePath)
         : undefined;
   const foldOnly = !!filePath && !fileKey && !!foldSlug;
-  const id = fileKey ? `${fileKey}${lines}` : foldOnly ? `fold:${foldSlug} ${filePath}${lines}` : result.path;
+  const id = fileKey ? `${fileKey}${lines}` : foldOnly ? `${legacyFoldTag(foldSlug)} ${filePath}${lines}` : result.path;
+  const refPath =
+    foldSlug && filePath && !filePath.startsWith("/")
+      ? { path: filePath, ...(lines.startsWith(":") && lines.length > 1 ? { lines: lines.slice(1) } : {}) }
+      : undefined;
   const title = cleanCandidateText(result.rank?.title);
   const summary = cleanCandidateText(result.rank?.description ?? result.snippet);
   if (!summary && !title) {
@@ -589,6 +597,7 @@ function buildFold(result: UnifiedResult, roots: CandidateRoots): Built {
       ...(foldSlug ? { foldSlug } : {}),
       ...(fileKey ? { fileKey } : {}),
       ...(foldOnly ? { foldOnly } : {}),
+      ...(refPath ? { refPath } : {}),
       ...(skillName && skillName !== "." ? { skillName } : {}),
     }),
   };
@@ -866,7 +875,7 @@ function chatTitleByMeaning(first: SourceHit, sessionKey: string, title: string,
 
 function buildOne(result: UnifiedResult, roots: CandidateRoots): Built {
   const source = sourceOf(result);
-  if (source.startsWith("fold:") || source === "fold") {
+  if (source.startsWith(LEGACY_FOLD_TAG_PREFIX) || source === "fold") {
     return buildFold(result, roots);
   }
   switch (source) {
