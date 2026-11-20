@@ -317,6 +317,28 @@ describe("an HTML file tab left after editing", () => {
     expect(screen.getByTitle("index.html")).not.toBe(running);
   });
 
+  it("redraws the page when the editor is left after Ctrl+S, for a picture that changed since", async () => {
+    const band = renderInBand();
+    await act(async () => {});
+    fireEvent.click(band.getByRole("button", { name: "Source" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: `${PAGE}<p>Edited</p>` } });
+    fireEvent.click(band.getByRole("button", { name: "View" }));
+    await act(async () => {});
+    // Ctrl+S saves and keeps the editor open, the page still running in its frame on the text it saved.
+    await act(async () => {
+      fireEvent.keyDown(screen.getByTitle("index.html"), { key: "s", ctrlKey: true });
+    });
+    const running = screen.getByTitle("index.html");
+    await emitFileUpdate(imagePath);
+
+    fireEvent.click(band.getByRole("button", { name: "View" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect(screen.getByTitle("index.html")).not.toBe(running);
+  });
+
   it("does not redraw on leaving when only the page itself was written meanwhile", async () => {
     const band = renderInBand();
     await act(async () => {});
