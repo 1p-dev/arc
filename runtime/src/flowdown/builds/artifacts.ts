@@ -6,6 +6,8 @@ import { playerOneStatePath as statePath } from "../../canon/paths.js";
 import { isSamePath, isWithin, relativeWithin } from "../../canon/paths.js";
 import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js";
 import { resolveRequiredHomeDir } from "../../infra/home-dir.js";
+import { copyPinnedTree } from "../../workspaces/pinned-copy.js";
+import { withPinnedFolder } from "../../workspaces/pinned-tree.js";
 import type { FlowArtifactSpec } from "./artifact-spec.js";
 
 export interface StagedFlowBuildArtifact {
@@ -43,6 +45,17 @@ export function flowBuildArtifactRoot(): string {
   return artifactRootOverride ?? statePath("flowdown-builds");
 }
 
+/**
+ * The folder a flow's source must really be inside when it is copied: the build store for a snapshot it holds, else
+ * the Workspace the caller named. A copy pins its source against this (`withPinnedFolder`'s root), so the kernel's
+ * answer for the folder it opens proves containment and a flow folder swapped for a link after the checks is refused,
+ * not followed (#151). Undefined when neither applies: a caller that names no Workspace has the identity rule alone.
+ */
+export function flowSourceRoot(source: string, workspaceRoot: string | undefined): string | undefined {
+  const store = flowBuildArtifactRoot();
+  return isWithin(store, source) ? store : workspaceRoot?.trim() || undefined;
+}
+
 export interface StageFlowBuildArtifactOptions {
   /**
    * The Workspace the candidate must live in, as the caller resolved it. The
@@ -58,12 +71,16 @@ export interface StageFlowBuildArtifactOptions {
  * Copy a compiler candidate into a unique private directory before any
  * acceptance code runs. Promotion is an atomic same-filesystem rename; callers
  * retain the final directory only after the build/trigger transaction commits.
+ *
+ * The candidate is usually the flow's folder in a workspace, where an agent can
+ * swap a folder for a link while the copy runs, so it is read through held
+ * folders (#151) and a swap is never followed into the private copy.
  */
-export function stageFlowBuildArtifact(
+export async function stageFlowBuildArtifact(
   artifact: FlowArtifactSpec,
   fallbackCwd: string,
   options: StageFlowBuildArtifactOptions = {},
-): StagedFlowBuildArtifact {
+): Promise<StagedFlowBuildArtifact> {
   const sourceCwd = nodePath.resolve(artifact.cwd?.trim() || fallbackCwd);
   assertSafeCandidateDirectory(sourceCwd, fallbackCwd, options.workspaceRoot);
   if (!nodeFs.existsSync(sourceCwd) || !nodeFs.statSync(sourceCwd).isDirectory()) {
@@ -89,11 +106,25 @@ export function stageFlowBuildArtifact(
   const acceptanceCopies = new Set<string>();
 
   try {
-    nodeFs.cpSync(sourceCwd, stagingCwd, {
-      recursive: true,
-      dereference: false,
-      filter: (source) => shouldCopyCandidatePath(sourceCwd, source),
-    });
+    // From where the candidate really is (a link to it that stays in the Workspace was accepted above), pinned
+    // against the root it must be inside: the checks above ran by path, and the folder can be swapped since.
+    const sourceReal = nodeFs.realpathSync(sourceCwd);
+    const sourceParent = nodePath.dirname(sourceReal);
+    await withPinnedFolder(
+      sourceParent,
+      (from) =>
+        withPinnedFolder(root, (into) =>
+          copyPinnedTree(
+            { pin: from, name: nodePath.basename(sourceReal) },
+            { pin: into, segments: [nodePath.basename(stagingCwd)] },
+            {
+              folderOnly: true,
+              filter: (relative) => shouldCopyCandidatePath(sourceCwd, nodePath.join(sourceCwd, relative)),
+            },
+          ),
+        ),
+      flowSourceRoot(sourceCwd, options.workspaceRoot) ?? sourceParent,
+    );
     inspectCandidateTree(stagingCwd);
     makeFlowBuildArtifactTreeWritable(stagingCwd, sourceExecutableFiles);
     nodeFs.writeFileSync(

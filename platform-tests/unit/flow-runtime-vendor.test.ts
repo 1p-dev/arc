@@ -34,8 +34,8 @@ afterEach(() => {
 });
 
 describe("vendorRuntimeIntoFlow", () => {
-  it("copies the runtime as a real directory (not a symlink) with the entry file", () => {
-    const { runtimeVersion } = vendorRuntimeIntoFlow(tmpFlowDir);
+  it("copies the runtime as a real directory (not a symlink) with the entry file", async () => {
+    const { runtimeVersion } = await vendorRuntimeIntoFlow(tmpFlowDir, tmpFlowDir);
     const dest = nodePath.join(tmpFlowDir, "node_modules", "flowdown-runtime");
     const stat = nodeFs.lstatSync(dest);
     expect(stat.isSymbolicLink()).toBe(false);
@@ -45,36 +45,36 @@ describe("vendorRuntimeIntoFlow", () => {
     expect(runtimeVersion).toMatch(/^[0-9a-f]{16}$/);
   });
 
-  it("replaces a prior symlink with a real copy (pins the build)", () => {
+  it("replaces a prior symlink with a real copy (pins the build)", async () => {
     const nm = nodePath.join(tmpFlowDir, "node_modules");
     nodeFs.mkdirSync(nm, { recursive: true });
     // Simulate the old shared-symlink layout.
     nodeFs.symlinkSync(RUNTIME_SRC, nodePath.join(nm, "flowdown-runtime"));
     expect(nodeFs.lstatSync(nodePath.join(nm, "flowdown-runtime")).isSymbolicLink()).toBe(true);
 
-    vendorRuntimeIntoFlow(tmpFlowDir);
+    await vendorRuntimeIntoFlow(tmpFlowDir, tmpFlowDir);
 
     const dest = nodePath.join(nm, "flowdown-runtime");
     expect(nodeFs.lstatSync(dest).isSymbolicLink()).toBe(false);
     expect(nodeFs.lstatSync(dest).isDirectory()).toBe(true);
   });
 
-  it("is deterministic: the same runtime hashes the same version", () => {
-    const a = vendorRuntimeIntoFlow(tmpFlowDir).runtimeVersion;
+  it("is deterministic: the same runtime hashes the same version", async () => {
+    const a = (await vendorRuntimeIntoFlow(tmpFlowDir, tmpFlowDir)).runtimeVersion;
     const other = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-vendor2-"));
     try {
-      const b = vendorRuntimeIntoFlow(other).runtimeVersion;
+      const b = (await vendorRuntimeIntoFlow(other, other)).runtimeVersion;
       expect(a).toBe(b);
     } finally {
       nodeFs.rmSync(other, { recursive: true, force: true });
     }
   });
 
-  it("returns null version when the runtime source can't be found", () => {
+  it("returns null version when the runtime source can't be found", async () => {
     process.env.FLOWDOWN_RUNTIME_JS_DIR = nodePath.join(tmpFlowDir, "does-not-exist");
     // No candidate dir resolves (the env points nowhere and we're in a tmp cwd);
     // it should fail soft, not throw.
-    const res = vendorRuntimeIntoFlow(nodePath.join(tmpFlowDir, "flow2"));
+    const res = await vendorRuntimeIntoFlow(nodePath.join(tmpFlowDir, "flow2"), tmpFlowDir);
     // Either it found a fallback candidate (version set) or none (null) — but it
     // must never throw. We only assert the no-throw + shape here.
     expect(res).toHaveProperty("runtimeVersion");

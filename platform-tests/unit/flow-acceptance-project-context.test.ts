@@ -964,7 +964,7 @@ describe("Flowdown acceptance project context", () => {
     setDbPathForTests(nodePath.join(root, "test.db"));
 
     try {
-      const staged = stageFlowBuildArtifact({
+      const staged = await stageFlowBuildArtifact({
         command: process.execPath,
         args: ["artifact.mjs"],
         cwd: flowDir,
@@ -1015,7 +1015,7 @@ describe("Flowdown acceptance project context", () => {
     }]);
 
     try {
-      const staged = stageFlowBuildArtifact({
+      const staged = await stageFlowBuildArtifact({
         command: process.execPath,
         args: ["artifact.mjs"],
         cwd: sourceDir,

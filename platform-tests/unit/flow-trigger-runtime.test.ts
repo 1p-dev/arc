@@ -527,7 +527,7 @@ describe("flow trigger runtime", () => {
     const sourceArtifactPath = nodePath.join(sourceDir, "artifact.mjs");
     nodeFs.writeFileSync(sourceArtifactPath, "console.log('accepted-v1');\n");
 
-    const v1 = stageFlowBuildArtifact(
+    const v1 = await stageFlowBuildArtifact(
       { command: process.execPath, args: ["artifact.mjs"], cwd: sourceDir },
       sourceDir,
     );
@@ -560,7 +560,7 @@ describe("flow trigger runtime", () => {
     v1.retain();
 
     nodeFs.writeFileSync(sourceArtifactPath, "console.log('rejected-v2');\n");
-    const rejectedV2 = stageFlowBuildArtifact(
+    const rejectedV2 = await stageFlowBuildArtifact(
       { command: process.execPath, args: ["artifact.mjs"], cwd: sourceDir },
       sourceDir,
     );

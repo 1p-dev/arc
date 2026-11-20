@@ -37,8 +37,9 @@ export function createFlowdownPrepareLocalTestsTool(workspaceDir: string, contex
       }
 
       let resolved: string;
+      let workspaceRoot: string;
       try {
-        ({ resolved } = await resolveAgentFlowPath({
+        ({ resolved, workspaceRoot } = await resolveAgentFlowPath({
           rawPath,
           workspaceId,
           workspaceDir,
@@ -104,7 +105,7 @@ export function createFlowdownPrepareLocalTestsTool(workspaceDir: string, contex
         };
       }
 
-      const { runtimeVersion } = vendorRuntimeIntoFlow(flowDir);
+      const { runtimeVersion } = await vendorRuntimeIntoFlow(flowDir, workspaceRoot);
       const prepared = runtimeVersion !== null;
       return {
         content: [

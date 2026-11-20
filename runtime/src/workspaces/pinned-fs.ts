@@ -170,9 +170,18 @@ export type PinnedDirectory = {
   self: string;
   /** A path to `name` inside the pinned folder that a swap of any name above it cannot redirect. */
   entry(name: string): string;
-  /** The held descriptor, where the folder is reached through one (Linux with /proc); absent where it is reached by its real path. */
+  /** The held descriptor, where the folder is held through one (Linux with /proc); absent where it is reached by its real path. */
   fd?: number;
   close(): void;
+};
+
+let pinByRealPath = false;
+
+/** Tests only: hold every folder by its real path, as off Linux, so a Linux runner exercises that fallback. */
+export const __testing = {
+  setPinByRealPath(value: boolean): void {
+    pinByRealPath = value;
+  },
 };
 
 /**
@@ -209,7 +218,7 @@ export function pinContainedDirectorySync(
     refuseIfChanged(fsSync.statSync(real));
     return { real, self: real, entry: (name) => path.join(real, assertEntryName(name)), close: () => undefined };
   };
-  if (process.platform !== "linux") {
+  if (process.platform !== "linux" || pinByRealPath) {
     return byName();
   }
   const fd = fsSync.openSync(dirAbs, fsSync.constants.O_RDONLY | O_DIRECTORY);
@@ -234,7 +243,8 @@ export function pinContainedDirectorySync(
   };
 }
 
-function assertEntryName(name: string): string {
+/** `name` as one entry of a folder: not empty, not `.` or `..`, and no separator. */
+export function assertEntryName(name: string): string {
   if (!name || name === "." || name === ".." || name.includes("/") || (path.sep === "\\" && name.includes("\\"))) {
     throw new Error("invalid_workspace_path");
   }

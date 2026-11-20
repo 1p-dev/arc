@@ -27,8 +27,8 @@
  * the cache root, what counts as cached and the hourly sweep are
  * `pptx-preview-cache.ts`.
  */
-import { chmod, mkdtemp, rename, rm } from "node:fs/promises";
-import { extname, join, resolve } from "node:path";
+import { chmod, mkdtemp, rename } from "node:fs/promises";
+import { basename, extname, join, resolve } from "node:path";
 import { resolveSystemSoffice } from "../infra/system-soffice.js";
 import type { OpenedEntry } from "../knowledge/memory-space-open-step.js";
 import { withSafeExistingFileAsync } from "../knowledge/memory-space-safe-read.js";
@@ -39,6 +39,7 @@ import {
   createCacheSweeper,
   ensureCacheRoot,
   isCachedPdf,
+  removeCacheTree,
   resolvePptxPreviewCacheRoot,
 } from "./pptx-preview-cache.js";
 import {
@@ -188,7 +189,7 @@ export function createPptxPreviewService(options: PptxPreviewServiceOptions = {}
     } finally {
       running -= 1;
       if (workDir) {
-        await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+        await removeCacheTree(cacheRoot, basename(workDir)).catch(() => undefined);
       }
     }
   }

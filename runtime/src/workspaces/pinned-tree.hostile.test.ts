@@ -2,24 +2,28 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { __testing } from "../knowledge/memory-space-descriptor-walk.js";
-import { deleteWorkspacePath, deleteWorkspaceTree } from "./files.js";
 import { pinContainedDirectorySync, type PinnedDirectory } from "./pinned-fs.js";
-import { measurePinnedTree, removePinnedTree } from "./pinned-tree.js";
+import { measurePinnedTree } from "./pinned-measure.js";
+import { PINNED_TREE_MAX_DEPTH, removePinnedTree } from "./pinned-tree.js";
 
 /**
- * A recursive delete in an agent-writable folder. These tests inject a link swap at the moment the walk is about to
- * list, open or look at a folder, from inside the filesystem call it is about to make, and check that nothing outside
- * the tree is deleted or counted.
+ * The recursive delete inside an agent-writable folder (#151). These tests inject a link swap at the moment the walk
+ * is about to look at, open, list or remove an entry, from inside the filesystem call it is about to make, and check
+ * that nothing outside the tree is deleted. The walk's own sites in `files.ts` are pinned in
+ * `files.recursive-delete.hostile.test.ts`.
  */
 
 const hook = vi.hoisted(() => ({ before: undefined as undefined | ((op: string, target: string) => void) }));
 
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
-  function wrap<A extends unknown[], R>(op: string, fn: (...args: A) => R): (...args: A) => R {
+  function wrap<A extends unknown[], R>(op: string, fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
     return (...args: A) => {
-      hook.before?.(op, String(args[0]));
+      try {
+        hook.before?.(op, String(args[0]));
+      } catch (error) {
+        return Promise.reject(error);
+      }
       return fn(...args);
     };
   }
@@ -27,6 +31,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     lstat: wrap("lstat", actual.lstat),
     open: wrap("open", actual.open),
     readdir: wrap("readdir", actual.readdir),
+    unlink: wrap("unlink", actual.unlink),
+    rmdir: wrap("rmdir", actual.rmdir),
   };
   return { ...actual, ...wrapped, default: { ...actual, ...wrapped } };
 });
@@ -66,13 +72,18 @@ afterEach(() => {
   fs.rmSync(enclosing, { recursive: true, force: true });
 });
 
-/** Moves `folder` aside and puts a link to `target` in its place, once, on the first call `match` accepts. */
-function swapOnce(match: (op: string, real: string) => boolean, folder: string, target: string): () => boolean {
+/** Moves `folder` to `aside` and puts a link to `target` in its place, once, on the first call `match` accepts. */
+function swapOnce(
+  match: (op: string, real: string) => boolean,
+  folder: string,
+  target: string,
+  aside = `${folder}.orig`,
+): () => boolean {
   let done = false;
   hook.before = (op, at) => {
     if (!done && match(op, realOf(at))) {
       done = true;
-      fs.renameSync(folder, `${folder}.orig`);
+      fs.renameSync(folder, aside);
       fs.symlinkSync(target, folder);
     }
   };
@@ -81,172 +92,265 @@ function swapOnce(match: (op: string, real: string) => boolean, folder: string, 
 
 const outsideIntact = () => fs.readdirSync(outside).toSorted();
 const child = () => path.join(root, "tree", "child");
-const ref = () => ({ provider: "local" as const, uri: root });
-const pinRoot = (): PinnedDirectory => pinContainedDirectorySync(root, root);
+const tree = () => path.join(root, "tree");
 
-describe.skipIf(process.platform !== "linux")("a folder swapped for a link in the middle of a recursive delete", () => {
-  it("deleteWorkspaceTree follows nothing out of the tree when a child folder is swapped as it is listed", async () => {
+/** A pin of the workspace root, as the walk's callers make one: through a descriptor on Linux. */
+async function withRootPin<T>(use: (pin: PinnedDirectory) => Promise<T>): Promise<T> {
+  const pin = pinContainedDirectorySync(root, root);
+  try {
+    return await use(pin);
+  } finally {
+    pin.close();
+  }
+}
+
+/** A pin that holds no descriptor, as off Linux: the walk goes by re-checked real paths. */
+const byRealPath = (): PinnedDirectory => ({
+  real: root,
+  self: root,
+  entry: (name) => path.join(root, name),
+  close: () => undefined,
+});
+
+describe.skipIf(process.platform !== "linux")("the descriptor walk: a folder swapped for a link mid-delete", () => {
+  it("refuses a child folder swapped as it is listed, having followed nothing out of the tree", async () => {
     const swapped = swapOnce((op, real) => op === "readdir" && real === child(), child(), outside);
-    await expect(deleteWorkspaceTree(ref(), "tree")).rejects.toThrow("workspace_directory_changed");
+    await withRootPin((pin) => expect(removePinnedTree(pin, ["tree"])).rejects.toThrow("workspace_directory_changed"));
     expect(swapped()).toBe(true);
     expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
-    // What the walk held was the child folder itself: its files went, and the link was left as it is.
+    // What the walk held was the child folder itself: its files went through it, and the link was left as it is.
     expect(fs.readdirSync(`${child()}.orig`)).toEqual([]);
     expect(fs.lstatSync(child()).isSymbolicLink()).toBe(true);
   });
 
-  it("the workspace delete RPC's recursive remove follows nothing out of the tree either", async () => {
-    const swapped = swapOnce((op, real) => op === "readdir" && real === child(), child(), outside);
-    await expect(deleteWorkspacePath(ref(), "tree")).rejects.toThrow("workspace_directory_changed");
-    expect(swapped()).toBe(true);
-    expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
-  });
-
-  it("refuses a child folder swapped for a link between its look and its open", async () => {
+  it("refuses a child folder swapped between its look and its open", async () => {
     const swapped = swapOnce((op, real) => op === "open" && real === child(), child(), outside);
-    const pin = pinRoot();
-    try {
-      await expect(removePinnedTree(pin, ["tree"])).rejects.toThrow("workspace_directory_changed");
-    } finally {
-      pin.close();
-    }
+    await withRootPin((pin) => expect(removePinnedTree(pin, ["tree"])).rejects.toThrow("workspace_directory_changed"));
     expect(swapped()).toBe(true);
     expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
   });
 
-  it("removes a link to a folder outside as the link, and leaves what it points to", async () => {
-    fs.symlinkSync(outside, path.join(root, "tree", "out"));
-    const pin = pinRoot();
-    try {
-      expect(await removePinnedTree(pin, ["tree"])).toEqual({ removed: true, entries: 3 });
-    } finally {
-      pin.close();
-    }
-    expect(fs.existsSync(path.join(root, "tree"))).toBe(false);
+  it("removes a child folder swapped just before its look as the link it now is", async () => {
+    const swapped = swapOnce(
+      (op, real) => op === "lstat" && real === child(),
+      child(),
+      outside,
+      path.join(enclosing, "moved-child"),
+    );
+    await withRootPin(async (pin) =>
+      expect(await removePinnedTree(pin, ["tree"])).toEqual({ removed: true, entries: 2 }),
+    );
+    expect(swapped()).toBe(true);
+    expect(fs.existsSync(tree())).toBe(false);
     expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
+    expect(fs.readdirSync(path.join(enclosing, "moved-child")).toSorted()).toEqual(["other.txt", "victim.txt"]);
+  });
+
+  it("refuses a file swapped for a folder between its look and its unlink", async () => {
+    const file = path.join(tree(), "top.txt");
+    let done = false;
+    hook.before = (op, at) => {
+      if (!done && op === "unlink" && realOf(at) === file) {
+        done = true;
+        fs.rmSync(file);
+        fs.mkdirSync(file);
+        fs.writeFileSync(path.join(file, "planted.txt"), "planted");
+      }
+    };
+    await withRootPin((pin) => expect(removePinnedTree(pin, ["tree"])).rejects.toThrow("workspace_directory_changed"));
+    expect(done).toBe(true);
+    expect(fs.readFileSync(path.join(file, "planted.txt"), "utf8")).toBe("planted");
+  });
+
+  it("treats a folder someone else removed mid-walk as gone, not as a refusal", async () => {
+    let done = false;
+    hook.before = (op, at) => {
+      if (!done && op === "open" && realOf(at) === child()) {
+        done = true;
+        fs.rmSync(child(), { recursive: true });
+      }
+    };
+    await withRootPin(async (pin) =>
+      expect(await removePinnedTree(pin, ["tree"])).toEqual({ removed: true, entries: 2 }),
+    );
+    expect(done).toBe(true);
+    expect(fs.existsSync(tree())).toBe(false);
   });
 
   it("refuses a top folder that is not the one the caller checked", async () => {
-    const checked = fs.statSync(path.join(root, "tree"));
-    fs.renameSync(path.join(root, "tree"), path.join(root, "tree.checked"));
-    fs.mkdirSync(path.join(root, "tree"));
-    const pin = pinRoot();
-    try {
-      await expect(
-        removePinnedTree(pin, ["tree"], { expected: { dev: checked.dev, ino: checked.ino } }),
-      ).rejects.toThrow("workspace_directory_changed");
-    } finally {
-      pin.close();
-    }
-    expect(fs.existsSync(path.join(root, "tree"))).toBe(true);
+    const checked = fs.statSync(tree());
+    fs.renameSync(tree(), path.join(root, "tree.checked"));
+    fs.mkdirSync(tree());
+    await withRootPin((pin) =>
+      expect(removePinnedTree(pin, ["tree"], { expected: { dev: checked.dev, ino: checked.ino } })).rejects.toThrow(
+        "workspace_directory_changed",
+      ),
+    );
+    expect(fs.existsSync(tree())).toBe(true);
   });
 
   it("walks the folders on the way without following a link, and answers a missing entry when asked to", async () => {
     fs.symlinkSync(outside, path.join(root, "via"));
-    const pin = pinRoot();
-    try {
+    await withRootPin(async (pin) => {
       await expect(removePinnedTree(pin, ["via", "victim.txt"])).rejects.toThrow("workspace_directory_changed");
       expect(await removePinnedTree(pin, ["tree", "gone"], { missingOk: true })).toEqual({
         removed: false,
         entries: 0,
       });
+      await expect(removePinnedTree(pin, ["tree", "gone"])).rejects.toMatchObject({ code: "ENOENT" });
       expect(await removePinnedTree(pin, ["tree", "child"])).toEqual({ removed: true, entries: 2 });
-    } finally {
-      pin.close();
-    }
+    });
     expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
-    expect(fs.readdirSync(path.join(root, "tree"))).toEqual(["top.txt"]);
+    expect(fs.readdirSync(tree())).toEqual(["top.txt"]);
+  });
+
+  it(`refuses a tree deeper than ${PINNED_TREE_MAX_DEPTH} folders, and what lies past the bound stays`, async () => {
+    const deepest = path.join(tree(), ...Array.from({ length: PINNED_TREE_MAX_DEPTH + 1 }, () => "d"));
+    fs.mkdirSync(deepest, { recursive: true });
+    fs.writeFileSync(path.join(deepest, "leaf.txt"), "deep");
+    await withRootPin((pin) => expect(removePinnedTree(pin, ["tree"])).rejects.toThrow("workspace_tree_too_deep"));
+    expect(fs.readFileSync(path.join(deepest, "leaf.txt"), "utf8")).toBe("deep");
   });
 });
 
-describe.skipIf(process.platform !== "linux")("counting what a recursive delete would take", () => {
-  it("counts a link as itself and never what it points to", async () => {
-    fs.symlinkSync(outside, path.join(root, "tree", "out"));
-    const pin = pinRoot();
-    try {
-      const measure = await measurePinnedTree(pin, "tree", 100);
-      expect(measure.files).toBe(4);
-      expect(measure.bytes).toBeLessThan(200);
-    } finally {
-      pin.close();
-    }
-  });
+describe("links and names inside the tree, in both walks", () => {
+  const walks = [
+    ...(process.platform === "linux" ? [["the descriptor walk", "descriptor"] as const] : []),
+    ["the walk by real paths", "real-path"] as const,
+  ];
 
-  it("counts nothing from where a subfolder swapped for a link as it is looked at points", async () => {
-    fs.writeFileSync(path.join(outside, "big.bin"), Buffer.alloc(50_000));
-    const swapped = swapOnce((op, real) => op === "lstat" && real === child(), child(), outside);
-    const pin = pinRoot();
-    try {
-      const measure = await measurePinnedTree(pin, "tree", 100);
-      expect(swapped()).toBe(true);
-      expect(measure.bytes).toBeLessThan(1_000);
-    } finally {
-      pin.close();
-    }
-  });
+  for (const [label, walk] of walks) {
+    const run = (segments: string[]) =>
+      walk === "descriptor"
+        ? withRootPin((pin) => removePinnedTree(pin, segments))
+        : removePinnedTree(byRealPath(), segments);
 
-  it("stops at its bound", async () => {
-    const pin = pinRoot();
-    try {
-      expect((await measurePinnedTree(pin, "tree", 1)).files).toBeLessThanOrEqual(1);
-    } finally {
-      pin.close();
-    }
-  });
+    it(`${label} removes a link to a folder or a file outside as the link, and leaves what it points to`, async () => {
+      fs.symlinkSync(outside, path.join(child(), "out"));
+      fs.symlinkSync(path.join(outside, "victim.txt"), path.join(tree(), "file-link"));
+      expect(await run(["tree"])).toEqual({ removed: true, entries: 3 });
+      expect(fs.existsSync(tree())).toBe(false);
+      expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
+      expect(fs.readFileSync(path.join(outside, "victim.txt"), "utf8")).toBe("outside, must survive");
+    });
+
+    it(`${label} removes a hard link to a file outside as one name, and the file keeps its bytes`, async () => {
+      fs.linkSync(path.join(outside, "victim.txt"), path.join(child(), "hard.txt"));
+      expect(fs.statSync(path.join(outside, "victim.txt")).nlink).toBe(2);
+      expect((await run(["tree"])).removed).toBe(true);
+      expect(fs.statSync(path.join(outside, "victim.txt")).nlink).toBe(1);
+      expect(fs.readFileSync(path.join(outside, "victim.txt"), "utf8")).toBe("outside, must survive");
+    });
+
+    it.skipIf(process.platform !== "linux")(`${label} removes a name that is not valid UTF-8`, async () => {
+      // Bytes a UTF-8 decoder turns into U+FFFD: named back as a string, the name would not be found.
+      const name = Buffer.concat([Buffer.from(path.join(child(), "bad-")), Buffer.from([0xff, 0xfe])]);
+      fs.writeFileSync(name, "inside");
+      fs.mkdirSync(Buffer.concat([Buffer.from(path.join(tree(), "dir-")), Buffer.from([0xc3, 0x28])]));
+      expect((await run(["tree"])).removed).toBe(true);
+      expect(fs.existsSync(tree())).toBe(false);
+    });
+
+    it(`${label} refuses a name that is not one entry`, async () => {
+      for (const segments of [[".."], ["tree", ".."], ["tree/child"], [""], []]) {
+        await expect(run(segments)).rejects.toThrow("invalid_workspace_path");
+      }
+      expect(fs.existsSync(path.join(child(), "victim.txt"))).toBe(true);
+    });
+  }
 });
 
-describe("where the descriptor walk is unavailable (off Linux, or no /proc)", () => {
-  beforeEach(() => {
-    __testing.setDescriptorWalk(false);
-  });
-  afterEach(() => {
-    __testing.setDescriptorWalk(undefined);
-  });
-
-  const byName = (): PinnedDirectory => ({
-    real: root,
-    self: root,
-    entry: (name) => path.join(root, name),
-    close: () => undefined,
-  });
-
-  it("still deletes a folder, removes a link inside it as the link, and leaves its target outside untouched", async () => {
-    fs.symlinkSync(outside, path.join(root, "tree", "child", "out"));
-    fs.symlinkSync(path.join(outside, "victim.txt"), path.join(root, "tree", "file-link"));
-    const pin = pinRoot();
-    try {
-      expect(await removePinnedTree(pin, ["tree"])).toEqual({ removed: true, entries: 3 });
-    } finally {
-      pin.close();
-    }
-    expect(fs.existsSync(path.join(root, "tree"))).toBe(false);
-    expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
-    expect(fs.readFileSync(path.join(outside, "victim.txt"), "utf8")).toBe("outside, must survive");
-  });
-
-  it("deletes through deleteWorkspaceTree and the delete RPC, and through a pin that holds no descriptor", async () => {
-    fs.mkdirSync(path.join(root, "second", "deep"), { recursive: true });
-    fs.symlinkSync(outside, path.join(root, "second", "deep", "out"));
-    fs.mkdirSync(path.join(root, "third"));
-    expect(await deleteWorkspaceTree(ref(), "tree")).toEqual({ path: "tree", entries: 2 });
-    await deleteWorkspacePath(ref(), "second");
-    expect(await removePinnedTree(byName(), ["third"])).toEqual({ removed: true, entries: 0 });
-    expect(fs.readdirSync(root)).toEqual([]);
-    expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
-  });
-
-  it("refuses, and deletes nothing outside, when a child folder is swapped for a link as it is listed", async () => {
-    const swapped = swapOnce((op, real) => op === "readdir" && real === child(), child(), outside);
-    await expect(deleteWorkspaceTree(ref(), "tree")).rejects.toThrow("workspace_directory_changed");
+describe("the walk by real paths, where the pin holds no descriptor (off Linux)", () => {
+  it("refuses a child folder swapped as it is listed, and deletes nothing outside", async () => {
+    const swapped = swapOnce((op, at) => op === "readdir" && at === child(), child(), outside);
+    await expect(removePinnedTree(byRealPath(), ["tree"])).rejects.toThrow("workspace_directory_changed");
     expect(swapped()).toBe(true);
     expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
   });
 
-  it("counts a link as itself and refuses a folder swapped for one", async () => {
-    fs.symlinkSync(outside, path.join(root, "tree", "out"));
-    expect((await measurePinnedTree(byName(), "tree", 100)).files).toBe(4);
-    const swapped = swapOnce((op, real) => op === "readdir" && real === child(), child(), outside);
-    await expect(measurePinnedTree(byName(), "tree", 100)).rejects.toThrow("workspace_directory_changed");
+  it("refuses at the next check when the tree itself is swapped for a link between two of its entries", async () => {
+    // The stated limit off Linux: the one call made in the gap between a check and its use follows the swap (here an
+    // unlink of the tree's own file, moved). The check before the next call refuses, so the walk goes no further.
+    let done = false;
+    hook.before = (op, at) => {
+      if (!done && op === "unlink" && path.dirname(at) === tree()) {
+        done = true;
+        fs.renameSync(tree(), path.join(enclosing, "tree.moved"));
+        fs.symlinkSync(path.join(enclosing, "tree.moved"), tree());
+      }
+    };
+    await expect(removePinnedTree(byRealPath(), ["tree"])).rejects.toThrow("workspace_directory_changed");
+    expect(done).toBe(true);
+    expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
+  });
+
+  describe("on Windows, a read-only file", () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform") ?? { value: process.platform };
+    beforeEach(() => {
+      Object.defineProperty(process, "platform", { ...platform, value: "win32" });
+    });
+    afterEach(() => {
+      Object.defineProperty(process, "platform", platform);
+    });
+
+    /** Windows refuses to unlink a read-only file with EPERM; this stands in for it, once per file. */
+    function refuseOnceAsReadOnly(file: string): () => boolean {
+      let refused = false;
+      hook.before = (op, at) => {
+        if (!refused && op === "unlink" && at === file) {
+          refused = true;
+          throw Object.assign(new Error(`EPERM: operation not permitted, unlink '${at}'`), { code: "EPERM" });
+        }
+      };
+      return () => refused;
+    }
+
+    it("is made writable and removed, as fs.rm did", async () => {
+      const refused = refuseOnceAsReadOnly(path.join(child(), "victim.txt"));
+      expect((await removePinnedTree(byRealPath(), ["tree"])).removed).toBe(true);
+      expect(refused()).toBe(true);
+      expect(fs.existsSync(tree())).toBe(false);
+    });
+
+    it("that shares its inode with another name is left as it is, since its mode is the other name's too", async () => {
+      fs.linkSync(path.join(outside, "victim.txt"), path.join(child(), "hard.txt"));
+      fs.chmodSync(path.join(outside, "victim.txt"), 0o444);
+      const refused = refuseOnceAsReadOnly(path.join(child(), "hard.txt"));
+      await expect(removePinnedTree(byRealPath(), ["tree"])).rejects.toMatchObject({ code: "EPERM" });
+      expect(refused()).toBe(true);
+      expect(fs.statSync(path.join(outside, "victim.txt")).mode & 0o777).toBe(0o444);
+    });
+  });
+});
+
+describe("counting what a recursive delete would take (the apps remove's dry run)", () => {
+  it.skipIf(process.platform !== "linux")("counts a link as itself and never what it points to", async () => {
+    fs.symlinkSync(outside, path.join(tree(), "out"));
+    const measure = await withRootPin((pin) => measurePinnedTree(pin, "tree", 100));
+    expect(measure.files).toBe(4);
+    expect(measure.bytes).toBeLessThan(200);
+  });
+
+  it.skipIf(process.platform !== "linux")(
+    "counts nothing from where a subfolder swapped for a link as it is looked at points",
+    async () => {
+      fs.writeFileSync(path.join(outside, "big.bin"), Buffer.alloc(50_000));
+      const swapped = swapOnce((op, real) => op === "lstat" && real === child(), child(), outside);
+      const measure = await withRootPin((pin) => measurePinnedTree(pin, "tree", 100));
+      expect(swapped()).toBe(true);
+      expect(measure.bytes).toBeLessThan(1_000);
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")("stops at its bound", async () => {
+    expect((await withRootPin((pin) => measurePinnedTree(pin, "tree", 1))).files).toBeLessThanOrEqual(1);
+  });
+
+  it("by real paths, counts a link as itself and refuses a folder swapped for one as it is listed", async () => {
+    fs.symlinkSync(outside, path.join(tree(), "out"));
+    expect((await measurePinnedTree(byRealPath(), "tree", 100)).files).toBe(4);
+    const swapped = swapOnce((op, at) => op === "readdir" && at === child(), child(), outside);
+    await expect(measurePinnedTree(byRealPath(), "tree", 100)).rejects.toThrow("workspace_directory_changed");
     expect(swapped()).toBe(true);
   });
 });

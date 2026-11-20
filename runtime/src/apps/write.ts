@@ -7,13 +7,13 @@
  * without it, it answers what it would remove. The delete is the workspace layer's own tree delete
  * (`deleteWorkspaceTree`): no linked folder on the way, the folder's identity checked again at the commit, and every
  * entry removed through the held folder that holds it, never following a link (`pinned-tree.ts`). The dry run's count
- * walks the same way, so a folder swapped for a link counts nothing from where it points. Before the delete, the
- * workspace's protection lists are asked, as every other destructive workspace call asks them.
+ * walks the same way (`pinned-measure.ts`), so a folder swapped for a link counts nothing from where it points.
+ * Before the delete, the workspace's protection lists are asked, as every other destructive workspace call asks them.
  */
 
 import { deleteWorkspaceTree, isProtectedPath, protectedPathsWithin } from "../workspaces/files.js";
 import { pinContainedDirectorySync } from "../workspaces/pinned-fs.js";
-import { measurePinnedTree } from "../workspaces/pinned-tree.js";
+import { measurePinnedTree } from "../workspaces/pinned-measure.js";
 import { checkAppFiles, checkAppTree, failWrite, type AppFile, type AppWriteFailure } from "./app-files.js";
 import { writeProjectApp } from "./app-folder-write.js";
 import { readAppTree } from "./app-tree-read.js";

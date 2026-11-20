@@ -35,8 +35,8 @@ vi.mock("../../runtime/src/flowdown/runtime/artifact-runner.js", async (importOr
   const actual = await importOriginal<Record<string, any>>();
   return {
     ...actual,
-    vendorRuntimeIntoFlow: (flowDir: string) =>
-      vendor.unavailable ? { runtimeVersion: null } : actual.vendorRuntimeIntoFlow(flowDir),
+    vendorRuntimeIntoFlow: (flowDir: string, within: string) =>
+      vendor.unavailable ? { runtimeVersion: null } : actual.vendorRuntimeIntoFlow(flowDir, within),
   };
 });
 
