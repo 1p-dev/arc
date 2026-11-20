@@ -28,19 +28,43 @@ export function writeAppFolder(root: string, name: string, extra: Record<string,
   return dir;
 }
 
-/** Temporary Arc and project roots: project A and B each have a workspace, PROJECT_NONE has none. */
-export function tempAppRoots(): { base: string; arc: string; project: (id: string) => string; roots: AppRoots; done: () => void } {
+/**
+ * Temporary Arc and project roots: projects A and B each have a workspace folder (`workspace(id)`, its `apps/` is
+ * `project(id)`), PROJECT_NONE has none. `protectedPaths` is the workspaces' protection list, empty unless a test
+ * fills it.
+ */
+export function tempAppRoots(): {
+  base: string;
+  arc: string;
+  workspace: (id: string) => string;
+  project: (id: string) => string;
+  protectedPaths: string[];
+  roots: AppRoots;
+  done: () => void;
+} {
   const base = mkdtempSync(path.join(tmpdir(), "player-one-apps-"));
   const arc = path.join(base, "arc-apps");
   mkdirSync(arc);
-  const project = (id: string) => path.join(base, "workspaces", id, "apps");
+  const workspace = (id: string) => path.join(base, "workspaces", id);
+  const project = (id: string) => path.join(workspace(id), "apps");
+  for (const id of [PROJECT_A, PROJECT_B]) {
+    mkdirSync(workspace(id), { recursive: true });
+  }
+  const protectedPaths: string[] = [];
   return {
     base,
     arc,
+    workspace,
     project,
+    protectedPaths,
     roots: {
       arcDir: () => arc,
-      projectDir: async (id) => (id === PROJECT_NONE ? null : project(id)),
+      // RED-RUN ONLY: the old roots' shape, so the new tests run against the code before the fixes.
+      projectDir: async (id: string) => (id === PROJECT_NONE ? null : project(id)),
+      projectWorkspace: async (id) =>
+        id === PROJECT_NONE
+          ? null
+          : { root: workspace(id), protection: { protectedPaths, protectedExact: [], immutablePaths: [] } },
     },
     done: () => rmSync(base, { recursive: true, force: true }),
   };
@@ -49,7 +73,7 @@ export function tempAppRoots(): { base: string; arc: string; project: (id: strin
 export function goodFiles(name: string, extra: Record<string, unknown> = {}): Array<{ path: string; content: string }> {
   return [
     { path: "app.json", content: JSON.stringify(manifestFor(name, extra)) },
-    { path: "index.html", content: "<!doctype html><script src=\"js/app.js\"></script>" },
+    { path: "index.html", content: '<!doctype html><script src="js/app.js"></script>' },
     { path: "js/app.js", content: "console.log('hi')" },
   ];
 }

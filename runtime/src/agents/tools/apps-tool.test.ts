@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppsService } from "../../apps/service.js";
+import { APP_PLACES } from "../../apps/types.js";
+import type { AgentProfileId } from "../agent-profiles/table.js";
 import {
   APPS_TOOL_ACTIONS,
   APPS_TOOL_NAME,
@@ -24,10 +26,12 @@ const payload = (result: unknown) => JSON.parse((result as ToolResult).content[0
 
 let service: AppsService;
 let manage: "allow" | "deny";
+let profile: AgentProfileId;
 
 beforeEach(() => {
   turn.refusal = undefined;
   manage = "allow";
+  profile = "worker";
   const view = { page: [], panel: [], tile: [], window: [] };
   service = {
     list: vi.fn(async () => []),
@@ -56,6 +60,7 @@ function tool(ctx: AppsToolContext = { sessionKey: SESSION }) {
         throw new Error("workspace_not_found_or_inaccessible");
       }
     },
+    profileOf: () => profile,
   };
   return createAppsTool(ctx, deps);
 }
@@ -65,6 +70,42 @@ describe("the apps tool", () => {
     expect(APPS_TOOL_NAME).toBe("apps");
     expect([...AppsInput.properties.action.enum]).toEqual([...APPS_TOOL_ACTIONS]);
     expect(APPS_TOOL_ACTIONS).not.toContain("grant" as never);
+  });
+
+  it("offers every place an app can be put, Window included, in its schema", () => {
+    expect([...AppsInput.properties.place.enum]).toEqual([...APP_PLACES]);
+    expect(AppsInput.properties.place.description).toContain("window");
+  });
+
+  it("lets a coding agent list, get, add and copy apps, and nothing else", async () => {
+    profile = "coding";
+    for (const params of [
+      { action: "remove", name: "x", confirm: true },
+      { action: "place", source: "arc", name: "pulse", place: "page" },
+      { action: "unplace", source: "arc", name: "pulse" },
+      { action: "placements" },
+    ]) {
+      expect(payload(await tool({ sessionKey: SESSION, agentId: "coder" }).execute("c", params)), params.action).toMatchObject({
+        error: "coding_profile",
+      });
+    }
+    expect(service.remove).not.toHaveBeenCalled();
+    expect(service.place).not.toHaveBeenCalled();
+    expect(service.unplace).not.toHaveBeenCalled();
+    expect(service.placements).not.toHaveBeenCalled();
+    for (const params of [
+      { action: "list" },
+      { action: "get", source: "arc", name: "pulse" },
+      { action: "add", name: "x", files: [] },
+      { action: "copy", source: "arc", name: "pulse" },
+    ]) {
+      expect(payload(await tool({ sessionKey: SESSION, agentId: "coder" }).execute("c", params)), params.action).not.toHaveProperty(
+        "error",
+        "coding_profile",
+      );
+    }
+    expect(service.add).toHaveBeenCalled();
+    expect(service.copy).toHaveBeenCalled();
   });
 
   it("takes the project from the chat and ignores a projectId argument naming another", async () => {

@@ -81,4 +81,23 @@ describe("the apps service", () => {
     expect(revs).toHaveLength(2);
     expect(revs[1]).toBeGreaterThan(revs[0] ?? Infinity);
   });
+
+  it("emits nothing for a place or unplace that changed nothing", async () => {
+    const service = createAppsService({ roots: fixture.roots });
+    const pulse = { source: "arc" as const, name: "pulse" };
+    await service.place({ ref: pulse, place: "page" });
+    const revs: number[] = [];
+    const off = onAppsChanged((change) => revs.push(change.rev));
+    try {
+      await service.place({ ref: pulse, place: "page" });
+      await service.unplace({ ref: pulse, place: "tile" });
+      await service.unplace({ ref: { source: "arc", name: "never-placed" } });
+      expect(revs).toEqual([]);
+      // Control: an unplace that takes something out still emits.
+      await service.unplace({ ref: pulse });
+      expect(revs).toHaveLength(1);
+    } finally {
+      off();
+    }
+  });
 });
