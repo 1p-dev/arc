@@ -154,6 +154,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // The Vault's other read denial (e6a0e770f): a secret the person typed into a secret field (a user_prompt
   // capture) is never readable by the model, by design, as a use-only kind is not.
   "captured_write_only",
+  // `oc_vault` refusing to share with a flow's webhook, or to ask for it anything but `use`: the operator's approval of
+  // an access_request is the only grant a webhook gets, and the sentence says so.
+  "flow_webhook_request_only",
   "access_denied",
   "not_found",
   "unavailable_for_agent",

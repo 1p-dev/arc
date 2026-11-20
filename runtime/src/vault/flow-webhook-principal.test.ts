@@ -30,8 +30,8 @@ describe("flow webhook principal", () => {
     expect(parseFlowWebhookPrincipalId(`flow-webhook:${ws}:a:b:c`)).toBeNull();
   });
 
-  it("round-trips a percent sign, including one that looks like an escape", () => {
-    for (const trigger of ["50%off", "%3A", "%25", "a%3Ab"]) {
+  it("round-trips a colon and a percent sign, including one that looks like an escape", () => {
+    for (const trigger of [":", "b:c", "50%off", "%3A", "%25", "a%3Ab"]) {
       const id = flowWebhookPrincipalId({ workspaceId: ws, flowName: "f", trigger });
       expect(parseFlowWebhookPrincipalId(id ?? undefined)).toEqual({ workspaceId: ws, flowName: "f", trigger });
     }
