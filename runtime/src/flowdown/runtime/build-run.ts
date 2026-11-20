@@ -39,7 +39,7 @@ import {
   resolveAcceptanceSmokeCases,
 } from "../builds/acceptance.js";
 import { type FlowArtifactSpec } from "../builds/artifact-spec.js";
-import { type StagedFlowBuildArtifact, stageFlowBuildArtifact } from "../builds/artifacts.js";
+import { flowSourceRoot, type StagedFlowBuildArtifact, stageFlowBuildArtifact } from "../builds/artifacts.js";
 import { commitAcceptedFlowBuild } from "../builds/commit.js";
 import { computeFlowSourceHash, createFlowBuild } from "../builds/registry.js";
 import { resolveFlowRuntimeAgents } from "../capability-inventory.js";
@@ -176,6 +176,8 @@ export async function runFlowBuild(
   // form get a usable build. Caught 2026-05-15 during direct flow.build
   // testing — see engram inbox 2026-05-15-flow-system-direct-build-e2e.
   const workspaceId = resolveWorkspaceId(requiredString(params.workspaceId, "workspaceId"));
+  // The root a staged build's folder must be inside for its runtime to be vendored into it (#151): the build store.
+  const vendorRoot = (cwd: string) => flowSourceRoot(cwd, resolveWorkspaceRoot(workspaceId)) ?? cwd;
   const flowName = requiredString(params.flowName, "flowName");
   const flowPath = requiredString(params.flowPath ?? params.sourcePath, "flowPath");
   const status: "failed" | "built" = params.status === "failed" ? "failed" : "built";
@@ -256,7 +258,7 @@ export async function runFlowBuild(
       // contract / primitive usage / scenarios assume codegen and don't apply).
       // Vendor the runtime, then smoke the backbone so it must start cleanly.
       if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
-        runtimeVersion = (await vendorRuntimeIntoFlow(artifact.cwd)).runtimeVersion;
+        runtimeVersion = (await vendorRuntimeIntoFlow(artifact.cwd, vendorRoot(artifact.cwd))).runtimeVersion;
       }
       smokeCasesUsed = resolveAcceptanceSmokeCases(params).map((smokeCase) => ({
         ...smokeCase,
@@ -286,7 +288,7 @@ export async function runFlowBuild(
       smokeCasesUsed = resolveAcceptanceSmokeCases(params);
       validateBuildAcceptanceInputs({ artifact, smokeCases: smokeCasesUsed });
       if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
-        runtimeVersion = (await vendorRuntimeIntoFlow(artifact.cwd)).runtimeVersion;
+        runtimeVersion = (await vendorRuntimeIntoFlow(artifact.cwd, vendorRoot(artifact.cwd))).runtimeVersion;
       }
       acceptanceSmoke = await withFlowBuildAcceptanceCopy(stagedArtifact!, (acceptanceArtifact) =>
         runAcceptanceSmokeSuite({
@@ -368,7 +370,7 @@ export async function runFlowBuild(
         );
       }
       if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
-        runtimeVersion = (await vendorRuntimeIntoFlow(artifact.cwd)).runtimeVersion;
+        runtimeVersion = (await vendorRuntimeIntoFlow(artifact.cwd, vendorRoot(artifact.cwd))).runtimeVersion;
       }
       // Credential acceptance (#606): open every declared binding as the flow
       // principal, no call, release. The smoke below substitutes an empty vault

@@ -45,6 +45,17 @@ export function flowBuildArtifactRoot(): string {
   return artifactRootOverride ?? statePath("flowdown-builds");
 }
 
+/**
+ * The folder a flow's source must really be inside when it is copied: the build store for a snapshot it holds, else
+ * the Workspace the caller named. A copy pins its source against this (`withPinnedFolder`'s root), so the kernel's
+ * answer for the folder it opens proves containment and a flow folder swapped for a link after the checks is refused,
+ * not followed (#151). Undefined when neither applies: a caller that names no Workspace has the identity rule alone.
+ */
+export function flowSourceRoot(source: string, workspaceRoot: string | undefined): string | undefined {
+  const store = flowBuildArtifactRoot();
+  return isWithin(store, source) ? store : workspaceRoot?.trim() || undefined;
+}
+
 export interface StageFlowBuildArtifactOptions {
   /**
    * The Workspace the candidate must live in, as the caller resolved it. The
@@ -95,19 +106,24 @@ export async function stageFlowBuildArtifact(
   const acceptanceCopies = new Set<string>();
 
   try {
-    // From where the candidate really is: a link to it that stays in the Workspace was accepted above.
+    // From where the candidate really is (a link to it that stays in the Workspace was accepted above), pinned
+    // against the root it must be inside: the checks above ran by path, and the folder can be swapped since.
     const sourceReal = nodeFs.realpathSync(sourceCwd);
-    await withPinnedFolder(nodePath.dirname(sourceReal), (from) =>
-      withPinnedFolder(root, (into) =>
-        copyPinnedTree(
-          { pin: from, name: nodePath.basename(sourceReal) },
-          { pin: into, segments: [nodePath.basename(stagingCwd)] },
-          {
-            folderOnly: true,
-            filter: (relative) => shouldCopyCandidatePath(sourceCwd, nodePath.join(sourceCwd, relative)),
-          },
+    const sourceParent = nodePath.dirname(sourceReal);
+    await withPinnedFolder(
+      sourceParent,
+      (from) =>
+        withPinnedFolder(root, (into) =>
+          copyPinnedTree(
+            { pin: from, name: nodePath.basename(sourceReal) },
+            { pin: into, segments: [nodePath.basename(stagingCwd)] },
+            {
+              folderOnly: true,
+              filter: (relative) => shouldCopyCandidatePath(sourceCwd, nodePath.join(sourceCwd, relative)),
+            },
+          ),
         ),
-      ),
+      flowSourceRoot(sourceCwd, options.workspaceRoot) ?? sourceParent,
     );
     inspectCandidateTree(stagingCwd);
     makeFlowBuildArtifactTreeWritable(stagingCwd, sourceExecutableFiles);

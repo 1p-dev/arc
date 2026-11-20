@@ -69,11 +69,16 @@ type Step = {
 
 const identityKey = (identity: FolderIdentity) => `${identity.dev}:${identity.ino}`;
 
-async function copyBytes(from: FileHandle, to: FileHandle): Promise<void> {
+/**
+ * Copies the first `size` bytes of `from`: the size its `fstat` gave when it was opened. A file an agent keeps
+ * appending to would otherwise keep the copy reading; `fs.cp` likewise copied the size it saw. One that shrank stops
+ * at its end.
+ */
+async function copyBytes(from: FileHandle, to: FileHandle, size: number): Promise<void> {
   const chunk = Buffer.allocUnsafe(CHUNK_BYTES);
   let position = 0;
-  while (true) {
-    const { bytesRead } = await from.read(chunk, 0, CHUNK_BYTES, position);
+  while (position < size) {
+    const { bytesRead } = await from.read(chunk, 0, Math.min(CHUNK_BYTES, size - position), position);
     if (bytesRead === 0) {
       return;
     }
@@ -98,7 +103,7 @@ async function copyFile(step: Step, context: CopyContext): Promise<void> {
     const out = await step.into.createFile(step.as, 0o600);
     context.top ??= {};
     try {
-      await copyBytes(handle, out);
+      await copyBytes(handle, out, stats.size);
       await out.chmod(stats.mode & 0o777);
     } finally {
       await out.close();

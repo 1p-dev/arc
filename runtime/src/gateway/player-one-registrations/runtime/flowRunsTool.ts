@@ -28,7 +28,7 @@ import type { FlowRunStatus, FlowEventKind } from "../../../flowdown/lib/types.j
 import {
   instantiateAgentFlowArtifact,
   startArtifactRun,
-  vendorRuntimeIntoFlow,
+  vendorRuntimeIntoWorkspaceFlow,
 } from "../../../flowdown/runtime/artifact-runner.js";
 import {
   clearRuns,
@@ -344,7 +344,7 @@ async function startConductorRun(args: {
     backbone: "conductor",
   });
   if (typeof inst.artifact.cwd === "string" && inst.artifact.cwd.trim()) {
-    await vendorRuntimeIntoFlow(inst.artifact.cwd);
+    await vendorRuntimeIntoWorkspaceFlow(inst.artifact.cwd, args.workspaceId);
   }
 
   const run = await startArtifactRun({

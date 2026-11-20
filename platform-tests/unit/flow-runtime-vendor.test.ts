@@ -35,7 +35,7 @@ afterEach(() => {
 
 describe("vendorRuntimeIntoFlow", () => {
   it("copies the runtime as a real directory (not a symlink) with the entry file", async () => {
-    const { runtimeVersion } = await vendorRuntimeIntoFlow(tmpFlowDir);
+    const { runtimeVersion } = await vendorRuntimeIntoFlow(tmpFlowDir, tmpFlowDir);
     const dest = nodePath.join(tmpFlowDir, "node_modules", "flowdown-runtime");
     const stat = nodeFs.lstatSync(dest);
     expect(stat.isSymbolicLink()).toBe(false);
@@ -52,7 +52,7 @@ describe("vendorRuntimeIntoFlow", () => {
     nodeFs.symlinkSync(RUNTIME_SRC, nodePath.join(nm, "flowdown-runtime"));
     expect(nodeFs.lstatSync(nodePath.join(nm, "flowdown-runtime")).isSymbolicLink()).toBe(true);
 
-    await vendorRuntimeIntoFlow(tmpFlowDir);
+    await vendorRuntimeIntoFlow(tmpFlowDir, tmpFlowDir);
 
     const dest = nodePath.join(nm, "flowdown-runtime");
     expect(nodeFs.lstatSync(dest).isSymbolicLink()).toBe(false);
@@ -60,10 +60,10 @@ describe("vendorRuntimeIntoFlow", () => {
   });
 
   it("is deterministic: the same runtime hashes the same version", async () => {
-    const a = (await vendorRuntimeIntoFlow(tmpFlowDir)).runtimeVersion;
+    const a = (await vendorRuntimeIntoFlow(tmpFlowDir, tmpFlowDir)).runtimeVersion;
     const other = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-vendor2-"));
     try {
-      const b = (await vendorRuntimeIntoFlow(other)).runtimeVersion;
+      const b = (await vendorRuntimeIntoFlow(other, other)).runtimeVersion;
       expect(a).toBe(b);
     } finally {
       nodeFs.rmSync(other, { recursive: true, force: true });
@@ -74,7 +74,7 @@ describe("vendorRuntimeIntoFlow", () => {
     process.env.FLOWDOWN_RUNTIME_JS_DIR = nodePath.join(tmpFlowDir, "does-not-exist");
     // No candidate dir resolves (the env points nowhere and we're in a tmp cwd);
     // it should fail soft, not throw.
-    const res = await vendorRuntimeIntoFlow(nodePath.join(tmpFlowDir, "flow2"));
+    const res = await vendorRuntimeIntoFlow(nodePath.join(tmpFlowDir, "flow2"), tmpFlowDir);
     // Either it found a fallback candidate (version set) or none (null) — but it
     // must never throw. We only assert the no-throw + shape here.
     expect(res).toHaveProperty("runtimeVersion");

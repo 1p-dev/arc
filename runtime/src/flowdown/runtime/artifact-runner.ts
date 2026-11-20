@@ -1340,7 +1340,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
 
   // Legacy mutable builds may be repaired. Accepted snapshots are sealed above
   // and fail closed when any pinned runtime byte is missing or changed.
-  if (await ensureRuntimeVendored(artifact.cwd)) {
+  if (await ensureRuntimeVendored(artifact.cwd, params.workspaceId)) {
     appendRuntimeEvent(run.id, "runtime_log", {
       level: "warn",
       message: "re-vendored flowdown-runtime (the build's pinned copy was missing); recompile to re-pin",
@@ -1708,7 +1708,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     return { runAfter: { ...current, status: "running" }, events: [] };
   });
 
-  if (await ensureRuntimeVendored(artifact.cwd)) {
+  if (await ensureRuntimeVendored(artifact.cwd, run.workspaceId)) {
     appendRuntimeEvent(run.id, "runtime_log", {
       level: "warn",
       message: "re-vendored flowdown-runtime on resume (the build's pinned copy was missing); recompile to re-pin",
@@ -2105,32 +2105,49 @@ function computeRuntimeVersion(runtimeDir: string): string {
  *
  * The flow folder can be in a workspace, where an agent can swap a folder for
  * a link while this runs, so the old copy is removed and the new one made
- * through the held flow folder (#151): a link at `node_modules` refuses, and
- * the version answers null. The shipped runtime is copied from its real path
- * and holds no links.
+ * through the held flow folder (#151), which is proven to be inside `within`
+ * (the workspace, or the build store for a staged build): a flow folder
+ * swapped for a link to somewhere else, or a link at `node_modules`, refuses,
+ * and the version answers null. The shipped runtime is copied from its real
+ * path and holds no links.
  */
-export async function vendorRuntimeIntoFlow(flowDir: string): Promise<{ runtimeVersion: string | null }> {
+export async function vendorRuntimeIntoFlow(
+  flowDir: string,
+  within: string,
+): Promise<{ runtimeVersion: string | null }> {
   const src = resolveFlowdownRuntimeJsDir();
   if (!src) {
     return { runtimeVersion: null };
   }
   try {
-    nodeFs.mkdirSync(flowDir, { recursive: true });
     const shipped = nodeFs.realpathSync(src);
-    await withPinnedFolder(flowDir, async (flow) => {
-      await removePinnedTree(flow, ["node_modules", "flowdown-runtime"], { missingOk: true });
-      await withPinnedFolder(nodePath.dirname(shipped), (from) =>
-        copyPinnedTree(
-          { pin: from, name: nodePath.basename(shipped) },
-          { pin: flow, segments: ["node_modules", "flowdown-runtime"] },
-          { folderOnly: true },
-        ),
-      );
-    });
+    await withPinnedFolder(
+      flowDir,
+      async (flow) => {
+        await removePinnedTree(flow, ["node_modules", "flowdown-runtime"], { missingOk: true });
+        await withPinnedFolder(nodePath.dirname(shipped), (from) =>
+          copyPinnedTree(
+            { pin: from, name: nodePath.basename(shipped) },
+            { pin: flow, segments: ["node_modules", "flowdown-runtime"] },
+            { folderOnly: true },
+          ),
+        );
+      },
+      within,
+    );
     return { runtimeVersion: computeRuntimeVersion(src) };
   } catch {
     return { runtimeVersion: null };
   }
+}
+
+/** `vendorRuntimeIntoFlow` for a flow folder in the Workspace `workspaceId`, which it must be inside; null without one. */
+export async function vendorRuntimeIntoWorkspaceFlow(
+  flowDir: string,
+  workspaceId: string,
+): Promise<{ runtimeVersion: string | null }> {
+  const root = workspaceLocalPath(workspaceId);
+  return root ? await vendorRuntimeIntoFlow(flowDir, root) : { runtimeVersion: null };
 }
 
 // ---------------------------------------------------------------------------
@@ -2248,7 +2265,7 @@ export function instantiateAgentFlowArtifact(params: {
  * Safety net for legacy mutable builds. Accepted snapshots are checked against
  * their server-computed seal before this function and are never repaired.
  */
-async function ensureRuntimeVendored(flowDir: string | undefined): Promise<boolean> {
+async function ensureRuntimeVendored(flowDir: string | undefined, workspaceId: string): Promise<boolean> {
   if (!flowDir) {
     return false;
   }
@@ -2266,7 +2283,7 @@ async function ensureRuntimeVendored(flowDir: string | undefined): Promise<boole
     // creates a fresh snapshot without changing historical bytes.
     return false;
   }
-  await vendorRuntimeIntoFlow(flowDir);
+  await vendorRuntimeIntoWorkspaceFlow(flowDir, workspaceId);
   return true;
 }
 

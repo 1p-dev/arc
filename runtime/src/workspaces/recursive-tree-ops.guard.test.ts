@@ -48,9 +48,56 @@ const ALLOWED: ReadonlyArray<{ file: string; call: string; reason: string }> = [
 
 type Finding = { file: string; line: number; call: string };
 
-/** `source` with every comment blanked to spaces, so offsets and line numbers still match the file. */
+/** Where the string or template literal opening at `open` ends (one past its closing quote). */
+function endOfString(source: string, open: number): number {
+  const quote = source[open];
+  for (let at = open + 1; at < source.length; at += 1) {
+    if (source[at] === "\\") {
+      at += 1;
+    } else if (source[at] === quote) {
+      return at + 1;
+    } else if (quote !== "`" && source[at] === "\n") {
+      return at;
+    }
+  }
+  return source.length;
+}
+
+/**
+ * `source` with every comment blanked to spaces, so offsets and line numbers still match the file. String and template
+ * literals are stepped over whole, so a `//` or `/*` inside one (a URL, say) does not start a comment and hide a call
+ * after it on the same line.
+ */
 function blankComments(source: string): string {
-  return source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (comment) => comment.replace(/[^\n]/g, " "));
+  const out = [...source];
+  const blank = (from: number, to: number) => {
+    for (let at = from; at < to; at += 1) {
+      if (out[at] !== "\n") {
+        out[at] = " ";
+      }
+    }
+  };
+  let at = 0;
+  while (at < source.length) {
+    const char = source[at];
+    const next = source[at + 1];
+    if (char === '"' || char === "'" || char === "`") {
+      at = endOfString(source, at);
+    } else if (char === "/" && next === "/") {
+      const end = source.indexOf("\n", at);
+      const stop = end < 0 ? source.length : end;
+      blank(at, stop);
+      at = stop;
+    } else if (char === "/" && next === "*") {
+      const end = source.indexOf("*/", at + 2);
+      const stop = end < 0 ? source.length : end + 2;
+      blank(at, stop);
+      at = stop;
+    } else {
+      at += 1;
+    }
+  }
+  return out.join("");
 }
 
 /** The text from `open` (an opening parenthesis) to its closing one, skipping parentheses inside string literals. */
@@ -81,17 +128,23 @@ function argumentsFrom(code: string, open: number): string {
   return code.slice(open);
 }
 
-const CALL = /(?:\b[\w$]+\s*\.\s*)*\b(rm|rmSync|rmdir|rmdirSync|cp|cpSync)\s*\(/g;
+const TREE_CALLS = ["rm", "rmSync", "rmdir", "rmdirSync", "cp", "cpSync"];
+/** `import { rm as wipe }` and `const { rm: wipe } = fs`: the names a file calls the tree calls by. */
+const ALIAS = new RegExp(`\\b(?:${TREE_CALLS.join("|")})\\s*(?:\\bas\\s+|:\\s*)([\\w$]+)`, "g");
+/** Recursive unless it says `recursive: false`: `recursive: true`, the `{ recursive }` shorthand, or a variable. */
+const RECURSIVE = /\brecursive\b(?!\s*:\s*false\b)/;
 
-/** The recursive tree calls in `source`, and every mention of rimraf. */
+/** The recursive tree calls in `source`, under their own names or a file's aliases, and every mention of rimraf. */
 function recursiveTreeCalls(file: string, source: string): Finding[] {
   const code = blankComments(source);
   const lineOf = (offset: number) => code.slice(0, offset).split("\n").length;
+  const names = [...TREE_CALLS, ...[...code.matchAll(ALIAS)].map((match) => match[1] ?? "")].filter(Boolean);
+  const call = new RegExp(`(?:\\b[\\w$]+\\s*\\.\\s*)*\\b(?:${names.join("|")})\\s*\\(`, "g");
   const found: Finding[] = [];
-  for (const match of code.matchAll(CALL)) {
+  for (const match of code.matchAll(call)) {
     const start = match.index ?? 0;
     const args = argumentsFrom(code, start + match[0].length - 1);
-    if (/\brecursive\s*:\s*true\b/.test(args)) {
+    if (RECURSIVE.test(args)) {
       found.push({ file, line: lineOf(start), call: `${match[0]}${args.slice(1)}`.replace(/\s+/g, " ") });
     }
   }
@@ -122,8 +175,15 @@ describe("a recursive delete or copy of a workspace or flow tree goes through th
       "cpSync(a, b, { recursive: true });",
       "rm(path, { force: true }); // recursive: true",
       "import { rimraf } from 'rimraf';",
+      'const home = "http://x"; fs.rm(d, { recursive: true });',
+      "const s = '/* not a comment'; cpSync(a, b, { recursive: true }); // */",
+      'import { rm as wipe } from "node:fs/promises"; await wipe(d, { recursive: true });',
+      "rmSync(d, { recursive });",
+      "rm(d, { recursive: false, force: true });",
     ].join("\n");
-    expect(recursiveTreeCalls("sample.ts", sample).map((finding) => finding.line)).toEqual([1, 2, 5, 6, 8, 8]);
+    expect(recursiveTreeCalls("sample.ts", sample).map((finding) => finding.line)).toEqual([
+      1, 2, 5, 6, 9, 10, 11, 12, 8, 8,
+    ]);
   });
 
   it("finds none outside the walks, except the state-dir trees named with their reasons", () => {

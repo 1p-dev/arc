@@ -10,24 +10,33 @@ import { realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { copyPinnedTree } from "../../workspaces/pinned-copy.js";
 import { removePinnedTree, withPinnedFolder } from "../../workspaces/pinned-tree.js";
+import { flowSourceRoot } from "../builds/artifacts.js";
 
 /** `<flowsDir>/<name>`, with the workspace the flows folder must be inside, when there is a record of one. */
 export type FlowFolder = { workspaceRoot: string | undefined; flowsDir: string; name: string };
 
-/** Copies the folder `from` (followed to its real path) to `<flowsDir>/<name>`, which must not exist. */
+/**
+ * Copies the folder `from` (followed to its real path) to `<flowsDir>/<name>`, which must not exist. The source is
+ * pinned against the root it must be inside (the build store for an accepted snapshot, else the workspace, else the
+ * flows folder), so a source folder swapped for a link to somewhere else since it was named is refused.
+ */
 export async function copyIntoNewFlowFolder(from: string, to: FlowFolder): Promise<void> {
+  const within = flowSourceRoot(from, to.workspaceRoot) ?? to.flowsDir;
   const source = realpathSync(from);
-  await withPinnedFolder(dirname(source), (held) =>
-    withPinnedFolder(
-      to.flowsDir,
-      (flows) =>
-        copyPinnedTree(
-          { pin: held, name: basename(source) },
-          { pin: flows, segments: [to.name] },
-          { folderOnly: true },
-        ),
-      to.workspaceRoot ?? to.flowsDir,
-    ),
+  await withPinnedFolder(
+    dirname(source),
+    (held) =>
+      withPinnedFolder(
+        to.flowsDir,
+        (flows) =>
+          copyPinnedTree(
+            { pin: held, name: basename(source) },
+            { pin: flows, segments: [to.name] },
+            { folderOnly: true },
+          ),
+        to.workspaceRoot ?? to.flowsDir,
+      ),
+    within,
   );
 }
 

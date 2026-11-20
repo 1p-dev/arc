@@ -205,6 +205,21 @@ for (const [label, walk] of walks) {
       expect(swapped).toBe(true);
     });
 
+    it("copies a file that grows while it is copied only up to the size it had when opened", async () => {
+      const grown = path.join(source, "tree", "top.txt");
+      let appended = false;
+      hook.before = (op, at) => {
+        // The copy opens the source and reads its size before it creates the copy: the file grows then.
+        if (!appended && op === "open" && realOf(at) === path.join(destination, "tree", "top.txt")) {
+          appended = true;
+          fs.appendFileSync(grown, "x".repeat(200_000));
+        }
+      };
+      await copy();
+      expect(appended).toBe(true);
+      expect(fs.readFileSync(path.join(destination, "tree", "top.txt"), "utf8")).toBe("inside");
+    });
+
     it("refuses a file another name shares, and leaves nothing of the copy behind", async () => {
       fs.linkSync(path.join(outside, "auth-profiles.json"), path.join(source, "tree", "child", "hard.json"));
       await expect(copy({ refuseSharedFiles: true })).rejects.toThrow("invalid_workspace_path");
