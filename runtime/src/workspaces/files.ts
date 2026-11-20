@@ -12,6 +12,7 @@ import {
   type PinnedDirectory,
   readDescriptorRange,
 } from "./pinned-fs.js";
+import { removePinnedTree } from "./pinned-tree.js";
 import { AGENT_PROTECTED_PATHS, STRUCTURAL_PROTECTED_PATHS } from "./protected-names.js";
 
 /** The workspace base (`WORKSPACE_BASE_PATH`, else the conventional root): the canon's. */
@@ -1376,10 +1377,11 @@ function pinWorkspaceEntry(
   ref: WorkspaceRef,
   relativePath: string,
   expectedFolder: string,
-): { pin: PinnedDirectory; entry: string } {
+): { pin: PinnedDirectory; entry: string; name: string } {
   const { root, abs } = resolveWorkspacePath(ref, relativePath);
   const pin = pinContainedDirectorySync(fsSync.realpathSync(root), path.dirname(abs), undefined, expectedFolder);
-  return { pin, entry: pin.entry(path.basename(abs)) };
+  const name = path.basename(abs);
+  return { pin, entry: pin.entry(name), name };
 }
 
 /**
@@ -1403,7 +1405,7 @@ function pinFolderForCreate(
   root: string,
   dirAbs: string,
   expectedRealDir: string,
-): { pin: PinnedDirectory; through: (...names: string[]) => string; realDir: string } {
+): { pin: PinnedDirectory; through: (...names: string[]) => string; tail: string[]; realDir: string } {
   let existing = dirAbs;
   while (!lstatIfPresentSync(existing) && path.dirname(existing) !== existing) {
     existing = path.dirname(existing);
@@ -1419,7 +1421,7 @@ function pinFolderForCreate(
     const [head, ...rest] = [...tail, ...names];
     return head === undefined ? pin.self : path.join(pin.entry(head), ...rest);
   };
-  return { pin, through, realDir };
+  return { pin, through, tail, realDir };
 }
 
 /** Where the folder `dirAbs` really is, read now, for `pinFolderForCreate`. */
@@ -2019,9 +2021,11 @@ export async function deleteWorkspacePath(ref: WorkspaceRef, relativePath: strin
   // this folder in the same tick, and the pin refuses a different one.
   const expectedFolder = expectedFolderOf(ref, relativePath);
   await assertWorkspaceParentPhysicallyContained(ref, relativePath);
-  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolder);
+  const { pin, name } = pinWorkspaceEntry(ref, relativePath, expectedFolder);
   try {
-    await fs.rm(entry, { recursive: true, force: false });
+    // Never `fs.rm(..., { recursive: true })`: it removes each child by its joined path, so a child folder swapped
+    // for a link mid-delete is followed out of the Workspace (`pinned-tree.ts`).
+    await removePinnedTree(pin, [name]);
   } finally {
     pin.close();
   }
@@ -2268,12 +2272,15 @@ export async function deleteWorkspaceDirectory(
  * directories behind for exactly that reason (finding F5), and the operator had
  * to sweep them over the RPC.
  *
- * The guards are the directory ones, unchanged: physical containment, no
- * symlinked component, never the guarded root, and the directory identity is
- * revalidated at the commit boundary so a tree swapped underneath us is not the
- * tree that gets removed. `force: false` keeps a vanished path an error rather
- * than a silent success. WHAT may be deleted -- structural files, a protected
- * subtree -- is the caller's guard, because it needs the Workspace record.
+ * The guards are the directory ones: physical containment, no symlinked
+ * component, never the guarded root, and the directory identity is revalidated
+ * at the commit boundary so a tree swapped underneath us is not the tree that
+ * gets removed. The delete itself walks held folders and never follows a link
+ * (`removePinnedTree`), so a child folder swapped for a link mid-delete is not
+ * followed either; a vanished path is an error rather than a silent success.
+ * `entries` counts the folder's own names as it was removed. WHAT may be
+ * deleted -- structural files, a protected subtree -- is the caller's guard,
+ * because it needs the Workspace record.
  */
 export async function deleteWorkspaceTree(
   ref: WorkspaceRef,
@@ -2284,7 +2291,6 @@ export async function deleteWorkspaceTree(
   if (!source.relative) {
     throw new Error("workspace_directory_root_forbidden");
   }
-  const entries = (await fs.readdir(source.abs)).length;
   const expectedRoot = workspacePhysicalRootIdentity(source.root);
   const expectedDirectory = source.identity;
 
@@ -2293,13 +2299,15 @@ export async function deleteWorkspaceTree(
   if (!sameDirectoryIdentity(expectedDirectory, commitSource.identity)) {
     throw new Error("workspace_directory_changed");
   }
-  const { pin, entry } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
+  const { pin, name } = pinWorkspaceEntry(ref, relativePath, expectedFolderOf(ref, relativePath));
   try {
-    await fs.rm(entry, { recursive: true, force: false });
+    const removed = await removePinnedTree(pin, [name], {
+      expected: { dev: commitSource.identity.device, ino: commitSource.identity.inode },
+    });
+    return { path: commitSource.relative, entries: removed.entries };
   } finally {
     pin.close();
   }
-  return { path: commitSource.relative, entries };
 }
 
 /** Delete one regular file. Symlinks and directories are refused here; a
@@ -2525,7 +2533,7 @@ export async function copyWorkspacePath(
       await copyRefusingSharedFiles(
         path.join(from.pin.real, path.basename(srcAbs)),
         path.join(into.realDir, path.basename(srcAbs)),
-        into.through(path.basename(srcAbs)),
+        { pin: into.pin, segments: [...into.tail, path.basename(srcAbs)] },
       );
     } finally {
       into.pin.close();
@@ -2541,10 +2549,14 @@ export async function copyWorkspacePath(
  * Copy a file or folder, refusing a regular file another name shares. A copy
  * reads the bytes, and a hard link reads a file outside the workspace through a
  * name inside it. A refusal removes what the copy had already written, through
- * `cleanup` (the same destination reached through the held folder); the
- * destination did not exist when the copy began.
+ * `cleanup` (the same destination reached through the held folder, walked
+ * without following a link); the destination did not exist when the copy began.
  */
-async function copyRefusingSharedFiles(from: string, to: string, cleanup: string): Promise<void> {
+async function copyRefusingSharedFiles(
+  from: string,
+  to: string,
+  cleanup: { pin: PinnedDirectory; segments: string[] },
+): Promise<void> {
   try {
     await fs.cp(from, to, {
       recursive: true,
@@ -2558,7 +2570,7 @@ async function copyRefusingSharedFiles(from: string, to: string, cleanup: string
     });
   } catch (error) {
     if (error instanceof Error && error.message === "invalid_workspace_path") {
-      await fs.rm(cleanup, { recursive: true, force: true });
+      await removePinnedTree(cleanup.pin, cleanup.segments, { missingOk: true });
     }
     throw error;
   }
@@ -2616,9 +2628,9 @@ export async function crossMoveWorkspacePath(
         await copyRefusingSharedFiles(
           path.join(from.pin.real, path.basename(srcAbs)),
           path.join(into.realDir, path.basename(srcAbs)),
-          into.through(path.basename(srcAbs)),
+          { pin: into.pin, segments: [...into.tail, path.basename(srcAbs)] },
         );
-        await fs.rm(from.entry, { recursive: true, force: true });
+        await removePinnedTree(from.pin, [from.name], { missingOk: true });
       }
     } finally {
       into.pin.close();

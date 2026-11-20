@@ -526,6 +526,19 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "panels.close",
     "panels.saveView",
     "panels.fileSaved",
+    // Arc apps (private-repo/1p/plans/panels/ phase 4, part 1). apps.list, apps.get and
+    // apps.placements read every project's workspace (its apps/ folders and each app.json: a
+    // placement answers the app's title and problems), so they are WRITE as workspace.files.list
+    // is: a READ-only key must not read them (operator ruling, 20 Nov 2026). Then a project's
+    // apps written, and the operator's placements.
+    "apps.list",
+    "apps.get",
+    "apps.placements",
+    "apps.add",
+    "apps.copy",
+    "apps.remove",
+    "apps.place",
+    "apps.unplace",
     // UI cards: what the person types into an open card, saved as they type so the agent can read it
     // (private-repo task card-edits-reach-the-agent). The owner chat's only, checked in `ui-cards/card-edits.ts`.
     "ui.cards.saveValues",

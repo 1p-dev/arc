@@ -235,6 +235,7 @@ import { startGatewaySidecars } from "./server-startup.js";
 import { startGatewayTailscaleExposure } from "./server-tailscale.js";
 import { createWizardSessionTracker } from "./server-wizard-sessions.js";
 import { attachGatewayWsHandlers } from "./server-ws-runtime.js";
+import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wireContactsChangedEvents } from "./server/contacts-events.js";
 // Side-effect import: registers the core /trace command (chunk 23, ruling R1).
 import "../agents/registry/trace-command-install.js";
@@ -1932,6 +1933,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ? null
     : wireTeamsChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
 
+  // Arc apps or their placements changed: a revision, to every operator page that may read (see the module).
+  const appsUnsub = minimalTestGateway
+    ? null
+    : wireAppsChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
+
   // A card moved: its numbers, to the chat's own subscribers (see the module).
   const uiCardsUnsub = minimalTestGateway
     ? null
@@ -2978,6 +2984,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       contactsUnsub?.();
       sharesUnsub?.();
       teamsUnsub?.();
+      appsUnsub?.();
       voiceConfigUnsub?.();
       uiCardsUnsub?.();
       panelsUnsub?.();
