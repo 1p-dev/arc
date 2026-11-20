@@ -346,9 +346,11 @@ describe("Memory Space and contact-list backup", () => {
     expect(listAllContacts({ listId: "list-research" })[0]?.id).not.toBe("contact-alice");
     expect(listAllContacts({ listId: "list-research" })[0]?.channels[0]?.id)
       .not.toBe("channel-alice-email");
-    expect(bulkMembership("memory").research).toEqual([DEFAULT_PROJECT_ID]);
-    expect(getProjectLink(DEFAULT_PROJECT_ID, "memory", "research")?.access).toBe("manage");
-    expect(getGlobalLink("memory", "research")?.access).toBe("manage");
+    // The archive names the space by its slug; on this instance its links name it by its registry id, its memory_id.
+    const research = getMemorySystem("research")!.memory_id;
+    expect(bulkMembership("memory")[research]).toEqual([DEFAULT_PROJECT_ID]);
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "memory", research)?.access).toBe("manage");
+    expect(getGlobalLink("memory", research)?.access).toBe("manage");
     expect(bulkMembership("contact_list")["list-research"]).toEqual([DEFAULT_PROJECT_ID]);
     expect(scheduledTasks.get("task-research")).toMatchObject({
       enabled: false,
@@ -435,8 +437,11 @@ describe("Memory Space and contact-list backup", () => {
     await applyImport(importId, { ...resolution, expectedPlan: plan! });
 
     expect(getMemorySystem("research")).not.toBeNull();
-    expect(getProjectLink(DEFAULT_PROJECT_ID, "memory", "research")?.access).toBe("use");
-    expect(getGlobalLink("memory", "research")).toBeNull();
+    // An older archive's links, by slug, are brought forward to the space's registry id.
+    const research = getMemorySystem("research")!.memory_id;
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "memory", research)?.access).toBe("use");
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "memory", "research")).toBeNull();
+    expect(getGlobalLink("memory", research)).toBeNull();
   });
 
   it("imports a staged V1 archive into an explicit project with use access", async () => {

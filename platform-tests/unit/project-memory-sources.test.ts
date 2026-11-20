@@ -33,6 +33,12 @@ import {
 } from "../../runtime/src/context-sources/service.js";
 import { createProject, listLinksForProject, setProjectLink } from "player-one/plugin-sdk/projects";
 import { setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
+
+/** A Memory Space's registry id, its memory_id: the id its links and the search scope name it by. */
+function memoryIdOf(slug: string): string {
+  return (getDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = ?").get(slug) as { memory_id: string })
+    .memory_id;
+}
 import {
   buildProjectContextSearchScope,
   resolveContextSearchSources,
@@ -109,8 +115,8 @@ describe("project-aware memory source fan-out", () => {
     const bindings = getContextSourceResourceBindings(
       "main",
       {
-        memoryRelations: new Map([["memory-one", "direct"]]),
-        memoryPolicies: new Map([["memory-one", {
+        memoryRelations: new Map([[memoryIdOf("memory-one"), "direct"]]),
+        memoryPolicies: new Map([[memoryIdOf("memory-one"), {
           projectLinked: true,
           projectWrite: false,
           global: false,
@@ -331,13 +337,13 @@ describe("project-aware memory source fan-out", () => {
     });
 
     const scope = buildProjectContextSearchScope(child.id, "main");
-    expect(scope.memoryRelations.get("inherited-memory")).toBe("inherited");
-    expect(scope.memoryPolicies.get("inherited-memory")).toMatchObject({
+    expect(scope.memoryRelations.get(memoryIdOf("inherited-memory"))).toBe("inherited");
+    expect(scope.memoryPolicies.get(memoryIdOf("inherited-memory"))).toMatchObject({
       projectLinked: true,
       projectWrite: true,
       inheritedFrom: { projectId: parent.id, projectName: "Context parent", depth: 1 },
     });
-    expect(scope.memoryInheritedDepths.get("inherited-memory")).toBe(1);
+    expect(scope.memoryInheritedDepths.get(memoryIdOf("inherited-memory"))).toBe(1);
     expect(scope.workspaceRelations.get("inherited-workspace")).toBe("inherited");
     expect(scope.workspaceInheritedDepths.get("inherited-workspace")).toBe(1);
     // Direct-only: the parent's link reaches the child as `inherited`, never

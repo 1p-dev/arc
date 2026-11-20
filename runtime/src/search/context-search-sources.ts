@@ -333,12 +333,17 @@ export function describeOutOfProjectRejection(
   context: { projectId?: string; snapshot?: ContextSourceResourceSnapshot },
 ): string | null {
   const memory = entry.reason === "memory_not_in_project";
+  const memoryBinding = memory
+    ? context.snapshot?.memories.find((binding) => binding.sourceId === entry.sourceId)
+    : undefined;
   const entityId = memory
-    ? context.snapshot?.memories.find((binding) => binding.sourceId === entry.sourceId)?.memoryId
+    ? memoryBinding?.memoryId
     : context.snapshot?.workspaces.find((binding) => binding.sourceId === entry.sourceId)?.workspaceId;
   if (!entityId) {
     return null;
   }
+  // A memory space is linked by its registry id and named by what people call it.
+  const shownAs = memoryBinding?.name ?? entityId;
   try {
     const kind = memory ? "Memory Space" : "Workspace";
     const owners = listProjectsForEntity(memory ? "memory" : "workspace", entityId);
@@ -346,8 +351,8 @@ export function describeOutOfProjectRejection(
     const here = currentProject ? `this chat is in project "${currentProject.name}"` : "this chat has no project";
     const owns =
       owners.length === 0
-        ? `backing ${kind} '${entityId}' is linked to no project`
-        : `backing ${kind} '${entityId}' belongs to project ${owners.map((project) => `"${project.name}"`).join(", ")}`;
+        ? `backing ${kind} '${shownAs}' is linked to no project`
+        : `backing ${kind} '${shownAs}' belongs to project ${owners.map((project) => `"${project.name}"`).join(", ")}`;
     return `${owns}; ${here}. Switch with project_current, or search from a chat in that project.`;
   } catch {
     return null;

@@ -49,7 +49,14 @@ export type ProjectContextSourceBinding = {
 
 export type ContextSourceMemoryBinding = {
   sourceId: string;
+  /** The space's registry id, the id its links and search settings name it by. */
   memoryId: string;
+  /**
+   * What people and refusals call it: the instance's own space's slug, a
+   * connected space's title. It orders spaces of one priority, as the slug
+   * did when it was the id. Absent: the registry id stands in.
+   */
+  name?: string;
   /** Null means the Memory Space is outside the effective project scope. */
   projectRelation: ContextProjectRelation | null;
   global: boolean;
@@ -296,6 +303,7 @@ function automaticCandidates(input: ResolveEffectiveContextSourcesInput): string
     .toSorted(
       (left, right) =>
         left.priority - right.priority ||
+        (left.name ?? left.memoryId).localeCompare(right.name ?? right.memoryId) ||
         left.memoryId.localeCompare(right.memoryId) ||
         left.sourceId.localeCompare(right.sourceId),
     );

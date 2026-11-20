@@ -96,7 +96,11 @@ describe("project schema and data layer", () => {
     insertJob("job-1");
     expect(reconcileOrphanProjectLinks()).toBe(4);
     expect(bulkMembership("workspace")).toEqual({ "workspace-1": [DEFAULT_PROJECT_ID] });
-    expect(bulkMembership("memory")).toEqual({ "memory-1": [DEFAULT_PROJECT_ID] });
+    // A Memory Space is linked by its registry id, its memory_id.
+    const memoryOne = (db.prepare("SELECT memory_id FROM memory_systems WHERE slug = 'memory-1'").get() as {
+      memory_id: string;
+    }).memory_id;
+    expect(bulkMembership("memory")).toEqual({ [memoryOne]: [DEFAULT_PROJECT_ID] });
     expect(bulkMembership("job")).toEqual({ "job-1": [DEFAULT_PROJECT_ID] });
     expect(bulkMembership("contact_list")).toEqual({ list_main: [DEFAULT_PROJECT_ID] });
     expect(reconcileOrphanProjectLinks()).toBe(0);
@@ -362,8 +366,12 @@ describe("project schema and data layer", () => {
     expect(bulkMembership("workspace")).toEqual({
       "standalone-workspace": [DEFAULT_PROJECT_ID],
     });
+    // Links an older build wrote by slug are rewritten to the space's registry id, its memory_id.
+    const sharedMemory = (db.prepare("SELECT memory_id FROM memory_systems WHERE slug = 'shared-memory'").get() as {
+      memory_id: string;
+    }).memory_id;
     expect(bulkMembership("memory")).toEqual({
-      "shared-memory": [project.id],
+      [sharedMemory]: [project.id],
     });
     expect(getGlobalLink("workspace", "agent-workspace")).toBeNull();
     expect(getGlobalLink("workspace", "memory-workspace")).toBeNull();

@@ -126,12 +126,16 @@ describe("a global Memory link", () => {
       memoryId: "second-kb", enabled: true, linkPolicy: "manage", confirmGlobalWrite: true,
     });
 
+    // Keyed by each space's registry id, its memory_id: the id every link names it by.
+    const idOf = (slug: string) =>
+      (getDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = ?").get(slug) as { memory_id: string })
+        .memory_id;
     const listed = listGlobalMemoryAccesses();
-    expect([...listed.keys()].sort()).toEqual(["second-kb", "shared-kb"]);
-    expect(listed.get("shared-kb")).toEqual({ enabled: true, linkPolicy: "use" });
-    expect(listed.get("second-kb")).toEqual({ enabled: true, linkPolicy: "manage" });
+    expect([...listed.keys()].sort()).toEqual([idOf("second-kb"), idOf("shared-kb")].sort());
+    expect(listed.get(idOf("shared-kb"))).toEqual({ enabled: true, linkPolicy: "use" });
+    expect(listed.get(idOf("second-kb"))).toEqual({ enabled: true, linkPolicy: "manage" });
     // A space with no link is absent from the map rather than present as false.
-    expect(listed.has("third-kb")).toBe(false);
+    expect(listed.has(idOf("third-kb"))).toBe(false);
   });
 });
 

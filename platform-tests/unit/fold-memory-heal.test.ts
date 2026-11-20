@@ -944,6 +944,29 @@ describe("runFoldBindingHealSweep workspace dead bindings", () => {
 // yes, and nothing would happen.
 // ---------------------------------------------------------------------------
 
+/**
+ * The index a Space's delete may remove is only one the instance made for it
+ * (private-repo memory-space-providers section 10: an index the instance
+ * did not make is never deleted from here). This records it as made, for a
+ * Space registered here or, with no row yet, a bare one.
+ */
+async function indexMadeHere(slug: string, projectId: string): Promise<void> {
+  const { getOrchestrationDb } = await import("../../runtime/src/player-one-db/orchestration-store.js");
+  const { recordInstanceMemorySpaceLevel } = await import("../../runtime/src/memory-space-registry/level.js");
+  const { recordMemorySpaceIndexMade } = await import("../../runtime/src/memory-space-registry/index-made.js");
+  const db = getOrchestrationDb();
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT OR IGNORE INTO memory_systems (slug, workspace_path, system_root, fold_project_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(slug, path.join(stateDir, slug), path.join(stateDir, slug, "memory"), projectId, now, now);
+  const { memory_id } = db.prepare("SELECT memory_id FROM memory_systems WHERE slug = ?").get(slug) as {
+    memory_id: string;
+  };
+  recordInstanceMemorySpaceLevel({ slug, memory_id }, { predates: false });
+  recordMemorySpaceIndexMade(memory_id, projectId);
+}
+
 describe("pendingFoldProjectForMemorySystem", () => {
   it("names the project and its size for a Space that owns its index", async () => {
     const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
@@ -955,6 +978,7 @@ describe("pendingFoldProjectForMemorySystem", () => {
       slug: "kb-pending", workspace_path: path.join(stateDir, "ws-pending"), system_root: root,
       fold_project: "kb-pending", fold_project_id: "pend-1",
     });
+    await indexMadeHere("kb-pending", "pend-1");
     foldMock.getProject.mockResolvedValue({ id: "pend-1", slug: "kb-pending-idx", memory_count: 1204 });
 
     const pending = await pendingFoldProjectForMemorySystem({
@@ -1011,6 +1035,7 @@ describe("pendingFoldProjectForMemorySystem", () => {
   it("still asks when Fold will not give the size", async () => {
     const { pendingFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
     foldMock.getProject.mockRejectedValue(new Error("Fold API error (503): maintenance"));
+    await indexMadeHere("kb-flaky", "flaky-9");
 
     // The binding on the row is the fact that makes the question worth asking.
     // A Fold that will not answer costs the count, never the question -- the
@@ -1035,6 +1060,42 @@ describe("pendingFoldProjectForMemorySystem", () => {
 // ---------------------------------------------------------------------------
 
 describe("deleteFoldProjectForMemorySystem", () => {
+  it("never deletes an index the instance did not make, and asks nothing about it: the Space was bound to it", async () => {
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const { deleteFoldProjectForMemorySystem, pendingFoldProjectForMemorySystem } =
+      await import("../../runtime/src/knowledge/fold-manager.js");
+    await wipeRegistry();
+    const root = path.join(stateDir, "ws-adopted", "memories", "kb-adopted");
+    seedContractFiles(root);
+    // Bound to a project someone else made, as memory_systems.set_fold_project binds any.
+    registerMemorySystem({
+      slug: "kb-adopted", workspace_path: path.join(stateDir, "ws-adopted"), system_root: root,
+      fold_project: "their-corpus", fold_project_id: "theirs-1",
+    });
+    foldMock.getProject.mockResolvedValue({ id: "theirs-1", slug: "their-corpus", memory_count: 9 });
+    foldMock.deleteProject.mockResolvedValue(undefined);
+    const binding = { slug: "kb-adopted", fold_project: "their-corpus", fold_project_id: "theirs-1" };
+
+    expect(await pendingFoldProjectForMemorySystem(binding)).toBeNull();
+    expect(await deleteFoldProjectForMemorySystem(binding)).toEqual({
+      deleted: false,
+      reason: "not made by this instance",
+      project: "theirs-1",
+    });
+    expect(foldMock.deleteProject).not.toHaveBeenCalled();
+  });
+
+  it("never deletes, under a Space's slug, an index the registry has no record of", async () => {
+    const { deleteFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await wipeRegistry();
+    foldMock.deleteProject.mockResolvedValue(undefined);
+    // A caller-supplied slug and binding that name no registered Space.
+    expect(
+      await deleteFoldProjectForMemorySystem({ slug: "Kb-Ghost", fold_project: "kb-ghost", fold_project_id: "ghost-1" }),
+    ).toMatchObject({ deleted: false, reason: "not made by this instance" });
+    expect(foldMock.deleteProject).not.toHaveBeenCalled();
+  });
+
   /** A row shaped like the sync's own upsert (`readEndpointProjects`). */
   async function seedFoldSource(slug: string, projectId: string): Promise<void> {
     const { upsertSource } = await import("../../runtime/src/context-sources/service.js");
@@ -1052,6 +1113,7 @@ describe("deleteFoldProjectForMemorySystem", () => {
     await wipeRegistry();
     await seedFoldSource("kb-src-del", "src-del-1");
     await seedFoldSource("kb-src-keep", "src-keep-1");
+    await indexMadeHere("kb-src-del", "src-del-1");
     foldMock.deleteProject.mockResolvedValue(undefined);
 
     // Before: both rows are readable, so the reader is known to work here.

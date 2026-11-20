@@ -739,7 +739,11 @@ describe("context_search project source policy", () => {
     const { projectB } = seedMemorySource();
 
     const withProject = buildContextSearchResourceScope(projectB, "main");
-    expect(withProject.memoryRelations?.get("private-b")).toBe("direct");
+    // By the space's registry id, its memory_id, the id its links name it by.
+    const privateB = (getDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = 'private-b'").get() as {
+      memory_id: string;
+    }).memory_id;
+    expect(withProject.memoryRelations?.get(privateB)).toBe("direct");
 
     const withoutProject = buildContextSearchResourceScope(undefined, "main");
     // No project means no project relation for anything, including a Memory

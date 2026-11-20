@@ -242,7 +242,8 @@ describe("context connections default adapter", () => {
       agentId: "main",
     }, { actor: "test" });
     expect(memoryBefore.items).toContainEqual(expect.objectContaining({
-      id: "mixed-memory",
+      // An item is named by its registry id; the slug rides beside it.
+      slug: "mixed-memory",
       membership: "direct",
       membershipMutable: true,
       linkPolicy: "use",
@@ -318,7 +319,8 @@ describe("context connections default adapter", () => {
       agentId: "main",
     }, { actor: "test" });
     expect(asymmetric.items).toContainEqual(expect.objectContaining({
-      id: "mixed-memory",
+      // An item is named by its registry id; the slug rides beside it.
+      slug: "mixed-memory",
       linkPolicy: "manage",
       globalLinkPolicy: "use",
       access: expect.objectContaining({ via: "project", write: true }),
@@ -350,7 +352,8 @@ describe("context connections default adapter", () => {
       membership: "linked",
     }, { actor: "test" });
     expect(memoryAfter.items).toContainEqual(expect.objectContaining({
-      id: "mixed-memory",
+      // An item is named by its registry id; the slug rides beside it.
+      slug: "mixed-memory",
       membership: "inherited",
       membershipMutable: false,
       linkPolicy: "use",
@@ -550,7 +553,8 @@ describe("context connections default wiring", () => {
     );
     // title wins over slug for the name; summary wins over purpose.
     expect(memories.items).toContainEqual(expect.objectContaining({
-      id: "mapped-memory",
+      // An item is named by its registry id; the slug rides beside it.
+      slug: "mapped-memory",
       name: "Mapped Memory",
       description: "The summary line",
       owners: ["main"],
@@ -559,7 +563,8 @@ describe("context connections default wiring", () => {
     }));
     // no title, no summary: the slug names it and the purpose describes it.
     expect(memories.items).toContainEqual(expect.objectContaining({
-      id: "bare-memory",
+      // An item is named by its registry id; the slug rides beside it.
+      slug: "bare-memory",
       name: "bare-memory",
       description: "Only a purpose",
       sourceId: null,

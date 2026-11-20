@@ -134,7 +134,8 @@ describe("memory_system_create re-create semantics", () => {
     const row = getMemorySystem("kb-titled") as any;
     expect(row?.title).toBe("Acme Support KB");
     expect(row?.summary).toBe("remembers support answers.");
-    expect(bulkMembership("memory")["kb-titled"]).toEqual([DEFAULT_PROJECT_ID]);
+    // Linked by the space's registry id, its memory_id.
+    expect(bulkMembership("memory")[row.memory_id]).toEqual([DEFAULT_PROJECT_ID]);
 
     const root = path.join(wsT, "memories", "kb-titled");
     expect(fs.readdirSync(path.join(root, "memory")).sort()).toEqual(["inbox", "library"]);

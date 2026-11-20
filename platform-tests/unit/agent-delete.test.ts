@@ -799,6 +799,16 @@ describe("agent_delete confirm lock", () => {
   // the Fold server, where no registry row could reach it again: eight such
   // orphans on mai from one day's readings (2026-09-04), and a re-forged
   // agent's next attach created a twin over the same root.
+  /**
+   * A Space the instance made its own index for, as its attach records
+   * (private-repo memory-space-providers section 10): only that index is
+   * ever deleted with it.
+   */
+  async function madeItsIndex(row: { memory_id: string; fold_project_id: string | null }): Promise<void> {
+    const { recordMemorySpaceIndexMade } = await import("../../runtime/src/memory-space-registry/index-made.js");
+    recordMemorySpaceIndexMade(row.memory_id, row.fold_project_id ?? "");
+  }
+
   function seedSpace(root: string, slug: string, workspace: string, binding?: { fold_project: string; fold_project_id: string }) {
     fs.mkdirSync(path.join(root, "system"), { recursive: true });
     for (const file of ["README.md", "READ.md", "WRITE.md"]) {
@@ -810,6 +820,31 @@ describe("agent_delete confirm lock", () => {
     );
     return { slug, workspace_path: workspace, system_root: root, is_legacy_engram: true, ...(binding ?? {}) };
   }
+
+  it("keeps the Fold project of a Space it unregisters when the instance did not make it: the Space was bound to it", async () => {
+    const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
+    const { registerMemorySystem, getMemorySystem } =
+      await import("../../runtime/src/knowledge/memory-systems.js");
+    foldRuntime.configured = true;
+    foldRuntime.client.deleteProject.mockResolvedValue(undefined);
+    writeAgentFile("scratch-bound");
+    const ws = path.join(stateDir, "ws", "scratch-bound");
+    // Bound to a project someone else made: never recorded as the instance's.
+    registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-bound-engram", ws, {
+      fold_project: "their-project",
+      fold_project_id: "fp-theirs",
+    }));
+
+    const res = parse(
+      await createAgentDeleteTool().execute("t", { agentId: "scratch-bound", confirm: "scratch-bound" }),
+    );
+
+    expect(res.deleted).toBe(true);
+    expect(foldRuntime.client.deleteProject).not.toHaveBeenCalled();
+    expect(getMemorySystem("scratch-bound-engram")).toBeNull();
+    const step = res.steps.find((s: any) => s.step === "memory_space_registrations");
+    expect(step?.note).toContain("scratch-bound-engram (fold project kept: not made by this instance)");
+  });
 
   it("deletes the Fold project of a Space it unregisters, and keeps one another row still claims", async () => {
     const { createAgentDeleteTool } = await import("../../runtime/src/agents/tools/agent-delete-tool.js");
@@ -835,10 +870,10 @@ describe("agent_delete confirm lock", () => {
     writeAgentFile("scratch-fold");
     const ws = path.join(stateDir, "ws", "scratch-fold");
     // The agent's own Space, bound to its own project.
-    registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-fold-engram", ws, {
+    await madeItsIndex(registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-fold-engram", ws, {
       fold_project: "scratch-fold-engram",
       fold_project_id: "fp-own",
-    }));
+    })));
     // A second Space inside the workspace whose project another Space, outside
     // the workspace, is bound to as well (the 0.2.2 shared-binding shape):
     // someone else's index, kept.
@@ -902,10 +937,10 @@ describe("agent_delete confirm lock", () => {
     ).run("ws-scratch-both", "scratch-both", "scratch-both", ws, now, now, "scratch-both", "fp-corpus");
 
     // Its primary Space, bound to a project of its own.
-    registerMemorySystem(seedSpace(path.join(ws, "memories", "scratch-both-mem"), "scratch-both-mem", ws, {
+    await madeItsIndex(registerMemorySystem(seedSpace(path.join(ws, "memories", "scratch-both-mem"), "scratch-both-mem", ws, {
       fold_project: "scratch-both-mem",
       fold_project_id: "fp-space",
-    }));
+    })));
 
     // What the catalogue sync discovered for each, plus a row neither delete
     // touches -- the control that the reader still finds rows afterwards.
@@ -995,10 +1030,10 @@ describe("agent_delete confirm lock", () => {
     foldRuntime.client.deleteProject.mockRejectedValue(new Error("Fold API error (503): maintenance"));
     writeAgentFile("scratch-fold-down");
     const ws = path.join(stateDir, "ws", "scratch-fold-down");
-    registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-fold-down-engram", ws, {
+    await madeItsIndex(registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-fold-down-engram", ws, {
       fold_project: "scratch-fold-down-engram",
       fold_project_id: "fp-down",
-    }));
+    })));
 
     const res = parse(
       await createAgentDeleteTool().execute("t", { agentId: "scratch-fold-down", confirm: "scratch-fold-down" }),

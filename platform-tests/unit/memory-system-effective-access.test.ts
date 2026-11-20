@@ -224,11 +224,13 @@ describe("effective Memory Space access", () => {
   it("uses the same effective policy in save_memory", () => {
     const row = {
       slug: "shared",
+      memory_id: "shared-memory-id",
       space_kind: "shared",
       owner_agent_id: null,
       access_json: access,
     } as MemorySystemRow;
-    const policies = new Map([["shared", policy({ projectLinked: true })]]);
+    // Policies are keyed by the space's registry id, its memory_id, as its links are.
+    const policies = new Map([["shared-memory-id", policy({ projectLinked: true })]]);
     expect(accessCheck(row, "project-agent", policies)).toEqual({
       r: true,
       w: false,

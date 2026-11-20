@@ -1127,7 +1127,13 @@ describe("Workspace project access", () => {
       }),
     ).toContain("# Memory System: `inherited-memory`");
 
-    setKnowledgeSetting({ projectId: parent.id, itemType: "memory", itemId: "inherited-memory", passOn: false });
+    // A setting names the space by its registry id, its memory_id, as its links do.
+    const inheritedMemoryId = (
+      getDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = 'inherited-memory'").get() as {
+        memory_id: string;
+      }
+    ).memory_id;
+    setKnowledgeSetting({ projectId: parent.id, itemType: "memory", itemId: inheritedMemoryId, passOn: false });
     expect(
       payload(
         await createWorkspaceReadFileTool(inheritedContext).execute("call", {
