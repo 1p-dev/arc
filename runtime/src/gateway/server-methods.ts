@@ -5,6 +5,7 @@ import { skillsRpcHandlers } from "../agents/skills/rpc.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
 import { createAppsHandlers } from "../apps/rpc.js";
 import { getAppsService } from "../apps/service.js";
+import { createArcLiveHandlers } from "../arc-live/rpc.js";
 import { loadConfig } from "../config/config.js";
 import { createJournalHandlers } from "../journal/rpc.js";
 import { createPanelsHandlers } from "../panels/rpc.js";
@@ -223,6 +224,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   // The operator's go-ahead for an arc (sessions/arc-approval.ts): given only from their own connection.
   ...createArcApprovalHandlers(),
   ...createArcMoveHandlers(),
+  // A live arc for the operator's pages (arc-live/rpc.ts): its tree, read only.
+  ...createArcLiveHandlers(),
   ...chatHistoryPageHandlers,
   ...inboxHandlers,
   ...chatMutationHandlers,

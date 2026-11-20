@@ -1,0 +1,126 @@
+import type { SessionTeamRow } from "../chat-catalog/session-team.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../gateway/protocol/client-info.js";
+import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import { entry, memoryJournal } from "../journal/journal.test-helpers.js";
+import type { NewJournalEntry } from "../journal/store.js";
+import type { ArcLiveDeps } from "./deps.js";
+
+/**
+ * A small arc for the live arc's method tests: main at the top, a manager
+ * leading arc-ui with a record keeper and a worker under it, as the team tree
+ * returns them, and a journal on its own in-memory database.
+ */
+
+export const KEYS = {
+  main: "agent:main:main",
+  mgr: "agent:main:subagent:mgr",
+  rk: "agent:main:subagent:rk",
+  w1: "agent:main:subagent:w1",
+} as const;
+
+export const DIVISION = "arc-000000000000";
+
+export function teamRow(key: string, fields: Partial<SessionTeamRow> = {}): SessionTeamRow {
+  return {
+    key,
+    agentId: "main",
+    childKeys: [],
+    role: fields.parentKey ? "child" : "root",
+    depth: 0,
+    rootKey: KEYS.main,
+    lastActiveAt: null,
+    messageCount: 0,
+    ...fields,
+  };
+}
+
+export const ROWS: SessionTeamRow[] = [
+  teamRow(KEYS.main, { displayName: "Ship the app", lastActiveAt: "2026-11-20T09:00:00.000Z" }),
+  teamRow(KEYS.mgr, {
+    parentKey: KEYS.main,
+    depth: 1,
+    label: "ui-manager",
+    sessionRole: "manager",
+    arcTeam: DIVISION,
+    arcTeamsLed: [DIVISION],
+    status: "running",
+    statusLine: "assigning the login form",
+  }),
+  teamRow(KEYS.rk, { parentKey: KEYS.mgr, depth: 2, label: "ui-records", sessionRole: "specialist", arcTeam: DIVISION }),
+  teamRow(KEYS.w1, {
+    parentKey: KEYS.mgr,
+    depth: 2,
+    label: "login-form",
+    sessionRole: "worker",
+    arcTeam: DIVISION,
+    status: "done",
+    haltedAt: 5,
+  }),
+];
+
+export async function liveDeps(
+  journal: Array<Partial<NewJournalEntry>> = [],
+  options: { rows?: SessionTeamRow[]; truncated?: boolean } = {},
+) {
+  const { db, store } = memoryJournal();
+  for (const row of journal) {
+    await store.append(entry(row));
+  }
+  const asked: Array<{ sessionKey: string; limit: number }> = [];
+  const rows = options.rows ?? ROWS;
+  const deps: ArcLiveDeps = {
+    readTree: (sessionKey, limit) => {
+      asked.push({ sessionKey, limit });
+      return rows.some((row) => row.key === sessionKey)
+        ? { rootKey: KEYS.main, rows, truncated: options.truncated ?? false }
+        : { rootKey: sessionKey, rows: [], truncated: false };
+    },
+    loadEntries: (keys) =>
+      Object.fromEntries(
+        keys
+          .filter((key) => key === KEYS.rk)
+          .map((key) => [key, { sessionId: "s", updatedAt: 1, loadedSkills: ["arc-record-keeper"] } as SessionEntry]),
+      ),
+    journalDb: () => db,
+  };
+  return { deps, asked };
+}
+
+export const dashboard = {
+  connect: {
+    client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, version: "4.0.40", platform: "test", mode: GATEWAY_CLIENT_MODES.WEBCHAT },
+  },
+};
+
+export const backendTool = {
+  connect: {
+    client: {
+      id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+      version: "4.0.40",
+      platform: "test",
+      mode: GATEWAY_CLIENT_MODES.BACKEND,
+      displayName: "plugin",
+    },
+  },
+};
+
+/** Call one handler and hand back what it answered. */
+export async function call(handlers: GatewayRequestHandlers, method: string, params: unknown, client: unknown = dashboard) {
+  let answer: { ok: boolean; payload: unknown; error: unknown } | null = null;
+  const handler = handlers[method];
+  if (!handler) {
+    throw new Error(`no handler for ${method}`);
+  }
+  await handler({
+    params: params as Record<string, unknown>,
+    respond: (ok: boolean, payload?: unknown, error?: unknown) => {
+      answer = { ok, payload, error };
+    },
+    client,
+  } as unknown as Parameters<typeof handler>[0]);
+  if (!answer) {
+    throw new Error(`${method} did not answer`);
+  }
+  return answer as { ok: boolean; payload: Record<string, unknown>; error: { message?: string; details?: unknown } };
+}

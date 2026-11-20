@@ -298,6 +298,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // The arc journal (private-repo/1p/plans/arc/PLAN.md, "The journal"): reads
     // entries and writes nothing. `journal.append` is WRITE below.
     "journal.query",
+    // A live arc for the operator's pages (arc-live/rpc.ts): reads its tree and
+    // writes nothing; the handler also refuses anything but the operator's own connection.
+    "arc.tree",
     // A session's pins, listed for the operator; `pins.add` and `pins.remove` are WRITE below.
     "pins.list",
     // Operator diagnostics (plugin-registered). These only measure or read, so

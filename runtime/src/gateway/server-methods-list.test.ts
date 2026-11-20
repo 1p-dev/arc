@@ -89,6 +89,8 @@ const ADVERTISED = [
   "apikeys.setSeatKeys",
   "arc.approve",
   "arc.move",
+  // A live arc for the operator's pages (arc-live/rpc.ts).
+  "arc.tree",
   "browser.request",
   "channel.allow.list",
   "channel.allow.remove",
