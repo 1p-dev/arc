@@ -10,6 +10,7 @@
 
 import type { MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import type { MemorySystemRow } from "../knowledge/memory-systems.js";
+import type { DescriptionSource } from "../memory-space-registry/store.js";
 
 /** A memory system in use: where a location's save is made, and how. */
 export type SaveSystem = {
@@ -40,6 +41,8 @@ export type SaveLocation = {
   title?: string;
   /** The space's own summary: what it holds. Empty when it has none. */
   description: string;
+  /** `provider` when the description is another server's words, which are quoted wherever they are shown. */
+  descriptionBy?: "provider";
   /** When to use it, and why it is offered to this agent now. */
   when: string;
   /** A `SaveSystem`'s id. */
@@ -84,6 +87,8 @@ export type RouteMemory = {
   title?: string;
   /** What it holds. */
   description: string;
+  /** Where the description came from (`memory-space-registry/describe.ts`); absent reads as its provider's. */
+  descriptionFrom?: DescriptionSource;
   system: SaveSystem;
   /** Connected to every project rather than to this one. */
   everyProject: boolean;

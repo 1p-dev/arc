@@ -305,7 +305,13 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
       emitMemorySystemsUpdated(p.slug, { action: "update_access" });
       respond(true, { ok: true, system: row });
     } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to update access" });
+      // A link at a file the edit would write comes back with its own code and step.
+      respond(
+        false,
+        err instanceof MemorySpaceRefusal
+          ? { error: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) }
+          : { message: err?.message ?? "Failed to update access" },
+      );
     }
   },
 

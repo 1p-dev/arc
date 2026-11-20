@@ -176,6 +176,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "memory_space_not_found",
   // A rename of a memory kept to be connected again: the sentence names the connect that makes it live.
   "memory_connect_again",
+  // A rename or an access edit of one of the instance's own spaces where a name it would write through is a link
+  // (`knowledge/memory-space-contract-write.ts`): the sentence names the file and the step that clears it.
+  "memory_space_file_unsafe",
   "projects_required",
   "copy_not_found",
   "unknown_tool",

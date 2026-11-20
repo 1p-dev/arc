@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { descriptionBesideSteps, isProviderDescription } from "../../memory-space-registry/describe.js";
 import { McpToolError, defineMcpTool, type McpToolContext, type McpToolDefinition } from "../tool-definition.js";
 import { memorySearchShape } from "./search-shape.js";
 
@@ -51,6 +52,8 @@ type SpaceEntry = {
   /** One of the instance's own spaces' slug, which names it where it has no ref. */
   slug?: string;
   description: string;
+  /** Where the description came from (`memory-space-registry/describe.ts`). */
+  descriptionFrom?: string;
   providerName: string;
   status: "live" | "connect-again";
   access: string;
@@ -151,7 +154,8 @@ function spaceLines(space: SpaceEntry): string[] {
   return [
     `- ${space.title} (${space.kind}, ${space.providerName}${space.level ? `, ${space.level}` : ""}${where})`,
     refLine(space),
-    `  ${space.description}`,
+    // A provider's description is an outside server's text, quoted as its own above the line that says how to save.
+    ...(space.description ? [`  ${descriptionBesideSteps(space.description, isProviderDescription(space))}`] : []),
     `  access: ${space.access}. Save: ${space.save}`,
   ];
 }

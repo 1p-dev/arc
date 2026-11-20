@@ -13,6 +13,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MEMORY_SPACES_CARRIED } from "../backup/census.js";
 import { createMemorySpaceProvider } from "../knowledge/memory-space-provider.js";
+import { HOSTILE_BRANCHES } from "../memory-providers/repository-facts.test-support.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
@@ -296,4 +297,49 @@ describe("a repository space on the card, ref and save line every output reads",
       description: expect.stringContaining("It indexes the repository example-org/arc (branch main)."),
     });
   });
+});
+
+// The adversarial review of 2026-11-20: a branch a server names reaches the
+// save line, which the `repository-memory` skill pushes to. One that is not a
+// branch to push to (a tag, `HEAD`, a full ref) reads as unsaid wherever the
+// facts enter: a backup restore, and a row an earlier build stored, which a
+// reconnect that lists no facts keeps.
+describe("a repository space's branch that is not one to push to", () => {
+  const facts = (branch: string) => ({ owner: "example-org", repo: "arc", branch });
+
+  it.each(HOSTILE_BRANCHES)("reads %s as unsaid when a restore brings it", (_case, branch) => {
+    const admitted = admitRestoredMemorySpaceRow(getPlayerOneDb(), {
+      id: "11111111-1111-4111-8111-111111111111",
+      kind: "repository",
+      provider: "fold-community",
+      space_id: PROJECT,
+      title: "Arc",
+      repository_json: JSON.stringify(facts(branch)),
+    });
+    expect(admitted).toMatchObject({ kind: "repository" });
+    expect(JSON.parse(String(admitted?.repository_json))).toEqual({ owner: "example-org", repo: "arc", branch: null });
+  });
+
+  it.each(HOSTILE_BRANCHES)(
+    "reads %s an earlier build stored as unsaid, through a reconnect that keeps it, and the save line never names it",
+    (_case, branch) => {
+      const id = repositorySpace();
+      getPlayerOneDb()
+        .prepare("UPDATE memory_spaces SET repository_json = ? WHERE id = ?")
+        .run(JSON.stringify(facts(branch)), id);
+      repositorySpace(null);
+      expect(getPlayerOneDb().prepare("SELECT repository_json FROM memory_spaces WHERE id = ?").get(id)).toEqual({
+        repository_json: JSON.stringify(facts(branch)),
+      });
+
+      const listed = listMemorySpaces().find((entry) => entry.id === id);
+      expect(listed).toMatchObject({
+        kind: "repository",
+        repository: { owner: "example-org", repo: "arc", branch: null },
+      });
+      const save = memorySpaceEntry(listed!).save;
+      expect(save).not.toContain(branch);
+      expect(save).toContain("the branch its Fold Community project indexes");
+    },
+  );
 });

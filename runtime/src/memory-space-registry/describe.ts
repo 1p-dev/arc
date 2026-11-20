@@ -156,3 +156,28 @@ export function displayTitle(input: {
   const noun = input.noun ?? "space";
   return `Untitled ${noun} at ${input.providerName}${input.host ? ` (${input.host})` : ""}`;
 }
+
+/**
+ * Whether a space's description is its provider's words, or its guide's read
+ * through the provider: another server's text. The instance's own spaces and
+ * a line built here are this instance's. An unknown source reads as the
+ * provider's, so a caller that does not say is quoted rather than trusted.
+ */
+export function isProviderDescription(space: { kind: string; descriptionFrom?: string }): boolean {
+  return space.kind !== "instance" && space.descriptionFrom !== "built";
+}
+
+/**
+ * A description where it sits beside instructions (`save_memory`'s answers,
+ * the MCP `memory_spaces` list). A provider's is quoted and said to be its
+ * provider's, so another server's text never reads as part of the steps
+ * around it (the adversarial review of 2026-11-20: a Fold space's description
+ * was the heading right above how to save). Any other is shown as it is; an
+ * empty one is empty.
+ */
+export function descriptionBesideSteps(description: string, byProvider: boolean): string {
+  if (!byProvider || !description) {
+    return description;
+  }
+  return `Its provider describes it as: ${JSON.stringify(description)}`;
+}

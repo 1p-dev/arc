@@ -18,16 +18,7 @@
  * in. This keeps the module testable and SQLite-only.
  */
 
-import {
-  appendFileSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  realpathSync,
-  statSync,
-  writeFileSync,
-} from "fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from "fs";
 import { randomUUID } from "node:crypto";
 import { join, dirname, resolve } from "path";
 import { legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
@@ -45,6 +36,11 @@ import {
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import {
+  MEMORY_SPACE_FILE_UNREADABLE,
+  MEMORY_SPACE_FILE_UNSAFE,
+  writeSpaceFileWithChangelog,
+} from "./memory-space-contract-write.js";
 import { countSpaceDirectoryEntriesSync, PENDING_ENTRIES_MAX } from "./memory-space-directory-listing.js";
 import { resolveSafeExistingPath } from "./memory-space-safe-path.js";
 import { readSafeExistingFile, readSafeExistingFileAsync } from "./memory-space-safe-read.js";
@@ -353,7 +349,7 @@ function isDir(p: string): boolean {
  */
 function readSpaceFileOrNull(systemRoot: string, path: string): string | null {
   try {
-    return readSafeExistingFile(systemRoot, path, "memory_space_file_unsafe", "memory_space_file_unreadable");
+    return readSafeExistingFile(systemRoot, path, MEMORY_SPACE_FILE_UNSAFE, MEMORY_SPACE_FILE_UNREADABLE);
   } catch {
     return null;
   }
@@ -1014,23 +1010,16 @@ export function updateAccessJson(slug: string, nextAccess: AccessJson, actor: st
     throw new Error(`invalid access.json: ${validated.error}`);
   }
 
-  // Write access.json to its canonical location under <root>/system/.
-  // Ensure the parent dir exists (older legacy systems may not have system/
-  // yet). After this write, any legacy `<root>/access.json` is shadowed by
-  // the new file because accessJsonPath() prefers the new location.
-  const accessPath = accessJsonWritePath(row.system_root);
-  mkdirSync(dirname(accessPath), { recursive: true });
-  writeFileSync(accessPath, JSON.stringify(validated.value, null, 2) + "\n", "utf8");
-
-  // Changelog lives under system/ (created above if it didn't exist).
-  const systemDir = join(row.system_root, "system");
-  const changelogPath = join(systemDir, "changelog.md");
-  const entry = `- ${new Date().toISOString()} [${actor}] access.json edited\n`;
-  if (existsSync(changelogPath)) {
-    appendFileSync(changelogPath, entry);
-  } else {
-    writeFileSync(changelogPath, `# Changelog\n\n${entry}`, "utf8");
-  }
+  // Written to its canonical location under <root>/system/ (made when an
+  // older legacy system has none yet); after this, any legacy
+  // `<root>/access.json` is shadowed because accessJsonPath() prefers the new
+  // location. Through no link: the Space is agent-writable.
+  writeSpaceFileWithChangelog({
+    root: row.system_root,
+    file: "system/access.json",
+    text: JSON.stringify(validated.value, null, 2) + "\n",
+    changelog: `- ${new Date().toISOString()} [${actor}] access.json edited\n`,
+  });
 
   // Re-register so the DB row picks up the new access + any other drift
   return registerMemorySystem({
@@ -1080,27 +1069,14 @@ export function setMemorySystemTitle(slug: string, title: string, actor: string)
     throw new Error("title cannot be empty");
   }
 
-  const readmePath = join(row.system_root, "README.md");
-  // Refused, not read as empty, when README.md is a link or not a regular file:
-  // the write below would otherwise replace what the link names with a title alone.
-  const existing =
-    readSafeExistingFile(
-      row.system_root,
-      readmePath,
-      "memory_system_readme_unsafe",
-      "memory_system_readme_unreadable",
-    ) ?? "";
-  writeFileSync(readmePath, rewriteReadmeTitle(existing, clean), "utf8");
-
-  const systemDir = join(row.system_root, "system");
-  mkdirSync(systemDir, { recursive: true });
-  const changelogPath = join(systemDir, "changelog.md");
-  const entry = `- ${new Date().toISOString()} [${actor}] title set to "${clean}"\n`;
-  if (existsSync(changelogPath)) {
-    appendFileSync(changelogPath, entry);
-  } else {
-    writeFileSync(changelogPath, `# Changelog\n\n${entry}`, "utf8");
-  }
+  // Read and written through no link, with its changelog line: the Space is
+  // agent-writable, and a link at README.md or the changelog is refused.
+  writeSpaceFileWithChangelog({
+    root: row.system_root,
+    file: "README.md",
+    text: (existing) => rewriteReadmeTitle(existing ?? "", clean),
+    changelog: `- ${new Date().toISOString()} [${actor}] title set to "${clean}"\n`,
+  });
 
   return registerMemorySystem({
     slug,

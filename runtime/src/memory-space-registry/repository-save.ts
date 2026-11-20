@@ -24,7 +24,8 @@ export function repositorySaveSystem(space: { kind?: string; repository?: Reposi
   }
   const name = repositoryName(space.repository);
   const branch = space.repository.branch;
-  const target = branch ? `\`${branch}\`` : "the branch its Fold Community project indexes";
+  // The branch in full, so a push to it can never be read as one to a tag (`repository-facts.ts`).
+  const target = branch ? `\`refs/heads/${branch}\`` : "the branch its Fold Community project indexes";
   return {
     id: `repository:${name}${branch ? `@${branch}` : ""}`,
     name: `the ${name} repository's engram`,

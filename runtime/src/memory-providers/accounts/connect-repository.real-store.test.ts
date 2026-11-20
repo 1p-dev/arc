@@ -302,7 +302,7 @@ describe("saving to a repository space", () => {
     const how = route.systems[0]?.how ?? "";
     expect(how).toContain("`repository-memory`");
     expect(how).toContain("example-org/arc");
-    expect(how).toContain("`main`");
+    expect(how).toContain("`refs/heads/main`");
     expect(route.locations).toEqual([expect.objectContaining({ system: "repository:example-org/arc@main" })]);
   });
 
