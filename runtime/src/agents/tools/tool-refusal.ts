@@ -680,6 +680,16 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "team_not_in_project",
   "team_change_not_allowed",
   "team_name_taken",
+  // ── Arc apps, 2026-11-20 (the `apps` tool, `apps-tool.ts`). Each is a no
+  // whose sentence names the fix: a ref the tool cannot read, a place word that
+  // is not a place, a project with no default workspace to keep apps in, a
+  // caller without manage on that workspace, and a coding agent asking for
+  // more than list, get, add and copy.
+  "invalid_app",
+  "invalid_place",
+  "no_project_workspace",
+  "not_allowed",
+  "coding_profile",
 ]);
 
 /**
