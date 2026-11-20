@@ -235,21 +235,32 @@ export default function FilePreviewPane({
   onOpenPathRef.current = onOpenPath;
   const handleOpenPath = useCallback((path: string) => onOpenPathRef.current(path), []);
 
-  const resolveAssetUrl = useCallback(
-    async (assetPath: string) => {
+  // A file in any workspace, for a picture whose `workspace://` link names one (the print view).
+  const resolveWorkspaceFileUrl = useCallback(
+    async (workspaceId: string, assetPath: string) => {
       const base = gateway.httpBaseUrl;
       if (!base || !gateway.token) throw new Error("Runtime unavailable");
       const u = new URL("/__jobs__/workspace-file", base);
-      u.searchParams.set("workspaceId", target.workspaceId);
+      u.searchParams.set("workspaceId", workspaceId);
       u.searchParams.set("path", assetPath);
       return gateway.signedUrl(u.toString());
     },
-    [gateway, target.workspaceId],
+    [gateway],
+  );
+
+  const resolveAssetUrl = useCallback(
+    (assetPath: string) => resolveWorkspaceFileUrl(target.workspaceId, assetPath),
+    [resolveWorkspaceFileUrl, target.workspaceId],
   );
 
   const mdLinkResolver = useMemo(
     () => ({ baseDir, onOpenPath: handleOpenPath, resolveAssetUrl }),
     [baseDir, handleOpenPath, resolveAssetUrl],
+  );
+
+  const printAssets = useMemo(
+    () => ({ baseDir, resolveAssetUrl, resolveWorkspaceFileUrl }),
+    [baseDir, resolveAssetUrl, resolveWorkspaceFileUrl],
   );
 
   // Build signed URL for direct-stream types, and the download link for an archive
@@ -626,7 +637,7 @@ export default function FilePreviewPane({
     mimeType,
     content,
     directUrl: signedUrl,
-    assets: mdLinkResolver,
+    assets: printAssets,
     ready: !loading && !error && !editing,
     downloadOriginal: () => {
       void handleDownload();
