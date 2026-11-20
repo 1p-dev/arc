@@ -553,6 +553,9 @@ describe("arc skill routes", () => {
         "With a harness, add a `## Running a bigger change` section too",
         "- Give a running helper no new instructions; they go into the next helper's brief",
         "- Each helper gets its own worktree, changes only its own files and does not merge; you put the branches together.",
+        // Frank, 2026-11-20: parallel lanes rerunning the same tests overdo it; batch them.
+        "**Batch the heavy tests when lanes run side by side.**",
+        "run the shared suite once on the branches put together, not once for each.",
       );
     });
   });

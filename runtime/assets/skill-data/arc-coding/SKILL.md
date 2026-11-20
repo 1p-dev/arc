@@ -82,6 +82,7 @@ It is your worker, in your division, in a chat under yours that the operator can
 ## Putting it together, and checking
 
 - **Putting several coders' branches together is a task for a worker,** in a worktree of its own: which branches, onto what, in what order, who settles a conflict (the authors are its siblings), and what must pass afterwards. *Why: a merge is work, and one made in your own chat goes unchecked.*
+- **Batch the heavy tests when lanes run side by side.** Each coder runs the quick checks on its own change: the type-check, lint, and the test files it touched. When several lanes are close to finishing and their tests cross over, the shared suite runs once, on the branches put together, rather than each lane running the same files again. Within reason: a lane that is far from the others, or whose change is risky, is checked on its own. *Why: parallel lanes rerunning each other's tests hold the shared runners and prove little more than one combined run.*
 - **Work that others will build on is checked by a session that did not write it,** sized as `arc-manager` says: it runs the repository's checks itself, in a worktree at the commit, reads the change against the task, and reviews it the way the repository asks where its directive says how. A coder of the other kind makes a good checker. Fixes go back to the author, a harness in its same session. *Why: an author's own green run proves only what the author thought to test.*
 
 ## The two coding files
@@ -126,7 +127,7 @@ For a change bigger than one sitting, where you lead a team of your own:
 - Give a running helper no new instructions; they go into the next helper's brief, since in several harnesses a message to a running helper starts a second copy of it.
 - Risky work gets a review by a helper that did not build it and tries to break it, then a fix, then the checks again.
 - Docs and instructions change in the same commit as the behavior they describe.
-- Before you run anything heavy, check whether another run has already done it.
+- Before you run anything heavy, check whether another run has already done it. Each helper runs the quick checks on its own change; when several are close to finishing and their tests cross over, run the shared suite once on the branches put together, not once for each.
 ```
 
 ## Checklists
@@ -143,6 +144,6 @@ Starting a coder
 A coder's result arrives
 - [ ] The branch and its commits are where it says
 - [ ] Checked by a session that did not write it, as much as its impact needs
-- [ ] Branches put together by a worker, and the checks run again afterwards
+- [ ] Branches put together by a worker, and the shared suite run once on the whole, not once for each lane
 - [ ] Each worktree removed once its branch is put together or dropped, so that the ones left are the live ones
 - [ ] Its end is in the journal, with the files it changed
