@@ -82,6 +82,11 @@ describe("a repository space's card", () => {
       within(sheet).getByText(/^Kept in the example-org\/arc repository, on main, indexed by your Fold Community server at fold\.example\.com\./),
     ).toBeInTheDocument();
     expect(within(sheet).getByText(/Searched only when asked for in each project it joins/)).toBeInTheDocument();
+    expect(
+      within(sheet).getByText(
+        "Searches in its projects send their text to fold.example.com, and notes saved to it are pushed to example-org/arc.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("names the branch Fold indexes where the server named none", () => {

@@ -350,7 +350,10 @@ describe("the search setting on a Knowledge row", () => {
     expect(automatic).toHaveTextContent("Northwind Holding searches this only when asked for, so Acme Ltd does too.");
     fireEvent.click(automatic);
     expect(inheritanceCalls()).toHaveLength(0);
-    expect(searchControl("Group policies")).toHaveTextContent("Only when asked for");
+    // The list stays open on a disabled choice, which hides the rest of the page from the accessibility tree.
+    expect(screen.getByRole("combobox", { name: "How agents search Group policies", hidden: true })).toHaveTextContent(
+      "Only when asked for",
+    );
   });
 
   it("choosing the setting the row already has writes nothing", async () => {

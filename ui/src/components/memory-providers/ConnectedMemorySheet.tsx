@@ -30,6 +30,7 @@ import {
   memoryUsedIn,
   repositoryBranchWords,
   repositoryKeptAt,
+  repositoryLeavesLine,
   repositoryName,
 } from "@/lib/memory-providers";
 import { toast } from "sonner";
@@ -86,7 +87,7 @@ export function ConnectedMemorySheet({
     }
   };
 
-  const leaves = memory ? memoryLeavesLine(memory) : null;
+  const leaves = memory?.repository ? repositoryLeavesLine(memory.repository, memory) : memory ? memoryLeavesLine(memory) : null;
   return (
     <Sheet open={memory !== null} onOpenChange={(next) => (next ? undefined : onClose())}>
       <SheetContent

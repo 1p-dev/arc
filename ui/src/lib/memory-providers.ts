@@ -126,6 +126,12 @@ export function repositoryKeptAt(repository: MemoryRepository, where: { host?: s
   return `Kept in the ${repositoryName(repository)} repository, on ${repositoryBranchWords(repository)}${indexed}. Agents save to it by pushing notes to its engram folder.`;
 }
 
+/** What leaves the instance for a repository space: searches go to its Fold Community server, and notes to its repository. */
+export function repositoryLeavesLine(repository: MemoryRepository, where: { host?: string }): string {
+  const to = where.host ?? "its Fold Community server";
+  return `Searches in its projects send their text to ${to}, and notes saved to it are pushed to ${repositoryName(repository)}.`;
+}
+
 /** A repository space joins a project's searches only when asked for, until the project switches it (the runtime sets it so on each new link). */
 export const REPOSITORY_SEARCH_LINE =
   "Searched only when asked for in each project it joins, until you switch it on that project's Knowledge page.";
