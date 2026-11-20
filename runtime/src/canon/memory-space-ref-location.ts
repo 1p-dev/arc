@@ -24,10 +24,20 @@ export type MemorySpaceRefFile = { path: string; lines?: MemorySpaceRefLines };
 
 // RFC 3986 `pchar`: unreserved, sub-delims, ":" and "@", or a percent escape.
 const ENCODED_SEGMENT = /^(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+$/;
-const CONTROL = /[\u0000-\u001f\u007f]/;
 const DRIVE = /^[A-Za-z]:/;
 const LINES = /^L(\d{1,9})(?:-(\d{1,9}))?$/;
 const LINE_MAX = 999_999_999;
+
+/** A C0 control character or DEL anywhere in the text. */
+function hasControl(text: string): boolean {
+  for (const char of text) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
 
 function badPath(message: string): { ok: false; error: MemorySpaceRefError } {
   return refRefused("bad_path", message);
@@ -52,7 +62,7 @@ function segmentProblem(segment: string, first: boolean): string | null {
   if (forms.some((form) => form.includes("%"))) {
     return "a percent sign after decoding: a literal percent or a second encoding";
   }
-  if (forms.some((form) => CONTROL.test(form))) {
+  if (forms.some(hasControl)) {
     return "a control character";
   }
   if (first && DRIVE.test(folded)) {
