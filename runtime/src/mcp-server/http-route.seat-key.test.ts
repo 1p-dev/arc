@@ -83,6 +83,8 @@ type ContextSearchRun = {
   params: Record<string, unknown>;
 };
 const searches = vi.hoisted((): ContextSearchRun[] => []);
+/** When set, the agent tool runs for real after it is recorded (the read refusals). */
+const realSearch = vi.hoisted(() => ({ on: false }));
 // The agent tool's own schema and description stay real; only what it runs is recorded.
 vi.mock("../search/context-search.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../search/context-search.js")>();
@@ -90,11 +92,12 @@ vi.mock("../search/context-search.js", async (importOriginal) => {
     ...actual,
     createContextSearchTool: (...made: Parameters<typeof actual.createContextSearchTool>) => {
       const [agentId, workspaceDir, sessionKey, options] = made;
+      const real = actual.createContextSearchTool(...made);
       return {
-        ...actual.createContextSearchTool(...made),
-        execute: async (_id: string, params: Record<string, unknown>) => {
+        ...real,
+        execute: async (id: string, params: Record<string, unknown>) => {
           searches.push({ agentId, workspaceDir, sessionKey, options, params });
-          return "context_search: one pointer";
+          return realSearch.on ? real.execute(id, params) : "context_search: one pointer";
         },
       };
     },
@@ -421,6 +424,27 @@ describe("context_search on a seat key", () => {
     });
     expect(result.isError, JSON.stringify(result)).toBeFalsy();
     expect(searches[0]?.params).toMatchObject({ action: "read", source: "fold:1p", lines: "1-20" });
+    await client.close();
+  });
+
+  it("refuses a read with `..`, an absolute path outside the source, or a source the agent cannot reach, through the real tool", async () => {
+    const { token } = await seatKey();
+    const client = await connect(token);
+    realSearch.on = true;
+    try {
+      for (const args of [
+        { source: "fold:1p", path: "../../etc/passwd" },
+        { source: "fold:1p", path: "/etc/passwd" },
+        { source: "fold:someone-elses-space", path: "READ.md" },
+      ]) {
+        const result = await client.callTool({ name: "context_search", arguments: { action: "read", ...args } });
+        const text = JSON.stringify(result.content);
+        expect(text, JSON.stringify(args)).toContain("context_search: error");
+        expect(text).not.toContain("root:");
+      }
+    } finally {
+      realSearch.on = false;
+    }
     await client.close();
   });
 
