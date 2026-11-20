@@ -17,8 +17,8 @@ import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "..
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
 import { setSystemAgentIds } from "../projects/store.js";
 import { memorySpaceCard } from "./card.js";
-import { admitRestoredMemorySpaceRow } from "./restore.js";
 import { getMemorySpace, listMemorySpaces } from "./registry.js";
+import { admitRestoredMemorySpaceRow } from "./restore.js";
 import { setMemorySpaceTitle, type SpaceTitleDeps } from "./space-title.js";
 import { saveConnectedMemorySpace, setStoredMemorySpaceDescription, setStoredMemorySpaceLocalTitle } from "./store.js";
 
