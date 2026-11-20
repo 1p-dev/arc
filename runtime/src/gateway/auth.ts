@@ -526,7 +526,10 @@ export async function authorizeHttpGatewayConnect(
       const record = resolveApiKeyByToken(presented);
       // A key the route does not serve (`acceptApiKey`) is refused here, before the reset and
       // the usage count, so it counts as a failure like any other wrong key.
-      if (record?.scopes.some((scope) => acceptedScopes.includes(scope)) && (acceptApiKey?.(record.id, record) ?? true)) {
+      if (
+        record?.scopes.some((scope) => acceptedScopes.includes(scope)) &&
+        (acceptApiKey?.(record.id, record) ?? true)
+      ) {
         gatewayParams.rateLimiter?.reset(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
         try {
           touchApiKeyUsage(record.id);

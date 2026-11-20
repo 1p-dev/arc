@@ -401,7 +401,10 @@ describe("context_search on a seat key", () => {
 
     // Past the schema too: the tool refuses them itself.
     const actor = seatActor(principalOf(keyId));
-    for (const args of [{ action: "set_defaults", sourceIds: ["fold:1p"] }, { query: "x", publicChats: true }]) {
+    for (const args of [
+      { action: "set_defaults", sourceIds: ["fold:1p"] },
+      { query: "x", publicChats: true },
+    ]) {
       const refused = await runMcpSessionTool({ tool: SESSION_CONTEXT_SEARCH_TOOL, actor, args });
       expect(refused.isError, JSON.stringify(args)).toBe(true);
       expect(refused.structuredContent).toMatchObject({ code: "invalid_argument" });
@@ -466,11 +469,9 @@ describe("keys that are not a live machine seat's", () => {
     });
     revokeApiKey(revoked.record.id);
 
-    expect([
-      await initialize(completions.token),
-      await initialize(revoked.token),
-      await initialize(undefined),
-    ]).toEqual([401, 401, 401]);
+    expect([await initialize(completions.token), await initialize(revoked.token), await initialize(undefined)]).toEqual(
+      [401, 401, 401],
+    );
   });
 
   it("still takes a harness session's eh_ credential only from this machine, directly", async () => {
