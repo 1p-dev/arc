@@ -39,7 +39,10 @@ describe("every GitHub workflow file parses", () => {
     const untriggered = readdirSync(WORKFLOWS!)
       .filter((name) => /\.ya?ml$/.test(name))
       .filter((name) => {
-        const parsed = parseDocument(readFileSync(join(WORKFLOWS!, name), "utf8")).toJS() as Record<string, unknown> | null;
+        const parsed = parseDocument(readFileSync(join(WORKFLOWS!, name), "utf8")).toJS() as Record<
+          string,
+          unknown
+        > | null;
         return !parsed || parsed.on === undefined;
       });
     expect(untriggered).toEqual([]);
