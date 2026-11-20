@@ -38,6 +38,10 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // Which teams changed; ids only. What they are now is `teams.list` or
   // `teams.get`, which are READ, so the event asks the same.
   "teams.changed": [READ_SCOPE],
+  // Something in an arc changed: a journal entry, a session row or a division.
+  // What it is now is `arc.tree`, `arc.waiting` or `journal.query`, which are
+  // READ, so the event asks the same.
+  "arc.changed": [READ_SCOPE],
   "session.tool": [READ_SCOPE],
   "system.resources.pressure": [READ_SCOPE],
   "system.resources.posture": [READ_SCOPE],

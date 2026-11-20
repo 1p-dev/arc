@@ -326,6 +326,10 @@ export const GATEWAY_EVENTS = [
   // Which teams changed (private-repo/1p/plans/teams/PLAN.md); ids only, to
   // every operator page that may read teams, which reads `teams.list` or `teams.get` again.
   "teams.changed",
+  // Something in an arc changed (`arc-live/events.ts`): a journal entry, a
+  // session row or a division, saying which, to every operator page that may
+  // read, which patches what it shows or reads `arc.tree` again.
+  "arc.changed",
   "session.tool",
   "sessions.changed",
   "presence",
