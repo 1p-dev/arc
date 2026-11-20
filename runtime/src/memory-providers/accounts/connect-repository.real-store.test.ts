@@ -1,0 +1,257 @@
+/**
+ * Linking a Fold Community project that indexes a git repository (Frank,
+ * 2026-11-20, rulings 1 to 3 for repository spaces): the connect reads the
+ * repository from the account's listing and records a repository space, the
+ * same through the tool and the pages, which share it; its links are searched
+ * only when named by default; it takes use and update where a plain project
+ * on the same account does not; a plain Fold source already reaching the
+ * project refuses it with the step that clears it, both ways; the save route
+ * names it under its repository's save system only where it is attached with
+ * manage; and disconnecting it deletes nothing at Fold. Through the real
+ * stores; only the network, the vault and the agent's sandbox check are
+ * stood in for.
+ */
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const REPO_PROJECT = "5f0c2a9e-3b1d-4c7a-9e2f-8a6b4d1c0e7f";
+const PLAIN_PROJECT = "0b9c6a51-1f0e-4f0a-9d7e-2c1f9e8b7a6d";
+const fold = vi.hoisted(() => ({ deleted: [] as string[] }));
+
+vi.mock("../../knowledge/fold-source-credentials.js", () => ({
+  linkFoldSourceCredential: async () => ({ grantCreated: true }),
+  revokeFoldSourceCredentialGrant: async () => true,
+  withFoldSourceCredential: async (_id: string, _ref: unknown, _project: unknown, use: (token: string) => unknown) =>
+    use("test-token"),
+  hasFoldSourceCredential: async () => true,
+  listFoldSourceCredentialIds: async () => new Set<string>(),
+  deleteFoldSourceCredential: async () => true,
+  readFoldSourceCredentialItem: async () => null,
+}));
+
+vi.mock("../../knowledge/fold-client.js", async (importOriginal) => {
+  const projects = [
+    {
+      id: "5f0c2a9e-3b1d-4c7a-9e2f-8a6b4d1c0e7f",
+      slug: "arc",
+      name: "Arc",
+      description: "",
+      provider: "github",
+      root_path: "/data/repos/arc",
+      remote_owner: "example-org",
+      remote_repo: "arc",
+      remote_branch: "main",
+    },
+    { id: "0b9c6a51-1f0e-4f0a-9d7e-2c1f9e8b7a6d", slug: "notes", name: "Notes", provider: "local", root_path: "/srv" },
+  ];
+  return {
+    ...(await importOriginal<typeof import("../../knowledge/fold-client.js")>()),
+    FoldClient: class {
+      async getProject(ref: string) {
+        return projects.find((project) => project.id === ref.toLowerCase()) ?? projects[0];
+      }
+      async listProjects() {
+        return { projects, total: projects.length };
+      }
+      async deleteProject(id: string) {
+        fold.deleted.push(id);
+      }
+    },
+  };
+});
+
+vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/policy/local-resource-principal.js")>()),
+  agentHasLocalResourcePrincipal: () => true,
+}));
+
+const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
+  await import("../../player-one-db/orchestration-store.js");
+const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
+const { createProject } = await import("../../projects/store.js");
+const { ensureContextSourceStoreReady, getSource } = await import("../../context-sources/service.js");
+const { getFoldSourcesService } = await import("../../knowledge/fold-sources/default-service.js");
+const { listStoredMemorySpaces } = await import("../../memory-space-registry/store.js");
+const { readNamedOnlyItemIds } = await import("../../projects/knowledge-inheritance.js");
+const { saveRoute } = await import("../../memory-save/route.js");
+const { saveStoredMemoryAccount } = await import("./store.js");
+const { connectMemory, disconnectMemory, updateMemoryConnection } = await import("./memories.js");
+const { connectedSaveMemories } = await import("./connected.js");
+const { listMemoryAccountSpaces } = await import("./service.js");
+
+const SERVER = "https://fold.example.com";
+const REF = { source: "vault", provider: "player-one", id: "item-1" } as const;
+const REPOSITORY = { owner: "example-org", repo: "arc", branch: "main" };
+let scratch = "";
+
+beforeEach(() => {
+  fold.deleted = [];
+  scratch = fs.mkdtempSync(path.join(os.tmpdir(), "memory-connect-repository-"));
+  setOrchestrationDbPathForTests(path.join(scratch, "orchestration.db"));
+  setPlayerOneDbPathForTests(path.join(scratch, "1p.db"));
+  ensureContextSourceStoreReady();
+});
+
+afterEach(() => {
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+function communityAccount() {
+  return saveStoredMemoryAccount({
+    id: "fold-community:1",
+    provider: "fold-community",
+    name: "Our Fold",
+    url: SERVER,
+    credentialRef: REF,
+    place: "automatic",
+    confirmed: true,
+  });
+}
+
+async function codeOf(work: Promise<unknown>): Promise<string | null> {
+  try {
+    await work;
+    return null;
+  } catch (error) {
+    return (error as { code?: string }).code ?? "no code";
+  }
+}
+
+describe("linking a Fold Community project that indexes a repository", () => {
+  it("lists the project with its repository, and connects it as a repository space with its facts", async () => {
+    const project = createProject({ name: "Arc work" });
+    const { id } = await communityAccount();
+    expect((await listMemoryAccountSpaces(id)).find((space) => space.id === REPO_PROJECT)?.repository).toEqual(
+      REPOSITORY,
+    );
+
+    const memory = await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id] });
+    expect(memory).toMatchObject({ kind: "repository", repository: REPOSITORY, takesSaves: true });
+    expect(listStoredMemorySpaces()).toEqual([
+      expect.objectContaining({ id: memory.id, kind: "repository", repository: REPOSITORY, indexMade: null }),
+    ]);
+  });
+
+  it("is searched only when named in each project it joins, until the operator switches one, which a change of places keeps", async () => {
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    const { id } = await communityAccount();
+    const memory = await connectMemory({ account: id, space: REPO_PROJECT, projects: [one.id] });
+    expect(readNamedOnlyItemIds(one.id, "memory").has(memory.id)).toBe(true);
+
+    await updateMemoryConnection({ source: memory.id, project: one.id, searchMode: "auto" });
+    await updateMemoryConnection({ source: memory.id, projects: [one.id, two.id] });
+    expect(readNamedOnlyItemIds(one.id, "memory").has(memory.id)).toBe(false);
+    expect(readNamedOnlyItemIds(two.id, "memory").has(memory.id)).toBe(true);
+  });
+
+  it("takes use and update, which a plain project on the same account is refused, naming the code", async () => {
+    const project = createProject({ name: "Arc work" });
+    const { id } = await communityAccount();
+    const memory = await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id], access: "update" });
+    expect(memory).toMatchObject({ access: "update", savesFromAgents: true });
+    expect(
+      await codeOf(connectMemory({ account: id, space: PLAIN_PROJECT, projects: [project.id], access: "update" })),
+    ).toBe("memory_takes_no_saves");
+    expect(listStoredMemorySpaces().map((space) => space.kind)).toEqual(["repository"]);
+  });
+});
+
+describe("a plain Fold source that already reaches the project", () => {
+  it("refuses the link with the one step that clears it", async () => {
+    const project = createProject({ name: "Arc work" });
+    const service = await getFoldSourcesService();
+    const { source } = await service.create(
+      {
+        project: project.id,
+        displayName: "Arc code",
+        endpointUrl: "https://fold-other.example.com",
+        foldProjectId: REPO_PROJECT,
+        credentialRef: REF,
+        linkToProject: true,
+      },
+      { actor: "ui" },
+    );
+    const { id } = await communityAccount();
+    let refusal: { code?: string; message?: string } = {};
+    try {
+      await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id] });
+    } catch (error) {
+      refusal = error as typeof refusal;
+    }
+    expect(refusal.code).toBe("memory_space_already_connected");
+    expect(refusal.message).toContain(`fold_sources action=delete id=${source.id} confirm=${source.id}`);
+    expect(listStoredMemorySpaces()).toEqual([]);
+  });
+
+  it("is refused once the project is linked as a repository space, naming the memory", async () => {
+    const project = createProject({ name: "Arc work" });
+    const { id } = await communityAccount();
+    const memory = await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id] });
+    const service = await getFoldSourcesService();
+    let refusal: { code?: string; message?: string } = {};
+    try {
+      await service.create(
+        {
+          project: project.id,
+          displayName: "Arc code",
+          endpointUrl: "https://fold-other.example.com",
+          foldProjectId: REPO_PROJECT,
+          credentialRef: REF,
+          linkToProject: true,
+        },
+        { actor: "ui" },
+      );
+    } catch (error) {
+      refusal = error as typeof refusal;
+    }
+    expect(refusal.code).toBe("source_is_connected_memory");
+    expect(refusal.message).toContain(`memory_accounts action=update source=${memory.sourceId}`);
+  });
+});
+
+describe("saving to a repository space", () => {
+  it("is offered under its repository's save system, naming the skill, the repository and the branch, when attached with manage", async () => {
+    const project = createProject({ name: "Arc work" });
+    const { id } = await communityAccount();
+    await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id], access: "update" });
+    const memories = await connectedSaveMemories("main", project.id);
+    expect(memories).toHaveLength(1);
+    const route = saveRoute(
+      { agentId: "main" },
+      { spaces: [], memories, systemOf: () => ({ id: "instance", name: "", outside: false, how: "" }) },
+    );
+    expect(route.systems).toEqual([expect.objectContaining({ id: "repository:example-org/arc@main", outside: true })]);
+    const how = route.systems[0]?.how ?? "";
+    expect(how).toContain("`repository-memory`");
+    expect(how).toContain("example-org/arc");
+    expect(how).toContain("`main`");
+    expect(route.locations).toEqual([expect.objectContaining({ system: "repository:example-org/arc@main" })]);
+  });
+
+  it("is not offered where it is attached with use", async () => {
+    const project = createProject({ name: "Arc work" });
+    const { id } = await communityAccount();
+    await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id], access: "use" });
+    expect(await connectedSaveMemories("main", project.id)).toEqual([]);
+  });
+});
+
+describe("disconnecting a repository space", () => {
+  it("takes away its row and its index record here, and deletes nothing at Fold", async () => {
+    const project = createProject({ name: "Arc work" });
+    const { id } = await communityAccount();
+    const memory = await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id] });
+    await disconnectMemory(memory.id);
+    expect(listStoredMemorySpaces()).toEqual([]);
+    expect(getSource(memory.sourceId)).toBeNull();
+    expect(fold.deleted).toEqual([]);
+  });
+});

@@ -16,10 +16,9 @@ import {
   setMemorySpaceProjects,
   type MemoryLinkPolicy,
 } from "../../memory-space-registry/attach.js";
-import type { StoredMemorySpace } from "../../memory-space-registry/store.js";
+import { isAccountMemorySpaceKind, type StoredMemorySpace } from "../../memory-space-registry/store.js";
 import { getGlobalLink, getProject } from "../../projects/store.js";
 import { readStoredMemoryAccount, type StoredMemoryAccount } from "./store.js";
-import { requireAddableProvider } from "./views.js";
 
 /** Where a connection is used, checked before anything is written. No
  *  policy: each link keeps its own (a change of places that named no access). */
@@ -48,20 +47,18 @@ function cleanLinkPolicy(value: unknown): MemoryLinkPolicy | undefined {
   throw new FoldSourcesError("memory_access_invalid", 'The access is "use" or "update".');
 }
 
+/**
+ * The places a call names, checked. Whether the space takes `manage` at all is
+ * the attach path's cap (`memory-space-registry/access-cap.ts`), which reads the
+ * space's kind: a repository space on an account whose memories take no saves
+ * still takes its writers' notes.
+ */
 export function cleanPlaces(
-  account: StoredMemoryAccount,
   input: { everyProject?: unknown; access?: unknown },
   projects: string[],
   kept?: Places,
 ): Places {
   const linkPolicy = cleanLinkPolicy(input.access);
-  const provider = requireAddableProvider(account.provider);
-  if (linkPolicy === "manage" && !provider.added.takesSaves) {
-    throw new FoldSourcesError(
-      "memory_takes_no_saves",
-      `${provider.name} memories added from an account are searched and read, not saved to. Connect it with access "use".`,
-    );
-  }
   if (kept) {
     return { ...kept, ...(linkPolicy ? { linkPolicy } : {}) };
   }
@@ -99,7 +96,8 @@ export function placesOf(row: StoredMemorySpace | null): Places | undefined {
  */
 export function takenByConnect(row: StoredMemorySpace, account: StoredMemoryAccount): boolean {
   return (
-    row.kind === "connected" && (row.account === account.id || !row.account || !readStoredMemoryAccount(row.account))
+    isAccountMemorySpaceKind(row.kind) &&
+    (row.account === account.id || !row.account || !readStoredMemoryAccount(row.account))
   );
 }
 

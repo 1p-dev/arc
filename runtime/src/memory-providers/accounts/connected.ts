@@ -30,9 +30,11 @@ import {
   type ConnectAgainReason,
   type ConnectedMemorySpace,
 } from "../../memory-space-registry/registry.js";
+import { repositorySaveSystem } from "../../memory-space-registry/repository-save.js";
 import { readStoredMemorySpace } from "../../memory-space-registry/store.js";
 import { foldSourceRef } from "../../search/sources/refs.js";
 import { addableProvider, memoryProvider } from "../registry.js";
+import type { RepositoryFacts } from "../repository-facts.js";
 import { SPACE_LEVEL_LABELS, type SpaceHeld } from "../space-facts.js";
 import {
   savesFromAgents,
@@ -49,6 +51,10 @@ import { requireStoredMemoryAccount } from "./views.js";
 export type ConnectedMemoryView = MemoryAccountFacts & {
   /** The space's registry id, the id every link names it by. */
   id: string;
+  /** A fold space or plain project (`connected`), or a repository space, whose writers file their own notes. */
+  kind: ConnectedMemorySpace["kind"];
+  /** The repository and branch a repository space indexes. */
+  repository?: RepositoryFacts;
   /** Agents can save to it from Player One now (`savesFromAgents`). */
   savesFromAgents: boolean;
   /** Its provider's index record. The memory accounts' calls take this or the registry id. */
@@ -113,7 +119,9 @@ function viewOf(
     return null;
   }
   const facts = provider.added;
-  const accountFacts: MemoryAccountFacts = { runs: facts.runs, bills: facts.bills, takesSaves: facts.takesSaves };
+  // A repository space takes its writers' notes whatever its account's memories take.
+  const takesSaves = facts.takesSaves || space.kind === "repository";
+  const accountFacts: MemoryAccountFacts = { runs: facts.runs, bills: facts.bills, takesSaves };
   const source = registered.find((entry) => entry.id === space.indexSource);
   const doubledBy = source ? twinsOf(source, registered).map((twin) => ({ ...twin, step: stepThatRemoves(twin) })) : [];
   const links = memorySpaceProjects(space.id);
@@ -123,6 +131,8 @@ function viewOf(
   return {
     ...accountFacts,
     id: space.id,
+    kind: space.kind,
+    ...(space.kind === "repository" ? { repository: space.repository } : {}),
     savesFromAgents: savesFromAgents(provider, accountFacts),
     sourceId: space.indexSource,
     ref: card.ref ?? (source ? foldSourceRef(source, registered) : space.indexSource),
@@ -163,7 +173,7 @@ export function listConnectedMemories(): ConnectedMemoryView[] {
 export function requireConnectedMemory(input: unknown): ConnectedMemoryView {
   const space = resolveMemorySpace(input);
   const memory =
-    space?.kind === "connected" ? listConnectedMemories().find((entry) => entry.id === space.id) : undefined;
+    space && space.kind !== "instance" ? listConnectedMemories().find((entry) => entry.id === space.id) : undefined;
   if (memory) {
     return memory;
   }
@@ -273,7 +283,7 @@ export async function connectedSaveMemories(
   }
   const policies = resolveMemorySystemScopePolicies(projectId);
   return listConnectedMemories().flatMap((memory): RouteMemory[] => {
-    const save = memoryProvider(memory.provider).save;
+    const save = repositorySaveSystem(memory) ?? memoryProvider(memory.provider).save;
     const policy = memorySystemScopePolicy(policies, memory.id);
     const writes = (policy.projectLinked && policy.projectWrite) || (policy.global && policy.globalWrite);
     if (!save || !memory.takesSaves || !writes || memory.use === "when-picked") {

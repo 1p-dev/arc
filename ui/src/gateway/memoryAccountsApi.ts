@@ -39,6 +39,9 @@ export type MemorySpacePayer = "you" | "other";
 /** Why a connected memory is used by itself, or that it waits for a pick. */
 export type MemoryUse = "account" | "migrated" | "paid-by-other" | "when-picked";
 
+/** The git repository a Fold Community project indexes, which makes it a repository space; `branch` is null where the server named none the runtime reads. */
+export type MemoryRepository = { owner: string; repo: string; branch: string | null };
+
 /** Another source here that reaches the same space. */
 export type SpaceTwin = {
   sourceId: string;
@@ -87,6 +90,10 @@ export type MemoryProviderChoice = AccountFacts & {
 export type ConnectedMemory = AccountFacts & {
   /** The space's registry id, the id its project links name it by. */
   id: string;
+  /** A fold space or plain project, or a repository space, whose writers file their own notes in its repository. */
+  kind?: "connected" | "repository";
+  /** The repository and branch a repository space indexes. */
+  repository?: MemoryRepository;
   /** Its provider's index record; the memory accounts' calls take this or the registry id. */
   sourceId: string;
   ref: string;
@@ -116,6 +123,8 @@ export type AccountSpace = {
   owner?: string;
   level?: MemorySpaceLevel;
   payer?: MemorySpacePayer;
+  /** The git repository a Fold Community project indexes: connecting it makes a repository space. */
+  repository?: MemoryRepository;
   /** The sources here that reach it already: absent when none does. Each carries the refusal connecting the space would answer with, which names it and the one step that removes it. */
   connectedHere?: Array<SpaceTwin & { refusal: string }>;
 };

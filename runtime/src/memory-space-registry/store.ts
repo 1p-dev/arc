@@ -7,13 +7,20 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { readRepositoryFacts, type RepositoryFacts } from "../memory-providers/repository-facts.js";
 import { readSpaceHeld, type SpaceHeld } from "../memory-providers/space-facts.js";
 import { isMemoryProviderId, type MemoryProviderId } from "../memory-providers/types.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { ACCOUNT_MEMORY_SPACE_KINDS_SQL, MEMORY_SPACE_KINDS, type MemorySpaceKind } from "./kinds.js";
 
-/** Made on the instance, or connected from a memory account. */
-export const MEMORY_SPACE_KINDS = ["instance", "connected"] as const;
-export type MemorySpaceKind = (typeof MEMORY_SPACE_KINDS)[number];
+export {
+  ACCOUNT_MEMORY_SPACE_KINDS,
+  ACCOUNT_MEMORY_SPACE_KINDS_SQL,
+  isAccountMemorySpaceKind,
+  MEMORY_SPACE_KINDS,
+  type AccountMemorySpaceKind,
+  type MemorySpaceKind,
+} from "./kinds.js";
 
 export type StoredMemorySpace = {
   /** The registry id every link names it by. The instance's own: its `memory_id`. */
@@ -36,6 +43,8 @@ export type StoredMemorySpace = {
   indexMade: string | null;
   /** What it holds and what it is called, as last read (`describe.ts`); absent when never described. */
   described?: StoredDescription;
+  /** The git repository a repository space indexes. */
+  repository?: RepositoryFacts;
   createdAt: number;
   updatedAt: number;
 };
@@ -70,6 +79,7 @@ type Row = {
   description?: string | null;
   description_from?: string | null;
   described_at?: number | null;
+  repository_json: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -98,8 +108,24 @@ function describedOf(row: Row): StoredDescription | undefined {
   };
 }
 
+function repositoryOfJson(raw: string | null): RepositoryFacts | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    return readRepositoryFacts(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
 function spaceOf(row: Row): StoredMemorySpace | null {
   if (!isMemoryProviderId(row.provider) || !(MEMORY_SPACE_KINDS as readonly string[]).includes(row.kind)) {
+    return null;
+  }
+  const repository = repositoryOfJson(row.repository_json);
+  // A repository space is one by its facts: a row that lost them is not read as one.
+  if (row.kind === "repository" && !repository) {
     return null;
   }
   const held = heldOfJson(row.held_json);
@@ -116,6 +142,7 @@ function spaceOf(row: Row): StoredMemorySpace | null {
     indexSource: row.index_source,
     indexMade: row.index_made,
     ...(described ? { described } : {}),
+    ...(row.kind === "repository" && repository ? { repository } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -128,11 +155,11 @@ export function listStoredMemorySpaces(): StoredMemorySpace[] {
   return rows.flatMap((row) => spaceOf(row) ?? []);
 }
 
-/** The registry ids of every connected row, live or waiting to be connected again: what a full backup carries. */
+/** The registry ids of every row connected from an account, live or waiting to be connected again: what a full backup carries. */
 export function listStoredConnectedMemorySpaceIds(): string[] {
   return (
     getPlayerOneDb()
-      .prepare(`SELECT id FROM memory_spaces WHERE kind = 'connected' ORDER BY created_at, id`)
+      .prepare(`SELECT id FROM memory_spaces WHERE ${ACCOUNT_MEMORY_SPACE_KINDS_SQL} ORDER BY created_at, id`)
       .all() as Array<{
       id: string;
     }>
@@ -181,12 +208,18 @@ export type ConnectedMemorySpaceWrite = {
   held?: SpaceHeld;
   yes?: "migrated";
   indexSource: string;
+  /** The git repository it indexes: the row is a repository space. */
+  repository?: RepositoryFacts;
 };
 
 /**
  * Records a connected space, or brings the one already held for this provider
  * and space id up to date: what is held now, its title, its account and its
- * index record. A yes the row already has stays. Says whether this call made
+ * index record. A yes the row already has stays, and so does a row's
+ * repository when the call does not know it (its account's listing did not
+ * answer): a repository space is never turned back into a plain connected one.
+ * A connected row whose project is now listed as a repository becomes a
+ * repository space, since its facts were only unread before. Says whether this call made
  * the row, so a connect that is refused after it takes away only what it made,
  * and `before` is the row as it was, for one it changed (`putBackStoredMemorySpace`).
  */
@@ -198,21 +231,46 @@ export function saveConnectedMemorySpace(
   const spaceId = space.spaceId.toLowerCase();
   const existing = findStoredMemorySpace(space.provider, spaceId);
   const held = space.held ? JSON.stringify(space.held) : null;
+  const repository = space.repository ? JSON.stringify(space.repository) : null;
   if (existing) {
     db.prepare(
       `UPDATE memory_spaces
           SET title = ?, account = ?, held_json = COALESCE(?, held_json), yes = COALESCE(?, yes),
-              index_source = ?, updated_at = ?
+              index_source = ?, repository_json = COALESCE(?, repository_json),
+              kind = CASE WHEN ? IS NOT NULL THEN 'repository' ELSE kind END, updated_at = ?
         WHERE id = ?`,
-    ).run(space.title, space.account, held, space.yes ?? null, space.indexSource, now, existing.id);
+    ).run(
+      space.title,
+      space.account,
+      held,
+      space.yes ?? null,
+      space.indexSource,
+      repository,
+      repository,
+      now,
+      existing.id,
+    );
     return { id: existing.id, created: false, before: existing };
   }
   const id = randomUUID();
   db.prepare(
     `INSERT INTO memory_spaces
-       (id, kind, provider, space_id, title, account, held_json, yes, index_source, created_at, updated_at)
-     VALUES (?, 'connected', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, space.provider, spaceId, space.title, space.account, held, space.yes ?? null, space.indexSource, now, now);
+       (id, kind, provider, space_id, title, account, held_json, yes, index_source, repository_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    repository ? "repository" : "connected",
+    space.provider,
+    spaceId,
+    space.title,
+    space.account,
+    held,
+    space.yes ?? null,
+    space.indexSource,
+    repository,
+    now,
+    now,
+  );
   return { id, created: true, before: null };
 }
 
@@ -221,15 +279,18 @@ export function putBackStoredMemorySpace(row: StoredMemorySpace): void {
   getPlayerOneDb()
     .prepare(
       `UPDATE memory_spaces
-          SET title = ?, account = ?, held_json = ?, yes = ?, index_source = ?, updated_at = ?
+          SET kind = ?, title = ?, account = ?, held_json = ?, yes = ?, index_source = ?, repository_json = ?,
+              updated_at = ?
         WHERE id = ?`,
     )
     .run(
+      row.kind,
       row.title,
       row.account,
       row.held ? JSON.stringify(row.held) : null,
       row.yes ?? null,
       row.indexSource,
+      row.repository ? JSON.stringify(row.repository) : null,
       row.updatedAt,
       row.id,
     );

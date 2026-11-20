@@ -139,6 +139,36 @@ export function readNamedOnlyItemIds(projectId: string, itemType: KnowledgeItemT
   return new Set(decided.keys());
 }
 
+/** The project above that sets an item to be searched only when named. */
+export type NamedAbove = { itemId: string; projectId: string; projectName: string };
+
+/**
+ * The items a level above this project sets to be searched only when named,
+ * each with the nearest such level. This project's own setting cannot make
+ * them automatic, since named from any level above holds (`readNamedOnlyItemIds`),
+ * so the Knowledge page names that project where it would offer automatic.
+ */
+export function readNamedAboveItems(projectId: string, itemType: KnowledgeItemType): NamedAbove[] {
+  const ancestors = listProjectAncestors(projectId);
+  if (ancestors.length === 0) {
+    return [];
+  }
+  const settings = readKnowledgeSettings(
+    getPlayerOneDb(),
+    ancestors.map((level) => level.id),
+    itemType,
+  );
+  const found = new Map<string, NamedAbove>();
+  for (const level of ancestors) {
+    for (const [itemId, setting] of settings.get(level.id) ?? []) {
+      if (!found.has(itemId) && setting.searchMode === "named") {
+        found.set(itemId, { itemId, projectId: level.id, projectName: level.name });
+      }
+    }
+  }
+  return [...found.values()];
+}
+
 export function readPassOnOffItemIds(projectId: string, itemType: KnowledgeItemType): Set<string> {
   const db = getPlayerOneDb();
   const settings = readKnowledgeSettings(db, [projectId], itemType).get(projectId);

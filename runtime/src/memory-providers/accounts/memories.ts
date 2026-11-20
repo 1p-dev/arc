@@ -6,6 +6,11 @@
  * path like any space. Its provider keeps a Fold source as its own index
  * record, made through the Fold Sources service, which proves the space with
  * the account's key before anything is saved and holds the vault grant.
+ *
+ * A Fold Community project its account lists with a git repository is a
+ * repository space (section 10, "Three kinds"): the connect reads that from
+ * the listing and records the repository, so the agent tool and the pages,
+ * which all connect through here, make the same kind of the same project.
  */
 
 import { getSource, listSources } from "../../context-sources/service.js";
@@ -25,7 +30,7 @@ import {
 import { deleteLinksForEntity, getGlobalLink } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { VaultRef } from "../../vault/types.js";
-import { heldOf, type SpaceHeld } from "../space-facts.js";
+import { heldOf, type AccountSpace, type SpaceHeld } from "../space-facts.js";
 import {
   alreadyConnectedElsewhere,
   attachPlaces,
@@ -59,19 +64,21 @@ export type ConnectMemoryInput = {
   confirmGlobalWrite?: unknown;
 };
 
-/** What the account holds on the space now, from its provider's listing. A
- *  listing that fails leaves it unsaid: the connect's own probe of the space
- *  then refuses with the provider's reason. */
-async function spaceHeld(account: StoredMemoryAccount, space: string): Promise<SpaceHeld | undefined> {
-  if (!requireAddableProvider(account.provider).spaces.reportsHeld) {
-    return undefined;
-  }
+/** The space as its provider lists it now. A listing that fails leaves it
+ *  unsaid: the connect's own probe of the space then refuses with the
+ *  provider's reason, and a repository space it could not read connects as a
+ *  plain one until it is connected again. */
+async function listedSpace(account: StoredMemoryAccount, space: string): Promise<AccountSpace | undefined> {
   const listed = await listAccountServerSpaces(account.id, account).catch(() => []);
-  const found = listed.find((entry) => entry.id.toLowerCase() === space.toLowerCase());
-  if (!found) {
+  return listed.find((entry) => entry.id.toLowerCase() === space.toLowerCase());
+}
+
+/** What the account holds on the space, where its provider's listing says. */
+function spaceHeld(account: StoredMemoryAccount, listed: AccountSpace | undefined): SpaceHeld | undefined {
+  if (!listed || !requireAddableProvider(account.provider).spaces.reportsHeld) {
     return undefined;
   }
-  const held = heldOf(found);
+  const held = heldOf(listed);
   return Object.keys(held).length > 0 ? held : undefined;
 }
 
@@ -93,7 +100,8 @@ function ownCall(accountId: string) {
  * here some other way, at any address, is refused with the step that clears it.
  */
 export async function connectMemory(input: ConnectMemoryInput): Promise<ConnectedMemoryView> {
-  const { account, provider, space, typed, places, namesNoPlaces, title, held } = await connectChecks(input);
+  const { account, provider, space, typed, places, namesNoPlaces, title, held, repository } =
+    await connectChecks(input);
   const service = await foldSources();
   // What this call makes is all a refusal after it takes away: a source that
   // was already someone's stays as it was.
@@ -127,7 +135,7 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
     const placesNow =
       proved?.id === typed?.id
         ? places
-        : cleanPlaces(account, input, places.projects, namesNoPlaces ? placesOf(proved) : undefined);
+        : cleanPlaces(input, places.projects, namesNoPlaces ? placesOf(proved) : undefined);
     // Connecting again keeps what the connection already said: the migration's
     // yes, and what was held when the listing says nothing now.
     saved = saveConnectedMemorySpace({
@@ -136,6 +144,7 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
       title,
       account: account.id,
       ...(held ? { held } : {}),
+      ...(repository ? { repository } : {}),
       indexSource: sourceId,
     });
     attachPlaces(saved.id, placesNow, input.confirmGlobalWrite === true);
@@ -187,12 +196,7 @@ async function connectChecks(input: ConnectMemoryInput) {
   }
   const namesNoPlaces = input.projects === undefined && input.everyProject === undefined;
   // Checked before anything is asked of the provider.
-  const places = cleanPlaces(
-    account,
-    input,
-    cleanProjects(input.projects),
-    namesNoPlaces ? placesOf(typed) : undefined,
-  );
+  const places = cleanPlaces(input, cleanProjects(input.projects), namesNoPlaces ? placesOf(typed) : undefined);
   // Connected once: whatever else reaches this space here, at any address, is
   // named with the step that clears it, and nothing is taken over. The row's
   // own index record is that memory, not another way to it.
@@ -212,7 +216,10 @@ async function connectChecks(input: ConnectMemoryInput) {
     throw everyProjectRefused;
   }
   const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : (typed?.title ?? space);
-  const held = await spaceHeld(account, space);
+  const listed = await listedSpace(account, space);
+  const held = spaceHeld(account, listed);
+  // A row already a repository space stays one when the listing says nothing now.
+  const repository = listed?.repository ?? typed?.repository;
   // The provider's access refuses this, not Player One's: the cap says which layer and what would change it.
   const wantsManage =
     places.linkPolicy === "manage" ||
@@ -221,12 +228,12 @@ async function connectChecks(input: ConnectMemoryInput) {
       (memorySpaceProjects(typed.id).some((link) => link.linkPolicy === "manage") ||
         getGlobalLink("memory", typed.id)?.access === "manage"));
   const capRefused = wantsManage
-    ? manageRefusal({ kind: "connected", id: typed?.id ?? "", provider: provider.id, held })
+    ? manageRefusal({ kind: repository ? "repository" : "connected", id: typed?.id ?? "", provider: provider.id, held })
     : null;
   if (capRefused) {
     throw capRefused;
   }
-  return { account, provider, space, typed, places, namesNoPlaces, title, held };
+  return { account, provider, space, typed, places, namesNoPlaces, title, held, repository };
 }
 
 /** A memory connected again from another address keeps one index record: the old one goes once the new one holds. */
@@ -269,12 +276,12 @@ export async function updateMemoryConnection(input: {
   inheritedAccess?: unknown;
 }): Promise<ConnectedMemoryView> {
   const current = requireConnectedMemory(input.source);
-  const account = requireStoredMemoryAccount(current.account.id);
+  // Its account is still here: a memory whose account went is connected again, not changed.
+  requireStoredMemoryAccount(current.account.id);
   const setting = knowledgeSettingOf(input);
   const changesPlaces = input.projects !== undefined || input.everyProject !== undefined || input.access !== undefined;
   if (changesPlaces || !setting) {
     const places = cleanPlaces(
-      account,
       {
         everyProject: input.everyProject === undefined ? current.everyProject : input.everyProject,
         // No access named: each link keeps its own.

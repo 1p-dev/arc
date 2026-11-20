@@ -1,4 +1,4 @@
-import type { ContextConnectionSearchMode } from "@/gateway/contextConnectionsApi";
+import type { ContextConnectionSearchMode, ContextConnectionSearchModeFrom } from "@/gateway/contextConnectionsApi";
 
 /**
  * The words for a Knowledge row's search setting
@@ -11,8 +11,9 @@ import type { ContextConnectionSearchMode } from "@/gateway/contextConnectionsAp
 export type SearchModeOption = {
   value: ContextConnectionSearchMode;
   label: string;
-  /** Under the option: what it means for the project's searches. */
+  /** Under the option: what it means for the project's searches, or why it cannot be chosen. */
   description: string;
+  disabled: boolean;
 };
 
 export function searchModeLabel(mode: ContextConnectionSearchMode): string {
@@ -21,14 +22,23 @@ export function searchModeLabel(mode: ContextConnectionSearchMode): string {
 
 /**
  * The two choices. Named on a project holds for the projects below it too, so
- * a project with sub-projects says so.
+ * a project with sub-projects says so. Where a project above set it named,
+ * this project cannot make it automatic, so that choice stays in the list,
+ * disabled, naming the project, as the access control does for its limit.
  */
-export function searchModeOptions(hasSubProjects: boolean): SearchModeOption[] {
+export function searchModeOptions(
+  hasSubProjects: boolean,
+  from?: { searchModeFrom?: ContextConnectionSearchModeFrom; projectName: string },
+): SearchModeOption[] {
+  const above = from?.searchModeFrom;
   return [
     {
       value: "auto",
       label: searchModeLabel("auto"),
-      description: "Every search agents run in this project looks here.",
+      description: above
+        ? `${above.projectName} searches this only when asked for, so ${from.projectName} does too.`
+        : "Every search agents run in this project looks here.",
+      disabled: above !== undefined,
     },
     {
       value: "named",
@@ -36,6 +46,7 @@ export function searchModeOptions(hasSubProjects: boolean): SearchModeOption[] {
       description: `Agents search it only when they ask for it by name. What they can do with it stays the same.${
         hasSubProjects ? " Projects below this one do the same." : ""
       }`,
+      disabled: false,
     },
   ];
 }

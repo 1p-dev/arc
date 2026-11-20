@@ -1,7 +1,14 @@
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { AccountSpace, MemoryAccess, MemoryAccount, MemorySpaceLevel } from "@/gateway/memoryAccountsApi";
-import { MEMORY_ACCESS_WORDS, memoryAccessLine, memoryPayerLine } from "@/lib/memory-providers";
+import {
+  MEMORY_ACCESS_WORDS,
+  REPOSITORY_SEARCH_LINE,
+  memoryAccessLine,
+  memoryPayerLine,
+  repositoryBranchWords,
+  repositoryName,
+} from "@/lib/memory-providers";
 import { spaceLevelWords, updateReason } from "@/lib/memory-space-level";
 import { cn } from "@/lib/utils";
 
@@ -12,7 +19,8 @@ export type ChoosingAccount = Pick<MemoryAccount, "takesSaves" | "savesFromAgent
  * One account space as a person chooses it, in the Connect a memory sheet and the
  * Add an account dialog's spaces step: its title, its summary, and under them
  * who owns it, the level this instance holds and, for an account that bills,
- * who pays.
+ * who pays. A project that indexes a git repository says which, and that it
+ * connects as a repository space searched only when asked for.
  */
 export function SpaceDescription({ space, billable }: { space: AccountSpace; billable: boolean }) {
   const level = spaceLevelWords(space);
@@ -29,6 +37,12 @@ export function SpaceDescription({ space, billable }: { space: AccountSpace; bil
         <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{space.summary}</span>
       ) : null}
       <span className="mt-0.5 block text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{facts.join(" · ")}</span>
+      {space.repository ? (
+        <span className="mt-0.5 block text-[11px] text-muted-foreground [overflow-wrap:anywhere]" data-space-repository>
+          Repository {repositoryName(space.repository)} on {repositoryBranchWords(space.repository)}.{" "}
+          {REPOSITORY_SEARCH_LINE}
+        </span>
+      ) : null}
     </span>
   );
 }

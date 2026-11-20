@@ -17,7 +17,8 @@
  * and `manage` in every project needs explicit confirmation, because every
  * agent can then save to it. A caller names a space by its registry id, or in
  * an older form the registry accepts (`resolveMemorySpace`); every link written
- * names it by its registry id.
+ * names it by its registry id. A repository space's new links are searched
+ * only when named, by default (`repository-search.ts`).
  */
 
 import {
@@ -34,6 +35,7 @@ import { requireWithinCap, type MemorySpaceAccess } from "./access-cap.js";
 import { connectAgainStep } from "./connect-again.js";
 import { MemorySpaceRefusal, quotedInput } from "./refusal.js";
 import { listConnectAgainMemorySpaces, resolveMemorySpace, type MemorySpace } from "./registry.js";
+import { searchRepositoryOnlyWhenNamed, topLevelProjectIds } from "./repository-search.js";
 
 /** The access a link gives: the vocabulary the tools and pages speak. */
 export type MemoryLinkPolicy = MemorySpaceAccess;
@@ -105,7 +107,11 @@ export function setProjectMemoryAccess(input: {
   const access = requireLinkPolicy(input.linkPolicy);
   requireWithinCap(space, access);
   requireProject(input.projectId);
+  const isNew = !listMemoryProjectConnections(space.id).some((link) => link.projectId === input.projectId);
   setProjectMemoryConnection({ projectId: input.projectId, memoryId: space.id, access: storeAccess(access) });
+  if (isNew) {
+    searchRepositoryOnlyWhenNamed(space, [input.projectId]);
+  }
 }
 
 /** Takes the space out of one project. True when a link went. */
@@ -156,6 +162,10 @@ export function setMemorySpaceProjects(input: {
   for (const link of current.filter((entry) => !wanted.includes(entry.projectId))) {
     deleteProjectMemoryConnection(link.projectId, space.id);
   }
+  searchRepositoryOnlyWhenNamed(
+    space,
+    wanted.filter((projectId) => !current.some((link) => link.projectId === projectId)),
+  );
 }
 
 export function getGlobalMemoryAccess(memoryId: string): { enabled: boolean; linkPolicy: MemoryLinkPolicy } {
@@ -225,6 +235,10 @@ export function setGlobalMemoryAccess(input: EveryProjectInput): { enabled: bool
     deleteGlobalMemoryConnection(space.id);
     return { enabled: false, linkPolicy: "use" };
   }
+  const isNew = getGlobalMemoryConnection(space.id) === null;
   const connection = setGlobalMemoryConnection({ memoryId: space.id, access: storeAccess(access) });
+  if (isNew) {
+    searchRepositoryOnlyWhenNamed(space, space.kind === "repository" ? topLevelProjectIds() : []);
+  }
   return { enabled: true, linkPolicy: accessOf(connection.access) };
 }

@@ -16,6 +16,7 @@ import {
   type MemoryAccount,
 } from "@/gateway/memoryAccountsApi";
 import { billingCanCost } from "@/lib/billingPhrase";
+import { spaceSaveFacts } from "@/lib/memory-providers";
 import { updateReason } from "@/lib/memory-space-level";
 import { AccessChoices, SpaceDescription } from "./space-choice";
 import { cn } from "@/lib/utils";
@@ -107,8 +108,11 @@ function ConnectMemoryForm({
   }, [account.id, memory]);
 
   // Use and update is open only at the level the picked space is held at; picking a space that closes it falls back to Use.
-  const level = spaces?.find((entry) => entry.id === space)?.level ?? memory?.held?.level;
-  const effectiveAccess: MemoryAccess = updateReason(account, level) ? "use" : access;
+  const picked = spaces?.find((entry) => entry.id === space);
+  const level = picked?.level ?? memory?.held?.level;
+  // A repository space takes its writers' notes whatever the account's memories take.
+  const saves = spaceSaveFacts(account, picked ?? memory);
+  const effectiveAccess: MemoryAccess = updateReason(saves, level) ? "use" : access;
   const ready = Boolean(space) && (everyProject || chosen.length > 0) && !busy;
   const submit = async () => {
     setBusy(true);
@@ -204,7 +208,7 @@ function ConnectMemoryForm({
         <AccessChoices
           value={effectiveAccess}
           onChange={setAccess}
-          account={account}
+          account={saves}
           level={level}
         />
       </fieldset>

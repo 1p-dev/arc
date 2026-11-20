@@ -17,6 +17,7 @@ import {
   type SpaceTwin,
 } from "@/gateway/memoryAccountsApi";
 import { billingCanCost } from "@/lib/billingPhrase";
+import { spaceSaveFacts } from "@/lib/memory-providers";
 import { cn } from "@/lib/utils";
 import { ProjectChoices } from "./ConnectMemorySheet";
 import { AccessChoices, SpaceDescription } from "./space-choice";
@@ -182,7 +183,7 @@ export function MemorySpacesStep({
                           name={`access-${space.id}`}
                           value={pick.access}
                           onChange={(next) => change(space.id, { access: next })}
-                          account={account}
+                          account={spaceSaveFacts(account, space)}
                           level={space.level}
                         />
                       </fieldset>
