@@ -11,6 +11,8 @@ Four tools put something in front of the operator, and they are not interchangea
 | A process that keeps running | `hosting` action `host-app` | Registers a supervised child process, optionally with a stable public address |
 | An address that already answers | `preview_url` | Opens it in the pane and hosts nothing |
 
+Arc apps, small web apps the operator places as a Page, a Side panel or a Dashboard tile, are a different thing from `host-app`'s managed apps: see [Arc apps](apps.md).
+
 `preview_url` probes the target first for `X-Frame-Options` and a restrictive `frame-ancestors` directive, because a browser blocks those embeds with no error the operator can act on. The assistant drives all four, which is why a site appears beside the conversation without anyone visiting a page.
 
 ## One route, no new ingress

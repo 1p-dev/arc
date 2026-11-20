@@ -210,6 +210,7 @@ Knowing the UI lets you give the user useful next-step pointers:
 - `player-one-orchestration` — jobs and how the job detail page maps to the model
 - `player-one-workspaces` — workspace pages + showing files in tabs
 - `panels` — the tabs beside the chat
+- `ui-apps` — Arc apps: small web apps an agent writes, placed as a Page, a Side panel or a Dashboard tile
 - `player-one-flows` — the Flows pages (list, a flow's page, runs) + visualiser detail
 - `player-one-models-auth` — providers and model settings
 - `player-one-memory-search` — where the search box pulls its results from
