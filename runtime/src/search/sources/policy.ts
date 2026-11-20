@@ -31,7 +31,7 @@ import {
 import type { FoldRootLocation } from "../context-search-shared.js";
 import { unreachableSourcesNote } from "../context-search-sources.js";
 import { sourceIdsForCall } from "./named.js";
-import { operatorCandidates } from "./operator-reach.js";
+import { operatorReach } from "./operator-reach.js";
 import { foldSourceRefs } from "./refs.js";
 import { withSpaceRefs } from "./space-refs.js";
 import type { ContextSearchCallerPolicy, FanOutQuery } from "./types.js";
@@ -58,6 +58,11 @@ export type PolicySources = {
    *  named, left out of this automatic call, each by the name `sources` takes.
    *  Empty when the call named its sources. */
   namedOnly?: string[];
+  /** The memory spaces an operator search that names none cannot ask (no
+   *  search index here, waiting to be connected again), each group one
+   *  `names (reason: step)` entry (`operator-reach.ts`). Empty when the call
+   *  named its sources, which refuses a named space with no index. */
+  unsearchable?: string[];
   /** The searched sources a paying account serves because the call named them. */
   pickedSourceIds: ReadonlySet<string>;
   /** Where each searched Fold source's files are (`foldRootLocations`). */
@@ -136,6 +141,7 @@ export function resolvePolicySources(
   // bypasses project/global policy, primary ownership or legacy direct grants.
   let dynamicSourceIds: string[];
   let namedOnlySourceIds: string[] = [];
+  let unsearchable: string[] = [];
   let ignoredSourceIds: string[] = [];
   let sourceNote: string | undefined;
   let pinned = !!named && named.length > 0;
@@ -157,9 +163,10 @@ export function resolvePolicySources(
     }
     dynamicSourceIds = [callerPolicy.sourceId];
   } else if (callerPolicy.kind === "operator") {
-    const candidates = operatorCandidates(callerPolicy.kinds, registeredSources, {
+    const operator = operatorReach(callerPolicy.kinds, registeredSources, {
       instanceOnly: callerPolicy.instanceOnly === true,
     });
+    const candidates = operator.candidates;
     const reach = candidates.map((candidate) => candidate.sourceId);
     const reachable = new Set(reach);
     // A repository space waits for a call to name it, and is listed as such.
@@ -168,6 +175,7 @@ export function resolvePolicySources(
     const order = (callerPolicy.order ?? []).filter((id) => reachable.has(id));
     dynamicSourceIds = [...new Set([...order, ...reach])].filter((id) => !namedOnly.has(id));
     namedOnlySourceIds = named ? [] : [...namedOnly];
+    unsearchable = named ? [] : operator.unsearchable;
     if (named) {
       dynamicSourceIds = named.filter((id) => reachable.has(id));
       ignoredSourceIds = named.filter((id) => !reachable.has(id));
@@ -271,6 +279,7 @@ export function resolvePolicySources(
     unusableSourceIds,
     waitingForPick: waitingForPick.map(shownAs),
     namedOnly: namedOnlySourceIds.filter((id) => !ownFoldIds.has(id)).map(shownAs),
+    ...(unsearchable.length > 0 ? { unsearchable } : {}),
     pickedSourceIds: picked,
     foldRoots,
     ignoredSourceIds,

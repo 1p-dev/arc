@@ -112,6 +112,9 @@ export const memorySearchHandlers: GatewayRequestHandlers = {
         ok: true,
         ...(hitsOnly ? {} : { text: result.text }),
         ...(result.hits ? { hits: result.hits } : {}),
+        // The text says what was not searched; the hits alone say it here, so
+        // an empty list never reads as "matched nothing" when nothing was asked.
+        ...(hitsOnly && result.notSearched ? { not_searched: result.notSearched } : {}),
         ...(await indexedRootOfOne(args.sources)),
       });
     } catch (err) {

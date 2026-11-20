@@ -26,7 +26,12 @@ import {
   orderAndCapFoldResults,
   orderAndCapForgeTemplateResults,
 } from "./context-search-rank.js";
-import { classifyContextSearchCall, handleRankedSearch, RAW_BRIEF_NOTE } from "./context-search-ranked.js";
+import {
+  classifyContextSearchCall,
+  handleRankedSearch,
+  notSearchedNote,
+  RAW_BRIEF_NOTE,
+} from "./context-search-ranked.js";
 import { handleFoldRead } from "./context-search-read.js";
 /**
  * The project scope and source policy live beside this file
@@ -435,14 +440,16 @@ export async function handleSearch(
  *  gave no answer: never asked (refused, not a Fold source, past the source
  *  ceiling, no natural-language query) or failed in every query bucket. The
  *  text says the same in prose; this is for a caller that keeps only the hits
- *  and must still tell "matched nothing" from "did not answer" (#676). */
+ *  and must still tell "matched nothing" from "did not answer" (#676).
+ *  `notSearched` is the same in one line, naming every source and memory
+ *  space the call did not search and why, for a caller that shows no text. */
 export async function handleSearchWithHits(
   agentId: string,
   params: ContextSearchParams,
   workspaceDir?: string,
   projectId?: string,
   callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
-): Promise<{ text: string; hits: ContextSearchHit[]; unsearchedSourceIds: string[] }> {
+): Promise<{ text: string; hits: ContextSearchHit[]; unsearchedSourceIds: string[]; notSearched: string | null }> {
   // Two-query mode: when query2 is set, per-provider defaults halve so total
   // output stays roughly comparable to single-query mode. User-supplied
   // provider caps always win.
@@ -488,7 +495,7 @@ export async function handleSearchWithHits(
     callerPolicy,
   );
   if (fan.kind === "refused") {
-    return { text: fan.text, hits: [], unsearchedSourceIds: fan.unsearchedSourceIds };
+    return { text: fan.text, hits: [], unsearchedSourceIds: fan.unsearchedSourceIds, notSearched: fan.text };
   }
   const {
     buckets,
@@ -628,5 +635,10 @@ export async function handleSearchWithHits(
   const unsearchedSourceIds = [
     ...new Set([...fan.ignoredSourceIds, ...unusableSourceIds, ...trimmedSources, ...unasked, ...failedFoldSourceIds]),
   ];
-  return { text, hits: collectHits(results, hasQuery2), unsearchedSourceIds };
+  return {
+    text,
+    hits: collectHits(results, hasQuery2),
+    unsearchedSourceIds,
+    notSearched: notSearchedNote({ buckets, skipped, trimmedSources, sourceRefs: fan.sourceRefs }),
+  };
 }

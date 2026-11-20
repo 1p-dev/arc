@@ -23,6 +23,11 @@ import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { listSources, type ContextSource } from "../context-sources/service.js";
 import { listMemorySpaces } from "../memory-space-registry/registry.js";
 import { resolveMemorySpaceRef } from "../memory-space-registry/resolve-ref.js";
+import {
+  attachSearchIndexStep,
+  CONNECT_AGAIN_FOR_SEARCH_STEP,
+  stepSentence,
+} from "../memory-space-registry/search-index-step.js";
 import { memorySpaceSources } from "../memory-space-registry/space-sources.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { PUBLIC_CHATS_PARAM } from "../sessions/public-chat-param.js";
@@ -98,7 +103,12 @@ export type OperatorHit = ContextSearchHit & {
   space: string;
 };
 
-export type HarnessSearchResult = { text: string; hits?: OperatorHit[] };
+export type HarnessSearchResult = {
+  text: string;
+  hits?: OperatorHit[];
+  /** With the hits: every source and memory space not searched, and why, in one line; absent when all were. */
+  notSearched?: string;
+};
 
 /** The agent tool's answer as text: a string on every pointer-only path, and its text part otherwise. */
 function textOf(answer: unknown): string {
@@ -150,11 +160,9 @@ function refuseUnindexed(names: readonly string[], registered: ContextSource[]):
       const space = resolved.target.space;
       throw new HarnessSearchRefusal(
         "memory_space_not_indexed",
-        `${JSON.stringify(name.slice(0, 200))} names ${space.kind === "instance" ? space.slug : space.title}, which has no search index here, so nothing was searched. ${
-          space.kind === "instance"
-            ? "Attach one on its Memories page (Connect search), or with memory_system_attach_fold."
-            : "Connect it again from its account on the Memories page."
-        }`,
+        `${JSON.stringify(name.slice(0, 200))} names ${space.kind === "instance" ? space.slug : space.title}, which has no search index here, so nothing was searched. ${stepSentence(
+          space.kind === "instance" ? attachSearchIndexStep(space.slug) : CONNECT_AGAIN_FOR_SEARCH_STEP,
+        )}`,
       );
     }
   }
@@ -209,9 +217,15 @@ async function runOperatorSearch(
     ...(instanceOnly ? { instanceOnly } : {}),
   };
   if (params.raw === true) {
-    const { text, hits } = await handleSearchWithHits(DEFAULT_AGENT_ID, params, undefined, undefined, callerPolicy);
+    const { text, hits, notSearched } = await handleSearchWithHits(
+      DEFAULT_AGENT_ID,
+      params,
+      undefined,
+      undefined,
+      callerPolicy,
+    );
     const refs = spaceRefsBySlug(registered);
-    return { text, hits: hits.map((hit) => operatorHit(hit, refs)) };
+    return { text, hits: hits.map((hit) => operatorHit(hit, refs)), ...(notSearched ? { notSearched } : {}) };
   }
   const tool = createContextSearchTool(DEFAULT_AGENT_ID, undefined, undefined, {
     config: loadConfig(),
