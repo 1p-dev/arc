@@ -94,6 +94,7 @@ import {
 import { NotPassedOnChip, PassOnMenu } from "./knowledge/PassOnMenu";
 import { usePassOnReceivers } from "./knowledge/pass-on";
 import { RemovedInheritedLine } from "./knowledge/RemovedInheritedLine";
+import { SearchModeSelect } from "./knowledge/SearchModeSelect";
 import {
   type InheritanceActions,
   useInheritanceActions,
@@ -722,8 +723,13 @@ function ConnectionPicker({
                           ) : null}
                         </span>
                       </label>
-                      {directPolicy || fromAbove || knowledgeItem?.passOn !== undefined ? (
-                        <div className="flex items-center gap-1 px-3 pb-2 sm:px-4 sm:pb-0 sm:pl-0">
+                      {directPolicy ||
+                      fromAbove ||
+                      knowledgeItem?.passOn !== undefined ||
+                      knowledgeItem?.searchMode !== undefined ? (
+                        // On a phone the two selects take a line each when they
+                        // do not fit side by side; from sm up they sit in a row.
+                        <div className="flex flex-wrap items-center gap-1 px-3 pb-2 sm:flex-nowrap sm:px-4 sm:pb-0 sm:pl-0">
                           {(item.entityType === "memory" || item.entityType === "workspace") &&
                           directPolicy ? (
                             <>
@@ -738,7 +744,7 @@ function ConnectionPicker({
                                 }
                               >
                                 <SelectTrigger
-                                  className="h-11 min-w-0 flex-1 text-xs sm:h-8 sm:w-40 sm:flex-none"
+                                  className="h-11 min-w-0 flex-1 basis-36 text-xs sm:h-8 sm:w-40 sm:flex-none sm:basis-auto"
                                   aria-label={`How agents use ${item.name}`}
                                 >
                                   <SelectValue />
@@ -770,6 +776,17 @@ function ConnectionPicker({
                               projectName={projectName}
                               updating={inheritance.updatingIds.has(item.id)}
                               onChange={(access) => inheritance.setAccess(knowledgeItem, access)}
+                            />
+                          ) : null}
+                          {knowledgeItem?.searchMode !== undefined ? (
+                            // Shown exactly where the runtime reports a search
+                            // setting: every row the project reaches.
+                            <SearchModeSelect
+                              itemName={item.name}
+                              searchMode={knowledgeItem.searchMode}
+                              hasSubProjects={passOnReceivers.length > 0}
+                              updating={inheritance.updatingIds.has(item.id)}
+                              onChange={(mode) => inheritance.setSearchMode(knowledgeItem, mode)}
                             />
                           ) : null}
                           {knowledgeItem?.passOn !== undefined ? (

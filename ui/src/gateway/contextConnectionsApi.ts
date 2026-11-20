@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { AgentExecutionKind } from "@/lib/agentExecutionKind";
 import {
+  type InfiniteData,
+  type QueryClient,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -62,6 +64,13 @@ export type ContextConnectionFromProject = {
   setting: "use" | "none" | null;
 };
 
+/**
+ * How this project's searches use a connected item: `auto`, in every
+ * `context_search`, or `named`, only when a call names it. Named on this
+ * project or on any level above it makes it named here.
+ */
+export type ContextConnectionSearchMode = "auto" | "named";
+
 /** The parent-side and child-side fields a knowledge row carries. */
 type ContextConnectionKnowledgeFields = {
   membership: ContextConnectionKnowledgeMembership;
@@ -69,6 +78,8 @@ type ContextConnectionKnowledgeFields = {
   fromProject?: ContextConnectionFromProject;
   /** Present only on a project with sub-projects: whether it passes the item on. */
   passOn?: boolean;
+  /** Present only on a row the project reaches; absent where the runtime takes no search setting. */
+  searchMode?: ContextConnectionSearchMode;
 };
 
 export type ContextConnectionAgentItem = {
@@ -294,7 +305,7 @@ export type ContextConnectionsBulkUpdateRequest = {
   confirmSandboxTargets?: boolean;
 };
 
-/** One project's pass-on switch, or its own access to an item it inherits. */
+/** One project's pass-on switch, its own access to an item it inherits, or how its searches use an item. */
 export type ContextConnectionsInheritanceUpdateRequest = {
   project: string;
   itemType: "memory" | "workspace" | "source";
@@ -302,6 +313,8 @@ export type ContextConnectionsInheritanceUpdateRequest = {
   passOn?: boolean;
   /** `manage` follows the level above; the runtime refuses it above the ceiling. */
   access?: ContextConnectionInheritedAccess;
+  /** The runtime refuses it on an item the project does not reach. */
+  searchMode?: ContextConnectionSearchMode;
 };
 
 export type ContextConnectionsInheritanceUpdateResponse = {
@@ -310,6 +323,8 @@ export type ContextConnectionsInheritanceUpdateResponse = {
   itemType: "memory" | "workspace" | "source";
   itemId: string;
   passOn: boolean;
+  /** What this project itself now sets; a level above may still make the item named here. */
+  searchMode: ContextConnectionSearchMode;
   /** The inherited access after the change; null when the item does not reach the project from above. */
   access: ContextConnectionInheritedAccess | null;
   /** The project and every project below it. */
@@ -544,6 +559,30 @@ export function useKnowledgeInheritanceMutation(project: string) {
         ),
       ),
   });
+}
+
+/**
+ * The row the page's lists on screen now hold for one item. A write through
+ * `useKnowledgeInheritanceMutation` settles only after those lists have read
+ * the project again, so after it this is what the runtime reads back.
+ */
+export function shownKnowledgeRow(
+  queryClient: QueryClient,
+  project: string,
+  item: { entityType: ContextConnectionInspectItem["entityType"]; id: string },
+): ContextConnectionInspectItem | undefined {
+  const queries = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: contextConnectionsKeys.project(project), type: "active" });
+  for (const query of queries) {
+    if (query.queryKey[2] !== "inspect") continue;
+    const data = query.state.data as InfiniteData<ContextConnectionsInspectResponse> | undefined;
+    for (const page of data?.pages ?? []) {
+      const row = page.items.find((candidate) => candidate.entityType === item.entityType && candidate.id === item.id);
+      if (row) return row;
+    }
+  }
+  return undefined;
 }
 
 /**

@@ -45,7 +45,7 @@ export function InheritedAccessSelect({
         onValueChange={(value) => onChange(value as ContextConnectionInheritedAccess)}
       >
         <SelectTrigger
-          className="h-11 min-w-0 flex-1 text-xs sm:h-8 sm:w-40 sm:flex-none"
+          className="h-11 min-w-0 flex-1 basis-36 text-xs sm:h-8 sm:w-40 sm:flex-none sm:basis-auto"
           aria-label={`How agents use ${itemName}`}
         >
           <SelectValue>{current?.label}</SelectValue>
