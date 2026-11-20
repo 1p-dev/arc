@@ -48,7 +48,7 @@ The layout, in the next message
 - [ ] Otherwise the divisions, their managers and the specialists, with a rough size, as choices
 - [ ] The repos and memory spaces, as few as serve, each said as what it gives them, and which code repositories Fold indexes
 - [ ] Which project it belongs in: its own for a separate domain, asked before making one, or an existing one; this chat moved there before building, since pins, journal reads and moves keep to one project
-- [ ] Who fills each position: the agents that could fit, with your recommendation, never one agent to confirm; each distinct role an agent of its own, since an agent's memory is about its role
+- [ ] Who fills each position: the agents that could fit, with your recommendation, never one agent to confirm; each distinct role an agent of its own, and each division big enough to need one a manager of its own, its coders new agents of its own too, since an agent's memory is about its role and the work it does
 - [ ] The management chat's directive shown beside that question, marked agreed only once they answer
 - [ ] What they keep for themselves, by kind of change: ask first, tell me after, or just do it within limits
 - [ ] Confirmed before anything is built
@@ -72,7 +72,7 @@ Building
 - [ ] Each arc-repo a repository of its own, `git init` where there is no remote, checked with `git -C <arc>/arc-repos/<name> rev-parse --show-toplevel`; one that serves a code repository is best named after it with `-arc` on the end, as `nameofrepo` and `nameofrepo-arc`, so a list of repositories shows the two side by side, and one that already has a name keeps it
 - [ ] Each arc-repo given its README, `AGENTS.md` and `CLAUDE.md` when it is made (`arc-record`), so whoever opens it from outside the arc knows what it is and how to ask
 - [ ] Each division's folder primed (`arc-record`): its README, goal, roles, a record keeper among its positions, its filing rules where it files in a way of its own, each position's directive naming the memory spaces it saves to and searches, and the plan as the interview left it; each memory space agreed made on the main agent (`memory_system_create`), its README and summary saying what it holds and for whom, since search and `save_memory` choose a space by them, and checked: `memory_system_get` shows it bound, and its first note is found by a search
-- [ ] Agents that had to be designed created, each with a memory and an avatar of its own (`avatar-pool`), the record-keeper agent among them, since every division starts one
+- [ ] Agents that had to be designed created, each with a creative name, a memory and a good avatar of its own (`avatar-pool`), the record-keeper agent among them, since every division starts one; a shortlist of faces shown to the operator first, and the names asked, where they want a say in how their team looks
 - [ ] The operator's standing word in `managers.md` and `workers.md`, each absent or very short: their tone, what they keep, and the model plan
 - [ ] `ARC.md`: the repos, the arc's memory space, each division's line, the ombudsman's label, and how the arc reaches them; where colleagues work on it, the name the arc's team goes by
 
