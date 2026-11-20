@@ -219,14 +219,6 @@ export function connectedIndexSourceIds(stored: readonly StoredMemorySpace[] = l
   );
 }
 
-/** The connected space whose provider keeps its index in this Fold source, if any. */
-export function connectedSpaceOfSource(
-  sourceId: string,
-  spaces: readonly ConnectedMemorySpace[] = listConnectedMemorySpaces(),
-): ConnectedMemorySpace | null {
-  return spaces.find((space) => space.indexSource === sourceId) ?? null;
-}
-
 /** The registry id of one of the instance's own spaces, by its slug. */
 export function instanceMemorySpaceId(slug: string): string | null {
   return listMemorySystems().find((system) => system.slug === slug)?.memory_id ?? null;
