@@ -70,10 +70,13 @@ export function classifyMarkdownLink(baseDir: string, rawHref: string): Resolved
   // protocol-relative `//host` links are left to the browser untouched.
   if (SCHEME_RE.test(href) || href.startsWith("//")) return { kind: "external", href };
 
-  // Split off a trailing fragment so `./other.md#section` keeps its anchor.
+  // Split off a trailing fragment so `./other.md#section` keeps its anchor, and a query (`otto.webp?v=2`, a page's
+  // cache-buster), which is no part of the file's name: the file is what comes before it.
   const hashIdx = href.indexOf("#");
-  const pathRaw = hashIdx === -1 ? href : href.slice(0, hashIdx);
+  const beforeHash = hashIdx === -1 ? href : href.slice(0, hashIdx);
   const hash = hashIdx === -1 ? "" : href.slice(hashIdx);
+  const queryIdx = beforeHash.indexOf("?");
+  const pathRaw = queryIdx === -1 ? beforeHash : beforeHash.slice(0, queryIdx);
 
   // A leading slash is workspace-root-relative; everything else resolves
   // against the previewed file's directory.

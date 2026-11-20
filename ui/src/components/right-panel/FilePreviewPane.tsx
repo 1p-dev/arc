@@ -38,7 +38,12 @@ import { workspaceLinkKind } from "@/lib/workspace-link-kind";
 import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
-import { buildPreviewRefreshUrl, shouldReloadFilePreview, shouldReloadHtmlFilePreview } from "./preview-utils";
+import {
+  buildPreviewRefreshUrl,
+  htmlAssetsMayHaveChanged,
+  shouldReloadFilePreview,
+  shouldReloadHtmlFilePreview,
+} from "./preview-utils";
 import { FileTabEditor, type FileTabEditorMode } from "./FileTabEditor";
 import { useFileExportActions } from "./useFileExportActions";
 import LineHighlightView from "@/components/workspace/LineHighlightView";
@@ -96,6 +101,7 @@ interface FilePreviewPaneProps {
 const EVENT_DEBOUNCE_MS = 250;
 // An HTML tab waits longer: a page's agent often writes the page and several pictures in quick succession, and each redraw restarts the frame.
 const HTML_EVENT_DEBOUNCE_MS = 500;
+const NO_PATHS: ReadonlySet<string> = new Set();
 
 /**
  * The file menu's nub, the one every dropdown wears (DropdownMenuContent's
@@ -152,6 +158,8 @@ export default function FilePreviewPane({
   // The file's text as this tab last read it into the editor or wrote it from there: a change on disk while editing
   // is measured against it, so the echo of the tab's own save is not taken for someone else's change.
   const editBaseRef = useRef("");
+  // Set when a file the page loads changed while the tab was being edited, so leaving the editor redraws the page.
+  const assetsChangedWhileEditingRef = useRef(false);
   // The highlighted lines, until the person clears them (the workspace pop-up's behaviour, now the tab's).
   const lineKey = line ? `${target.path}:${line.start}-${line.end ?? ""}` : null;
   const [lineCleared, setLineCleared] = useState<string | null>(null);
@@ -206,6 +214,15 @@ export default function FilePreviewPane({
       setRevision((r) => r + 1);
     }, delayMs);
   }, []);
+  // A redraw still waiting belongs to the file it was queued for, and one pane serves every file a Files tab steps
+  // through: it is dropped with the file, and with the pane.
+  useEffect(
+    () => () => {
+      if (revisionTimerRef.current) clearTimeout(revisionTimerRef.current);
+      revisionTimerRef.current = null;
+    },
+    [target.workspaceId, target.path],
+  );
   const loadIdRef = useRef(0);
   const hasLoadedOnce = useRef(false);
   const seenRefreshNonceRef = useRef(refreshNonce);
@@ -230,11 +247,13 @@ export default function FilePreviewPane({
   // via a signed URL. See resolveMarkdownLink.ts.
   const baseDir = useMemo(() => dirnameOf(target.path), [target.path]);
 
-  // The files an HTML page loads, named once per text it was read as rather than per event. The change handler reads
-  // them through a ref, so it is not rebuilt (and the event feed not re-subscribed) when they change.
-  const assetPaths = useMemo(() => (isHtmlFile ? htmlAssetPaths(content, baseDir) : new Set<string>()), [isHtmlFile, content, baseDir]);
-  const assetPathsRef = useRef(assetPaths);
-  assetPathsRef.current = assetPaths;
+  // The files an HTML page loads, named once per text it was read as, after the text is drawn rather than while it is.
+  // The change handler reads them through the ref, so it is not rebuilt (and the event feed not re-subscribed) when they
+  // change. The parse is shared with the page's own rewrite (html-asset-urls.ts).
+  const assetPathsRef = useRef<ReadonlySet<string>>(NO_PATHS);
+  useEffect(() => {
+    assetPathsRef.current = isHtmlFile ? htmlAssetPaths(content, baseDir) : NO_PATHS;
+  }, [isHtmlFile, content, baseDir]);
 
   // One function for the pane's life that calls the latest `onOpenPath`. The tab's parent hands a new one whenever the
   // panels' state changes, and saving the scroll position as the reader scrolls changes it: a new one here rebuilt the
@@ -396,6 +415,8 @@ export default function FilePreviewPane({
         : shouldReloadFilePreview(event.payload, target.path);
       if (!reloads) return;
       if (editingRef.current) {
+        // The text is compared on disk (checkChangedOnDisk); a picture or stylesheet it loads is not part of it.
+        if (isHtmlFile && htmlAssetsMayHaveChanged(event.payload, assetPathsRef.current)) assetsChangedWhileEditingRef.current = true;
         void checkChangedOnDisk();
         return;
       }
@@ -421,18 +442,33 @@ export default function FilePreviewPane({
       setEditorMode("rich");
       setHtmlView("source");
       setChangedOnDisk(false);
+      assetsChangedWhileEditingRef.current = false;
       setEditing(true);
     },
     [content, handoff, lineKey],
+  );
+  /**
+   * Whether leaving the editor must redraw the page: its frame stayed up running the draft while a file it loads
+   * changed, and the text it shows stays as it is (`textStays`: the draft is saved, or was saved already), so nothing
+   * else would redraw it. A frame taken down for the source view, or one that shows other text, is drawn afresh on
+   * leaving. Reads and clears what the events noted.
+   */
+  const redrawAfterEditing = useCallback(
+    (textStays: boolean) => {
+      const stale = assetsChangedWhileEditingRef.current && htmlPreviewing && textStays;
+      assetsChangedWhileEditingRef.current = false;
+      return stale;
+    },
+    [htmlPreviewing],
   );
   /** Leave the editor with nothing kept: what is on disk shows again, read afresh if it changed meanwhile. */
   const endEditing = useCallback(() => {
     handoff.hold();
     setEditing(false);
     setHtmlView("view");
-    if (changedOnDisk) setRevision((r) => r + 1);
+    if (changedOnDisk || redrawAfterEditing(draft === content)) setRevision((r) => r + 1);
     setChangedOnDisk(false);
-  }, [changedOnDisk, handoff]);
+  }, [changedOnDisk, draft, content, handoff, redrawAfterEditing]);
   const cancelEditing = useCallback(() => {
     if (draft !== content && !window.confirm("Discard your changes to this file?")) return;
     endEditing();
@@ -489,6 +525,7 @@ export default function FilePreviewPane({
         handoff.hold();
         setEditing(false);
         setHtmlView("view");
+        if (redrawAfterEditing(true)) setRevision((r) => r + 1);
       }
       return true;
     } catch (err) {
@@ -498,7 +535,7 @@ export default function FilePreviewPane({
     } finally {
       setSaving(false);
     }
-  }, [saving, changedOnDisk, textFormat, targetKey, api, target.workspaceId, target.path, draft, onSaved, fileName, handoff]);
+  }, [saving, changedOnDisk, textFormat, targetKey, api, target.workspaceId, target.path, draft, onSaved, fileName, handoff, redrawAfterEditing]);
   // Ctrl or Cmd + S saves while editing, inside this tab only, and keeps editing.
   const onEditKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {

@@ -59,18 +59,37 @@ function srcsetCandidates(value: string): Array<[ref: string, descriptor: string
     });
 }
 
+// Naming the files a page loads (the tab's change events) and pointing them at the workspace (its frame) read the same
+// text, so it is parsed once and the result kept; the rewrite works on a copy. A few are kept, the open tabs' pages.
+const KEPT_PAGES = 4;
+const parsedPages = new Map<string, Document>();
+
+function parsedPage(html: string): Document | null {
+  if (typeof DOMParser === "undefined") return null;
+  const kept = parsedPages.get(html);
+  if (kept) {
+    parsedPages.delete(html);
+    parsedPages.set(html, kept);
+    return kept;
+  }
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  parsedPages.set(html, doc);
+  if (parsedPages.size > KEPT_PAGES) parsedPages.delete(parsedPages.keys().next().value as string);
+  return doc;
+}
+
 /**
  * The workspace files a page loads, as workspace paths: the ones `rewriteHtmlAssets` would point at the workspace. The
  * file tab redraws the page when one of these changes, and for no other file beside it.
  */
 export function htmlAssetPaths(html: string, baseDir: string): Set<string> {
   const paths = new Set<string>();
-  if (typeof DOMParser === "undefined") return paths;
+  const doc = parsedPage(html);
+  if (!doc) return paths;
   const add = (raw: string) => {
     const link = classifyMarkdownLink(baseDir, raw);
     if (link?.kind === "workspace") paths.add(link.path);
   };
-  const doc = new DOMParser().parseFromString(html, "text/html");
   eachAssetAttribute(doc, (_element, attribute, value) => {
     if (attribute === "srcset") for (const [ref] of srcsetCandidates(value)) add(ref);
     else add(value);
@@ -83,8 +102,9 @@ export async function rewriteHtmlAssets(
   baseDir: string,
   resolveAssetUrl: (path: string) => Promise<string>,
 ): Promise<string> {
-  if (typeof DOMParser === "undefined") return html;
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  const page = parsedPage(html);
+  if (!page) return html;
+  const doc = page.cloneNode(true) as Document;
   const resolved = new Map<string, Promise<string | null>>();
   const resolve = (raw: string): Promise<string | null> => {
     const link = classifyMarkdownLink(baseDir, raw);

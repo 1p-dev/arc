@@ -59,19 +59,32 @@ export function shouldReloadFilePreview(
 }
 
 /**
+ * Whether an event can have changed what an HTML page loads, as opposed to the page's own text: one of the files it
+ * loads (`assetPaths`, what `htmlAssetPaths` names for the page as last read) was written, the list of paths was cut
+ * short, or everything was synced.
+ */
+export function htmlAssetsMayHaveChanged(
+  payload: WorkspaceFileUpdatePayload | undefined,
+  assetPaths: ReadonlySet<string>,
+): boolean {
+  const paths = workspaceEventPaths(payload);
+  if (paths.some((path) => assetPaths.has(normaliseWorkspacePreviewPath(path)))) return true;
+  if (payload?.pathsTruncated === true) return true;
+  return paths.length === 0 && payload?.action === "sync_all";
+}
+
+/**
  * An HTML page in a file tab draws the CSS, JS and pictures it loads (private-repo/1p/plans/panels/ ruling 43), so a
  * change to one of those files must reach the open page: the agent editing only `style.css` redraws it. A write to any
  * other file cannot change the page, even in its folder, and a redraw costs the reader their scroll and the page's
- * script state, so it is ignored. `assetPaths` is what `htmlAssetPaths` names for the page as last read. The page itself,
- * a truncated list of paths and a full sync reload as for any file.
+ * script state, so it is ignored. The page itself, a truncated list of paths and a full sync reload as for any file.
  */
 export function shouldReloadHtmlFilePreview(
   payload: WorkspaceFileUpdatePayload | undefined,
   targetPath: string,
   assetPaths: ReadonlySet<string>,
 ): boolean {
-  if (shouldReloadFilePreview(payload, targetPath)) return true;
-  return workspaceEventPaths(payload).some((path) => assetPaths.has(normaliseWorkspacePreviewPath(path)));
+  return shouldReloadFilePreview(payload, targetPath) || htmlAssetsMayHaveChanged(payload, assetPaths);
 }
 
 /**
