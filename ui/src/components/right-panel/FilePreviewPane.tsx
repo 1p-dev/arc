@@ -17,6 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from "sonner";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import FileViewer from "@/components/workspace/FileViewer";
+import { htmlAssetPaths } from "@/components/workspace/html-asset-urls";
 import { dirnameOf } from "@/components/workspace/resolveMarkdownLink";
 import { useClipboard } from "@/contexts/ClipboardContext";
 import { useGateway } from "@/gateway/hooks";
@@ -227,6 +228,12 @@ export default function FilePreviewPane({
   // via a signed URL. See resolveMarkdownLink.ts.
   const baseDir = useMemo(() => dirnameOf(target.path), [target.path]);
 
+  // The files an HTML page loads, named once per text it was read as rather than per event. The change handler reads
+  // them through a ref, so it is not rebuilt (and the event feed not re-subscribed) when they change.
+  const assetPaths = useMemo(() => (isHtmlFile ? htmlAssetPaths(content, baseDir) : new Set<string>()), [isHtmlFile, content, baseDir]);
+  const assetPathsRef = useRef(assetPaths);
+  assetPathsRef.current = assetPaths;
+
   // One function for the pane's life that calls the latest `onOpenPath`. The tab's parent hands a new one whenever the
   // panels' state changes, and saving the scroll position as the reader scrolls changes it: a new one here rebuilt the
   // Markdown preview's components, so every picture remounted and fetched a newly signed link, and blinked (operator,
@@ -326,7 +333,9 @@ export default function FilePreviewPane({
         const file = decodeDownloadedFile(result.contentBase64, serverMime === "application/octet-stream" ? inferredMime : serverMime);
         setMimeType(file.mimeType);
         setContent(file.content);
-        // Refresh the HTML frame with the downloaded text, even when it is identical.
+        // Remount the HTML frame when this download answers a new revision, even when the text is identical (a picture
+        // the page loads changed). The revision moves only for a change that reaches the page (handleEvent), a refresh
+        // or the end of an edit, so a download re-run for any other reason keeps the frame.
         setContentRevision(revision);
         setTextFormat(file.format);
         hasLoadedOnce.current = true;
@@ -378,8 +387,11 @@ export default function FilePreviewPane({
     (event: { type: string; workspaceId?: string; payload?: Record<string, unknown> }) => {
       if (event.type !== "workspace.files.updated") return;
       if (event.workspaceId !== target.workspaceId) return;
-      // A page also redraws when a file beside it changes: its CSS, JS and pictures are drawn with it.
-      const reloads = isHtmlFile ? shouldReloadHtmlFilePreview(event.payload, target.path) : shouldReloadFilePreview(event.payload, target.path);
+      // A page also redraws when a file it loads changes (its CSS, JS and pictures), and for no other file beside it:
+      // each redraw remounts the frame, which loses the reader's scroll and the page's script state.
+      const reloads = isHtmlFile
+        ? shouldReloadHtmlFilePreview(event.payload, target.path, assetPathsRef.current)
+        : shouldReloadFilePreview(event.payload, target.path);
       if (!reloads) return;
       if (editingRef.current) {
         void checkChangedOnDisk();

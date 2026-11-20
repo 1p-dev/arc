@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { describe, expect, it } from "vitest";
-import { rewriteHtmlAssets } from "@/components/workspace/html-asset-urls";
+import { htmlAssetPaths, rewriteHtmlAssets } from "@/components/workspace/html-asset-urls";
 
 // An HTML file previewed in a tab loads its own stylesheets, scripts and
 // pictures from its workspace folder (operator, 2026-10-13: the demo site
@@ -44,5 +44,53 @@ describe("rewriteHtmlAssets", () => {
     expect(out).toBe('<img src="../../etc/passwd">');
     const plain = "<p>Hello</p>";
     expect(await rewriteHtmlAssets(plain, "", sign)).toBe(plain);
+  });
+});
+
+// The file tab redraws a page only for the files it loads, so this names the same ones rewriteHtmlAssets points at.
+describe("htmlAssetPaths", () => {
+  it("names the workspace files the page loads: link href, script src, img src and srcset, source, video src and poster", () => {
+    const html = [
+      "<!doctype html><html><head>",
+      '<link rel="stylesheet" href="style.css">',
+      '<script src="./js/main.js"></script>',
+      "</head><body>",
+      '<img src="../shared/logo.png" srcset="img/a.png 1x, img/a@2x.png 2x">',
+      '<picture><source srcset="img/wide.webp 800w"><img src="/top/root.png"></picture>',
+      '<video src="media/clip.mp4" poster="media/poster.jpg"></video>',
+      "</body></html>",
+    ].join("");
+    expect([...htmlAssetPaths(html, "site/pages")].sort()).toEqual([
+      "site/pages/img/a.png",
+      "site/pages/img/a@2x.png",
+      "site/pages/img/wide.webp",
+      "site/pages/js/main.js",
+      "site/pages/media/clip.mp4",
+      "site/pages/media/poster.jpg",
+      "site/pages/style.css",
+      "site/shared/logo.png",
+      "top/root.png",
+    ]);
+  });
+
+  it("leaves out data:, https: and protocol-relative sources, links to other pages and in-page anchors", () => {
+    const html = [
+      '<img src="data:image/png;base64,AAAA">',
+      '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">',
+      '<script src="//cdn.example.com/x.js"></script>',
+      '<img src="" srcset="">',
+      '<a href="about.html">About</a>',
+      '<a href="#top">Top</a>',
+    ].join("");
+    expect(htmlAssetPaths(html, "site").size).toBe(0);
+  });
+
+  it("collapses ../ against the folder, never names a path above the workspace, and decodes escaped names", () => {
+    const html = '<img src="../../logo.png"><img src="../../../etc/passwd"><img src="my%20pic.png">';
+    expect([...htmlAssetPaths(html, "site/pages")].sort()).toEqual(["logo.png", "site/pages/my pic.png"]);
+  });
+
+  it("names the files beside a page at the workspace root", () => {
+    expect([...htmlAssetPaths('<img src="otto.webp"><link href="css/a.css">', "")].sort()).toEqual(["css/a.css", "otto.webp"]);
   });
 });

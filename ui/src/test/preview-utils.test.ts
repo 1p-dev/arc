@@ -3,6 +3,7 @@ import {
   buildPreviewRefreshUrl,
   normaliseWorkspacePreviewPath,
   shouldReloadFilePreview,
+  shouldReloadHtmlFilePreview,
   shouldReloadWorkspacePreview,
   workspacePreviewPathsMatch,
 } from "@/components/right-panel/preview-utils";
@@ -30,6 +31,30 @@ describe("preview-utils", () => {
     expect(shouldReloadFilePreview({ path: "captures/session.json" }, "slides/deck.pptx")).toBe(false);
     expect(shouldReloadFilePreview({ action: "fs_change", origin: "watcher" }, "slides/deck.pptx")).toBe(false);
     expect(shouldReloadFilePreview({ action: "sync_all", origin: "sync" }, "slides/deck.pptx")).toBe(true);
+  });
+
+  it("reloads an HTML page only for itself, a file it loads, a truncated list or a full sync", () => {
+    const assets = new Set(["site/otto.webp", "site/css/style.css"]);
+    expect(shouldReloadHtmlFilePreview({ path: "site/index.html" }, "site/index.html", assets)).toBe(true);
+    expect(shouldReloadHtmlFilePreview({ paths: ["notes.md", "site/css/style.css"] }, "site/index.html", assets)).toBe(true);
+    expect(shouldReloadHtmlFilePreview({ path: ".\\site\\otto.webp" }, "site/index.html", assets)).toBe(true);
+    expect(shouldReloadHtmlFilePreview({ paths: ["a.txt"], pathsTruncated: true }, "site/index.html", assets)).toBe(true);
+    expect(shouldReloadHtmlFilePreview({ action: "sync_all", origin: "sync" }, "site/index.html", assets)).toBe(true);
+  });
+
+  it("ignores a write beside an HTML page that the page does not load, in its folder, a subfolder or anywhere else", () => {
+    const assets = new Set(["site/otto.webp"]);
+    for (const path of ["site/notes.txt", "site/old/notes.txt", "site/old/otto.webp", "site-archive/otto.webp", "captures/session.json"]) {
+      expect(shouldReloadHtmlFilePreview({ path }, "site/index.html", assets)).toBe(false);
+    }
+    expect(shouldReloadHtmlFilePreview({ action: "fs_change", origin: "watcher" }, "site/index.html", assets)).toBe(false);
+  });
+
+  it("ignores any write that is not the page's own or one it loads when the page sits at the workspace root", () => {
+    const assets = new Set(["otto.webp"]);
+    expect(shouldReloadHtmlFilePreview({ paths: ["notes/todo.txt", "deep/er/file.md", "other.html"] }, "index.html", assets)).toBe(false);
+    expect(shouldReloadHtmlFilePreview({ path: "otto.webp" }, "index.html", assets)).toBe(true);
+    expect(shouldReloadHtmlFilePreview({ path: "index.html" }, "index.html", assets)).toBe(true);
   });
 
   it("ignores pathless watcher noise for whole-workspace URL previews", () => {

@@ -59,17 +59,19 @@ export function shouldReloadFilePreview(
 }
 
 /**
- * An HTML page in a file tab draws the CSS, JS and pictures beside it (private-repo/1p/plans/panels/ ruling 43), so a change to any
- * file in its folder can change what it shows: the agent editing only `style.css` must reach the open page too.
+ * An HTML page in a file tab draws the CSS, JS and pictures it loads (private-repo/1p/plans/panels/ ruling 43), so a
+ * change to one of those files must reach the open page: the agent editing only `style.css` redraws it. A write to any
+ * other file cannot change the page, even in its folder, and a redraw costs the reader their scroll and the page's
+ * script state, so it is ignored. `assetPaths` is what `htmlAssetPaths` names for the page as last read. The page itself,
+ * a truncated list of paths and a full sync reload as for any file.
  */
 export function shouldReloadHtmlFilePreview(
   payload: WorkspaceFileUpdatePayload | undefined,
   targetPath: string,
+  assetPaths: ReadonlySet<string>,
 ): boolean {
   if (shouldReloadFilePreview(payload, targetPath)) return true;
-  const target = normaliseWorkspacePreviewPath(targetPath);
-  const folder = target.includes("/") ? target.slice(0, target.lastIndexOf("/") + 1) : "";
-  return workspaceEventPaths(payload).some((path) => normaliseWorkspacePreviewPath(path).startsWith(folder));
+  return workspaceEventPaths(payload).some((path) => assetPaths.has(normaliseWorkspacePreviewPath(path)));
 }
 
 /**

@@ -29,6 +29,55 @@ const ASSET_ATTRIBUTES: ReadonlyArray<[selector: string, attribute: string]> = [
 
 const SRCSET_SELECTOR = "img[srcset], source[srcset]";
 
+/**
+ * Visit every non-empty attribute that loads something: the ASSET_ATTRIBUTES first, then each srcset (as "srcset").
+ * rewriteHtmlAssets and htmlAssetPaths both walk the page here, so the files a page is said to load are exactly the
+ * ones the rewrite points at the workspace.
+ */
+function eachAssetAttribute(doc: Document, visit: (element: Element, attribute: string, value: string) => void): void {
+  for (const [selector, attribute] of ASSET_ATTRIBUTES) {
+    for (const element of Array.from(doc.querySelectorAll(selector))) {
+      const value = element.getAttribute(attribute);
+      if (value) visit(element, attribute, value);
+    }
+  }
+  for (const element of Array.from(doc.querySelectorAll(SRCSET_SELECTOR))) {
+    const value = element.getAttribute("srcset");
+    if (value) visit(element, "srcset", value);
+  }
+}
+
+/** A srcset's candidates, each as its address and what follows it (`2x`, `480w`). */
+function srcsetCandidates(value: string): Array<[ref: string, descriptor: string[]]> {
+  return value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((candidate): [string, string[]] => {
+      const [ref, ...descriptor] = candidate.split(/\s+/);
+      return [ref, descriptor];
+    });
+}
+
+/**
+ * The workspace files a page loads, as workspace paths: the ones `rewriteHtmlAssets` would point at the workspace. The
+ * file tab redraws the page when one of these changes, and for no other file beside it.
+ */
+export function htmlAssetPaths(html: string, baseDir: string): Set<string> {
+  const paths = new Set<string>();
+  if (typeof DOMParser === "undefined") return paths;
+  const add = (raw: string) => {
+    const link = classifyMarkdownLink(baseDir, raw);
+    if (link?.kind === "workspace") paths.add(link.path);
+  };
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  eachAssetAttribute(doc, (_element, attribute, value) => {
+    if (attribute === "srcset") for (const [ref] of srcsetCandidates(value)) add(ref);
+    else add(value);
+  });
+  return paths;
+}
+
 export async function rewriteHtmlAssets(
   html: string,
   baseDir: string,
@@ -50,34 +99,27 @@ export async function rewriteHtmlAssets(
 
   const jobs: Promise<void>[] = [];
   let changed = false;
-  for (const [selector, attribute] of ASSET_ATTRIBUTES) {
-    for (const element of Array.from(doc.querySelectorAll(selector))) {
-      const value = element.getAttribute(attribute);
-      if (!value) continue;
+  eachAssetAttribute(doc, (element, attribute, value) => {
+    if (attribute === "srcset") {
       jobs.push(
-        resolve(value).then((url) => {
-          if (!url) return;
-          element.setAttribute(attribute, url);
-          changed = true;
-        }),
+        Promise.all(
+          srcsetCandidates(value).map(async ([ref, descriptor]) => {
+            const url = await resolve(ref);
+            if (url) changed = true;
+            return [url ?? ref, ...descriptor].join(" ");
+          }),
+        ).then((parts) => element.setAttribute("srcset", parts.join(", "))),
       );
+      return;
     }
-  }
-  for (const element of Array.from(doc.querySelectorAll(SRCSET_SELECTOR))) {
-    const value = element.getAttribute("srcset");
-    if (!value) continue;
-    const candidates = value.split(",").map((part) => part.trim()).filter(Boolean);
     jobs.push(
-      Promise.all(
-        candidates.map(async (candidate) => {
-          const [ref, ...descriptor] = candidate.split(/\s+/);
-          const url = await resolve(ref);
-          if (url) changed = true;
-          return [url ?? ref, ...descriptor].join(" ");
-        }),
-      ).then((parts) => element.setAttribute("srcset", parts.join(", "))),
+      resolve(value).then((url) => {
+        if (!url) return;
+        element.setAttribute(attribute, url);
+        changed = true;
+      }),
     );
-  }
+  });
   if (jobs.length === 0) return html;
   await Promise.all(jobs);
   // Nothing pointed anywhere new: the page goes out exactly as written.
