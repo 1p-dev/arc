@@ -104,11 +104,13 @@ Agents call `save_memory` to find where a memory belongs. For Memory Spaces it i
 
 ```
 save_memory({})                                  # each writable space: its ref, what it holds, and a Save: line with its target
-save_memory({ target_slug: "<ref or slug>" })    # requires write; returns READ.md + WRITE.md + guarded inbox/library target
+save_memory({ target_slug: "<ref or slug>" })    # requires write; returns the space's guide, headed by its ref: READ.md + WRITE.md + guarded inbox/library target
 save_memory({ skill: "<name>", lesson: "<one-liner>" })   # writes to the skill's NOTES.md (only direct-write route)
 ```
 
 Every memory space has one ref, the name every answer gives it: `arc://<host>/<id>` for this instance's own, `fold-space:<id>` and `fold-community://<host>/<id>` for connected ones. Older names (`fold:<slug>`, a slug) are still taken as input.
+
+A Space's guide says whether search reaches it here. One with no search index is **not searchable yet**: a note saved there is kept, and found only once an index is attached (its Memories page, Connect search, or `memory_system_attach_fold`). Say so when you save there.
 
 A bare `save_memory({ lesson })` with no target or skill is refused — there's no engram-core fallback any more. The tool uses the same primary/project/global/legacy resolver as `context_search` and surfaces the audience before sensitive content is saved.
 

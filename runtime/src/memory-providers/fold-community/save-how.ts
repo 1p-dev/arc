@@ -12,6 +12,7 @@ import * as path from "path";
 import { writeContractRequiresEngramCleanup } from "../../knowledge/memory-system-scaffold.js";
 import type { MemorySystemRow } from "../../knowledge/memory-systems.js";
 import { spaceDescription } from "../../memory-save/route.js";
+import { attachSearchIndexStep } from "../../memory-space-registry/search-index-step.js";
 import type { MemoryWorkspaceTarget } from "./save-target.js";
 
 type MemoryGuideCacheEntry = {
@@ -86,18 +87,53 @@ function renderWorkspaceTarget(target: MemoryWorkspaceTarget): string[] {
   ];
 }
 
+/**
+ * What a guide says about the space beyond its row (Frank, 2026-11-20): the
+ * ref every output names it by, and whether search reaches it here, which is
+ * the same mapping search reads (`memory-space-registry/space-sources.ts`).
+ */
+export type GuideSpace = {
+  /** Its ref; null when it has none here (no public origin), and the slug names it. */
+  ref: string | null;
+  /** Whether it has a search index here. */
+  searchable: boolean;
+};
+
+/**
+ * Where its notes are found by search: said only for a space with an index
+ * here; one with none is told plainly it is not searchable yet, and how to
+ * change that.
+ */
+function searchLine(row: MemorySystemRow, space: GuideSpace): string {
+  // Legacy engrams index the whole system root (root-level inbox/, engram/concepts/);
+  // modern two-zone systems only index the `memory/` subtree. Branch on the flag so
+  // agents don't file into a non-indexed `memory/` subdir on legacy engrams.
+  const zone = row.is_legacy_engram ? row.system_root : `${row.system_root}/memory`;
+  if (!space.searchable) {
+    return `- **Not searchable yet**: this Space has no search index here, so nothing saved to it is found by search until one is attached: ${attachSearchIndexStep(row.slug)}. Then everything under \`${zone}\` is indexed.`;
+  }
+  return row.is_legacy_engram
+    ? `- **Fold-indexed zone**: this legacy Space's registered root, \`${row.system_root}\`, is indexed for semantic search.`
+    : `- **Fold-indexed zone**: everything under \`${zone}\` is indexed for semantic search. Root contracts, \`system/\` and other root-level siblings are not indexed.`;
+}
+
 function appendQuotedDescription(lines: string[], description: string): void {
   for (const line of description.split(/\r?\n/)) {
     lines.push(line ? `> ${line}` : ">");
   }
 }
 
-function renderSingleSystemGuide(row: MemorySystemRow, target: MemoryWorkspaceTarget, writeScopeLabel: string): string {
+function renderSingleSystemGuide(
+  row: MemorySystemRow,
+  target: MemoryWorkspaceTarget,
+  writeScopeLabel: string,
+  space: GuideSpace,
+): string {
   const lines: string[] = [];
   const description = spaceDescription(row);
   const writeMd = readWriteMd(row.system_root, target.inboxPath);
   const isNewEngramSpace = writeContractRequiresEngramCleanup(writeMd);
-  lines.push(`# Memory System: \`${row.slug}\``);
+  lines.push(`# Memory System: \`${space.ref ?? row.slug}\``);
   if (description) {
     lines.push("");
     appendQuotedDescription(lines, description);
@@ -109,18 +145,7 @@ function renderSingleSystemGuide(row: MemorySystemRow, target: MemoryWorkspaceTa
   lines.push(`- **Root**: \`${row.system_root}\``);
   lines.push(...renderWorkspaceTarget(target));
   lines.push(`- **Audience**: ${row.audience}`);
-  // Legacy engrams index the whole system root (root-level inbox/, engram/concepts/);
-  // modern two-zone systems only index the `memory/` subtree. Branch on the flag so
-  // agents don't file into a non-indexed `memory/` subdir on legacy engrams.
-  if (row.is_legacy_engram) {
-    lines.push(
-      `- **Fold-indexed zone**: this legacy Space's registered root, \`${row.system_root}\`, is indexed for semantic search.`,
-    );
-  } else {
-    lines.push(
-      `- **Fold-indexed zone**: everything under \`${row.system_root}/memory\` is indexed for semantic search. Root contracts, \`system/\` and other root-level siblings are not indexed.`,
-    );
-  }
+  lines.push(searchLine(row, space));
   if (row.audience === "public") {
     lines.push("");
     lines.push(PUBLIC_NOTE);
@@ -175,9 +200,10 @@ export function renderSingleSystemGuideForConversation(
   row: MemorySystemRow,
   target: MemoryWorkspaceTarget,
   writeScopeLabel: string,
+  space: GuideSpace,
   context: { agentId?: string; sessionId?: string; refresh: boolean },
 ): string | Record<string, unknown> {
-  const guide = renderSingleSystemGuide(row, target, writeScopeLabel);
+  const guide = renderSingleSystemGuide(row, target, writeScopeLabel, space);
   const sessionId = context.sessionId?.trim();
   if (!sessionId) {
     return guide;
@@ -192,7 +218,7 @@ export function renderSingleSystemGuideForConversation(
     return {
       status: "unchanged",
       target_slug: row.slug,
-      message: `The complete guide for '${row.slug}' was already returned in this conversation and is unchanged. Reuse its READ.md, WRITE.md and guarded Workspace target. If it is no longer in context, call save_memory({ target_slug: "${row.slug}", refresh: true }).`,
+      message: `The complete guide for ${space.ref ?? `'${row.slug}'`} was already returned in this conversation and is unchanged. Reuse its READ.md, WRITE.md and guarded Workspace target. If it is no longer in context, call save_memory({ target_slug: "${row.slug}", refresh: true }).`,
     };
   }
 

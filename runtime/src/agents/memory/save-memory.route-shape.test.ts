@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { upsertSource } from "../../context-sources/service.js";
 import { newMemorySpaceWriteContract } from "../../knowledge/memory-system-scaffold.js";
 import { setProjectMemoryAccess } from "../../memory-space-registry/attach.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
@@ -19,7 +20,9 @@ import { createSaveMemoryTool } from "./save-memory.js";
  * writable space with its ref, its one description and how to save there, so
  * an agent that must choose picks and writes with no second call. A space's
  * full guide is pointed to only where its WRITE.md has rules of its own, and a
- * ref the answer gave is taken back as `target_slug`.
+ * ref the answer gave is taken back as `target_slug`. The full guide names the
+ * space by its ref too, and says its notes are found by search only when the
+ * space has a search index here.
  */
 
 let directory = "";
@@ -43,7 +46,13 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-async function sharedSpace(slug: string, projectId: string, summary: string, write: string): Promise<string> {
+async function sharedSpace(
+  slug: string,
+  projectId: string,
+  summary: string,
+  write: string,
+  fold?: { project: string; projectId: string },
+): Promise<string> {
   const workspacePath = join(directory, `${slug}-container`);
   const systemRoot = join(workspacePath, slug);
   mkdirSync(join(systemRoot, "memory", "inbox"), { recursive: true });
@@ -56,8 +65,8 @@ async function sharedSpace(slug: string, projectId: string, summary: string, wri
     .prepare(
       `INSERT INTO memory_systems (
          slug, workspace_path, system_root, audience, purpose, summary, categories, access_json,
-         is_legacy_engram, created_at, updated_at, space_kind, owner_agent_id
-       ) VALUES (?, ?, ?, 'internal', NULL, ?, '[]', ?, 0, ?, ?, 'shared', NULL)`,
+         fold_project, fold_project_id, is_legacy_engram, created_at, updated_at, space_kind, owner_agent_id
+       ) VALUES (?, ?, ?, 'internal', NULL, ?, '[]', ?, ?, ?, 0, ?, ?, 'shared', NULL)`,
     )
     .run(
       slug,
@@ -65,9 +74,19 @@ async function sharedSpace(slug: string, projectId: string, summary: string, wri
       systemRoot,
       summary,
       JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: false, w: false, s: false } } }),
+      fold?.project ?? null,
+      fold?.projectId ?? null,
       now,
       now,
     );
+  if (fold) {
+    upsertSource({
+      id: `fold:${fold.project}`,
+      type: "fold",
+      name: fold.project,
+      config: { slug: fold.project, projectId: fold.projectId },
+    });
+  }
   setProjectMemoryAccess({ projectId, memoryId: slug, linkPolicy: "manage" });
   const row = getOrchestrationDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = ?").get(slug) as {
     memory_id: string;
@@ -115,12 +134,52 @@ describe("save_memory({}) gives each writable space its ref, description and how
     expect(text).not.toContain("For one space's own guide");
   });
 
-  it("takes a space's ref back as target_slug and returns that space's full guide", async () => {
+  it("takes a space's ref back as target_slug and returns that space's full guide, headed by its ref", async () => {
     const project = createProject({ name: "Acme" });
     const pricing = await sharedSpace("pricing", project.id, "Pricing decisions.", newMemorySpaceWriteContract());
     await sharedSpace("ops", project.id, "The runbook.", newMemorySpaceWriteContract());
 
     const guide = await save(project.id, { target_slug: `arc://arc.example.com/${pricing}` });
-    expect(String(guide)).toContain("# Memory System: `pricing`");
+    expect(String(guide)).toContain(`# Memory System: \`arc://arc.example.com/${pricing}\``);
+  });
+});
+
+// Frank, 2026-11-20 (a live check on an instance with no Fold): every output
+// names a space by its ref, and a guide says notes are indexed only where the
+// space has a search index.
+describe("save_memory's full guide for the one writable space", () => {
+  it("is headed by the space's ref, not its slug", async () => {
+    const project = createProject({ name: "Acme" });
+    const notes = await sharedSpace("main-mem", project.id, "The project's notes.", newMemorySpaceWriteContract());
+
+    const guide = String(await save(project.id, {}));
+
+    expect(guide).toContain(`# Memory System: \`arc://arc.example.com/${notes}\``);
+    expect(guide).not.toContain("# Memory System: `main-mem`");
+  });
+
+  it("says a space with no search index is not searchable yet, with the step that attaches one", async () => {
+    const project = createProject({ name: "Acme" });
+    await sharedSpace("main-mem", project.id, "The project's notes.", newMemorySpaceWriteContract());
+
+    const guide = String(await save(project.id, {}));
+
+    expect(guide).not.toContain("Fold-indexed zone");
+    expect(guide).not.toContain("is indexed for semantic search");
+    expect(guide).toContain("**Not searchable yet**: this Space has no search index here");
+    expect(guide).toContain('memory_system_attach_fold slug="main-mem"');
+  });
+
+  it("names the indexed zone when the space has a search index here", async () => {
+    const project = createProject({ name: "Acme" });
+    await sharedSpace("main-mem", project.id, "The project's notes.", newMemorySpaceWriteContract(), {
+      project: "main-mem",
+      projectId: "0b6f0c1e-5d52-4f7a-9d1c-1f1f5a0e7a11",
+    });
+
+    const guide = String(await save(project.id, {}));
+
+    expect(guide).toMatch(/\*\*Fold-indexed zone\*\*: everything under `[^`]+\/main-mem\/memory` is indexed/);
+    expect(guide).not.toContain("Not searchable yet");
   });
 });
