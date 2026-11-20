@@ -4,13 +4,14 @@ import { sendHarnessSessionReport } from "../../gateway/server-methods/chat-send
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MCP_BUDGET } from "../budget.js";
 import { defineMcpSessionTool, McpToolError, type McpToolErrorCode } from "../tool-definition.js";
-import { requireHarnessSessionStanding } from "./session-standing.js";
 
 /**
  * `manager_respond`: a harness session Player One started tells the session
  * that started it something, as a message from that harness session
- * (`sendHarnessSessionReport`). It takes no target: the starter is the one the
- * credential was bound to. The session's other tools are in `session-tools.ts`.
+ * (`sendHarnessSessionReport`); a harness on a seat key tells the seat's
+ * holder, as a message from the harness on that machine. It takes no target:
+ * the starter is the one the credential or the seat was bound to
+ * (`session-actor.ts`). The other session tools are in `session-tools.ts`.
  */
 export const MANAGER_RESPOND_TOOL_NAME = "manager_respond";
 
@@ -40,10 +41,11 @@ export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
     id: z.string().trim().min(1).max(200).optional().describe("A retry key: the same id is delivered once."),
   },
   async run(ctx, args) {
-    const displayName = requireHarnessSessionStanding(ctx.session, STANDING_REFUSAL);
+    const { actor } = ctx;
+    const displayName = actor.requireStanding(STANDING_REFUSAL);
     const outcome = await sendHarnessSessionReport(
       {
-        principal: ctx.session,
+        speaker: { speakerKey: actor.speakerKey, starterSessionKey: actor.starterSessionKey },
         displayName,
         message: args.message,
         idempotencyKey: args.id ?? randomUUID(),

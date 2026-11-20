@@ -1,0 +1,59 @@
+import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
+import { requireHarnessSessionStanding } from "./tools/session-standing.js";
+
+/**
+ * Who the session tools (`tools/session-tools.ts`) act for: the one small
+ * interface the two principals that open them share, so `manager_respond`,
+ * `journal`, `lock` and `teammate_send` have one implementation each.
+ *
+ * - A harness session Player One started (`harness-session/`) acts as its own
+ *   session and reports to its starter (`harnessSessionActor`, here).
+ * - A harness on a paired computer or a server, on the seat key its starter
+ *   had made (`seat-actor.ts`), acts as the seat's holder, which is also the
+ *   chat it reports to, and marks everything it writes as the harness's.
+ *
+ * Every field is built by the server from what authenticated the request,
+ * never from anything the request carries.
+ */
+export type McpSessionActor = {
+  /** For logs and nothing else: `credential=hs_...` or `seat=ak_...`, never a secret. */
+  logId: string;
+  /** The session its journal entries, lock claims and messages are written and held as. */
+  sessionKey: string;
+  /** The one chat `manager_respond` reaches. */
+  starterSessionKey: string;
+  /**
+   * The key its report is spoken under (`mcp:<speakerKey>`) and its retry keys
+   * are scoped to. Never the key of a session it acts as, so a report never
+   * reads as from the starter itself.
+   */
+  speakerKey: string;
+  /**
+   * Whether it still stands, asked at every call: answers the name its
+   * starter sees it by, or throws `McpToolError("unavailable")` with
+   * `refusal`, or with the actor's own refusal when it has a clearer one.
+   */
+  requireStanding(refusal: string): string;
+  /**
+   * Set when the actor acts as a session it is not (a seat, as its holder):
+   * how what it writes shows that it came from the harness. Absent for a
+   * harness session, which writes as itself.
+   */
+  mark?: {
+    /** The journal entry's `who`, from the holder's own. */
+    journalWho(holderWho: string): string;
+    /** A teammate message's text, led by who really sent it. */
+    message(displayName: string, text: string): string;
+  };
+};
+
+/** The actor for a harness session Player One started: itself, reporting to its starter. */
+export function harnessSessionActor(session: HarnessSessionPrincipal): McpSessionActor {
+  return {
+    logId: `credential=${session.credentialId}`,
+    sessionKey: session.sessionKey,
+    starterSessionKey: session.starterSessionKey,
+    speakerKey: session.sessionKey,
+    requireStanding: (refusal) => requireHarnessSessionStanding(session, refusal),
+  };
+}

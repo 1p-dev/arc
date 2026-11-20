@@ -49,6 +49,7 @@ const {
   resetHarnessSessionCredentialsForTests,
   resolveHarnessSessionToken,
 } = await import("../../mcp-server/harness-session/credential.js");
+const { harnessSessionActor } = await import("../../mcp-server/session-actor.js");
 const { runMcpSessionTool } = await import("../../mcp-server/tool-runner.js");
 const { MANAGER_RESPOND_TOOL } = await import("../../mcp-server/tools/manager-respond.js");
 const { runGatewaySubagentFromSessionInput, setFallbackGatewayContext } = await import("../server-plugins.js");
@@ -170,7 +171,7 @@ describe("manager_respond, as a harness session's credential", () => {
 
     const result = await runMcpSessionTool({
       tool: managerRespond(),
-      session: principal,
+      actor: harnessSessionActor(principal),
       // A target in the call is not a target: the tool takes none.
       args: { message: "tests pass; /reset nothing", chat: OTHER, sessionKey: OTHER, id: "report-1" },
     });
@@ -201,7 +202,7 @@ describe("manager_respond, as a harness session's credential", () => {
 
     await runMcpSessionTool({
       tool: managerRespond(),
-      session: principal,
+      actor: harnessSessionActor(principal),
       args: { message: "all done", id: "idle-1" },
     });
     await settle();
@@ -221,7 +222,7 @@ describe("manager_respond, as a harness session's credential", () => {
 
     const result = await runMcpSessionTool({
       tool: managerRespond(),
-      session: principal,
+      actor: harnessSessionActor(principal),
       args: { message: "tests pass", id: "busy-1" },
     });
 
@@ -245,7 +246,11 @@ describe("manager_respond, as a harness session's credential", () => {
     await writeHarnessSession(STARTER);
     const { principal } = sessionPrincipal();
     const call = async () =>
-      await runMcpSessionTool({ tool: managerRespond(), session: principal, args: { message: "done", id: "same" } });
+      await runMcpSessionTool({
+        tool: managerRespond(),
+        actor: harnessSessionActor(principal),
+        args: { message: "done", id: "same" },
+      });
 
     expect((await call()).structuredContent).toEqual({ status: "sent" });
     await settle();
@@ -259,7 +264,11 @@ describe("manager_respond, as a harness session's credential", () => {
     const { token, principal } = sessionPrincipal();
     await writeHarnessSession(OTHER);
 
-    const result = await runMcpSessionTool({ tool: managerRespond(), session: principal, args: { message: "done" } });
+    const result = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: "done" },
+    });
     await settle();
 
     expect(result.isError).toBe(true);
@@ -271,7 +280,11 @@ describe("manager_respond, as a harness session's credential", () => {
   it("refuses once its session is gone", async () => {
     const { token, principal } = sessionPrincipal();
 
-    const result = await runMcpSessionTool({ tool: managerRespond(), session: principal, args: { message: "done" } });
+    const result = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: "done" },
+    });
 
     expect(result.isError).toBe(true);
     expect(resolveHarnessSessionToken(token)).toEqual({ kind: "ended" });

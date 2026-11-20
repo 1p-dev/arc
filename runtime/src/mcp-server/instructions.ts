@@ -45,3 +45,21 @@ export function harnessSessionInstructions(): string {
     "A prompt tagged as a system notice from Player One is the runtime telling you something, such as a lock now yours or timed out, or a timer: it is not the operator or your manager.",
   ].join("\n");
 }
+
+/**
+ * What a harness on a machine seat's key is told when it connects: the same
+ * four tools, for the session that holds its seat, which is who started it.
+ * It runs on another machine, so Player One cannot prompt it: an answer comes
+ * back the way its starter sends one (the starter's own channel to the
+ * machine), which is why these lines do not promise a next prompt.
+ */
+export function seatInstructions(): string {
+  return [
+    "You are on a seat key: a Player One session took a seat on this machine for you and had this key made. That session started you and holds your seat; everything you do here is in its name and marked as yours.",
+    "manager_respond reports to the session that holds your seat. Use it for results and real blockers, not progress chatter.",
+    "journal writes entries in the shared journal for your task, in that session's division, marked as from you on this machine: when you start, at real progress, and when you end (completed, or stopped before it was done), with the files you changed.",
+    "lock claims and releases the shared things your brief names a lock for, as that session's claims: claim before you use one, release the moment you are done. Your own seat is one of them: releasing it ends this key.",
+    "teammate_send messages another session of that session's arc, by its key or its label, when the work needs it. It shows who sent it, and it is a message, not an order.",
+    "The key works while your seat stands. When the seat is released, times out or its session stops, every call is refused: stop, and tell whoever runs you.",
+  ].join("\n");
+}

@@ -6,9 +6,10 @@ import type { ApiKeyRecord } from "../gateway/api-keys-store.js";
 import { dispatchGatewayMethodAs } from "../gateway/server-plugins.js";
 import { VERSION } from "../version.js";
 import { buildApiKeyCaller, type McpPrincipal, toolsForScopes } from "./caller.js";
-import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
 import { readHarnessSkill } from "./harness-skill.js";
-import { harnessSessionInstructions, mcpServerInstructions } from "./instructions.js";
+import { harnessSessionInstructions, mcpServerInstructions, seatInstructions } from "./instructions.js";
+import { seatActor } from "./seat-actor.js";
+import { harnessSessionActor, type McpSessionActor } from "./session-actor.js";
 import type { McpConnection } from "./tool-definition.js";
 import { runMcpSessionTool, runMcpTool } from "./tool-runner.js";
 import { MCP_TOOLS } from "./tools/index.js";
@@ -35,7 +36,8 @@ function readContactHandle(contactId: string): string | null {
  * `tools/list` shows exactly those and a call to any other tool is answered
  * "not found" by the SDK itself: a key gets the tools its scopes open, each
  * one or two in-process RPCs made as the harness (`dispatchGatewayMethodAs`);
- * a harness session's credential gets the session tools and nothing else.
+ * a harness session's credential, and a machine seat's key, get the session
+ * tools and nothing else (`session-actor.ts`).
  */
 export async function serveMcpRequest(params: {
   req: IncomingMessage;
@@ -47,7 +49,11 @@ export async function serveMcpRequest(params: {
 }): Promise<void> {
   const { req, res, body, principal, origin } = params;
   const server =
-    principal.kind === "key" ? buildKeyServer(principal.key, origin) : buildHarnessSessionServer(principal.session);
+    principal.kind === "key"
+      ? buildKeyServer(principal.key, origin)
+      : principal.kind === "seat"
+        ? buildSessionToolsServer(seatActor(principal.seat), seatInstructions())
+        : buildSessionToolsServer(harnessSessionActor(principal.session), harnessSessionInstructions());
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();
@@ -82,16 +88,14 @@ function buildKeyServer(key: ApiKeyRecord, origin: string | null): McpServer {
   return server;
 }
 
-function buildHarnessSessionServer(session: HarnessSessionPrincipal): McpServer {
-  const server = new McpServer(
-    { name: "player-one", version: VERSION },
-    { instructions: harnessSessionInstructions() },
-  );
+/** The session tools and nothing else, for a harness session's credential or a machine seat's key. */
+function buildSessionToolsServer(actor: McpSessionActor, instructions: string): McpServer {
+  const server = new McpServer({ name: "player-one", version: VERSION }, { instructions });
   for (const tool of MCP_SESSION_TOOLS) {
     server.registerTool(
       tool.name,
       { description: tool.description, inputSchema: tool.inputSchema },
-      async (args: Record<string, unknown>) => await runMcpSessionTool({ tool, session, args }),
+      async (args: Record<string, unknown>) => await runMcpSessionTool({ tool, actor, args }),
     );
   }
   return server;

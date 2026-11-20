@@ -234,20 +234,29 @@ export async function sendHarnessChatMessage(
  * participant is kept; the tag names it from the stored name.
  */
 export async function sendHarnessSessionReport(
-  params: { principal: HarnessSessionPrincipal; displayName: string; message: string; idempotencyKey: string },
+  params: {
+    /**
+     * Who speaks, from what authenticated the request (`mcp-server/session-actor.ts`): a harness session's own key,
+     * or a seat key's speaker key (`mcp:seat:ak_...`), never the starter's. The starter is where it goes.
+     */
+    speaker: Pick<HarnessSessionPrincipal, "starterSessionKey"> & { speakerKey: string };
+    displayName: string;
+    message: string;
+    idempotencyKey: string;
+  },
   deps: Pick<HarnessChatSendDeps, "log">,
 ): Promise<HarnessChatSendOutcome> {
   return await deliverHarnessMessage(
     {
       speaker: {
         remoteAuthor: buildHarnessSessionRemoteAuthor({
-          sessionKey: params.principal.sessionKey,
+          sessionKey: params.speaker.speakerKey,
           displayName: params.displayName,
         }),
-        idempotencyScope: params.principal.sessionKey,
+        idempotencyScope: params.speaker.speakerKey,
         steerMode: "interrupt",
       },
-      sessionKey: params.principal.starterSessionKey,
+      sessionKey: params.speaker.starterSessionKey,
       message: params.message,
       idempotencyKey: params.idempotencyKey,
     },

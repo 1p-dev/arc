@@ -32,9 +32,9 @@ vi.mock("../gateway/server-plugins.js", () => ({ dispatchGatewayMethodAs: dispat
 vi.mock("../flowdown/runtime/contacts.js", () => ({ getContact: vi.fn((id: string) => ({ id, handle: "c-7kq2" })) }));
 
 const report = vi.hoisted(() =>
-  vi.fn(async (params: { principal: { starterSessionKey: string } }) => ({
+  vi.fn(async (params: { speaker: { starterSessionKey: string } }) => ({
     ok: true as const,
-    payload: { status: "started" as const, sessionKey: params.principal.starterSessionKey, cursor: 0 },
+    payload: { status: "started" as const, sessionKey: params.speaker.starterSessionKey, cursor: 0 },
   })),
 );
 vi.mock("../gateway/server-methods/chat-send-harness.js", () => ({ sendHarnessSessionReport: report }));
@@ -180,7 +180,7 @@ describe("a harness session's credential on /mcp", () => {
     expect(result.isError, JSON.stringify(result)).toBeFalsy();
     expect(report).toHaveBeenCalledTimes(1);
     expect(report.mock.calls[0]?.[0]).toMatchObject({
-      principal: { sessionKey: SESSION, starterSessionKey: STARTER, agent: "claude" },
+      speaker: { speakerKey: SESSION, starterSessionKey: STARTER },
       message: "done",
     });
     await client.close();
