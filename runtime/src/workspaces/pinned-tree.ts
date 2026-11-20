@@ -6,22 +6,23 @@
  * elsewhere). A link is removed as itself and never followed, a hard link loses one name, and an entry that is no
  * longer what was seen a moment ago refuses the walk (`workspace_directory_changed`), leaving the rest in place.
  *
- * Every recursive delete of a workspace path goes through `removePinnedTree`; never `fs.rm(..., { recursive: true })`
- * on one. Not converted, on purpose: the pptx preview cache (`pptx-preview-cache.ts`, `pptx-preview.ts`), which
- * deletes under the state dir's protected cache, a tree no agent can write.
+ * Every recursive delete of a workspace or flow tree goes through `removePinnedTree`, and every recursive copy through
+ * `copyPinnedTree` (`pinned-copy.ts`); `recursive-tree-ops.guard.test.ts` fails on a recursive `rm` or `cp` anywhere
+ * else in `workspaces/` and `flowdown/`, except the state-dir trees it names with their reasons.
  */
 
-import type { Stats } from "node:fs";
-import { assertEntryName, type PinnedDirectory } from "./pinned-fs.js";
+import { realpathSync, type Stats } from "node:fs";
+import { assertEntryName, pinContainedDirectorySync, type PinnedDirectory } from "./pinned-fs.js";
+import { checkedRoot } from "./pinned-tree-checked.js";
 import {
-  checkedRoot,
   type FolderIdentity,
-  heldFolder,
   look,
+  loggingTreeChange,
   sameEntry,
   TREE_CHANGED,
   type TreeFolder,
 } from "./pinned-tree-folders.js";
+import { heldRoot } from "./pinned-tree-held.js";
 
 /** How deep a walk goes before it refuses: each folder on the way holds one descriptor open below it. */
 export const PINNED_TREE_MAX_DEPTH = 256;
@@ -30,7 +31,46 @@ export type RemovedTree = { removed: boolean; entries: number };
 
 const NOT_THERE: RemovedTree = { removed: false, entries: 0 };
 
-async function openFolder(holder: TreeFolder, name: string, seen: Stats, depth: number): Promise<TreeFolder | null> {
+/** The pinned folder, reached the way its pin allows: through its descriptor, or by its re-checked real path. */
+export async function holdPinnedFolder(pin: PinnedDirectory): Promise<TreeFolder> {
+  return pin.fd === undefined ? await checkedRoot(pin.real) : heldRoot(pin.fd);
+}
+
+/**
+ * Holds the folder `dir`, proven to be under `root` once both are followed to their real paths, for the length of
+ * `use`. The default root is the folder itself, for a caller whose path is its own record (a build directory, a cache).
+ */
+export async function withPinnedFolder<T>(
+  dir: string,
+  use: (pin: PinnedDirectory) => Promise<T>,
+  root: string = dir,
+): Promise<T> {
+  const pin = pinContainedDirectorySync(realpathSync(root), dir);
+  try {
+    return await use(pin);
+  } finally {
+    pin.close();
+  }
+}
+
+export function walkOf(pin: PinnedDirectory): "held" | "checked" {
+  return pin.fd === undefined ? "checked" : "held";
+}
+
+/** `segments` as entry names, each checked to be one entry (not empty, `.`, `..` or a path). */
+export function entryNames(segments: readonly string[]): Buffer[] {
+  if (segments.length === 0) {
+    throw new Error("invalid_workspace_path");
+  }
+  return segments.map((segment) => Buffer.from(assertEntryName(segment)));
+}
+
+export async function openFolder(
+  holder: TreeFolder,
+  name: Buffer,
+  seen: Stats,
+  depth: number,
+): Promise<TreeFolder | null> {
   if (depth > PINNED_TREE_MAX_DEPTH) {
     throw new Error("workspace_tree_too_deep");
   }
@@ -41,7 +81,7 @@ async function openFolder(holder: TreeFolder, name: string, seen: Stats, depth: 
  * Removes `name` from `holder`, which `seen` describes: a folder with everything in it, or any other entry as itself.
  * Answers how many names the folder held (0 for anything else, and for a folder that went before it was opened).
  */
-async function removeEntry(holder: TreeFolder, name: string, seen: Stats, depth: number): Promise<number> {
+async function removeEntry(holder: TreeFolder, name: Buffer, seen: Stats, depth: number): Promise<number> {
   if (!seen.isDirectory()) {
     await holder.unlink(name, seen);
     return 0;
@@ -50,7 +90,7 @@ async function removeEntry(holder: TreeFolder, name: string, seen: Stats, depth:
   if (!folder) {
     return 0;
   }
-  let names: string[];
+  let names: Buffer[];
   try {
     names = await folder.list();
     for (const child of names) {
@@ -75,51 +115,48 @@ async function removeEntry(holder: TreeFolder, name: string, seen: Stats, depth:
  * - `missingOk` answers `removed: false` for an entry, or a folder on the way, that is not there; without it a missing
  *   entry rejects with ENOENT, as `fs.rm` without `force` did.
  *
- * `entries` is how many names the folder itself held when it was removed (0 for anything else). The pin decides how
- * the walk reaches entries: through its descriptor where it holds one, by re-checked real paths where it does not.
+ * `entries` is how many names the folder itself held when it was removed (0 for anything else).
  */
 export async function removePinnedTree(
   parent: PinnedDirectory,
   segments: readonly string[],
   options: { expected?: FolderIdentity; missingOk?: boolean } = {},
 ): Promise<RemovedTree> {
-  const name = segments.at(-1);
-  if (name === undefined) {
-    throw new Error("invalid_workspace_path");
-  }
-  for (const segment of segments) {
-    assertEntryName(segment);
-  }
-  const onTheWay: TreeFolder[] = [];
-  try {
-    let holder = parent.fd === undefined ? await checkedRoot(parent.real) : heldFolder(parent.fd);
-    for (const segment of segments.slice(0, -1)) {
-      const seen = options.missingOk ? await look(holder, segment) : await holder.lstat(segment);
-      if (seen && !seen.isDirectory()) {
-        throw new Error(TREE_CHANGED);
-      }
-      const folder = seen ? await openFolder(holder, segment, seen, onTheWay.length) : null;
-      if (!folder) {
-        if (options.missingOk) {
-          return NOT_THERE;
+  const names = entryNames(segments);
+  return await loggingTreeChange("remove", walkOf(parent), async () => {
+    const onTheWay: TreeFolder[] = [];
+    try {
+      let holder = await holdPinnedFolder(parent);
+      for (const segment of names.slice(0, -1)) {
+        const seen = options.missingOk ? await look(holder, segment) : await holder.lstat(segment);
+        if (seen && !seen.isDirectory()) {
+          throw new Error(TREE_CHANGED);
         }
-        // It was there at the look and went before the open.
+        const folder = seen ? await openFolder(holder, segment, seen, onTheWay.length) : null;
+        if (!folder) {
+          if (options.missingOk) {
+            return NOT_THERE;
+          }
+          // It was there at the look and went before the open.
+          throw new Error(TREE_CHANGED);
+        }
+        onTheWay.push(folder);
+        holder = folder;
+      }
+      // `entryNames` refuses an empty list, so there is a last name.
+      const name = names.at(-1) as Buffer;
+      const seen = options.missingOk ? await look(holder, name) : await holder.lstat(name);
+      if (!seen) {
+        return NOT_THERE;
+      }
+      if (options.expected && (!seen.isDirectory() || !sameEntry(seen, options.expected))) {
         throw new Error(TREE_CHANGED);
       }
-      onTheWay.push(folder);
-      holder = folder;
+      return { removed: true, entries: await removeEntry(holder, name, seen, onTheWay.length) };
+    } finally {
+      for (const folder of onTheWay.toReversed()) {
+        await folder.close();
+      }
     }
-    const seen = options.missingOk ? await look(holder, name) : await holder.lstat(name);
-    if (!seen) {
-      return NOT_THERE;
-    }
-    if (options.expected && (!seen.isDirectory() || !sameEntry(seen, options.expected))) {
-      throw new Error(TREE_CHANGED);
-    }
-    return { removed: true, entries: await removeEntry(holder, name, seen, onTheWay.length) };
-  } finally {
-    for (const folder of onTheWay.toReversed()) {
-      await folder.close();
-    }
-  }
+  });
 }

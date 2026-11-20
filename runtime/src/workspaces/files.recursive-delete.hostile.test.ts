@@ -114,11 +114,12 @@ const OUTSIDE_NAMES = [".env", "auth-profiles.json", "other.txt", "victim.txt"];
 const outsideIntact = () => fs.readdirSync(outside).toSorted();
 const refFor = (at: string) => ({ provider: "local" as const, uri: at });
 
-/** Moves `folder` aside and puts a link to the state dir in its place, on the first walk `readdir` of `folder`. */
-function swapWhenListed(folder: string): () => boolean {
+/** Moves `folder` aside and puts a link to the state dir in its place, on the `nth` walk `readdir` of `folder`. */
+function swapWhenListed(folder: string, nth = 1): () => boolean {
   let done = false;
+  let listings = 0;
   fsHook.state.before = (op, at) => {
-    if (!done && op === "readdir" && realOf(at) === folder) {
+    if (!done && op === "readdir" && realOf(at) === folder && ++listings === nth) {
       done = true;
       fs.renameSync(folder, `${folder}.orig`);
       fs.symlinkSync(outside, folder);
@@ -127,9 +128,12 @@ function swapWhenListed(folder: string): () => boolean {
   return () => done;
 }
 
-/** As `swapWhenListed`, and every rename fails as it does across devices, so a move takes its copy-then-remove path. */
+/**
+ * As `swapWhenListed`, and every rename fails as it does across devices, so a move takes its copy-then-remove path.
+ * The copy lists the source first, through held folders too, so the swap is made on the removal's listing, the second.
+ */
 function crossDeviceAndSwapWhenListed(folder: string): () => boolean {
-  const swapped = swapWhenListed(folder);
+  const swapped = swapWhenListed(folder, 2);
   const swap = fsHook.state.before;
   fsHook.state.before = (op, at) => {
     if (op === "rename") {

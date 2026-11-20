@@ -2,9 +2,9 @@ import { createHash, randomUUID } from "crypto";
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { isSamePath, resolvePlayerOneWorkspaceBase } from "../canon/paths.js";
-import { createSubsystemLogger } from "../logging/subsystem.js";
+import { isSamePath, isWithin, resolvePlayerOneWorkspaceBase } from "../canon/paths.js";
 import type { Workspace, WorkspaceRef } from "../orchestration/types.js";
+import { copyPinnedTree } from "./pinned-copy.js";
 import {
   hashDescriptor,
   openContainedFileSync,
@@ -22,10 +22,6 @@ export function resolveWorkspaceBase(): string {
 }
 
 const WORKSPACE_BASE = resolveWorkspaceBase();
-const log = createSubsystemLogger("workspace-files");
-
-/** Logged when a refused copy's cleanup is itself refused, and what the copy had written stays. */
-export const COPY_CLEANUP_LEFT_EVENT = "workspace-copy-cleanup-left";
 const MAX_SEARCH_FILE_SIZE = 1_000_000; // 1MB
 const MAX_DOWNLOAD_FILE_SIZE = 1_000_000_000; // 1GB
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000; // 1GB
@@ -2528,19 +2524,14 @@ export async function copyWorkspacePath(
       throw err;
     }
   }
-  // Both folders are pinned and proven inside their roots just before the copy,
-  // which then walks real paths: a recursive copy cannot run through a pinned
-  // descriptor, because the copier's own check against copying a folder into
-  // itself reads real paths. The window is that gap.
+  // Both folders are pinned and proven inside their roots, and the copy reads
+  // and writes through them (#151), so a folder swapped for a link mid-copy is
+  // neither read through nor written through.
   const from = pinWorkspaceEntry(srcRef, srcRelativePath, expectedFrom);
   try {
     const into = pinFolderForCreate(destRoot, destDir, expectedInto);
     try {
-      await copyRefusingSharedFiles(
-        path.join(from.pin.real, path.basename(srcAbs)),
-        path.join(into.realDir, path.basename(srcAbs)),
-        { pin: into.pin, segments: [...into.tail, path.basename(srcAbs)] },
-      );
+      await copyIntoPinnedFolder(from, into);
     } finally {
       into.pin.close();
     }
@@ -2552,50 +2543,27 @@ export async function copyWorkspacePath(
 }
 
 /**
- * Copy a file or folder, refusing a regular file another name shares. A copy
- * reads the bytes, and a hard link reads a file outside the workspace through a
- * name inside it. A refusal removes what the copy had already written, through
- * `cleanup` (the same destination, as segments under the held folder, walked
- * without following a link); the destination did not exist when the copy began.
- * A cleanup that is itself refused (a folder in it swapped for a link) is
- * logged and left, and the copy's own refusal is what the caller gets.
+ * Copy the entry `from` holds into the folder `into` holds, under the same
+ * name, through the held folders (`copyPinnedTree`): nothing is read or written
+ * through a link, and a regular file another name shares refuses, since a copy
+ * reads the bytes and a hard link reads a file outside the workspace through a
+ * name inside it. A refused copy removes what it had made; the destination did
+ * not exist when the copy began.
  */
-async function copyRefusingSharedFiles(
-  from: string,
-  to: string,
-  cleanup: { pin: PinnedDirectory; segments: string[] },
+async function copyIntoPinnedFolder(
+  from: { pin: PinnedDirectory; name: string },
+  into: { pin: PinnedDirectory; tail: string[]; realDir: string },
 ): Promise<void> {
-  try {
-    await fs.cp(from, to, {
-      recursive: true,
-      filter: (source) => {
-        const stat = fsSync.lstatSync(source);
-        if (stat.isFile() && stat.nlink > 1) {
-          throw new Error("invalid_workspace_path");
-        }
-        return true;
-      },
-    });
-  } catch (error) {
-    if (error instanceof Error && error.message === "invalid_workspace_path") {
-      await removePinnedTree(cleanup.pin, cleanup.segments, { missingOk: true }).catch((cleanupError: unknown) => {
-        log.warn(
-          `evt=${COPY_CLEANUP_LEFT_EVENT} reason=${failureCode(cleanupError)}; the copy's partial destination stays`,
-        );
-      });
-    }
-    throw error;
+  // A folder copied into itself would copy for ever. The walk refuses a folder
+  // it made when it meets it again; this answers before anything is made.
+  if (isWithin(path.join(from.pin.real, from.name), path.join(into.realDir, from.name), { realpath: false })) {
+    throw new Error("invalid_destination");
   }
-}
-
-/** An errno or one of this module's codes, for a log line: never a message, which can carry a path. */
-function failureCode(error: unknown): string {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code;
-  if (code) {
-    return code;
-  }
-  const message = error instanceof Error ? error.message : "";
-  return /^[a-z_]+$/.test(message) ? message : "unknown";
+  await copyPinnedTree(
+    { pin: from.pin, name: from.name },
+    { pin: into.pin, segments: [...into.tail, from.name] },
+    { refuseSharedFiles: true },
+  );
 }
 
 /**
@@ -2645,13 +2613,8 @@ export async function crossMoveWorkspacePath(
       try {
         await fs.rename(from.entry, into.through(path.basename(srcAbs)));
       } catch {
-        // Cross-device: copy then remove. The copy walks real paths, because the
-        // copier's own check against copying into itself reads them.
-        await copyRefusingSharedFiles(
-          path.join(from.pin.real, path.basename(srcAbs)),
-          path.join(into.realDir, path.basename(srcAbs)),
-          { pin: into.pin, segments: [...into.tail, path.basename(srcAbs)] },
-        );
+        // Cross-device: copy then remove, both through the held folders.
+        await copyIntoPinnedFolder(from, into);
         await removePinnedTree(from.pin, [from.name], { missingOk: true });
       }
     } finally {

@@ -241,6 +241,15 @@ describe("links and names inside the tree, in both walks", () => {
       expect(fs.readFileSync(path.join(outside, "victim.txt"), "utf8")).toBe("outside, must survive");
     });
 
+    it.skipIf(process.platform !== "linux")(`${label} removes a name that is not valid UTF-8`, async () => {
+      // Bytes a UTF-8 decoder turns into U+FFFD: named back as a string, the name would not be found.
+      const name = Buffer.concat([Buffer.from(path.join(child(), "bad-")), Buffer.from([0xff, 0xfe])]);
+      fs.writeFileSync(name, "inside");
+      fs.mkdirSync(Buffer.concat([Buffer.from(path.join(tree(), "dir-")), Buffer.from([0xc3, 0x28])]));
+      expect((await run(["tree"])).removed).toBe(true);
+      expect(fs.existsSync(tree())).toBe(false);
+    });
+
     it(`${label} refuses a name that is not one entry`, async () => {
       for (const segments of [[".."], ["tree", ".."], ["tree/child"], [""], []]) {
         await expect(run(segments)).rejects.toThrow("invalid_workspace_path");
