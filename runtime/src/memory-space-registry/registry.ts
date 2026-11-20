@@ -28,7 +28,7 @@ import type { SpaceHeld } from "../memory-providers/space-facts.js";
 import { INSTANCE_SPACE_PROVIDER_ID } from "../memory-providers/space-providers.js";
 import type { MemoryProviderId } from "../memory-providers/types.js";
 import { recordInstanceMemorySpaceLevel } from "./level.js";
-import { listStoredMemorySpaces, type StoredMemorySpace } from "./store.js";
+import { findStoredMemorySpaceByIndexSource, listStoredMemorySpaces, type StoredMemorySpace } from "./store.js";
 
 /** One of the instance's own spaces. */
 export type InstanceMemorySpace = {
@@ -199,6 +199,23 @@ export function resolveMemorySpace(
     spaces.find((space) => space.kind === "instance" && space.slug === value) ??
     spaces.find((space) => space.kind === "connected" && space.indexSource === value) ??
     null
+  );
+}
+
+/**
+ * The connected space, live or waiting to be connected again, whose provider
+ * keeps its index in this Fold source: that source is the memory's, never a
+ * plain one, for Fold Sources access and for "a space is connected once".
+ */
+export function connectedRowOfSource(sourceId: string): StoredMemorySpace | null {
+  const row = findStoredMemorySpaceByIndexSource(sourceId);
+  return row?.kind === "connected" ? row : null;
+}
+
+/** Every Fold source that is a connected space's index record, live or waiting to be connected again. */
+export function connectedIndexSourceIds(stored: readonly StoredMemorySpace[] = listStoredMemorySpaces()): Set<string> {
+  return new Set(
+    stored.flatMap((space) => (space.kind === "connected" && space.indexSource ? [space.indexSource] : [])),
   );
 }
 
