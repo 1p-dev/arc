@@ -84,7 +84,8 @@ export type ConnectionAgentRecord = {
 export type ConnectionMemoryRecord = {
   /** The registry id (`memory-space-registry/registry.ts`). */
   id: string;
-  kind?: "instance" | "connected";
+  /** The instance's own, connected from an account, or a repository space (connected from an account too). */
+  kind?: "instance" | "connected" | "repository";
   slug?: string;
   name: string;
   description: string | null;
@@ -209,6 +210,11 @@ export type ContextConnectionsServiceDependencies = {
   listPassOnOff?(projectId: string, itemType: KnowledgeItemKind): Awaitable<string[]>;
   /** The items this project's searches reach only when a call names them (its setting or a level above's). */
   listNamedOnly?(projectId: string, itemType: KnowledgeItemKind): Awaitable<string[]>;
+  /** The items a level above sets to be searched only when named, each with the nearest such project. */
+  listNamedAbove?(
+    projectId: string,
+    itemType: KnowledgeItemKind,
+  ): Awaitable<Array<{ itemId: string; projectId: string; projectName: string }>>;
   /** Write one project's pass-on or inherited-access setting; throws the project refusal codes. */
   updateInheritance?(input: ConnectionInheritanceUpdate): Awaitable<ConnectionInheritanceUpdateResult>;
 };
@@ -589,11 +595,13 @@ export function createContextConnectionsService(
     inherited: Map<string, ConnectionInheritedItem>;
     passOnOff: Set<string> | null;
     namedOnly: Set<string>;
+    namedAbove: Map<string, { projectId: string; projectName: string }>;
   }> {
-    const [inherited, hasSubProjects, namedOnly] = await Promise.all([
+    const [inherited, hasSubProjects, namedOnly, namedAbove] = await Promise.all([
       deps.listInheritedKnowledge ? deps.listInheritedKnowledge(projectId, itemType) : [],
       deps.hasSubProjects ? deps.hasSubProjects(projectId) : false,
       deps.listNamedOnly ? deps.listNamedOnly(projectId, itemType) : [],
+      deps.listNamedAbove ? deps.listNamedAbove(projectId, itemType) : [],
     ]);
     const passOnOff =
       hasSubProjects && deps.listPassOnOff ? new Set(await deps.listPassOnOff(projectId, itemType)) : null;
@@ -601,12 +609,33 @@ export function createContextConnectionsService(
       inherited: new Map(inherited.map((item) => [item.itemId, item])),
       passOnOff,
       namedOnly: new Set(namedOnly),
+      namedAbove: new Map(
+        namedAbove.map((entry) => [entry.itemId, { projectId: entry.projectId, projectName: entry.projectName }]),
+      ),
     };
   }
 
-  /** How searches use a reachable row: on every call, or only when named. Absent on an unconnected row. */
-  function searchModeField(state: { linked: boolean }, itemId: string, namedOnly: ReadonlySet<string>) {
-    return state.linked ? { searchMode: namedOnly.has(itemId) ? ("named" as const) : ("auto" as const) } : {};
+  /**
+   * How searches use a reachable row: on every call, or only when named, and
+   * the project above that set it named when one did, since this project
+   * cannot make it automatic then. Absent on an unconnected row.
+   */
+  function searchModeField(
+    state: { linked: boolean },
+    itemId: string,
+    inheritance: {
+      namedOnly: ReadonlySet<string>;
+      namedAbove: ReadonlyMap<string, { projectId: string; projectName: string }>;
+    },
+  ) {
+    if (!state.linked) {
+      return {};
+    }
+    const from = inheritance.namedAbove.get(itemId);
+    if (from) {
+      return { searchMode: "named" as const, searchModeFrom: from };
+    }
+    return { searchMode: inheritance.namedOnly.has(itemId) ? ("named" as const) : ("auto" as const) };
   }
 
   async function inspect(
@@ -690,7 +719,7 @@ export function createContextConnectionsService(
             ...(agentId ? { access: effectiveAccess(memory, agentId, state) } : {}),
             ...(state.fromProject ? { fromProject: state.fromProject } : {}),
             ...passOnField(state, memory.id, inheritance.passOnOff),
-            ...searchModeField(state, memory.id, inheritance.namedOnly),
+            ...searchModeField(state, memory.id, inheritance),
           };
         });
     } else if (input.kind === "workspaces") {
@@ -724,7 +753,7 @@ export function createContextConnectionsService(
               : ("not_attached" as const),
           ...(state.fromProject ? { fromProject: state.fromProject } : {}),
           ...passOnField(state, workspace.id, inheritance.passOnOff),
-          ...searchModeField(state, workspace.id, inheritance.namedOnly),
+          ...searchModeField(state, workspace.id, inheritance),
         };
       });
     } else {
@@ -764,7 +793,7 @@ export function createContextConnectionsService(
             ...(source.availabilityCheckedAt ? { availabilitySince: source.availabilityCheckedAt } : {}),
             ...(state.fromProject ? { fromProject: state.fromProject } : {}),
             ...passOnField(state, source.id, inheritance.passOnOff),
-            ...searchModeField(state, source.id, inheritance.namedOnly),
+            ...searchModeField(state, source.id, inheritance),
           };
         });
     }
@@ -1318,7 +1347,7 @@ export function createContextConnectionsService(
           memoryId,
           ...(memory.ownerAgentId ? { agentId: memory.ownerAgentId } : {}),
         });
-      } else if (memory.kind === "connected" && !operatorCall(context)) {
+      } else if ((memory.kind === "connected" || memory.kind === "repository") && !operatorCall(context)) {
         issues.push({
           code: "connected_memory_owner_only",
           message: connectedMemoryRefusal(memory),
@@ -1803,7 +1832,7 @@ export function createContextConnectionsService(
       parsed.itemType === "memory" ? { ...parsed, itemId: (await canonicalMemoryIds([parsed.itemId]))[0] } : parsed;
     if (request.itemType === "memory" && !operatorCall(context)) {
       const memory = (await deps.listMemories()).find((candidate) => candidate.id === request.itemId);
-      if (memory?.kind === "connected") {
+      if (memory?.kind === "connected" || memory?.kind === "repository") {
         throw new ContextConnectionsError("connected_memory_owner_only", connectedMemoryRefusal(memory));
       }
     }

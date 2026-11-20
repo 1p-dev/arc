@@ -11,7 +11,8 @@
  *   a connected memory's index record;
  * - a Fold source on it that a project searches as a source edge;
  * - a memory connected from an account whose space it is, live or kept to be
- *   connected again.
+ *   connected again, a repository space among them (its project is adopted,
+ *   and never created, renamed or deleted from here).
  *
  * The catalogue row discovery wrote for the project, with no edge, is the
  * instance's own record of it and goes with it, so it is no claim. Ids are
@@ -23,7 +24,7 @@
 
 import { countFoldSourceProjectLinks, listFoldSources, listFoldSourcesOfProject } from "../context-sources/store.js";
 import { getOrchestrationDb, sqlParams } from "../player-one-db/orchestration-store.js";
-import { listStoredMemorySpaces } from "./store.js";
+import { isAccountMemorySpaceKind, listStoredMemorySpaces } from "./store.js";
 
 export type FoldProjectRef = { id: string | null; slug: string | null };
 
@@ -62,7 +63,7 @@ function sourceClaim(id: string): string | null {
 }
 
 function connectedMemoryClaim(id: string): string | null {
-  const space = listStoredMemorySpaces().find((row) => row.kind === "connected" && lower(row.spaceId) === id);
+  const space = listStoredMemorySpaces().find((row) => isAccountMemorySpaceKind(row.kind) && lower(row.spaceId) === id);
   return space ? `connected-memory:${space.id}` : null;
 }
 
@@ -108,7 +109,7 @@ export function claimedFoldProjects(): { ids: Set<string>; slugs: Set<string> } 
     }
   }
   for (const space of listStoredMemorySpaces()) {
-    if (space.kind === "connected") {
+    if (isAccountMemorySpaceKind(space.kind)) {
       ids.add(lower(space.spaceId));
     }
   }

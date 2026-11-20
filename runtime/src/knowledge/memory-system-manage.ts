@@ -34,6 +34,7 @@ import { listGlobalMemoryAccesses } from "../memory-space-registry/attach.js";
 import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { workspaceList } from "../workspaces/manager.js";
+import { reservedSlugRefusal } from "./memory-space-reserved-slug.js";
 import { validateLegacyMemoryAccessUpdate } from "./memory-system-access.js";
 import {
   contractFilesPresent,
@@ -486,6 +487,10 @@ export function createMemorySystemRegisterTool() {
         const systemRoot = typeof params.system_root === "string" ? params.system_root.trim() : "";
         if (!slug) {
           return err("invalid_slug", "slug required");
+        }
+        const reserved = reservedSlugRefusal(slug);
+        if (reserved) {
+          return err(reserved.code, reserved.message);
         }
         if (!wsPath) {
           return err("invalid_workspace", "workspace_path required");

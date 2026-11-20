@@ -3,9 +3,11 @@
  * holds there and who pays for what is done in it (section 06, "What this
  * instance may do on one space now"). A provider fills them from its own
  * answer; the pages, the tool and the billing rule read them here and never
- * ask which provider said so. Imports nothing, so the connection's shape
- * (`accounts/connection.ts`) can carry them.
+ * ask which provider said so. Imports nothing but the repository facts'
+ * type, so the connection's shape (`accounts/connection.ts`) can carry them.
  */
+
+import type { RepositoryFacts } from "./repository-facts.js";
 
 /** A level on a space, weakest first. A provider maps its own levels onto these. */
 export const SPACE_LEVELS = ["read", "contribute", "edit", "admin"] as const;
@@ -36,6 +38,8 @@ export function levelAtLeast(held: SpaceLevel, needed: SpaceLevel): boolean {
  */
 export type SpacePayer = "you" | "other";
 
+export type { RepositoryFacts } from "./repository-facts.js";
+
 /** One space an account can connect: a fold space, or a Fold Community project. */
 export type AccountSpace = {
   /** The id the provider names it by, which never changes: the space id, or the project's durable id. */
@@ -50,6 +54,8 @@ export type AccountSpace = {
   level?: SpaceLevel;
   /** Who pays for what is done in it, where the provider says. */
   payer?: SpacePayer;
+  /** The git repository it indexes, for a Fold Community project that indexes one: a repository space. */
+  repository?: RepositoryFacts;
 };
 
 /** What an account holds on a space it connected, as kept with the connection. */

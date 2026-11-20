@@ -15,6 +15,7 @@ import {
   sanitiseFoldRuntimeError,
 } from "../../knowledge/fold-runtime/service.js";
 import { findFoldUnindexedEntryByProject, readFoldUnindexedEntry } from "../../knowledge/fold-unindexed.js";
+import { reservedSlugRefusal } from "../../knowledge/memory-space-reserved-slug.js";
 import { validateLegacyMemoryAccessUpdate } from "../../knowledge/memory-system-access.js";
 import {
   countInboxFiles,
@@ -338,6 +339,11 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     };
     if (!p.slug || !p.workspace_path || !p.system_root) {
       respond(false, { error: "slug, workspace_path, and system_root are required" });
+      return;
+    }
+    const reserved = reservedSlugRefusal(p.slug);
+    if (reserved) {
+      respond(false, { error: reserved.code, message: reserved.message });
       return;
     }
     try {

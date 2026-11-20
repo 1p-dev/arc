@@ -27,8 +27,13 @@ const log = createSubsystemLogger("db");
  * it when it was connected (its level, who pays), `yes` the migration card's yes,
  * and `index_source` the Fold source that is its provider's own index record.
  * `index_made` is the id of the index the instance itself created for the
- * space: only that index is ever deleted from here. None of the text columns is
- * a CHECK on its values, so a later image can add a kind without a rebuild.
+ * space: only that index is ever deleted from here. `repository` is the third
+ * kind, a Fold Community project that indexes a git repository, connected from
+ * its account like `connected`; `repository_json` holds the repository it
+ * indexes (`{ owner, repo, branch }`), added after the table was first built,
+ * so a database that has the table gains it by `ALTER TABLE`. None of the text
+ * columns is a CHECK on its values, so a later image can add a kind without a
+ * rebuild.
  *
  * The step that moves connected memories in runs on every open and is
  * idempotent on its own: it reads only Fold sources whose config still carries
@@ -48,9 +53,14 @@ export function ensureMemorySpacesSchema(db: DatabaseSync): void {
       index_source  TEXT,
       index_made    TEXT,
       created_at    INTEGER NOT NULL,
-      updated_at    INTEGER NOT NULL
+      updated_at    INTEGER NOT NULL,
+      repository_json TEXT
     )
   `);
+  const columns = db.prepare("PRAGMA table_info(memory_spaces)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "repository_json")) {
+    db.exec("ALTER TABLE memory_spaces ADD COLUMN repository_json TEXT");
+  }
   // A space is connected once: one row for each provider and space id.
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_spaces_identity ON memory_spaces(provider, space_id)");
   // A Fold source is the index record of one space at most.

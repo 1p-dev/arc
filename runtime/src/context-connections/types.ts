@@ -82,12 +82,15 @@ export type ContextConnectionMemoryAccess = {
   search: boolean;
 };
 
+/** The project above that set a row to be searched only when named. */
+export type ContextConnectionSearchModeFrom = { projectId: string; projectName: string };
+
 export type ContextConnectionMemoryItem = {
   entityType: "memory";
   /** The space's registry id, the id every link names it by. */
   id: string;
-  /** Made on the instance, or connected from a memory account. */
-  kind?: "instance" | "connected";
+  /** Made on the instance, connected from a memory account, or a repository space: a Fold Community project that indexes a git repository, connected from its account. */
+  kind?: "instance" | "connected" | "repository";
   /** The instance's own space's slug, which its own page and `memory_systems.*` take. */
   slug?: string;
   name: string;
@@ -109,6 +112,8 @@ export type ContextConnectionMemoryItem = {
   passOn?: boolean;
   /** On a connected row: `auto`, searched on every call, or `named`, only when a call names it. */
   searchMode?: "auto" | "named";
+  /** On a named row, the nearest project above that set it named, which this project cannot make automatic. */
+  searchModeFrom?: ContextConnectionSearchModeFrom;
 };
 
 export type ContextConnectionWorkspaceItem = {
@@ -132,6 +137,8 @@ export type ContextConnectionWorkspaceItem = {
   passOn?: boolean;
   /** On a connected row: `auto`, searched on every call, or `named`, only when a call names it. */
   searchMode?: "auto" | "named";
+  /** On a named row, the nearest project above that set it named, which this project cannot make automatic. */
+  searchModeFrom?: ContextConnectionSearchModeFrom;
 };
 
 export type ContextConnectionSourceItem = {
@@ -149,6 +156,8 @@ export type ContextConnectionSourceItem = {
   passOn?: boolean;
   /** On a connected row: `auto`, searched on every call, or `named`, only when a call names it. */
   searchMode?: "auto" | "named";
+  /** On a named row, the nearest project above that set it named, which this project cannot make automatic. */
+  searchModeFrom?: ContextConnectionSearchModeFrom;
   /** Whether the source's Fold project still exists, as the availability sweep
    *  last found it. `missing` is not connectable and is skipped by search;
    *  `unreachable` means the endpoint could not be asked (#700). */

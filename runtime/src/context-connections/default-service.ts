@@ -292,7 +292,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
             }
           : {
               id: space.id,
-              kind: "connected" as const,
+              kind: space.kind,
               name: space.title,
               description: `${space.title}, kept at ${memoryProvider(space.provider).name}`,
               spaceKind: "shared" as const,
@@ -442,6 +442,11 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     async listNamedOnly(projectId, itemType) {
       const { readNamedOnlyItemIds } = await import("../projects/knowledge-inheritance.js");
       return [...readNamedOnlyItemIds(projectId, itemType)];
+    },
+
+    async listNamedAbove(projectId, itemType) {
+      const { readNamedAboveItems } = await import("../projects/knowledge-inheritance.js");
+      return readNamedAboveItems(projectId, itemType);
     },
 
     async updateInheritance(input) {

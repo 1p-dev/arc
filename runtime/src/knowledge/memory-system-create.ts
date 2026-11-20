@@ -36,6 +36,7 @@ import { resolveCreationProjectIds } from "../projects/store.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "../workspaces/manager.js";
+import { reservedSlugRefusal } from "./memory-space-reserved-slug.js";
 import {
   NEW_ENGRAM_SPACE_WRITE_MARKER,
   ensureNewMemorySpaceDirectories,
@@ -206,6 +207,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         const slug = typeof params.slug === "string" ? params.slug.trim() : "";
         if (!MEMORY_SYSTEM_SLUG_RE.test(slug)) {
           return err("invalid_slug", `slug must match ${MEMORY_SYSTEM_SLUG_RE} (got "${slug}")`);
+        }
+        const reserved = reservedSlugRefusal(slug);
+        if (reserved) {
+          return err(reserved.code, reserved.message);
         }
         const audience = params.audience === "public" ? "public" : "internal";
         const title = typeof params.title === "string" ? params.title.trim() : "";

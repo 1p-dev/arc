@@ -2,8 +2,11 @@
  * The most a link may grant on a memory space (section 10, "One access
  * vocabulary"): `use`, searched and read, or `manage`, agents may also save to
  * it, capped by what the space's provider allows. The instance's own spaces
- * take either. A connected space takes `manage` only where its provider's
- * accounts take saves and the account holds at least Contributor on the space.
+ * take either, and so does a repository space: its writers save by pushing
+ * to the repository, which its own rules govern, not the account's key
+ * (section 10, "Saving to a repository space"). A connected space takes
+ * `manage` only where its provider's accounts take saves and the account holds
+ * at least Contributor on the space.
  * Where the provider says the level and the level is not known (its listing
  * did not answer, or did not list the space), the cap is `use`: an unknown
  * level never grants saves. A request above the cap is refused with the level
@@ -23,7 +26,7 @@ type Capped = { kind: MemorySpace["kind"]; id: string; provider: MemorySpace["pr
 
 /** Why a space reads but is not saved to from here, or null when it takes `manage`. */
 export function manageRefusal(space: Capped): MemorySpaceRefusal | null {
-  if (space.kind === "instance") {
+  if (space.kind === "instance" || space.kind === "repository") {
     return null;
   }
   const provider = addableProvider(space.provider);

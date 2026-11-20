@@ -9,8 +9,12 @@
  * it an index record: its index record is the source instance's own and never
  * travels, so search never opens a dead source.
  *
+ * A repository space travels the same way, with its repository facts read
+ * again as strictly as Fold's listing is read (`repository-facts.ts`): a row
+ * whose facts do not read is left out, never taken as a plain connected one.
+ *
  * An archive is outside the process, so every row is read as hostile
- * (AGENTS.md, "Attack what you build"): only a connected row is taken, never
+ * (AGENTS.md, "Attack what you build"): only a row connected from an account is taken, never
  * one of the instance's own (whose `index_made` would let a delete reach an
  * index the target never made) and never over a row of another kind or of
  * another id for the same space; an account it names is kept only when that
@@ -21,8 +25,10 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { normalizeFoldEndpointUrl } from "../context-sources/store.js";
+import { readRepositoryFacts } from "../memory-providers/repository-facts.js";
 import { readSpaceHeld } from "../memory-providers/space-facts.js";
 import { isMemoryProviderId } from "../memory-providers/types.js";
+import { isAccountMemorySpaceKind } from "./kinds.js";
 
 /** The table a full restore's row dump names, which `backup/boot-restore.ts` hands each of its rows here for. */
 export const MEMORY_SPACES_TABLE = "memory_spaces";
@@ -42,6 +48,19 @@ function heldJson(value: unknown): string | null {
   try {
     const held = readSpaceHeld(JSON.parse(value));
     return held ? JSON.stringify(held) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A repository row's facts, as the registry stores them, or null when they do not read. */
+function repositoryJson(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2048) {
+    return null;
+  }
+  try {
+    const facts = readRepositoryFacts(JSON.parse(value));
+    return facts ? JSON.stringify(facts) : null;
   } catch {
     return null;
   }
@@ -97,11 +116,16 @@ export function admitRestoredMemorySpaceRow(
   const id = text(row.id);
   const provider = text(row.provider, 64);
   const spaceId = text(row.space_id)?.toLowerCase() ?? null;
-  if (row.kind !== "connected" || !id || !provider || !isMemoryProviderId(provider) || !spaceId) {
+  const kind = row.kind;
+  if (!isAccountMemorySpaceKind(kind) || !id || !provider || !isMemoryProviderId(provider) || !spaceId) {
+    return null;
+  }
+  const repository = kind === "repository" ? repositoryJson(row.repository_json) : null;
+  if (kind === "repository" && !repository) {
     return null;
   }
   const sameId = db.prepare("SELECT kind FROM memory_spaces WHERE id = ?").get(id) as { kind: string } | undefined;
-  if (sameId && sameId.kind !== "connected") {
+  if (sameId && sameId.kind !== kind) {
     return null;
   }
   const sameSpace = db
@@ -113,7 +137,7 @@ export function admitRestoredMemorySpaceRow(
   const account = accountHere(db, text(row.account), provider);
   return {
     id,
-    kind: "connected",
+    kind,
     provider,
     space_id: spaceId,
     title: text(row.title),
@@ -122,6 +146,7 @@ export function admitRestoredMemorySpaceRow(
     yes: row.yes === "migrated" ? "migrated" : null,
     index_source: indexSourceHere(db, text(row.index_source), account, spaceId),
     index_made: null,
+    repository_json: repository,
     created_at: stamp(row.created_at),
     updated_at: stamp(row.updated_at),
   };
