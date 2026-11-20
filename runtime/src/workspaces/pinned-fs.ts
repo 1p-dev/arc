@@ -170,6 +170,8 @@ export type PinnedDirectory = {
   self: string;
   /** A path to `name` inside the pinned folder that a swap of any name above it cannot redirect. */
   entry(name: string): string;
+  /** The held descriptor, where the folder is reached through one (Linux with /proc); absent where it is reached by its real path. */
+  fd?: number;
   close(): void;
 };
 
@@ -225,6 +227,7 @@ export function pinContainedDirectorySync(
   }
   return {
     real,
+    fd,
     self: `/proc/self/fd/${fd}`,
     entry: (name) => `/proc/self/fd/${fd}/${assertEntryName(name)}`,
     close: () => fsSync.closeSync(fd),

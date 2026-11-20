@@ -29,6 +29,7 @@ import {
   ChatAudioAutoplayTargetsContext,
 } from "@/lib/chat-audio-autoplay";
 import {
+  isWorkspaceLink,
   parseWorkspaceHref,
   repairLegacyWorkspaceLinks,
   WORKSPACE_LINK_PREFIX,
@@ -37,7 +38,8 @@ import {
 import { workspaceLinkIcon, workspaceLinkRoute } from "@/lib/workspace-link-kind";
 import { isHostedSitePath, sitePathOf, workspaceFileTargetOf } from "@/lib/site-link";
 import { chatEmbedSandbox } from "@/lib/chat-embed-sandbox";
-import { useSignedWorkspaceFile } from "./workspace-file-url";
+import { useMarkdownImageUrl } from "@/lib/markdown-image-url";
+import { useSignedWorkspaceFile } from "@/lib/workspace-file-url";
 
 const mediaSanitizeSchema = {
   ...defaultSchema,
@@ -675,30 +677,19 @@ function MarkdownAudio({
  *  broken image otherwise becomes a permanent dead pixel in chat history. */
 function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: string }) {
   const gateway = useGateway();
-  const [errored, setErrored] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string>();
   // Only the Sidekick side panel sets this: there a picture opens in the
   // panel's own overlay rather than staying an inert `<img>` or leaving for
   // the browser (SIDEBAR.md, "Previews"). In the ordinary web app it is
   // undefined and the image below renders exactly as it always has.
   const { onImagePreviewOpen } = useContext(MessageCallbacksContext);
-  const workspaceFile = useSignedWorkspaceFile(src);
-
-  const resolvedSrc = useMemo(() => {
-    if (!src) return "";
-    if (workspaceFile.target) return workspaceFile.signedUrl ?? "";
-    if (src.startsWith("/") && gateway.httpBaseUrl) {
-      try {
-        return new URL(src, gateway.httpBaseUrl).toString();
-      } catch {
-        return src;
-      }
-    }
-    return src;
-  }, [src, gateway.httpBaseUrl, workspaceFile.target, workspaceFile.signedUrl]);
+  const { src: resolvedSrc, loading } = useMarkdownImageUrl(src, {
+    directSrc: src && onRuntime(src, gateway.httpBaseUrl),
+  });
 
   if (!src) return null;
 
-  if (workspaceFile.target && !resolvedSrc && !workspaceFile.failed) {
+  if (loading) {
     return (
       <span
         role="status"
@@ -710,7 +701,7 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
     );
   }
 
-  if (errored || workspaceFile.failed || !resolvedSrc) {
+  if (!resolvedSrc || failedSrc === resolvedSrc) {
     const isQr = (alt ?? "").toLowerCase().includes("qr") || (src ?? "").toLowerCase().includes("qr");
     return (
       <span className="not-prose my-2 inline-flex items-center gap-2 rounded-md border border-border bg-muted/50 px-3 py-1.5 text-sm text-muted-foreground">
@@ -724,7 +715,7 @@ function InlineImage({ src, alt, title }: { src?: string; alt?: string; title?: 
     );
   }
 
-  const image = <img src={resolvedSrc} alt={alt} title={title} onError={() => setErrored(true)} />;
+  const image = <img src={resolvedSrc} alt={alt} title={title} onError={() => setFailedSrc(resolvedSrc)} />;
   if (!onImagePreviewOpen) return image;
 
   const label = alt ? `Open ${alt}` : "Open image";
@@ -765,7 +756,7 @@ function LinkChipBody({ icon: Icon, label }: { icon: LucideIcon; label: string }
 
 /** A picture on this site: a bare path on the runtime, or a workspace file. */
 function isThisSitePicture(src: string): boolean {
-  return (src.startsWith("/") && !src.startsWith("//")) || src.toLowerCase().startsWith(WORKSPACE_LINK_PREFIX);
+  return (src.startsWith("/") && !src.startsWith("//")) || isWorkspaceLink(src);
 }
 
 /**

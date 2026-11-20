@@ -69,6 +69,8 @@ export type JournalAppendResult =
       at: number;
       duplicate: boolean;
       identity: JournalIdentity;
+      /** The task id it was filed under, as stored: a seat's is its own (`mcp-server/seat-actor.ts`). */
+      taskId: string | null;
       /** Its note was trimmed to fit, and this says so (`fields.ts`). */
       warning?: string;
     }
@@ -168,7 +170,13 @@ export async function appendJournalEntry(
     return made;
   }
   const written = await deps.store.append(made.entry);
-  return { ok: true, ...written, identity: made.identity, ...(made.warning ? { warning: made.warning } : {}) };
+  return {
+    ok: true,
+    ...written,
+    identity: made.identity,
+    taskId: made.entry.taskId,
+    ...(made.warning ? { warning: made.warning } : {}),
+  };
 }
 
 /**

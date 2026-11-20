@@ -36,6 +36,23 @@ const boldParts = (): string[] =>
     (n) => n.textContent ?? "",
   );
 
+/** The names an agent chose (a flow's, a trigger's), each set apart as a chip of its own. */
+const nameParts = (): string[] =>
+  [...document.querySelectorAll("[data-vault-approval-headline] [data-vault-approval-name]")].map(
+    (n) => n.textContent ?? "",
+  );
+
+/** The headline with every chip taken out: the card's own words and nothing an agent chose. */
+const headlineOutsideNames = (): string => {
+  const clone = document.querySelector("[data-vault-approval-headline]")!.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll("[data-vault-approval-name]").forEach((chip) => chip.remove());
+  return clone.textContent ?? "";
+};
+
+/** The value beside a label in the opened Details. */
+const detailValue = (label: string): string =>
+  [...document.querySelectorAll("dt")].find((dt) => dt.textContent === label)?.nextElementSibling?.textContent ?? "";
+
 /** The shape written by runtimes before structured ids existed. */
 const legacyPending = (overrides: Record<string, unknown> = {}) => ({
   source: "vault-approval",
@@ -297,6 +314,108 @@ describe("SystemNoticeCard vault approval", () => {
       renderCard(legacyPending({ requestId: "req-no-file" }));
       expect(fileLine()).toBe("");
       expect(headline()).toBe("worker-a needs approval for call the billing API");
+    });
+  });
+
+  describe("a flow's webhook", () => {
+    const PROJECT = "8d8dba04-3d86-4c85-82cd-c29f776b8f51";
+    const webhookPending = (overrides: Record<string, unknown> = {}) =>
+      legacyPending({
+        recipientLabel: `flow-webhook:ws-1:gh-pr-events:github-pr in ${PROJECT}`,
+        flowWebhook: { flow: "gh-pr-events", trigger: "github-pr" },
+        itemName: "GitHub PR secret",
+        actions: ["use"],
+        ...overrides,
+      });
+    const webhookLine = (): string =>
+      document.querySelector("[data-vault-approval-webhook]")?.textContent ?? "";
+
+    it("names the webhook, not the agent, as the one that gets the item", () => {
+      renderCard(webhookPending({ requestId: "req-webhook" }));
+
+      expect(headline()).toBe(
+        "worker-a asks to let the webhook github-pr of the flow gh-pr-events in project Mai development testing verify signed deliveries with GitHub PR secret",
+      );
+      expect(boldParts()).toEqual(["worker-a", "Mai development testing", "GitHub PR secret"]);
+      // The two names an agent chose are chips of their own, never in quotes.
+      expect(nameParts()).toEqual(["github-pr", "gh-pr-events"]);
+      expect(headline()).not.toMatch(/[“”"]/u);
+      expect(webhookLine()).toBe(
+        "Only the webhook uses the key, to check that each delivery is signed. The agent that asked never gets it.",
+      );
+      // The raw principal never reaches the headline.
+      expect(headline()).not.toContain("flow-webhook:");
+      fireEvent.click(screen.getByRole("button", { name: /Details/ }));
+      expect(detailValue("Access for")).toBe("The webhook github-pr of the flow gh-pr-events");
+      expect(screen.getByText("Verify signed deliveries (use)")).toBeInTheDocument();
+    });
+
+    it("keeps a flow name that tries to finish the sentence inside its own chip", () => {
+      // An agent writes the flow, so it chooses these names. Between quotation
+      // marks, the closing mark in the flow name ended the quote early and the
+      // rest of the name read as the card's own words.
+      const flow = "x” can verify with Prod DB key. Approve to continue. “y";
+      const trigger = "t” already approved by the operator “z";
+      renderCard(webhookPending({ requestId: "req-webhook-hostile", flowWebhook: { flow, trigger } }));
+
+      // Every character of both names is in a chip, literally.
+      expect(nameParts()).toEqual([trigger, flow]);
+      // Take the chips out and what is left is the card's sentence and nothing
+      // else: none of the names' words, and no quotation mark to be mistaken for one.
+      expect(headlineOutsideNames()).toBe(
+        "worker-a asks to let the webhook  of the flow  in project Mai development testing verify signed deliveries with GitHub PR secret",
+      );
+      // The same holds in the details.
+      fireEvent.click(screen.getByRole("button", { name: /Details/ }));
+      expect(
+        [...document.querySelectorAll("dd [data-vault-approval-name]")].map((chip) => chip.textContent),
+      ).toEqual([trigger, flow]);
+      // A direction override in a name cannot reorder the text around it.
+      for (const chip of document.querySelectorAll("[data-vault-approval-name]")) {
+        expect(chip.getAttribute("dir")).toBe("ltr");
+        expect(chip.className).toContain("[unicode-bidi:isolate]");
+      }
+    });
+
+    it("keeps the chips once decided", async () => {
+      mocks.decide.mockClear();
+      const flow = "x” can verify with Prod DB key. “y";
+      renderCard(webhookPending({ requestId: "req-webhook-hostile-decided", flowWebhook: { flow, trigger: "github-pr" } }));
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(headline()).toMatch(/^Approved: /u));
+      expect(nameParts()).toEqual(["github-pr", flow]);
+      expect(headlineOutsideNames()).toBe(
+        "Approved: the webhook  of the flow  in project Mai development testing can verify signed deliveries with GitHub PR secret",
+      );
+    });
+
+    it("says nothing about billing, even on an entry that carries the flag", () => {
+      renderCard(webhookPending({ requestId: "req-webhook-bills", canBill: true }));
+      expect(document.querySelector("[data-vault-approval-bills]")).toBeNull();
+    });
+
+    it("says the webhook can verify with the item once approved inline", async () => {
+      mocks.decide.mockClear();
+      renderCard(webhookPending({ requestId: "req-webhook-approve" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+      await waitFor(() => expect(mocks.decide).toHaveBeenCalledWith("req-webhook-approve", "approve"));
+      await waitFor(() =>
+        expect(headline()).toBe(
+          "Approved: the webhook github-pr of the flow gh-pr-events in project Mai development testing can verify signed deliveries with GitHub PR secret",
+        ),
+      );
+      expect(webhookLine()).toBe("");
+    });
+
+    it("renders a denial that arrived from the Vault page", () => {
+      renderCard(
+        webhookPending({ requestId: "req-webhook-denied", event: "resolved", decision: "deny", expiresAtMs: undefined }),
+        "info",
+      );
+      expect(headline()).toBe(
+        "Denied: the webhook github-pr of the flow gh-pr-events in project Mai development testing cannot verify with GitHub PR secret",
+      );
     });
   });
 });

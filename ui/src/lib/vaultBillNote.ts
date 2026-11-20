@@ -22,3 +22,11 @@ export function vaultHarnessFileNote(harnessName: string): string {
 export function vaultHarnessFileLabel(harnessName: string, projectName: string | undefined): string {
   return `a file for ${harnessName}${projectName ? ` in project ${projectName}` : ""}`;
 }
+
+/**
+ * The line on a request for a flow's webhook (`flowWebhook` on the request):
+ * the webhook only checks each delivery's signature with the key, so a yes
+ * neither runs nor bills anything, and the agent that asked does not get it.
+ */
+export const VAULT_WEBHOOK_NOTE =
+  "Only the webhook uses the key, to check that each delivery is signed. The agent that asked never gets it.";

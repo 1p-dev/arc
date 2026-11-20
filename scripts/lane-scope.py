@@ -93,7 +93,6 @@ GLOBAL_TRIGGERS = [
     "scripts/ci/battery-run-lane.sh",
     "scripts/ci/battery-plan.sh",
     "scripts/ci/battery-artefacts.sh",
-    "scripts/ci/install-runtime-principal.sh",
     "scripts/ci/must-run-tests.txt",
     "scripts/ci/battery-matrix.sh",
     "scripts/ci/affected-tests.mjs",

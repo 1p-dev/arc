@@ -857,6 +857,20 @@ describe("arc skill routes", () => {
         "- **A halt** ends your turn at once, and your manager's next message resumes you.",
       );
     });
+
+    // T-dd36c09cff3d (2026-11-20): a harness's END on its starter's task id closed the starter's whole task, since a
+    // task's status is its latest entry's from any writer. The server scopes a seat's id; nothing scopes anyone else's.
+    it("has a harness journal under its own task's id, and a seat's starter close what its harness left open", () => {
+      pins(
+        HARNESS,
+        "**Your entries carry your own task's id, never your starter's:** a task's status is its latest entry's, whoever wrote it, so your `completed` on your starter's id would close its whole task.",
+      );
+      pins(
+        "skills/machines-sidekick",
+        "**Close what its journal left open.** Its entries are on your task id with `:seat:<tag>` added, one tag per key",
+        "When a run ends without its end entry, or the seat was taken again mid-task, write `stopped` or `failed` yourself on each of those ids still open",
+      );
+    });
   });
 
   describe("no coding blind", () => {

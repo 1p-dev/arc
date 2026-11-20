@@ -279,6 +279,8 @@ async function act(
       id: written.id,
       at: new Date(written.at).toISOString(),
       who: written.identity.who,
+      // The id it was filed under, so a writer whose id the server scopes (a seat) can read and close its own task.
+      ...(written.taskId ? { taskId: written.taskId } : {}),
       ...(written.duplicate ? { duplicate: true } : {}),
       ...(written.warning ? { warning: written.warning } : {}),
     });

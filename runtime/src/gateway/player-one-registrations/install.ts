@@ -87,6 +87,7 @@ import { startBackupTtlCleaner } from "../../backup/ttl-cleaner.js";
 import { setupOperatorChannel } from "../../channels/operator/setup.js";
 import { sessionIndexReassignProject } from "../../chat-catalog/session-index.js";
 import { createEngramCoordinatorClientService } from "../../engram/coordinator-bridge.js";
+import { lookupFlowWebhookFacts } from "../../flowdown/ingress/flow-webhook-facts.js";
 import { registerFlowdownUiRpcs } from "../../flowdown/rpc.js";
 import { registerFlowRuntimeAskReplyHost } from "../../flowdown/runtime/ask-reply-host.js";
 import {
@@ -135,6 +136,7 @@ import { hasSessionBelow } from "../../sessions/session-subtree.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { installUiCardsAtBoot } from "../../ui-cards/boot.js";
 import { startVaultAuditTrimSweep } from "../../vault/audit-trim-sweep.js";
+import { registerVaultFlowWebhookLookup } from "../../vault/flow-webhook-grant.js";
 import { registerPlayerOneVaultReferenceSources } from "../../vault/reference-sources.js";
 import { registerPhoneLineAdminMethods } from "../../voice/telephony/admin-methods.js";
 import { installTelephonyAtBoot } from "../../voice/telephony/boot.js";
@@ -470,6 +472,9 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   registerSessionParticipantsGateway(api);
   registerWebhookVerbs(api);
   registerWebhookIngressRoute(api);
+  // The Vault checks a request for a webhook's grant against the flow it names,
+  // and cannot import the flow catalogue itself (it sits under provider-auth).
+  registerVaultFlowWebhookLookup(lookupFlowWebhookFacts);
   // Phone lines: the rows persist, the process state does not. Re-arm each
   // line's webhook callback, the exit listener and the hang-up method, and
   // bring the calls table and the registry back into agreement.

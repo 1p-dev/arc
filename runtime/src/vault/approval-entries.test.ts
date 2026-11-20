@@ -281,6 +281,51 @@ describe("vault approval entry data", () => {
     });
   });
 
+  describe("a flow's webhook", () => {
+    const webhookRequest = {
+      ...request,
+      target: {
+        principalType: "integration" as const,
+        principalId: "flow-webhook:ws-1:gh%3Apr-events:github-pr",
+        projectId: "project-a",
+      },
+      actions: ["use" as const],
+    };
+    const build = (event: "requested" | "resolved", decision?: "approve" | "deny") =>
+      buildVaultApprovalEntryData({
+        event,
+        request: webhookRequest,
+        itemName: "OpenAI API key",
+        itemKind: "api-key",
+        itemIsProviderKey: true,
+        ...(decision ? { decision } : {}),
+      });
+
+    it("names the webhook, decoded, as the recipient on the request and its decision", () => {
+      expect(build("requested").flowWebhook).toEqual({ flow: "gh:pr-events", trigger: "github-pr" });
+      expect(build("resolved", "approve").flowWebhook).toEqual({ flow: "gh:pr-events", trigger: "github-pr" });
+      expect(
+        buildVaultApprovalEntryData({ event: "requested", request, itemName: "k", itemKind: "api-key" }),
+      ).not.toHaveProperty("flowWebhook");
+    });
+
+    it("never says it can bill: the webhook only checks signatures with the key", () => {
+      expect(build("requested")).not.toHaveProperty("canBill");
+    });
+
+    it("tells the asker the grant is the webhook's and not its own", () => {
+      const approved = vaultApprovalEntryTextForTests(build("resolved", "approve"));
+      expect(approved).toContain('The operator approved the webhook "github-pr" of the flow "gh:pr-events"');
+      expect(approved).toContain("you cannot use the item yourself");
+      expect(approved).not.toContain("Use the item");
+      const pending = vaultApprovalEntryTextForTests(build("requested"));
+      expect(pending).toContain('Vault access requested for the webhook "github-pr" of the flow "gh:pr-events"');
+      expect(pending).toContain(VAULT_REQUEST_PENDING_TEXT);
+      const denied = vaultApprovalEntryTextForTests(build("resolved", "deny"));
+      expect(denied).toContain('did NOT approve the webhook "github-pr"');
+    });
+  });
+
   it("carries the decision only on the resolved event", () => {
     expect(
       buildVaultApprovalEntryData({ event: "requested", request, itemName: "k", itemKind: "api-key" }).decision,

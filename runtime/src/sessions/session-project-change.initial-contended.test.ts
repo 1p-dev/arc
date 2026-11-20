@@ -17,7 +17,7 @@ import { assignInitialSessionProject } from "./session-project-change.js";
 // The stamp is the same connection and the same lock: every new chat, every
 // forge welcome meeting and every Drive connect walks it, and on this platform
 // another PROCESS can hold the WAL single-writer lock -- a CLI invocation, a
-// sandboxed runtime principal, an `player-one-vault` wrapper.
+// `player-one-vault` wrapper.
 //
 // Measured on this box against a 1500 ms cross-process holder:
 //

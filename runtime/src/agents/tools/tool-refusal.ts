@@ -154,6 +154,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // The Vault's other read denial (e6a0e770f): a secret the person typed into a secret field (a user_prompt
   // capture) is never readable by the model, by design, as a use-only kind is not.
   "captured_write_only",
+  // `oc_vault` refusing to share with a flow's webhook, or to ask for it anything but `use`: the operator's approval of
+  // an access_request is the only grant a webhook gets, and the sentence says so.
+  "flow_webhook_request_only",
   "access_denied",
   "not_found",
   "unavailable_for_agent",
@@ -688,6 +691,16 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "team_not_in_project",
   "team_change_not_allowed",
   "team_name_taken",
+  // ── Arc apps, 2026-11-20 (the `apps` tool, `apps-tool.ts`). Each is a no
+  // whose sentence names the fix: a ref the tool cannot read, a place word that
+  // is not a place, a project with no default workspace to keep apps in, a
+  // caller without manage on that workspace, and a coding agent asking for
+  // more than list, get, add and copy.
+  "invalid_app",
+  "invalid_place",
+  "no_project_workspace",
+  "not_allowed",
+  "coding_profile",
 ]);
 
 /**
@@ -851,6 +864,10 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   // something nobody has mapped. That is a subsystem failing on the tool's
   // behalf, and a durable note about it may genuinely help.
   "relocate_failed",
+  // `apps`, 2026-11-20 (`apps-tool.ts`): an action threw (a folder that could not
+  // be read or was removed mid-copy, a walk refused). Caught at the tool so the
+  // raw error, which can name host paths, never reaches the agent.
+  "apps_failed",
 ]);
 
 /** Normalised the same way as `isPlatformRefusalCode`; see the note there. */

@@ -310,9 +310,17 @@ def scan_registration_sites(root: str) -> dict[str, list[tuple[str, str]]]:
 
 
 def preferred(entries: list[tuple[str, str]]) -> tuple[str, str]:
-    """The site that most likely owns the handler: the gateway's, then any."""
+    """The site that most likely owns the handler: the gateway's, then a subsystem's rpc module, then any.
+
+    A table keyed by method names that registers nothing (the Arc apps allow-list,
+    `apps/app-methods.ts`) matches the dotted-key pattern too, and walks before
+    the subsystem that does register the method (`journal/rpc.ts`).
+    """
     for entry in entries:
         if entry[0].startswith("gateway/"):
+            return entry
+    for entry in entries:
+        if os.path.basename(entry[0]).endswith("rpc.ts"):
             return entry
     return entries[0]
 
