@@ -27,7 +27,11 @@ describe("arc.waiting", () => {
       { sessionKey: KEYS.mgr, at: 400, status: "completed", taskId: "T-3", note: "answered it" },
       { sessionKey: "agent:other:subagent:x", at: 500, status: "waiting", taskId: "T-x", note: "another arc" },
     ]);
-    const answer = await call(createArcLiveHandlers(() => deps), WAITING, { sessionKey: KEYS.main });
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      WAITING,
+      { sessionKey: KEYS.main },
+    );
     expect(asked).toEqual([{ sessionKey: KEYS.main, limit: 1_000 }]);
     expect(answer.payload).toEqual({
       ok: true,
@@ -70,7 +74,11 @@ describe("arc.waiting", () => {
     const { deps } = await liveDeps(
       [1, 2, 3].map((n) => ({ sessionKey: KEYS.w1, at: n, status: "waiting" as const, taskId: `T-${n}` })),
     );
-    const answer = await call(createArcLiveHandlers(() => deps), WAITING, { sessionKey: KEYS.w1, limit: 2 });
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      WAITING,
+      { sessionKey: KEYS.w1, limit: 2 },
+    );
     const payload = answer.payload as { items: Array<{ taskId: string }>; truncated: boolean };
     expect(payload.items.map((item) => item.taskId)).toEqual(["T-3", "T-2"]);
     expect(payload.truncated).toBe(true);
@@ -78,13 +86,21 @@ describe("arc.waiting", () => {
 
   it("says the list may be short when the tree itself was cut", async () => {
     const { deps } = await liveDeps([], { truncated: true });
-    const answer = await call(createArcLiveHandlers(() => deps), WAITING, { sessionKey: KEYS.main });
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      WAITING,
+      { sessionKey: KEYS.main },
+    );
     expect(answer.payload).toMatchObject({ ok: true, items: [], truncated: true });
   });
 
   it("answers unknown_session for a chat the catalogue does not hold", async () => {
     const { deps } = await liveDeps();
-    const answer = await call(createArcLiveHandlers(() => deps), WAITING, { sessionKey: "agent:main:subagent:ghost" });
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      WAITING,
+      { sessionKey: "agent:main:subagent:ghost" },
+    );
     expect(answer).toMatchObject({ ok: true, payload: { ok: false, code: "unknown_session" } });
   });
 
@@ -95,14 +111,23 @@ describe("arc.waiting", () => {
     ["a limit that is text", { sessionKey: KEYS.main, limit: "5" }],
   ])("refuses %s as an invalid request", async (_what, params) => {
     const { deps, asked } = await liveDeps();
-    const answer = await call(createArcLiveHandlers(() => deps), WAITING, params);
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      WAITING,
+      params,
+    );
     expect(answer.ok).toBe(false);
     expect(asked).toEqual([]);
   });
 
   it("refuses a caller that is not the operator's own connection", async () => {
     const { deps, asked } = await liveDeps();
-    const answer = await call(createArcLiveHandlers(() => deps), WAITING, { sessionKey: KEYS.main }, backendTool);
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      WAITING,
+      { sessionKey: KEYS.main },
+      backendTool,
+    );
     expect(answer.ok).toBe(false);
     expect(answer.error.details).toEqual({ reason: "operator_only" });
     expect(asked).toEqual([]);

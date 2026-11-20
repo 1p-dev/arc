@@ -47,7 +47,13 @@ export const ROWS: SessionTeamRow[] = [
     status: "running",
     statusLine: "assigning the login form",
   }),
-  teamRow(KEYS.rk, { parentKey: KEYS.mgr, depth: 2, label: "ui-records", sessionRole: "specialist", arcTeam: DIVISION }),
+  teamRow(KEYS.rk, {
+    parentKey: KEYS.mgr,
+    depth: 2,
+    label: "ui-records",
+    sessionRole: "specialist",
+    arcTeam: DIVISION,
+  }),
   teamRow(KEYS.w1, {
     parentKey: KEYS.mgr,
     depth: 2,
@@ -111,7 +117,12 @@ export const backendTool = {
 };
 
 /** Call one handler and hand back what it answered. */
-export async function call(handlers: GatewayRequestHandlers, method: string, params: unknown, client: unknown = dashboard) {
+export async function call(
+  handlers: GatewayRequestHandlers,
+  method: string,
+  params: unknown,
+  client: unknown = dashboard,
+) {
   const answers: Array<{ ok: boolean; payload: unknown; error: unknown }> = [];
   const handler = handlers[method];
   if (!handler) {

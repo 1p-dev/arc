@@ -1,5 +1,11 @@
 import type { SessionTeamRow } from "../chat-catalog/session-team.js";
-import { humaniseDivisionId, placeRows, summariseDivisions, type ArcDivisionView, type DivisionRow } from "./divisions.js";
+import {
+  humaniseDivisionId,
+  placeRows,
+  summariseDivisions,
+  type ArcDivisionView,
+  type DivisionRow,
+} from "./divisions.js";
 import type { ArcLatestEntry } from "./journal-reads.js";
 
 /**

@@ -17,7 +17,11 @@ describe("arc.tree", () => {
       { sessionKey: KEYS.w1, at: 100, note: "started" },
       { sessionKey: KEYS.w1, at: 200, kind: "event", status: "waiting", taskId: "T-1", note: "which DB?" },
     ]);
-    const answer = await call(createArcLiveHandlers(() => deps), TREE, { sessionKey: KEYS.w1 });
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      TREE,
+      { sessionKey: KEYS.w1 },
+    );
     expect(answer.ok).toBe(true);
     expect(asked).toEqual([{ sessionKey: KEYS.w1, limit: 300 }]);
     const payload = answer.payload as {
@@ -71,14 +75,22 @@ describe("arc.tree", () => {
 
   it("passes the limit on and says when it cut the tree", async () => {
     const { deps, asked } = await liveDeps([], { truncated: true });
-    const answer = await call(createArcLiveHandlers(() => deps), TREE, { sessionKey: KEYS.main, limit: 2 });
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      TREE,
+      { sessionKey: KEYS.main, limit: 2 },
+    );
     expect(asked).toEqual([{ sessionKey: KEYS.main, limit: 2 }]);
     expect(answer.payload).toMatchObject({ ok: true, truncated: true });
   });
 
   it("answers unknown_session for a chat the catalogue does not hold", async () => {
     const { deps } = await liveDeps();
-    const answer = await call(createArcLiveHandlers(() => deps), TREE, { sessionKey: "agent:main:subagent:ghost" });
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      TREE,
+      { sessionKey: "agent:main:subagent:ghost" },
+    );
     expect(answer).toMatchObject({ ok: true, payload: { ok: false, code: "unknown_session" } });
   });
 
@@ -91,7 +103,11 @@ describe("arc.tree", () => {
     ["a limit of zero", { sessionKey: KEYS.main, limit: 0 }],
   ])("refuses %s as an invalid request", async (_what, params) => {
     const { deps, asked } = await liveDeps();
-    const answer = await call(createArcLiveHandlers(() => deps), TREE, params);
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      TREE,
+      params,
+    );
     expect(answer.ok).toBe(false);
     expect(asked).toEqual([]);
   });
@@ -99,7 +115,12 @@ describe("arc.tree", () => {
   it("refuses a caller that is not the operator's own connection, and reads nothing", async () => {
     const { deps, asked } = await liveDeps();
     for (const client of [backendTool, null]) {
-      const answer = await call(createArcLiveHandlers(() => deps), TREE, { sessionKey: KEYS.main }, client);
+      const answer = await call(
+        createArcLiveHandlers(() => deps),
+        TREE,
+        { sessionKey: KEYS.main },
+        client,
+      );
       expect(answer.ok).toBe(false);
       expect(answer.error.details).toEqual({ reason: "operator_only" });
     }
@@ -114,7 +135,11 @@ describe("arc.tree", () => {
         throw new Error("journal.db is unavailable");
       },
     };
-    const answer = await call(createArcLiveHandlers(() => broken), TREE, { sessionKey: KEYS.main });
+    const answer = await call(
+      createArcLiveHandlers(() => broken),
+      TREE,
+      { sessionKey: KEYS.main },
+    );
     expect(answer.ok).toBe(false);
     expect(answer.error.message).toContain("unavailable");
   });

@@ -22,7 +22,14 @@ function listen() {
   off = onArcChanged((change) => heard.push(change));
 }
 
-const FIELDS = { kind: "event", scale: "task", urgency: "notable", status: "waiting", note: "Which DB?", taskId: "T-1" };
+const FIELDS = {
+  kind: "event",
+  scale: "task",
+  urgency: "notable",
+  status: "waiting",
+  note: "Which DB?",
+  taskId: "T-1",
+};
 
 describe("a journal write tells the live arc", () => {
   it("announces the entry it wrote, with its writer's root and divisions", async () => {
@@ -52,7 +59,10 @@ describe("a journal write tells the live arc", () => {
     const deps = arcServiceDeps(memoryJournal().store);
     await appendJournalEntry({ sessionKey: ARC.worker1.sessionKey, raw: FIELDS, idemKey: "call-1" }, deps);
     listen();
-    const again = await appendJournalEntry({ sessionKey: ARC.worker1.sessionKey, raw: FIELDS, idemKey: "call-1" }, deps);
+    const again = await appendJournalEntry(
+      { sessionKey: ARC.worker1.sessionKey, raw: FIELDS, idemKey: "call-1" },
+      deps,
+    );
     expect(again.ok && again.duplicate).toBe(true);
     expect(heard).toEqual([]);
   });
@@ -70,8 +80,14 @@ describe("a journal write tells the live arc", () => {
     listen();
     const deps = arcServiceDeps(memoryJournal().store);
     const raw = { kind: "event", scale: "task", urgency: "routine", status: "active", note: "started" };
-    await appendRuntimeTaskEvent({ sessionKey: ARC.worker2.sessionKey, raw, idemKey: null, onlyAfter: () => true }, deps);
-    await appendRuntimeTaskEvent({ sessionKey: ARC.worker2.sessionKey, raw, idemKey: null, onlyAfter: () => false }, deps);
+    await appendRuntimeTaskEvent(
+      { sessionKey: ARC.worker2.sessionKey, raw, idemKey: null, onlyAfter: () => true },
+      deps,
+    );
+    await appendRuntimeTaskEvent(
+      { sessionKey: ARC.worker2.sessionKey, raw, idemKey: null, onlyAfter: () => false },
+      deps,
+    );
     expect(heard).toHaveLength(1);
     expect(heard[0]).toMatchObject({ what: "journal", sessionKey: ARC.worker2.sessionKey, entry: { runtime: true } });
     expect(heard[0]?.what === "journal" && heard[0].entry.id).toBeUndefined();
