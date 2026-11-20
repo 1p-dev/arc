@@ -93,6 +93,11 @@ export function setResourceDbPathForTests(p: string | null): void {
   openFailed = false;
 }
 
+/** Test hook: the store's open connection, to read its pragmas (null when it cannot open). */
+export function resourceStoreConnectionForTests(): DatabaseSync | null {
+  return open()?.db ?? null;
+}
+
 export function closeResourceStore(): void {
   try {
     state?.db.close();
@@ -179,6 +184,12 @@ function open(): StoreState | null {
     }
     const db = new sqlite.DatabaseSync(file);
     db.exec("PRAGMA journal_mode = WAL;");
+    // As 1p.db and journal.db: in WAL mode NORMAL cannot corrupt the file, and
+    // a sample's commit no longer waits on an fsync on the event loop. With
+    // FULL, the resource-sample timer synced the disk several times a minute,
+    // and on a loaded mai it was the busiest section in 19 event-loop stalls
+    // in an hour (2026-11-20). A power cut may lose the last few samples.
+    db.exec("PRAGMA synchronous = NORMAL;");
     migrate(db);
     state = { db, statements: new Map() };
     return state;

@@ -536,6 +536,45 @@ describe("arc skill routes", () => {
     });
   });
 
+  describe("agents for a division", () => {
+    // Frank, 2026-11-20: each big division its own manager, coders new agents per division, creative names
+    // and decent avatars, with faces shown and names asked where the operator wants a say.
+    it("gives a big division a manager and coders of its own, each with a creative name and a good avatar", () => {
+      pins(
+        "skill-data/arc-setup",
+        "each division big enough to need one a manager of its own, its coders new agents of its own too",
+        "each with a creative name, a memory and a good avatar of its own (`avatar-pool`)",
+        "a shortlist of faces shown to the operator first, and the names asked, where they want a say in how their team looks",
+      );
+      pins("skill-data/arc-manager", "A big division's manager and its coders are best agents of their own");
+      pins("skill-data/arc-reorg", "for a big division a new agent of its own, with a creative name and a good avatar");
+    });
+  });
+
+  describe("orchestration habits", () => {
+    // Frank, 2026-11-20: from a coordinator's way of running coding lanes, the parts that fit Arc.
+    it("settles shared dependencies first, researches from several angles, checks a plan's facts, and gives a harness the coordinator's habits", () => {
+      pins(
+        "skill-data/arc-manager",
+        "**Settle what two parts both depend on before either starts,**",
+      );
+      pins(
+        "skill-data/arc-common",
+        "from a few angles and not one query: your memory, your brief's spaces, the code and its links, and whether someone has done it already",
+      );
+      pins("skill-data/arc-planner", "- [ ] The facts the plan rests on checked by a helper that did not write it");
+      pins(
+        "skill-data/arc-coding",
+        "With a harness, add a `## Running a bigger change` section too",
+        "- Give a running helper no new instructions; they go into the next helper's brief",
+        "- Each helper gets its own worktree, changes only its own files and does not merge; you put the branches together.",
+        // Frank, 2026-11-20: parallel lanes rerunning the same tests overdo it; batch them.
+        "**Batch the heavy tests when lanes run side by side.**",
+        "run the shared suite once on the branches put together, not once for each.",
+      );
+    });
+  });
+
   describe("task size", () => {
     // Frank, 2026-11-20: too much orchestration slows capable models down; give workers good-sized
     // chunks, and send a follow-up to the worker that already holds the context.

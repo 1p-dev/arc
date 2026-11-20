@@ -11,6 +11,7 @@ import {
   queryResourceSamples,
   recordResourceEvent,
   recordResourceSample,
+  resourceStoreConnectionForTests,
   RESOLUTION_MINUTE,
   RESOLUTION_RAW,
   RESOLUTION_TEN_MINUTES,
@@ -50,6 +51,18 @@ function sample(atMs: number, overrides: Partial<ResourceSampleRow> = {}): Resou
 }
 
 describe("resource store", () => {
+  it("opens history.db in WAL mode with synchronous NORMAL, so a sample's commit does not wait on an fsync", () => {
+    // With SQLite's default FULL the resource-sample timer synced the disk
+    // several times a minute on the event loop, stalling a loaded mai (2026-11-20).
+    const db = resourceStoreConnectionForTests();
+    if (!db) {
+      throw new Error("the resource store did not open");
+    }
+    expect((db.prepare("PRAGMA journal_mode").get() as { journal_mode: string }).journal_mode).toBe("wal");
+    // 1 is NORMAL; SQLite's default, FULL, is 2.
+    expect((db.prepare("PRAGMA synchronous").get() as { synchronous: number }).synchronous).toBe(1);
+  });
+
   it("round-trips raw samples", () => {
     recordResourceSample(sample(1000));
     recordResourceSample(sample(11000, { memUsedBytes: 2 * GIB, stateLevel: 2 }));

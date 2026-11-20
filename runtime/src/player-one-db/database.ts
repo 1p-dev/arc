@@ -113,6 +113,13 @@ export function getPlayerOneDb(): DatabaseSync {
   }
   database = opened;
   database.exec("PRAGMA journal_mode = WAL;");
+  // As journal.db, sessions.db and orchestration.db: in WAL mode NORMAL cannot
+  // corrupt the file, and a commit no longer waits on an fsync on the event
+  // loop. With FULL, every commit (the history index's catch-up runs one a
+  // second) stopped the gateway for as long as a busy disk took to sync: mai's
+  // event loop was caught in the ext4 journal's commit wait while blocked for
+  // seconds at 1% CPU (2026-11-20). A power cut may lose the last few commits.
+  database.exec("PRAGMA synchronous = NORMAL;");
   database.exec("PRAGMA foreign_keys = ON;");
   database.exec(`PRAGMA busy_timeout = ${PLAYER_ONE_DB_BUSY_TIMEOUT_MS};`);
   migratePlayerOneDb(database);
