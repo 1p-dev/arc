@@ -68,7 +68,7 @@ const memorySearch = defineMcpTool({
   methods: ["memory_systems.context_search"],
   inputSchema: memorySearchShape(),
   async run(ctx, args) {
-    const answer = await ctx.call<SearchAnswer>("memory_systems.context_search", args as Record<string, unknown>);
+    const answer = await ctx.call<SearchAnswer>("memory_systems.context_search", args);
     const hits = (answer.hits ?? []).flatMap((hit) =>
       hit.ref
         ? [

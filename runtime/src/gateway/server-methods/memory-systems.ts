@@ -29,7 +29,6 @@ import {
   setMemorySystemTitle,
   updateAccessJson,
   type AccessJson,
-  type MemorySystemRow,
   type MemorySystemSettings,
 } from "../../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";

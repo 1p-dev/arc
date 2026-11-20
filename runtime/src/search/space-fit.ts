@@ -35,7 +35,8 @@ function terms(text: string): Set<string> {
     if (word.length > 1) {
       out.add(word);
     }
-    const chars = [...word];
+    // Code points, not UTF-16 units, so a letter outside the BMP is one character; a word has no emoji to split.
+    const chars = Array.from(word);
     for (let i = 0; i + 3 <= chars.length && chars.length >= 4; i++) {
       out.add(`~${chars.slice(i, i + 3).join("")}`);
     }

@@ -59,13 +59,13 @@ describe("the description fallback chain", () => {
 
   it("takes out what hides or reorders text in a provider's words, keeping word breaks", () => {
     expect(clipDescription("Pricing\u202E notes\nfor\u200B sales")).toBe("Pricing notes for sales");
-    expect(
-      displayTitle({ title: `${"Long ".repeat(60)}`, spaceId: "x", providerName: "Fold" }).length,
-    ).toBeLessThanOrEqual(120);
+    expect(displayTitle({ title: "Long ".repeat(60), spaceId: "x", providerName: "Fold" }).length).toBeLessThanOrEqual(
+      120,
+    );
   });
 
   it("clips a long description to one line at a word", () => {
-    const clipped = clipDescription(`${"word ".repeat(200)}`);
+    const clipped = clipDescription("word ".repeat(200));
     expect(clipped.length).toBeLessThanOrEqual(DESCRIPTION_MAX_CHARS);
     expect(clipped.endsWith("…")).toBe(true);
     expect(clipped).not.toContain("\n");

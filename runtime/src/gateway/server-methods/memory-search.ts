@@ -62,7 +62,7 @@ function readKinds(value: unknown): { ok: true; kinds: SearchKind[] } | { ok: fa
       ok: false,
       refusal: refusal(
         "invalid_argument",
-        `kinds must be a list of "memory" and "code" (got ${quoted(JSON.stringify(value) ?? String(value), 80)}).`,
+        `kinds must be a list of "memory" and "code" (got ${quoted(JSON.stringify(value) ?? typeof value, 80)}).`,
         'Send kinds: ["memory"] or ["memory", "code"].',
       ),
     };
@@ -75,7 +75,7 @@ const SEARCH_ARGS = ["query", "query2", "brief", "raw", "sources", "limit", "aft
 
 export const memorySearchHandlers: GatewayRequestHandlers = {
   "memory_systems.context_search": async ({ params, respond }) => {
-    const p = params as Record<string, unknown>;
+    const p = params;
     const kinds = readKinds(p.kinds);
     if (!kinds.ok) {
       respond(false, kinds.refusal);
@@ -126,7 +126,7 @@ export const memorySearchHandlers: GatewayRequestHandlers = {
   // (`readFileUnderRoot`); any other space's through its provider, as the
   // read action reads it.
   "memory_systems.read_file": async ({ params, respond }) => {
-    const p = params as Record<string, unknown>;
+    const p = params;
     const ref = typeof p.ref === "string" ? p.ref.trim() : "";
     const lines = p.lines;
     if (lines !== undefined && (typeof lines !== "string" || !lines.trim())) {
@@ -202,7 +202,7 @@ export const memorySearchHandlers: GatewayRequestHandlers = {
   // Listing first refreshes the descriptions of connected spaces not read
   // lately, through their accounts, so what a harness chooses by is current.
   "memory_spaces.list": async ({ params, respond }) => {
-    const p = params as Record<string, unknown>;
+    const p = params;
     const ref = typeof p.ref === "string" ? p.ref.trim() : "";
     try {
       await refreshStaleDescriptions();
@@ -214,7 +214,7 @@ export const memorySearchHandlers: GatewayRequestHandlers = {
       if (!resolved.ok) {
         const waiting = listMemorySpaceEntries().find((entry) => entry.status === "connect-again" && entry.id === ref);
         respond(
-          waiting ? true : false,
+          waiting !== undefined,
           waiting ? { ok: true, space: waiting } : refusal(resolved.code, resolved.message, resolved.next),
         );
         return;
