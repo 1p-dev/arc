@@ -397,6 +397,7 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_workspace",
   "link_policy_required",
   "memory_inbox_missing",
+  "memory_space_slug_reserved",
   "memory_workspace_not_registered",
   "memory_workspace_path_mismatch",
   "memory_workspace_path_unsafe",

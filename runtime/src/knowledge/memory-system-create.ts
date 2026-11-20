@@ -210,7 +210,7 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         }
         const reserved = reservedSlugRefusal(slug);
         if (reserved) {
-          return err(reserved.code, reserved.message);
+          return err("memory_space_slug_reserved", reserved.message);
         }
         const audience = params.audience === "public" ? "public" : "internal";
         const title = typeof params.title === "string" ? params.title.trim() : "";

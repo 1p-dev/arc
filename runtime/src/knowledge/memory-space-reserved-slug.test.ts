@@ -42,7 +42,7 @@ function contractFiles(slug: string): string {
   }
   fs.writeFileSync(
     path.join(root, "system", "access.json"),
-    JSON.stringify({ audience: "internal", owners: [], agents: {} }),
+    JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: true, w: false, s: true } } }),
   );
   return root;
 }

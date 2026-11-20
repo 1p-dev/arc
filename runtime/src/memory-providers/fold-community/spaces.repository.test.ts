@@ -95,7 +95,7 @@ describe("a repository's facts from a hostile server", () => {
     ["a look-alike letter", { remote_owner: "exаmple", remote_repo: "arc" }],
     ["a control character", { remote_owner: "org", remote_repo: "arc\u0007" }],
     ["an owner past the length a host allows", { remote_owner: "o".repeat(201), remote_repo: "arc" }],
-    ["an owner that is not a string", { remote_owner: { toString: () => "org" }, remote_repo: "arc" }],
+    ["an owner that is not a string", { remote_owner: { toString: (): string => "org" }, remote_repo: "arc" }],
     ["no repository at all", { remote_owner: "org" }],
   ])("is no repository for %s", (_case, facts) => {
     expect(readRepositoryFacts(facts)).toBeNull();

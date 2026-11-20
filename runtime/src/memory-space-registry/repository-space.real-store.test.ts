@@ -107,14 +107,11 @@ describe("a repository space in the registry", () => {
     expect(listStoredMemorySpaces()[0]).toMatchObject({ id: plain, kind: "repository", repository: REPOSITORY });
   });
 
-  it("is never given to Engram, whose list is the instance's own spaces", () => {
+  it("is never given to Engram, whose list is the instance's own spaces", async () => {
     instanceSpace("team-notes");
     repositorySpace();
-    expect(
-      createMemorySpaceProvider()
-        .listSpaces()
-        .map((space) => space.slug),
-    ).toEqual(["team-notes"]);
+    const engram = await createMemorySpaceProvider().listSpaces();
+    expect(engram.map((space) => space.slug)).toEqual(["team-notes"]);
     expect(listMemorySpaces().map((space) => space.kind)).toEqual(["instance", "repository"]);
   });
 });

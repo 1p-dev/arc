@@ -490,7 +490,7 @@ export function createMemorySystemRegisterTool() {
         }
         const reserved = reservedSlugRefusal(slug);
         if (reserved) {
-          return err(reserved.code, reserved.message);
+          return err("memory_space_slug_reserved", reserved.message);
         }
         if (!wsPath) {
           return err("invalid_workspace", "workspace_path required");
