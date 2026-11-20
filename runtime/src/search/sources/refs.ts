@@ -7,6 +7,7 @@
  * shown by its tag whenever no other source answers to it.
  */
 
+import { legacyFoldTag } from "../../canon/memory-space-ref-legacy.js";
 import type { ContextSource } from "../../context-sources/service.js";
 
 type Named = Pick<ContextSource, "id" | "type" | "name" | "config">;
@@ -18,7 +19,7 @@ export function foldSourceSlug(source: Pick<ContextSource, "name" | "config">): 
 
 /** The tag this source's rows carry: `fold:<slug>`. */
 export function foldSourceTag(source: Pick<ContextSource, "name" | "config">): string {
-  return `fold:${foldSourceSlug(source)}`;
+  return legacyFoldTag(foldSourceSlug(source));
 }
 
 /**

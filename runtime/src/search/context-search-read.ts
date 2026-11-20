@@ -99,14 +99,8 @@ export function parseReadLines(raw: unknown): ReadRange | null {
   return end === undefined ? { start } : { start, end };
 }
 
-/** A ranked Fold-only row's identifier as the read call's arguments. */
-export function parseFoldRowId(id: string): { source: string; path: string; lines?: string } | null {
-  const match = /^(fold:\S+) (.+?)(?::(\d+(?:-\d+)?))?$/.exec(id);
-  if (!match) {
-    return null;
-  }
-  return { source: match[1], path: match[2], ...(match[3] ? { lines: match[3] } : {}) };
-}
+/** A ranked Fold-only row's identifier as the read call's arguments: a legacy memory space form, whose grammar is the canon's. */
+export { parseLegacyFoldRowId as parseFoldRowId } from "../canon/memory-space-ref-legacy.js";
 
 /**
  * The lines asked for, numbered, under a header naming what was read. Past a

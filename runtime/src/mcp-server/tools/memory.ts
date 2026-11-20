@@ -1,4 +1,8 @@
 import { z } from "zod";
+// The memory ref's grammar is the canon's (`<space>:<path>#L<start>-<end>`);
+// these tools keep writing it until the memory space registry moves them onto
+// the one memory space ref (canon/memory-space-ref.ts).
+import { formatLegacyMemoryRef, parseLegacyMemoryRef } from "../../canon/memory-space-ref-legacy.js";
 import { McpToolError, defineMcpTool, type McpToolDefinition } from "../tool-definition.js";
 
 /**
@@ -38,45 +42,6 @@ type MemoryFileAnswer = {
   note?: string;
 };
 
-export type MemoryRef = { space: string; path: string; lineStart?: number; lineEnd?: number };
-
-/**
- * A memory ref names one span of one file in one Memory Space:
- * `<space>:<path>#L<start>-<end>`, the span optional. The space is a Memory
- * Space slug, which carries no colon; the path is relative to that space's
- * indexed root, exactly as a search hit gives it.
- */
-export function formatMemoryRef(ref: MemoryRef): string {
-  const span =
-    ref.lineStart == null
-      ? ""
-      : ref.lineEnd == null || ref.lineEnd === ref.lineStart
-        ? `#L${ref.lineStart}`
-        : `#L${ref.lineStart}-${ref.lineEnd}`;
-  return `${ref.space}:${ref.path}${span}`;
-}
-
-const MEMORY_REF_PATTERN = /^([^:\s/]+):([^#]+?)(?:#L(\d+)(?:-(\d+))?)?$/;
-
-/** The ref's parts, or null when it is not a ref. Says nothing about whether it exists. */
-export function parseMemoryRef(value: string): MemoryRef | null {
-  const match = MEMORY_REF_PATTERN.exec(value.trim());
-  if (!match) {
-    return null;
-  }
-  const lineStart = match[3] != null ? Number(match[3]) : undefined;
-  const lineEnd = match[4] != null ? Number(match[4]) : undefined;
-  if (lineStart != null && (lineStart < 1 || (lineEnd != null && lineEnd < lineStart))) {
-    return null;
-  }
-  return {
-    space: match[1],
-    path: match[2],
-    ...(lineStart != null ? { lineStart } : {}),
-    ...(lineEnd != null ? { lineEnd } : {}),
-  };
-}
-
 const memorySearch = defineMcpTool({
   name: "memory_search",
   description:
@@ -114,7 +79,7 @@ const memorySearch = defineMcpTool({
             : `${hit.line_start}-${hit.line_end}`;
       return [
         {
-          ref: formatMemoryRef({
+          ref: formatLegacyMemoryRef({
             space: hit.space,
             path: hit.file_path,
             lineStart: hit.line_start,
@@ -183,7 +148,7 @@ const memoryRead = defineMcpTool({
       .describe("A memory ref from memory_search, e.g. `project-notes:decisions/pricing.md#L12-40`."),
   },
   async run(ctx, args) {
-    const ref = parseMemoryRef(args.ref);
+    const ref = parseLegacyMemoryRef(args.ref);
     if (!ref) {
       throw new McpToolError(
         "invalid_argument",
@@ -197,7 +162,7 @@ const memoryRead = defineMcpTool({
       path: ref.path,
       ...(lines ? { lines } : {}),
     });
-    const heading = formatMemoryRef({
+    const heading = formatLegacyMemoryRef({
       space: file.space,
       path: file.path,
       lineStart: file.line_start,
