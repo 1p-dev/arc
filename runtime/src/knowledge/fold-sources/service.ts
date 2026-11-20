@@ -401,7 +401,10 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
   /** A Memory Space's or Workspace's own index is changed through that resource.
    *  A connected memory's index record is the memory accounts' own to change,
    *  and only theirs, for that memory's account (`connectingMemoryOf`). */
-  async function requireStandaloneSource(source: ManualFoldSourceRecord, context?: FoldSourcesCallContext): Promise<void> {
+  async function requireStandaloneSource(
+    source: ManualFoldSourceRecord,
+    context?: FoldSourcesCallContext,
+  ): Promise<void> {
     if (source.memory && context?.connectingMemoryOf === source.memory.account) {
       return;
     }

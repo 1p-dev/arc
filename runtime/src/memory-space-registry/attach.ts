@@ -77,7 +77,11 @@ function requireProject(projectId: string): void {
 }
 
 /** Attaches the space to one project at this access, or changes its access there. */
-export function setProjectMemoryAccess(input: { projectId: string; memoryId: string; linkPolicy: MemoryLinkPolicy }): void {
+export function setProjectMemoryAccess(input: {
+  projectId: string;
+  memoryId: string;
+  linkPolicy: MemoryLinkPolicy;
+}): void {
   const space = requireAttachableMemorySpace(input.memoryId);
   const access = requireLinkPolicy(input.linkPolicy);
   requireWithinCap(space, access);

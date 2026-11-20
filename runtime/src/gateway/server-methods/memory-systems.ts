@@ -6,7 +6,6 @@ import {
   triggerCoordinatedSleep,
   writeCoordinatedMemorySettings,
 } from "../../engram/coordinator-bridge.js";
-import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
 import { emitMemorySystemsUpdated } from "../../infra/domain-events/publishers.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { FoldReindexActionError } from "../../knowledge/fold-runtime/reindex.js";
@@ -39,6 +38,7 @@ import {
   listGlobalMemoryAccesses,
   setGlobalMemoryAccess,
 } from "../../memory-space-registry/attach.js";
+import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
 import type { ContextSearchHit } from "../../search/context-search.js";
 import type { GatewayRequestHandlers } from "./types.js";
 

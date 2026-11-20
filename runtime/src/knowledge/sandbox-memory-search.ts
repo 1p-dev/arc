@@ -38,12 +38,12 @@ import * as path from "path";
 import { agentHasLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
 import { isAgentWriteOnlyWorkspaceFile } from "../canon/agent-write-only-workspace-files.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
+import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { listSharesForAgent, getShare } from "../workspaces/sandbox.js";
 import { FoldClient, getFoldClient, type FoldSearchResult } from "./fold-client.js";
 import { FOLD_EMBEDDING_UNAVAILABLE_MESSAGE, isFoldEmbeddingUnavailableError } from "./fold-embedding-outage.js";
 import { resolveFoldEndpointCredentialForUrl } from "./fold-endpoint-credentials.js";
-import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
 import { getMemorySystem, inboxPath, type MemorySystemRow } from "./memory-systems.js";
 
 // ── Limits ───────────────────────────────────────────────────────────

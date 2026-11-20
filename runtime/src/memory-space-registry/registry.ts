@@ -127,7 +127,10 @@ export function getMemorySpace(id: string): MemorySpace | null {
  * a connected space by its Fold source's id. Exact matches only: an id that
  * differs by case, or by space around it beyond a trim, names nothing.
  */
-export function resolveMemorySpace(input: unknown, spaces: readonly MemorySpace[] = listMemorySpaces()): MemorySpace | null {
+export function resolveMemorySpace(
+  input: unknown,
+  spaces: readonly MemorySpace[] = listMemorySpaces(),
+): MemorySpace | null {
   const value = typeof input === "string" ? input.trim() : "";
   if (!value) {
     return null;

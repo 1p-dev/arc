@@ -12,14 +12,14 @@
 import { listSources, sourceFoldProjectId, type ContextSource } from "../../context-sources/service.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
-import { foldSourceRef } from "../../search/sources/refs.js";
-import { addableProvider, providerFor } from "../registry.js";
-import type { MemoryProviderId } from "../types.js";
 import {
   connectedSpaceOfSource,
   listConnectedMemorySpaces,
   type ConnectedMemorySpace,
 } from "../../memory-space-registry/registry.js";
+import { foldSourceRef } from "../../search/sources/refs.js";
+import { addableProvider, providerFor } from "../registry.js";
+import type { MemoryProviderId } from "../types.js";
 import { listAccountServerSpaces } from "./open.js";
 import { listStoredMemoryAccounts, readStoredMemoryAccount } from "./store.js";
 

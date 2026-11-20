@@ -141,7 +141,9 @@ function moveOne(db: DatabaseSync, row: SourceRow, now: number, iso: string): vo
     );
   }
   const access = connection.access === "update" ? "manage" : "use";
-  const edges = db.prepare("SELECT project_id, created_at FROM project_fold_sources WHERE source_id = ?").all(row.id) as Array<{
+  const edges = db
+    .prepare("SELECT project_id, created_at FROM project_fold_sources WHERE source_id = ?")
+    .all(row.id) as Array<{
     project_id: string;
     created_at: string;
   }>;

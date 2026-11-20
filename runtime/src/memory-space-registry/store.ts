@@ -7,9 +7,9 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { getPlayerOneDb } from "../player-one-db/database.js";
 import { readSpaceHeld, type SpaceHeld } from "../memory-providers/space-facts.js";
 import { isMemoryProviderId, type MemoryProviderId } from "../memory-providers/types.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
 
 /** Made on the instance, or connected from a memory account. */
 export const MEMORY_SPACE_KINDS = ["instance", "connected"] as const;
@@ -158,7 +158,18 @@ export function saveConnectedMemorySpace(space: ConnectedMemorySpaceWrite, now =
     `INSERT INTO memory_spaces
        (id, kind, provider, space_id, title, account, held_json, yes, index_source, created_at, updated_at)
      VALUES (?, 'connected', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(id, space.provider, space.spaceId, space.title, space.account, held, space.yes ?? null, space.indexSource, now, now);
+  ).run(
+    id,
+    space.provider,
+    space.spaceId,
+    space.title,
+    space.account,
+    held,
+    space.yes ?? null,
+    space.indexSource,
+    now,
+    now,
+  );
   return id;
 }
 

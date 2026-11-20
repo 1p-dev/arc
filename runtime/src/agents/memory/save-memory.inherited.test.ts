@@ -2,13 +2,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setProjectMemoryAccess } from "../../memory-space-registry/attach.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { setProjectMemoryAccess } from "../../memory-space-registry/attach.js";
 import { createProject, setSystemAgentIds } from "../../projects/store.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { createSaveMemoryTool } from "./save-memory.js";

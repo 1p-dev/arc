@@ -48,15 +48,15 @@ vi.mock("../../knowledge/fold-spaces/client.js", async (importOriginal) => ({
 
 const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
   await import("../../player-one-db/orchestration-store.js");
-const { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
+const { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } =
+  await import("../../player-one-db/database.js");
 const { listFoldSourceProjectLinks } = await import("../../context-sources/store.js");
 const { createProject, listProjectsForEntity } = await import("../../projects/store.js");
 const { ensureContextSourceStoreReady, getSource } = await import("../../context-sources/service.js");
 const { getGlobalMemoryAccess, memorySpaceProjects } = await import("../../memory-space-registry/attach.js");
 const { listStoredMemorySpaces } = await import("../../memory-space-registry/store.js");
 const { saveStoredMemoryAccount } = await import("./store.js");
-const { connectMemory, connectMigratedSpace, disconnectMemory, updateMemoryConnection } =
-  await import("./memories.js");
+const { connectMemory, connectMigratedSpace, disconnectMemory, updateMemoryConnection } = await import("./memories.js");
 const { listConnectedMemories } = await import("./connected.js");
 
 const QUERY = "https://query.fold.example";
@@ -94,17 +94,31 @@ function account(id = "fold-cloud:1", url = QUERY) {
 }
 
 function memoryRows() {
-  return getPlayerOneDb().prepare("SELECT entity_id, project_id, access FROM project_links WHERE entity_type = 'memory'").all();
+  return getPlayerOneDb()
+    .prepare("SELECT entity_id, project_id, access FROM project_links WHERE entity_type = 'memory'")
+    .all();
 }
 
 describe("connecting a memory from an account", () => {
   it("records one registry row and attaches it by its registry id, update as manage, with no source edge", async () => {
     const project = createProject({ name: "Launches" });
     const { id } = await account();
-    const memory = await connectMemory({ account: id, space: SPACE, title: "Launch notes", projects: [project.id], access: "update" });
+    const memory = await connectMemory({
+      account: id,
+      space: SPACE,
+      title: "Launch notes",
+      projects: [project.id],
+      access: "update",
+    });
 
     expect(listStoredMemorySpaces()).toEqual([
-      expect.objectContaining({ id: memory.id, kind: "connected", provider: "fold-cloud", spaceId: SPACE, account: id }),
+      expect.objectContaining({
+        id: memory.id,
+        kind: "connected",
+        provider: "fold-cloud",
+        spaceId: SPACE,
+        account: id,
+      }),
     ]);
     expect(memorySpaceProjects(memory.id)).toEqual([{ projectId: project.id, linkPolicy: "manage" }]);
     expect(listFoldSourceProjectLinks(memory.sourceId)).toEqual([]);
@@ -123,7 +137,7 @@ describe("connecting a memory from an account", () => {
     const two = createProject({ name: "Two" });
     const { id } = await account();
     const sourceId = await connectMigratedSpace({
-      account: (await account()),
+      account: await account(),
       space: SPACE,
       title: "Launch notes",
       projects: [one.id],
@@ -155,7 +169,9 @@ describe("connecting a memory from an account", () => {
     ).rejects.toMatchObject({ code: "global_write_confirmation_required" });
     expect(listStoredMemorySpaces()).toEqual([]);
     expect(memoryRows()).toEqual([]);
-    expect(getPlayerOneDb().prepare("SELECT count(*) AS n FROM fold_sources WHERE fold_project_id = ?").get(SPACE)).toEqual({
+    expect(
+      getPlayerOneDb().prepare("SELECT count(*) AS n FROM fold_sources WHERE fold_project_id = ?").get(SPACE),
+    ).toEqual({
       n: 0,
     });
   });
@@ -207,9 +223,11 @@ describe("changing and disconnecting a connected memory", () => {
 
     await updateMemoryConnection({ source: memory.sourceId, projects: [two.id] });
     expect(listProjectsForEntity("memory", memory.id).map((linked) => linked.id)).toEqual([two.id]);
-    await expect(updateMemoryConnection({ source: memory.id.toUpperCase(), projects: [one.id] })).rejects.toMatchObject({
-      code: "memory_not_found",
-    });
+    await expect(updateMemoryConnection({ source: memory.id.toUpperCase(), projects: [one.id] })).rejects.toMatchObject(
+      {
+        code: "memory_not_found",
+      },
+    );
 
     await disconnectMemory(memory.id);
     expect(listConnectedMemories()).toEqual([]);

@@ -2,6 +2,8 @@ import { statSync } from "node:fs";
 import * as path from "node:path";
 import { relativeWithin } from "../canon/paths.js";
 import { resolveMemorySystemFoldSourceId } from "../context-sources/service.js";
+import type { MemoryProviderId } from "../memory-providers/types.js";
+import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
 import {
   MEMORY_SPACE_BASELINE_LOCK_PATHS,
   canonicalMemorySpaceRoot,
@@ -19,8 +21,6 @@ import type {
 } from "../memory-spaces/provider.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
-import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
-import type { MemoryProviderId } from "../memory-providers/types.js";
 import { getGlobalMemoryConnection } from "../projects/memory-connections.js";
 import { listProjectsForEntity } from "../projects/store.js";
 import { handleSearchWithHits } from "../search/context-search.js";

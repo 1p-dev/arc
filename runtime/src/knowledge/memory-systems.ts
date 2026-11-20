@@ -33,13 +33,13 @@ import { join, dirname, resolve } from "path";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
+import { forgetInstanceMemorySpace, recordInstanceMemorySpaceLevel } from "../memory-space-registry/level.js";
 import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
 } from "../player-one-db/orchestration-schema.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
-import { forgetInstanceMemorySpace, recordInstanceMemorySpaceLevel } from "../memory-space-registry/level.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
 import { countSpaceDirectoryEntriesSync, PENDING_ENTRIES_MAX } from "./memory-space-directory-listing.js";

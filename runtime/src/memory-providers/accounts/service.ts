@@ -12,8 +12,8 @@ import { randomUUID } from "node:crypto";
 import { phraseCanBill } from "../../canon/billing-phrase.js";
 import { normaliseFoldEndpoint } from "../../knowledge/fold-sources/service.js";
 import { FoldSourcesError, parseFoldSourceCredentialRef } from "../../knowledge/fold-sources/types.js";
-import type { MemoryProviderId } from "../types.js";
 import { listConnectedMemorySpaces } from "../../memory-space-registry/registry.js";
+import type { MemoryProviderId } from "../types.js";
 import { accountCredentialPrincipal, listAccountServerSpaces, type AccountSpace } from "./open.js";
 import {
   deleteStoredMemoryAccount,

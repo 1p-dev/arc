@@ -22,7 +22,6 @@
 
 import { resolveMemorySystemScopePolicies } from "../../knowledge/memory-system-access-store.js";
 import { getMemorySystem, type MemorySystemRow } from "../../knowledge/memory-systems.js";
-import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
 import { INSTANCE_SAVE_SYSTEM } from "../../memory-providers/fold-community/index.js";
 import { PUBLIC_NOTE, renderSingleSystemGuideForConversation } from "../../memory-providers/fold-community/save-how.js";
 import {
@@ -33,6 +32,7 @@ import {
 } from "../../memory-providers/fold-community/save-target.js";
 import { saveRoute, writeScopeLabel } from "../../memory-save/route.js";
 import type { RouteFacts, SaveRoute } from "../../memory-save/types.js";
+import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
 import {
   appendProjectSkillNote,
   appendProjectSkillOverlayNote,

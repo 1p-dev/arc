@@ -47,11 +47,9 @@ function oldConnectedMemory(
      VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 1)`,
   ).run(input.id, `Memory ${input.space}`, JSON.stringify(config), NOW, NOW, "https://query.fold.example", input.space);
   for (const projectId of input.projects) {
-    db.prepare("INSERT INTO project_fold_sources (project_id, source_id, priority, created_at) VALUES (?, ?, 0, ?)").run(
-      projectId,
-      input.id,
-      NOW,
-    );
+    db.prepare(
+      "INSERT INTO project_fold_sources (project_id, source_id, priority, created_at) VALUES (?, ?, 0, ?)",
+    ).run(projectId, input.id, NOW);
   }
 }
 
@@ -112,7 +110,12 @@ describe("the migration of connected memories", () => {
         id: "manual-fold:docs",
         space: "docs-1",
         backend: "fold-spaces",
-        memory: { account: "fold-cloud:1", everyProject: true, access: "update", held: { level: "edit", payer: "you" } },
+        memory: {
+          account: "fold-cloud:1",
+          everyProject: true,
+          access: "update",
+          held: { level: "edit", payer: "you" },
+        },
         projects: ["alpha", "beta"],
       });
       oldConnectedMemory(db, {
@@ -130,12 +133,18 @@ describe("the migration of connected memories", () => {
         `INSERT INTO fold_sources (id, name, config_json, created_at, updated_at, endpoint_url, fold_project_id, is_manual)
          VALUES ('manual-fold:plain', 'Plain', '{"slug":"plain"}', ?, ?, 'https://fold.example', 'plain-1', 1)`,
       ).run(NOW, NOW);
-      db.prepare("INSERT INTO project_fold_sources (project_id, source_id, priority, created_at) VALUES ('beta', 'manual-fold:plain', 0, ?)").run(NOW);
+      db.prepare(
+        "INSERT INTO project_fold_sources (project_id, source_id, priority, created_at) VALUES ('beta', 'manual-fold:plain', 0, ?)",
+      ).run(NOW);
 
       migratePlayerOneDb(db);
 
-      const spaces = db.prepare("SELECT * FROM memory_spaces ORDER BY space_id").all() as Array<Record<string, unknown>>;
-      expect(spaces.map((row) => [row.kind, row.provider, row.space_id, row.account, row.index_source, row.yes])).toEqual([
+      const spaces = db.prepare("SELECT * FROM memory_spaces ORDER BY space_id").all() as Array<
+        Record<string, unknown>
+      >;
+      expect(
+        spaces.map((row) => [row.kind, row.provider, row.space_id, row.account, row.index_source, row.yes]),
+      ).toEqual([
         ["connected", "fold-cloud", "docs-1", "fold-cloud:1", "manual-fold:docs", null],
         ["connected", "fold-community", "notes-1", "fold-community:2", "manual-fold:notes", "migrated"],
       ]);

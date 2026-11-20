@@ -13,7 +13,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveEffectiveContextSources } from "../knowledge/context-source-resolver.js";
 import { keptInOrderHere } from "../memory-providers/sleep.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
-import { closeOrchestrationDb, getOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../player-one-db/orchestration-store.js";
 import { readNamedOnlyItemIds } from "../projects/knowledge-inheritance.js";
 import { createProject, listProjectsForEntity, setProjectLink, setSystemAgentIds } from "../projects/store.js";
 import {
@@ -71,9 +75,11 @@ function instanceSpace(
       options.owner ? "agent" : "shared",
       options.owner ?? null,
     );
-  return (getOrchestrationDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = ?").get(slug) as {
-    memory_id: string;
-  }).memory_id;
+  return (
+    getOrchestrationDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = ?").get(slug) as {
+      memory_id: string;
+    }
+  ).memory_id;
 }
 
 function connectedSpace(spaceId: string, held?: { level: "read" | "contribute" }): string {
@@ -125,7 +131,9 @@ describe("the level with the instance's own spaces", () => {
     // Rows an older build wrote, before the space was ever read through the registry.
     setProjectLink({ projectId: project.id, entityType: "memory", entityId: "team-notes", access: "manage" });
     getPlayerOneDb()
-      .prepare("INSERT INTO global_links (entity_type, entity_id, access, created_at, updated_at) VALUES ('memory', 'team-notes', 'use', 'x', 'x')")
+      .prepare(
+        "INSERT INTO global_links (entity_type, entity_id, access, created_at, updated_at) VALUES ('memory', 'team-notes', 'use', 'x', 'x')",
+      )
       .run();
     getPlayerOneDb()
       .prepare(
@@ -208,9 +216,11 @@ describe("a space used in every project", () => {
     const connected = connectedSpace("docs-1");
     setGlobalMemoryAccess({ memoryId: connected, enabled: true, linkPolicy: "use" });
 
-    expect(setMemorySpaceSearchMode({ memoryId: connected, projectId: project.id, searchMode: "named" })).toMatchObject({
-      searchMode: "named",
-    });
+    expect(setMemorySpaceSearchMode({ memoryId: connected, projectId: project.id, searchMode: "named" })).toMatchObject(
+      {
+        searchMode: "named",
+      },
+    );
     const named = readNamedOnlyItemIds(project.id, "memory");
     expect([...named]).toEqual([connected]);
 
@@ -254,9 +264,9 @@ describe("the index the instance made", () => {
     // Recorded on first read as predating the registry, by the slug the instance gives an index it makes.
     expect(memorySpaceIndexMadeHere(binding)).toBe(true);
     // Rebound to an index someone else made: adopted, never the instance's.
-    expect(memorySpaceIndexMadeHere({ ...binding, fold_project: "shared-corpus", fold_project_id: "project-theirs" })).toBe(
-      false,
-    );
+    expect(
+      memorySpaceIndexMadeHere({ ...binding, fold_project: "shared-corpus", fold_project_id: "project-theirs" }),
+    ).toBe(false);
     recordMemorySpaceIndexMade(id, "project-new");
     expect(memorySpaceIndexMadeHere({ ...binding, fold_project_id: "project-new" })).toBe(true);
     expect(memorySpaceIndexMadeHere({ ...binding, fold_project_id: "project-made" })).toBe(false);
@@ -266,7 +276,11 @@ describe("the index the instance made", () => {
     instanceSpace("team-notes", { foldProject: "agent-corpus", foldProjectId: "project-adopted" });
     listMemorySpaces();
     expect(
-      memorySpaceIndexMadeHere({ slug: "team-notes", fold_project: "agent-corpus", fold_project_id: "project-adopted" }),
+      memorySpaceIndexMadeHere({
+        slug: "team-notes",
+        fold_project: "agent-corpus",
+        fold_project_id: "project-adopted",
+      }),
     ).toBe(false);
     // And a space the registry does not hold at all fails closed.
     expect(memorySpaceIndexMadeHere({ slug: "nobody", fold_project: "nobody", fold_project_id: "x" })).toBe(false);

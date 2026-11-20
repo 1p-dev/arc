@@ -7,6 +7,7 @@ import { getContextSourceResourceBindings, listSources } from "../context-source
 import { createManualFoldSource } from "../context-sources/store.js";
 import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess } from "../knowledge/memory-system-access.js";
+import { setProjectMemoryAccess } from "../memory-space-registry/attach.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -15,7 +16,6 @@ import {
 import { buildContextSearchResourceScope } from "../search/context-search-scope.js";
 import { requireWorkspaceAccess } from "../workspaces/access.js";
 import { workspaceCreate } from "../workspaces/manager.js";
-import { setProjectMemoryAccess } from "../memory-space-registry/attach.js";
 import { createProject, setProjectLink, setSystemAgentIds } from "./store.js";
 
 /**
@@ -86,9 +86,11 @@ async function tree() {
 
 /** The space's registry id, the id its links name it by. */
 function groupNotesId(): string {
-  return (getOrchestrationDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = 'group-notes'").get() as {
-    memory_id: string;
-  }).memory_id;
+  return (
+    getOrchestrationDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = 'group-notes'").get() as {
+      memory_id: string;
+    }
+  ).memory_id;
 }
 
 function memoryAccess(agentId: string, projectId: string) {

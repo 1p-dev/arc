@@ -8,7 +8,10 @@
 
 import { listSources, type ContextSource } from "../../context-sources/service.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
-import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../../knowledge/memory-system-access-store.js";
+import {
+  memorySystemScopePolicy,
+  resolveMemorySystemScopePolicies,
+} from "../../knowledge/memory-system-access-store.js";
 import type { RouteMemory } from "../../memory-save/types.js";
 import {
   listGlobalMemoryAccesses,
@@ -101,9 +104,7 @@ function viewOf(
   const facts = provider.added;
   const accountFacts: MemoryAccountFacts = { runs: facts.runs, bills: facts.bills, takesSaves: facts.takesSaves };
   const source = registered.find((entry) => entry.id === space.indexSource);
-  const doubledBy = source
-    ? twinsOf(source, registered).map((twin) => ({ ...twin, step: stepThatRemoves(twin) }))
-    : [];
+  const doubledBy = source ? twinsOf(source, registered).map((twin) => ({ ...twin, step: stepThatRemoves(twin) })) : [];
   const links = memorySpaceProjects(space.id);
   const everyProject = everyProjectLinks.get(space.id);
   const writes = links.some((link) => link.linkPolicy === "manage") || everyProject?.linkPolicy === "manage";

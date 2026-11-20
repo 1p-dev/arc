@@ -195,7 +195,8 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
   const graph = {
     projects,
     memberships: snapshot.memberships.filter(isCarriedMembership).flatMap((membership) => {
-      const entityId = membership.entityType === "memory" ? slugOf(membership.sourceEntityId) : membership.sourceEntityId;
+      const entityId =
+        membership.entityType === "memory" ? slugOf(membership.sourceEntityId) : membership.sourceEntityId;
       return entityId ? [{ ...membership, sourceEntityId: entityId }] : [];
     }),
     globalLinks: snapshot.globalLinks.flatMap((link) => {

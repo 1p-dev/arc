@@ -26,7 +26,11 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { isSamePath } from "../canon/paths.js";
 import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
-import { setGlobalMemoryAccess, setProjectMemoryAccess, type MemoryLinkPolicy } from "../memory-space-registry/attach.js";
+import {
+  setGlobalMemoryAccess,
+  setProjectMemoryAccess,
+  type MemoryLinkPolicy,
+} from "../memory-space-registry/attach.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { resolveCreationProjectIds } from "../projects/store.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
