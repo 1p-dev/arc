@@ -161,20 +161,22 @@ function refuseUnindexed(names: readonly string[], registered: ContextSource[]):
 }
 
 async function runOperatorSearch(
-  kinds: readonly SearchKind[],
+  surface: Extract<HarnessSearchSurface, { kind: "operator" }>,
   args: Record<string, unknown>,
 ): Promise<HarnessSearchResult> {
+  const { kinds } = surface;
+  const instanceOnly = surface.instanceOnly === true;
   if (args.action !== undefined) {
     throw new HarnessSearchRefusal(
       "invalid_argument",
       "memory_search only searches; read a hit with memory_read(ref).",
     );
   }
-  const params = { ...withoutFields(args, OPERATOR_FIELDS_LEFT_OUT), attach: [], providers: FOLD_ONLY } as Record<
-    string,
-    unknown
-  > &
-    ContextSearchParams;
+  const params = {
+    ...withoutFields(args, OPERATOR_FIELDS_LEFT_OUT),
+    attach: [],
+    providers: FOLD_ONLY,
+  } as Record<string, unknown> & ContextSearchParams;
   if (typeof params.query !== "string" || !params.query.trim()) {
     throw new HarnessSearchRefusal(
       "invalid_argument",
