@@ -716,10 +716,11 @@ describe("arc skill routes", () => {
     });
 
     // Frank, 2026-11-20 (D-4c33c7141a18): harnesses must search as they go, through the starter agent's context_search.
-    it("makes a context_search before each new step or file a step of every task", () => {
+    // Frank, 2026-11-20 08:38: again when the task changes, in the spaces the brief lists, named in `sources`.
+    it("makes a context_search before each new step or file, and when the task changes, a step of every task", () => {
       pins(
         HARNESS,
-        "- [ ] **Before each new step or file:** `context_search` on the Player One MCP for what Arc knows about it, and use it; when a search changes what you do, say so in the journal.",
+        "- [ ] **Before each new step or file, and whenever the task changes:** `context_search` on the Player One MCP, with your brief's memory spaces named in `sources`, as a plain search skips spaces searched only when named; when a search changes what you do, say so in the journal.",
       );
     });
 
