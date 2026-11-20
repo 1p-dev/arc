@@ -10,7 +10,6 @@
  * UTF-8 stays as it is.
  */
 
-import type { Stats } from "node:fs";
 import { chmod, lstat, mkdir, open, readdir, readlink, realpath, symlink, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import {

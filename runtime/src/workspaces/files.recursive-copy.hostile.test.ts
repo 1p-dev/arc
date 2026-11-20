@@ -82,7 +82,7 @@ afterEach(() => {
   fs.rmSync(enclosing, { recursive: true, force: true });
 });
 
-const OUTSIDE_NAMES = [".env", "auth-profiles.json"];
+const OUTSIDE_NAMES = new Set([".env", "auth-profiles.json"]);
 const refFor = (at: string) => ({ provider: "local" as const, uri: at });
 
 /** Every file's bytes under `at`, joined, walked without following a link (`readdir`'s own walk follows). */
@@ -160,7 +160,7 @@ for (const [label, byRealPath] of walks) {
         await run().catch(() => undefined);
         expect(swapped).toBe(true);
         // Off Linux the one create in the gap may leave an empty file there (the stated limit); never a byte.
-        const landed = fs.readdirSync(outside).filter((name) => !OUTSIDE_NAMES.includes(name));
+        const landed = fs.readdirSync(outside).filter((name) => !OUTSIDE_NAMES.has(name));
         expect(landed.map((name) => fs.statSync(path.join(outside, name)).size).filter((size) => size > 0)).toEqual([]);
         if (!byRealPath) {
           expect(landed).toEqual([]);
