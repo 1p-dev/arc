@@ -6,7 +6,11 @@ import { withoutUnpicked as withoutUnpickedIn } from "./policy.js";
 /** The memories connected from an account, as the one registry of memory spaces holds them, by their index record. */
 const connected: ConnectedMemorySpace[] = [];
 
-function source(id: string, account?: string, extra: Partial<ConnectedMemorySpace> = {}): ContextSource {
+function source(
+  id: string,
+  account?: string,
+  extra: Partial<Pick<ConnectedMemorySpace, "held" | "yes">> = {},
+): ContextSource {
   if (account) {
     connected.push({
       kind: "connected",

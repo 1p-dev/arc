@@ -9,10 +9,9 @@ import { extractMcpServerMap, loadEnabledBundleMcpConfig, type BundleMcpConfig }
 type PreparedCliBundleMcpConfig = {
   backend: CliBackendConfig;
   cleanup?: () => Promise<void>;
-  /** Managed temp dir holding the merged mcp.json, when one was written. The
-   * caller must grant the runtime principal read access before an isolated
-   * spawn: the dir is 0700 runtime-owned and the backend runs as its own OS
-   * user. */
+  /** Managed temp dir holding the merged mcp.json, when one was written. It is
+   * 0700 and owned by the runtime user, which is also the user the backend runs
+   * as, so no access grant is needed. */
   mcpConfigDir?: string;
 };
 

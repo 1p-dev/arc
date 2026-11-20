@@ -1,6 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
-import { passOnByDefault, type KnowledgeItemType, type KnowledgeSetting } from "./knowledge-inheritance-rule.js";
+import {
+  knowledgeSearchModeOf,
+  passOnByDefault,
+  searchModeCarried,
+  type KnowledgeItemType,
+  type KnowledgeSearchMode,
+  type KnowledgeSetting,
+} from "./knowledge-inheritance-rule.js";
 
 /**
  * Data access for `project_knowledge_settings` (private-repo/1p/plans/projects/sections/07-project-parents.md
@@ -11,10 +18,12 @@ import { passOnByDefault, type KnowledgeItemType, type KnowledgeSetting } from "
  * `pass_on = 1` is the exception for a project's default Workspace and
  * `pass_on = 0` for every other item. A row holds its values outright, never
  * relative to the default, so it keeps its meaning when the project changes its
- * default Workspace. `inherited_access` never stores `manage`, because
- * following the level above caps nothing. Validation of item types and ids
- * happens at the boundary (`knowledge-item-ref.ts`); this module trusts its
- * input.
+ * default Workspace. A stored `search_mode` is kept whatever the defaults: it
+ * is the project's own choice, and `auto` is stored only where the item's
+ * default is named (`knowledge-inheritance-update.ts`). `inherited_access`
+ * never stores `manage`, because following the level above caps nothing.
+ * Validation of item types and ids happens at the boundary
+ * (`knowledge-item-ref.ts`); this module trusts its input.
  */
 
 export type KnowledgeSettingRow = {
@@ -23,8 +32,8 @@ export type KnowledgeSettingRow = {
   itemId: string;
   passOn: boolean;
   inheritedAccess: "use" | "none" | null;
-  /** `named`: connected, but searched only when a call names it. Absent or null: searched automatically. */
-  searchMode?: "named" | null;
+  /** `named`: connected, but searched only when a call names it; `auto`: searched automatically, said outright. Absent or null: the item's default. */
+  searchMode?: KnowledgeSearchMode | null;
   updatedAt: string;
 };
 
@@ -46,10 +55,6 @@ function parseItemType(value: string): KnowledgeItemType | null {
 
 function parseInheritedAccess(value: string | null): "use" | "none" | null {
   return value === "use" || value === "none" ? value : null;
-}
-
-function parseSearchMode(value: string | null | undefined): "named" | null {
-  return value === "named" ? "named" : null;
 }
 
 /** Settings for these projects, keyed by project id and then item id. */
@@ -76,7 +81,7 @@ export function readKnowledgeSettings(
     settings.set(row.item_id, {
       passOn: row.pass_on !== 0,
       inheritedAccess: parseInheritedAccess(row.inherited_access),
-      ...(parseSearchMode(row.search_mode) ? { searchMode: "named" as const } : {}),
+      ...searchModeCarried(row.search_mode),
     });
     out.set(row.project_id, settings);
   }
@@ -133,8 +138,8 @@ export function setKnowledgeSetting(input: {
   itemId: string;
   passOn?: boolean;
   inheritedAccess?: "use" | "none" | null;
-  /** `named` keeps the item connected but out of automatic search; null returns it to automatic. */
-  searchMode?: "named" | null;
+  /** `named` keeps the item connected but out of automatic search; `auto` says automatic outright; null returns it to its default. */
+  searchMode?: KnowledgeSearchMode | null;
 }): KnowledgeSetting {
   const db = getPlayerOneDb();
   const defaults = knowledgeSettingDefaults(db, input.projectId, input.itemType, input.itemId);
@@ -144,7 +149,7 @@ export function setKnowledgeSetting(input: {
   const next: KnowledgeSetting = {
     passOn: input.passOn ?? current.passOn,
     inheritedAccess: input.inheritedAccess === undefined ? current.inheritedAccess : input.inheritedAccess,
-    ...(searchMode === "named" ? { searchMode } : {}),
+    ...(searchMode ? { searchMode } : {}),
   };
   if (next.passOn === defaults.passOn && next.inheritedAccess === null && !next.searchMode) {
     db.prepare("DELETE FROM project_knowledge_settings WHERE project_id = ? AND item_type = ? AND item_id = ?").run(
@@ -202,7 +207,7 @@ export function exportKnowledgeSettings(db: DatabaseSync = getPlayerOneDb()): Kn
             itemId: row.item_id,
             passOn: row.pass_on !== 0,
             inheritedAccess: parseInheritedAccess(row.inherited_access),
-            ...(parseSearchMode(row.search_mode) ? { searchMode: "named" as const } : {}),
+            ...searchModeCarried(row.search_mode),
             updatedAt: row.updated_at,
           },
         ]
@@ -234,7 +239,7 @@ export function insertKnowledgeSettings(db: DatabaseSync, rows: readonly Knowled
       row.itemId,
       row.passOn ? 1 : 0,
       row.inheritedAccess,
-      parseSearchMode(row.searchMode),
+      knowledgeSearchModeOf(row.searchMode),
       row.updatedAt,
     );
   }

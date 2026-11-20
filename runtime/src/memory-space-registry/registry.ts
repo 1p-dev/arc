@@ -7,12 +7,15 @@
  * read it; `registry.guard.test.ts` fails when code outside this folder lists
  * memory spaces for itself.
  *
- * Two kinds today. The instance's own spaces are made here, and their files,
+ * Three kinds. The instance's own spaces are made here, and their files,
  * guides, Fold index and sleep stay in orchestration.db's `memory_systems`,
  * which this reads for them; their registry id is their `memory_id`. A space
  * connected from a memory account is a registry row alone, with the Fold
- * source that is its provider's index record. Every link names a space by its
- * registry id.
+ * source that is its provider's index record. A repository space is one of
+ * those whose Fold Community project indexes a git repository: connected,
+ * searched and attached the same way, kept in order by its writers, who push
+ * their notes to the repository (the `repository-memory` skill), and never
+ * slept by Engram. Every link names a space by its registry id.
  *
  * A connected space is live only while its account is here and it has an
  * index record. One without (restored from a full backup, whose index record
@@ -24,11 +27,18 @@
 
 import { listMemorySystems, type MemorySystemRow } from "../knowledge/memory-systems.js";
 import { readStoredMemoryAccount } from "../memory-providers/accounts/store.js";
+import type { RepositoryFacts } from "../memory-providers/repository-facts.js";
 import type { SpaceHeld } from "../memory-providers/space-facts.js";
 import { INSTANCE_SPACE_PROVIDER_ID } from "../memory-providers/space-providers.js";
 import type { MemoryProviderId } from "../memory-providers/types.js";
 import { recordInstanceMemorySpaceLevel } from "./level.js";
-import { findStoredMemorySpaceByIndexSource, listStoredMemorySpaces, type StoredMemorySpace } from "./store.js";
+import {
+  findStoredMemorySpaceByIndexSource,
+  isAccountMemorySpaceKind,
+  listStoredMemorySpaces,
+  type StoredDescription,
+  type StoredMemorySpace,
+} from "./store.js";
 
 /** One of the instance's own spaces. */
 export type InstanceMemorySpace = {
@@ -44,9 +54,8 @@ export type InstanceMemorySpace = {
   indexMade: string | null;
 };
 
-/** A space connected from a memory account. */
-export type ConnectedMemorySpace = {
-  kind: "connected";
+/** What every space connected from a memory account has. */
+type FromAccount = {
   id: string;
   provider: MemoryProviderId;
   spaceId: string;
@@ -56,7 +65,18 @@ export type ConnectedMemorySpace = {
   yes?: "migrated";
   /** The Fold source that is its provider's own index record. */
   indexSource: string;
+  /** What its provider last said it is called and holds (`describe.ts`); absent until first described. */
+  described?: StoredDescription;
 };
+
+/** A fold space, or a Fold Community project that indexes no repository. */
+export type FoldConnectedMemorySpace = FromAccount & { kind: "connected" };
+
+/** A Fold Community project that indexes a git repository, linked as a memory space. */
+export type RepositoryMemorySpace = FromAccount & { kind: "repository"; repository: RepositoryFacts };
+
+/** A space connected from a memory account, of either kind. */
+export type ConnectedMemorySpace = FoldConnectedMemorySpace | RepositoryMemorySpace;
 
 export type MemorySpace = InstanceMemorySpace | ConnectedMemorySpace;
 
@@ -65,7 +85,9 @@ export type ConnectAgainReason = "not_connected_here" | "account_missing";
 
 /** A connected space that is not live here: kept with its links, used by nothing until it is connected again. */
 export type ConnectAgainMemorySpace = {
-  kind: "connected";
+  kind: ConnectedMemorySpace["kind"];
+  /** The repository a repository space indexes. */
+  repository?: RepositoryFacts;
   id: string;
   provider: MemoryProviderId;
   spaceId: string;
@@ -99,11 +121,15 @@ function connectAgainReason(stored: StoredMemorySpace): ConnectAgainReason | nul
 }
 
 function connectedSpace(stored: StoredMemorySpace): ConnectedMemorySpace | null {
-  if (stored.kind !== "connected" || !stored.account || !stored.indexSource || connectAgainReason(stored)) {
+  if (!isAccountMemorySpaceKind(stored.kind) || !stored.account || !stored.indexSource || connectAgainReason(stored)) {
     return null;
   }
+  const kind =
+    stored.kind === "repository" && stored.repository
+      ? { kind: "repository" as const, repository: stored.repository }
+      : { kind: "connected" as const };
   return {
-    kind: "connected",
+    ...kind,
     id: stored.id,
     provider: stored.provider,
     spaceId: stored.spaceId,
@@ -112,6 +138,7 @@ function connectedSpace(stored: StoredMemorySpace): ConnectedMemorySpace | null 
     ...(stored.held ? { held: stored.held } : {}),
     ...(stored.yes ? { yes: stored.yes } : {}),
     indexSource: stored.indexSource,
+    ...(stored.described ? { described: stored.described } : {}),
   };
 }
 
@@ -149,13 +176,14 @@ export function listConnectAgainMemorySpaces(
   stored: readonly StoredMemorySpace[] = listStoredMemorySpaces(),
 ): ConnectAgainMemorySpace[] {
   return stored.flatMap((space): ConnectAgainMemorySpace[] => {
-    const reason = space.kind === "connected" ? connectAgainReason(space) : null;
+    const reason = isAccountMemorySpaceKind(space.kind) ? connectAgainReason(space) : null;
     if (!reason) {
       return [];
     }
     return [
       {
-        kind: "connected",
+        kind: space.kind === "repository" ? "repository" : "connected",
+        ...(space.repository ? { repository: space.repository } : {}),
         id: space.id,
         provider: space.provider,
         spaceId: space.spaceId,
@@ -197,7 +225,7 @@ export function resolveMemorySpace(
   return (
     spaces.find((space) => space.id === value) ??
     spaces.find((space) => space.kind === "instance" && space.slug === value) ??
-    spaces.find((space) => space.kind === "connected" && space.indexSource === value) ??
+    spaces.find((space) => space.kind !== "instance" && space.indexSource === value) ??
     null
   );
 }
@@ -209,13 +237,13 @@ export function resolveMemorySpace(
  */
 export function connectedRowOfSource(sourceId: string): StoredMemorySpace | null {
   const row = findStoredMemorySpaceByIndexSource(sourceId);
-  return row?.kind === "connected" ? row : null;
+  return row && isAccountMemorySpaceKind(row.kind) ? row : null;
 }
 
 /** Every Fold source that is a connected space's index record, live or waiting to be connected again. */
 export function connectedIndexSourceIds(stored: readonly StoredMemorySpace[] = listStoredMemorySpaces()): Set<string> {
   return new Set(
-    stored.flatMap((space) => (space.kind === "connected" && space.indexSource ? [space.indexSource] : [])),
+    stored.flatMap((space) => (isAccountMemorySpaceKind(space.kind) && space.indexSource ? [space.indexSource] : [])),
   );
 }
 

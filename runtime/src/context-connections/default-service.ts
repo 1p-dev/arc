@@ -268,22 +268,24 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listMemories() {
-      const [{ listMemorySpaces }, { listSources, resolveMemorySystemFoldSourceId }, { memoryProvider }] =
+      const [{ listMemorySpaces }, { listSources, resolveMemorySystemFoldSourceId }, { memorySpaceCard }] =
         await Promise.all([
           import("../memory-space-registry/registry.js"),
           import("../context-sources/service.js"),
-          import("../memory-providers/registry.js"),
+          import("../memory-space-registry/card.js"),
         ]);
       const sources = listSources();
-      // Every memory space, of every kind, from the one registry, by its registry id.
-      return listMemorySpaces().map((space) =>
-        space.kind === "instance"
+      // Every memory space, of every kind, from the one registry, by its
+      // registry id, with the ref, title and description every output gives it.
+      return listMemorySpaces().map((space) => {
+        const card = memorySpaceCard(space);
+        const shown = { name: card.title, description: card.description, ...(card.ref ? { ref: card.ref } : {}) };
+        return space.kind === "instance"
           ? {
               id: space.id,
               kind: "instance" as const,
               slug: space.slug,
-              name: space.title,
-              description: space.system.summary ?? space.system.purpose,
+              ...shown,
               spaceKind: space.system.space_kind,
               ownerAgentId: space.system.owner_agent_id,
               audience: space.system.audience,
@@ -292,16 +294,15 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
             }
           : {
               id: space.id,
-              kind: "connected" as const,
-              name: space.title,
-              description: `${space.title}, kept at ${memoryProvider(space.provider).name}`,
+              kind: space.kind,
+              ...shown,
               spaceKind: "shared" as const,
               ownerAgentId: null,
               audience: "internal" as const,
               access: { audience: "internal" as const, owners: [], agents: {} },
               sourceId: sources.some((source) => source.id === space.indexSource) ? space.indexSource : null,
-            },
-      );
+            };
+      });
     },
 
     async resolveMemoryId(value) {
@@ -440,22 +441,39 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listNamedOnly(projectId, itemType) {
-      const { readNamedOnlyItemIds } = await import("../projects/knowledge-inheritance.js");
-      return [...readNamedOnlyItemIds(projectId, itemType)];
+      const [{ readNamedOnlyItemIds }, { readNamedOnlyMemoryIds }] = await Promise.all([
+        import("../projects/knowledge-inheritance.js"),
+        import("../memory-space-registry/repository-search.js"),
+      ]);
+      return [
+        ...(itemType === "memory" ? readNamedOnlyMemoryIds(projectId) : readNamedOnlyItemIds(projectId, itemType)),
+      ];
+    },
+
+    async listNamedAbove(projectId, itemType) {
+      const { readNamedAboveItems } = await import("../projects/knowledge-inheritance.js");
+      return readNamedAboveItems(projectId, itemType);
     },
 
     async updateInheritance(input) {
-      const [{ updateKnowledgeInheritance }, { projectDirectSourceAccess }, { requireAttachableMemorySpace }] =
-        await Promise.all([
-          import("../projects/knowledge-inheritance-update.js"),
-          import("../context-sources/service.js"),
-          import("../memory-space-registry/attach.js"),
-        ]);
+      const [
+        { updateKnowledgeInheritance },
+        { projectDirectSourceAccess },
+        { requireAttachableMemorySpace },
+        { memorySearchedOnlyWhenNamedByDefault },
+      ] = await Promise.all([
+        import("../projects/knowledge-inheritance-update.js"),
+        import("../context-sources/service.js"),
+        import("../memory-space-registry/attach.js"),
+        import("../memory-space-registry/repository-search.js"),
+      ]);
       // A memory's setting is written only for a memory space that may be
       // attached on its own, by its registry id: an id that names no space
       // writes no row.
-      const named =
-        input.itemType === "memory" ? { ...input, itemId: requireAttachableMemorySpace(input.itemId).id } : input;
+      const memoryId = input.itemType === "memory" ? requireAttachableMemorySpace(input.itemId).id : null;
+      const named = memoryId
+        ? { ...input, itemId: memoryId, namedByDefault: memorySearchedOnlyWhenNamedByDefault(memoryId) }
+        : input;
       return updateKnowledgeInheritance(named, named.itemType === "source" ? projectDirectSourceAccess : undefined);
     },
 

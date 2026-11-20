@@ -150,10 +150,12 @@ function locate(
   }
   const { via, priority } = writeReasons(row, caller.agentId, facts.policies);
   const system = facts.systemOf(row);
+  const ref = facts.refOf?.(row);
   return {
     location: {
       space: row.slug,
-      description: spaceDescription(row),
+      ...(ref ? { ref } : {}),
+      description: facts.descriptionOf?.(row) ?? spaceDescription(row),
       when: via.map(whenOf).join(". "),
       system: system.id,
       audience: row.audience,
@@ -170,6 +172,7 @@ function locateMemory(memory: RouteMemory): { location: SaveLocation; system: Sa
   return {
     location: {
       space: memory.space,
+      ...(memory.ref ? { ref: memory.ref } : {}),
       description: memory.description,
       when: whenOf(reason),
       system: memory.system.id,

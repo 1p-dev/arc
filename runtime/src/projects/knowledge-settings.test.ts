@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { updateKnowledgeInheritance } from "./knowledge-inheritance-update.js";
-import { readPassOnOffItemIds } from "./knowledge-inheritance.js";
+import { readNamedOnlyItemIds, readPassOnOffItemIds } from "./knowledge-inheritance.js";
 import { exportKnowledgeSettings, readKnowledgeSetting, setKnowledgeSetting } from "./knowledge-settings.js";
 import {
   createProject,
@@ -130,5 +130,70 @@ describe("project_knowledge_settings", () => {
     write("holding-files", false);
     write("contacts", true);
     expect(rowCount()).toBe(0);
+  });
+
+  // Frank, 2026-11-20: a repository space is searched only when named unless a
+  // project switches it to automatic, as a rule in search rather than rows
+  // written per project. The caller hands the rule the items named by default.
+  it("automatic is stored outright only for an item named by default, and the default needs no row", () => {
+    const project = createProject({ name: "Holding" });
+    setProjectLink({ projectId: project.id, entityType: "memory", entityId: "repo", access: "use" });
+    setProjectLink({ projectId: project.id, entityType: "memory", entityId: "notes", access: "use" });
+    const byDefault = new Set(["repo"]);
+    expect([...readNamedOnlyItemIds(project.id, "memory", byDefault)]).toEqual(["repo"]);
+    expect(rowCount()).toBe(0);
+
+    const auto = (itemId: string, namedByDefault: boolean) =>
+      updateKnowledgeInheritance({
+        projectId: project.id,
+        itemType: "memory",
+        itemId,
+        searchMode: "auto",
+        namedByDefault,
+      });
+    expect(auto("repo", true)).toMatchObject({ searchMode: "auto" });
+    expect(auto("notes", false)).toMatchObject({ searchMode: "auto" });
+    expect(exportKnowledgeSettings()).toEqual([expect.objectContaining({ itemId: "repo", searchMode: "auto" })]);
+    expect([...readNamedOnlyItemIds(project.id, "memory", byDefault)]).toEqual([]);
+
+    // Named again is stored as named; the default answers a project that stores nothing.
+    expect(
+      updateKnowledgeInheritance({
+        projectId: project.id,
+        itemType: "memory",
+        itemId: "repo",
+        searchMode: "named",
+        namedByDefault: true,
+      }),
+    ).toMatchObject({ searchMode: "named" });
+    expect([...readNamedOnlyItemIds(project.id, "memory", byDefault)]).toEqual(["repo"]);
+  });
+
+  it("named on a level above holds over automatic below, and automatic above passes down", () => {
+    const parent = createProject({ name: "Parent" });
+    const child = createProject({ name: "Child", parentId: parent.id });
+    const later = createProject({ name: "Made later" });
+    const byDefault = new Set(["repo"]);
+    setKnowledgeSetting({ projectId: parent.id, itemType: "memory", itemId: "repo", searchMode: "auto" });
+    expect(readNamedOnlyItemIds(child.id, "memory", byDefault).has("repo")).toBe(false);
+    expect(readNamedOnlyItemIds(later.id, "memory", byDefault).has("repo")).toBe(true);
+
+    setKnowledgeSetting({ projectId: parent.id, itemType: "memory", itemId: "repo", searchMode: "named" });
+    setKnowledgeSetting({ projectId: child.id, itemType: "memory", itemId: "repo", searchMode: "auto" });
+    expect(readNamedOnlyItemIds(child.id, "memory", byDefault).has("repo")).toBe(true);
+  });
+
+  it("the column takes named and auto and refuses anything else", () => {
+    const project = createProject({ name: "Holding" });
+    const insert = (itemId: string, mode: string) =>
+      getPlayerOneDb()
+        .prepare(
+          `INSERT INTO project_knowledge_settings (project_id, item_type, item_id, pass_on, inherited_access, updated_at, search_mode)
+           VALUES (?, 'memory', ?, 1, NULL, '2026-11-20T00:00:00.000Z', ?)`,
+        )
+        .run(project.id, itemId, mode);
+    insert("a", "named");
+    insert("b", "auto");
+    expect(() => insert("c", "sometimes")).toThrow(/CHECK constraint failed/);
   });
 });

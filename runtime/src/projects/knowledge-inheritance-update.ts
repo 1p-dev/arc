@@ -29,6 +29,12 @@ export type KnowledgeInheritanceUpdateInput = {
   access?: "use" | "manage" | "none";
   /** `named`: keep it connected but search it only when a call names it; `auto`: search it automatically. */
   searchMode?: "auto" | "named";
+  /**
+   * The item is searched only when named until a project switches it (a
+   * repository space, `memory-space-registry/repository-search.ts`), so
+   * `auto` is stored outright rather than as no setting.
+   */
+  namedByDefault?: boolean;
 };
 
 export type KnowledgeInheritanceUpdateResult = {
@@ -99,6 +105,14 @@ function globallyLinked(itemType: KnowledgeItemType, itemId: string): boolean {
   );
 }
 
+/** `named` is always stored; `auto` only where the item's default is named, and otherwise is no setting. */
+function storedSearchMode(mode: "auto" | "named", namedByDefault: boolean | undefined): "auto" | "named" | null {
+  if (mode === "named") {
+    return "named";
+  }
+  return namedByDefault ? "auto" : null;
+}
+
 export function updateKnowledgeInheritance(
   input: KnowledgeInheritanceUpdateInput,
   readDirect?: DirectKnowledgeReader,
@@ -143,10 +157,10 @@ export function updateKnowledgeInheritance(
     itemId: input.itemId,
     ...(input.passOn !== undefined ? { passOn: input.passOn } : {}),
     ...(inheritedAccess !== undefined ? { inheritedAccess } : {}),
-    ...(input.searchMode !== undefined ? { searchMode: input.searchMode === "named" ? "named" : null } : {}),
+    ...(input.searchMode !== undefined ? { searchMode: storedSearchMode(input.searchMode, input.namedByDefault) } : {}),
   });
   log.info(
-    `evt=project_knowledge_inheritance_update project=${input.projectId} item_type=${input.itemType} item=${input.itemId} pass_on=${stored.passOn} inherited_access=${stored.inheritedAccess ?? "follow"} search_mode=${stored.searchMode ?? "auto"}`,
+    `evt=project_knowledge_inheritance_update project=${input.projectId} item_type=${input.itemType} item=${input.itemId} pass_on=${stored.passOn} inherited_access=${stored.inheritedAccess ?? "follow"} search_mode=${stored.searchMode ?? "default"}`,
   );
   const after = listInheritedKnowledge(input.projectId, input.itemType, reader).find(
     (item) => item.itemId === input.itemId,
@@ -156,7 +170,8 @@ export function updateKnowledgeInheritance(
     itemType: input.itemType,
     itemId: input.itemId,
     passOn: stored.passOn,
-    searchMode: stored.searchMode === "named" ? "named" : "auto",
+    // This project's own setting, or the item's default where it stores none.
+    searchMode: stored.searchMode ?? (input.namedByDefault ? "named" : "auto"),
     access: after?.access ?? null,
     affectedProjectIds: [input.projectId, ...listProjectDescendantIds(input.projectId)],
   };

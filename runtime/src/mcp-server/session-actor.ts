@@ -49,6 +49,11 @@ export type McpSessionActor = {
   mark?: {
     /** The journal entry's `who`, from the holder's own. */
     journalWho(holderWho: string): string;
+    /**
+     * The task id a journal write is filed under, from the one the harness
+     * gave: its own, so its entries never set the status of the holder's task.
+     */
+    journalTaskId(taskId: string): string;
     /** A teammate message's text, led by who really sent it. */
     message(displayName: string, text: string): string;
   };

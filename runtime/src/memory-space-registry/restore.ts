@@ -10,8 +10,12 @@
  * travels, so search never opens a dead source, and no source on the target
  * makes it live without that connect.
  *
+ * A repository space travels the same way, with its repository facts read
+ * again as strictly as Fold's listing is read (`repository-facts.ts`): a row
+ * whose facts do not read is left out, never taken as a plain connected one.
+ *
  * An archive is outside the process, so every row is read as hostile
- * (AGENTS.md, "Attack what you build"): only a connected row is taken, never
+ * (AGENTS.md, "Attack what you build"): only a row connected from an account is taken, never
  * one of the instance's own (whose `index_made` would let a delete reach an
  * index the target never made), never one whose id, or whose provider and
  * space id, is a name one of the instance's own spaces answers to (its
@@ -28,7 +32,9 @@
  */
 
 import type { DatabaseSync } from "node:sqlite";
+import { readRepositoryFacts } from "../memory-providers/repository-facts.js";
 import { isMemoryProviderId, type MemoryProviderId } from "../memory-providers/types.js";
+import { ACCOUNT_MEMORY_SPACE_KINDS_SQL, isAccountMemorySpaceKind, type AccountMemorySpaceKind } from "./kinds.js";
 
 /** The table a full restore's row dump names, which `backup/boot-restore.ts` hands each of its rows here for. */
 export const MEMORY_SPACES_TABLE = "memory_spaces";
@@ -44,6 +50,19 @@ function stamp(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.trunc(value) : Date.now();
 }
 
+/** A repository row's facts, as the registry stores them, or null when they do not read. */
+function repositoryJson(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2048) {
+    return null;
+  }
+  try {
+    const facts = readRepositoryFacts(JSON.parse(value));
+    return facts ? JSON.stringify(facts) : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Every name the instance's own spaces answer to: the registry's rows of its
  * own and, where the restore can read it, orchestration.db's spaces (an
@@ -57,7 +76,7 @@ export function instanceSpaceNames(playerOne: DatabaseSync, orchestration?: Data
     }
   };
   for (const row of playerOne
-    .prepare("SELECT id, space_id FROM memory_spaces WHERE kind <> 'connected'")
+    .prepare(`SELECT id, space_id FROM memory_spaces WHERE NOT (${ACCOUNT_MEMORY_SPACE_KINDS_SQL})`)
     .all() as Array<{ id: unknown; space_id: unknown }>) {
     add(row.id);
     add(row.space_id);
@@ -72,22 +91,37 @@ export function instanceSpaceNames(playerOne: DatabaseSync, orchestration?: Data
   return names;
 }
 
-/** A dumped row as a connected space a restore may take, or null: its id, its provider and the space's id there. */
+/**
+ * A dumped row as a space connected from an account a restore may take, or
+ * null: its id, kind, provider, the space's id there and, for a repository
+ * space, its facts as they read again.
+ */
 export function readRestorableConnectedRow(
   row: Record<string, unknown>,
   names: InstanceSpaceNames,
-): { id: string; provider: MemoryProviderId; spaceId: string } | null {
+): {
+  id: string;
+  kind: AccountMemorySpaceKind;
+  provider: MemoryProviderId;
+  spaceId: string;
+  repository: string | null;
+} | null {
   const id = text(row.id);
   const provider = text(row.provider, 64);
   const spaceId = text(row.space_id)?.toLowerCase() ?? null;
-  if (row.kind !== "connected" || !id || !provider || !isMemoryProviderId(provider) || !spaceId) {
+  const kind = row.kind;
+  if (!isAccountMemorySpaceKind(kind) || !id || !provider || !isMemoryProviderId(provider) || !spaceId) {
+    return null;
+  }
+  const repository = kind === "repository" ? repositoryJson(row.repository_json) : null;
+  if (kind === "repository" && !repository) {
     return null;
   }
   // Never a name of one of the instance's own spaces, as its id or as its space.
   if (names.has(id.toLowerCase()) || names.has(spaceId)) {
     return null;
   }
-  return { id, provider, spaceId };
+  return { id, kind, provider, spaceId, repository };
 }
 
 /** The rows of a dump a restore stages for its boot step: only those it may take. */
@@ -142,9 +176,9 @@ function admittedRow(
   if (!read) {
     return null;
   }
-  const { id, provider, spaceId } = read;
+  const { id, kind, provider, spaceId, repository } = read;
   const sameId = db.prepare("SELECT kind FROM memory_spaces WHERE id = ?").get(id) as { kind: string } | undefined;
-  if (sameId && sameId.kind !== "connected") {
+  if (sameId && sameId.kind !== kind) {
     return null;
   }
   const sameSpace = db
@@ -155,7 +189,7 @@ function admittedRow(
   }
   return {
     id,
-    kind: "connected",
+    kind,
     provider,
     space_id: spaceId,
     title: text(row.title),
@@ -166,6 +200,7 @@ function admittedRow(
     // Never live without a connect again from its account, which makes its own index record.
     index_source: null,
     index_made: null,
+    repository_json: repository,
     created_at: stamp(row.created_at),
     updated_at: stamp(row.updated_at),
   };

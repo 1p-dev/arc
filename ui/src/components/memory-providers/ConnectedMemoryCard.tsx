@@ -3,7 +3,15 @@ import { CHIP_BASE, CHIP_NEUTRAL, CHIP_WARN } from "@/components/chat/model-pick
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { Card } from "@/components/ui/card";
 import type { ConnectedMemory } from "@/gateway/memoryAccountsApi";
-import { MEMORY_ACCESS_WORDS, memoryKeptAt, memoryUsedIn } from "@/lib/memory-providers";
+import {
+  MEMORY_ACCESS_WORDS,
+  memoryKeptAt,
+  memoryKindLabel,
+  memoryUsedIn,
+  repositoryBranchWords,
+  repositoryKeptAt,
+  repositoryName,
+} from "@/lib/memory-providers";
 import { cn } from "@/lib/utils";
 import { SpaceKindChip } from "./SpaceKindChip";
 
@@ -41,10 +49,18 @@ export function ConnectedMemoryCard({
           </div>
           <span className={cn(CHIP_BASE, CHIP_NEUTRAL, "shrink-0")}>{MEMORY_ACCESS_WORDS[memory.access]}</span>
         </div>
-        <p className="mt-3 line-clamp-4 min-h-16 text-xs leading-relaxed text-muted-foreground">{memoryKeptAt(memory)}</p>
+        {memory.repository ? (
+          <p className="mt-3 truncate text-xs text-foreground" data-memory-repository={repositoryName(memory.repository)}>
+            <code>{repositoryName(memory.repository)}</code>
+            <span className="text-muted-foreground"> on {repositoryBranchWords(memory.repository)}</span>
+          </p>
+        ) : null}
+        <p className="mt-3 line-clamp-4 min-h-16 text-xs leading-relaxed text-muted-foreground">
+          {memory.repository ? repositoryKeptAt(memory.repository, memory) : memoryKeptAt(memory)}
+        </p>
       </button>
       <div className="mb-3 mt-2 flex flex-wrap items-center gap-1.5">
-        <SpaceKindChip kind={memory.providerName} />
+        <SpaceKindChip kind={memoryKindLabel(memory)} />
         <BillingChip phrase={memory.bills} />
         {memory.held?.levelLabel ? <span className={cn(CHIP_BASE, CHIP_NEUTRAL)}>{memory.held.levelLabel}</span> : null}
         {memory.doubledBy?.length ? (

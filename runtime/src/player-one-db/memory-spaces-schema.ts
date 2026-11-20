@@ -27,8 +27,13 @@ const log = createSubsystemLogger("db");
  * it when it was connected (its level, who pays), `yes` the migration card's yes,
  * and `index_source` the Fold source that is its provider's own index record.
  * `index_made` is the id of the index the instance itself created for the
- * space: only that index is ever deleted from here. None of the text columns is
- * a CHECK on its values, so a later image can add a kind without a rebuild.
+ * space: only that index is ever deleted from here. `repository` is the third
+ * kind, a Fold Community project that indexes a git repository, connected from
+ * its account like `connected`. The columns added after the table was first
+ * built (`ADDED_COLUMNS`) are added by `ALTER TABLE` where they are missing,
+ * on a fresh database as on one an older build made. None of the text
+ * columns is a CHECK on its values, so a later image can add a kind without a
+ * rebuild.
  *
  * The step that moves connected memories in runs on every open and is
  * idempotent on its own: it reads only Fold sources whose config still carries
@@ -51,6 +56,7 @@ export function ensureMemorySpacesSchema(db: DatabaseSync): void {
       updated_at    INTEGER NOT NULL
     )
   `);
+  addLaterColumns(db);
   // A space is connected once: one row for each provider and space id.
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_spaces_identity ON memory_spaces(provider, space_id)");
   // A Fold source is the index record of one space at most.
@@ -58,6 +64,40 @@ export function ensureMemorySpacesSchema(db: DatabaseSync): void {
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_spaces_index_source ON memory_spaces(index_source) WHERE index_source IS NOT NULL",
   );
   moveConnectedMemories(db);
+}
+
+/**
+ * The columns added after the table was first built, each nullable, so a row
+ * without one reads as it did before.
+ *
+ * - `repository_json`: the git repository a repository space indexes
+ *   (`{ owner, repo, branch }`).
+ * - What a space is called and what it holds, as its provider last said
+ *   (Frank, 2026-11-20: descriptions decide where memories are filed, so every
+ *   space has a real one): `title_from` says where the title came from
+ *   (`provider`, or `local` for an override set here), `description` the text
+ *   a save and a search choose by, `description_from` where it came from
+ *   (`provider`, `guide` or `built`, `memory-space-registry/describe.ts`), and
+ *   `described_at` when it was read. A row without them reads as never
+ *   described.
+ */
+const ADDED_COLUMNS = [
+  ["repository_json", "TEXT"],
+  ["title_from", "TEXT"],
+  ["description", "TEXT"],
+  ["description_from", "TEXT"],
+  ["described_at", "INTEGER"],
+] as const;
+
+function addLaterColumns(db: DatabaseSync): void {
+  const present = new Set(
+    (db.prepare("PRAGMA table_info(memory_spaces)").all() as Array<{ name: string }>).map((column) => column.name),
+  );
+  for (const [name, type] of ADDED_COLUMNS) {
+    if (!present.has(name)) {
+      db.exec(`ALTER TABLE memory_spaces ADD COLUMN ${name} ${type}`);
+    }
+  }
 }
 
 type SourceRow = {

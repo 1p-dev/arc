@@ -13,10 +13,10 @@
  */
 
 import { countFoldSourceProjectLinks } from "../../context-sources/store.js";
-import type { StoredMemorySpace } from "../../memory-space-registry/store.js";
+import { isAccountMemorySpaceKind, type StoredMemorySpace } from "../../memory-space-registry/store.js";
 
 export function indexRecordIsTheMemorys(row: StoredMemorySpace | null, sourceId: string | null): boolean {
-  if (!row || !sourceId || row.kind !== "connected" || row.indexSource !== sourceId) {
+  if (!row || !sourceId || !isAccountMemorySpaceKind(row.kind) || row.indexSource !== sourceId) {
     return false;
   }
   if (row.indexMade !== null && row.indexMade !== sourceId) {

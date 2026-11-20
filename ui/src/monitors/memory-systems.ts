@@ -30,6 +30,8 @@ export interface MemorySystemRow {
   slug: string;
   /** The space's registry id: the id its project links, every-project link and search settings name it by. */
   memory_id: string;
+  /** Its memory space ref (`arc://<host>/<memory id>`), the name every output gives it; absent with no public address. */
+  ref?: string;
   workspace_path: string;
   system_root: string;
   audience: Audience;
@@ -456,15 +458,20 @@ export async function repairMemorySystemFoldBinding(
   return { status: payload.status ?? null, indexing: payload.indexing };
 }
 
+/**
+ * One memory space searched for the Memories page's Search tab: the runtime's
+ * one operator search (the MCP server's `memory_search`), named by the space's
+ * slug in `sources`, unranked so every hit comes back with its score.
+ */
 export async function memorySystemsContextSearch(
   gw: GatewayClient,
-  args: { query: string; slug?: string; agentId?: string; limit?: number },
+  args: { query: string; slug: string; limit?: number },
 ): Promise<{ text: string; hits: ContextSearchHit[]; indexedRoot: string | null }> {
   const res = await gw.request("memory_systems.context_search", {
     query: args.query,
-    slug: args.slug,
-    agent_id: args.agentId ?? "main",
-    limit: args.limit,
+    sources: [args.slug],
+    raw: true,
+    ...(args.limit ? { limit: args.limit } : {}),
   });
   if (!res.ok || !res.payload) {
     throw new Error(res.error?.message ?? "memory_systems.context_search failed");
@@ -474,7 +481,5 @@ export async function memorySystemsContextSearch(
     hits?: ContextSearchHit[];
     indexed_root?: string | null;
   };
-  // `hits`/`indexed_root` arrive from runtimes with the structured-results
-  // change; older runtimes return text only.
   return { text: payload.text, hits: payload.hits ?? [], indexedRoot: payload.indexed_root ?? null };
 }

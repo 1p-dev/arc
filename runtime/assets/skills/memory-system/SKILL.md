@@ -55,7 +55,7 @@ For a public space, add this warning plainly:
 
 Call `memory_system_create` with:
 
-- `slug`, `title`, `audience` and a concise `readme` describing purpose and intended readers. This becomes the new Space's `README.md` and should lead with its title.
+- `slug`, `title`, `audience` and a concise `readme` describing purpose and intended readers. This becomes the new Space's `README.md` and should lead with its title. A new Space may not take the slug `fold`, `fold-space`, `fold-source` or `manual-fold`, which read as the start of a memory ref (`memory_space_slug_reserved`): pick another, such as `fold-notes`.
 - `summary` as one or two short sentences describing the Space and what it contains. This becomes `SUMMARY.md`, shown in agent search results without clipping. When omitted for compatibility, the tool seeds it from the README's purpose paragraph.
 - `owner_agent` only for that agent's first canonical primary Memory.
 - For shared Memory, `connection_scope` and `link_policy`. Project scope defaults to the current chat project. Resolve another named project with `project_list`. Global `manage` requires explicit confirmation.

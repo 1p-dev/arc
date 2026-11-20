@@ -46,6 +46,7 @@ import { CONTACT_AVATAR_KEY_PREFIX } from "../flowdown/runtime/contact-avatar-ke
 import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
+import { ACCOUNT_MEMORY_SPACE_KINDS_SQL } from "../memory-space-registry/kinds.js";
 import { JOURNAL_DB_FILENAME } from "../player-one-db/journal-store-path.js";
 import { ORCHESTRATION_DB_DIRNAME, ORCHESTRATION_DB_FILENAME } from "../player-one-db/orchestration-store-path.js";
 import type { CensusBootDefault, CensusEntry, InstanceRoot, RowDumpDatabase } from "./full-contracts.js";
@@ -200,8 +201,8 @@ export const A2A_PEERS_CARRIED = "is_self = 0";
  * record (what is installed, how much room) describes the source host and is wrong on the target.
  */
 export const MACHINES_CARRIED = "kind <> 'local'";
-/** The memory spaces a full backup carries: those connected from an account. */
-export const MEMORY_SPACES_CARRIED = "kind = 'connected'";
+/** The memory spaces a full backup carries: those connected from an account, repository spaces among them. */
+export const MEMORY_SPACES_CARRIED = ACCOUNT_MEMORY_SPACE_KINDS_SQL;
 
 export const CENSUS: readonly CensusEntry[] = [
   // -------------------------------------------------------------------------
@@ -512,7 +513,7 @@ export const CENSUS: readonly CensusEntry[] = [
     "keepTarget",
     "state",
     "runtime-principals",
-    "Sandbox principals of this machine: their SSH keys and UID registry, instance-bound.",
+    "Homes, SSH keys and UID registry of the retired per-agent runtime principals (ocr-*, unused since 0.3.206); never carried, and named so older volumes that still hold them do not list them as unclassified. Goes when no tenant holds the tree.",
   ),
   pathOwner(
     "leave",

@@ -3,6 +3,8 @@ import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
 import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
 import { skillsRpcHandlers } from "../agents/skills/rpc.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
+import { createAppsHandlers } from "../apps/rpc.js";
+import { getAppsService } from "../apps/service.js";
 import { loadConfig } from "../config/config.js";
 import { createJournalHandlers } from "../journal/rpc.js";
 import { createPanelsHandlers } from "../panels/rpc.js";
@@ -65,6 +67,7 @@ import { locksHandlers } from "./server-methods/locks.js";
 import { logsHandlers } from "./server-methods/logs.js";
 import { maintenanceTasksHandlers } from "./server-methods/maintenance-tasks.js";
 import { memoryAccountsHandlers } from "./server-methods/memory-accounts.js";
+import { memorySearchHandlers } from "./server-methods/memory-search.js";
 import { memorySystemsHandlers } from "./server-methods/memory-systems.js";
 import { modelPurposesHandlers } from "./server-methods/model-purposes.js";
 import { modelsHandlers } from "./server-methods/models.js";
@@ -206,6 +209,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...uiCardsHandlers,
   // Panels (private-repo/1p/plans/panels/): a chat's tabs, read and changed by the person.
   ...createPanelsHandlers({ service: getPanelsService }),
+  // Arc apps (private-repo/1p/plans/panels/ phase 4): the registry, project apps and the operator's placements.
+  ...createAppsHandlers({ service: getAppsService }),
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   ...createSharesHandlers(),
   // Teams (private-repo/1p/plans/teams/PLAN.md): teams of agents and their members.
@@ -224,6 +229,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...chatCompactHandlers,
   ...sessionsCompactionHandlers,
   ...memorySystemsHandlers,
+  ...memorySearchHandlers,
   ...contextConnectionsHandlers,
   ...foldHandlers,
   ...foldSourcesHandlers,

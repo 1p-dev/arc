@@ -18,7 +18,9 @@ import {
   memorySpaceProjects,
   type MemoryLinkPolicy,
 } from "../../memory-space-registry/attach.js";
+import { memorySpaceCard, type MemorySpaceCard } from "../../memory-space-registry/card.js";
 import { connectAgainStep } from "../../memory-space-registry/connect-again.js";
+import { displayTitle } from "../../memory-space-registry/describe.js";
 import { quotedInput } from "../../memory-space-registry/refusal.js";
 import {
   listConnectAgainMemorySpaces,
@@ -28,9 +30,11 @@ import {
   type ConnectAgainReason,
   type ConnectedMemorySpace,
 } from "../../memory-space-registry/registry.js";
+import { connectedSpaceSaveSystem } from "../../memory-space-registry/save-system.js";
 import { readStoredMemorySpace } from "../../memory-space-registry/store.js";
 import { foldSourceRef } from "../../search/sources/refs.js";
-import { addableProvider, memoryProvider } from "../registry.js";
+import { addableProvider } from "../registry.js";
+import type { RepositoryFacts } from "../repository-facts.js";
 import { SPACE_LEVEL_LABELS, type SpaceHeld } from "../space-facts.js";
 import {
   savesFromAgents,
@@ -47,15 +51,22 @@ import { requireStoredMemoryAccount } from "./views.js";
 export type ConnectedMemoryView = MemoryAccountFacts & {
   /** The space's registry id, the id every link names it by. */
   id: string;
+  /** A fold space or plain project (`connected`), or a repository space, whose writers file their own notes. */
+  kind: ConnectedMemorySpace["kind"];
+  /** The repository and branch a repository space indexes. */
+  repository?: RepositoryFacts;
   /** Agents can save to it from Player One now (`savesFromAgents`). */
   savesFromAgents: boolean;
   /** Its provider's index record. The memory accounts' calls take this or the registry id. */
   sourceId: string;
-  /** What an agent names it by in a search or a read, and what searches
-   *  show it as: `fold:<slug>`, or its source id when another source shares
-   *  that tag (`foldSourceRef`). */
+  /** What an agent names it by in a search or a read, and what every output
+   *  shows it as: its memory space ref (`memory-space-registry/ref.ts`), or,
+   *  when it has none here, the name searches show its source by (`foldSourceRef`). */
   ref: string;
   name: string;
+  /** What it holds, as every output describes it, and where that came from (`describe.ts`). */
+  description: string;
+  descriptionFrom: MemorySpaceCard["descriptionFrom"];
   /** The space's id at the provider. */
   space: string;
   account: { id: string; name: string; place: MemoryAccountPlace; stepOpen: boolean };
@@ -108,19 +119,26 @@ function viewOf(
     return null;
   }
   const facts = provider.added;
-  const accountFacts: MemoryAccountFacts = { runs: facts.runs, bills: facts.bills, takesSaves: facts.takesSaves };
+  // A repository space takes its writers' notes whatever its account's memories take.
+  const takesSaves = facts.takesSaves || space.kind === "repository";
+  const accountFacts: MemoryAccountFacts = { runs: facts.runs, bills: facts.bills, takesSaves };
   const source = registered.find((entry) => entry.id === space.indexSource);
   const doubledBy = source ? twinsOf(source, registered).map((twin) => ({ ...twin, step: stepThatRemoves(twin) })) : [];
   const links = memorySpaceProjects(space.id);
   const everyProject = everyProjectLinks.get(space.id);
   const writes = links.some((link) => link.linkPolicy === "manage") || everyProject?.linkPolicy === "manage";
+  const card = memorySpaceCard(space);
   return {
     ...accountFacts,
     id: space.id,
+    kind: space.kind,
+    ...(space.kind === "repository" ? { repository: space.repository } : {}),
     savesFromAgents: savesFromAgents(provider, accountFacts),
     sourceId: space.indexSource,
-    ref: source ? foldSourceRef(source, registered) : space.indexSource,
-    name: space.title,
+    ref: card.ref ?? (source ? foldSourceRef(source, registered) : space.indexSource),
+    name: card.title,
+    description: card.description,
+    descriptionFrom: card.descriptionFrom,
     space: space.spaceId,
     account: { id: account.id, name: account.name, place: account.place, stepOpen: !account.confirmed },
     provider: provider.id,
@@ -155,7 +173,7 @@ export function listConnectedMemories(): ConnectedMemoryView[] {
 export function requireConnectedMemory(input: unknown): ConnectedMemoryView {
   const space = resolveMemorySpace(input);
   const memory =
-    space?.kind === "connected" ? listConnectedMemories().find((entry) => entry.id === space.id) : undefined;
+    space && space.kind !== "instance" ? listConnectedMemories().find((entry) => entry.id === space.id) : undefined;
   if (memory) {
     return memory;
   }
@@ -222,7 +240,14 @@ export function listConnectAgainMemories(): ConnectAgainMemoryView[] {
     return [
       {
         id: space.id,
-        name: space.title,
+        // Never a raw id as a title: an untitled space reads as what it is and where.
+        name: displayTitle({
+          title: space.title,
+          spaceId: space.spaceId,
+          providerName: provider.name,
+          noun: provider.spaces.noun.one,
+          host: account ? hostOf(account.url) : undefined,
+        }),
         space: space.spaceId,
         provider: provider.id,
         providerName: provider.name,
@@ -258,7 +283,7 @@ export async function connectedSaveMemories(
   }
   const policies = resolveMemorySystemScopePolicies(projectId);
   return listConnectedMemories().flatMap((memory): RouteMemory[] => {
-    const save = memoryProvider(memory.provider).save;
+    const save = connectedSpaceSaveSystem(memory);
     const policy = memorySystemScopePolicy(policies, memory.id);
     const writes = (policy.projectLinked && policy.projectWrite) || (policy.global && policy.globalWrite);
     if (!save || !memory.takesSaves || !writes || memory.use === "when-picked") {
@@ -267,7 +292,8 @@ export async function connectedSaveMemories(
     return [
       {
         space: memory.sourceId,
-        description: `${memory.name}, kept at ${memory.providerName}`,
+        ref: memory.ref,
+        description: memory.description,
         system: save,
         everyProject: policy.global,
       },

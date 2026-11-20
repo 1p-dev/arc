@@ -17,7 +17,9 @@
  * and `manage` in every project needs explicit confirmation, because every
  * agent can then save to it. A caller names a space by its registry id, or in
  * an older form the registry accepts (`resolveMemorySpace`); every link written
- * names it by its registry id.
+ * names it by its registry id. Attaching writes no search setting: a
+ * repository space is searched only when named by the search's own rule
+ * (`repository-search.ts`), wherever and whenever it is attached.
  */
 
 import {

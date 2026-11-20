@@ -142,7 +142,7 @@ export async function provenFile(
 
 /** Runs one walk and logs its refusal, once, when an entry changed under it. Never logs a name. */
 export async function loggingTreeChange<T>(
-  op: "remove" | "copy",
+  op: "remove" | "copy" | "measure",
   via: "held" | "checked",
   walk: () => Promise<T>,
 ): Promise<T> {

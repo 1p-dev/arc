@@ -784,6 +784,8 @@ function ConnectionPicker({
                             <SearchModeSelect
                               itemName={item.name}
                               searchMode={knowledgeItem.searchMode}
+                              searchModeFrom={knowledgeItem.searchModeFrom}
+                              projectName={projectName}
                               hasSubProjects={passOnReceivers.length > 0}
                               updating={inheritance.updatingIds.has(item.id)}
                               onChange={(mode) => inheritance.setSearchMode(knowledgeItem, mode)}

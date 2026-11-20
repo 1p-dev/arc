@@ -131,7 +131,8 @@ describe("connecting a fold space", () => {
     });
     const memory = await connectMemory({ account: account.id, space: SPACE, title: "Docs", projects: [project.id] });
     expect(memory).toMatchObject({
-      ref: `fold:${SPACE}`,
+      // Its memory space ref (Frank, 2026-11-20), never the older `fold:<id>` tag beside it.
+      ref: `fold-space:${SPACE}`,
       space: SPACE,
       access: "use",
       everyProject: false,
@@ -157,7 +158,7 @@ describe("searching a memory connected from an account set to only when you pick
       confirmed: true,
     });
     const memory = await connectMemory({ account: account.id, space: SPACE, title: "Docs", projects: [project.id] });
-    expect(memory.ref).toBe(`fold:${SPACE}`);
+    expect(memory.ref).toBe(`fold-space:${SPACE}`);
     expect(memory.sourceId).not.toBe(memory.ref);
 
     const unnamed = resolvePolicySources("main", {}, project.id, { kind: "agent" });

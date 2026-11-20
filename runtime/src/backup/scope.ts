@@ -2,6 +2,7 @@ import { getContextSourceResourceSourceIds } from "../context-sources/service.js
 import { listManualFoldSources, listProjectFoldSources, type FoldSource } from "../context-sources/store.js";
 import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
 import { listStoredConnectedMemorySpaceIds } from "../memory-space-registry/store.js";
+import { searchModeCarried } from "../projects/knowledge-inheritance-rule.js";
 import { parseProjectSkillEntityId } from "../projects/skills-store.js";
 import { snapshotProjectGraph, type ProjectGraphSnapshot } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
@@ -273,7 +274,7 @@ function portableKnowledgeSettings(
         sourceItemId,
         passOn: setting.passOn,
         inheritedAccess: setting.inheritedAccess,
-        ...(setting.searchMode === "named" ? { searchMode: "named" as const } : {}),
+        ...searchModeCarried(setting.searchMode),
       },
     ];
   });

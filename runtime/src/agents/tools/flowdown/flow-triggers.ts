@@ -19,6 +19,7 @@
  */
 
 import { FlowdownIngressInputSchema } from "../../../flowdown/ingress/contract.js";
+import { signedFlowWebhookPrincipalOf } from "../../../flowdown/ingress/flow-webhook-facts.js";
 import {
   assertFlowTriggerActivationReady,
   buildChannelMessageTriggerInput,
@@ -90,7 +91,8 @@ export function createFlowTriggersListTool(_workspaceDir: string, context: Works
     description:
       "List all registered flow trigger subscriptions (cron, event, webhook, etc.). " +
       "Optional filters by `workspaceId` and `flowName`. Use this before " +
-      "unregister / set-state / test-fire to find the trigger id.",
+      "unregister / set-state / test-fire to find the trigger id. A signed webhook trigger carries " +
+      "`vaultPrincipalId`, the recipient to name when asking for its signing secret's grant.",
     parameters: {
       type: "object",
       properties: {
@@ -115,7 +117,13 @@ export function createFlowTriggersListTool(_workspaceDir: string, context: Works
         const subscriptions = (await getAllFlowTriggerSubscriptions({ workspaceId })).filter(
           (s) => allowedWorkspaceIds.has(s.workspaceId) && (!flowName || s.flowName === flowName),
         );
-        return ok({ count: subscriptions.length, subscriptions });
+        return ok({
+          count: subscriptions.length,
+          subscriptions: subscriptions.map((subscription) => {
+            const vaultPrincipalId = signedFlowWebhookPrincipalOf(subscription);
+            return vaultPrincipalId ? { ...subscription, vaultPrincipalId } : subscription;
+          }),
+        });
       } catch (e) {
         return caught(e);
       }

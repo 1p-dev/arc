@@ -1,24 +1,24 @@
 /**
- * The MCP memory surface (private-repo/1p/plans/easy-mcp/PLAN.md, decision 1 and lane 3).
+ * The MCP memory surface (private-repo/1p/plans/easy-mcp/PLAN.md, decision 1;
+ * Frank's rulings of 2026-11-20 for the memory search and refs lane).
  *
- * A harness key with `mcp.memory` reaches Player One's memory through two tools and
- * two RPCs, and reaches Fold only through Player One: one search per Memory Space,
- * never Fold's own admin surface (projects, reindex, pause, memories,
- * providers) and never `FoldClient.readFile`, whose path goes into the URL
- * unencoded. A space is always a Memory Space slug; a Fold project that no
- * Memory Space stands behind, a raw Fold project id or slug, and an unknown
- * slug are all refused before any Fold call. A read goes through the jail
- * boundary the sandbox read uses, so `..`, an absolute path, a symlink out of
- * the root and another space's file all answer "not found".
+ * A harness key with `mcp.memory` reaches Player One's memory through three
+ * tools and three RPCs, and reaches Fold only through Player One: one search,
+ * `context_search`'s own (`search/harness-search.ts`), over every memory
+ * space here, never Fold's own admin surface (projects, reindex, pause,
+ * memories, providers). Every space and every hit is named by its ref
+ * (`arc://<public host>/<memory id>` for the instance's own); the older forms
+ * are taken back as input. A read goes through the jail boundary the sandbox
+ * read uses, so `..`, an absolute path, a symlink out of the root and another
+ * space's file all answer "not found". A ref never makes the instance contact
+ * anything: a foreign or loopback ref is refused with no network call.
  *
  * The tools run against a fake `McpToolContext` whose `call` drives the REAL
- * `memory_systems.*` handlers, the REAL context_search fan-out and the REAL
+ * memory search handlers, the REAL context_search fan-out and the REAL
  * FoldClient class. Only `getClientForSource` is doubled, to hand back a
- * client, and every method on `FoldClient.prototype` is spied on, so any Fold
- * call other than `search` is caught whichever path makes it. A refusal is
- * read back the way lane 1's `call` reads one (`resolveGatewayErrorShape`,
- * an MCP code passes through, anything else is `unavailable`), which is the
- * cross-lane contract recorded in private-repo/1p/plans/easy-mcp/details/build-log.md.
+ * client, every method on `FoldClient.prototype` is spied on, and `fetch`
+ * fails the test, so any network call is caught whichever path makes it. A
+ * refusal is read back the way the server reads one (`toMcpToolError`).
  */
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,7 +44,12 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 }));
 
 import { upsertSource } from "../../runtime/src/context-sources/service.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { saveConnectedMemorySpace } from "../../runtime/src/memory-space-registry/store.js";
+import {
+  closePlayerOneDb,
+  getPlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
@@ -52,21 +57,22 @@ import {
 } from "../../runtime/src/player-one-db/orchestration-store.js";
 import type { ApiKeyCaller } from "../../runtime/src/gateway/api-key-caller.js";
 import { resolveGatewayErrorShape } from "../../runtime/src/gateway/protocol/schema/error-codes.js";
-import { memorySystemsHandlers } from "../../runtime/src/gateway/server-methods/memory-systems.js";
+import { memorySearchHandlers } from "../../runtime/src/gateway/server-methods/memory-search.js";
 import { FoldClient } from "../../runtime/src/knowledge/fold-client.js";
 import {
   McpToolError,
   type McpToolContext,
   type McpToolDefinition,
-  type McpToolErrorCode,
 } from "../../runtime/src/mcp-server/tool-definition.js";
+import { toMcpToolError } from "../../runtime/src/mcp-server/tool-runner.js";
 import { MCP_TOOLS } from "../../runtime/src/mcp-server/tools/index.js";
 
 const RESEARCH_PROJECT_ID = "0b6f0c1e-5d52-4f7a-9d1c-1f1f5a0e7a01";
 const OPS_PROJECT_ID = "0b6f0c1e-5d52-4f7a-9d1c-1f1f5a0e7a02";
 const STRAY_PROJECT_ID = "0b6f0c1e-5d52-4f7a-9d1c-1f1f5a0e7a03";
+const REPO_PROJECT_ID = "0b6f0c1e-5d52-4f7a-9d1c-1f1f5a0e7a04";
 
-const MCP_ERROR_CODES: readonly McpToolErrorCode[] = ["missing_scope", "not_found", "invalid_argument", "unavailable"];
+const PUBLIC_HOST = "arc.example.com";
 
 let directory: string;
 /** Every FoldClient method, spied; `search` answers, anything else throws. */
@@ -103,9 +109,9 @@ function harness(): McpToolContext & { methodsCalled: string[] } {
       if (!allowedMethods.has(method)) {
         throw new McpToolError("missing_scope", `${method} is not reachable with mcp.memory`);
       }
-      const handler = memorySystemsHandlers[method];
+      const handler = memorySearchHandlers[method];
       if (!handler) {
-        throw new Error(`${method} is not a memory_systems handler`);
+        throw new Error(`${method} is not a memory search handler`);
       }
       let answer: { ok: boolean; payload: unknown; error?: { code?: string; message?: string } } | undefined;
       await handler({
@@ -118,13 +124,10 @@ function harness(): McpToolContext & { methodsCalled: string[] } {
         throw new Error(`${method} did not respond`);
       }
       if (!answer.ok) {
+        // As `dispatchGatewayMethodAs` throws a refusal, read back by the server's own mapping.
         const shape = resolveGatewayErrorShape(answer.error, answer.payload);
-        const code = MCP_ERROR_CODES.includes(shape.code as McpToolErrorCode)
-          ? (shape.code as McpToolErrorCode)
-          : shape.code === "INVALID_REQUEST"
-            ? "invalid_argument"
-            : "unavailable";
-        throw new McpToolError(code, shape.message ?? "refused");
+        const failure = Object.assign(new Error(shape.message ?? "refused"), { gatewayCode: shape.code });
+        throw toMcpToolError(failure);
       }
       return answer.payload as T;
     },
@@ -159,21 +162,22 @@ async function refusal(promise: Promise<unknown>): Promise<McpToolError> {
 }
 
 /** A Memory Space with a Fold binding, its source, and its indexed root on disk. */
-function seedSpace(slug: string, fold: { project: string; projectId: string }): string {
+function seedSpace(slug: string, fold: { project: string; projectId: string }, summary: string | null = null): string {
   const systemRoot = join(directory, "spaces", slug);
   const indexedRoot = join(systemRoot, "memory");
   mkdirSync(join(indexedRoot, "inbox"), { recursive: true });
   const now = new Date().toISOString();
   getDb()
     .prepare(`INSERT INTO memory_systems (
-      slug, workspace_path, system_root, audience, purpose, categories, access_json,
+      slug, workspace_path, system_root, audience, purpose, summary, categories, access_json,
       fold_project, fold_project_id, is_legacy_engram, created_at, updated_at,
       space_kind, owner_agent_id
-    ) VALUES (?, ?, ?, 'internal', NULL, '[]', ?, ?, ?, 0, ?, ?, 'shared', NULL)`)
+    ) VALUES (?, ?, ?, 'internal', NULL, ?, '[]', ?, ?, ?, 0, ?, ?, 'shared', NULL)`)
     .run(
       slug,
       directory,
       systemRoot,
+      summary,
       JSON.stringify({ audience: "internal", owners: [], agents: {} }),
       fold.project,
       fold.projectId,
@@ -204,18 +208,29 @@ function foldHit(filePath: string, lineStart: number, lineEnd: number, score: nu
   };
 }
 
+let fetchSpy: MockInstance;
+
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "mcp-memory-surface-"));
+  vi.stubEnv("PLAYER_ONE_PUBLIC_URL", `https://${PUBLIC_HOST}`);
+  // Nothing on this surface reaches the network but the doubled Fold client.
+  fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    throw new Error(`no network call may leave the MCP memory surface: ${String(input)}`);
+  });
   setPlayerOneDbPathForTests(join(directory, "1p.db"));
   setDbPathForTests(join(directory, "orchestration.db"));
 
-  const research = seedSpace("research", { project: "research-fold", projectId: RESEARCH_PROJECT_ID });
+  const research = seedSpace(
+    "research",
+    { project: "research-fold", projectId: RESEARCH_PROJECT_ID },
+    "Pricing decisions and how we charge customers.",
+  );
   mkdirSync(join(research, "decisions"), { recursive: true });
   writeFileSync(
     join(research, "decisions", "pricing.md"),
     "# Pricing\nWe charge per seat.\nAnnual plans get two months free.\nReviewed quarterly.\n",
   );
-  const ops = seedSpace("ops", { project: "ops-fold", projectId: OPS_PROJECT_ID });
+  const ops = seedSpace("ops", { project: "ops-fold", projectId: OPS_PROJECT_ID }, "The operations runbook.");
   writeFileSync(join(ops, "runbook.md"), "# Runbook\nRestart the gateway last.\n");
   // A Fold project indexed for something that is not a Memory Space.
   upsertSource({
@@ -264,6 +279,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   closeDb();
   closePlayerOneDb();
   setDbPathForTests(null);
@@ -276,66 +292,144 @@ function foldMethodsCalled(): string[] {
   return [...foldSpies].filter(([, spy]) => spy.mock.calls.length > 0).map(([name]) => name);
 }
 
+/** One instance space's registry id, by slug. */
+function memoryId(slug: string): string {
+  const row = getDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = ?").get(slug) as { memory_id: string };
+  return row.memory_id;
+}
+
+function arcRef(slug: string, file?: string): string {
+  return `arc://${PUBLIC_HOST}/${memoryId(slug)}${file ? `/${file}` : ""}`;
+}
+
+type Hit = { ref: string; space?: string; score?: number; snippet: string };
+
 describe("the mcp.memory scope", () => {
-  it("opens exactly memory_search and memory_read, onto exactly the two memory RPCs", () => {
-    expect(memoryTools().map((candidate) => candidate.name)).toEqual(["memory_search", "memory_read"]);
+  it("opens exactly memory_search, memory_read and memory_spaces, onto exactly the three memory RPCs", () => {
+    expect(memoryTools().map((candidate) => candidate.name)).toEqual(["memory_search", "memory_read", "memory_spaces"]);
     // `methods` is the key's allowlist, so this is everything a memory key can
     // reach on the gateway: no Fold admin RPC, no memory_systems write.
     expect(memoryTools().flatMap((candidate) => candidate.methods).toSorted()).toEqual([
+      "memory_spaces.list",
       "memory_systems.context_search",
       "memory_systems.read_file",
     ]);
   });
+
+  it("memory_search takes context_search's options: query, query2, brief, raw, sources, limit, after, before, and kinds", () => {
+    expect(Object.keys(tool("memory_search").inputSchema).toSorted()).toEqual(
+      ["after", "before", "brief", "kinds", "limit", "query", "query2", "raw", "sources"].toSorted(),
+    );
+  });
 });
 
 describe("memory_search", () => {
-  it("searches every Memory Space and nothing else, best hit first, each with a readable ref", async () => {
+  it("searches every memory space and no code index by default, each hit named by its file ref", async () => {
     const ctx = harness();
     const result = await run(ctx, "memory_search", { query: "how do we price seats" });
 
-    // The stray project has a Fold source but no Memory Space: never asked.
+    // The stray project has a Fold source but no memory space: not a memory kind.
     expect(searchedProjects.toSorted()).toEqual([OPS_PROJECT_ID, RESEARCH_PROJECT_ID].toSorted());
-    expect(result.structured?.hits).toEqual([
-      {
-        ref: "research:decisions/pricing.md#L2-3",
-        space: "research",
-        path: "decisions/pricing.md",
-        lines: "2-3",
-        score: 0.82,
-        snippet: "We charge per seat.",
-      },
-      {
-        ref: "ops:runbook.md#L1-2",
-        space: "ops",
-        path: "runbook.md",
-        lines: "1-2",
-        score: 0.41,
-        snippet: "Restart the gateway last.",
-      },
-    ]);
-    expect(result.text).toContain("1. research:decisions/pricing.md#L2-3");
-    // No host path reaches the harness: every path is relative to its space.
+    const hits = result.structured?.hits as Hit[];
+    expect(hits.map((hit) => hit.ref).toSorted()).toEqual(
+      [arcRef("research", "decisions/pricing.md#L2-3"), arcRef("ops", "runbook.md#L1-2")].toSorted(),
+    );
+    expect(hits.find((hit) => hit.score === 0.82)).toMatchObject({
+      space: arcRef("research"),
+      snippet: "We charge per seat.",
+    });
+    expect(result.text).toContain(arcRef("research", "decisions/pricing.md#L2-3"));
+    // The older forms are never printed beside the new ref, and no host path reaches the harness.
+    expect(result.text).not.toContain("fold:research-fold");
+    expect(result.text).not.toContain("memory-space:research");
     expect(JSON.stringify(result)).not.toContain(directory);
     expect(foldMethodsCalled()).toEqual(["search"]);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("searches one space when it is named", async () => {
-    const result = await run(harness(), "memory_search", { query: "restart order", space: "ops" });
+  it('searches the code indexes too with kinds: ["code"]', async () => {
+    await run(harness(), "memory_search", { query: "anything", kinds: ["memory", "code"] });
 
-    expect(searchedProjects).toEqual([OPS_PROJECT_ID]);
-    expect(result.structured?.searched_spaces).toEqual(["ops"]);
+    expect(searchedProjects.toSorted()).toEqual([OPS_PROJECT_ID, RESEARCH_PROJECT_ID, STRAY_PROJECT_ID].toSorted());
   });
 
   it.each([
-    ["a Fold project slug", "stray-repo"],
-    ["the Fold project slug behind a real space", "research-fold"],
-    ["a raw Fold project id", RESEARCH_PROJECT_ID],
-    ["an unknown slug", "nowhere"],
-  ])("refuses %s as a space before any Fold call", async (_what, space) => {
-    const error = await refusal(run(harness(), "memory_search", { query: "anything", space }));
+    ["its ref", () => arcRef("ops")],
+    ["its slug, an older form", () => "ops"],
+    ["its Fold source's tag, an older form", () => "fold:ops-fold"],
+  ])("searches only the space named by %s", async (_what, name) => {
+    await run(harness(), "memory_search", { query: "restart order", sources: [name()] });
 
-    expect(error.code).toBe("not_found");
-    expect(foldMethodsCalled()).toEqual([]);
+    expect(searchedProjects).toEqual([OPS_PROJECT_ID]);
+  });
+
+  it.each([
+    ["an unknown slug", "nowhere"],
+    ["a raw Fold project id", RESEARCH_PROJECT_ID],
+    ["another instance's space", `arc://other.example.com/${RESEARCH_PROJECT_ID}`],
+    ["a loopback Fold Community server", `fold-community://127.0.0.1:8765/${RESEARCH_PROJECT_ID}`],
+  ])("searches nothing in place of %s, says so, and contacts nothing", async (_what, name) => {
+    const result = await run(harness(), "memory_search", { query: "anything", sources: [name] });
+
+    expect(searchedProjects).toEqual([]);
+    expect(result.text).toContain("Not searched:");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("chooses the spaces whose descriptions fit the query when there are more than it searches, never the first by slug", async () => {
+    // Ten more spaces, slugs sorting before the two that fit, none about pricing.
+    for (let index = 0; index < 10; index++) {
+      const id = `0b6f0c1e-5d52-4f7a-9d1c-${String(index).padStart(12, "0")}`;
+      seedSpace(`a${index}-garden`, { project: `garden-${index}`, projectId: id }, "Notes about the garden and its plants.");
+    }
+    await run(harness(), "memory_search", { query: "pricing decisions for customers" });
+
+    // Twelve spaces, eight searched: the pricing space is among them though its slug sorts after ten others.
+    expect(searchedProjects).toHaveLength(8);
+    expect(searchedProjects).toContain(RESEARCH_PROJECT_ID);
+  });
+
+  // Frank, 2026-11-20: a repository space is searched only when named unless a
+  // project switches it, and the operator's door has no project to do so.
+  it("searches a repository space only when a call names it, and lists it as waiting to be named", async () => {
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO memory_accounts (id, provider, name, url, place, confirmed_at, created_at, updated_at)
+         VALUES ('fold-community:1', 'fold-community', 'Our Fold', 'https://fold.example.com', 'automatic', 1, 1, 1)`,
+      )
+      .run();
+    upsertSource({
+      id: "manual-fold:arc",
+      type: "fold",
+      name: "arc",
+      config: { slug: "arc", projectId: REPO_PROJECT_ID },
+    });
+    saveConnectedMemorySpace({
+      provider: "fold-community",
+      spaceId: REPO_PROJECT_ID,
+      title: "Arc",
+      account: "fold-community:1",
+      indexSource: "manual-fold:arc",
+      repository: { owner: "example-org", repo: "arc", branch: "main" },
+    });
+    const ref = `fold-community://fold.example.com/${REPO_PROJECT_ID}`;
+
+    const plain = await run(harness(), "memory_search", { query: "how do we deploy" });
+    expect(searchedProjects.toSorted()).toEqual([OPS_PROJECT_ID, RESEARCH_PROJECT_ID].toSorted());
+    expect(plain.text).toContain(`${ref} (searched only when named`);
+
+    searchedProjects = [];
+    await run(harness(), "memory_search", { query: "how do we deploy", sources: [ref] });
+    expect(searchedProjects).toEqual([REPO_PROJECT_ID]);
+  });
+
+  it("refuses a named space that has no search index, with the step, rather than reading it as empty", async () => {
+    getDb().prepare("UPDATE memory_systems SET fold_project = NULL, fold_project_id = NULL WHERE slug = 'ops'").run();
+    const error = await refusal(run(harness(), "memory_search", { query: "restart", sources: ["ops"] }));
+
+    expect(error.reason).toBe("memory_space_not_indexed");
+    expect(error.message).toContain("Connect search");
+    expect(searchedProjects).toEqual([]);
   });
 
   it("says a space it could not search was not searched, rather than empty", async () => {
@@ -349,31 +443,34 @@ describe("memory_search", () => {
     const result = await run(harness(), "memory_search", { query: "restart order" });
 
     expect(result.structured?.hits).toEqual([]);
-    expect(result.structured?.unsearched_spaces).toEqual(["ops"]);
-    expect(result.text).toContain("No matches in research.");
-    expect(result.text).toContain("Not searched just now: ops.");
+    expect(result.text).toContain(arcRef("ops"));
+    expect(result.text).toMatch(/error|failed/i);
   });
 });
 
 describe("memory_read", () => {
-  it("reads exactly the lines a search hit points at", async () => {
+  it("reads exactly the lines a search hit points at, by the hit's ref", async () => {
     const ctx = harness();
-    const search = await run(ctx, "memory_search", { query: "how do we price seats", space: "research" });
-    const ref = (search.structured?.hits as Array<{ ref: string }>)[0]!.ref;
+    const search = await run(ctx, "memory_search", { query: "how do we price seats", sources: ["research"] });
+    const ref = (search.structured?.hits as Hit[])[0]!.ref;
 
     const read = await run(ctx, "memory_read", { ref });
 
-    expect(read.text).toBe("research:decisions/pricing.md#L2-3\n\nWe charge per seat.\nAnnual plans get two months free.\n");
-    expect(read.structured).toMatchObject({ space: "research", path: "decisions/pricing.md", truncated: false });
+    expect(ref).toBe(arcRef("research", "decisions/pricing.md#L2-3"));
+    expect(read.text).toBe(`${ref}\n\nWe charge per seat.\nAnnual plans get two months free.\n`);
+    expect(read.structured).toMatchObject({ ref, path: "decisions/pricing.md", truncated: false });
     expect(ctx.methodsCalled).toEqual(["memory_systems.context_search", "memory_systems.read_file"]);
     // Reading is Player One's own file read; Fold is asked for nothing.
     expect(foldMethodsCalled()).toEqual(["search"]);
   });
 
-  it("reads one line for #L<n>, as a source link means", async () => {
-    const read = await run(harness(), "memory_read", { ref: "research:decisions/pricing.md#L4" });
+  it("reads one line for #L<n>, as a source link means, and an older ref the same", async () => {
+    const byRef = await run(harness(), "memory_read", { ref: arcRef("research", "decisions/pricing.md#L4") });
+    const legacy = await run(harness(), "memory_read", { ref: "research:decisions/pricing.md#L4" });
 
-    expect(read.text).toBe("research:decisions/pricing.md#L4\n\nReviewed quarterly.\n");
+    expect(byRef.text).toBe(`${arcRef("research", "decisions/pricing.md#L4")}\n\nReviewed quarterly.\n`);
+    // The older form is read, and answered under the new ref.
+    expect(legacy.text).toBe(byRef.text);
   });
 
   it.each([
@@ -383,7 +480,10 @@ describe("memory_read", () => {
     ["another space's file under this space's name", "research:runbook.md"],
     ["a file under an unknown space", "nowhere:runbook.md"],
     ["a raw Fold project id as the space", `${RESEARCH_PROJECT_ID}:decisions/pricing.md`],
-  ])("answers %s as not found, and leaks nothing", async (_what, ref) => {
+    ["a symlink out of the root, by the new ref", "@research/leak.md#L1-1"],
+    ["a space of another instance", `arc://other.example.com/${RESEARCH_PROJECT_ID}/decisions/pricing.md`],
+  ])("answers %s as not found, leaks nothing and contacts nothing", async (_what, written) => {
+    const ref = written.startsWith("@research/") ? arcRef("research", written.slice("@research/".length)) : written;
     const ctx = harness();
     const error = await refusal(run(ctx, "memory_read", { ref }));
 
@@ -391,14 +491,28 @@ describe("memory_read", () => {
     expect(error.message).not.toContain("HOST SECRET");
     expect(error.message).not.toContain(join(directory, "outside"));
     expect(foldMethodsCalled()).toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("refuses a malformed ref before calling anything", async () => {
-    const ctx = harness();
-    const error = await refusal(run(ctx, "memory_read", { ref: "just-some-words" }));
+  it.each([
+    ["percent-encoded traversal", "/%2e%2e/%2e%2e/outside/secret.md"],
+    ["double-encoded traversal", "/%252e%252e/outside/secret.md"],
+    ["a backslash", "/..%5Coutside%5Csecret.md"],
+  ])("refuses %s in a new ref as no ref at all", async (_what, tail) => {
+    const error = await refusal(run(harness(), "memory_read", { ref: `${arcRef("research")}${tail}` }));
 
     expect(error.code).toBe("invalid_argument");
-    expect(ctx.methodsCalled).toEqual([]);
+    expect(error.reason).toBe("not_a_memory_ref");
+    expect(error.message).not.toContain("HOST SECRET");
+  });
+
+  it("refuses words that name no space, with the stable code and the list step", async () => {
+    const error = await refusal(run(harness(), "memory_read", { ref: "just-some-words" }));
+
+    expect(error.code).toBe("invalid_argument");
+    expect(error.reason).toBe("not_a_memory_ref");
+    expect(error.message).toContain('"just-some-words"');
+    expect(error.message).toContain("memory_spaces");
   });
 
   it("clips a long span through truncateForModel and says so", async () => {
@@ -412,5 +526,96 @@ describe("memory_read", () => {
     expect(read.text).toMatch(/This excerpt is truncated at 10240 characters\. The original is \d+\./);
     expect(read.text).toContain("Ask for a narrower line range to read the rest.");
     expect(read.structured?.truncated).toBe(true);
+  });
+});
+
+describe("memory_spaces", () => {
+  it("lists every space with its title, kind, ref, description, access, level and how to save to it", async () => {
+    const result = await run(harness(), "memory_spaces", {});
+    const spaces = result.structured?.spaces as Array<Record<string, unknown>>;
+
+    expect(spaces.map((space) => space.ref).toSorted()).toEqual([arcRef("ops"), arcRef("research")].toSorted());
+    expect(spaces.find((space) => space.ref === arcRef("research"))).toMatchObject({
+      title: "research",
+      kind: "instance",
+      description: "Pricing decisions and how we charge customers.",
+      status: "live",
+      access: "search and read",
+      level: "this instance's own",
+    });
+    expect(String(spaces[0]!.save)).toContain("save_memory");
+    expect(result.text).toContain(`ref: ${arcRef("research")}`);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["its ref", () => arcRef("ops")],
+    ["its slug", () => "ops"],
+    ["its Fold source's tag", () => "fold:ops-fold"],
+  ])("looks one space up by %s", async (_what, ref) => {
+    const result = await run(harness(), "memory_spaces", { ref: ref() });
+
+    expect(result.structured?.space).toMatchObject({ ref: arcRef("ops"), description: "The operations runbook." });
+  });
+
+  it("answers a code index's name with what it is and how to search it, not as a space", async () => {
+    const error = await refusal(run(harness(), "memory_spaces", { ref: "fold:stray-repo" }));
+
+    expect(error.code).toBe("invalid_argument");
+    expect(error.reason).toBe("not_a_memory_space");
+    expect(error.message).toContain('kinds: ["code"]');
+  });
+
+  it("refuses a ref of another instance with the stable code, and contacts nothing", async () => {
+    const error = await refusal(run(harness(), "memory_spaces", { ref: `arc://other.example.com/${RESEARCH_PROJECT_ID}` }));
+
+    expect(error.code).toBe("not_found");
+    expect(error.reason).toBe("memory_space_elsewhere");
+    expect(error.message).toContain("other.example.com");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("memory_systems.context_search for its other callers", () => {
+  it("answers the Memories page's one-space call with text, hits by ref and the root its links hang off", async () => {
+    const answer = await harness().call<{ text: string; hits: Hit[]; indexed_root: string | null }>(
+      "memory_systems.context_search",
+      { query: "pricing", sources: ["research"], raw: true },
+    );
+
+    expect(searchedProjects).toEqual([RESEARCH_PROJECT_ID]);
+    expect(answer.hits[0]).toMatchObject({
+      ref: arcRef("research", "decisions/pricing.md#L2-3"),
+      file_path: "decisions/pricing.md",
+      line_start: 2,
+      line_end: 3,
+    });
+    expect(answer.indexed_root).toBe(join(directory, "spaces", "research", "memory"));
+    expect(answer.text).toContain(arcRef("research"));
+  });
+
+  it("answers the voice look-up's format hits with the hits alone, and no text, from the instance's own spaces only", async () => {
+    const answer = await harness().call<Record<string, unknown>>("memory_systems.context_search", {
+      query: "pricing",
+      format: "hits",
+      reach: "instance",
+      // Even asked for code indexes, a spoken question never leaves the instance.
+      kinds: ["memory", "code"],
+      limit: 5,
+    });
+    expect(searchedProjects).not.toContain(STRAY_PROJECT_ID);
+
+    expect(answer.text).toBeUndefined();
+    expect((answer.hits as Hit[]).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["no query", { kinds: ["memory"] }, "invalid_argument"],
+    ["an unknown kind", { query: "x", kinds: ["chats"] }, "invalid_argument"],
+  ])("refuses %s with a stable code and the next step", async (_what, params, code) => {
+    const error = await refusal(harness().call("memory_systems.context_search", params));
+
+    expect(error.code).toBe(code);
+    expect(searchedProjects).toEqual([]);
   });
 });

@@ -47,7 +47,7 @@ function parsePayload(value: unknown): Record<string, unknown> | undefined {
  * `orchestration.db` opens with `PRAGMA busy_timeout = 5000`, which is a
  * sleep-retry loop inside the C call on the thread that runs the event loop,
  * and another PROCESS can hold this file's WAL writer lock (a CLI invocation,
- * a sandboxed runtime principal, the container preflight). Left on the pragma,
+ * the container preflight). Left on the pragma,
  * one contended INSERT stopped the whole gateway for the length of the
  * contention: the 0.3.195 shakedown's `session_index.setProject` answered in
  * 7226 ms with `[event-loop] blocked for 6732ms` on the very next line, and

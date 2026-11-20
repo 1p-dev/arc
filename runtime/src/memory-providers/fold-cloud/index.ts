@@ -11,6 +11,7 @@ import type { AddableProvider, SpaceProvider } from "../types.js";
 import { createFoldSpacesBackend, foldSpaceSourceConfig } from "./backend.js";
 import { foldCloudCopyIn } from "./copy-in.js";
 import { FOLD_CLOUD_ID, FOLD_CLOUD_SOURCE_BACKEND, foldCloudDeclares } from "./declares.js";
+import { foldCloudDescribe } from "./describe.js";
 import { foldCloudMembers } from "./members.js";
 import { foldCloudSpaces } from "./spaces.js";
 
@@ -29,6 +30,7 @@ export const foldCloudProvider: SpaceProvider & AddableProvider = {
     accountName: () => "Fold",
   },
   spaces: foldCloudSpaces,
+  describe: foldCloudDescribe,
   members: foldCloudMembers,
   copyIn: foldCloudCopyIn,
   sourceBackend: FOLD_CLOUD_SOURCE_BACKEND,

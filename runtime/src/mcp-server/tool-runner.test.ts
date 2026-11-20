@@ -54,6 +54,10 @@ describe("a tool's gateway calls", () => {
     ["the gateway's INVALID_REQUEST is a bad argument", "INVALID_REQUEST", "invalid_argument"],
     ["the gateway's UNAVAILABLE is unavailable", "UNAVAILABLE", "unavailable"],
     ["a handler's own code is unavailable", "list_failed", "unavailable"],
+    ["a name that is not here is not found", "memory_space_not_here", "not_found"],
+    ["a space of another instance is not found", "memory_space_elsewhere", "not_found"],
+    ["words that are no ref are a bad argument", "not_a_memory_ref", "invalid_argument"],
+    ["a name several things share is a bad argument", "memory_space_ambiguous", "invalid_argument"],
     ["no code at all is unavailable", undefined, "unavailable"],
   ])("maps a refusal: %s", async (_label, gatewayCode, expected) => {
     const ctx = createMcpToolContext(echo, CALLER, async () => {
@@ -62,6 +66,28 @@ describe("a tool's gateway calls", () => {
     const error = await ctx.call("agents.list", {}).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(McpToolError);
     expect(error).toMatchObject({ code: expected, message: "the refusal's own sentence" });
+  });
+
+  // Frank, 2026-11-20: every refusal returns a stable code. A runtime's own
+  // code rides beside the tool code it falls under, so a harness can tell two
+  // "not found"s apart without reading the sentence.
+  it("keeps a runtime's own code as the refusal's reason, and answers it in the structured error", async () => {
+    const result = await runMcpTool({
+      tool: echo,
+      caller: CALLER,
+      args: { value: "hi" },
+      dispatch: async () => {
+        throw refusal(
+          '"arc://other.example.com/x" names a memory space of another instance.',
+          "memory_space_elsewhere",
+        );
+      },
+    });
+    expect(result.structuredContent).toEqual({
+      code: "not_found",
+      reason: "memory_space_elsewhere",
+      message: '"arc://other.example.com/x" names a memory space of another instance.',
+    });
   });
 
   it("keeps an McpToolError as it is", () => {

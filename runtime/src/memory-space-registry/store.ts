@@ -7,13 +7,20 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { readRepositoryFacts, type RepositoryFacts } from "../memory-providers/repository-facts.js";
 import { readSpaceHeld, type SpaceHeld } from "../memory-providers/space-facts.js";
 import { isMemoryProviderId, type MemoryProviderId } from "../memory-providers/types.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { ACCOUNT_MEMORY_SPACE_KINDS_SQL, MEMORY_SPACE_KINDS, type MemorySpaceKind } from "./kinds.js";
 
-/** Made on the instance, or connected from a memory account. */
-export const MEMORY_SPACE_KINDS = ["instance", "connected"] as const;
-export type MemorySpaceKind = (typeof MEMORY_SPACE_KINDS)[number];
+export {
+  ACCOUNT_MEMORY_SPACE_KINDS,
+  ACCOUNT_MEMORY_SPACE_KINDS_SQL,
+  isAccountMemorySpaceKind,
+  MEMORY_SPACE_KINDS,
+  type AccountMemorySpaceKind,
+  type MemorySpaceKind,
+} from "./kinds.js";
 
 export type StoredMemorySpace = {
   /** The registry id every link names it by. The instance's own: its `memory_id`. */
@@ -38,8 +45,27 @@ export type StoredMemorySpace = {
    * its connect made as the index record. Only that one is ever deleted from here.
    */
   indexMade: string | null;
+  /** What it holds and what it is called, as last read (`describe.ts`); absent when never described. */
+  described?: StoredDescription;
+  /** The git repository a repository space indexes. */
+  repository?: RepositoryFacts;
   createdAt: number;
   updatedAt: number;
+};
+
+/** Where a space's description came from: its provider, the opening of its own guide, or a line built here. */
+export const DESCRIPTION_SOURCES = ["provider", "guide", "built"] as const;
+export type DescriptionSource = (typeof DESCRIPTION_SOURCES)[number];
+
+/** Where a title came from: its provider, or an override set on this instance. */
+export type TitleSource = "provider" | "local";
+
+export type StoredDescription = {
+  description: string;
+  from: DescriptionSource;
+  titleFrom: TitleSource | null;
+  /** When it was read, in ms. */
+  at: number;
 };
 
 type Row = {
@@ -53,6 +79,11 @@ type Row = {
   yes: string | null;
   index_source: string | null;
   index_made: string | null;
+  title_from?: string | null;
+  description?: string | null;
+  description_from?: string | null;
+  described_at?: number | null;
+  repository_json: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -68,11 +99,41 @@ function heldOfJson(raw: string | null): SpaceHeld | undefined {
   }
 }
 
+function describedOf(row: Row): StoredDescription | undefined {
+  const from = row.description_from;
+  if (!row.description || !from || !(DESCRIPTION_SOURCES as readonly string[]).includes(from)) {
+    return undefined;
+  }
+  return {
+    description: row.description,
+    from: from as DescriptionSource,
+    titleFrom: row.title_from === "provider" || row.title_from === "local" ? row.title_from : null,
+    at: typeof row.described_at === "number" ? row.described_at : 0,
+  };
+}
+
+function repositoryOfJson(raw: string | null): RepositoryFacts | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    return readRepositoryFacts(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
 function spaceOf(row: Row): StoredMemorySpace | null {
   if (!isMemoryProviderId(row.provider) || !(MEMORY_SPACE_KINDS as readonly string[]).includes(row.kind)) {
     return null;
   }
+  const repository = repositoryOfJson(row.repository_json);
+  // A repository space is one by its facts: a row that lost them is not read as one.
+  if (row.kind === "repository" && !repository) {
+    return null;
+  }
   const held = heldOfJson(row.held_json);
+  const described = describedOf(row);
   return {
     id: row.id,
     kind: row.kind as MemorySpaceKind,
@@ -84,6 +145,8 @@ function spaceOf(row: Row): StoredMemorySpace | null {
     ...(row.yes === "migrated" ? { yes: "migrated" as const } : {}),
     indexSource: row.index_source,
     indexMade: row.index_made,
+    ...(described ? { described } : {}),
+    ...(row.kind === "repository" && repository ? { repository } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -96,11 +159,11 @@ export function listStoredMemorySpaces(): StoredMemorySpace[] {
   return rows.flatMap((row) => spaceOf(row) ?? []);
 }
 
-/** The registry ids of every connected row, live or waiting to be connected again: what a full backup carries. */
+/** The registry ids of every row connected from an account, live or waiting to be connected again: what a full backup carries. */
 export function listStoredConnectedMemorySpaceIds(): string[] {
   return (
     getPlayerOneDb()
-      .prepare(`SELECT id FROM memory_spaces WHERE kind = 'connected' ORDER BY created_at, id`)
+      .prepare(`SELECT id FROM memory_spaces WHERE ${ACCOUNT_MEMORY_SPACE_KINDS_SQL} ORDER BY created_at, id`)
       .all() as Array<{
       id: string;
     }>
@@ -150,6 +213,8 @@ export type ConnectedMemorySpaceWrite = {
   held?: SpaceHeld | null;
   yes?: "migrated";
   indexSource: string;
+  /** The git repository it indexes: the row is a repository space. */
+  repository?: RepositoryFacts;
   /** The index record the instance made for this space, when this write is the one that made it. Absent keeps the row's. */
   indexMade?: string;
 };
@@ -158,7 +223,11 @@ export type ConnectedMemorySpaceWrite = {
  * Records a connected space, or brings the one already held for this provider
  * and space id up to date: what is held now, its title, its account and its
  * index record, and the index record the instance made for it when this write
- * made it. A yes the row already has stays. Says whether this call made
+ * made it. A yes the row already has stays, and so does a row's repository
+ * when the call names none (its listing gave no facts that read): a
+ * repository space is never turned back into a plain connected one. A
+ * connected row whose project is now listed as a repository becomes a
+ * repository space, since its facts were only unread before. Says whether this call made
  * the row, so a connect that is refused after it takes away only what it made,
  * and `before` is the row as it was, for one it changed (`putBackStoredMemorySpace`).
  */
@@ -170,11 +239,14 @@ export function saveConnectedMemorySpace(
   const spaceId = space.spaceId.toLowerCase();
   const existing = findStoredMemorySpace(space.provider, spaceId);
   const held = space.held ? JSON.stringify(space.held) : null;
+  const repository = space.repository ? JSON.stringify(space.repository) : null;
   if (existing) {
     db.prepare(
       `UPDATE memory_spaces
           SET title = ?, account = ?, held_json = CASE WHEN ? THEN ? ELSE held_json END, yes = COALESCE(?, yes),
-              index_source = ?, index_made = COALESCE(?, index_made), updated_at = ?
+              index_source = ?, index_made = COALESCE(?, index_made),
+              repository_json = COALESCE(?, repository_json),
+              kind = CASE WHEN ? IS NOT NULL THEN 'repository' ELSE kind END, updated_at = ?
         WHERE id = ?`,
     ).run(
       space.title,
@@ -184,6 +256,8 @@ export function saveConnectedMemorySpace(
       space.yes ?? null,
       space.indexSource,
       space.indexMade ?? null,
+      repository,
+      repository,
       now,
       existing.id,
     );
@@ -192,10 +266,12 @@ export function saveConnectedMemorySpace(
   const id = randomUUID();
   db.prepare(
     `INSERT INTO memory_spaces
-       (id, kind, provider, space_id, title, account, held_json, yes, index_source, index_made, created_at, updated_at)
-     VALUES (?, 'connected', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, kind, provider, space_id, title, account, held_json, yes, index_source, index_made, repository_json,
+        created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
+    repository ? "repository" : "connected",
     space.provider,
     spaceId,
     space.title,
@@ -204,6 +280,7 @@ export function saveConnectedMemorySpace(
     space.yes ?? null,
     space.indexSource,
     space.indexMade ?? null,
+    repository,
     now,
     now,
   );
@@ -215,16 +292,19 @@ export function putBackStoredMemorySpace(row: StoredMemorySpace): void {
   getPlayerOneDb()
     .prepare(
       `UPDATE memory_spaces
-          SET title = ?, account = ?, held_json = ?, yes = ?, index_source = ?, index_made = ?, updated_at = ?
+          SET kind = ?, title = ?, account = ?, held_json = ?, yes = ?, index_source = ?, index_made = ?,
+              repository_json = ?, updated_at = ?
         WHERE id = ?`,
     )
     .run(
+      row.kind,
       row.title,
       row.account,
       row.held ? JSON.stringify(row.held) : null,
       row.yes ?? null,
       row.indexSource,
       row.indexMade,
+      row.repository ? JSON.stringify(row.repository) : null,
       row.updatedAt,
       row.id,
     );
@@ -244,4 +324,28 @@ export function setStoredMemorySpaceIndexMade(id: string, indexId: string | null
 
 export function deleteStoredMemorySpace(id: string): boolean {
   return Number(getPlayerOneDb().prepare("DELETE FROM memory_spaces WHERE id = ?").run(id).changes ?? 0) > 0;
+}
+
+export type DescriptionWrite = {
+  /** The provider's title; null leaves the title the row has. Never written over a local override. */
+  title: string | null;
+  description: string;
+  from: DescriptionSource;
+};
+
+/**
+ * Records what a space is called and holds, as just read. A title the
+ * operator set here (`title_from = 'local'`) stays: the provider's is the
+ * default, never an override of the operator's. Safe to repeat.
+ */
+export function setStoredMemorySpaceDescription(id: string, write: DescriptionWrite, now = Date.now()): void {
+  getPlayerOneDb()
+    .prepare(
+      `UPDATE memory_spaces
+          SET title = CASE WHEN ? IS NOT NULL AND COALESCE(title_from, '') <> 'local' THEN ? ELSE title END,
+              title_from = CASE WHEN ? IS NOT NULL AND COALESCE(title_from, '') <> 'local' THEN 'provider' ELSE title_from END,
+              description = ?, description_from = ?, described_at = ?
+        WHERE id = ?`,
+    )
+    .run(write.title, write.title, write.title, write.description, write.from, now, id);
 }

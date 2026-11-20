@@ -101,6 +101,9 @@ export type SpacesPart = {
   noun: { one: string; many: string };
   /** Its listing says the level held or who pays, so connecting a space reads it. */
   reportsHeld: boolean;
+  /** Its listing says which spaces index a git repository (`AccountSpace.repository`), so a connect
+   *  must read the space there to know the kind it makes. */
+  namesRepositories: boolean;
   /** Every space the account's key reaches, with the level held and who pays.
    *  Also how adding an account proves its address and key together: a
    *  refusal throws, saying what the provider answered. A provider that can
@@ -114,6 +117,17 @@ export type SpacesPart = {
    * space is named by its id alone.
    */
   identify?: (account: AccountAccess, ref: string) => Promise<string | null>;
+};
+
+/**
+ * Reading what a space says about itself, for its description when the
+ * provider's listing gives none (Frank, 2026-11-20: the opening of the
+ * space's own guide, read through its provider). The text of the first guide
+ * file the space has, in the provider's own order, or null when it has none.
+ * Never throws for a missing file; a refusal of the key throws.
+ */
+export type DescribePart = {
+  guide(account: AccountAccess, spaceId: string): Promise<string | null>;
 };
 
 /** A provider's own member operations, for one space, with the account's key. The
@@ -180,6 +194,8 @@ export type MemoryProvider = {
   save?: SaveSystem;
   /** Listing an added account's spaces. Absent: an account connects none. */
   spaces?: SpacesPart;
+  /** Reading a space's own guide, for its description. Absent: only the listing describes it. */
+  describe?: DescribePart;
   /** The provider's own member operations. Absent: it shares nothing itself. */
   members?: MembersPart;
   /** Reading a space's files out whole, for a copy to another provider. */

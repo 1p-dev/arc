@@ -6,12 +6,22 @@
  * path like any space. Its provider keeps a Fold source as its own index
  * record, made through the Fold Sources service, which proves the space with
  * the account's key before anything is saved and holds the vault grant.
+ *
+ * A Fold Community project its account lists with a git repository is a
+ * repository space (section 10, "Three kinds"): the connect reads that from
+ * the listing and records the repository, so the agent tool and the pages,
+ * which all connect through here, make the same kind of the same project. A
+ * listing that does not say, because it failed or does not name the project,
+ * refuses the connect and writes nothing (Frank, 2026-11-20), since a
+ * repository connected as a plain project would join every search.
  */
 
 import { getSource, listSources } from "../../context-sources/service.js";
+import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { manageRefusal } from "../../memory-space-registry/access-cap.js";
 import { everyProjectWriteRefusal, memorySpaceProjects } from "../../memory-space-registry/attach.js";
+import { quotedInput } from "../../memory-space-registry/refusal.js";
 import { listConnectedMemorySpaces } from "../../memory-space-registry/registry.js";
 import {
   deleteStoredMemorySpace,
@@ -25,6 +35,8 @@ import {
 import { deleteLinksForEntity, getGlobalLink } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { VaultRef } from "../../vault/types.js";
+import type { RepositoryFacts } from "../repository-facts.js";
+import type { AccountSpace } from "../space-facts.js";
 import {
   alreadyConnectedElsewhere,
   attachPlaces,
@@ -38,9 +50,10 @@ import { requireConnectAgainMemory, requireConnectedMemory, type ConnectedMemory
 import { heldNow } from "./held-now.js";
 import { indexRecordIsTheMemorys } from "./index-record.js";
 import { applyMemoryKnowledgeSetting, knowledgeSettingOf } from "./memory-setting.js";
+import { listAccountServerSpaces } from "./open.js";
 import type { StoredMemoryAccount } from "./store.js";
 import { connectRefusal, sourcesReachingSpace } from "./twins.js";
-import { requireAddableProvider, requireStoredMemoryAccount } from "./views.js";
+import { hostOf, requireAddableProvider, requireStoredMemoryAccount } from "./views.js";
 
 const log = createSubsystemLogger("memory-accounts");
 
@@ -59,6 +72,64 @@ export type ConnectMemoryInput = {
   /** The caller's yes to "Use and update" in every project, where every agent can then save to it. */
   confirmGlobalWrite?: unknown;
 };
+
+/** The space as its provider lists it now, or that the listing did not answer. */
+async function listedSpace(
+  account: StoredMemoryAccount,
+  space: string,
+): Promise<{ answered: true; space: AccountSpace | undefined } | { answered: false }> {
+  try {
+    const listed = await listAccountServerSpaces(account.id, account);
+    return { answered: true, space: listed.find((entry) => entry.id.toLowerCase() === space.toLowerCase()) };
+  } catch {
+    return { answered: false };
+  }
+}
+
+/**
+ * The refusal when a provider whose listing says which spaces index a git
+ * repository did not list this one: the kind to make is unknown. A provider
+ * that names no repositories connects without its listing, and the source's
+ * own probe of the space refuses with the provider's reason.
+ */
+function repositoryUnsaid(
+  provider: { name: string; spaces: { noun: { many: string } } },
+  account: StoredMemoryAccount,
+  space: string,
+  answered: boolean,
+): FoldSourcesError {
+  const asked = `Arc asked ${provider.name} at ${hostOf(account.url)} for the ${provider.spaces.noun.many} this account reaches, to tell whether ${quotedInput(space)} indexes a git repository`;
+  return new FoldSourcesError(
+    "memory_space_kind_unread",
+    answered
+      ? `${asked}, and the list does not name it, so nothing was connected. Check its id with memory_accounts action=spaces, or try again in a minute.`
+      : `${asked}, and the list did not come back, so nothing was connected. Try again in a minute.`,
+  );
+}
+
+/**
+ * The repository the space indexes, for a provider whose listing says which
+ * spaces index one (Frank, 2026-11-20): read from the listing now, or the
+ * row's own when the listing gives no facts that read, since a repository
+ * space is never turned back into a plain one. A listing that fails or does
+ * not name the space refuses the connect, before anything is written.
+ */
+async function repositoryNow(
+  provider: { name: string; spaces: { noun: { many: string }; namesRepositories: boolean } },
+  account: StoredMemoryAccount,
+  proven: ProvenSpace,
+  typed: StoredMemorySpace | null,
+): Promise<RepositoryFacts | undefined> {
+  if (!provider.spaces.namesRepositories) {
+    return undefined;
+  }
+  const listing = await listedSpace(account, proven.id);
+  const listed = listing.answered ? listing.space : undefined;
+  if (!listed) {
+    throw repositoryUnsaid(provider, account, proven.named, listing.answered);
+  }
+  return listed.repository ?? typed?.repository;
+}
 
 async function foldSources() {
   const { getFoldSourcesService } = await import("../../knowledge/fold-sources/default-service.js");
@@ -89,7 +160,7 @@ async function connectProvenSpace(
   account: StoredMemoryAccount,
   proven: ProvenSpace,
 ): Promise<ConnectedMemoryView> {
-  const { provider, space, typed, ownRecord, places, namesNoPlaces, title, held } = await connectChecks(
+  const { provider, space, typed, ownRecord, places, namesNoPlaces, title, held, repository } = await connectChecks(
     input,
     account,
     proven,
@@ -129,7 +200,7 @@ async function connectProvenSpace(
     const placesNow =
       proved?.id === typed?.id
         ? places
-        : cleanPlaces(account, input, places.projects, namesNoPlaces ? placesOf(proved) : undefined);
+        : cleanPlaces(input, places.projects, namesNoPlaces ? placesOf(proved) : undefined);
     // Connecting again keeps the migration's yes. What is held is what the
     // listing says now: a level it does not say is unknown, never the old one.
     saved = saveConnectedMemorySpace({
@@ -138,6 +209,7 @@ async function connectProvenSpace(
       title,
       account: account.id,
       ...(held !== undefined ? { held } : {}),
+      ...(repository ? { repository } : {}),
       indexSource: sourceId,
       // A record this connect made is the memory's to delete later; one taken again keeps what the row said.
       ...(manualBefore.has(sourceId) ? {} : { indexMade: sourceId }),
@@ -184,12 +256,7 @@ async function connectChecks(input: ConnectMemoryInput, account: StoredMemoryAcc
   }
   const namesNoPlaces = input.projects === undefined && input.everyProject === undefined;
   // Checked before anything is asked of the provider.
-  const places = cleanPlaces(
-    account,
-    input,
-    cleanProjects(input.projects),
-    namesNoPlaces ? placesOf(typed) : undefined,
-  );
+  const places = cleanPlaces(input, cleanProjects(input.projects), namesNoPlaces ? placesOf(typed) : undefined);
   // Connected once: whatever else reaches this space here, at any address, is
   // named with the step that clears it, and nothing is taken over. The row's
   // own index record is that memory, not another way to it, while no project
@@ -210,6 +277,7 @@ async function connectChecks(input: ConnectMemoryInput, account: StoredMemoryAcc
   }
   const title =
     typeof input.title === "string" && input.title.trim() ? input.title.trim() : (typed?.title ?? proven.named);
+  const repository = await repositoryNow(provider, account, proven, typed);
   const held = await heldNow(account, space, typed, Date.now());
   // The provider's access refuses this, not Player One's: the cap says which layer and what would change it.
   const wantsManage =
@@ -219,12 +287,17 @@ async function connectChecks(input: ConnectMemoryInput, account: StoredMemoryAcc
       (memorySpaceProjects(typed.id).some((link) => link.linkPolicy === "manage") ||
         getGlobalLink("memory", typed.id)?.access === "manage"));
   const capRefused = wantsManage
-    ? manageRefusal({ kind: "connected", id: typed?.id ?? "", provider: provider.id, ...(held ? { held } : {}) })
+    ? manageRefusal({
+        kind: repository ? "repository" : "connected",
+        id: typed?.id ?? "",
+        provider: provider.id,
+        ...(held ? { held } : {}),
+      })
     : null;
   if (capRefused) {
     throw capRefused;
   }
-  return { provider, space, typed, ownRecord, places, namesNoPlaces, title, held };
+  return { provider, space, typed, ownRecord, places, namesNoPlaces, title, held, repository };
 }
 
 /** A memory connected again from another address keeps one index record: the
@@ -272,12 +345,12 @@ export async function updateMemoryConnection(input: {
   inheritedAccess?: unknown;
 }): Promise<ConnectedMemoryView> {
   const current = requireConnectedMemory(input.source);
-  const account = requireStoredMemoryAccount(current.account.id);
+  // Its account is still here: a memory whose account went is connected again, not changed.
+  requireStoredMemoryAccount(current.account.id);
   const setting = knowledgeSettingOf(input);
   const changesPlaces = input.projects !== undefined || input.everyProject !== undefined || input.access !== undefined;
   if (changesPlaces || !setting) {
     const places = cleanPlaces(
-      account,
       {
         everyProject: input.everyProject === undefined ? current.everyProject : input.everyProject,
         // No access named: each link keeps its own.

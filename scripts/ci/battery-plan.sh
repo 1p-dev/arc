@@ -18,7 +18,6 @@
 #   search_indexer  npm --prefix services/search-indexer ci
 #   web_sdk         npm --prefix packages/web-sdk ci
 #   artefacts       scripts/ci/battery-artefacts.sh build && ... verify
-#   identity        scripts/ci/install-runtime-principal.sh
 #   a2a_peer        npm --prefix fixtures/a2a-peer ci
 #                   (the deterministic A2A peer the runtime-e2e lane boots)
 #   mem_probe       battery-run-lane.sh samples memory and reports the lane's peak
@@ -39,7 +38,6 @@ platform_tests=0
 search_indexer=0
 web_sdk=0
 artefacts=0
-identity=0
 a2a_peer=0
 mem_probe=0
 go_mem_limit=
@@ -95,16 +93,6 @@ case "$LANE" in
     echo "  module-resolution error as if it were a code failure." >&2
     exit 1
     ;;
-esac
-
-# THE OS IDENTITY BOUNDARY, which is a second axis: it follows the FILES a lane
-# runs, not the package it installs, so it is decided after the case above
-# rather than inside it. Two suites call prepareIdentitySeparationForTests and
-# skip themselves without it -- exec-runtime.identity-argv (runtime-unit) and
-# bash-tools.exec.runtime-env (runtime-agents). A skip reads as green, which is
-# how #327's argv boundary went unexercised in every battery run (#690).
-case "$LANE" in
-  runtime-unit | runtime-agents) identity=1 ;;
 esac
 
 # THE A2A PEER FIXTURE, the same kind of second axis. runtime/test/a2a boots a
@@ -168,7 +156,6 @@ echo "platform_tests=$platform_tests"
 echo "search_indexer=$search_indexer"
 echo "web_sdk=$web_sdk"
 echo "artefacts=$artefacts"
-echo "identity=$identity"
 echo "a2a_peer=$a2a_peer"
 echo "mem_probe=$mem_probe"
 echo "go_mem_limit=$go_mem_limit"

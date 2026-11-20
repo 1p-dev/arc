@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
+import { LEGACY_MANUAL_FOLD_ID_PREFIX } from "../../canon/memory-space-ref-legacy.js";
 import type { VaultRef } from "../../vault/types.js";
 import type { FoldProject } from "../fold-client.js";
 import type { FoldSpacesSpace } from "../fold-spaces/wire.js";
@@ -605,7 +606,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       // Asked again here, by the id the provider gives the space, before anything is written.
       await requireNotTakenOver(existing, context);
     }
-    const id = existing?.id ?? `manual-fold:${randomUUID()}`;
+    const id = existing?.id ?? `${LEGACY_MANUAL_FOLD_ID_PREFIX}${randomUUID()}`;
     if (existing && (existing.backend ?? "fold") !== backend) {
       throw new FoldSourcesError(
         "source_already_exists",

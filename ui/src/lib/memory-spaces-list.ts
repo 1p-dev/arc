@@ -6,10 +6,12 @@
  * things"). Filtering and counting are here, pure, so the counts a filter
  * shows are the rows it leaves. The words are the runtime's: an instance
  * space's kind is the provider that keeps this instance's spaces (the own
- * account that serves notes), a connected memory's its `providerName`.
+ * account that serves notes), a connected memory's its `providerName`, and a
+ * repository space's "Repository", since it is kept in its repository.
  */
 
 import type { ConnectedMemory, MemoryAccount } from "@/gateway/memoryAccountsApi";
+import { memoryKindLabel } from "@/lib/memory-providers";
 import type { MemorySystemRow } from "@/monitors/memory-systems";
 
 export type SpaceEntry =
@@ -41,7 +43,7 @@ export function spaceEntries(
 ): SpaceEntry[] {
   return [
     ...systems.map((system): SpaceEntry => ({ type: "instance", key: `space:${system.slug}`, kind: kindOfSystems, system })),
-    ...memories.map((memory): SpaceEntry => ({ type: "connected", key: `memory:${memory.sourceId}`, kind: memory.providerName, memory })),
+    ...memories.map((memory): SpaceEntry => ({ type: "connected", key: `memory:${memory.sourceId}`, kind: memoryKindLabel(memory), memory })),
   ];
 }
 
@@ -51,7 +53,11 @@ export function entryTags(entry: SpaceEntry): readonly string[] {
 }
 
 function searchText(entry: SpaceEntry): string {
-  if (entry.type === "connected") return `${entry.memory.name} ${entry.memory.providerName} ${entry.memory.space}`.toLowerCase();
+  if (entry.type === "connected") {
+    const { memory } = entry;
+    const repository = memory.repository ? `${memory.repository.owner}/${memory.repository.repo}` : "";
+    return `${memory.name} ${memory.providerName} ${memory.space} ${repository}`.toLowerCase();
+  }
   const { system } = entry;
   return `${system.slug} ${system.title ?? ""} ${system.summary ?? ""} ${system.purpose ?? ""}`.toLowerCase();
 }

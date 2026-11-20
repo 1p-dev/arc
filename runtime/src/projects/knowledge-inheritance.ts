@@ -119,24 +119,74 @@ export function resolveInheritedAccess(
  * and its own default Workspace unless it stored that on.
  */
 /**
- * The items this project reaches that are set to be searched only when named,
- * by this project or by any level above it. Nothing set anywhere means
- * automatic, which is every connection made before the setting existed. Only
- * the search reads this; access and saves never do.
+ * The items this project searches only when a call names them. The rule:
+ *
+ * - named on this project or any level above holds, whatever a lower level stores;
+ * - else automatic said outright (`auto`) on this project or a level above holds;
+ * - else the item's default: only when named for the items in `namedByDefault`
+ *   (repository spaces, which the caller reads from the registry,
+ *   `memory-space-registry/repository-search.ts`), automatic for every other,
+ *   which is every connection made before the setting existed.
+ *
+ * So the default needs no row on any project, and a project made after an item
+ * was attached takes it as every other does. Only the search and the views of
+ * it read this; access and saves never do.
  */
-export function readNamedOnlyItemIds(projectId: string, itemType: KnowledgeItemType): Set<string> {
+export function readNamedOnlyItemIds(
+  projectId: string,
+  itemType: KnowledgeItemType,
+  namedByDefault: ReadonlySet<string> = new Set(),
+): Set<string> {
   const db = getPlayerOneDb();
   const levels = [projectId, ...listProjectAncestors(projectId).map((level) => level.id)];
   const settings = readKnowledgeSettings(db, levels, itemType);
-  const decided = new Map<string, boolean>();
+  const named = new Set<string>();
+  const automatic = new Set<string>();
   for (const level of levels) {
     for (const [itemId, setting] of settings.get(level) ?? []) {
-      if (!decided.has(itemId) && setting.searchMode === "named") {
-        decided.set(itemId, true);
+      if (setting.searchMode === "named") {
+        named.add(itemId);
+      } else if (setting.searchMode === "auto") {
+        automatic.add(itemId);
       }
     }
   }
-  return new Set(decided.keys());
+  for (const itemId of namedByDefault) {
+    if (!automatic.has(itemId)) {
+      named.add(itemId);
+    }
+  }
+  return named;
+}
+
+/** The project above that sets an item to be searched only when named. */
+export type NamedAbove = { itemId: string; projectId: string; projectName: string };
+
+/**
+ * The items a level above this project sets to be searched only when named,
+ * each with the nearest such level. This project's own setting cannot make
+ * them automatic, since named from any level above holds (`readNamedOnlyItemIds`),
+ * so the Knowledge page names that project where it would offer automatic.
+ */
+export function readNamedAboveItems(projectId: string, itemType: KnowledgeItemType): NamedAbove[] {
+  const ancestors = listProjectAncestors(projectId);
+  if (ancestors.length === 0) {
+    return [];
+  }
+  const settings = readKnowledgeSettings(
+    getPlayerOneDb(),
+    ancestors.map((level) => level.id),
+    itemType,
+  );
+  const found = new Map<string, NamedAbove>();
+  for (const level of ancestors) {
+    for (const [itemId, setting] of settings.get(level.id) ?? []) {
+      if (!found.has(itemId) && setting.searchMode === "named") {
+        found.set(itemId, { itemId, projectId: level.id, projectName: level.name });
+      }
+    }
+  }
+  return [...found.values()];
 }
 
 export function readPassOnOffItemIds(projectId: string, itemType: KnowledgeItemType): Set<string> {

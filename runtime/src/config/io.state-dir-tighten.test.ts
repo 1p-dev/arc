@@ -5,8 +5,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createConfigIO, tightenStateDirPermissionsIfNeeded } from "./io.js";
 
-// The state dir on Linux hosts carries POSIX ACLs: runtime principals get
-// named `user:ocr-*:--x` traverse grants (runtime/scripts/runtime-principal.sh),
+// The state dir on Linux hosts can carry POSIX ACLs (the retired runtime
+// principals' named `user:ocr-*:--x` traverse grants were the case that bit),
 // and the directory's group permission bits are then the ACL mask. A config
 // write must never rewrite that octet -- chmod'ing it recalculates the mask and
 // silently revokes the effective rights of every named entry (live incident,
@@ -66,8 +66,8 @@ describe("config io state dir tighten", () => {
   }
 
   it("leaves an ACL-mask-carrying state dir untouched (mask lives in the group octet)", async () => {
-    // Owner rwx, group --x: exactly the steady state after runtime-principal.sh
-    // grants traverse ACLs and setfacl computes mask --x.
+    // Owner rwx, group --x: exactly the steady state after a named traverse ACL
+    // is granted and setfacl computes mask --x.
     const { chmodCalls } = await runTighten({ mode: 0o710 });
     expect(chmodCalls).toEqual([]);
   });

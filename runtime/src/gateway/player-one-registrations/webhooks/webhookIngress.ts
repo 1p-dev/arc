@@ -24,7 +24,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { normalizeLegacySecretRef } from "../../../canon/legacy-names.js";
+import { flowWebhookPrincipalOf, flowWebhookProjectId } from "../../../flowdown/ingress/flow-webhook-facts.js";
 import { fireConsumer } from "../../../flowdown/ingress/subscription-consumers.js";
 import { listSubscriptions, recordSubscriptionFire } from "../../../flowdown/ingress/subscriptions.js";
 import type { SubscriptionRow } from "../../../flowdown/ingress/subscriptions.js";
@@ -36,14 +36,13 @@ import {
 import type { WebhookRow } from "../../../flowdown/ingress/webhook-registry.js";
 import {
   genericWebhookSubscriptionCanDispatch,
-  webhookSubscriptionName,
+  webhookSigningVaultRef,
 } from "../../../flowdown/ingress/webhook-scope.js";
 import { getAllFlowTriggerSubscriptions } from "../../../flowdown/list.js";
 import { publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import { fireCompiledTrigger } from "../../../flowdown/runtime/trigger-fire.js";
 import type { FlowTriggerSubscription } from "../../../flowdown/store/trigger-registry.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
-import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "../../../projects/store.js";
 import { getVaultService } from "../../../vault/runtime.js";
 import type { VaultRef } from "../../../vault/types.js";
 
@@ -347,42 +346,23 @@ export async function tryFireTriggerSubscription(
 
 type ResolveWebhookSigningSecret = (subscription: FlowTriggerSubscription, ref: VaultRef) => Promise<Buffer>;
 
-/**
- * The declaration's `signingSecretRef`, as this build reads it. A flow compiled
- * before the rename stamped an old provider on it (`LEGACY_REF_PROVIDERS`), and
- * the declaration is kept as it was compiled because the trigger id is hashed
- * over it, so the ref is normalized here, where it is read, and nowhere else.
- */
-function parseWebhookVaultRef(configured: unknown): VaultRef | null {
-  const value = normalizeLegacySecretRef(configured);
-  if (!isPlainObject(value)) {
-    return null;
-  }
-  const keys = Object.keys(value);
-  if (keys.some((key) => !["source", "provider", "id"].includes(key))) {
-    return null;
-  }
-  return value.source === "vault" && value.provider === "player-one" && typeof value.id === "string" && value.id.trim()
-    ? { source: "vault", provider: "player-one", id: value.id.trim() }
-    : null;
-}
-
-function webhookIntegrationPrincipal(sub: FlowTriggerSubscription): string {
-  return `flow-webhook:${sub.workspaceId}:${sub.flowName}:${webhookSubscriptionName(sub) ?? "unnamed"}`;
-}
-
 async function resolveWebhookSigningSecret(sub: FlowTriggerSubscription, ref: VaultRef): Promise<Buffer> {
-  const projects = listProjectsForEntity("workspace", sub.workspaceId);
-  if (projects.length > 1) {
+  const projectId = flowWebhookProjectId(sub.workspaceId);
+  if (!projectId) {
     throw new Error("webhook_project_required");
   }
-  const principalId = webhookIntegrationPrincipal(sub);
+  // A trigger with no usable name has no principal: it is never matched at
+  // `/webhooks/<name>` either, so nothing can be granted to it.
+  const principalId = flowWebhookPrincipalOf(sub);
+  if (!principalId) {
+    throw new Error("webhook_principal_unnamed");
+  }
   const service = await getVaultService();
   return await service.resolveForIntegration(
     {
       principalType: "integration",
       principalId,
-      projectId: projects[0]?.id ?? DEFAULT_PROJECT_ID,
+      projectId,
       consumer: principalId,
       purpose: "verify inbound webhook HMAC",
     },
@@ -398,7 +378,7 @@ export async function verifyHmacIfConfigured(
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const decl = sub.declaration ?? {};
   const configuredRef = decl.signingSecretRef;
-  const secretRef = parseWebhookVaultRef(configuredRef);
+  const secretRef = webhookSigningVaultRef(configuredRef);
   if (configuredRef !== undefined && !secretRef) {
     return {
       ok: false,
@@ -468,10 +448,6 @@ function tryParseJson(contentTypeHeader: string | undefined, body: Buffer): unkn
 
 function positiveInt(v: unknown, fallback: number): number {
   return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : fallback;
-}
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 // ---------------------------------------------------------------------------

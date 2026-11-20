@@ -1,3 +1,4 @@
+import { APPS_CHANGED_EVENT } from "../apps/events.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
@@ -27,6 +28,10 @@ const EVENT_SCOPE_GUARDS: Record<string, string[]> = {
   // A chat's tabs changed; its revision only, to the chat's own subscribers.
   // What they are now is `panels.get`, which is READ, so the event asks the same.
   "panels.changed": [READ_SCOPE],
+  // Arc apps or their placements changed; a revision only. What they are now is `apps.list` or
+  // `apps.placements`, which ask the write scope (they read every project's workspace), so the
+  // event asks the same.
+  [APPS_CHANGED_EVENT]: [WRITE_SCOPE],
   // A share changed; ids and a revision only. What it is now is `shares.list`
   // or `shares.get`, which are READ, so the event asks the same (D30).
   "shares.changed": [READ_SCOPE],

@@ -172,10 +172,12 @@ describe("method scope resolution", () => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });
 
-  it("classifies memory_systems.read_file as the read it is", () => {
-    // New in core, not moved from the plugin, so it takes its honest class
-    // rather than the WRITE its memory_systems.* neighbours inherited.
-    expect(resolveLeastPrivilegeOperatorScopesForMethod("memory_systems.read_file")).toEqual(["operator.read"]);
+  it("classifies the operator's memory read and list as writes: they reach other servers with the accounts' keys", () => {
+    // memory_systems.read_file reads any memory space by ref, a connected one
+    // through its provider with the account's key, as memory_accounts.spaces
+    // asks one; memory_spaces.list asks the accounts not described lately.
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("memory_systems.read_file")).toEqual(["operator.write"]);
+    expect(resolveLeastPrivilegeOperatorScopesForMethod("memory_spaces.list")).toEqual(["operator.write"]);
   });
 
   it("classifies inbox.read as the read it is", () => {

@@ -13,6 +13,7 @@
 import * as fs from "fs/promises";
 import { existsSync } from "node:fs";
 import * as path from "path";
+import { legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
 import {
   isSamePath,
   isWithin,
@@ -34,6 +35,7 @@ import { listGlobalMemoryAccesses } from "../memory-space-registry/attach.js";
 import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { workspaceList } from "../workspaces/manager.js";
+import { reservedSlugRefusal } from "./memory-space-reserved-slug.js";
 import { validateLegacyMemoryAccessUpdate } from "./memory-system-access.js";
 import {
   contractFilesPresent,
@@ -487,6 +489,10 @@ export function createMemorySystemRegisterTool() {
         if (!slug) {
           return err("invalid_slug", "slug required");
         }
+        const reserved = reservedSlugRefusal(slug);
+        if (reserved) {
+          return err("memory_space_slug_reserved", reserved.message);
+        }
         if (!wsPath) {
           return err("invalid_workspace", "workspace_path required");
         }
@@ -550,7 +556,7 @@ export function createMemorySystemRegisterTool() {
                 }
               }
             } else if (foldProject) {
-              const src = getSource(`fold:${foldProject}`);
+              const src = getSource(legacyFoldTag(foldProject));
               if (src) {
                 const cfg = src.config as FoldSourceCfg;
                 if (!foldProjectId && cfg.projectId) {

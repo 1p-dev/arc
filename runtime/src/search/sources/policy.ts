@@ -30,7 +30,10 @@ import {
 } from "../context-search-scope.js";
 import type { FoldRootLocation } from "../context-search-shared.js";
 import { unreachableSourcesNote } from "../context-search-sources.js";
-import { foldSourceRefs, sourceIdsForNames } from "./refs.js";
+import { sourceIdsForCall } from "./named.js";
+import { operatorCandidates } from "./operator-reach.js";
+import { foldSourceRefs } from "./refs.js";
+import { withSpaceRefs } from "./space-refs.js";
 import type { ContextSearchCallerPolicy, FanOutQuery } from "./types.js";
 
 /** The call was refused before any source ran; `text` is the answer. */
@@ -124,8 +127,9 @@ export function resolvePolicySources(
   const { registeredSources, projectScope, resourceSnapshot, own: ownSourceIds } = chatSearchScope(agentId, projectId);
   // A call names a source by its id or by the `fold:<slug>` its rows, its
   // memory card and the Skipped line show; from here on, ids only.
-  const named = params.sources ? sourceIdsForNames(params.sources, registeredSources) : undefined;
-  const sourceRefs = foldSourceRefs(registeredSources);
+  const named = params.sources ? sourceIdsForCall(params.sources, registeredSources) : undefined;
+  // A memory space's source is shown by the space's ref; any other by its tag (`foldSourceRef`).
+  const sourceRefs = withSpaceRefs(foldSourceRefs(registeredSources), registeredSources, resourceSnapshot);
   const shownAs = (id: string) => sourceRefs.get(id) ?? id;
 
   // Explicit `sources` only narrows the structurally available set. It never
@@ -152,6 +156,28 @@ export function resolvePolicySources(
       };
     }
     dynamicSourceIds = [callerPolicy.sourceId];
+  } else if (callerPolicy.kind === "operator") {
+    const candidates = operatorCandidates(callerPolicy.kinds, registeredSources, {
+      instanceOnly: callerPolicy.instanceOnly === true,
+    });
+    const reach = candidates.map((candidate) => candidate.sourceId);
+    const reachable = new Set(reach);
+    // A repository space waits for a call to name it, and is listed as such.
+    const namedOnly = new Set(candidates.flatMap((candidate) => (candidate.namedOnly ? [candidate.sourceId] : [])));
+    // The spaces whose descriptions fit the query best first, then the rest in registry order.
+    const order = (callerPolicy.order ?? []).filter((id) => reachable.has(id));
+    dynamicSourceIds = [...new Set([...order, ...reach])].filter((id) => !namedOnly.has(id));
+    namedOnlySourceIds = named ? [] : [...namedOnly];
+    if (named) {
+      dynamicSourceIds = named.filter((id) => reachable.has(id));
+      ignoredSourceIds = named.filter((id) => !reachable.has(id));
+      if (ignoredSourceIds.length > 0) {
+        sourceNote = operatorIgnoredNote(ignoredSourceIds, params.sources ?? [], callerPolicy.kinds, shownAs);
+      }
+      // The operator named what to search: when none of it can be, nothing
+      // else is searched in its place, and the note says why.
+      pinned = dynamicSourceIds.length > 0;
+    }
   } else {
     const resolution = resolveContextSearchSources(
       agentId,
@@ -186,7 +212,7 @@ export function resolvePolicySources(
       }
     }
   }
-  if (callerPolicy.kind !== "operator_memory" && ownSourceIds.length > 0) {
+  if (callerPolicy.kind === "agent" && ownSourceIds.length > 0) {
     // First, so the source ceiling below can never reach them. In automatic
     // mode this is the documented order anyway (own space, global shared,
     // project-connected shared, retained legacy); in explicit mode the pin
@@ -222,7 +248,8 @@ export function resolvePolicySources(
   // hygiene. The caller's own spaces are free of the ceiling: a caller pinning
   // MAX_SEARCH_SOURCES other spaces still searches its own. They are bounded by
   // the same number, so an agent owning many Spaces cannot fan out without end.
-  const ownFoldIds = new Set(ownSourceIds);
+  // The operator's key owns no space of its own: every space is one of many.
+  const ownFoldIds = new Set(callerPolicy.kind === "agent" ? ownSourceIds : []);
   const sourceCeiling =
     MAX_SEARCH_SOURCES + Math.min(foldSources.filter((source) => ownFoldIds.has(source.id)).length, MAX_SEARCH_SOURCES);
   let trimmedSources: string[] = [];
@@ -284,4 +311,21 @@ export function withoutUnpicked(
     }
   }
   return { kept, waitingForPick, picked };
+}
+
+/**
+ * The one line an operator search gives for names in `sources` it cannot
+ * search: what was named, that it was looked up among the memory spaces (and
+ * code indexes) here, and where the list is.
+ */
+function operatorIgnoredNote(
+  ignored: readonly string[],
+  asked: readonly string[],
+  kinds: readonly string[],
+  shownAs: (id: string) => string,
+): string {
+  const what = kinds.includes("code") ? "memory space or code index" : "memory space";
+  const names = ignored.map((id) => JSON.stringify(asked.includes(id) ? id : shownAs(id))).join(", ");
+  const codeHint = kinds.includes("code") ? "" : ' A code index is searched with kinds: ["code"].';
+  return `Not searched: ${names} -- no ${what} here goes by that name, so the search ran without it. List what can be searched with memory_spaces, and name a space by its ref.${codeHint}`;
 }

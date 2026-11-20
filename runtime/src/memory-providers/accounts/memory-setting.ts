@@ -68,15 +68,22 @@ export async function applyMemoryKnowledgeSetting(memoryId: string, setting: Mem
     { emitContextConnectionsUpdated },
     { withProjectDescendants },
     { projectRefusalAnswer },
+    { memorySearchedOnlyWhenNamedByDefault },
   ] = await Promise.all([
     import("../../projects/knowledge-inheritance-update.js"),
     import("../../infra/domain-events/publishers.js"),
     import("../../projects/ancestry.js"),
     import("../../projects/project-refusal.js"),
+    import("../../memory-space-registry/repository-search.js"),
   ]);
   let result: ReturnType<typeof updateKnowledgeInheritance>;
   try {
-    result = updateKnowledgeInheritance({ ...setting, itemType: "memory", itemId: memoryId });
+    result = updateKnowledgeInheritance({
+      ...setting,
+      itemType: "memory",
+      itemId: memoryId,
+      namedByDefault: memorySearchedOnlyWhenNamedByDefault(memoryId),
+    });
   } catch (error) {
     // The knowledge rule's refusal (a project that does not reach it, access above the level above) keeps its code.
     const answer = projectRefusalAnswer(error);

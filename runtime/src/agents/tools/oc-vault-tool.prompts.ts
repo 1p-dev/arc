@@ -3,6 +3,7 @@
 
 import { getProject } from "../../projects/store.js";
 import type { VaultToolContext } from "../../vault/access.js";
+import { parseFlowWebhookPrincipalId } from "../../vault/flow-webhook-principal.js";
 import type { VaultSearchResult } from "../../vault/service.js";
 import type { VaultAction, VaultPrincipalType } from "../../vault/types.js";
 import { resolveAgentName } from "../agent-name.js";
@@ -162,6 +163,14 @@ function harnessFileOf(input: HarnessFileTextInput): string {
   return `a file for the coding harness ${harness}${project}: ${itemDisplayName(input.item, input.itemId)}`;
 }
 
+/** A flow webhook as the operator reads it: whose webhook, not its principal string. */
+function flowWebhookDisplayName(principalId: string | undefined): string {
+  const parsed = parseFlowWebhookPrincipalId(principalId);
+  return parsed
+    ? `the webhook ${quotedDisplayText(parsed.trigger, "webhook")} of the flow ${quotedDisplayText(parsed.flowName, "flow")}`
+    : "an integration";
+}
+
 export function accessRequestQuestion(input: {
   context: VaultToolContext;
   requesterAgentId: string;
@@ -181,12 +190,17 @@ export function accessRequestQuestion(input: {
       ? `everyone${project}`
       : input.target.principalType === "harness"
         ? `the ${input.target.principalId ?? "coding"} harness${project}`
-        : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")}${project}`;
+        : input.target.principalType === "integration"
+          ? `${flowWebhookDisplayName(input.target.principalId)}${project}`
+          : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")}${project}`;
   const item = itemDisplayName(input.item, input.itemId);
   let request: string;
   if (input.target.principalType === "harness" && input.effect === "allow") {
     // The operator reads who can read the file: the harness and what it runs.
     request = `give ${target} a file of ${item}, which it and anything it runs can read`;
+  } else if (input.target.principalType === "integration" && input.effect === "allow") {
+    // A webhook only checks signatures with the item; it runs nothing and bills nothing.
+    request = `let ${target} verify its signed deliveries with ${item}`;
   } else if (input.effect === "deny") {
     request = `block ${target} from ${item}`;
   } else if (input.actions.includes("manage") || input.actions.includes("share")) {

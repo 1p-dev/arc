@@ -61,6 +61,18 @@ describe("UI preferences gateway handlers", () => {
     });
   });
 
+  it("refuses the apps placements key, which only the apps methods write, and keeps the rest of the patch unwritten", async () => {
+    const placed = { v: 1, page: [{ source: "arc", name: "pulse" }], panel: [], tile: [] };
+    for (const key of ["apps.placements", " apps.placements "]) {
+      const result = await call("ui.prefs.set", { prefs: { density: "compact", [key]: placed } });
+      expect(result.ok).toBe(false);
+      expect(result.error?.message).toContain("apps.placements");
+    }
+    expect(await call("ui.prefs.get")).toMatchObject({ ok: true, payload: { prefs: {} } });
+    // Control: an ordinary key still writes, so the refusal above is the reserved key's and not a broken handler.
+    expect(await call("ui.prefs.set", { prefs: { density: "compact" } })).toMatchObject({ ok: true });
+  });
+
   it("carries the UI source through the preference update event", async () => {
     const events: unknown[] = [];
     const unsubscribe = onUiPrefsUpdated((event) => events.push(event));

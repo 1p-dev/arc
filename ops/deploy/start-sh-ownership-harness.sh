@@ -77,7 +77,6 @@ run_suite() {
     echo "== PLAYER_ONE_VAULT_UID=${vault:-<unset>} =="
     build_fixture
     (
-        RUNTIME_PRINCIPAL_STATE="$WORK/runtime-principals"
         PLAYER_ONE_VAULT_UID="$vault"
         . "$WORK/under-test.sh"
         reclaim_npm_global_packages "$NM"
@@ -100,7 +99,6 @@ run_suite() {
     # Second pass must be a no-op: nothing left wrong-owned, nothing to change.
     before="$(find "$NM" -printf '%p:%U\n' | sort)"
     (
-        RUNTIME_PRINCIPAL_STATE="$WORK/runtime-principals"
         PLAYER_ONE_VAULT_UID="$vault"
         . "$WORK/under-test.sh"
         reclaim_npm_global_packages "$NM"
@@ -118,17 +116,17 @@ run_suite 1500
 echo
 echo "== missing directory is a clean no-op =="
 (
-    RUNTIME_PRINCIPAL_STATE="$WORK/runtime-principals"
     PLAYER_ONE_VAULT_UID=""
     . "$WORK/under-test.sh"
     reclaim_npm_global_packages "$WORK/does-not-exist"
 ) && echo "    PASS  returns 0" || { echo "    FAIL  returned nonzero"; FAILED=1; }
 
 # ---------------------------------------------------------------------------
-# Suite 2: shared tool access for agent runtime principals (#300, option 1a).
-# The reclaim above is about OWNER. This is about the GROUP grant that lets an
-# ordinary agent install at all. Same reason it cannot be a vitest: it needs real
-# users in the runtime-principal UID range and real group membership.
+# Suite 2: shared tool access through the player-one-tools group (#300, option 1a).
+# The reclaim above is about OWNER. This is about the GROUP grant that lets a
+# group member install at all. Same reason it cannot be a vitest: it needs real
+# users (one in the retired runtime-principal UID range, which older volumes still
+# hold files for) and real group membership.
 # ---------------------------------------------------------------------------
 
 TOOLS_GROUP_GID=1900
@@ -147,7 +145,7 @@ group_suite_cleanup() {
 }
 
 echo
-echo "== shared tool access for runtime principals =="
+echo "== shared tool access through the player-one-tools group =="
 if ! command -v setfacl >/dev/null 2>&1; then
     echo "    SKIP  setfacl unavailable on this host"
 else
@@ -169,7 +167,7 @@ else
         mkdir -p "$hm" && chown "$uu":"$uu" "$hm"
     done
 
-    # The provisioning assertion from runtime-principal.sh, verbatim in shape.
+    # The group invariant the retired runtime-principal helper asserted.
     observed="$(id -G "$PRINCIPAL_USER" | tr ' ' '\n' | sort -n | tr '\n' ' ')"
     expected="$(printf '%s\n%s\n' "$PRINCIPAL_UID" "$TOOLS_GID" | sort -n | tr '\n' ' ')"
     if [ "$observed" = "$expected" ]; then

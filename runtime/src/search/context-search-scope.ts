@@ -37,6 +37,7 @@ import {
   memorySystemScopePoliciesFromConnections,
   resolveMemorySystemScopePolicies,
 } from "../knowledge/memory-system-access-store.js";
+import { readNamedOnlyMemoryIds } from "../memory-space-registry/repository-search.js";
 import { readNamedOnlyItemIds } from "../projects/knowledge-inheritance.js";
 import { resolveMemoryConnections } from "../projects/memory-connections.js";
 import {
@@ -233,7 +234,7 @@ export function buildProjectContextSearchScope(projectId: string, agentId?: stri
 function readNamedOnly(projectId: string): NonNullable<EffectiveContextProjectScope["namedOnly"]> {
   try {
     return {
-      memories: readNamedOnlyItemIds(projectId, "memory"),
+      memories: readNamedOnlyMemoryIds(projectId),
       workspaces: readNamedOnlyItemIds(projectId, "workspace"),
       sources: readNamedOnlyItemIds(projectId, "source"),
     };

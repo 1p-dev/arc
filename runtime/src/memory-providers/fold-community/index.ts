@@ -12,6 +12,7 @@ import type { AddableProvider, SpaceProvider } from "../types.js";
 import { createFoldBackend } from "./backend.js";
 import { foldCommunityCopyOut } from "./copy-out.js";
 import { FOLD_COMMUNITY_ID, FOLD_COMMUNITY_SOURCE_BACKEND, foldCommunityDeclares } from "./declares.js";
+import { foldCommunityDescribe } from "./describe.js";
 import { identifyFoldCommunityProject } from "./identify.js";
 import { foldCommunitySpaces } from "./spaces.js";
 
@@ -21,7 +22,7 @@ export const INSTANCE_SAVE_SYSTEM: SaveSystem = {
   id: "instance",
   name: "this instance's Memory Spaces",
   outside: false,
-  how: 'Call `save_memory({ target_slug: "<space>" })` for the space\'s READ.md, WRITE.md and guarded Workspace target, then create a dated note in its inbox with `workspace_write_file`. Engram files it during sleep.',
+  how: "Create a dated note in the space's inbox with `workspace_write_file`, at the target its location names; Engram files it during sleep. A space's full guide (READ.md, WRITE.md, target) is `save_memory({ target_slug })`.",
 };
 
 /** Why a source can be neither searched nor read when no client can be built for it. */
@@ -67,6 +68,7 @@ export const foldCommunityProvider: SpaceProvider & AddableProvider = {
   },
   // A project is named by its id or its slug, so a connect asks the server which project a name is.
   spaces: { ...foldCommunitySpaces, identify: identifyFoldCommunityProject },
+  describe: foldCommunityDescribe,
   copyOut: foldCommunityCopyOut,
   // Rows written before Fold had a second backend carry none, and are Fold Community's.
   sourceBackend: FOLD_COMMUNITY_SOURCE_BACKEND,

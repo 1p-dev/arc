@@ -85,12 +85,12 @@ If the target or existing file is uncertain, create an inbox note instead of gue
 
 `save_memory` has four useful forms:
 
-- `save_memory({})` lists the Memory Spaces you can write to, labels how each one is available, and puts current-project Spaces first. When only one is writable, it returns that Space's full guide instead; use that guide rather than immediately requesting the same slug again.
-- `save_memory({ target_slug: "<slug>" })` checks access and returns the selected Space's exact guarded Workspace target, `READ.md` and `WRITE.md`. It does not write a memory file.
+- `save_memory({})` lists the memory spaces you can write to, most specific first: each with its ref, what it holds, why it is offered and a `Save:` line with the guarded target to write to, so you pick one and write with no second call. A space whose `WRITE.md` has rules of its own says to read its guide once first. When only one is writable, it returns that space's full guide instead.
+- `save_memory({ target_slug: "<ref or slug>" })` checks access and returns that space's full guide: its guarded Workspace target, `READ.md` and `WRITE.md`. It takes a space's ref as well as its slug, and writes nothing.
 - `save_memory({ skill: "<name>", lesson: "<future-facing guidance>" })` writes a skill note immediately. Omit `scope` normally: a resolved project-owned skill uses its project bundle and every other skill uses shared notes. Use `scope: "agent"` only for guidance private to your workspace. Project scope is ownership, not a chat override: only a skill owned by the current project can receive a project note. If the skill itself should become project-specific, create or copy it into that project first, then save the lesson against the project-owned copy.
 - `save_memory({ skill: "<name>", notes: "<replacement text>" })` bulk-edits that skill's notes. Every skill-note save responds with the file's current text (`current_notes`); read it, and when entries are stale, wrong or duplicated, send back exactly the text to keep — omitted entries are deleted and an empty string clears the file. Never bulk-edit from a truncated reveal; read the full file first.
 
-An unchanged Memory Space guide requested again in the same conversation returns a short reuse notice. Reuse the earlier guide, or pass `refresh: true` only when it is no longer in context.
+Use the answer already in this conversation: a guide or a route `save_memory` gave earlier still holds. Asking again for an unchanged guide returns a short reuse notice; pass `refresh: true` only when it is no longer in context.
 
 An `EACCES` failure opening a Memory Space's `system/settings.json` means its workspace storage permissions are broken. Preserve the exact error and tell the operator; retries or an alternate write route do not repair that boundary.
 
@@ -103,16 +103,16 @@ Moved from the base prompt (nano-saving-memory) on 2026-11-11.
 - Skill-note saves return the current notes. Review them and replace only the relevant scope when guidance is duplicated or outdated, or when an entry relates to the skill but is not needed on every load -- demote that one to a Memory Space instead of leaving it resident. Preserve unrelated entries.
 - A note about a bug or workaround in the platform itself, meaning its own tools, skills and runtime, expires once that bug is shipped fixed, and only the agent that just hit the working behaviour can tell. When the returned notes warn about platform behaviour you have seen work in this run, omit that entry from the replacement text. Keep entries you have not tested. Hold notes about external APIs and services to a higher bar: remove one only once you have proof it is no longer needed, since a single working call does not show their old behaviour is gone.
 
-Use discovery when the operator has not named a Memory Space and you do not already know the correct target. If the operator names one, request its guide directly. If access is denied, tell the operator rather than routing around the boundary.
+Use discovery when the operator has not named a Memory Space and no `save_memory` answer in this conversation lists the right one. If the operator names one the answer did not list, request its guide by ref or slug. If access is denied, tell the operator rather than routing around the boundary.
 
 Don't assume `engram`: that's main's slug; other agents have their own.
 
 ## File through a Memory Space guide
 
-When `save_memory` returns a guide:
+When `save_memory` returns a guide, or a route whose `Save:` line you follow:
 
 1. Use `READ.md` to confirm that the knowledge belongs in the Space. Use `WRITE.md` for the permitted intake path and note requirements. Neither authorises a third destination for new files.
-2. Use the exact `workspaceId` and `basePath` returned by the guide.
+2. Use the exact `workspaceId` and `basePath` the guide or the `Save:` line gives.
 3. For a new ordinary note, replace only the dated filename in the returned inbox path. For an intact source or reference file, use the corresponding library path.
 4. Use `workspace_write_file` to create the file. Use `workspace_edit_file` only for a small, clear update to an existing durable memory file.
 5. Do not move or delete files, create other routes, edit the contracts or reshape the Space. Leave that work to Engram.

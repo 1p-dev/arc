@@ -12,6 +12,7 @@
 import { listSources, sourceFoldProjectId, type ContextSource } from "../../context-sources/service.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import { memorySpaceRef } from "../../memory-space-registry/ref.js";
 import { connectedRowOfSource } from "../../memory-space-registry/registry.js";
 import { foldSourceRef } from "../../search/sources/refs.js";
 import { addableProvider, providerFor } from "../registry.js";
@@ -41,7 +42,9 @@ function twinOf(source: ContextSource, registered: readonly ContextSource[]): Sp
   return {
     sourceId: source.id,
     name: source.name,
-    ref: foldSourceRef(source, registered),
+    // A connected memory is named by its memory space ref; a plain source by its tag.
+    ref:
+      (row ? memorySpaceRef({ ...row, account: row.account ?? undefined }) : null) ?? foldSourceRef(source, registered),
     manual: source.isManual === true,
     ...(account ? { account: { id: account.id, name: account.name } } : {}),
     // Its index record is set (found by it), so it waits only while its account is gone.

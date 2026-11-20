@@ -342,10 +342,18 @@ describe("a connected memory kept to be connected again", () => {
 
     expect(listMemorySpaces()).toEqual([]);
     expect(resolveMemorySpace(restored)).toBeNull();
-    expect(listConnectAgainMemorySpaces().map((space) => [space.id, space.reason, space.account])).toEqual([
-      [restored, "not_connected_here", "fold-cloud:1"],
-      [orphaned, "account_missing", null],
-    ]);
+    // Both rows are written in the same millisecond, and the registry orders ties by their random ids.
+    const byId = (left: unknown[], right: unknown[]) => String(left[0]).localeCompare(String(right[0]));
+    expect(
+      listConnectAgainMemorySpaces()
+        .map((space) => [space.id, space.reason, space.account])
+        .toSorted(byId),
+    ).toEqual(
+      [
+        [restored, "not_connected_here", "fold-cloud:1"],
+        [orphaned, "account_missing", null],
+      ].toSorted(byId),
+    );
     expect(() => setProjectMemoryAccess({ projectId: project.id, memoryId: restored, linkPolicy: "use" })).toThrow(
       expect.objectContaining({
         code: "memory_connect_again",

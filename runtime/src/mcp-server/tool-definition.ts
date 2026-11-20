@@ -55,11 +55,16 @@ export type McpToolErrorCode = "missing_scope" | "not_found" | "invalid_argument
 
 export class McpToolError extends Error {
   readonly code: McpToolErrorCode;
+  /** The runtime's own stable code for the refusal (`memory_space_not_here`), when it is finer than `code`. */
+  readonly reason?: string;
 
-  constructor(code: McpToolErrorCode, message: string) {
+  constructor(code: McpToolErrorCode, message: string, reason?: string) {
     super(message);
     this.name = "McpToolError";
     this.code = code;
+    if (reason && reason !== code) {
+      this.reason = reason;
+    }
   }
 }
 

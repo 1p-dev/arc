@@ -80,7 +80,12 @@ type ContextConnectionKnowledgeFields = {
   passOn?: boolean;
   /** Present only on a row the project reaches; absent where the runtime takes no search setting. */
   searchMode?: ContextConnectionSearchMode;
+  /** On a named row, the nearest project above that set it named; this project cannot make it automatic. */
+  searchModeFrom?: ContextConnectionSearchModeFrom;
 };
+
+/** The project above that set a row to be searched only when named. */
+export type ContextConnectionSearchModeFrom = { projectId: string; projectName: string };
 
 export type ContextConnectionAgentItem = {
   entityType: "agent";
@@ -105,8 +110,8 @@ export type ContextConnectionMemoryItem = {
   entityType: "memory";
   /** The space's registry id: the id bulk_update, entity_projects and inheritance_update take for it. */
   id: string;
-  /** Made on the instance, or connected from a memory account. */
-  kind?: "instance" | "connected";
+  /** Made on the instance, connected from a memory account, or a repository space (a Fold Community project that indexes a git repository, connected from its account). */
+  kind?: "instance" | "connected" | "repository";
   /** The instance's own space's slug, which its page and `memory_systems.*` take. */
   slug?: string;
   name: string;

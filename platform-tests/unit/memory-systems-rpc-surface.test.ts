@@ -80,7 +80,6 @@ import { memorySystemsHandlers } from "../../runtime/src/gateway/server-methods/
 
 const ALL_METHODS = [
   "memory_systems.attach_fold",
-  "memory_systems.context_search",
   "memory_systems.delete",
   "memory_systems.fold_pause",
   "memory_systems.fold_reindex",
@@ -93,7 +92,6 @@ const ALL_METHODS = [
   "memory_systems.list",
   // New in core with the Player One MCP work (private-repo/1p/plans/easy-mcp/PLAN.md), not
   // moved: it reads a file under a Memory Space's indexed root.
-  "memory_systems.read_file",
   "memory_systems.register",
   "memory_systems.scan",
   "memory_systems.set_fold_project",
@@ -144,11 +142,13 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllMocks(); });
 
 describe("the memory_systems RPC registration", () => {
-  it("registers exactly these twenty-three methods", () => {
+  it("registers exactly these twenty-one methods", () => {
     // The census the cutover is checked against: every one of these becomes a
     // `coreGatewayHandlers` key, joins `method-scopes.ts`, and appears in the
     // advertised list. A name lost in the move fails here first. Twenty-two
-    // moved from the plugin; `read_file` joined later.
+    // moved from the plugin and `read_file` joined later; `context_search` and
+    // `read_file` moved to the operator's memory search (`memory-search.ts`,
+    // 2026-11-20), pinned in mcp-memory-surface.test.ts.
     expect([...handlers().keys()].sort()).toEqual([...ALL_METHODS].sort());
   });
 });

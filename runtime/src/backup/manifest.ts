@@ -4,6 +4,7 @@
 // the master manifest (full entity list + dependency graph). Subsequent parts
 // carry a slim part manifest (export id, part number, file list, checksums).
 
+import { knowledgeSearchModeOf, type KnowledgeSearchMode } from "../projects/knowledge-inheritance-rule.js";
 import { parseKnowledgeItemId, parseKnowledgeItemType } from "../projects/knowledge-item-ref.js";
 import { parseProjectSkillEntityId } from "../projects/skills-store.js";
 import type { GlobalLinkEntityType, ProjectAvatar, ResourceAccessPolicy } from "../projects/store.js";
@@ -261,8 +262,8 @@ export type ManifestKnowledgeSetting = {
   sourceItemId: string;
   passOn: boolean;
   inheritedAccess: "use" | "none" | null;
-  /** `named`: searched only when a call names it. Absent: searched automatically, as archives before it read. */
-  searchMode?: "named";
+  /** `named`: searched only when a call names it; `auto`: searched automatically, said outright (a repository space). Absent: the item's default, as archives before it read. */
+  searchMode?: KnowledgeSearchMode;
 };
 
 /** Portable intent only. Local source ids and connection configuration never travel. */
@@ -406,7 +407,7 @@ export function validateManifestProjectIds(manifest: MasterManifest): void {
     if (setting.inheritedAccess !== null && setting.inheritedAccess !== "use" && setting.inheritedAccess !== "none") {
       throw new Error("invalid knowledge setting");
     }
-    if (setting.searchMode !== undefined && setting.searchMode !== "named") {
+    if (setting.searchMode !== undefined && knowledgeSearchModeOf(setting.searchMode) === null) {
       throw new Error("invalid knowledge setting");
     }
   }

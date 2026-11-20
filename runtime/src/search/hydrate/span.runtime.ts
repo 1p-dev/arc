@@ -10,6 +10,7 @@
  * One reader per search: lookups are made once and kept for that search.
  */
 
+import { legacyFoldTag } from "../../canon/memory-space-ref-legacy.js";
 import { getMemorySystemProvenanceByFoldSlug } from "../../context-sources/service.js";
 import {
   AgentProtectedPathError,
@@ -75,7 +76,7 @@ export function createSpanReader(ctx: SpanReaderContext): (candidate: Candidate)
     // file inside any local root a search from this chat reaches.
     localRoots: (candidate) => {
       if (candidate.foldSlug) {
-        const root = readableSource(`fold:${candidate.foldSlug}`)?.root;
+        const root = readableSource(legacyFoldTag(candidate.foldSlug))?.root;
         return root?.kind === "local" ? [root.path] : [];
       }
       return reachable();

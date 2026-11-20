@@ -172,8 +172,8 @@ export async function reconcileSandboxUsersOnStartup(
   // ("rolled back") -- so a second create part-way through its non-atomic
   // write can make the first tear down a jail it had just provisioned, which
   // is precisely the dead-jail regression this sweep exists to prevent. The
-  // sibling provisioner already settled this: runtime-principal.sh's
-  // cmd_ensure holds an exclusive flock across its whole body. With the CLI's
+  // retired sibling provisioner (runtime-principal.sh) settled the same race
+  // with an exclusive flock across its whole ensure. With the CLI's
   // fast path the converged case is near-free anyway, so the only case
   // concurrency would help is the post-roll one, and that is the case where
   // the contention is real. Revisit only behind an flock IN the CLI.

@@ -1,134 +1,90 @@
 import { z } from "zod";
-// The memory ref's grammar is the canon's (`<space>:<path>#L<start>-<end>`);
-// these tools keep writing it until the memory space registry moves them onto
-// the one memory space ref (canon/memory-space-ref.ts).
-import { formatLegacyMemoryRef, parseLegacyMemoryRef } from "../../canon/memory-space-ref-legacy.js";
-import { McpToolError, defineMcpTool, type McpToolDefinition } from "../tool-definition.js";
+import { McpToolError, defineMcpTool, type McpToolContext, type McpToolDefinition } from "../tool-definition.js";
+import { memorySearchShape } from "./search-shape.js";
 
 /**
- * Owned by lane 3 (memory) of private-repo/1p/plans/easy-mcp/PLAN.md: memory_search, memory_read.
+ * The operator key's memory tools (scope `mcp.memory`): `memory_search`,
+ * `memory_read` and `memory_spaces`, each a thin call onto one runtime method,
+ * so a harness reaches Fold only through Player One and never Fold's own admin
+ * surface (private-repo/1p/plans/easy-mcp/PLAN.md, decision 1).
  *
- * Both are thin calls onto `memory_systems.*` RPCs, so a harness reaches Fold
- * only through Player One, only through one search, and only for a Memory Space:
- * Fold's own admin surface (projects, reindex, memories, providers) is never
- * reachable from here (decision 1).
+ * `memory_search` is `context_search` itself on the operator's door (Frank,
+ * 2026-11-20): one implementation with the harness session's `context_search`
+ * (`search/harness-search.ts`), searching every memory space here, and with
+ * `kinds: ["code"]` the code and document indexes too. Every answer names a
+ * space and a file by its ref (`canon/memory-space-ref.ts`); the older forms
+ * are taken as input and never printed beside it.
  */
 
-/** What `memory_systems.context_search` answers with `format: "hits"`. */
-type MemoryHitsAnswer = {
-  hits?: Array<{
-    space?: string;
-    file_path?: string;
-    line_start?: number;
-    line_end?: number;
-    score?: number;
-    snippet?: string;
-  }>;
-  searched_spaces?: string[];
-  skipped_spaces?: string[];
-  unsearched_spaces?: string[];
-};
-
-/** What `memory_systems.read_file` answers. */
-type MemoryFileAnswer = {
-  space: string;
-  path: string;
+/** One raw hit as `memory_systems.context_search` answers it. */
+type MemoryHit = {
+  ref?: string;
+  space?: string;
+  file_path?: string;
   line_start?: number;
   line_end?: number;
-  total_size: number;
-  encoding: "utf8" | "base64";
+  score?: number;
+  snippet?: string;
+};
+
+type SearchAnswer = { text?: string; hits?: MemoryHit[] };
+
+type FileAnswer = {
+  ref?: string;
+  space?: string;
+  path?: string;
+  line_start?: number;
+  line_end?: number;
+  total_size?: number;
+  encoding?: "utf8" | "base64";
   content: string;
-  truncated: boolean;
+  truncated?: boolean;
   note?: string;
+};
+
+type SpaceEntry = {
+  id: string;
+  kind: string;
+  title: string;
+  ref: string | null;
+  name: string;
+  description: string;
+  providerName: string;
+  status: "live" | "connect-again";
+  access: string;
+  level: string | null;
+  save: string;
+  repository?: { owner: string; repo: string; branch?: string };
 };
 
 const memorySearch = defineMcpTool({
   name: "memory_search",
   description:
-    "Search what Player One knows: semantic search over Player One's Memory Spaces (its agents' and projects' memory). " +
-    "Returns hits, best first, each with a `ref` to pass to memory_read for the full text. " +
-    "Omit `space` to search every searchable Memory Space.",
+    'Search what Player One knows: its memory spaces (the instance\'s own, fold spaces, Fold Community projects and repository spaces), and with kinds: ["code"] its code and document indexes. ' +
+    "With a `brief` the hits are ranked, each with its probability; without one, the unranked list with scores. " +
+    "Name spaces in `sources` by ref (as memory_spaces or a hit gives it); without it, the spaces whose descriptions fit the query best are searched, and a repository space only when named. " +
+    "Each hit has a `ref`: pass it to memory_read.",
   scope: "mcp.memory",
   methods: ["memory_systems.context_search"],
-  inputSchema: {
-    query: z.string().trim().min(1).describe("What to look for, in natural language (semantic, not keywords)."),
-    space: z
-      .string()
-      .trim()
-      .min(1)
-      .optional()
-      .describe("A Memory Space slug, as a hit's `space` gives it, to search that space alone."),
-    limit: z.number().int().min(1).max(20).optional().describe("Most hits to return (default 10)."),
-  },
+  inputSchema: memorySearchShape(),
   async run(ctx, args) {
-    const answer = await ctx.call<MemoryHitsAnswer>("memory_systems.context_search", {
-      query: args.query,
-      format: "hits",
-      ...(args.space ? { slug: args.space } : {}),
-      ...(args.limit ? { limit: args.limit } : {}),
-    });
-    const hits = (answer.hits ?? []).flatMap((hit) => {
-      if (!hit.space || !hit.file_path) {
-        return [];
-      }
-      const lines =
-        hit.line_start == null
-          ? undefined
-          : hit.line_end == null || hit.line_end === hit.line_start
-            ? `${hit.line_start}`
-            : `${hit.line_start}-${hit.line_end}`;
-      return [
-        {
-          ref: formatLegacyMemoryRef({
-            space: hit.space,
-            path: hit.file_path,
-            lineStart: hit.line_start,
-            lineEnd: hit.line_end,
-          }),
-          space: hit.space,
-          path: hit.file_path,
-          ...(lines ? { lines } : {}),
-          ...(hit.score != null ? { score: hit.score } : {}),
-          snippet: hit.snippet ?? "",
-        },
-      ];
-    });
-    const searched = answer.searched_spaces ?? [];
-    const skipped = answer.skipped_spaces ?? [];
-    const unsearched = answer.unsearched_spaces ?? [];
-
-    const out: string[] = [];
-    if (hits.length === 0) {
-      const answered = searched.filter((space) => !unsearched.includes(space));
-      if (answered.length > 0) {
-        out.push(`No matches in ${answered.join(", ")}. Try different wording.`);
-      } else if (unsearched.length === 0) {
-        out.push("No Memory Space has a search index attached, so there is nothing to search.");
-      }
-    }
-    hits.forEach((hit, index) => {
-      const score = hit.score != null ? ` (score ${hit.score.toFixed(2)})` : "";
-      out.push(`${index + 1}. ${hit.ref}${score}`, `   ${hit.snippet}`);
-    });
-    if (unsearched.length > 0) {
-      out.push(
-        `Not searched just now: ${unsearched.join(", ")}. Hits from them may be missing; retry shortly, or tell the operator if it persists.`,
-      );
-    }
-    if (skipped.length > 0) {
-      out.push(`Also searchable, not searched in this call: ${skipped.join(", ")}. Pass \`space\` to search one.`);
-    }
-    if (hits.length > 0) {
-      out.push("Read a hit in full with memory_read(ref).");
-    }
+    const answer = await ctx.call<SearchAnswer>("memory_systems.context_search", args);
+    const hits = (answer.hits ?? []).flatMap((hit) =>
+      hit.ref
+        ? [
+            {
+              ref: hit.ref,
+              ...(hit.space ? { space: hit.space } : {}),
+              ...(hit.score != null ? { score: hit.score } : {}),
+              snippet: hit.snippet ?? "",
+            },
+          ]
+        : [],
+    );
+    const tail = hits.length > 0 ? "\nRead a hit in full with memory_read(ref)." : "";
     return {
-      text: out.join("\n"),
-      structured: {
-        hits,
-        searched_spaces: searched,
-        ...(skipped.length > 0 ? { skipped_spaces: skipped } : {}),
-        ...(unsearched.length > 0 ? { unsearched_spaces: unsearched } : {}),
-      },
+      text: `${answer.text ?? ""}${tail}`,
+      ...(answer.hits ? { structured: { hits } } : {}),
     };
   },
 });
@@ -136,58 +92,97 @@ const memorySearch = defineMcpTool({
 const memoryRead = defineMcpTool({
   name: "memory_read",
   description:
-    "Read the text a memory_search hit points at. Pass the hit's `ref` as it is (`<space>:<path>#L<start>-<end>`); " +
-    "change or drop the `#L` range to read more or less of the file.",
+    "Read the file a memory_search hit points at. Pass the hit's `ref` as it is (`<space ref>/<path>#L<start>-<end>`); change or drop the `#L` span to read more or less. " +
+    "A space's ref with `path` reads a file you know by name. Older refs (`<slug>:<path>#L12-40`, `fold:<slug> <path>:<lines>`) are read too.",
   scope: "mcp.memory",
   methods: ["memory_systems.read_file"],
   inputSchema: {
-    ref: z
+    ref: z.string().trim().min(1).describe("A hit's ref from memory_search, or a memory space's ref with `path`."),
+    path: z.string().trim().min(1).optional().describe("A file inside the space, when `ref` names the space alone."),
+    lines: z
       .string()
       .trim()
       .min(1)
-      .describe("A memory ref from memory_search, e.g. `project-notes:decisions/pricing.md#L12-40`."),
+      .optional()
+      .describe('Lines to read, "120-160" or "120"; overrides the ref\'s own span.'),
   },
   async run(ctx, args) {
-    const ref = parseLegacyMemoryRef(args.ref);
-    if (!ref) {
-      throw new McpToolError(
-        "invalid_argument",
-        `Not a memory ref: ${args.ref}. Pass a ref from memory_search, shaped <space>:<path>#L<start>-<end>.`,
-      );
-    }
-    // `#L12` is line 12 alone, as in any source link, not "from line 12 on".
-    const lines = ref.lineStart == null ? undefined : `${ref.lineStart}-${ref.lineEnd ?? ref.lineStart}`;
-    // The ref's path is unjudged; `memory_systems.read_file` confines it to
-    // the space's indexed root (`readFileUnderRoot`).
-    const file = await ctx.call<MemoryFileAnswer>("memory_systems.read_file", {
-      slug: ref.space,
-      path: ref.unjudgedPath,
-      ...(lines ? { lines } : {}),
+    const file = await ctx.call<FileAnswer>("memory_systems.read_file", {
+      ref: args.ref,
+      ...(args.path ? { path: args.path } : {}),
+      ...(args.lines ? { lines: args.lines } : {}),
     });
-    const heading = formatLegacyMemoryRef({
-      space: file.space,
-      path: file.path,
-      lineStart: file.line_start,
-      lineEnd: file.line_end,
-    });
+    const heading = file.ref ?? args.ref;
     const body =
       file.encoding === "base64"
-        ? `(binary file, ${file.total_size} bytes; not shown)`
+        ? `(binary file, ${file.total_size ?? 0} bytes; not shown)`
         : file.content || (file.note ? `(${file.note})` : "(empty)");
     return {
-      text: `${heading}\n\n${body}`,
+      // A provider's read already heads its text with the file's ref.
+      text: body.startsWith(heading) ? body : `${heading}\n\n${body}`,
       structured: {
         ref: heading,
-        space: file.space,
-        path: file.path,
+        ...(file.path ? { path: file.path } : {}),
         ...(file.line_start != null ? { line_start: file.line_start } : {}),
         ...(file.line_end != null ? { line_end: file.line_end } : {}),
-        total_size: file.total_size,
-        truncated: file.truncated,
+        ...(file.total_size != null ? { total_size: file.total_size } : {}),
+        truncated: file.truncated === true,
         ...(file.note ? { note: file.note } : {}),
       },
     };
   },
 });
 
-export const MEMORY_TOOLS: readonly McpToolDefinition[] = [memorySearch, memoryRead];
+function spaceLines(space: SpaceEntry): string[] {
+  const where = space.repository
+    ? ` · repository ${space.repository.owner}/${space.repository.repo}${space.repository.branch ? `@${space.repository.branch}` : ""}`
+    : "";
+  return [
+    `- ${space.title} (${space.kind}, ${space.providerName}${space.level ? `, ${space.level}` : ""}${where})`,
+    `  ref: ${space.ref ?? space.name}`,
+    `  ${space.description}`,
+    `  access: ${space.access}. Save: ${space.save}`,
+  ];
+}
+
+async function listSpaces(ctx: McpToolContext, ref: string | undefined) {
+  if (ref) {
+    const { space } = await ctx.call<{ space: SpaceEntry }>("memory_spaces.list", { ref });
+    return { text: spaceLines(space).join("\n"), structured: { space } };
+  }
+  const { spaces } = await ctx.call<{ spaces: SpaceEntry[] }>("memory_spaces.list", {});
+  if (spaces.length === 0) {
+    return { text: "No memory spaces here yet.", structured: { spaces } };
+  }
+  return {
+    text: [
+      `${spaces.length} memory spaces. Search them with memory_search; name one in sources by its ref.`,
+      ...spaces.flatMap(spaceLines),
+    ].join("\n"),
+    structured: { spaces },
+  };
+}
+
+const memorySpaces = defineMcpTool({
+  name: "memory_spaces",
+  description:
+    "List every memory space Player One holds, each with its title, kind, ref, what it holds, your access, the level held, and how to save to it. " +
+    "With `ref`, the same for one space: a ref you were given, or an older name such as `fold:<slug>` or a slug.",
+  scope: "mcp.memory",
+  methods: ["memory_spaces.list"],
+  inputSchema: {
+    ref: z.string().trim().min(1).optional().describe("One space's ref, or an older name for it, to look up alone."),
+  },
+  async run(ctx, args) {
+    try {
+      return await listSpaces(ctx, args.ref);
+    } catch (error) {
+      if (error instanceof McpToolError) {
+        throw error;
+      }
+      throw new McpToolError("unavailable", "The memory spaces could not be listed. Try again shortly.");
+    }
+  },
+});
+
+export const MEMORY_TOOLS: readonly McpToolDefinition[] = [memorySearch, memoryRead, memorySpaces];

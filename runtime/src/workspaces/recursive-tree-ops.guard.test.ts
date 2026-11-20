@@ -9,16 +9,16 @@ import { describe, expect, it } from "vitest";
  * `removePinnedTree` (`pinned-tree.ts`) and `copyPinnedTree` (`pinned-copy.ts`) walk workspace, flow, and app trees
  * through held folders without following links.
  *
- * This reads the source under `runtime/src/workspaces/` and `runtime/src/flowdown/` and fails on any recursive `rm`,
+ * This reads the source under `runtime/src/workspaces/`, `runtime/src/flowdown/` and `runtime/src/apps/` and fails on any recursive `rm`,
  * `rmSync`, `rmdir`, `cp` or `cpSync` (promises, sync or callback form, through any object), and on any use of
  * `rimraf`, outside the walks, naming the file and line. A call on a tree no agent can write is named below with its
  * reason; a named call that no longer exists fails too, so the list cannot go stale.
  */
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SCANNED = ["workspaces", "flowdown"];
+const SCANNED = ["workspaces", "flowdown", "apps"];
 /** The walks themselves. */
-const HELPERS = new Set(["workspaces/pinned-tree.ts", "workspaces/pinned-copy.ts"]);
+const HELPERS = new Set(["workspaces/pinned-tree.ts", "workspaces/pinned-copy.ts", "workspaces/pinned-measure.ts"]);
 
 /** Recursive calls on trees no agent can write: the file, the call as written (its start, spaces collapsed), and why. */
 const ALLOWED: ReadonlyArray<{ file: string; call: string; reason: string }> = [

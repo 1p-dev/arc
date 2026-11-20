@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pinContainedDirectorySync, type PinnedDirectory } from "./pinned-fs.js";
+import { measurePinnedTree } from "./pinned-measure.js";
 import { PINNED_TREE_MAX_DEPTH, removePinnedTree } from "./pinned-tree.js";
 
 /**
@@ -319,5 +320,37 @@ describe("the walk by real paths, where the pin holds no descriptor (off Linux)"
       expect(refused()).toBe(true);
       expect(fs.statSync(path.join(outside, "victim.txt")).mode & 0o777).toBe(0o444);
     });
+  });
+});
+
+describe("counting what a recursive delete would take (the apps remove's dry run)", () => {
+  it.skipIf(process.platform !== "linux")("counts a link as itself and never what it points to", async () => {
+    fs.symlinkSync(outside, path.join(tree(), "out"));
+    const measure = await withRootPin((pin) => measurePinnedTree(pin, "tree", 100));
+    expect(measure.files).toBe(4);
+    expect(measure.bytes).toBeLessThan(200);
+  });
+
+  it.skipIf(process.platform !== "linux")(
+    "counts nothing from where a subfolder swapped for a link as it is looked at points",
+    async () => {
+      fs.writeFileSync(path.join(outside, "big.bin"), Buffer.alloc(50_000));
+      const swapped = swapOnce((op, real) => op === "lstat" && real === child(), child(), outside);
+      const measure = await withRootPin((pin) => measurePinnedTree(pin, "tree", 100));
+      expect(swapped()).toBe(true);
+      expect(measure.bytes).toBeLessThan(1_000);
+    },
+  );
+
+  it.skipIf(process.platform !== "linux")("stops at its bound", async () => {
+    expect((await withRootPin((pin) => measurePinnedTree(pin, "tree", 1))).files).toBeLessThanOrEqual(1);
+  });
+
+  it("by real paths, counts a link as itself and refuses a folder swapped for one as it is listed", async () => {
+    fs.symlinkSync(outside, path.join(tree(), "out"));
+    expect((await measurePinnedTree(byRealPath(), "tree", 100)).files).toBe(4);
+    const swapped = swapOnce((op, at) => op === "readdir" && at === child(), child(), outside);
+    await expect(measurePinnedTree(byRealPath(), "tree", 100)).rejects.toThrow("workspace_directory_changed");
+    expect(swapped()).toBe(true);
   });
 });

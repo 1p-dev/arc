@@ -1525,7 +1525,9 @@ describe("context connections tool surface", () => {
     // 2347 -> 2615 and 2923 -> 3196 when a connection gained a
     // search mode (searched only when named) and inheritance_update its
     // search_mode parameter (Frank, 2026-11-18).
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2615);
+    // 2615 -> 2721 when inspect named the project above that set a row named
+    // (searchModeFrom) and a repository space started named (Frank, 2026-11-20).
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2721);
     expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3196);
   });
 

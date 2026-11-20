@@ -1,3 +1,5 @@
+import type { KnowledgeSearchMode } from "./knowledge-inheritance-rule.js";
+
 export const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000000";
 export const DEFAULT_PROJECT_NAME = "Default Project";
 /**
@@ -226,8 +228,8 @@ export type ProjectGraphKnowledgeSetting = {
   sourceItemId: string;
   passOn: boolean;
   inheritedAccess: "use" | "none" | null;
-  /** `named`: searched only when a call names it. Absent: searched automatically. */
-  searchMode?: "named";
+  /** `named`: searched only when a call names it; `auto`: searched automatically, said outright. Absent: the item's default. */
+  searchMode?: KnowledgeSearchMode;
 };
 
 export type ProjectGraphSnapshot = {
@@ -289,8 +291,8 @@ export type ProjectGraphApplyKnowledgeSetting = {
   targetItemId: string;
   passOn: boolean;
   inheritedAccess: "use" | "none" | null;
-  /** `named`: searched only when a call names it. Absent: searched automatically. */
-  searchMode?: "named";
+  /** `named`: searched only when a call names it; `auto`: searched automatically, said outright. Absent: the item's default. */
+  searchMode?: KnowledgeSearchMode;
 };
 
 export type ProjectGraphDroppedParent = {
@@ -362,8 +364,8 @@ export type ProjectsBackupState = {
     itemId: string;
     passOn: boolean;
     inheritedAccess: "use" | "none" | null;
-    /** Absent in snapshots made before the setting existed: automatic. */
-    searchMode?: "named" | null;
+    /** Absent in snapshots made before the setting existed: the item's default. */
+    searchMode?: KnowledgeSearchMode | null;
     updatedAt: string;
   }>;
 };

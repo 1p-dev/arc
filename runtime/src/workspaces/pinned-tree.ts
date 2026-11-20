@@ -8,7 +8,7 @@
  *
  * Every recursive delete of a workspace or flow tree goes through `removePinnedTree`, and every recursive copy through
  * `copyPinnedTree` (`pinned-copy.ts`); `recursive-tree-ops.guard.test.ts` fails on a recursive `rm` or `cp` anywhere
- * else in `workspaces/` and `flowdown/`, except the state-dir trees it names with their reasons.
+ * else in `workspaces/`, `flowdown/` and `apps/`, except the state-dir trees it names with their reasons.
  */
 
 import { realpathSync, type Stats } from "node:fs";

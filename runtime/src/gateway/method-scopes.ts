@@ -289,11 +289,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "memory_accounts.list",
     "memory_accounts.copy_status",
     "memory_systems.global_access_get",
-    // A file under a Memory Space's indexed root, through the jail boundary.
-    // New in core rather than moved, so it is classified for what it does: it
-    // reads and writes nothing. `mcp.memory` keys reach it through
-    // `memory_read` (private-repo/1p/plans/easy-mcp/PLAN.md).
-    "memory_systems.read_file",
     // A coding harness's inbox (private-repo/1p/plans/easy-mcp/PLAN.md, "Player One to
     // the harness"): rows other speakers wrote in the chats addressed to the key.
     // New in core and classified for what it does: it reads and writes nothing.
@@ -526,6 +521,19 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "panels.close",
     "panels.saveView",
     "panels.fileSaved",
+    // Arc apps (private-repo/1p/plans/panels/ phase 4, part 1). apps.list, apps.get and
+    // apps.placements read every project's workspace (its apps/ folders and each app.json: a
+    // placement answers the app's title and problems), so they are WRITE as workspace.files.list
+    // is: a READ-only key must not read them (operator ruling, 20 Nov 2026). Then a project's
+    // apps written, and the operator's placements.
+    "apps.list",
+    "apps.get",
+    "apps.placements",
+    "apps.add",
+    "apps.copy",
+    "apps.remove",
+    "apps.place",
+    "apps.unplace",
     // UI cards: what the person types into an open card, saved as they type so the agent can read it
     // (private-repo task card-edits-reach-the-agent). The owner chat's only, checked in `ui-cards/card-edits.ts`.
     "ui.cards.saveValues",
@@ -645,6 +653,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "memory_accounts.add",
     // Asks the provider with the account's key, which a paying provider bills.
     "memory_accounts.spaces",
+    // Lists every memory space for the MCP server's `memory_spaces`, and first
+    // asks the accounts whose spaces were not described lately, with their keys.
+    "memory_spaces.list",
+    // One file in any memory space by its ref (`memory_read` on /mcp): a
+    // connected space's through its provider, with the account's key, so a
+    // write like `memory_accounts.spaces`, not the read it was while it read
+    // only the instance's own folders.
+    "memory_systems.read_file",
     "memory_accounts.set_place",
     "memory_accounts.remove",
     "memory_accounts.connect",

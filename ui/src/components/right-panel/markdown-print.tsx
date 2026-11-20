@@ -5,11 +5,18 @@ import remarkGfm from "remark-gfm";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { splitFrontmatter } from "@/lib/markdown-frontmatter";
 import { markLongBlocks } from "@/lib/print-document";
+import { fileMarkdownUrlTransform } from "@/lib/markdown-file-url";
+import { isWorkspaceLink, parseWorkspaceHref } from "@/lib/workspace-link";
 
-/** Where a Markdown file's relative pictures come from: its folder, and the signed links the preview draws them with. */
+/**
+ * Where a Markdown file's pictures come from: its folder, and the signed links the preview draws them with.
+ * `resolveAssetUrl` signs a path in the file's own workspace; a `workspace://` picture can name another
+ * workspace, so `resolveWorkspaceFileUrl` signs a file in the workspace the link names.
+ */
 export type PrintAssets = {
   baseDir: string;
   resolveAssetUrl: (path: string) => Promise<string>;
+  resolveWorkspaceFileUrl?: (workspaceId: string, path: string) => Promise<string>;
 };
 
 /**
@@ -17,9 +24,9 @@ export type PrintAssets = {
  * `prose` block), as markup for the print view. The frontmatter, which the
  * preview folds into a panel, is left out. A link to another workspace file is
  * kept as its text, since it leads nowhere on paper; a web link stays a link,
- * which a PDF keeps clickable. A relative picture gets the same signed link
- * the preview loads it from, resolved before the markup is handed over; one
- * that cannot be resolved prints as its alt text.
+ * which a PDF keeps clickable. A relative or `workspace://` picture gets the
+ * same signed link the preview loads it from, resolved before the markup is
+ * handed over; one that cannot be resolved prints as its alt text.
  */
 export async function renderMarkdownForPrint(markdown: string, assets: PrintAssets): Promise<string> {
   const { body } = splitFrontmatter(markdown);
@@ -31,6 +38,13 @@ export async function renderMarkdownForPrint(markdown: string, assets: PrintAsse
     },
     img: ({ src, alt, title }) => {
       const raw = typeof src === "string" ? src : "";
+      if (isWorkspaceLink(raw)) {
+        const target = parseWorkspaceHref(raw);
+        if (!target.workspaceId || !target.path) return <span>{alt ?? ""}</span>;
+        return (
+          <img data-print-workspace={target.workspaceId} data-print-asset={target.path} alt={alt ?? ""} title={title} />
+        );
+      }
       const link = classifyMarkdownLink(assets.baseDir, raw);
       if (link?.kind === "workspace") return <img data-print-asset={link.path} alt={alt ?? ""} title={title} />;
       return <img src={raw} alt={alt ?? ""} title={title} />;
@@ -41,7 +55,12 @@ export async function renderMarkdownForPrint(markdown: string, assets: PrintAsse
   try {
     flushSync(() => {
       root.render(
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={components}
+          // A picture's workspace:// link is read by the img handler above and never reaches the page as it is.
+          urlTransform={fileMarkdownUrlTransform}
+        >
           {body}
         </ReactMarkdown>,
       );
@@ -56,9 +75,17 @@ export async function renderMarkdownForPrint(markdown: string, assets: PrintAsse
   await Promise.all(
     Array.from(container.querySelectorAll<HTMLImageElement>("img[data-print-asset]")).map(async (img) => {
       const path = img.getAttribute("data-print-asset") ?? "";
+      const workspaceId = img.getAttribute("data-print-workspace");
       img.removeAttribute("data-print-asset");
+      img.removeAttribute("data-print-workspace");
       try {
-        img.setAttribute("src", await assets.resolveAssetUrl(path));
+        if (workspaceId === null) {
+          img.setAttribute("src", await assets.resolveAssetUrl(path));
+        } else if (assets.resolveWorkspaceFileUrl) {
+          img.setAttribute("src", await assets.resolveWorkspaceFileUrl(workspaceId, path));
+        } else {
+          throw new Error("No signer for a picture in another workspace");
+        }
       } catch {
         img.replaceWith(document.createTextNode(img.alt));
       }

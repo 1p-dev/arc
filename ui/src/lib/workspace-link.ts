@@ -13,6 +13,11 @@
 
 export const WORKSPACE_LINK_PREFIX = "workspace://";
 
+/** Whether an address is a `workspace://` link, in any case: the one test every reader of such links uses. */
+export function isWorkspaceLink(href: string): boolean {
+  return href.toLowerCase().startsWith(WORKSPACE_LINK_PREFIX);
+}
+
 export interface WorkspaceOpenTarget {
   workspaceId: string;
   path?: string;

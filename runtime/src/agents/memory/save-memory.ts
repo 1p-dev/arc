@@ -20,7 +20,14 @@
  * alone is refused: the v1 engram/memory.md fallback is gone.
  */
 
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { listSources } from "../../context-sources/service.js";
 import { resolveMemorySystemScopePolicies } from "../../knowledge/memory-system-access-store.js";
+import {
+  newMemorySpaceWriteContract,
+  repairedMemorySpaceWriteContract,
+} from "../../knowledge/memory-system-scaffold.js";
 import { getMemorySystem, type MemorySystemRow } from "../../knowledge/memory-systems.js";
 import { INSTANCE_SAVE_SYSTEM } from "../../memory-providers/fold-community/index.js";
 import { PUBLIC_NOTE, renderSingleSystemGuideForConversation } from "../../memory-providers/fold-community/save-how.js";
@@ -29,10 +36,14 @@ import {
   resolveMemoryWorkspaceTarget,
   resolveMemoryWorkspaceTargets,
   type MemoryWorkspaceResolution,
+  type MemoryWorkspaceTarget,
 } from "../../memory-providers/fold-community/save-target.js";
-import { saveRoute, writeScopeLabel } from "../../memory-save/route.js";
-import type { RouteFacts, SaveRoute } from "../../memory-save/types.js";
-import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
+import { saveRoute, spaceDescription, writeScopeLabel } from "../../memory-save/route.js";
+import type { RouteFacts, RouteMemory, SaveRoute } from "../../memory-save/types.js";
+import { memorySpaceCard, type MemorySpaceCard } from "../../memory-space-registry/card.js";
+import { listInstanceMemorySpaces, listMemorySpaces } from "../../memory-space-registry/registry.js";
+import { resolveMemorySpaceRef } from "../../memory-space-registry/resolve-ref.js";
+import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
 import {
   appendProjectSkillNote,
   appendProjectSkillOverlayNote,
@@ -57,6 +68,48 @@ import { clearFailures } from "./turn-failures.js";
 /** The instance's own spaces, as the one registry of memory spaces lists them. */
 function instanceSpaces(): MemorySystemRow[] {
   return listInstanceMemorySpaces().map((space) => space.system);
+}
+
+/** Each of the instance's own spaces as every output shows it (its ref and description), by slug. */
+function instanceCards(): Map<string, MemorySpaceCard> {
+  try {
+    return new Map(listInstanceMemorySpaces().map((space) => [space.slug, memorySpaceCard(space)] as const));
+  } catch {
+    // Without the registry's view the route still names each space by its slug and summary.
+    return new Map();
+  }
+}
+
+/**
+ * The slug a `target_slug` names: the slug itself, or one of the instance's
+ * own spaces or a connected memory named by its ref or an older form
+ * (`resolve-ref.ts`), so a ref the route gave is taken back.
+ */
+function targetSlugOf(input: string, memories: readonly RouteMemory[]): string {
+  if (!input || getMemorySystem(input) || memories.some((memory) => memory.space === input)) {
+    return input;
+  }
+  const byRef = memories.find((memory) => memory.ref === input);
+  if (byRef) {
+    return byRef.space;
+  }
+  try {
+    const spaces = listMemorySpaces();
+    const sources = listSources();
+    const resolved = resolveMemorySpaceRef(input, {
+      spaces,
+      sources,
+      spaceSources: memorySpaceSources(spaces, sources),
+      listStep: "call save_memory({}) for the spaces you may save to",
+    });
+    if (resolved.ok && resolved.target.kind === "space") {
+      const { space, sourceId } = resolved.target;
+      return space.kind === "instance" ? space.slug : (sourceId ?? input);
+    }
+  } catch {
+    // An unreadable registry leaves the name as given, refused below by what it is not.
+  }
+  return input;
 }
 
 function err(code: string, message: string) {
@@ -126,7 +179,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         // Its real channels are suggestion_record (to its owner) and READS
         // via sandbox_memory_search / sandbox_search_get_file. The skill-
         // notes route refuses them itself.
-        const targetSlug = typeof params.target_slug === "string" ? params.target_slug.trim() : "";
+        const targetSlugInput = typeof params.target_slug === "string" ? params.target_slug.trim() : "";
         const lessonRaw = typeof params.lesson === "string" ? params.lesson.trim() : "";
         const skillName = typeof params.skill === "string" ? params.skill.trim() : "";
         const refreshGuide = params.refresh === true;
@@ -140,7 +193,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
             kind: typeof params.kind === "string" ? params.kind : "note",
             scopeRaw: typeof params.scope === "string" ? params.scope.trim() : "",
             notesEdit: typeof params.notes === "string" ? params.notes : undefined,
-            targetSlug,
+            targetSlug: targetSlugInput,
             now: new Date(),
             projectId,
             workspaceDir,
@@ -164,15 +217,24 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         const memories = await import("../../memory-providers/accounts/connected.js")
           .then(({ connectedSaveMemories }) => connectedSaveMemories(agentId, projectId))
           .catch(() => []);
+        const cards = instanceCards();
         const routeOf = (spaces: readonly MemorySystemRow[], withMemories = true) =>
           saveRoute(
             { agentId },
-            { spaces, policies, systemOf: () => INSTANCE_SAVE_SYSTEM, memories: withMemories ? memories : [] },
+            {
+              spaces,
+              policies,
+              systemOf: () => INSTANCE_SAVE_SYSTEM,
+              refOf: (row) => cards.get(row.slug)?.ref ?? null,
+              descriptionOf: (row) => cards.get(row.slug)?.description ?? spaceDescription(row),
+              memories: withMemories ? memories : [],
+            },
           );
         const guideContext = { agentId, sessionId: context.sessionId, refresh: refreshGuide };
 
         // ---- One Space's guide (no write) ----------------------------------
-        if (targetSlug) {
+        if (targetSlugInput) {
+          const targetSlug = targetSlugOf(targetSlugInput, memories);
           const memory = memories.find((entry) => entry.space === targetSlug);
           if (memory) {
             // A memory kept by a provider is saved to with that provider's own
@@ -298,6 +360,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
  */
 function renderSaveRoute(route: SaveRoute, resolved: readonly MemoryWorkspaceResolution[]): string {
   const errorOf = new Map(resolved.flatMap(({ row, error }) => (error ? [[row.slug, error.message] as const] : [])));
+  const resolvedOf = new Map(resolved.map((entry) => [entry.row.slug, entry] as const));
   const lines = ["# Where to save", "", "## Memory systems in use", ""];
   for (const system of route.systems) {
     lines.push(`- **${system.id}**: ${system.name}${system.outside ? ", outside this instance" : ""}. ${system.how}`);
@@ -305,7 +368,7 @@ function renderSaveRoute(route: SaveRoute, resolved: readonly MemoryWorkspaceRes
   lines.push("", "## Memory locations, most specific first", "");
   route.locations.forEach((location, index) => {
     const tags = [`system: ${location.system}`, ...(location.audience === "public" ? ["public ⚠️"] : [])];
-    lines.push(`${index + 1}. \`${location.space}\` (${tags.join(", ")})`);
+    lines.push(`${index + 1}. \`${location.space}\`${location.ref ? ` ${location.ref}` : ""} (${tags.join(", ")})`);
     for (const line of location.description.split(/\r?\n/)) {
       if (line.trim()) {
         lines.push(`   ${line.trim()}`);
@@ -315,20 +378,59 @@ function renderSaveRoute(route: SaveRoute, resolved: readonly MemoryWorkspaceRes
     const error = errorOf.get(location.space);
     if (error) {
       lines.push(`   Not available now: ${error}`);
+      return;
+    }
+    const entry = resolvedOf.get(location.space);
+    if (entry?.target) {
+      lines.push(`   Save: ${saveLine(entry.row, entry.target)}`);
     }
   });
   lines.push("");
   lines.push(
-    "Pick the location that fits what you are saving, and save there with its system's tools. The order is advice: a project's facts go to its own memory before yours.",
+    "Pick the location that fits what you are saving, and save there as its line says. The order is advice: a project's facts go to its own memory before yours.",
   );
   if (route.locations.some((location) => location.audience === "public")) {
     lines.push("", PUBLIC_NOTE);
   }
-  lines.push("", 'For one space\'s own guide: `save_memory({ target_slug: "<space>" })`.');
   return lines.join("\n");
 }
 
-// ---------------------------------------------------------------------------
+/**
+ * How to save to one of the instance's own spaces, in one line: the guarded
+ * target its note goes to, and its own guide only where its WRITE.md has rules
+ * of its own (not the standard one a new or repaired space starts with), so an
+ * agent that must choose writes with no second call.
+ */
+function saveLine(row: MemorySystemRow, target: MemoryWorkspaceTarget): string {
+  const args = {
+    workspaceId: target.workspaceId,
+    ...(target.basePath ? { basePath: target.basePath } : {}),
+    path: target.pathTemplate,
+  };
+  const write = `a dated note with workspace_write_file(${JSON.stringify(args)})`;
+  return hasStandardWriteContract(row, target)
+    ? `${write}.`
+    : `${write}, after reading its own writing rules once in this chat: save_memory({ target_slug: "${row.slug}" }).`;
+}
+
+/** Whether a space's WRITE.md is the standard one, which adds nothing to its target. */
+function hasStandardWriteContract(row: MemorySystemRow, target: MemoryWorkspaceTarget): boolean {
+  let written: string;
+  try {
+    written = readFileSync(path.join(row.system_root, "WRITE.md"), "utf8")
+      .replace(/^\uFEFF/, "")
+      .trim();
+  } catch {
+    // A missing WRITE.md has its fallback guidance in the full guide.
+    return false;
+  }
+  const standard = [
+    newMemorySpaceWriteContract(),
+    repairedMemorySpaceWriteContract({ inboxPath: target.inboxPath, libraryPath: target.libraryPath }),
+  ].map((text) => text.trim());
+  return standard.includes(written);
+}
+
 // Skill notes: the only route that writes
 // ---------------------------------------------------------------------------
 //

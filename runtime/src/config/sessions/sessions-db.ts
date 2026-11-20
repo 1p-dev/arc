@@ -1882,7 +1882,7 @@ const UPSERT_SQL = `
  *
  * Every ordinary webchat turn makes several writes through this store, and on
  * this platform another PROCESS can hold the WAL single-writer lock -- a CLI
- * invocation, a sandboxed runtime principal, an `player-one-vault` wrapper. With the
+ * invocation, a `player-one-vault` wrapper. With the
  * pragma alone each contended write stops the loop for up to five seconds; the
  * 0.3.194 shakedown's window carried blocks of 2027, 1828, 1706 and 1201 ms
  * around four concurrent turns. This waits in JavaScript instead, handing the
