@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -691,10 +690,6 @@ interface TargetWalk {
   overflowed: boolean;
   /** Set when the walk was denied a path it is not permitted to read. */
   unreadable: boolean;
-  /** Truncated by budget or overflow, as opposed to by permission. The split
-   *  matters to the privileged homes merge: a helper-sized label may clear its
-   *  permission truncation, but never a budget one. */
-  budgetTruncated: boolean;
   bytesTruncated: boolean;
 }
 
@@ -790,7 +785,6 @@ async function walkTargetsBounded(
         bytes: 0,
         overflowed: false,
         unreadable: false,
-        budgetTruncated: false,
         bytesTruncated: false,
       });
     }
@@ -822,149 +816,12 @@ async function walkTargetsBounded(
     active = active.filter((walk) => walk.stack.length > 0);
   }
   for (const walk of walks) {
-    walk.budgetTruncated = walk.overflowed || walk.stack.length > 0;
-    walk.bytesTruncated = walk.budgetTruncated || walk.unreadable;
+    walk.bytesTruncated = walk.overflowed || walk.stack.length > 0 || walk.unreadable;
     // Drop the queue eagerly: on a wide tree these hold tens of thousands of
     // path strings, and the caller only needs the totals.
     walk.stack = [];
   }
   return walks;
-}
-
-// ── Privileged principal-home sizing (#396) ──────────────────────────────────
-
-/**
- * The one tree the walk can never size: `runtime-principals/homes` is
- * root-owned 711 with per-principal `drwx------` homes, so the runtime user
- * reports it as zero + unreadable forever while it grows (5.8 GB on the tenant
- * behind #396). The runtime-principal helper — already reachable through the
- * same passwordless sudo grant provisioning uses — carries a read-only `usage`
- * subcommand that sizes the homes as root.
- *
- * The du is real IO, so it must never ride the routine sampling cadence: the
- * sizer refreshes in the BACKGROUND on a long TTL, and the attribution pass
- * only ever consumes the last COMPLETED figure. A failed attempt (bare-metal
- * host without the sudoers rule, older image without the subcommand) is cached
- * exactly like a success so the cost of discovering "unavailable" is also paid
- * at most once per TTL.
- */
-export interface PrivilegedHomesUsage {
-  totalBytes: number;
-  atMs: number;
-}
-
-export interface PrincipalHomesSizerLike {
-  ensureFresh(stateDir: string): void;
-  getCompleted(): PrivilegedHomesUsage | null;
-}
-
-const PRINCIPAL_HOMES_SIZING_TTL_MS = 6 * 60 * 60 * 1000;
-/** Generous: the helper nices itself and self-bounds per home; this cap only
- *  reaps a wedged sudo. The child runs as root, so a kill signal from the
- *  runtime user cannot stop it — the helper's own timeouts are the real bound. */
-const PRINCIPAL_HOMES_SIZING_TIMEOUT_MS = 10 * 60 * 1000;
-const RUNTIME_PRINCIPAL_HELPER = "/usr/local/bin/runtime-principal";
-
-type PrincipalHelperRunner = (file: string, args: string[], timeoutMs: number) => Promise<string>;
-
-const defaultPrincipalHelperRunner: PrincipalHelperRunner = (file, args, timeoutMs) =>
-  new Promise((resolve, reject) => {
-    execFile(file, args, { timeout: timeoutMs, maxBuffer: 1024 * 1024 }, (error, stdout) => {
-      if (error) {
-        reject(error);
-      } else {
-        resolve(stdout);
-      }
-    });
-  });
-
-export class PrivilegedPrincipalHomesSizer implements PrincipalHomesSizerLike {
-  private completed: PrivilegedHomesUsage | null = null;
-  private lastAttemptMs = 0;
-  private inflight: Promise<void> | null = null;
-
-  constructor(
-    private readonly runner: PrincipalHelperRunner = defaultPrincipalHelperRunner,
-    private readonly ttlMs: number = PRINCIPAL_HOMES_SIZING_TTL_MS,
-    private readonly access: (file: string) => Promise<void> = async (file) => {
-      await fs.promises.access(file, fs.constants.X_OK);
-    },
-  ) {}
-
-  getCompleted(): PrivilegedHomesUsage | null {
-    return this.completed;
-  }
-
-  /** Start a background refresh when stale. Deliberately not awaited by the
-   *  sampling path; tests may await the returned promise for determinism. */
-  ensureFresh(stateDir: string, nowMs: number = Date.now()): Promise<void> | void {
-    if (process.platform !== "linux") {
-      return;
-    }
-    if (this.inflight) {
-      return this.inflight;
-    }
-    if (this.lastAttemptMs !== 0 && nowMs - this.lastAttemptMs < this.ttlMs) {
-      return;
-    }
-    this.lastAttemptMs = nowMs;
-    this.inflight = this.refresh(stateDir)
-      .catch((error) => {
-        log.info(`principal-homes sizing unavailable: ${String(error)}`);
-      })
-      .finally(() => {
-        this.inflight = null;
-      });
-    return this.inflight;
-  }
-
-  private async refresh(stateDir: string): Promise<void> {
-    await this.access(RUNTIME_PRINCIPAL_HELPER);
-    const helperArgs = ["usage", "--state-dir", stateDir];
-    const asRoot = process.getuid?.() === 0;
-    const stdout = await this.runner(
-      asRoot ? RUNTIME_PRINCIPAL_HELPER : "sudo",
-      asRoot ? helperArgs : ["-n", RUNTIME_PRINCIPAL_HELPER, ...helperArgs],
-      PRINCIPAL_HOMES_SIZING_TIMEOUT_MS,
-    );
-    const parsed = JSON.parse(stdout.trim()) as { version?: unknown; totalKb?: unknown };
-    if (
-      parsed?.version !== 1 ||
-      typeof parsed.totalKb !== "number" ||
-      !Number.isFinite(parsed.totalKb) ||
-      parsed.totalKb < 0
-    ) {
-      throw new Error("runtime-principal usage returned an invalid payload");
-    }
-    this.completed = { totalBytes: Math.round(parsed.totalKb * 1024), atMs: Date.now() };
-  }
-}
-
-const defaultPrincipalHomesSizer = new PrivilegedPrincipalHomesSizer();
-
-/**
- * Fold the privileged homes figure into the walked attribution. The walk
- * already counts what it may read under `runtime-principals` (the keys dir,
- * the registry), so the helper total is ADDED. Only the permission flag is
- * cleared: a budget truncation elsewhere under the label stays truncated,
- * because those bytes genuinely were not counted.
- */
-export function applyPrincipalHomesUsage(
-  entries: DiskUsageEntry[],
-  usage: PrivilegedHomesUsage | null,
-  opts?: { budgetTruncated?: boolean },
-): DiskUsageEntry[] {
-  if (!usage) {
-    return entries;
-  }
-  const entry = entries.find((candidate) => candidate.label === "runtime-principals");
-  if (!entry?.unreadable) {
-    return entries;
-  }
-  entry.bytes += usage.totalBytes;
-  delete entry.unreadable;
-  entry.truncated = opts?.budgetTruncated === true;
-  return entries;
 }
 
 export async function measureDiskAttribution(opts?: {
@@ -975,9 +832,6 @@ export async function measureDiskAttribution(opts?: {
   timeBudgetMs?: number;
   maxPending?: number;
   topN?: number;
-  /** Test seam. The implicit default sizer is skipped under vitest so a unit
-   *  test never shells out; `null` disables the merge entirely. */
-  principalHomesSizer?: PrincipalHomesSizerLike | null;
 }): Promise<DiskUsageEntry[]> {
   const stateDir = opts?.stateDir ?? resolveStateDir();
   const targets =
@@ -995,11 +849,7 @@ export async function measureDiskAttribution(opts?: {
   const walks = await walkTargetsBounded(targets, budget);
   const byLabel = new Map<string, DiskUsageEntry>();
   const childrenByLabel = new Map<string, DiskUsageChild[]>();
-  const budgetTruncatedByLabel = new Set<string>();
   for (const walk of walks) {
-    if (walk.budgetTruncated) {
-      budgetTruncatedByLabel.add(walk.label);
-    }
     const existing = byLabel.get(walk.label);
     if (existing) {
       existing.bytes += walk.bytes;
@@ -1033,20 +883,6 @@ export async function measureDiskAttribution(opts?: {
       entry.children = children.slice(0, ATTRIBUTION_CHILD_TOP_N);
     }
     entries.push(entry);
-  }
-  const sizer =
-    opts?.principalHomesSizer !== undefined
-      ? opts.principalHomesSizer
-      : process.env.VITEST
-        ? null
-        : defaultPrincipalHomesSizer;
-  if (sizer) {
-    // Consume the last completed figure and (maybe) start the next refresh in
-    // the background — this pass never waits on the privileged du.
-    void sizer.ensureFresh(stateDir);
-    applyPrincipalHomesUsage(entries, sizer.getCompleted(), {
-      budgetTruncated: budgetTruncatedByLabel.has("runtime-principals"),
-    });
   }
   entries.sort((a, b) => b.bytes - a.bytes);
   return foldAttributionTail(entries, opts?.topN ?? ATTRIBUTION_TOP_N);

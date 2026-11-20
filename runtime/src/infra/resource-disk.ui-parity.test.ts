@@ -55,8 +55,8 @@ function entry(label: string, entryPath: string, gib: number, truncated = false)
 }
 
 // An unreadable row is always also truncated: the walk sets bytesTruncated from
-// unreadable, and applyPrincipalHomesUsage clears both together. The UI keys on
-// `truncated` alone, so the fixtures keep that invariant.
+// unreadable. The UI keys on `truncated` alone, so the fixtures keep that
+// invariant.
 const CASES: Array<{ name: string; mounts: DiskMountSample[]; attribution: DiskUsageEntry[] | undefined }> = [
   {
     name: "one mount, complete rows",
