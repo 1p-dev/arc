@@ -50,7 +50,7 @@ export function memorySearchShape(): z.ZodRawShape {
       .max(8)
       .optional()
       .describe(
-        "Memory spaces to search, by ref (from memory_spaces or a hit), or an older name (`fold:<slug>`, a slug). Named spaces take places first. Without it, the spaces whose descriptions fit the query best.",
+        "Memory spaces to search, by ref (as memory_spaces or a hit gives it), or an older name (`fold:<slug>`, a slug). Named spaces take places first. Without it, the spaces whose descriptions fit the query best.",
       ),
     kinds: z
       .array(z.enum(SEARCH_KINDS))

@@ -62,7 +62,7 @@ const memorySearch = defineMcpTool({
   description:
     'Search what Player One knows: its memory spaces (the instance\'s own, fold spaces, Fold Community projects and repository spaces), and with kinds: ["code"] its code and document indexes. ' +
     "With a `brief` the hits are ranked, each with its probability; without one, the unranked list with scores. " +
-    "Name spaces in `sources` by ref (from memory_spaces or a hit); without it, the spaces whose descriptions fit the query best are searched. " +
+    "Name spaces in `sources` by ref (as memory_spaces or a hit gives it); without it, the spaces whose descriptions fit the query best are searched. " +
     "Each hit has a `ref`: pass it to memory_read.",
   scope: "mcp.memory",
   methods: ["memory_systems.context_search"],

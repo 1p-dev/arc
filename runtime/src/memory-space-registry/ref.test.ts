@@ -39,8 +39,9 @@ describe("each kind of space has its ref", () => {
   });
 
   it("gives a listed space the ref it will have once connected", () => {
+    // Lower-cased as the registry keeps a provider's ids, so it is the ref the space has once connected.
     expect(listedSpaceRef("fold-community", "http://fold.example.com", "P-1")).toBe(
-      "fold-community://fold.example.com:80/P-1",
+      "fold-community://fold.example.com:80/p-1",
     );
   });
 });
