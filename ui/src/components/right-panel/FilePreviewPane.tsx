@@ -194,6 +194,7 @@ export default function FilePreviewPane({
 
   // Revision counter -- bumped by FS change events to trigger reload.
   const [revision, setRevision] = useState(0);
+  const [contentRevision, setContentRevision] = useState(0);
   const revisionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bumpRevision = useCallback(() => {
     if (revisionTimerRef.current) clearTimeout(revisionTimerRef.current);
@@ -314,6 +315,8 @@ export default function FilePreviewPane({
         const file = decodeDownloadedFile(result.contentBase64, serverMime === "application/octet-stream" ? inferredMime : serverMime);
         setMimeType(file.mimeType);
         setContent(file.content);
+        // Refresh the HTML frame with the downloaded text, even when it is identical.
+        setContentRevision(revision);
         setTextFormat(file.format);
         hasLoadedOnce.current = true;
         setLoading(false);
@@ -942,6 +945,7 @@ export default function FilePreviewPane({
             className="h-full"
             wideMode={mode === "wide"}
             mdLinkResolver={mdLinkResolver}
+            htmlPreviewRevision={contentRevision}
             visualiserEnabled={visualiserEnabled}
           />
         )}

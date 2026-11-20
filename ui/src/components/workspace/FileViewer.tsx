@@ -63,6 +63,8 @@ interface FileViewerProps {
    * route the preview is shown at. See resolveMarkdownLink.ts.
    */
   mdLinkResolver?: MarkdownLinkResolver;
+  /** Remount the HTML preview after a workspace refresh, even if its text is unchanged. */
+  htmlPreviewRevision?: number;
 }
 
 /**
@@ -736,6 +738,7 @@ export default function FileViewer({
   visualiserEnabled = true,
   wideMode = false,
   mdLinkResolver,
+  htmlPreviewRevision,
 }: FileViewerProps) {
   const mime = normalizeMime(mimeType);
   // Treat HTML by extension too -- a momentarily-wrong server mime must never
@@ -794,7 +797,7 @@ export default function FileViewer({
       );
     }
 
-    return <HtmlPreview content={content} fileName={fileName} className={className} resolver={mdLinkResolver} />;
+    return <HtmlPreview key={htmlPreviewRevision} content={content} fileName={fileName} className={className} resolver={mdLinkResolver} />;
   }
 
   if (mime.startsWith("image/")) {
