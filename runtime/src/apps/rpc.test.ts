@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { READ_SCOPE, resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../gateway/method-scopes.js";
+import { resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import { PROJECT_A } from "./apps.test-helpers.js";
-import { APPS_READ_SCOPE_METHODS, APPS_WRITE_SCOPE_METHODS, createAppsHandlers } from "./rpc.js";
+import { APPS_WRITE_SCOPE_METHODS, createAppsHandlers } from "./rpc.js";
 import type { AppsService } from "./service.js";
 
 function fakeService(): AppsService {
@@ -31,21 +31,19 @@ async function call(service: AppsService, method: string, params: Record<string,
 describe("the apps.* gateway methods", () => {
   it("register the eight methods", () => {
     expect(Object.keys(createAppsHandlers({ service: fakeService })).toSorted()).toEqual(
-      [...APPS_READ_SCOPE_METHODS, ...APPS_WRITE_SCOPE_METHODS].toSorted(),
+      [...APPS_WRITE_SCOPE_METHODS].toSorted(),
     );
   });
 
-  it("are scoped least-privilege: placements READ, the rest WRITE, none admin", () => {
-    for (const method of APPS_READ_SCOPE_METHODS) {
-      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(READ_SCOPE);
-    }
+  it("are all WRITE, none admin", () => {
     for (const method of APPS_WRITE_SCOPE_METHODS) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
     }
   });
 
-  it("keep a read-only connection out of every project's apps, as workspace.files.list does", () => {
-    for (const method of ["apps.list", "apps.get"]) {
+  it("keep a read-only connection out of every project's apps, placements included, as workspace.files.list does", () => {
+    // A placement answers its app's title and problems from the workspace's app.json, so it reads the workspace too.
+    for (const method of ["apps.list", "apps.get", "apps.placements"]) {
       expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
     }
     expect(resolveRequiredOperatorScopeForMethod("workspace.files.list")).toBe(WRITE_SCOPE);

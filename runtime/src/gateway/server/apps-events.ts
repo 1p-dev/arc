@@ -1,9 +1,10 @@
 /**
  * `apps.changed { rev }`, from every write of the apps service (`apps/events.ts`) to every operator page.
  *
- * WHO HEARS IT. Every operator connection that may read (the READ guard in `server-broadcast.ts`): the menu, the
- * Dashboard and the tabs' add menu are on every page, so there is no narrower set. The revision only; each page
- * reads `apps.list` or `apps.placements` again with its own scope.
+ * WHO HEARS IT. Every operator connection that may call `apps.list` and `apps.placements`, which ask the write
+ * scope because they read every project's workspace (the WRITE guard in `server-broadcast.ts`): the menu, the
+ * Dashboard and the tabs' add menu are on every page, so there is no narrower set. The revision only; each page reads
+ * `apps.list` or `apps.placements` again.
  *
  * Its own module so the wiring is tested without booting a gateway.
  */

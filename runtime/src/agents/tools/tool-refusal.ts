@@ -853,6 +853,10 @@ export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   // something nobody has mapped. That is a subsystem failing on the tool's
   // behalf, and a durable note about it may genuinely help.
   "relocate_failed",
+  // `apps`, 2026-11-20 (`apps-tool.ts`): an action threw (a folder that could not
+  // be read or was removed mid-copy, a walk refused). Caught at the tool so the
+  // raw error, which can name host paths, never reaches the agent.
+  "apps_failed",
 ]);
 
 /** Normalised the same way as `isPlatformRefusalCode`; see the note there. */

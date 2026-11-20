@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { APPS_TOOL_FAILED_EVT, type AppsLog } from "../../apps/apps-log.js";
 import type { AppsService } from "../../apps/service.js";
 import { APP_PLACES } from "../../apps/types.js";
 import type { AgentProfileId } from "../agent-profiles/table.js";
@@ -51,8 +52,9 @@ beforeEach(() => {
   };
 });
 
-function tool(ctx: AppsToolContext = { sessionKey: SESSION }) {
+function tool(ctx: AppsToolContext = { sessionKey: SESSION }, extra: Partial<AppsToolDeps> = {}) {
   const deps: AppsToolDeps = {
+    ...extra,
     service: () => service,
     projectOf: () => CHAT_PROJECT,
     requireManage: async () => {
@@ -165,6 +167,38 @@ describe("the apps tool", () => {
     ).toMatchObject({
       error: "no_chat",
     });
+  });
+
+  it("answers an action that throws with apps_failed and a safe sentence, never the raw error, and logs it once", async () => {
+    const lines: Array<Record<string, unknown>> = [];
+    const log: AppsLog = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: (fields) => {
+        lines.push(fields);
+      },
+    };
+    // What a copy can throw: a long multibyte segment, a folder removed mid-copy, each naming a descriptor or host path.
+    vi.mocked(service.copy).mockRejectedValueOnce(
+      Object.assign(new Error(`ENAMETOOLONG: name too long, open '/proc/self/fd/31/${"é".repeat(200)}'`), {
+        code: "ENAMETOOLONG",
+      }),
+    );
+    vi.mocked(service.list).mockRejectedValueOnce(new Error("scandir '/home/someone/.1p/workspaces/x/apps' failed"));
+    const copied = payload(
+      await tool(undefined, { log }).execute("c", { action: "copy", source: "arc", name: "pulse" }),
+    );
+    const listed = payload(await tool(undefined, { log }).execute("c", { action: "list" }));
+    expect(copied).toMatchObject({ error: "apps_failed" });
+    expect(copied.message).toContain("copy (ENAMETOOLONG)");
+    expect(listed).toMatchObject({ error: "apps_failed" });
+    for (const answer of [copied, listed]) {
+      expect(JSON.stringify(answer)).not.toMatch(/\/proc\/|\/home\//);
+    }
+    expect(lines).toEqual([
+      expect.objectContaining({ evt: APPS_TOOL_FAILED_EVT, action: "copy", cause: "ENAMETOOLONG", session: SESSION }),
+      expect.objectContaining({ evt: APPS_TOOL_FAILED_EVT, action: "list", cause: "unexpected" }),
+    ]);
   });
 
   it("passes remove's confirm only when it is exactly true", async () => {

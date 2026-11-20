@@ -8,9 +8,11 @@ import { APP_PLACES, type AppRef } from "./types.js";
 /**
  * The operator's pages' half of Arc apps (private-repo/1p/plans/panels/ phase 4, part 1):
  *
- * - `apps.list { projectIds? }`, `apps.get { ref }` and `apps.placements`, READ.
+ * - Every method is WRITE. `apps.list { projectIds? }`, `apps.get { ref }` and `apps.placements` read every
+ *   project's workspace (a placement answers its app's title and problems from `app.json`), and a READ-only key must
+ *   not read apps from a workspace (operator ruling, 20 Nov 2026), as `workspace.files.list` is WRITE.
  * - `apps.add { projectId, name, files }`, `apps.copy { from, projectId, name? }`, `apps.remove { ref, confirm? }`,
- *   `apps.place { ref, place, position?, replaces? }` and `apps.unplace { ref, place? }`, WRITE.
+ *   `apps.place { ref, place, position?, replaces? }` and `apps.unplace { ref, place? }` change things.
  *
  * A refusal is an answer, `{ ok: false, code, message }`, so the page can say what went wrong; only malformed
  * parameters are a request error. Every write that changes something emits `apps.changed`.
@@ -28,13 +30,13 @@ export const APPS_REMOVE_METHOD = "apps.remove";
 export const APPS_PLACE_METHOD = "apps.place";
 export const APPS_UNPLACE_METHOD = "apps.unplace";
 
-/** The operator's own placements: READ. */
-export const APPS_READ_SCOPE_METHODS = [APPS_PLACEMENTS_METHOD] as const;
-/** Listing and reading apps reads every project's workspace, so it is WRITE, as `workspace.files.list` is
- *  (operator ruling, 20 Nov 2026); adding, copying, removing and placing are WRITE as changes. */
+/** Every apps method. Listing, reading and the placements (with each app's title and problems) read every project's
+ *  workspace, so they are WRITE, as `workspace.files.list` is (operator ruling, 20 Nov 2026); adding, copying,
+ *  removing and placing are WRITE as changes. */
 export const APPS_WRITE_SCOPE_METHODS = [
   APPS_LIST_METHOD,
   APPS_GET_METHOD,
+  APPS_PLACEMENTS_METHOD,
   APPS_ADD_METHOD,
   APPS_COPY_METHOD,
   APPS_REMOVE_METHOD,

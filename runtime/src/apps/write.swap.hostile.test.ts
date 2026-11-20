@@ -1,14 +1,16 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readlinkSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { goodFiles, PROJECT_A, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
+import { listApps } from "./registry.js";
 import { addApp, copyApp, removeAppFolder } from "./write.js";
 
 /**
  * A workspace is agent-writable, so its `apps/` folder, or one app's folder, can be swapped for a link between the
  * moment the apps code checks it and the moment it deletes, reads or writes there. These tests make the swap at
  * exactly that moment, from inside the filesystem call the code is about to make, and check that nothing outside
- * the workspace is deleted, read or written.
+ * the workspace is deleted, read, written, listed or counted. The code acts through folders it holds open
+ * (`/proc/self/fd/<fd>/<name>`), so a hook matches on where such a path really leads (`realOf`).
  */
 
 const hook = vi.hoisted(() => ({ before: undefined as undefined | ((op: string, target: string) => void) }));
@@ -25,6 +27,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     readdir: wrap("readdir", actual.readdir),
     opendir: wrap("opendir", actual.opendir),
     mkdir: wrap("mkdir", actual.mkdir),
+    lstat: wrap("lstat", actual.lstat),
+    writeFile: wrap("writeFile", actual.writeFile),
   };
   return { ...actual, ...wrapped, default: { ...actual, ...wrapped } };
 });
@@ -43,11 +47,24 @@ afterEach(() => {
   fixture.done();
 });
 
+/** Where a `/proc/self/fd/<fd>/<name>` path really leads now; any other path as it is. */
+function realOf(at: string): string {
+  const match = /^\/proc\/self\/fd\/(\d+)(\/.*)?$/.exec(at);
+  if (!match) {
+    return at;
+  }
+  try {
+    return readlinkSync(`/proc/self/fd/${match[1]}`) + (match[2] ?? "");
+  } catch {
+    return at;
+  }
+}
+
 /** Moves `folder` aside and puts a link to `target` in its place, once, on the first call that matches. */
 function swapOnce(match: (op: string, target: string) => boolean, folder: string, target: string): () => boolean {
   let done = false;
   hook.before = (op, at) => {
-    if (!done && match(op, at)) {
+    if (!done && match(op, realOf(at))) {
       done = true;
       renameSync(folder, `${folder}.orig`);
       symlinkSync(target, folder);
@@ -89,12 +106,78 @@ describe("an app folder swapped for a link after it was checked", () => {
     writeAppFolder(fixture.arc, "pulse");
     const victim = writeAppFolder(outside, "pulse");
     writeFileSync(path.join(victim, "secret.txt"), "TOP-SECRET");
-    const swapped = swapOnce(endsWith("pulse"), path.join(fixture.arc, "pulse"), victim);
+    // At the tree's read, after the folder was checked.
+    const swapped = swapOnce(
+      (op, at) => (op === "opendir" || op === "readdir") && endsWith("pulse")(op, at),
+      path.join(fixture.arc, "pulse"),
+      victim,
+    );
     const result = await copyApp({ from: { source: "arc", name: "pulse" }, projectId: PROJECT_A }, fixture.roots).catch(
       () => undefined,
     );
     expect(swapped()).toBe(true);
     expect(result).toMatchObject({ ok: false });
     expect(existsSync(path.join(fixture.project(PROJECT_A), "pulse-copy", "secret.txt"))).toBe(false);
+  });
+});
+
+describe("a folder inside the tree swapped for a link in the middle of a recursive walk", () => {
+  it("a refused add's staging cleanup deletes nothing outside the workspace", async () => {
+    // The attack: watch apps/ for the staging folder, plant a file so the exclusive write fails, then swap a folder
+    // inside the staging folder for a link to the state dir as the cleanup lists it.
+    mkdirSync(fixture.project(PROJECT_A));
+    writeFileSync(path.join(outside, "app.js"), "outside, must survive");
+    writeFileSync(path.join(outside, "keep.txt"), "outside, must survive");
+    let planted = false;
+    let swapped = false;
+    hook.before = (op, at) => {
+      const real = realOf(at);
+      if (!planted && op === "writeFile" && real.endsWith(`${path.sep}js${path.sep}app.js`)) {
+        planted = true;
+        writeFileSync(real, "planted");
+      } else if (planted && !swapped && op === "readdir" && path.basename(real) === "js") {
+        swapped = true;
+        renameSync(real, `${real}.orig`);
+        symlinkSync(outside, real);
+      }
+    };
+    const result = await addApp({ projectId: PROJECT_A, name: "board", files: goodFiles("board") }, fixture.roots);
+    expect(planted && swapped).toBe(true);
+    expect(result).toMatchObject({ ok: false, code: "unsafe_folder" });
+    expect(readdirSync(outside).toSorted()).toEqual(["app.js", "keep.txt"]);
+  });
+
+  it("a remove's dry run counts nothing from where a swapped subfolder points", async () => {
+    expect(await addApp({ projectId: PROJECT_A, name: "board", files: goodFiles("board") }, fixture.roots)).toMatchObject({
+      ok: true,
+    });
+    for (let i = 0; i < 5; i += 1) {
+      writeFileSync(path.join(outside, `secret-${i}.bin`), Buffer.alloc(10_000));
+    }
+    const js = path.join(fixture.project(PROJECT_A), "board", "js");
+    const swapped = swapOnce((op, at) => (op === "lstat" || op === "opendir") && at === js, js, outside);
+    const ref = { source: "project" as const, projectId: PROJECT_A, name: "board" };
+    const result = await removeAppFolder({ ref, confirm: false }, fixture.roots);
+    expect(swapped()).toBe(true);
+    if (result.ok) {
+      expect(result.plan.files).toBeLessThanOrEqual(3);
+      expect(result.plan.bytes).toBeLessThan(10_000);
+    }
+    expect(readdirSync(outside)).toHaveLength(5);
+  });
+});
+
+describe("an apps folder swapped for a link as it is listed", () => {
+  it("lists no name from where the link points", async () => {
+    writeAppFolder(fixture.project(PROJECT_A), "board");
+    mkdirSync(path.join(outside, "secret-project"));
+    mkdirSync(path.join(outside, "Payroll-2026"));
+    const apps = fixture.project(PROJECT_A);
+    const swapped = swapOnce((op, at) => op === "readdir" && at === apps, apps, outside);
+    const rows = await listApps({ projectIds: [PROJECT_A] }, fixture.roots);
+    expect(swapped()).toBe(true);
+    const said = JSON.stringify(rows);
+    expect(said).not.toContain("secret-project");
+    expect(said).not.toContain("Payroll-2026");
   });
 });

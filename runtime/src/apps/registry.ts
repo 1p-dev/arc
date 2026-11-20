@@ -6,10 +6,17 @@
  * Reads only: nothing here writes, and nothing caches, so an agent's fix shows on the next list.
  */
 
-import { lstat, readdir } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
 import path from "node:path";
 import { readSafeExistingFileAsync } from "../knowledge/memory-space-safe-read.js";
-import { checkAppFolder, DEFAULT_APP_ROOTS, resolveAppDir, resolveAppsRoot, type AppRoots } from "./folders.js";
+import {
+  checkAppFolder,
+  DEFAULT_APP_ROOTS,
+  listAppsRoot,
+  resolveAppDir,
+  resolveAppsRoot,
+  type AppRoots,
+} from "./folders.js";
 import {
   APP_ENTRY_FILE,
   APP_MANIFEST_FILE,
@@ -86,7 +93,12 @@ async function listSource(source: { projectId?: string }, roots: AppRoots): Prom
   }
   let names: string[];
   try {
-    names = (await readdir(rooted.root.real, { withFileTypes: true }))
+    // Through the folder held open, so an `apps/` swapped for a link since the check lists nothing from elsewhere.
+    const listed = await listAppsRoot(rooted.root);
+    if (!listed.ok) {
+      return listed.code === "unsafe_root" ? [problemsRow(rootRef, [listed.message])] : [];
+    }
+    names = listed.entries
       // A dot folder is a write in progress (`write.ts`) or the workspace's own, never an app.
       .filter((entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith("."))
       .map((entry) => entry.name)

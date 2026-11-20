@@ -10,11 +10,12 @@
  * shell can swap `apps/` or an app's folder for a link right after it. So every answer carries its `boundary`, the
  * real folder nothing may leave (the workspace's root, or Arc's own apps folder), and is checked against it: the
  * apps folder must really be `<boundary>/apps` and an app's folder `<boundary>/apps/<name>`, not merely somewhere
- * inside a resolved root. What then reads, writes or deletes there holds the folder open or re-proves each file it
- * opens against these paths (`app-tree-read.ts`, `app-folder-write.ts`, `write.ts`), so a later swap cannot redirect
- * it.
+ * inside a resolved root. What then lists, reads, writes or deletes there holds the folder open or re-proves each file
+ * it opens against these paths (`listAppsRoot` below, `app-tree-read.ts`, `app-folder-write.ts`, `write.ts`), so a
+ * later swap cannot redirect it.
  */
 
+import type { Dirent } from "node:fs";
 import { lstat, readdir, realpath } from "node:fs/promises";
 import path from "node:path";
 import { resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.js";
@@ -22,6 +23,7 @@ import { isSamePath } from "../canon/paths.js";
 import { getProject } from "../projects/store.js";
 import { getWorkspaceProtection, type WorkspaceProtection } from "../workspaces/files.js";
 import { workspaceGet } from "../workspaces/manager.js";
+import { pinContainedDirectorySync, type PinnedDirectory } from "../workspaces/pinned-fs.js";
 import { isAppName } from "./manifest.js";
 import type { AppRef } from "./types.js";
 
@@ -125,6 +127,35 @@ export async function resolveAppsRoot(
     : { ok: true, root: { real, boundary, workspace } };
 }
 
+/** Pin errors that mean the apps folder is no longer the one checked: a link out, a link elsewhere inside, a file. */
+const SWAPPED_ROOT = new Set(["invalid_workspace_path", "ENOTDIR", "ELOOP"]);
+
+/**
+ * The entries of a checked apps folder, listed through the folder held open and proven to be `root.real` (on Linux,
+ * by the kernel's answer for the descriptor). Listing `root.real` by its path would list whatever a link swapped in
+ * since the check points at, and hand its names back as rows.
+ */
+export async function listAppsRoot(root: AppsRoot): Promise<{ ok: true; entries: Dirent[] } | AppsFolderFailure> {
+  let pin: PinnedDirectory;
+  try {
+    pin = pinContainedDirectorySync(root.boundary, root.real, undefined, root.real);
+  } catch (error) {
+    if (isMissing(error)) {
+      return { ok: false, code: "not_found", message: "There is no apps folder." };
+    }
+    const code = (error as NodeJS.ErrnoException | undefined)?.code ?? (error instanceof Error ? error.message : "");
+    if (SWAPPED_ROOT.has(code)) {
+      return UNSAFE_ROOT;
+    }
+    throw error;
+  }
+  try {
+    return { ok: true, entries: await readdir(pin.self, { withFileTypes: true }) };
+  } finally {
+    pin.close();
+  }
+}
+
 /** Checks one entry of a root: a real folder, not a link, that really is `<root>/<name>`. */
 export async function checkAppFolder(root: AppsRoot, name: string): Promise<AppDirResult> {
   const dir = path.join(root.real, name);
@@ -148,9 +179,12 @@ export async function resolveAppDir(ref: AppRef, roots: AppRoots = DEFAULT_APP_R
   if (!rooted.ok) {
     return rooted;
   }
-  const entries = await readdir(rooted.root.real);
+  const listed = await listAppsRoot(rooted.root);
+  if (!listed.ok) {
+    return listed;
+  }
   // The listed entry, never the name joined blindly: the pattern already rules out separators and dots.
-  if (!entries.includes(ref.name)) {
+  if (!listed.entries.some((entry) => entry.name === ref.name)) {
     return { ok: false, code: "not_found", message: `There is no app "${ref.name}".` };
   }
   return checkAppFolder(rooted.root, ref.name);

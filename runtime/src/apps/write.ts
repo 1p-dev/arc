@@ -5,19 +5,27 @@
  *
  * There is no workspace trash to move a removed app to, so `remove` deletes the folder, and only with `confirm`;
  * without it, it answers what it would remove. The delete is the workspace layer's own tree delete
- * (`deleteWorkspaceTree`): no linked folder on the way, the folder's identity checked again at the commit, and the
- * delete done through the held parent folder. Before it, the workspace's protection lists are asked, as every other
- * destructive workspace call asks them.
+ * (`deleteWorkspaceTree`): no linked folder on the way, the folder's identity checked again at the commit, and every
+ * entry removed through the held folder that holds it, never following a link (`pinned-tree.ts`). The dry run's count
+ * walks the same way, so a folder swapped for a link counts nothing from where it points. Before the delete, the
+ * workspace's protection lists are asked, as every other destructive workspace call asks them.
  */
 
-import { lstat, opendir } from "node:fs/promises";
-import path from "node:path";
 import { deleteWorkspaceTree, isProtectedPath, protectedPathsWithin } from "../workspaces/files.js";
+import { pinContainedDirectorySync } from "../workspaces/pinned-fs.js";
+import { measurePinnedTree } from "../workspaces/pinned-tree.js";
 import { checkAppFiles, checkAppTree, failWrite, type AppFile, type AppWriteFailure } from "./app-files.js";
 import { writeProjectApp } from "./app-folder-write.js";
 import { readAppTree } from "./app-tree-read.js";
 import { safeErrorCode } from "./apps-log.js";
-import { APPS_DIRNAME, checkAppFolder, DEFAULT_APP_ROOTS, resolveAppDir, type AppRoots } from "./folders.js";
+import {
+  APPS_DIRNAME,
+  checkAppFolder,
+  DEFAULT_APP_ROOTS,
+  resolveAppDir,
+  type AppRoots,
+  type AppsRoot,
+} from "./folders.js";
 import { APP_MANIFEST_FILE, isAppName } from "./manifest.js";
 import type { AppRef } from "./types.js";
 
@@ -86,25 +94,17 @@ export type RemovePlan = { files: number; bytes: number };
 /** How many entries the dry run counts before it stops: an agent can fill a folder with any number. */
 const MEASURE_MAX_ENTRIES = 10_000;
 
-/** What a remove would take, counted up to a bound rather than over a tree of any size. Links are not followed. */
-async function measure(dir: string, seen = { entries: 0 }): Promise<RemovePlan> {
-  const plan: RemovePlan = { files: 0, bytes: 0 };
-  for await (const entry of await opendir(dir)) {
-    seen.entries += 1;
-    if (seen.entries > MEASURE_MAX_ENTRIES) {
-      break;
-    }
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      const inner = await measure(full, seen);
-      plan.files += inner.files;
-      plan.bytes += inner.bytes;
-    } else {
-      plan.files += 1;
-      plan.bytes += (await lstat(full)).size;
-    }
+/**
+ * What a remove would take, counted up to a bound rather than over a tree of any size, through the apps folder held
+ * open and proven to be the workspace's own. A link is counted as itself and never followed.
+ */
+async function measureApp(root: AppsRoot, name: string): Promise<RemovePlan> {
+  const apps = pinContainedDirectorySync(root.boundary, root.real, undefined, root.real);
+  try {
+    return await measurePinnedTree(apps, name, MEASURE_MAX_ENTRIES);
+  } finally {
+    apps.close();
   }
-  return plan;
 }
 
 /** Removes a project app's folder with `confirm`; without it, answers what it would remove. Arc's apps are refused. */
@@ -125,7 +125,16 @@ export async function removeAppFolder(
   if (!protection || isProtectedPath(protection, relative) || protectedPathsWithin(protection, relative).length > 0) {
     return failWrite("protected_path", `"${relative}" is protected in this workspace and cannot be removed.`);
   }
-  const plan = await measure(resolved.dir);
+  let plan: RemovePlan;
+  try {
+    plan = await measureApp(root, params.ref.name);
+  } catch (error) {
+    return failWrite(
+      "unsafe_folder",
+      "The app's folder changed or could not be read while it was counted, so nothing was removed.",
+      safeErrorCode(error),
+    );
+  }
   if (!params.confirm) {
     return { ok: true, removed: false, plan };
   }

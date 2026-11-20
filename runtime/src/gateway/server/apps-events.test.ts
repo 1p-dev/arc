@@ -16,17 +16,22 @@ function connection(connId: string, role: string, scopes: string[]) {
 }
 
 describe("apps.changed", () => {
-  it("reaches every operator connection that may read, with the revision only, and no node or scope-less connection", () => {
-    const reader = connection("conn-read", "operator", ["operator.read"]);
-    const node = connection("conn-node", "node", ["operator.read"]);
+  it("reaches every operator connection that may read apps, with the revision only, and no read-only, node or scope-less connection", () => {
+    // apps.list and apps.placements ask the write scope (they read every project's workspace), so the event asks it too.
+    const reader = connection("conn-write", "operator", ["operator.write"]);
+    const readOnly = connection("conn-read", "operator", ["operator.read"]);
+    const node = connection("conn-node", "node", ["operator.write"]);
     const blind = connection("conn-blind", "operator", []);
-    const broadcaster = createGatewayBroadcaster({ clients: new Set([reader.client, node.client, blind.client]) });
+    const broadcaster = createGatewayBroadcaster({
+      clients: new Set([reader.client, readOnly.client, node.client, blind.client]),
+    });
     const off = wireAppsChangedEvents({ broadcast: (event, payload) => broadcaster.broadcast(event, payload) });
     emitAppsChanged();
     off();
     emitAppsChanged();
 
     expect(reader.socket.send).toHaveBeenCalledTimes(1);
+    expect(readOnly.socket.send).not.toHaveBeenCalled();
     expect(node.socket.send).not.toHaveBeenCalled();
     expect(blind.socket.send).not.toHaveBeenCalled();
     const frame = JSON.parse(String(reader.socket.send.mock.calls[0]?.[0]));

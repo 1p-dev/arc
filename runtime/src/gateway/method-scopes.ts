@@ -236,9 +236,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Panels (private-repo/1p/plans/panels/): a chat's tabs. A read, like the history; the
     // person's changes are the WRITE verbs below.
     "panels.get",
-    // Arc apps (private-repo/1p/plans/panels/ phase 4, part 1): where the operator placed them.
-    // Listing and reading the apps themselves is WRITE below.
-    "apps.placements",
     // Sharing (private-repo/1p/plans/shared-documents/ D12): what is shared, who asks, what
     // was sent. The acts are WRITE below; the person-only ones are refused to
     // any other connection in `sharing/rpc.ts`.
@@ -529,11 +526,14 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "panels.close",
     "panels.saveView",
     "panels.fileSaved",
-    // Arc apps. apps.list and apps.get read every project's workspace (its apps/ folders and each
-    // app.json), so they are WRITE as workspace.files.list is: a READ-only key must not read them
-    // (operator ruling, 20 Nov 2026). Then a project's apps written, and the operator's placements.
+    // Arc apps (private-repo/1p/plans/panels/ phase 4, part 1). apps.list, apps.get and
+    // apps.placements read every project's workspace (its apps/ folders and each app.json: a
+    // placement answers the app's title and problems), so they are WRITE as workspace.files.list
+    // is: a READ-only key must not read them (operator ruling, 20 Nov 2026). Then a project's
+    // apps written, and the operator's placements.
     "apps.list",
     "apps.get",
+    "apps.placements",
     "apps.add",
     "apps.copy",
     "apps.remove",

@@ -13,10 +13,14 @@
  *   an app and the operator's placements are not its to touch. Without this, a coding worker the operator's turn
  *   passed work to would pass the turn check above, and remove needs only the same `manage` as add.
  * - There is no grant action: what an app may call is the operator's consent, never an agent's.
+ * - An action that throws is a fault, caught here as `rpc.ts` catches it for the gateway: its error can name host or
+ *   `/proc/self/fd` paths, so the agent gets `apps_failed` with a fixed sentence and a safe code, and the apps log gets
+ *   the one line.
  *
  * Linked skill: `ui-apps`.
  */
 
+import { APPS_TOOL_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "../../apps/apps-log.js";
 import { getAppsService, type AppsService } from "../../apps/service.js";
 import { APP_PLACES, type AppRef } from "../../apps/types.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
@@ -54,6 +58,7 @@ export type AppsToolDeps = {
   /** Throws unless the caller may manage the project's default workspace. */
   requireManage?: (projectId: string, ctx: AppsToolContext) => Promise<void>;
   profileOf?: (agentId: string) => AgentProfileId;
+  log?: AppsLog;
 };
 
 const PLACE_FROM_OUTSIDE = `${OUTSIDE_TURN_WHO}, so it cannot change where the operator's apps are placed. ${INSIDE_TURN_WHO}`;
@@ -89,6 +94,7 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
   const projectOf = deps.projectOf ?? getSessionProjectId;
   const requireManage = deps.requireManage ?? requireProjectManage;
   const profileOf = deps.profileOf ?? resolveAgentProfileId;
+  const log = deps.log ?? appsLog();
 
   const manageRefusal = async (projectId: string) => {
     try {
@@ -111,108 +117,121 @@ export function createAppsTool(ctx: AppsToolContext, deps: AppsToolDeps = {}) {
     return refusal ? err("owner_only", refusal === "reach" ? PLACE_NOT_AVAILABLE : PLACE_FROM_OUTSIDE) : null;
   };
 
+  async function run(params: Record<string, unknown>) {
+    if (
+      typeof params.action === "string" &&
+      !CODING_APPS_ACTIONS.includes(params.action) &&
+      profileOf(ctx.agentId ?? resolveAgentIdFromSessionKey(ctx.sessionKey)) === "coding"
+    ) {
+      return err(
+        "coding_profile",
+        `A coding agent may ${CODING_APPS_ACTIONS.join(", ")} apps. Removing an app and where apps are placed are for the operator and their main agent.`,
+      );
+    }
+    const projectId = projectOf(ctx.sessionKey ?? "");
+    const apps = service();
+    const target = refFrom(params, projectId);
+    switch (params.action) {
+      case "list":
+        return ok({ projectId, apps: await apps.list({ projectIds: [projectId] }) });
+      case "placements":
+        return ok({ placements: await apps.placements() });
+      case "get": {
+        if (!target) {
+          return err("invalid_app", NO_REF);
+        }
+        const app = await apps.get(target);
+        return app ? ok({ app }) : err("not_found", `There is no app "${target.name}" in ${target.source}.`);
+      }
+      case "add": {
+        const refused = await manageRefusal(projectId);
+        if (refused) {
+          return refused;
+        }
+        const result = await apps.add({ projectId, name: params.name, files: params.files });
+        return result.ok ? ok({ added: result.ref }) : err(result.code, result.message);
+      }
+      case "copy": {
+        if (!target) {
+          return err("invalid_app", NO_REF);
+        }
+        const refused = await manageRefusal(projectId);
+        if (refused) {
+          return refused;
+        }
+        const result = await apps.copy({
+          from: target,
+          projectId,
+          ...(params.newName !== undefined ? { name: params.newName } : {}),
+        });
+        return result.ok ? ok({ copied: result.ref }) : err(result.code, result.message);
+      }
+      case "remove": {
+        if (!target) {
+          return err("invalid_app", NO_REF);
+        }
+        const refused = await manageRefusal(projectId);
+        if (refused) {
+          return refused;
+        }
+        const result = await apps.remove({ ref: target, confirm: params.confirm === true });
+        return result.ok ? ok(result) : err(result.code, result.message);
+      }
+      case "place":
+      case "unplace": {
+        if (!target) {
+          return err("invalid_app", NO_REF);
+        }
+        const place = params.place;
+        if (place !== undefined && !(APP_PLACES as readonly unknown[]).includes(place)) {
+          return err("invalid_place", `place must be one of: ${APP_PLACES.join(", ")}.`);
+        }
+        const refused = placeRefusal();
+        if (refused) {
+          return refused;
+        }
+        if (params.action === "unplace") {
+          const result = await apps.unplace({
+            ref: target,
+            ...(place !== undefined ? { place: place as (typeof APP_PLACES)[number] } : {}),
+          });
+          return ok(result);
+        }
+        if (place === undefined) {
+          return err("invalid_place", `place is required: one of ${APP_PLACES.join(", ")}.`);
+        }
+        const replaces =
+          params.replaces && typeof params.replaces === "object"
+            ? refFrom(params.replaces as Record<string, unknown>, projectId)
+            : null;
+        const result = await apps.place({
+          ref: target,
+          place: place as (typeof APP_PLACES)[number],
+          ...(typeof params.position === "number" ? { position: params.position } : {}),
+          ...(replaces ? { replaces } : {}),
+        });
+        return result.ok ? ok(result) : err(result.code, result.message);
+      }
+      default:
+        return err("invalid_action", `action must be one of: ${APPS_TOOL_ACTIONS.join(", ")}.`);
+    }
+  }
+
   return {
     name: APPS_TOOL_NAME,
     label: "Apps",
     description: APPS_TOOL_DESCRIPTION,
     parameters: AppsInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      if (
-        typeof params.action === "string" &&
-        !CODING_APPS_ACTIONS.includes(params.action) &&
-        profileOf(ctx.agentId ?? resolveAgentIdFromSessionKey(ctx.sessionKey)) === "coding"
-      ) {
-        return err(
-          "coding_profile",
-          `A coding agent may ${CODING_APPS_ACTIONS.join(", ")} apps. Removing an app and where apps are placed are for the operator and their main agent.`,
-        );
-      }
-      const projectId = projectOf(ctx.sessionKey ?? "");
-      const apps = service();
-      const target = refFrom(params, projectId);
-      switch (params.action) {
-        case "list":
-          return ok({ projectId, apps: await apps.list({ projectIds: [projectId] }) });
-        case "placements":
-          return ok({ placements: await apps.placements() });
-        case "get": {
-          if (!target) {
-            return err("invalid_app", NO_REF);
-          }
-          const app = await apps.get(target);
-          return app ? ok({ app }) : err("not_found", `There is no app "${target.name}" in ${target.source}.`);
-        }
-        case "add": {
-          const refused = await manageRefusal(projectId);
-          if (refused) {
-            return refused;
-          }
-          const result = await apps.add({ projectId, name: params.name, files: params.files });
-          return result.ok ? ok({ added: result.ref }) : err(result.code, result.message);
-        }
-        case "copy": {
-          if (!target) {
-            return err("invalid_app", NO_REF);
-          }
-          const refused = await manageRefusal(projectId);
-          if (refused) {
-            return refused;
-          }
-          const result = await apps.copy({
-            from: target,
-            projectId,
-            ...(params.newName !== undefined ? { name: params.newName } : {}),
-          });
-          return result.ok ? ok({ copied: result.ref }) : err(result.code, result.message);
-        }
-        case "remove": {
-          if (!target) {
-            return err("invalid_app", NO_REF);
-          }
-          const refused = await manageRefusal(projectId);
-          if (refused) {
-            return refused;
-          }
-          const result = await apps.remove({ ref: target, confirm: params.confirm === true });
-          return result.ok ? ok(result) : err(result.code, result.message);
-        }
-        case "place":
-        case "unplace": {
-          if (!target) {
-            return err("invalid_app", NO_REF);
-          }
-          const place = params.place;
-          if (place !== undefined && !(APP_PLACES as readonly unknown[]).includes(place)) {
-            return err("invalid_place", `place must be one of: ${APP_PLACES.join(", ")}.`);
-          }
-          const refused = placeRefusal();
-          if (refused) {
-            return refused;
-          }
-          if (params.action === "unplace") {
-            const result = await apps.unplace({
-              ref: target,
-              ...(place !== undefined ? { place: place as (typeof APP_PLACES)[number] } : {}),
-            });
-            return ok(result);
-          }
-          if (place === undefined) {
-            return err("invalid_place", `place is required: one of ${APP_PLACES.join(", ")}.`);
-          }
-          const replaces =
-            params.replaces && typeof params.replaces === "object"
-              ? refFrom(params.replaces as Record<string, unknown>, projectId)
-              : null;
-          const result = await apps.place({
-            ref: target,
-            place: place as (typeof APP_PLACES)[number],
-            ...(typeof params.position === "number" ? { position: params.position } : {}),
-            ...(replaces ? { replaces } : {}),
-          });
-          return result.ok ? ok(result) : err(result.code, result.message);
-        }
-        default:
-          return err("invalid_action", `action must be one of: ${APPS_TOOL_ACTIONS.join(", ")}.`);
+      try {
+        return await run(params);
+      } catch (error) {
+        const action = (APPS_TOOL_ACTIONS as readonly unknown[]).includes(params.action)
+          ? String(params.action)
+          : "the call";
+        const cause = safeErrorCode(error);
+        log.error({ evt: APPS_TOOL_FAILED_EVT, action, cause, ...(ctx.sessionKey ? { session: ctx.sessionKey } : {}) });
+        return err("apps_failed", `The apps tool could not finish ${action} (${cause}). The runtime log has the line.`);
       }
     },
   };

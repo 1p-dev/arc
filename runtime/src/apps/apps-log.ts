@@ -1,6 +1,7 @@
 /**
  * The apps log: `[apps] lvl=<level> evt=<name> ...`. A confirmed remove deletes an app's files with no trash, so its
- * outcome always gets a line; a method that throws is a fault, logged once by the handler that answers it. Ids,
+ * outcome always gets a line; a method or a tool action that throws is a fault, logged once by the handler or the tool
+ * that answers it; a staging folder a refused write could not clean up is logged where the cleanup gives up. Ids,
  * codes and counts only, never file content.
  *
  * The event names never change once shipped; tests import them from here.
@@ -12,6 +13,8 @@ import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js"
 export const APP_REMOVED_EVT = "app-removed";
 export const APP_REMOVE_REFUSED_EVT = "app-remove-refused";
 export const APPS_METHOD_FAILED_EVT = "apps-method-failed";
+export const APPS_TOOL_FAILED_EVT = "apps-tool-failed";
+export const APP_STAGING_LEFT_EVT = "app-staging-left";
 
 /** The part of the tagged logger the apps code uses, so a test hands in a fake. */
 export type AppsLog = Pick<TaggedLogger, "info" | "warn" | "error">;

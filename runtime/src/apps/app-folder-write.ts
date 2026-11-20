@@ -10,15 +10,18 @@
  *
  * The files land in a dot folder beside the target, which is then renamed into place, so a half-written app is
  * never listed; a name that is already taken is refused, so a repeated call is a safe error and never an overwrite.
+ * A staging folder left by a refused write is removed through the held `apps` folder by `removePinnedTree`, so links
+ * are never followed.
  */
 
 import { randomUUID } from "node:crypto";
 import { lstatSync, realpathSync, renameSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pinContainedDirectorySync, type PinnedDirectory } from "../workspaces/pinned-fs.js";
+import { removePinnedTree } from "../workspaces/pinned-tree.js";
 import { failWrite, type AppFile, type AppWriteFailure } from "./app-files.js";
-import { safeErrorCode } from "./apps-log.js";
+import { APP_STAGING_LEFT_EVT, appsLog, safeErrorCode } from "./apps-log.js";
 import { APPS_DIRNAME, type AppsWorkspace } from "./folders.js";
 
 /** Codes that mean a name was swapped or planted under the write, which is refused rather than thrown. */
@@ -129,6 +132,25 @@ async function writeStaged(apps: PinnedDirectory, name: string, files: AppFile[]
     return taken;
   }
   const stagingName = `.${name}.${randomUUID()}.tmp`;
+  try {
+    return await fillAndPublish(apps, stagingName, name, files, taken);
+  } finally {
+    // After a publish there is nothing left here. A cleanup that is refused leaves a dot folder, never listed as an
+    // app, and is logged here, where it is handled; the write's own answer stands.
+    await removePinnedTree(apps, [stagingName], { missingOk: true }).catch((error: unknown) => {
+      appsLog().warn({ evt: APP_STAGING_LEFT_EVT, app: name, cause: safeErrorCode(error) });
+    });
+  }
+}
+
+/** Writes `files` into the new staging folder `stagingName` and renames it into place as `name`. */
+async function fillAndPublish(
+  apps: PinnedDirectory,
+  stagingName: string,
+  name: string,
+  files: AppFile[],
+  taken: AppWriteFailure,
+): Promise<{ ok: true } | AppWriteFailure> {
   const staging = apps.entry(stagingName);
   let folders: ReturnType<typeof folderHolder> | undefined;
   try {
@@ -161,6 +183,5 @@ async function writeStaged(apps: PinnedDirectory, name: string, files: AppFile[]
     throw error;
   } finally {
     folders?.close();
-    await rm(staging, { recursive: true, force: true });
   }
 }
