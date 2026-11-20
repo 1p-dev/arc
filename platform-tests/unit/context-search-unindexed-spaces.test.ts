@@ -162,6 +162,31 @@ describe("an agent's context_search names its memory spaces with no search index
     expect(result.notSearched).toContain(`${NO_INDEX}, or with memory_system_attach_fold)`);
   });
 
+  // A space with no source was skipped before its access was read, so a row
+  // whose access cannot be read (no `agents`) never reached the resolver; it
+  // must still not break the search, or any other reader of the snapshot.
+  it("leaves out a space whose access cannot be read, and still answers", async () => {
+    const { projectId, ops } = seed();
+    const now = new Date().toISOString();
+    getDb()
+      .prepare(
+        `INSERT INTO memory_systems (slug, workspace_path, system_root, audience, title, categories, access_json,
+           is_legacy_engram, created_at, updated_at, space_kind)
+         VALUES ('unreadable', ?, ?, 'internal', 'Unreadable', '[]', '{"audience":"internal","owners":[]}', 0, ?, ?, 'shared')`,
+      )
+      .run(join(directory, "unreadable", "workspace"), join(directory, "unreadable", "memory"), now, now);
+
+    const result = await handleSearchWithHits(
+      "main",
+      { query: "restart order", providers: FOLD_ONLY },
+      undefined,
+      projectId,
+    );
+
+    expect(result.notSearched).toContain(`Ops runbook (${arcRef(ops)})`);
+    expect(result.text).not.toContain("Unreadable");
+  });
+
   it("adds nothing when the call names its sources", async () => {
     const { projectId, ops } = seed();
 

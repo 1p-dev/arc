@@ -694,6 +694,53 @@ export function getContextSourceResourceSourceIds(sources: ContextSource[] = lis
   ]);
 }
 
+/** One memory space's access facts for this caller and scope, as a binding carries them. */
+function memoryAccessFacts(
+  space: MemorySpace,
+  agentId: string,
+  scope: ContextSourceProjectResourceScope | undefined,
+): MemoryAccessFacts {
+  const policy = memorySystemScopePolicy(scope?.memoryPolicies, space.id);
+  const system =
+    space.kind === "instance"
+      ? {
+          spaceKind: space.system.space_kind,
+          ownerAgentId: space.system.owner_agent_id,
+          access: space.system.access_json,
+        }
+      : CONNECTED_SPACE_ACCESS;
+  const access = resolveMemorySystemAccess({ agentId, ...system, policy });
+  const priority =
+    access.scope === "primary"
+      ? 0
+      : access.scope === "global"
+        ? 1
+        : access.scope === "project"
+          ? 2
+          : access.scope === "legacy"
+            ? 3
+            : 4;
+  return {
+    memoryId: space.id,
+    name: space.kind === "instance" ? space.slug : space.title,
+    title: space.title,
+    projectRelation: scope?.memoryRelations.get(space.id) ?? null,
+    // Only a Space reached through the project scope alone sorts by depth:
+    // primary, Global and legacy access come first, as they always have.
+    inheritedDepth: access.scope === "project" ? (scope?.memoryInheritedDepths?.get(space.id) ?? 0) : 0,
+    global: policy.global,
+    readAccess: access.read,
+    writeAccess: access.write,
+    searchAccess: access.search,
+    primaryOwner: access.primaryOwner,
+    legacyNamedOverlay: access.legacyNamedOverlay,
+    legacyOwnerOverlay: access.legacyOwnerOverlay,
+    ownerScoped: system.access.owners.length > 0,
+    publicAudience: system.access.audience === "public",
+    priority,
+  };
+}
+
 /**
  * Build the resource classification and result provenance for one search call.
  * This intentionally reads every binding once: an off-project Memory Space or
@@ -728,50 +775,18 @@ export function getContextSourceResourceSnapshot(
         : registered.has(space.indexSource)
           ? space.indexSource
           : null;
-    const policy = memorySystemScopePolicy(scope?.memoryPolicies, space.id);
-    const system =
-      space.kind === "instance"
-        ? {
-            spaceKind: space.system.space_kind,
-            ownerAgentId: space.system.owner_agent_id,
-            access: space.system.access_json,
-          }
-        : CONNECTED_SPACE_ACCESS;
-    const access = resolveMemorySystemAccess({ agentId, ...system, policy });
-    const priority =
-      access.scope === "primary"
-        ? 0
-        : access.scope === "global"
-          ? 1
-          : access.scope === "project"
-            ? 2
-            : access.scope === "legacy"
-              ? 3
-              : 4;
-    const facts: MemoryAccessFacts = {
-      memoryId: space.id,
-      name: space.kind === "instance" ? space.slug : space.title,
-      title: space.title,
-      projectRelation: scope?.memoryRelations.get(space.id) ?? null,
-      // Only a Space reached through the project scope alone sorts by depth:
-      // primary, Global and legacy access come first, as they always have.
-      inheritedDepth: access.scope === "project" ? (scope?.memoryInheritedDepths?.get(space.id) ?? 0) : 0,
-      global: policy.global,
-      readAccess: access.read,
-      writeAccess: access.write,
-      searchAccess: access.search,
-      primaryOwner: access.primaryOwner,
-      legacyNamedOverlay: access.legacyNamedOverlay,
-      legacyOwnerOverlay: access.legacyOwnerOverlay,
-      ownerScoped: system.access.owners.length > 0,
-      publicAudience: system.access.audience === "public",
-      priority,
-    };
     if (sourceId) {
-      memories.push({ sourceId, ...facts });
-    } else {
-      // Never searched, and said so: a search names the ones it would have asked.
-      unindexedMemories.push({ ...facts, space });
+      memories.push({ sourceId, ...memoryAccessFacts(space, agentId, scope) });
+      continue;
+    }
+    // Never searched, and said so: a search names the ones it would have
+    // asked. Best effort, never a reason the snapshot fails: a space whose
+    // access cannot be read (a row with no `agents`) is not named, as it was
+    // never searched before either.
+    try {
+      unindexedMemories.push({ ...memoryAccessFacts(space, agentId, scope), space });
+    } catch {
+      // Not named; the search goes on without it.
     }
   }
 
