@@ -336,8 +336,8 @@ describe("SystemNoticeCard vault approval", () => {
       expect(screen.getByText("Verify signed deliveries (use)")).toBeInTheDocument();
     });
 
-    it("says nothing about billing, since the runtime never marks a webhook's use", () => {
-      renderCard(webhookPending({ requestId: "req-webhook-bills" }));
+    it("says nothing about billing, even on an entry that carries the flag", () => {
+      renderCard(webhookPending({ requestId: "req-webhook-bills", canBill: true }));
       expect(document.querySelector("[data-vault-approval-bills]")).toBeNull();
     });
 

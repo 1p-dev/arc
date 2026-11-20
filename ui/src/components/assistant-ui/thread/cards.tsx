@@ -1012,8 +1012,11 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const canDecideInline =
     event === "requested" && state === "idle" && effect === "allow" && itemKind !== "browser-site";
   const settled = state === "approved" || state === "denied";
+  // A webhook only checks signatures with the key, so it never bills, whatever
+  // an entry says.
   const showsBillingNote =
     canBill &&
+    !flowWebhook &&
     event === "requested" &&
     effect === "allow" &&
     actions.includes("use") &&
