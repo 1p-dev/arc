@@ -28,7 +28,7 @@ let manage: "allow" | "deny";
 beforeEach(() => {
   turn.refusal = undefined;
   manage = "allow";
-  const view = { page: [], panel: [], tile: [] };
+  const view = { page: [], panel: [], tile: [], window: [] };
   service = {
     list: vi.fn(async () => []),
     get: vi.fn(async () => null),
