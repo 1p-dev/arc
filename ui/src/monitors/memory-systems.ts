@@ -30,6 +30,8 @@ export interface MemorySystemRow {
   slug: string;
   /** The space's registry id: the id its project links, every-project link and search settings name it by. */
   memory_id: string;
+  /** Its memory space ref (`arc://<host>/<memory id>`), the name every output gives it; absent with no public address. */
+  ref?: string;
   workspace_path: string;
   system_root: string;
   audience: Audience;

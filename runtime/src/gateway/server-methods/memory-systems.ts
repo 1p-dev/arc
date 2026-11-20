@@ -38,6 +38,7 @@ import {
   listGlobalMemoryAccesses,
   setGlobalMemoryAccess,
 } from "../../memory-space-registry/attach.js";
+import { memorySpaceRef } from "../../memory-space-registry/ref.js";
 import { MemorySpaceRefusal } from "../../memory-space-registry/refusal.js";
 import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -89,13 +90,18 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     try {
       const globalAccessByMemory = listGlobalMemoryAccesses();
       // The instance's own spaces, as the one registry of memory spaces lists them.
-      const registered = listInstanceMemorySpaces().map((space) => space.system);
+      const spaces = listInstanceMemorySpaces();
+      const registered = spaces.map((space) => space.system);
+      // Each space's ref, the name every output gives it (Frank, 2026-11-20); absent with no public origin.
+      const refOf = new Map(spaces.map((space) => [space.slug, memorySpaceRef(space)] as const));
       const coordinated = await readCoordinatedMemoryStates(registered.map((row) => row.slug));
       const rows = registered.map((row) => {
         const { settings, coordinator, queue } = coordinated.get(row.slug)!;
         const sleepRunning = queue?.status === "launching" || queue?.status === "running";
+        const ref = refOf.get(row.slug);
         return {
           ...row,
+          ...(ref ? { ref } : {}),
           sleep_enabled: settings.sleep.enabled,
           threshold_files: settings.sleep.threshold_files,
           threshold_minutes: settings.sleep.threshold_minutes,
