@@ -108,19 +108,25 @@ async function addAccount(agentId: string, params: Record<string, unknown>) {
       return err("key_not_for_this_account", `Refused: ${problem}. Nothing was added.`);
     }
   }
-  const added = await rpc<{ account: Record<string, unknown>; spaces: unknown[] }>("memory_accounts.add", {
-    provider: provider.id,
-    url,
-    ...(ref ? { credentialRef: ref } : {}),
-    ...(controlUrl ? { controlUrl } : {}),
-  });
-  return ok({
-    ...added,
-    next:
-      added.account.place === "automatic"
-        ? "Connect the spaces the operator names with action=connect."
-        : "Connect the spaces the operator names with action=connect. The account is used only when a search or a save names it until the operator says yes: offer action=use_automatically, which asks on a card.",
-  });
+  const added = await rpc<{ account: Record<string, unknown>; spaces: unknown[]; leftOnOldKey?: unknown[] }>(
+    "memory_accounts.add",
+    {
+      provider: provider.id,
+      url,
+      ...(ref ? { credentialRef: ref } : {}),
+      ...(controlUrl ? { controlUrl } : {}),
+    },
+  );
+  const connect =
+    added.account.place === "automatic"
+      ? "Connect the spaces the operator names with action=connect."
+      : "Connect the spaces the operator names with action=connect. The account is used only when a search or a save names it until the operator says yes: offer action=use_automatically, which asks on a card.";
+  // A memory the key did not reach still searches with the key it had: the operator hears which, with its step.
+  const left =
+    (added.leftOnOldKey?.length ?? 0) > 0
+      ? "The account's key did not reach every memory connected from it: tell the operator each one in leftOnOldKey and its step. "
+      : "";
+  return ok({ ...added, next: `${left}${connect}` });
 }
 
 /** The fields of `update` that change a connected memory's places or a project's setting for it. */

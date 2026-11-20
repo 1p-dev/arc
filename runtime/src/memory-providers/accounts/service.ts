@@ -16,6 +16,7 @@ import { listedSpaceRef } from "../../memory-space-registry/ref.js";
 import { listConnectAgainMemorySpaces, listConnectedMemorySpaces } from "../../memory-space-registry/registry.js";
 import type { MemoryProviderId } from "../types.js";
 import { accountCredentialPrincipal, listAccountServerSpaces, type AccountSpace } from "./open.js";
+import type { MemoryLeftOnOldKey } from "./rekey.js";
 import {
   deleteStoredMemoryAccount,
   findStoredMemoryAccount,
@@ -66,11 +67,16 @@ export type AddMemoryAccountInput = {
  * Adds an account, or brings the one at the same address up to date. Its
  * spaces are listed with the key before anything is saved, which proves the
  * address and the key together; a refusal keeps nothing. A use that can bill
- * starts as only when you pick it, and the last step's answer moves it.
+ * starts as only when you pick it, and the last step's answer moves it. The
+ * memories connected from it then move onto its key (`rekey.ts`); one the key
+ * does not reach stays on the key it had and comes back in `leftOnOldKey`.
  */
-export async function addMemoryAccount(
-  input: AddMemoryAccountInput,
-): Promise<{ account: MemoryAccountView; spaces: ListedSpace[] }> {
+export async function addMemoryAccount(input: AddMemoryAccountInput): Promise<{
+  account: MemoryAccountView;
+  spaces: ListedSpace[];
+  /** The memories connected from it that its key did not reach, each with its step; absent when none. */
+  leftOnOldKey?: MemoryLeftOnOldKey[];
+}> {
   const addable = requireAddableProvider(input.provider);
   const provider = addable.id;
   const facts = addable.added;
@@ -155,14 +161,18 @@ export async function addMemoryAccount(
   }
   const previous = existing?.credentialRef;
   if (credentialRef && previous && previous.id !== credentialRef.id) {
-    // A new key replaces the old one for the account and for every memory connected from it.
+    // A new key replaces the old one for the account; each memory keeps its own grant until it moves.
     await revokeFoldSourceCredentialGrant(accountCredentialPrincipal(saved.id), previous).catch(() => {});
-    const { rekeyAccountMemories } = await import("./memories.js");
-    await rekeyAccountMemories(saved.id);
   }
+  // Every memory connected from it moves onto the key its row holds now, each
+  // on its own. One an earlier key change left behind is tried again, so
+  // adding the account again with the same key finishes the job.
+  const { rekeyAccountMemories } = await import("./rekey.js");
+  const leftOnOldKey = saved.credentialRef ? await rekeyAccountMemories(saved.id) : [];
   return {
     account: viewOf(saved, connectedCounts().get(saved.id) ?? 0),
     spaces: withConnectedHere(provider, url, spaces),
+    ...(leftOnOldKey.length > 0 ? { leftOnOldKey } : {}),
   };
 }
 

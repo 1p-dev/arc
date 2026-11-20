@@ -29,6 +29,7 @@ import {
   deleteManualFoldSource,
   findFoldSourceByIdentity,
   getFoldSource,
+  putBackMemoryIndexRecord,
   writeMemoryIndexRecord,
   type FoldSource,
 } from "../../context-sources/store.js";
@@ -67,6 +68,9 @@ export type IndexRecordTarget = {
   /** The memory's own record, the one source on the space this write may
    *  rewrite (`index-record.ts`); anything else there refuses it. */
   ownRecord: string | null;
+  /** A key change: it rewrites the memory's own record and never makes one,
+   *  since nothing would register a new one. Absent for a connect. */
+  rewriteOnly?: boolean;
 };
 
 export type WrittenIndexRecord = {
@@ -129,6 +133,14 @@ function heldRefusal(provider: MemoryProviderId, spaceId: string, holder: FoldSo
       );
 }
 
+/** The refusal when a key change finds no record of the memory's own at its account's address: it makes none. */
+function noOwnRecordRefusal(): FoldSourcesError {
+  return new FoldSourcesError(
+    "memory_index_record_not_here",
+    "The memory has no index record of its own at its account's address, so its key was not changed and nothing was made. Connect it again from its account.",
+  );
+}
+
 /** Refuses when the account went, or was given another key, while the record was proved: the record links nothing then. */
 function requireKeyUnchanged(accountId: string, key: VaultRef | undefined): void {
   const now = readStoredMemoryAccount(accountId);
@@ -163,7 +175,8 @@ function removeRow(sourceId: string): void {
  * Makes the space's index record, or rewrites the memory's own, with the
  * account's key, then runs `register` at once: the registry's row for the
  * memory, which must not await. A refusal anywhere, `register`'s included,
- * leaves no record this call made and no grant it gave.
+ * leaves no record this call made and no grant it gave, and the memory's own
+ * record as it was.
  */
 export async function writeIndexRecord<T>(
   target: IndexRecordTarget,
@@ -178,12 +191,20 @@ export async function writeIndexRecord<T>(
   if (holder && !own) {
     throw heldRefusal(provider.id, spaceId, holder);
   }
+  if (!own && target.rewriteOnly) {
+    throw noOwnRecordRefusal();
+  }
   const sourceId = own?.id ?? `${LEGACY_MANUAL_FOLD_ID_PREFIX}${randomUUID()}`;
   // The account's own key, as its row holds it: never one a caller names.
   const key = account.credentialRef;
   if (backend === "fold-spaces") {
     requireFoldSpaceCredential(key);
   }
+  // The vault keeps one grant per record and key, not a count: `granted` says
+  // this call made it, so a refusal takes back only a grant nothing else had.
+  // That holds because every write of a record runs in its space's connect
+  // queue (`oneConnectAtATime`): no other write can find this grant made and
+  // rely on it before this call takes it back.
   let granted = false;
   let opened: Awaited<ReturnType<typeof openFoldSourceSpace>>;
   try {
@@ -205,36 +226,40 @@ export async function writeIndexRecord<T>(
     await takeBackGrant(sourceId, key, granted);
     throw error;
   }
-  // Nothing is awaited from here to the registry's row.
-  const written = writeMemoryIndexRecord({
-    ...foldSourceStoreInput({
-      id: sourceId,
-      displayName: target.title.trim().slice(0, RECORD_NAME_MAX) || spaceId,
-      endpointUrl: account.url,
-      foldProjectId: spaceId,
-      slug: opened.slug,
-      provider: opened.provider,
-      rootPath: opened.rootPath,
-      credentialRef: key,
-      ...(backend === "fold-spaces"
-        ? { backend, ...(account.controlUrl ? { controlUrl: account.controlUrl } : {}) }
-        : {}),
-    }),
-    rewrite: own !== null,
-  });
-  if ("heldBy" in written) {
-    await takeBackGrant(sourceId, key, granted);
-    throw heldRefusal(provider.id, spaceId, written.heldBy);
-  }
-  clearFoldSourceClientCache(sourceId);
   const record: WrittenIndexRecord = { sourceId, spaceId, made: own === null };
+  // What takes the write back if the registry's step refuses: a record this
+  // call made goes, and the memory's own is put back as it was, with the key
+  // its grant still opens.
+  let undo: (() => void) | null = null;
   let registered: T;
   try {
+    // Nothing is awaited from here to the registry's row.
+    const written = writeMemoryIndexRecord({
+      ...foldSourceStoreInput({
+        id: sourceId,
+        displayName: target.title.trim().slice(0, RECORD_NAME_MAX) || spaceId,
+        endpointUrl: account.url,
+        foldProjectId: spaceId,
+        slug: opened.slug,
+        provider: opened.provider,
+        rootPath: opened.rootPath,
+        credentialRef: key,
+        ...(backend === "fold-spaces"
+          ? { backend, ...(account.controlUrl ? { controlUrl: account.controlUrl } : {}) }
+          : {}),
+      }),
+      rewrite: own !== null,
+    });
+    if ("heldBy" in written) {
+      throw heldRefusal(provider.id, spaceId, written.heldBy);
+    }
+    const asItWas = written.before;
+    undo = asItWas ? () => putBackMemoryIndexRecord(asItWas) : () => removeRow(sourceId);
+    clearFoldSourceClientCache(sourceId);
     registered = register(record);
   } catch (error) {
-    if (record.made) {
-      removeRow(sourceId);
-    }
+    undo?.();
+    clearFoldSourceClientCache(sourceId);
     await takeBackGrant(sourceId, key, granted);
     throw error;
   }
@@ -253,17 +278,32 @@ export async function writeIndexRecord<T>(
   return { record, registered };
 }
 
-/** Moves a connected memory's own index record onto its account's key as the account's row holds it now. */
-export async function rekeyIndexRecord(input: { accountId: string; space: string; sourceId: string }): Promise<void> {
+/**
+ * Moves a connected memory's own index record onto its account's key as the
+ * account's row holds it now: "moved", or "on_key" when the record holds that
+ * key already, which asks nothing of the provider. A memory with no record of
+ * its own at the account's address is refused, and nothing is made. The
+ * caller runs it in the queue a connect of the space waits in.
+ */
+export async function rekeyIndexRecord(input: {
+  accountId: string;
+  space: string;
+  sourceId: string;
+}): Promise<"moved" | "on_key"> {
+  const account = requireStoredMemoryAccount(input.accountId);
   const source = getFoldSource(input.sourceId);
   if (!source) {
-    return;
+    throw noOwnRecordRefusal();
+  }
+  if (sameKey(keyOf(source), account.credentialRef)) {
+    return "on_key";
   }
   // The registry's row already names the record, so there is nothing to register.
   await writeIndexRecord(
-    { accountId: input.accountId, space: input.space, title: source.name, ownRecord: source.id },
+    { accountId: account.id, space: input.space, title: source.name, ownRecord: source.id, rewriteOnly: true },
     () => undefined,
   );
+  return "moved";
 }
 
 /** Removes a memory's own index record (`index-record.ts` says which is) and its grant on the key it holds. */
