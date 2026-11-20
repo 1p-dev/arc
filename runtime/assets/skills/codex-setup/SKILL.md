@@ -156,14 +156,15 @@ On one of the operator's own computers paired through Sidekick, Codex signs in t
 
 - **The operator's switch:** seat keys need **Let agents make seat keys** on **Admin > API keys**; when it is off, ask the operator as `machines-sidekick` says.
 - **Install it, with the person's ok:** `npm i -g @openai/codex` on any system with Node 18 or later; on a Mac `brew install --cask codex` does too. `codex --version` checks it.
-- **Give it the provider on its command line,** so the person's own settings and sign-in in `~/.codex` (`%USERPROFILE%\.codex` on Windows) are left as they are; Codex still keeps its session logs there. Codex reads the key from `P1_SEAT_KEY`, which the exec's `env` sets. No value needs quotes, so the command is the same in PowerShell and in bash; run it with stdin closed (`machines-sidekick`):
+- **Give it the provider on its command line,** so the person's own settings and sign-in in `~/.codex` are left as they are. Codex reads the key from `P1_SEAT_KEY`, which the exec's `env` sets. No value needs quotes, so the command is the same in PowerShell and in bash; run it with stdin closed (`machines-sidekick`):
 
 ```
 codex exec -m <endpoint model id> -c model_provider=p1 -c model_providers.p1.name=Arc -c model_providers.p1.base_url=<publicEndpoints.openai> -c model_providers.p1.env_key=P1_SEAT_KEY -c model_providers.p1.wire_api=responses -c analytics.enabled=false --skip-git-repo-check --sandbox workspace-write "<the task>"
 ```
 
+- **Its reports:** add `mcp.codex` to the command: it approves only the seat's tools by name, and keeps `P1_SEAT_KEY` out of Codex's shell commands.
 - **The model** is one the endpoint lists, chosen as "On another machine" says: one Codex bundles.
-- **Codex's sandbox** keeps it to the task's folder. Where it cannot start on that computer (every command Codex runs fails), run with `--sandbox danger-full-access` in a folder made for the task, with the person's ok.
+- **Codex's sandbox** keeps it to the task's folder. Where it cannot start (every command fails), use `--sandbox danger-full-access` in a folder for the task, with the person's ok.
 
 ## After setup
 
