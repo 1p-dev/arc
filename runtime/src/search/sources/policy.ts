@@ -14,7 +14,7 @@ import {
   type ContextSource,
   type ContextSourceResourceSnapshot,
 } from "../../context-sources/service.js";
-import { memoryBindingOwnedByCaller } from "../../knowledge/context-source-resolver.js";
+import { memoryBindingOwnedByCaller, memoryReachedAutomatically } from "../../knowledge/context-source-resolver.js";
 import { memoryUse } from "../../memory-providers/accounts/connection.js";
 import { memoryAccountPlaces } from "../../memory-providers/accounts/store.js";
 import { listConnectedMemorySpaces, type ConnectedMemorySpace } from "../../memory-space-registry/registry.js";
@@ -35,6 +35,7 @@ import { operatorReach } from "./operator-reach.js";
 import { foldSourceRefs } from "./refs.js";
 import { spaceLabelsOf, withSpaceRefs } from "./space-refs.js";
 import type { ContextSearchCallerPolicy, FanOutQuery } from "./types.js";
+import { unsearchableEntries } from "./unsearchable.js";
 
 /** The call was refused before any source ran; `text` is the answer. */
 export type FanOutRefused = { kind: "refused"; text: string; unsearchedSourceIds: string[] };
@@ -58,10 +59,11 @@ export type PolicySources = {
    *  named, left out of this automatic call, each by the name `sources` takes.
    *  Empty when the call named its sources. */
   namedOnly?: string[];
-  /** The memory spaces an operator search that names none cannot ask (no
-   *  search index here, waiting to be connected again), each group one
-   *  `names (reason: step)` entry (`operator-reach.ts`). Empty when the call
-   *  named its sources, which refuses a named space with no index. */
+  /** The memory spaces a search that names none would have asked and cannot
+   *  (no search index here, not connected here), each group one
+   *  `names (reason: step)` entry (`unsearchable.ts`): every such space here
+   *  for the operator, those its automatic search reaches for an agent. Empty
+   *  when the call named its sources. */
   unsearchable?: string[];
   /** The searched sources a paying account serves because the call named them. */
   pickedSourceIds: ReadonlySet<string>;
@@ -199,6 +201,7 @@ export function resolvePolicySources(
     );
     dynamicSourceIds = resolution.allowedSourceIds;
     namedOnlySourceIds = named ? [] : (resolution.namedOnlySourceIds ?? []);
+    unsearchable = named ? [] : agentUnsearchable(resourceSnapshot, projectScope);
     if (named && resolution.rejected.length > 0) {
       // Operator ruling: a pinned source this chat cannot search is ignored,
       // never fatal and never searched. The rest of the pin is searched, or
@@ -291,6 +294,25 @@ export function resolvePolicySources(
     sourceRefs,
     spaceLabels,
   };
+}
+
+/**
+ * The memory spaces an agent's search that names none would have asked and
+ * cannot (Frank, 2026-11-20: the operator's search said so, an agent's did
+ * not): those its automatic set reaches by the resolver's own rule, with no
+ * search index or index record here. Read from the search's own snapshot.
+ */
+function agentUnsearchable(
+  snapshot: ContextSourceResourceSnapshot,
+  projectScope: ProjectContextSearchScope | undefined,
+): string[] {
+  const reached = (snapshot.unindexedMemories ?? []).filter((memory) =>
+    memoryReachedAutomatically(memory, projectScope?.namedOnly?.memories),
+  );
+  return unsearchableEntries(
+    reached.flatMap((memory) => (memory.space.kind === "instance" ? [memory.space] : [])),
+    reached.flatMap((memory) => (memory.space.kind === "instance" ? [] : [memory.space])),
+  );
 }
 
 /** The sources a paying account's place keeps out of this call, unless the call named them. */

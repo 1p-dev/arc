@@ -200,8 +200,45 @@ function uniqueRelations(values: readonly (ContextProjectRelation | null)[]): Co
  * agent's primary Memory Space and canonical Workspace follow that agent"
  * (docs/technical/subsystems/projects.md).
  */
-export function memoryBindingOwnedByCaller(binding: ContextSourceMemoryBinding): boolean {
+export function memoryBindingOwnedByCaller(binding: MemoryAccessFacts): boolean {
   return binding.primaryOwner || binding.legacyOwnerOverlay;
+}
+
+/** What the rules below read of a Memory Space binding: everything but the source it is searched through. */
+export type MemoryAccessFacts = Omit<ContextSourceMemoryBinding, "sourceId">;
+
+/**
+ * The Space reaches this call at all: through the project (its own link or
+ * one from above), a Global link, the caller's ownership, or a legacy grant.
+ */
+function memoryBindingInScope(binding: MemoryAccessFacts): boolean {
+  return (
+    binding.projectRelation !== null ||
+    binding.global ||
+    binding.primaryOwner ||
+    binding.legacyNamedOverlay ||
+    binding.legacyOwnerOverlay
+  );
+}
+
+/**
+ * Whether a search that names no source would ask this Space, were it
+ * searchable: in scope, searchable by the caller, in the automatic set, and
+ * not set by the project to be searched only when named (the caller's own is
+ * never set aside). The rule `resolveEffectiveContextSources` applies to a
+ * Space with a source, for one with none, so a search can say which of the
+ * caller's Spaces it could not ask (Frank, 2026-11-20).
+ */
+export function memoryReachedAutomatically(
+  binding: MemoryAccessFacts,
+  namedOnlyMemoryIds?: ReadonlySet<string>,
+): boolean {
+  return (
+    memoryBindingInScope(binding) &&
+    binding.searchAccess &&
+    memoryBindingInAutomaticScope(binding) &&
+    (memoryBindingOwnedByCaller(binding) || !namedOnlyMemoryIds?.has(binding.memoryId))
+  );
 }
 
 /**
@@ -215,7 +252,7 @@ export function memoryBindingOwnedByCaller(binding: ContextSourceMemoryBinding):
  * unaffected: an agent may still search another agent's memory by asking for
  * it by name (operator ruling, 2026-09-03).
  */
-export function memoryBindingInAutomaticScope(binding: ContextSourceMemoryBinding): boolean {
+export function memoryBindingInAutomaticScope(binding: MemoryAccessFacts): boolean {
   if (memoryBindingOwnedByCaller(binding)) {
     return true;
   }
@@ -450,14 +487,7 @@ export function resolveEffectiveContextSources(input: ResolveEffectiveContextSou
         rejected.push({ sourceId, reason: "resource_source_derived", projectRelations: [] });
         continue;
       }
-      const scopedBindings = memoryBindings.filter(
-        (binding) =>
-          binding.projectRelation !== null ||
-          binding.global ||
-          binding.primaryOwner ||
-          binding.legacyNamedOverlay ||
-          binding.legacyOwnerOverlay,
-      );
+      const scopedBindings = memoryBindings.filter(memoryBindingInScope);
       const relations = uniqueRelations(scopedBindings.map((binding) => binding.projectRelation));
       if (scopedBindings.length === 0) {
         rejected.push({ sourceId, reason: "memory_not_in_project", projectRelations: [] });

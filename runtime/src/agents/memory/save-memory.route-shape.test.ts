@@ -173,6 +173,7 @@ describe("save_memory's full guide for the one writable space", () => {
   });
 
   it("says a space with no search index is not searchable yet, with the step that attaches one", async () => {
+    vi.stubEnv("FOLD_URL", "https://fold.invalid");
     const project = createProject({ name: "Acme" });
     await sharedSpace("main-mem", project.id, "The project's notes.", newMemorySpaceWriteContract());
 
@@ -182,6 +183,21 @@ describe("save_memory's full guide for the one writable space", () => {
     expect(guide).not.toContain("is indexed for semantic search");
     expect(guide).toContain("**Not searchable yet**: this Space has no search index here");
     expect(guide).toContain('memory_system_attach_fold slug="main-mem"');
+  });
+
+  // On an instance with no Fold, memory_system_attach_fold refuses with
+  // fold_not_configured, so the step that works is the Memories page.
+  it("on an instance with no Fold, names the Memories page as the step, and says why the tool will not do", async () => {
+    vi.stubEnv("FOLD_URL", "");
+    const project = createProject({ name: "Acme" });
+    await sharedSpace("main-mem", project.id, "The project's notes.", newMemorySpaceWriteContract());
+
+    const guide = String(await save(project.id, {}));
+
+    expect(guide).toContain(
+      "until one is attached: attach one on its Memories page (Connect search); memory_system_attach_fold cannot, since this instance has no Fold of its own (fold_not_configured).",
+    );
+    expect(guide).not.toContain('memory_system_attach_fold slug="main-mem"');
   });
 
   it("names the indexed zone when the space has a search index here", async () => {

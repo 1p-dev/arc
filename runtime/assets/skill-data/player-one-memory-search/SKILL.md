@@ -110,7 +110,7 @@ save_memory({ skill: "<name>", lesson: "<one-liner>" })   # writes to the skill'
 
 Every memory space has one ref, the name every answer gives it: `arc://<host>/<id>` for this instance's own, `fold-space:<id>` and `fold-community://<host>/<id>` for connected ones. Older names (`fold:<slug>`, a slug) are still taken as input. A list shows a space's title beside its ref, `Ops notes (arc://…)`: a search's `Searched`, `Not searched` and `Skipped` lines, a hit's `[memory space …]` label, and `save_memory({})`'s locations (`Ops notes: \`ops\` arc://…`). Copy the ref (or the slug), never the title, into `sources` or `target_slug`.
 
-A Space's guide says whether search reaches it here. One with no search index is **not searchable yet**: a note saved there is kept, and found only once an index is attached (its Memories page, Connect search, or `memory_system_attach_fold`). Say so when you save there.
+A Space's guide says whether search reaches it here. One with no search index is **not searchable yet**: a note saved there is kept, and found only once an index is attached (its Memories page, Connect search, or `memory_system_attach_fold`; on an instance with no Fold of its own that tool refuses with `fold_not_configured`, so the Memories page is the step). Say so when you save there. A search that names no space lists the spaces it would have asked and could not, on its `Not searched` (or raw `Skipped`) line, with this step.
 
 A bare `save_memory({ lesson })` with no target or skill is refused — there's no engram-core fallback any more. The tool uses the same primary/project/global/legacy resolver as `context_search` and surfaces the audience before sensitive content is saved.
 

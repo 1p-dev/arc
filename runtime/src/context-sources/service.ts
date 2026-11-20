@@ -17,6 +17,7 @@ import {
   ContextProjectRelation,
   ContextSourceMemoryBinding,
   ContextSourceWorkspaceBinding,
+  type MemoryAccessFacts,
   type ProjectContextSourceBinding,
 } from "../knowledge/context-source-resolver.js";
 import { FoldClient, getFoldClient } from "../knowledge/fold-client.js";
@@ -136,8 +137,18 @@ export type ContextSourceResourceBindings = {
   workspaces: ContextSourceWorkspaceBinding[];
 };
 
+/**
+ * A memory space this call's scope holds that no search can ask here: one of
+ * the instance's own with no search index, or a connected one with no index
+ * record. Its access facts are a binding's, so a search can say which of the
+ * spaces it would have asked it could not (`memoryReachedAutomatically`).
+ */
+export type ContextSourceUnindexedMemory = MemoryAccessFacts & { space: MemorySpace };
+
 export type ContextSourceResourceSnapshot = ContextSourceResourceBindings & {
   memoryProvenanceByFoldSlug: Map<string, MemoryProvenance>;
+  /** The memory spaces with no source to search them through; absent where nobody read them. */
+  unindexedMemories?: ContextSourceUnindexedMemory[];
 };
 
 // ---------------------------------------------------------------------------
@@ -696,6 +707,7 @@ export function getContextSourceResourceSnapshot(
   sources: ContextSource[] = listSources(),
 ): ContextSourceResourceSnapshot {
   const memories: ContextSourceMemoryBinding[] = [];
+  const unindexedMemories: ContextSourceUnindexedMemory[] = [];
   const memoryProvenanceByFoldSlug = new Map<string, MemoryProvenance>();
   let spaces: MemorySpace[] = [];
   try {
@@ -716,9 +728,6 @@ export function getContextSourceResourceSnapshot(
         : registered.has(space.indexSource)
           ? space.indexSource
           : null;
-    if (!sourceId) {
-      continue;
-    }
     const policy = memorySystemScopePolicy(scope?.memoryPolicies, space.id);
     const system =
       space.kind === "instance"
@@ -739,8 +748,7 @@ export function getContextSourceResourceSnapshot(
             : access.scope === "legacy"
               ? 3
               : 4;
-    memories.push({
-      sourceId,
+    const facts: MemoryAccessFacts = {
       memoryId: space.id,
       name: space.kind === "instance" ? space.slug : space.title,
       title: space.title,
@@ -758,7 +766,13 @@ export function getContextSourceResourceSnapshot(
       ownerScoped: system.access.owners.length > 0,
       publicAudience: system.access.audience === "public",
       priority,
-    });
+    };
+    if (sourceId) {
+      memories.push({ sourceId, ...facts });
+    } else {
+      // Never searched, and said so: a search names the ones it would have asked.
+      unindexedMemories.push({ ...facts, space });
+    }
   }
 
   const sourceIdByProjectId = new Map<string, string>();
@@ -808,7 +822,7 @@ export function getContextSourceResourceSnapshot(
     // resolver still fails closed for sources it can classify from Memory Space rows.
   }
 
-  return { memories, workspaces, memoryProvenanceByFoldSlug };
+  return { memories, workspaces, memoryProvenanceByFoldSlug, unindexedMemories };
 }
 
 /** Resolve a memory system's Fold project to a Fold source id: prefer the
