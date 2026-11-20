@@ -119,12 +119,9 @@ export function setMemorySpaceProjects(input: {
   const space = requireAttachableMemorySpace(input.memoryId);
   const current = memorySpaceProjects(space.id);
   const shared = new Set(current.map((link) => link.linkPolicy));
+  const agreed = shared.size === 1 ? [...shared].at(0) : undefined;
   const fresh: MemoryLinkPolicy =
-    input.linkPolicy !== undefined
-      ? requireLinkPolicy(input.linkPolicy)
-      : shared.size === 1
-        ? ([...shared][0] as MemoryLinkPolicy)
-        : "use";
+    input.linkPolicy !== undefined ? requireLinkPolicy(input.linkPolicy) : (agreed ?? "use");
   const wanted = [...new Set(input.projectIds)];
   const policyFor = (projectId: string): MemoryLinkPolicy =>
     input.linkPolicy !== undefined

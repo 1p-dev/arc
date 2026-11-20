@@ -789,6 +789,7 @@ describe("Memory Space provider", () => {
     // snapshot, so it never reaches the coordinator as a run fault.
     ["memory_system_physical_root_conflict", "registration-time validation"],
     ["memory_system_root_is_link", "registration-time validation"],
+    ["memory_system_slug_is_a_registry_id", "registration-time validation"],
     // Internal marker thrown inside physicalMemorySystemRoot's own try block.
     // Its catch converts it to memory_system_physical_root_unavailable, so it
     // never escapes to a caller.
