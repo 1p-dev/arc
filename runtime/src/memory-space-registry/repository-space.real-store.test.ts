@@ -19,13 +19,14 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
-import { readNamedOnlyItemIds } from "../projects/knowledge-inheritance.js";
+import { setKnowledgeSetting } from "../projects/knowledge-settings.js";
 import { createProject, setSystemAgentIds } from "../projects/store.js";
 import { setGlobalMemoryAccess, setMemorySpaceProjects, setProjectMemoryAccess } from "./attach.js";
 import { refreshDescriptionsFromListing } from "./describe-refresh.js";
 import { claimedFoldProjects, foldProjectClaim } from "./index-claims.js";
 import { memorySpaceEntry } from "./listing.js";
 import { listConnectedMemorySpaces, listMemorySpaces } from "./registry.js";
+import { readNamedOnlyMemoryIds } from "./repository-search.js";
 import { resolveMemorySpaceRef } from "./resolve-ref.js";
 import { admitRestoredMemorySpaceRow } from "./restore.js";
 import { memorySpaceSources } from "./space-sources.js";
@@ -130,32 +131,42 @@ describe("a repository space's Fold project", () => {
   });
 });
 
+// Frank, 2026-11-20: searched only when named unless a project switches it to
+// automatic, as a rule in search: attaching writes no setting anywhere.
 describe("attaching a repository space", () => {
-  it("searches it only when named in each project a link makes new, and leaves an existing link's setting alone", () => {
+  function settingsOf(id: string): unknown[] {
+    return getPlayerOneDb().prepare("SELECT project_id FROM project_knowledge_settings WHERE item_id = ?").all(id);
+  }
+
+  it("is searched only when named in each project it joins, with no setting written, until a project switches it", () => {
     const id = repositorySpace();
     const one = createProject({ name: "One" });
     const two = createProject({ name: "Two" });
     setProjectMemoryAccess({ projectId: one.id, memoryId: id, linkPolicy: "manage" });
-    expect(readNamedOnlyItemIds(one.id, "memory").has(id)).toBe(true);
-
-    // The operator switched One to automatic; adding Two does not set it back.
-    getPlayerOneDb().prepare("DELETE FROM project_knowledge_settings WHERE project_id = ?").run(one.id);
     setMemorySpaceProjects({ memoryId: id, projectIds: [one.id, two.id] });
-    expect(readNamedOnlyItemIds(one.id, "memory").has(id)).toBe(false);
-    expect(readNamedOnlyItemIds(two.id, "memory").has(id)).toBe(true);
+    expect(readNamedOnlyMemoryIds(one.id).has(id)).toBe(true);
+    expect(readNamedOnlyMemoryIds(two.id).has(id)).toBe(true);
+    expect(settingsOf(id)).toEqual([]);
+
+    setKnowledgeSetting({ projectId: one.id, itemType: "memory", itemId: id, searchMode: "auto" });
+    expect(readNamedOnlyMemoryIds(one.id).has(id)).toBe(false);
+    expect(readNamedOnlyMemoryIds(two.id).has(id)).toBe(true);
   });
 
-  it("in every project, is named on every project at the top of the tree, which the projects below follow", () => {
+  it("in every project, is searched only when named in a top-level project made after the attach, and automatic where one says so", () => {
     const id = repositorySpace();
     const parent = createProject({ name: "Parent" });
-    const child = createProject({ name: "Child", parentId: parent.id });
     setGlobalMemoryAccess({ memoryId: id, enabled: true, linkPolicy: "use" });
-    expect(readNamedOnlyItemIds(parent.id, "memory").has(id)).toBe(true);
-    expect(readNamedOnlyItemIds(child.id, "memory").has(id)).toBe(true);
-    const stored = getPlayerOneDb()
-      .prepare("SELECT project_id FROM project_knowledge_settings WHERE item_id = ?")
-      .all(id) as Array<{ project_id: string }>;
-    expect(stored.map((row) => row.project_id)).not.toContain(child.id);
+    const child = createProject({ name: "Child", parentId: parent.id });
+    const later = createProject({ name: "Made after the attach" });
+    for (const project of [parent, child, later]) {
+      expect(readNamedOnlyMemoryIds(project.id).has(id)).toBe(true);
+    }
+    expect(settingsOf(id)).toEqual([]);
+
+    setKnowledgeSetting({ projectId: later.id, itemType: "memory", itemId: id, searchMode: "auto" });
+    expect(readNamedOnlyMemoryIds(later.id).has(id)).toBe(false);
+    expect(readNamedOnlyMemoryIds(parent.id).has(id)).toBe(true);
   });
 
   it("takes manage, where a plain Fold Community project from the same account is capped at use", () => {
@@ -173,7 +184,7 @@ describe("attaching a repository space", () => {
     expect(
       refusalCode(() => setProjectMemoryAccess({ projectId: project.id, memoryId: plain, linkPolicy: "manage" })),
     ).toBe("memory_takes_no_saves");
-    expect(readNamedOnlyItemIds(project.id, "memory").has(plain)).toBe(false);
+    expect(readNamedOnlyMemoryIds(project.id).has(plain)).toBe(false);
   });
 });
 

@@ -10,7 +10,10 @@
  * A Fold Community project its account lists with a git repository is a
  * repository space (section 10, "Three kinds"): the connect reads that from
  * the listing and records the repository, so the agent tool and the pages,
- * which all connect through here, make the same kind of the same project.
+ * which all connect through here, make the same kind of the same project. A
+ * listing that does not say, because it failed or does not name the project,
+ * refuses the connect and writes nothing (Frank, 2026-11-20), since a
+ * repository connected as a plain project would join every search.
  */
 
 import { getSource, listSources } from "../../context-sources/service.js";
@@ -18,6 +21,7 @@ import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { manageRefusal } from "../../memory-space-registry/access-cap.js";
 import { everyProjectWriteRefusal, memorySpaceProjects } from "../../memory-space-registry/attach.js";
+import { quotedInput } from "../../memory-space-registry/refusal.js";
 import { listConnectedMemorySpaces } from "../../memory-space-registry/registry.js";
 import {
   deleteStoredMemorySpace,
@@ -44,7 +48,7 @@ import { applyMemoryKnowledgeSetting, knowledgeSettingOf } from "./memory-settin
 import { listAccountServerSpaces } from "./open.js";
 import type { StoredMemoryAccount } from "./store.js";
 import { connectRefusal, sourcesReachingSpace } from "./twins.js";
-import { requireAddableProvider, requireStoredMemoryAccount } from "./views.js";
+import { hostOf, requireAddableProvider, requireStoredMemoryAccount } from "./views.js";
 
 const log = createSubsystemLogger("memory-accounts");
 
@@ -64,13 +68,38 @@ export type ConnectMemoryInput = {
   confirmGlobalWrite?: unknown;
 };
 
-/** The space as its provider lists it now. A listing that fails leaves it
- *  unsaid: the connect's own probe of the space then refuses with the
- *  provider's reason, and a repository space it could not read connects as a
- *  plain one until it is connected again. */
-async function listedSpace(account: StoredMemoryAccount, space: string): Promise<AccountSpace | undefined> {
-  const listed = await listAccountServerSpaces(account.id, account).catch(() => []);
-  return listed.find((entry) => entry.id.toLowerCase() === space.toLowerCase());
+/** The space as its provider lists it now, or that the listing did not answer. */
+async function listedSpace(
+  account: StoredMemoryAccount,
+  space: string,
+): Promise<{ answered: true; space: AccountSpace | undefined } | { answered: false }> {
+  try {
+    const listed = await listAccountServerSpaces(account.id, account);
+    return { answered: true, space: listed.find((entry) => entry.id.toLowerCase() === space.toLowerCase()) };
+  } catch {
+    return { answered: false };
+  }
+}
+
+/**
+ * The refusal when a provider whose listing says which spaces index a git
+ * repository did not list this one: the kind to make is unknown. A provider
+ * that names no repositories connects without its listing, and the source's
+ * own probe of the space refuses with the provider's reason.
+ */
+function repositoryUnsaid(
+  provider: { name: string; spaces: { noun: { many: string } } },
+  account: StoredMemoryAccount,
+  space: string,
+  answered: boolean,
+): FoldSourcesError {
+  const asked = `Arc asked ${provider.name} at ${hostOf(account.url)} for the ${provider.spaces.noun.many} this account reaches, to tell whether ${quotedInput(space)} indexes a git repository`;
+  return new FoldSourcesError(
+    "memory_space_kind_unread",
+    answered
+      ? `${asked}, and the list does not name it, so nothing was connected. Check its id with memory_accounts action=spaces, or try again in a minute.`
+      : `${asked}, and the list did not come back, so nothing was connected. Try again in a minute.`,
+  );
 }
 
 /** What the account holds on the space, where its provider's listing says. */
@@ -216,9 +245,13 @@ async function connectChecks(input: ConnectMemoryInput) {
     throw everyProjectRefused;
   }
   const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : (typed?.title ?? space);
-  const listed = await listedSpace(account, space);
+  const listing = await listedSpace(account, space);
+  const listed = listing.answered ? listing.space : undefined;
+  if (!listed && provider.spaces.namesRepositories) {
+    throw repositoryUnsaid(provider, account, space, listing.answered);
+  }
   const held = spaceHeld(account, listed);
-  // A row already a repository space stays one when the listing says nothing now.
+  // A row already a repository space stays one when the listing gives no facts that read now.
   const repository = listed?.repository ?? typed?.repository;
   // The provider's access refuses this, not Player One's: the cap says which layer and what would change it.
   const wantsManage =

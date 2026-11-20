@@ -101,6 +101,9 @@ export type SpacesPart = {
   noun: { one: string; many: string };
   /** Its listing says the level held or who pays, so connecting a space reads it. */
   reportsHeld: boolean;
+  /** Its listing says which spaces index a git repository (`AccountSpace.repository`), so a connect
+   *  must read the space there to know the kind it makes. */
+  namesRepositories: boolean;
   /** Every space the account's key reaches, with the level held and who pays.
    *  Also how adding an account proves its address and key together: a
    *  refusal throws, saying what the provider answered. A provider that can

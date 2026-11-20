@@ -9,10 +9,29 @@
  * answers (`space-fit.runtime.ts`), else by the words query and description
  * share, counted on Unicode letters and digits so it holds in every script
  * that separates words, and by character trigrams for those that do not.
+ *
+ * Fits are compared a tenth at a time, and within the same tenth the
+ * instance's own spaces come first (Frank, 2026-11-20), so a connected space
+ * whose description is padded with common words cannot push the instance's
+ * own out of the fan-out by scoring a little higher on them.
  */
 
 /** One space a search may ask, as its card describes it. */
-export type FitCandidate = { sourceId: string; title: string; description: string };
+export type FitCandidate = {
+  sourceId: string;
+  title: string;
+  description: string;
+  /** One of the instance's own spaces, which ranks above a connected space of equal fit. */
+  own?: boolean;
+};
+
+/** How finely fits are told apart: two fits in the same tenth are equal. */
+export const FIT_BANDS = 10;
+
+function bandOf(score: number): number {
+  // The small lift keeps a fit of exactly 0.3 in the 0.3 band despite floating point.
+  return Math.floor(score * FIT_BANDS + 1e-9);
+}
 
 /** What a candidate is matched on: its title and what it holds. */
 export function fitText(candidate: FitCandidate): string {
@@ -68,10 +87,19 @@ export function lexicalFit(query: string, candidates: readonly FitCandidate[]): 
   });
 }
 
-/** The candidates' source ids, best fit first; equal fits keep their order (registry order). */
+/**
+ * The candidates' source ids, best fit first: by band, then the instance's own
+ * before connected ones, then by the exact fit, then in registry order.
+ */
 export function orderByFit(candidates: readonly FitCandidate[], scores: readonly number[]): string[] {
   return candidates
-    .map((candidate, index) => ({ id: candidate.sourceId, score: scores[index] ?? 0, index }))
-    .toSorted((left, right) => right.score - left.score || left.index - right.index)
+    .map((candidate, index) => {
+      const score = scores[index] ?? 0;
+      return { id: candidate.sourceId, score, band: bandOf(score), own: candidate.own === true ? 1 : 0, index };
+    })
+    .toSorted(
+      (left, right) =>
+        right.band - left.band || right.own - left.own || right.score - left.score || left.index - right.index,
+    )
     .map((entry) => entry.id);
 }

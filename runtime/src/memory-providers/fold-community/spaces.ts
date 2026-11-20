@@ -14,6 +14,7 @@ import type { SpacesPart } from "../types.js";
 export const foldCommunitySpaces: SpacesPart = {
   noun: { one: "project", many: "projects" },
   reportsHeld: false,
+  namesRepositories: true,
   async list(account) {
     try {
       const { projects } = await account.key((credential) => new FoldClient(account.url, credential).listProjects());

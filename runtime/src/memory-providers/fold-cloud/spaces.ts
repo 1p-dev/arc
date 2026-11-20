@@ -34,6 +34,7 @@ export function accountSpaceOf(space: FoldSpacesListedSpace): AccountSpace {
 export const foldCloudSpaces: SpacesPart = {
   noun: { one: "space", many: "spaces" },
   reportsHeld: true,
+  namesRepositories: false,
   async list(account, options = {}) {
     // Only the listing's own failures are read as Fold's answer; the Vault's pass through as they are.
     const spaces = await account.key(async (credential) => {

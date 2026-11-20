@@ -31,12 +31,28 @@ export type KnowledgeSetting = {
   inheritedAccess: "use" | "none" | null;
   /**
    * `named`: the item stays connected and reachable, but `context_search`
-   * searches it only when a call names it in `sources`. Null or absent: it is
-   * searched automatically, as every connection always was. Search only;
-   * access and saves are unchanged.
+   * searches it only when a call names it in `sources`. `auto`: searched
+   * automatically, said outright, which an item searched only when named
+   * until a project switches it (a repository space) needs. Null or absent:
+   * the item's default (`readNamedOnlyItemIds`). Search only; access and saves
+   * are unchanged.
    */
-  searchMode?: "named" | null;
+  searchMode?: KnowledgeSearchMode | null;
 };
+
+/** How a project's searches use an item, as a setting stores it. */
+export type KnowledgeSearchMode = "named" | "auto";
+
+/** A stored or carried search mode, read strictly: anything else is no setting. */
+export function knowledgeSearchModeOf(value: unknown): KnowledgeSearchMode | null {
+  return value === "named" || value === "auto" ? value : null;
+}
+
+/** A search mode as a snapshot, backup or import carries it: the field only when there is one. */
+export function searchModeCarried(value: unknown): { searchMode?: KnowledgeSearchMode } {
+  const searchMode = knowledgeSearchModeOf(value);
+  return searchMode ? { searchMode } : {};
+}
 
 /** One level of the tree, as the rule reads it. */
 export type KnowledgeLevel = {

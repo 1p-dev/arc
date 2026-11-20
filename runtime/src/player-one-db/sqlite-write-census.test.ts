@@ -498,7 +498,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "player-one-db/project-parents-schema.ts": {
     store: "1p.db",
     route: "sync",
-    note: "schema step for project parents: adds projects.parent_id with its index and creates project_knowledge_settings, once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+    note: "schema step for project parents: adds projects.parent_id with its index and creates project_knowledge_settings, and rebuilds once, in one BEGIN IMMEDIATE, a settings table whose search_mode CHECK allows only named, from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
   "player-one-db/agent-profiles-schema.ts": {
     store: "1p.db",

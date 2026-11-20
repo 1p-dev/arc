@@ -20,6 +20,7 @@ import {
   projectEntityTypesWithPresenceCheck,
 } from "./entity-presence.js";
 import { emitProjectsChanged } from "./events.js";
+import { searchModeCarried } from "./knowledge-inheritance-rule.js";
 import { resolveInheritedAccess } from "./knowledge-inheritance.js";
 import { parseKnowledgeItemId, parseKnowledgeItemType } from "./knowledge-item-ref.js";
 import {
@@ -1909,7 +1910,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
         sourceItemId: setting.itemId,
         passOn: setting.passOn,
         inheritedAccess: setting.inheritedAccess,
-        ...(setting.searchMode === "named" ? { searchMode: "named" as const } : {}),
+        ...searchModeCarried(setting.searchMode),
       })),
     };
   } catch (error) {
@@ -2111,7 +2112,7 @@ function presentKnowledgeSettings(requested: NonNullable<ProjectGraphApplyInput[
       passOn: setting.passOn !== false,
       inheritedAccess:
         setting.inheritedAccess === "use" || setting.inheritedAccess === "none" ? setting.inheritedAccess : null,
-      ...(setting.searchMode === "named" ? { searchMode: "named" as const } : {}),
+      ...searchModeCarried(setting.searchMode),
       updatedAt: now,
     });
   }
@@ -2532,7 +2533,7 @@ function restorableKnowledgeSettings(
       itemId: parseKnowledgeItemId(row.itemId),
       passOn: row.passOn,
       inheritedAccess: row.inheritedAccess,
-      ...(row.searchMode === "named" ? { searchMode: "named" as const } : {}),
+      ...searchModeCarried(row.searchMode),
       updatedAt: nonEmpty(row.updatedAt, "project_knowledge_setting_updated_at_required"),
     };
   });

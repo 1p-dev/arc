@@ -91,3 +91,47 @@ describe("the words fit", () => {
     expect(orderByFit(candidates, [0, 0, 0])).toEqual(candidates.map((candidate) => candidate.sourceId));
   });
 });
+
+// Frank, 2026-11-20: with no source named, the instance's own spaces rank
+// above connected ones of equal fit, so a connected space's description padded
+// with common words cannot push them out of the fan-out.
+describe("the instance's own spaces among equal fits", () => {
+  function padded(count: number): FitCandidate[] {
+    return Array.from({ length: count }, (_, index) => ({
+      sourceId: `fold:remote${index}`,
+      title: `remote ${index}`,
+      description: "What how and the for is of: notes about what, how and why, for the team.",
+    }));
+  }
+  const own: FitCandidate = {
+    sourceId: "fold:launches",
+    title: "Launches",
+    description: "Launch plans and dates.",
+    own: true,
+  };
+
+  it("puts an own space before connected ones that fit a little better, in the same tenth", () => {
+    const candidates = [...padded(11), own];
+    const scores = [...candidates.slice(0, 11).map(() => 0.58), 0.52];
+    expect(orderByFit(candidates, scores)[0]).toBe("fold:launches");
+  });
+
+  it("still puts a connected space first when it fits a tenth better", () => {
+    const candidates = [{ ...own }, ...padded(1)];
+    expect(orderByFit(candidates, [0.52, 0.75])).toEqual(["fold:remote0", "fold:launches"]);
+  });
+
+  it("keeps an own space in the fan-out against more padded connected spaces than it holds", async () => {
+    const candidates = [...padded(MAX_SEARCH_SOURCES + 4), own];
+    const at = (cosine: number) => [cosine, Math.sqrt(1 - cosine * cosine)];
+    const deps: SpaceFitDeps = {
+      open: async () => embedder,
+      embedQuery: async () => [1, 0],
+      embedDocuments: async (_result, texts) =>
+        texts.map((text) => (text.startsWith("Launches") ? at(0.52) : at(0.58))),
+      now: () => 0,
+    };
+    const order = await orderSpacesByFit("when is the launch", candidates, deps);
+    expect(order.slice(0, MAX_SEARCH_SOURCES)).toContain("fold:launches");
+  });
+});

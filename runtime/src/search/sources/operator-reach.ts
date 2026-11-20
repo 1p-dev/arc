@@ -4,7 +4,9 @@
  * Fold sources too (code and document indexes). A connected space waiting to
  * be connected again is not live and is never searched; a space on an account
  * set to "only when you pick it" is searched only when a call names it, which
- * the policy's `withoutUnpicked` decides as for every caller.
+ * the policy's `withoutUnpicked` decides as for every caller. A repository
+ * space is searched only when named too: the operator's door has no project
+ * to switch it to automatic (`memory-space-registry/repository-search.ts`).
  *
  * The MCP server's `memory_search` and the Memories page's Search tab read it
  * through the `operator` caller policy (`policy.ts`).
@@ -13,6 +15,7 @@
 import type { ContextSource } from "../../context-sources/service.js";
 import { memorySpaceCard, type MemorySpaceCard } from "../../memory-space-registry/card.js";
 import { listMemorySpaces } from "../../memory-space-registry/registry.js";
+import { namedByDefaultMemoryIds } from "../../memory-space-registry/repository-search.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
 import { foldSourceSlug } from "../context-search-providers.js";
 
@@ -32,6 +35,10 @@ export type OperatorCandidate = {
   card?: MemorySpaceCard;
   title: string;
   description: string;
+  /** One of the instance's own spaces, which ranks above a connected one of equal fit (`space-fit.ts`). */
+  own?: true;
+  /** Searched only when a call names it: a repository space. */
+  namedOnly?: true;
 };
 
 /** Every source the operator may search for these kinds, memory spaces first, in registry order. */
@@ -45,13 +52,22 @@ export function operatorCandidates(
   const { sourceOf, spaceOf } = memorySpaceSources(spaces, [...registered]);
   const candidates: OperatorCandidate[] = [];
   if (kinds.includes("memory")) {
+    const namedByDefault = namedByDefaultMemoryIds();
     for (const space of spaces) {
       const sourceId = sourceOf.get(space.id);
       if (!sourceId) {
         continue;
       }
       const card = memorySpaceCard(space);
-      candidates.push({ sourceId, kind: "memory", card, title: card.title, description: card.description });
+      candidates.push({
+        sourceId,
+        kind: "memory",
+        card,
+        title: card.title,
+        description: card.description,
+        ...(space.kind === "instance" ? { own: true as const } : {}),
+        ...(namedByDefault.has(space.id) ? { namedOnly: true as const } : {}),
+      });
     }
   }
   if (kinds.includes("code") && !options.instanceOnly) {

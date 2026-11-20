@@ -44,7 +44,12 @@ vi.mock("../../runtime/src/gateway/loopback/subagent-backend.js", () => ({
 }));
 
 import { upsertSource } from "../../runtime/src/context-sources/service.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
+import { saveConnectedMemorySpace } from "../../runtime/src/memory-space-registry/store.js";
+import {
+  closePlayerOneDb,
+  getPlayerOneDb,
+  setPlayerOneDbPathForTests,
+} from "../../runtime/src/player-one-db/database.js";
 import {
   closeOrchestrationDb as closeDb,
   getOrchestrationDb as getDb,
@@ -65,6 +70,7 @@ import { MCP_TOOLS } from "../../runtime/src/mcp-server/tools/index.js";
 const RESEARCH_PROJECT_ID = "0b6f0c1e-5d52-4f7a-9d1c-1f1f5a0e7a01";
 const OPS_PROJECT_ID = "0b6f0c1e-5d52-4f7a-9d1c-1f1f5a0e7a02";
 const STRAY_PROJECT_ID = "0b6f0c1e-5d52-4f7a-9d1c-1f1f5a0e7a03";
+const REPO_PROJECT_ID = "0b6f0c1e-5d52-4f7a-9d1c-1f1f5a0e7a04";
 
 const PUBLIC_HOST = "arc.example.com";
 
@@ -381,6 +387,40 @@ describe("memory_search", () => {
     // Twelve spaces, eight searched: the pricing space is among them though its slug sorts after ten others.
     expect(searchedProjects).toHaveLength(8);
     expect(searchedProjects).toContain(RESEARCH_PROJECT_ID);
+  });
+
+  // Frank, 2026-11-20: a repository space is searched only when named unless a
+  // project switches it, and the operator's door has no project to do so.
+  it("searches a repository space only when a call names it, and lists it as waiting to be named", async () => {
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO memory_accounts (id, provider, name, url, place, confirmed_at, created_at, updated_at)
+         VALUES ('fold-community:1', 'fold-community', 'Our Fold', 'https://fold.example.com', 'automatic', 1, 1, 1)`,
+      )
+      .run();
+    upsertSource({
+      id: "manual-fold:arc",
+      type: "fold",
+      name: "arc",
+      config: { slug: "arc", projectId: REPO_PROJECT_ID },
+    });
+    saveConnectedMemorySpace({
+      provider: "fold-community",
+      spaceId: REPO_PROJECT_ID,
+      title: "Arc",
+      account: "fold-community:1",
+      indexSource: "manual-fold:arc",
+      repository: { owner: "example-org", repo: "arc", branch: "main" },
+    });
+    const ref = `fold-community://fold.example.com/${REPO_PROJECT_ID}`;
+
+    const plain = await run(harness(), "memory_search", { query: "how do we deploy" });
+    expect(searchedProjects.toSorted()).toEqual([OPS_PROJECT_ID, RESEARCH_PROJECT_ID].toSorted());
+    expect(plain.text).toContain(`${ref} (searched only when named`);
+
+    searchedProjects = [];
+    await run(harness(), "memory_search", { query: "how do we deploy", sources: [ref] });
+    expect(searchedProjects).toEqual([REPO_PROJECT_ID]);
   });
 
   it("refuses a named space that has no search index, with the step, rather than reading it as empty", async () => {

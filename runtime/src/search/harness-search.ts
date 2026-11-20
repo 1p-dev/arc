@@ -198,7 +198,10 @@ async function runOperatorSearch(
   const order =
     named || !query
       ? undefined
-      : await orderSpacesByFit(query, operatorCandidates(kinds, registered, { instanceOnly }));
+      : await orderSpacesByFit(
+          query,
+          operatorCandidates(kinds, registered, { instanceOnly }).filter((candidate) => !candidate.namedOnly),
+        );
   const callerPolicy: ContextSearchCallerPolicy = {
     kind: "operator",
     kinds,

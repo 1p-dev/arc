@@ -157,14 +157,17 @@ export function resolvePolicySources(
     }
     dynamicSourceIds = [callerPolicy.sourceId];
   } else if (callerPolicy.kind === "operator") {
-    const reach = operatorCandidates(callerPolicy.kinds, registeredSources, {
+    const candidates = operatorCandidates(callerPolicy.kinds, registeredSources, {
       instanceOnly: callerPolicy.instanceOnly === true,
-    }).map((candidate) => candidate.sourceId);
+    });
+    const reach = candidates.map((candidate) => candidate.sourceId);
     const reachable = new Set(reach);
+    // A repository space waits for a call to name it, and is listed as such.
+    const namedOnly = new Set(candidates.flatMap((candidate) => (candidate.namedOnly ? [candidate.sourceId] : [])));
     // The spaces whose descriptions fit the query best first, then the rest in registry order.
     const order = (callerPolicy.order ?? []).filter((id) => reachable.has(id));
-    const automatic = [...new Set([...order, ...reach])];
-    dynamicSourceIds = automatic;
+    dynamicSourceIds = [...new Set([...order, ...reach])].filter((id) => !namedOnly.has(id));
+    namedOnlySourceIds = named ? [] : [...namedOnly];
     if (named) {
       dynamicSourceIds = named.filter((id) => reachable.has(id));
       ignoredSourceIds = named.filter((id) => !reachable.has(id));

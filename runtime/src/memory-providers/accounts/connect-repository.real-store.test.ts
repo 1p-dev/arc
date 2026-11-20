@@ -7,7 +7,9 @@
  * on the same account does not; a plain Fold source already reaching the
  * project refuses it with the step that clears it, both ways; the save route
  * names it under its repository's save system only where it is attached with
- * manage; and disconnecting it deletes nothing at Fold. Through the real
+ * manage; disconnecting it deletes nothing at Fold; and a connect whose
+ * listing does not say whether the project is a repository is refused with
+ * nothing written. Through the real
  * stores; only the network, the vault and the agent's sandbox check are
  * stood in for.
  */
@@ -19,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const REPO_PROJECT = "5f0c2a9e-3b1d-4c7a-9e2f-8a6b4d1c0e7f";
 const PLAIN_PROJECT = "0b9c6a51-1f0e-4f0a-9d7e-2c1f9e8b7a6d";
-const fold = vi.hoisted(() => ({ deleted: [] as string[] }));
+const fold = vi.hoisted(() => ({ deleted: [] as string[], listFails: false }));
 
 vi.mock("../../knowledge/fold-source-credentials.js", () => ({
   linkFoldSourceCredential: async () => ({ grantCreated: true }),
@@ -54,6 +56,9 @@ vi.mock("../../knowledge/fold-client.js", async (importOriginal) => {
         return projects.find((project) => project.id === ref.toLowerCase()) ?? projects[0];
       }
       async listProjects() {
+        if (fold.listFails) {
+          throw new Error("connection reset");
+        }
         return { projects, total: projects.length };
       }
       async deleteProject(id: string) {
@@ -72,10 +77,11 @@ const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
   await import("../../player-one-db/orchestration-store.js");
 const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../../player-one-db/database.js");
 const { createProject } = await import("../../projects/store.js");
-const { ensureContextSourceStoreReady, getSource } = await import("../../context-sources/service.js");
+const { ensureContextSourceStoreReady, getSource, listSources } = await import("../../context-sources/service.js");
 const { getFoldSourcesService } = await import("../../knowledge/fold-sources/default-service.js");
 const { listStoredMemorySpaces } = await import("../../memory-space-registry/store.js");
-const { readNamedOnlyItemIds } = await import("../../projects/knowledge-inheritance.js");
+const { readNamedOnlyMemoryIds } = await import("../../memory-space-registry/repository-search.js");
+const { exportKnowledgeSettings } = await import("../../projects/knowledge-settings.js");
 const { saveRoute } = await import("../../memory-save/route.js");
 const { saveStoredMemoryAccount } = await import("./store.js");
 const { connectMemory, disconnectMemory, updateMemoryConnection } = await import("./memories.js");
@@ -89,6 +95,7 @@ let scratch = "";
 
 beforeEach(() => {
   fold.deleted = [];
+  fold.listFails = false;
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "memory-connect-repository-"));
   setOrchestrationDbPathForTests(path.join(scratch, "orchestration.db"));
   setPlayerOneDbPathForTests(path.join(scratch, "1p.db"));
@@ -139,17 +146,21 @@ describe("linking a Fold Community project that indexes a repository", () => {
     ]);
   });
 
-  it("is searched only when named in each project it joins, until the operator switches one, which a change of places keeps", async () => {
+  it("is searched only when named in each project it joins, until the operator switches one, stored as automatic outright", async () => {
     const one = createProject({ name: "One" });
     const two = createProject({ name: "Two" });
     const { id } = await communityAccount();
     const memory = await connectMemory({ account: id, space: REPO_PROJECT, projects: [one.id] });
-    expect(readNamedOnlyItemIds(one.id, "memory").has(memory.id)).toBe(true);
+    expect(readNamedOnlyMemoryIds(one.id).has(memory.id)).toBe(true);
+    expect(exportKnowledgeSettings()).toEqual([]);
 
     await updateMemoryConnection({ source: memory.id, project: one.id, searchMode: "auto" });
     await updateMemoryConnection({ source: memory.id, projects: [one.id, two.id] });
-    expect(readNamedOnlyItemIds(one.id, "memory").has(memory.id)).toBe(false);
-    expect(readNamedOnlyItemIds(two.id, "memory").has(memory.id)).toBe(true);
+    expect(exportKnowledgeSettings()).toEqual([
+      expect.objectContaining({ projectId: one.id, itemId: memory.id, searchMode: "auto" }),
+    ]);
+    expect(readNamedOnlyMemoryIds(one.id).has(memory.id)).toBe(false);
+    expect(readNamedOnlyMemoryIds(two.id).has(memory.id)).toBe(true);
   });
 
   it("takes use and update, which a plain project on the same account is refused, naming the code", async () => {
@@ -161,6 +172,50 @@ describe("linking a Fold Community project that indexes a repository", () => {
       await codeOf(connectMemory({ account: id, space: PLAIN_PROJECT, projects: [project.id], access: "update" })),
     ).toBe("memory_takes_no_saves");
     expect(listStoredMemorySpaces().map((space) => space.kind)).toEqual(["repository"]);
+  });
+});
+
+// Frank, 2026-11-20: a connect whose account's listing fails to say whether
+// the project is a repository refuses, rather than connecting a repository as
+// a plain project searched in every search.
+describe("a connect whose listing does not say whether the project is a repository", () => {
+  async function refusalOf(work: Promise<unknown>): Promise<{ code?: string; message?: string }> {
+    try {
+      await work;
+    } catch (error) {
+      return error as { code?: string; message?: string };
+    }
+    throw new Error("the connect was not refused");
+  }
+
+  it("is refused when the list does not come back, saying to try again in a minute, and writes nothing", async () => {
+    const project = createProject({ name: "Arc work" });
+    const { id } = await communityAccount();
+    const sourcesBefore = listSources().map((source) => source.id);
+    fold.listFails = true;
+    const refusal = await refusalOf(connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id] }));
+    expect(refusal.code).toBe("memory_space_kind_unread");
+    expect(refusal.message).toContain("fold.example.com");
+    expect(refusal.message).toContain(REPO_PROJECT);
+    expect(refusal.message).toMatch(/nothing was connected\. Try again in a minute\.$/);
+    expect(listStoredMemorySpaces()).toEqual([]);
+    expect(listSources().map((source) => source.id)).toEqual(sourcesBefore);
+    expect(exportKnowledgeSettings()).toEqual([]);
+
+    fold.listFails = false;
+    expect(await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id] })).toMatchObject({
+      kind: "repository",
+    });
+  });
+
+  it("is refused when the list does not name the project, with the step that finds its id", async () => {
+    const project = createProject({ name: "Arc work" });
+    const { id } = await communityAccount();
+    const unlisted = "9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a";
+    const refusal = await refusalOf(connectMemory({ account: id, space: unlisted, projects: [project.id] }));
+    expect(refusal.code).toBe("memory_space_kind_unread");
+    expect(refusal.message).toContain("memory_accounts action=spaces");
+    expect(listStoredMemorySpaces()).toEqual([]);
   });
 });
 

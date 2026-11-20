@@ -1,4 +1,5 @@
 import { getTaggedLogger } from "../logging/tagged-log.js";
+import { searchModeCarried } from "../projects/knowledge-inheritance-rule.js";
 import type { ProjectGraphApplyKnowledgeSetting, ProjectGraphDroppedKnowledgeSetting } from "../projects/types.js";
 import type { ManifestKnowledgeSetting } from "./manifest.js";
 import type { ImportPlan } from "./planner.js";
@@ -69,7 +70,7 @@ export function mapImportedKnowledgeSettings(
       targetItemId,
       passOn: setting.passOn,
       inheritedAccess: setting.inheritedAccess,
-      ...(setting.searchMode === "named" ? { searchMode: "named" as const } : {}),
+      ...searchModeCarried(setting.searchMode),
     });
   }
   return { settings: mapped, dropped };
