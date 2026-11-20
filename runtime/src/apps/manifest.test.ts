@@ -40,6 +40,11 @@ describe("app.json manifest", () => {
     expect(problems({ ...good, places: ["page", "page"] }).join("\n")).toContain("listed twice");
   });
 
+  it("takes a Window as a place: the app on its own URL in a separate browser window", () => {
+    expect(parseAppManifest({ ...good, places: ["window"] }, "pulse").ok).toBe(true);
+    expect(parseAppManifest({ ...good, places: ["page", "panel", "tile", "window"] }, "pulse").ok).toBe(true);
+  });
+
   it("refuses a method off the allow-list, naming the nearest one; an admin method never passes", () => {
     expect(problems({ ...good, methods: ["journal.qeury"] }).join("\n")).toContain('did you mean "journal.query"');
     for (const method of ["sessions.steer", "chat.send", "config.set", "ui.prefs.set"]) {

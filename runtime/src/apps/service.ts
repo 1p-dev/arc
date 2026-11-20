@@ -18,7 +18,7 @@ import {
   type PlaceResult,
 } from "./placements.js";
 import { getApp, listApps } from "./registry.js";
-import { APP_PLACES, appRefKey, type AppEntry, type AppPlace, type AppRef } from "./types.js";
+import { APP_PLACES, appRefKey, emptyPlaceLists, type AppEntry, type AppPlace, type AppRef } from "./types.js";
 import { addApp, copyApp, removeAppFolder, type AppWriteFailure, type RemovePlan } from "./write.js";
 
 export type PlacedApp = { ref: AppRef; key: string; title: string; missing: boolean; problems?: string[] };
@@ -52,7 +52,7 @@ export function createAppsService(
   const db = deps.db ?? (() => getPlayerOneDb());
 
   async function view(stored: AppPlacements): Promise<PlacementsView> {
-    const out = { page: [], panel: [], tile: [] } as PlacementsView;
+    const out: PlacementsView = emptyPlaceLists<PlacedApp>();
     for (const place of APP_PLACES) {
       for (const ref of stored[place]) {
         const entry = await getApp(ref, roots).catch(() => null);

@@ -60,7 +60,7 @@ describe("app placements", () => {
 
   it("reads a stored value forgivingly: garbage is nothing placed, bad lines and repeats are dropped", () => {
     for (const garbage of [null, "x", 3, [], { page: "nope" }]) {
-      expect(parseAppPlacements(garbage)).toEqual({ v: 1, page: [], panel: [], tile: [] });
+      expect(parseAppPlacements(garbage)).toEqual({ v: 1, page: [], panel: [], tile: [], window: [] });
     }
     const stored = {
       v: 1,
@@ -71,6 +71,13 @@ describe("app placements", () => {
     expect(read.page).toEqual([arc("a"), mine("b")]);
     expect(read.tile).toHaveLength(APP_PLACEMENTS_MAX);
     expect(read.panel).toEqual([]);
+  });
+
+  it("reads a value stored before Windows existed, and places a Window beside it", () => {
+    const before = parseAppPlacements({ v: 1, page: [arc("a")], panel: [], tile: [] });
+    expect(before.window).toEqual([]);
+    const after = placed(placeApp(before, { ref: arc("a"), place: "window" }));
+    expect(placesOf(after, arc("a"))).toEqual(["page", "window"]);
   });
 
   it("reads a ref only in one of its two shapes", () => {

@@ -1,6 +1,6 @@
 # Arc apps
 
-An Arc app is a small web app: a folder holding an `index.html` and an `app.json` manifest. The operator places it as a **Page** on the menu, a **Side panel** offered in the tabs' add menu beside a chat, or a **Dashboard** tile. "Arc app" keeps these apart from hosting's managed apps (`host-app`, see [hosting](hosting.md)).
+An Arc app is a small web app: a folder holding an `index.html` and an `app.json` manifest. The operator places it as a **Page** on the menu, a **Side panel** offered in the tabs' add menu beside a chat, a **Dashboard** tile, or a **Window**: the app on its own URL in a separate browser window the operator can drag to any screen, staying live there (Frank, 20 Nov 2026). Serving that URL and the bridge outside the chat page are part 2. "Arc app" keeps these apart from hosting's managed apps (`host-app`, see [hosting](hosting.md)).
 
 This page covers part 1 of panels phase 4: the registry, the manifest, the allow-list, placements, the `apps.*` methods and the `apps` tool. Serving an app in a sandboxed frame and its bridge (part 2), and the pages that show apps (part 3), build on the contract at the end. Code: `runtime/src/apps/`. The agent's guide is the `ui-apps` skill.
 
@@ -17,7 +17,7 @@ A name never becomes a path by itself (`folders.ts`). It must match `^[a-z][a-z0
 
 ## The manifest
 
-`app.json` fields: `name` (equal to the folder's name), `title` (80 characters), `description` (one line, 280), `places` (a non-empty set of `page`, `panel`, `tile`), `methods` (each on the allow-list; may be empty), and optional `version` (32) and `icon` (a name from the chat catalogue's `ICONS`, never a path). An unknown key is refused with the nearest field as a hint. A method later dropped from the allow-list makes the app read as invalid; it is never trimmed silently. The checker is hand-written, as bundled recipes' is, because its answer is a list of readable problems.
+`app.json` fields: `name` (equal to the folder's name), `title` (80 characters), `description` (one line, 280), `places` (a non-empty set of `page`, `panel`, `tile`, `window`), `methods` (each on the allow-list; may be empty), and optional `version` (32) and `icon` (a name from the chat catalogue's `ICONS`, never a path). An unknown key is refused with the nearest field as a hint. A method later dropped from the allow-list makes the app read as invalid; it is never trimmed silently. The checker is hand-written, as bundled recipes' is, because its answer is a list of readable problems.
 
 ## The allow-list
 
@@ -43,7 +43,7 @@ Each entry's access must equal its method's scope in `method-scopes.ts`; `app-me
 
 ## Placements
 
-The operator's own layout, so it lives in `ui.prefs` under `apps.placements`, the store `panels.side` and the chat folders use: it follows them to every browser and the backup already carries the `ui_preferences` table. Shape: `{ v: 1, page: AppRef[], panel: AppRef[], tile: AppRef[] }`, each list ordered, without repeats and at most 20 long. Per operator, not per project.
+The operator's own layout, so it lives in `ui.prefs` under `apps.placements`, the store `panels.side` and the chat folders use: it follows them to every browser and the backup already carries the `ui_preferences` table. Shape: `{ v: 1, page: AppRef[], panel: AppRef[], tile: AppRef[], window: AppRef[] }`, one list per entry of `APP_PLACES`, each ordered, without repeats and at most 20 long. A value stored before a place existed reads that place as empty, so adding a place needs no migration. Per operator, not per project.
 
 `placements.ts` is the one writer, through `updateUiPref`; `ui.prefs.set` refuses the key. `place` refuses a place the manifest does not list, takes an optional `position` and an optional `replaces` (swap an app in where another stood: the version swap). A stored value that does not parse reads as nothing placed. A ref to an app that has gone is kept and answered `missing: true`, so restoring a project brings the line back.
 

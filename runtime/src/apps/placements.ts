@@ -1,6 +1,6 @@
 /**
- * Where the operator placed Arc apps: on the menu as Pages (`page`), in the tabs' add menu as Side panels (`panel`)
- * and on the Dashboard as tiles (`tile`). The operator's own layout, so it is kept in `ui.prefs` under
+ * Where the operator placed Arc apps: on the menu as Pages (`page`), in the tabs' add menu as Side panels (`panel`),
+ * on the Dashboard as tiles (`tile`) and as Windows of their own URL (`window`). The operator's own layout, so it is kept in `ui.prefs` under
  * `apps.placements`, the store `panels.side` and the chat folders use: it follows them to every browser and the
  * backup already carries it. Per operator, not per project: the menu and the Dashboard are global.
  *
@@ -16,16 +16,17 @@ import { getPlayerOneDb } from "../player-one-db/database.js";
 import { assertProjectId } from "../projects/store.js";
 import { readUiPrefs, updateUiPref } from "../ui-prefs/store.js";
 import { isAppName } from "./manifest.js";
-import { APP_PLACES, appRefKey, sameAppRef, type AppPlace, type AppRef } from "./types.js";
+import { APP_PLACES, appRefKey, emptyPlaceLists, sameAppRef, type AppPlace, type AppRef } from "./types.js";
 
 export const APP_PLACEMENTS_PREFS_KEY = "apps.placements";
 /** The most apps in one place. */
 export const APP_PLACEMENTS_MAX = 20;
 
-export type AppPlacements = { v: 1; page: AppRef[]; panel: AppRef[]; tile: AppRef[] };
+/** One ordered list per place. A stored value from before a place existed reads that place as empty. */
+export type AppPlacements = { v: 1 } & Record<AppPlace, AppRef[]>;
 
 /** Nothing placed. Never mutated: every change here makes a new value. */
-export const EMPTY_APP_PLACEMENTS: AppPlacements = { v: 1, page: [], panel: [], tile: [] };
+export const EMPTY_APP_PLACEMENTS: AppPlacements = { v: 1, ...emptyPlaceLists<AppRef>() };
 
 /** A ref from outside (a stored value, an RPC frame, a tool call), or null. */
 export function readAppRef(value: unknown): AppRef | null {
@@ -63,7 +64,7 @@ export function isAppPlace(value: unknown): value is AppPlace {
 /** The stored value, forgiving: bad lines dropped, duplicates dropped, each place capped. */
 export function parseAppPlacements(value: unknown): AppPlacements {
   const raw = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  const out: AppPlacements = { v: 1, page: [], panel: [], tile: [] };
+  const out: AppPlacements = { v: 1, ...emptyPlaceLists<AppRef>() };
   for (const place of APP_PLACES) {
     const list = Array.isArray(raw[place]) ? (raw[place] as unknown[]) : [];
     const seen = new Set<string>();

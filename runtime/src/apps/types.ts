@@ -1,6 +1,7 @@
 /**
  * Arc apps (private-repo/1p/plans/panels/ phase 4, part 1): a folder holding an `index.html` and an `app.json`
- * manifest, shown on the operator's menu as a Page, beside a chat as a Side panel tab, or on the Dashboard as a tile.
+ * manifest, shown on the operator's menu as a Page, beside a chat as a Side panel tab, on the Dashboard as a tile, or
+ * in a Window of its own.
  * "Arc app" keeps them apart from hosting's managed apps (`host-app`).
  *
  * Two sources: Arc's own starting points, shipped read-only in `runtime/assets/apps/`, and each project's `apps/`
@@ -11,9 +12,17 @@
 export const APP_SOURCES = ["arc", "project"] as const;
 export type AppSource = (typeof APP_SOURCES)[number];
 
-/** Where an app can be placed. The operator's words: Page, Side panel, Dashboard. */
-export const APP_PLACES = ["page", "panel", "tile"] as const;
+/**
+ * Where an app can be placed. The operator's words: Page, Side panel, Dashboard, Window (its own URL, opened in a
+ * separate browser window the operator can drag to any screen).
+ */
+export const APP_PLACES = ["page", "panel", "tile", "window"] as const;
 export type AppPlace = (typeof APP_PLACES)[number];
+
+/** One empty list per place, built from `APP_PLACES` so a new place needs no other edit. */
+export function emptyPlaceLists<T>(): Record<AppPlace, T[]> {
+  return Object.fromEntries(APP_PLACES.map((place) => [place, [] as T[]])) as Record<AppPlace, T[]>;
+}
 
 export type AppRef = { source: "arc"; name: string } | { source: "project"; projectId: string; name: string };
 

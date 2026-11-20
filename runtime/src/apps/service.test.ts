@@ -50,7 +50,7 @@ describe("the apps service", () => {
     expect((await service.placements()).tile).toHaveLength(1);
     expect(await service.remove({ ref: board, confirm: true })).toMatchObject({ ok: true, removed: true });
     const after = await service.placements();
-    expect([...after.page, ...after.panel, ...after.tile]).toEqual([]);
+    expect(Object.values(after).flat()).toEqual([]);
   });
 
   it("keeps a placed app that has gone, flagged missing, so a restore brings it back", async () => {

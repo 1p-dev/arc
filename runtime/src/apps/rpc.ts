@@ -2,7 +2,7 @@ import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { isAppPlace, readAppRef, readProjectId } from "./placements.js";
 import type { AppsService } from "./service.js";
-import type { AppRef } from "./types.js";
+import { APP_PLACES, type AppRef } from "./types.js";
 
 /**
  * The operator's pages' half of Arc apps (private-repo/1p/plans/panels/ phase 4, part 1):
@@ -102,7 +102,7 @@ export function createAppsHandlers(params: { service: () => AppsService }): Gate
     [APPS_PLACE_METHOD]: handle((p, service) => {
       const place = p.place;
       if (!isAppPlace(place)) {
-        throw new BadParams("place must be page, panel or tile");
+        throw new BadParams(`place must be one of ${APP_PLACES.join(", ")}`);
       }
       const position = p.position;
       if (position !== undefined && !(typeof position === "number" && Number.isInteger(position) && position >= 0)) {
@@ -118,7 +118,7 @@ export function createAppsHandlers(params: { service: () => AppsService }): Gate
     [APPS_UNPLACE_METHOD]: handle((p, service) => {
       const place = p.place;
       if (place !== undefined && !isAppPlace(place)) {
-        throw new BadParams("place must be page, panel or tile");
+        throw new BadParams(`place must be one of ${APP_PLACES.join(", ")}`);
       }
       return service.unplace({ ref: ref(p.ref), ...(isAppPlace(place) ? { place } : {}) });
     }),

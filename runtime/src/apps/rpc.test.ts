@@ -11,9 +11,9 @@ function fakeService(): AppsService {
     add: vi.fn(async () => ({ ok: false as const, code: "already_exists" as const, message: "taken" })),
     copy: vi.fn(async () => ({ ok: true as const, ref: { source: "arc" as const, name: "x" } })),
     remove: vi.fn(async () => ({ ok: true as const, removed: false, plan: { files: 1, bytes: 2 }, places: [] })),
-    place: vi.fn(async () => ({ ok: true as const, placements: { page: [], panel: [], tile: [] } })),
-    unplace: vi.fn(async () => ({ ok: true as const, placements: { page: [], panel: [], tile: [] } })),
-    placements: vi.fn(async () => ({ page: [], panel: [], tile: [] })),
+    place: vi.fn(async () => ({ ok: true as const, placements: { page: [], panel: [], tile: [], window: [] } })),
+    unplace: vi.fn(async () => ({ ok: true as const, placements: { page: [], panel: [], tile: [], window: [] } })),
+    placements: vi.fn(async () => ({ page: [], panel: [], tile: [], window: [] })),
   };
 }
 

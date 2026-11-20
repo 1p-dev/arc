@@ -27,7 +27,7 @@ export const APPS_TOOL_NAME = "apps";
 export const APPS_TOOL_ACTIONS = ["list", "get", "add", "copy", "remove", "place", "unplace", "placements"] as const;
 
 export const APPS_TOOL_DESCRIPTION =
-  "Arc apps: small web apps (a folder with index.html and app.json) the operator can place as a Page on the menu, a Side panel beside a chat, or a Dashboard tile. " +
+  "Arc apps: small web apps (a folder with index.html and app.json) the operator can place as a Page on the menu, a Side panel beside a chat, a Dashboard tile, or a Window on its own URL. " +
   "list and get show Arc's own apps and this project's, with why one does not read; add writes a new app into the project, copy copies one under a new name, remove deletes one (confirm: true; without it you see what would go). " +
   "place and unplace put an app where the operator asked, on their own turns only; placements shows where apps are. " +
   "Not hosting's managed apps (host_site). Load the ui-apps skill before writing an app.";
