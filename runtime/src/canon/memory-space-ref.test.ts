@@ -86,10 +86,10 @@ describe("a memory space's one ref, per kind", () => {
     const ref: MemorySpaceRef = {
       scheme: "fold-space",
       spaceId: "acme-notes",
-      file: { path: "notes/Café plans #2.md" },
+      file: { path: "notes/Café plans, v2.md" },
     };
-    expect(format(ref)).toBe("fold-space:acme-notes/notes/Caf%C3%A9%20plans%20%232.md");
-    expect(parse("fold-space:acme-notes/notes/Caf%C3%A9%20plans%20%232.md")).toEqual(ref);
+    expect(format(ref)).toBe("fold-space:acme-notes/notes/Caf%C3%A9%20plans%2C%20v2.md");
+    expect(parse("fold-space:acme-notes/notes/Caf%C3%A9%20plans%2C%20v2.md")).toEqual(ref);
   });
 });
 

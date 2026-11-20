@@ -5,15 +5,25 @@
  *
  * The path is relative to the space and percent-encoded segment by segment,
  * as in a URL, so a ref is one token a remote system's URL parser reads back.
- * Each segment is decoded exactly once and must then be a plain name: never
- * empty, `.` or `..`, and holding no `/`, `\`, `%`, NUL or control character.
- * A `%` left after the one decode is refused because it is either a literal
- * percent or a second encoding (`%252e%252e`), which a reader that decodes
- * again would turn into `..`. A segment whose NFKC form is `.`, `..` or holds
- * a slash (fullwidth `．．`, `／`) is refused too, and so is a first segment
- * shaped like a drive (`C:`).
+ * Each segment is decoded exactly once and must then be a plain name:
+ *
+ * - never empty, `.` or `..`, and holding no `/` or `\`;
+ * - no `%`: one left after the one decode is either a literal percent or a
+ *   second encoding (`%252e%252e`), which a reader that decodes again would
+ *   turn into `..`;
+ * - no `?` or `#`, which end a path in a URL (`%3F`, `%23`), as the search
+ *   read action's `safeFoldPath` refuses them;
+ * - no control or invisible character (`control-characters.ts`);
+ * - no colon in the first segment (RFC 3986's no-colon first segment), so
+ *   the path never reads as a scheme (`http:`, `javascript:`) or a drive
+ *   (`C:`);
+ * - in Unicode's compatibility form (NFKC) already: a segment that folds to
+ *   something else (a fullwidth `．env`, the two-dot leader, `ﬁ`, a name in
+ *   decomposed form) names one file to a reader that folds and another to
+ *   one that does not, so it is refused rather than folded.
  */
 
+import { hasControlOrInvisibleCharacter, quoteWithoutControlCharacters } from "./control-characters.js";
 import { refRefused, type MemorySpaceRefError, type MemorySpaceRefResult } from "./memory-space-ref-error.js";
 
 /** An inclusive span of lines, 1-based: `end` equals `start` for one line. */
@@ -24,20 +34,8 @@ export type MemorySpaceRefFile = { path: string; lines?: MemorySpaceRefLines };
 
 // RFC 3986 `pchar`: unreserved, sub-delims, ":" and "@", or a percent escape.
 const ENCODED_SEGMENT = /^(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+$/;
-const DRIVE = /^[A-Za-z]:/;
 const LINES = /^L(\d{1,9})(?:-(\d{1,9}))?$/;
 const LINE_MAX = 999_999_999;
-
-/** A C0 control character or DEL anywhere in the text. */
-function hasControl(text: string): boolean {
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 0x20 || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
 
 function badPath(message: string): { ok: false; error: MemorySpaceRefError } {
   return refRefused("bad_path", message);
@@ -52,21 +50,23 @@ function segmentProblem(segment: string, first: boolean): string | null {
   if (!segment) {
     return "an empty segment (a leading, doubled or trailing slash)";
   }
-  // Each rule is checked on the NFKC form too, for a reader that folds the
-  // name before it opens it.
-  const forms = [segment, segment.normalize("NFKC")];
-  const folded = forms[1];
-  if (forms.some((form) => form === "." || form === ".." || /[/\\]/.test(form))) {
-    return `a segment that leaves its folder: ${JSON.stringify(segment)}`;
+  if (segment === "." || segment === ".." || /[/\\]/.test(segment)) {
+    return `a segment that leaves its folder: ${quoteWithoutControlCharacters(segment)}`;
   }
-  if (forms.some((form) => form.includes("%"))) {
+  if (segment.includes("%")) {
     return "a percent sign after decoding: a literal percent or a second encoding";
   }
-  if (forms.some(hasControl)) {
-    return "a control character";
+  if (/[?#]/.test(segment)) {
+    return "a question mark or a hash, which ends a path in a URL";
   }
-  if (first && DRIVE.test(folded)) {
-    return "a drive, which makes the path absolute";
+  if (hasControlOrInvisibleCharacter(segment)) {
+    return "a control or invisible character";
+  }
+  if (first && segment.includes(":")) {
+    return "a colon in the first segment, which reads as a scheme or a drive";
+  }
+  if (segment.normalize("NFKC") !== segment) {
+    return `a segment not in Unicode's compatibility form (NFKC): ${quoteWithoutControlCharacters(segment)}`;
   }
   return null;
 }
@@ -86,12 +86,12 @@ export function parseRefPath(encoded: string): MemorySpaceRefResult<string> {
   const decoded: string[] = [];
   for (const raw of encoded.split("/")) {
     if (raw && !ENCODED_SEGMENT.test(raw)) {
-      return badPath(`a character a ref path carries only percent-encoded: ${JSON.stringify(raw)}`);
+      return badPath(`a character a ref path carries only percent-encoded: ${quoteWithoutControlCharacters(raw)}`);
     }
     try {
       decoded.push(decodeURIComponent(raw));
     } catch {
-      return badPath(`a malformed percent escape: ${JSON.stringify(raw)}`);
+      return badPath(`a malformed percent escape: ${quoteWithoutControlCharacters(raw)}`);
     }
   }
   const problem = checkSegments(decoded);
@@ -100,6 +100,10 @@ export function parseRefPath(encoded: string): MemorySpaceRefResult<string> {
 
 /** The encoded form of a decoded path, refused as a parse would refuse it. */
 export function encodeRefPath(path: string): MemorySpaceRefResult<string> {
+  // A path from a stored row or a JavaScript caller may be anything.
+  if (typeof path !== "string") {
+    return badPath("a path is a string");
+  }
   const segments = path.split("/");
   const problem = checkSegments(segments);
   if (problem) {
@@ -112,11 +116,17 @@ export function encodeRefPath(path: string): MemorySpaceRefResult<string> {
   }
 }
 
+function isLine(line: unknown): line is number {
+  return typeof line === "number" && Number.isInteger(line) && line >= 1 && line <= LINE_MAX;
+}
+
 /** Whether a span is whole lines from 1, ending at or after its start. */
 export function checkRefLines(lines: MemorySpaceRefLines): MemorySpaceRefResult<MemorySpaceRefLines> {
-  const { start, end } = lines;
-  if (![start, end].every((line) => Number.isInteger(line) && line >= 1 && line <= LINE_MAX) || end < start) {
-    return badLines(`not a span of lines: ${start}-${end}`);
+  // Lines from a stored row or a JavaScript caller may be anything, so
+  // nothing of them is echoed into the message.
+  const { start, end }: { start?: unknown; end?: unknown } = typeof lines === "object" && lines !== null ? lines : {};
+  if (!isLine(start) || !isLine(end) || end < start) {
+    return badLines("not a span of whole lines from 1, ending at or after its start");
   }
   return { ok: true, value: { start, end } };
 }
@@ -125,7 +135,7 @@ export function checkRefLines(lines: MemorySpaceRefLines): MemorySpaceRefResult<
 export function parseRefLines(fragment: string): MemorySpaceRefResult<MemorySpaceRefLines> {
   const match = LINES.exec(fragment);
   if (!match) {
-    return badLines(`a ref's fragment is a line span, #L<start> or #L<start>-<end>: #${fragment}`);
+    return badLines(`a ref's fragment is a line span, #L<start> or #L<start>-<end>: ${quoteWithoutControlCharacters(`#${fragment}`)}`);
   }
   const start = Number(match[1]);
   return checkRefLines({ start, end: match[2] === undefined ? start : Number(match[2]) });

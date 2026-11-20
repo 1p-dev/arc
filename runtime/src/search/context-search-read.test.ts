@@ -450,8 +450,9 @@ describe("a Fold-only row maps straight onto the call", () => {
       { foldRoots: new Map(), workspaceRoots: new Map() },
     );
     const call = parseFoldRowId(candidates[0].id);
-    expect(call).toEqual({ source: "fold:player-one", path: "planning/models/remote.md", lines: "2-3" });
-    expect(await read(call!)).toBe(
+    expect(call).toEqual({ source: "fold:player-one", unjudgedPath: "planning/models/remote.md", lines: "2-3" });
+    // The row's path is unjudged; the read action judges it (`safeFoldPath`).
+    expect(await read({ source: call!.source, path: call!.unjudgedPath, lines: call!.lines })).toBe(
       ["fold:player-one planning/models/remote.md:2-3 (40 lines)", " 2  line 2", " 3  line 3"].join("\n"),
     );
   });

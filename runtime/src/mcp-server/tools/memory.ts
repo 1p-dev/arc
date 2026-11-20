@@ -157,9 +157,11 @@ const memoryRead = defineMcpTool({
     }
     // `#L12` is line 12 alone, as in any source link, not "from line 12 on".
     const lines = ref.lineStart == null ? undefined : `${ref.lineStart}-${ref.lineEnd ?? ref.lineStart}`;
+    // The ref's path is unjudged; `memory_systems.read_file` confines it to
+    // the space's indexed root (`readFileUnderRoot`).
     const file = await ctx.call<MemoryFileAnswer>("memory_systems.read_file", {
       slug: ref.space,
-      path: ref.path,
+      path: ref.unjudgedPath,
       ...(lines ? { lines } : {}),
     });
     const heading = formatLegacyMemoryRef({

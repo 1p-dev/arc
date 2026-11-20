@@ -12,15 +12,23 @@
  *
  * Any of them addresses a file inside the space by adding `/<path>` and an
  * optional `#L<start>[-<end>]` (`memory-space-ref-location.ts`). The server
- * part is a host and a port (`memory-space-ref-server.ts`). Schemes are read
- * in any case and written in lower case, as URI schemes are. Every form that
- * named a space before stays accepted (`memory-space-ref-legacy.ts`).
+ * part is a host and a port (`memory-space-ref-server.ts`), and the space id
+ * is its keeper's (`memory-space-ref-space-id.ts`). Schemes are read in any
+ * case and written in lower case, as URI schemes are.
+ *
+ * The forms that named a space before stay accepted, tagged by kind and with
+ * their paths unjudged (`memory-space-ref-legacy.ts`), with one exception: a
+ * Memory Space slugged `fold`, `fold-space`, `fold-source` or `manual-fold`.
+ * Its old memory ref (`fold-space:x/a.md`, `fold:notes.md`) now reads as a
+ * fold space ref or a Fold source's form, never as that space's memory ref.
+ * The MCP memory tools still read their refs with the legacy parser alone, so
+ * nothing they accept changed; reserving those slugs for new spaces closes
+ * the overlap.
  *
  * Syntax only: a parse never looks anything up. Which space a ref, a slug or
  * a source id names is the memory space registry's to answer.
  */
 
-import { isFoldSpaceId } from "../knowledge/fold-spaces/wire.js";
 import { FOLD_CLOUD_ID } from "../memory-providers/fold-cloud/declares.js";
 import { FOLD_COMMUNITY_ID } from "../memory-providers/fold-community/declares.js";
 import { refRefused, type MemorySpaceRefError, type MemorySpaceRefResult } from "./memory-space-ref-error.js";
@@ -34,6 +42,7 @@ import {
   type MemorySpaceRefFile,
 } from "./memory-space-ref-location.js";
 import { formatRefServer, parseRefServer, type MemorySpaceRefServer } from "./memory-space-ref-server.js";
+import { checkRefSpaceId } from "./memory-space-ref-space-id.js";
 
 /** What `arc` names: the Arc instance at the ref's server, and one of its own Memory Spaces there. */
 export const INSTANCE_OWN_SPACES = "instance" as const;
@@ -65,34 +74,35 @@ export type MemorySpaceRef =
       file?: MemorySpaceRefFile;
     };
 
+/**
+ * A parse. Only `form: "ref"` has a judged path: a legacy form's path is
+ * `unjudgedPath`, which the reader that form reaches must confine itself.
+ */
 export type MemorySpaceRefParse =
   | { ok: true; form: "ref"; ref: MemorySpaceRef }
   | { ok: true; form: "legacy"; legacy: LegacyMemorySpaceRef }
   | { ok: false; error: MemorySpaceRefError };
 
-// A Fold Community project id or a memory id: an opaque token, which never
-// reads as `.` or `..` and needs no escaping. Both are UUIDs today.
-const SERVER_SPACE_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?$/;
 const SCHEME_NAME = /^[A-Za-z][A-Za-z0-9+.-]*$/;
 
-function isScheme(name: string): name is MemorySpaceRefScheme {
-  return Object.hasOwn(MEMORY_SPACE_REF_SCHEMES, name);
+function isScheme(name: unknown): name is MemorySpaceRefScheme {
+  return typeof name === "string" && Object.hasOwn(MEMORY_SPACE_REF_SCHEMES, name);
 }
 
 export function memorySpaceRefProvider(ref: Pick<MemorySpaceRef, "scheme">): MemorySpaceRefProvider {
   return MEMORY_SPACE_REF_SCHEMES[ref.scheme].provider;
 }
 
-function checkSpaceId(scheme: MemorySpaceRefScheme, id: string): MemorySpaceRefResult<string> {
-  const valid = MEMORY_SPACE_REF_SCHEMES[scheme].server ? SERVER_SPACE_ID.test(id) : isFoldSpaceId(id);
-  return valid
-    ? { ok: true, value: id }
-    : refRefused("bad_space_id", `not a ${scheme} space id: ${JSON.stringify(id)}`);
+function checkSpaceId(scheme: MemorySpaceRefScheme, id: unknown): MemorySpaceRefResult<string> {
+  return checkRefSpaceId(scheme, MEMORY_SPACE_REF_SCHEMES[scheme].server, id);
 }
 
 function formatFile(file: MemorySpaceRefFile | undefined): MemorySpaceRefResult<string> {
-  if (!file) {
+  if (file === undefined) {
     return { ok: true, value: "" };
+  }
+  if (typeof file !== "object" || file === null) {
+    return refRefused("bad_path", "a ref's file is a path and optional lines");
   }
   const path = encodeRefPath(file.path);
   if (!path.ok || !file.lines) {
@@ -102,8 +112,15 @@ function formatFile(file: MemorySpaceRefFile | undefined): MemorySpaceRefResult<
   return lines.ok ? { ok: true, value: `/${path.value}${formatRefLines(lines.value)}` } : lines;
 }
 
-/** The canonical ref, or why these parts make none. */
+/**
+ * The canonical ref, or why these parts make none. Never throws: the parts
+ * may come from a stored row or a JavaScript caller, so a missing, mistyped
+ * or unknown part (a scheme spelled `"ARC"`) is an error value, as in a parse.
+ */
 export function formatMemorySpaceRef(ref: MemorySpaceRef): MemorySpaceRefResult<string> {
+  if (typeof ref !== "object" || ref === null || !isScheme(ref.scheme)) {
+    return refRefused("not_a_ref", "not a memory space ref's parts: the scheme is fold-space, fold-community or arc");
+  }
   const id = checkSpaceId(ref.scheme, ref.spaceId);
   if (!id.ok) {
     return id;
@@ -160,9 +177,12 @@ function parseNewRef(scheme: MemorySpaceRefScheme, body: string): MemorySpaceRef
   }
   const [spaceId, path] = splitOnce(rest, "/");
   const id = checkSpaceId(scheme, spaceId);
-  const file = id.ok ? parseFile(path, fragment) : id;
+  if (!id.ok) {
+    return id;
+  }
+  const file = parseFile(path, fragment);
   return file.ok
-    ? { ok: true, value: { scheme, server: server.value, spaceId, ...(file.value ? { file: file.value } : {}) } }
+    ? { ok: true, value: { scheme, server: server.value, spaceId: id.value, ...(file.value ? { file: file.value } : {}) } }
     : file;
 }
 
@@ -189,6 +209,9 @@ function schemeOf(value: string): { scheme: MemorySpaceRefScheme; body: string }
  * refused, never read again as a legacy form.
  */
 export function parseMemorySpaceRef(input: string): MemorySpaceRefParse {
+  if (typeof input !== "string") {
+    return refRefused("not_a_ref", "not a memory space ref: a ref is a string");
+  }
   if (input.length > MEMORY_SPACE_REF_MAX_LENGTH) {
     return refRefused("too_long", `a ref is at most ${MEMORY_SPACE_REF_MAX_LENGTH} characters`);
   }
@@ -198,6 +221,8 @@ export function parseMemorySpaceRef(input: string): MemorySpaceRefParse {
     const parsed = parseNewRef(written.scheme, written.body);
     return parsed.ok ? { ok: true, form: "ref", ref: parsed.value } : parsed;
   }
-  const legacy = parseLegacyMemorySpaceRef(value);
+  // The legacy parser is handed the value as given: a Fold row id is read
+  // untrimmed, as `parseLegacyFoldRowId` reads it for the read action.
+  const legacy = parseLegacyMemorySpaceRef(input);
   return legacy ? { ok: true, form: "legacy", legacy } : refRefused("not_a_ref", "not a memory space ref");
 }

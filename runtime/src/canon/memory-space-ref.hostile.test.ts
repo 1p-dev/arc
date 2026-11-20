@@ -8,9 +8,9 @@ import {
 } from "./memory-space-ref.js";
 
 /**
- * Hostile input (AGENTS.md, "Attack what you build"): a ref names a file that
- * a reader will open, so nothing in one may leave its space, carry a
- * credential, or read two ways.
+ * Hostile paths and spans (AGENTS.md, "Attack what you build"): a ref names a
+ * file that a reader will open, so nothing in one may leave its space or read
+ * two ways. Servers, schemes and ids: `memory-space-ref.hostile-server.test.ts`.
  */
 
 const MEMORY = "8d1e2f3a-4b5c-4d6e-8f7a-9b0c1d2e3f4a";
@@ -23,6 +23,11 @@ const HEADS = [
 function refusedWith(input: string): MemorySpaceRefErrorCode | "accepted" {
   const parsed = parseMemorySpaceRef(input);
   return parsed.ok ? "accepted" : parsed.error.code;
+}
+
+function refusalMessage(input: string): string {
+  const parsed = parseMemorySpaceRef(input);
+  return parsed.ok ? "accepted" : parsed.error.message;
 }
 
 const TRAVERSALS = [
@@ -47,10 +52,10 @@ const TRAVERSALS = [
   ["a two-dot leader", "%E2%80%A5/secret.md"],
   ["a drive", "C:/Windows/win.ini"],
   ["an encoded drive", "C%3A/Windows/win.ini"],
-  ["a malformed escape", "notes%E0%A4%A.md"],
+  ["a truncated escape", "notes%E0%A4%A.md"],
   ["a lone percent", "100%.md"],
   ["a raw space", "my notes.md"],
-  ["a query", "notes.md?raw=1"],
+  ["a raw query", "notes.md?raw=1"],
 ] as const;
 
 describe("a path that leaves its space, or reads two ways, is refused", () => {
@@ -71,122 +76,105 @@ describe("a path that leaves its space, or reads two ways, is refused", () => {
     ["％2e％2e/x.md"],
     ["．．/secret.md"],
     ["a\u0000b.md"],
-  ])("and is never written: %s", (path) => {
+    ["http:evil.com/a.md"],
+    ["notes/a?raw=1.md"],
+    ["notes/a#L1.md"],
+    ["．env"],
+    ["notes/a\u202eb.md"],
+    ["notes/a\u2028b.md"],
+    ["notes/e\u0301.md"],
+  ])("and is never written: %j", (path) => {
     const written = formatMemorySpaceRef({ scheme: "fold-space", spaceId: "acme-notes", file: { path } });
     expect(written).toMatchObject({ ok: false, error: { code: "bad_path" } });
   });
 });
 
-describe("a server is a host and a port, nothing else", () => {
+describe("a path holds no control or invisible character, encoded or not", () => {
   it.each([
-    ["userinfo", "user@fold.example.com"],
-    ["userinfo with a password", "user:secret@fold.example.com"],
-    ["an empty userinfo", "@fold.example.com"],
-  ])("refuses %s", (_why, authority) => {
-    expect(refusedWith(`fold-community://${authority}/${MEMORY}`)).toBe("bad_server");
-  });
-
-  it.each([
-    ["an empty host", ""],
-    ["a port with no host", ":8080"],
-    ["port 0", "fold.example.com:0"],
-    ["port 65536", "fold.example.com:65536"],
-    ["a six-digit port", "fold.example.com:100000"],
-    ["an empty port", "fold.example.com:"],
-    ["a signed port", "fold.example.com:+80"],
-    ["a port with letters", "fold.example.com:80a"],
-    ["two ports", "fold.example.com:80:81"],
-    ["an IPv6 zone", "[fe80::1%25eth0]"],
-    ["a name in brackets", "[fold.example.com]"],
-    ["an unclosed bracket", "[::1"],
-    ["a Cyrillic look-alike", "аrc.example.com"],
-    ["a fullwidth look-alike", "ａrc.example.com"],
-    ["a raw international name", "bücher.example"],
-    ["an IPv4 address in hex", "0x7f.0.0.1"],
-    ["an IPv4 address with three parts", "127.0.1"],
-    ["an IPv4 address in one number", "2130706433"],
-    ["an out-of-range IPv4 address", "256.1.1.1"],
-    ["an underscore", "my_host.example.com"],
-    ["a trailing dot", "fold.example.com."],
-    ["an empty label", "fold..example.com"],
-    ["a 64-character label", `${"a".repeat(64)}.example.com`],
-    ["a host over 253 characters", `${"a.".repeat(127)}com`],
-    ["a hyphen at a label's edge", "-fold.example.com"],
-  ])("refuses %s", (_why, authority) => {
-    expect(refusedWith(`arc://${authority}/${MEMORY}`)).toBe("bad_server");
-  });
-
-  it("accepts a plain name with one label, a punycode name and an IP literal", () => {
-    expect(refusedWith(`arc://localhost/${MEMORY}`)).toBe("accepted");
-    expect(refusedWith(`arc://xn--bcher-kva.example/${MEMORY}`)).toBe("accepted");
-    expect(refusedWith(`arc://192.168.1.20:18789/${MEMORY}`)).toBe("accepted");
-    expect(refusedWith(`arc://[2001:db8::7]:18789/${MEMORY}`)).toBe("accepted");
-  });
-
-  it("is never written with a credential or a bad port", () => {
-    for (const server of [
-      { host: "user@fold.example.com", port: 443 },
-      { host: "fold.example.com", port: 0 },
-      { host: "fold.example.com", port: 65536 },
-      { host: "fold.example.com", port: 80.5 },
-      { host: "fold.example.com/evil", port: 443 },
-    ]) {
-      const ref: MemorySpaceRef = { scheme: "arc", server, spaceId: MEMORY };
-      expect(formatMemorySpaceRef(ref), JSON.stringify(server)).toMatchObject({
-        ok: false,
-        error: { code: "bad_server" },
-      });
+    ["NEL, a C1 control", "a%C2%85b.md"],
+    ["CSI, which a terminal reads as ESC [", "a%C2%9B31m.md"],
+    ["ESC", "a%1B%5B2Jb.md"],
+    ["the line separator", "a%E2%80%A8b.md"],
+    ["the paragraph separator", "a%E2%80%A9b.md"],
+    ["a right-to-left override", "invoice%E2%80%AEdm.exe"],
+    ["a right-to-left isolate", "a%E2%81%A7b.md"],
+    ["a zero-width space", "a%E2%80%8Bb.md"],
+    ["the byte-order mark", "%EF%BB%BFa.md"],
+    ["a soft hyphen", "a%C2%ADb.md"],
+  ])("refuses %s", (_why, path) => {
+    for (const head of HEADS) {
+      expect(refusedWith(`${head}/notes/${path}`), head).toBe("bad_path");
+      expect(refusalMessage(`${head}/notes/${path}`)).toContain("control or invisible character");
     }
   });
 });
 
-describe("only the three schemes are refs, in any case and spelled exactly", () => {
-  it("reads a scheme in upper or mixed case as itself", () => {
-    expect(parseMemorySpaceRef("FOLD-SPACE:acme-notes")).toMatchObject({
-      ok: true,
-      form: "ref",
-      ref: { scheme: "fold-space" },
-    });
-    expect(parseMemorySpaceRef(`Arc://arc.example.com/${MEMORY}`)).toMatchObject({
-      ok: true,
-      form: "ref",
-      ref: { scheme: "arc" },
-    });
-  });
-
+describe("a path's first segment holds no colon, so it never reads as a scheme or a drive", () => {
   it.each([
-    "fold-spaces:acme-notes/a.md",
-    "fold_space:acme-notes/a.md",
-    "foldspace:acme-notes/a.md",
-    "fold-spaces://fold.example.com/x",
-    "arcs://arc.example.com/x",
-    "arc:/arc.example.com/x",
-    "fold-community:/fold.example.com/x",
-    "fоld-space:acme-notes/a.md",
-    "аrc://arc.example.com/x",
-    "ＡＲＣ://arc.example.com/x",
-  ])("never reads the look-alike %s as a ref", (input) => {
-    const parsed = parseMemorySpaceRef(input);
-    expect(parsed.ok && parsed.form === "ref").toBe(false);
+    ["a web scheme", "http:evil.com"],
+    ["a script scheme", "javascript:alert(1)"],
+    ["an encoded colon", "http%3Aevil.com"],
+    ["a drive", "C:"],
+    ["a colon mid-name", "a:b.md"],
+  ])("refuses %s", (_why, first) => {
+    expect(refusedWith(`fold-space:acme-notes/${first}`)).toBe("bad_path");
+    expect(refusedWith(`fold-space:acme-notes/${first}/x.md`)).toBe("bad_path");
+    expect(refusalMessage(`fold-space:acme-notes/${first}`)).toContain("colon in the first segment");
   });
 
-  it("refuses a fold space ref that names a server, and a server ref that names none", () => {
-    expect(refusedWith("fold-space://fold.example.com/acme-notes")).toBe("bad_space_id");
-    expect(refusedWith("arc://arc.example.com")).toBe("bad_space_id");
-    expect(refusedWith("arc://arc.example.com/")).toBe("bad_space_id");
+  it("keeps a colon in any later segment", () => {
+    expect(parseMemorySpaceRef("fold-space:acme-notes/notes/10:30.md")).toMatchObject({
+      ok: true,
+      ref: { file: { path: "notes/10:30.md" } },
+    });
   });
 });
 
-describe("a space id is the provider's own id, in its own grammar", () => {
-  it.each(["Acme-Notes", "ab", "acme_notes", "-acme", "acme-", "acme%2dnotes", ""])(
-    "refuses the fold space id %j",
-    (id) => {
-      expect(refusedWith(`fold-space:${id}`)).toBe("bad_space_id");
-    },
-  );
+describe("a path holds no ? or #, which end a path in a URL, as the read action refuses them", () => {
+  it.each([
+    ["an encoded question mark", "notes%3Fraw=1.md"],
+    ["an encoded hash", "notes%23L1.md"],
+    ["a lone encoded question mark", "%3F"],
+    ["a lone encoded hash", "%23"],
+  ])("refuses %s", (_why, path) => {
+    for (const head of HEADS) {
+      expect(refusedWith(`${head}/${path}`), head).toBe("bad_path");
+    }
+  });
+});
 
-  it.each(["..", ".hidden", "a%2Fb", "a b", "a:b", "x".repeat(129)])("refuses the server space id %j", (id) => {
-    expect(refusedWith(`arc://arc.example.com/${id}`)).toBe("bad_space_id");
+describe("a path is in Unicode's compatibility form (NFKC) already, never folded into it", () => {
+  it.each([
+    ["a fullwidth dot before a name", "%EF%BC%8Eenv"],
+    ["a ligature", "%EF%AC%81le.md"],
+    ["a circled digit", "%E2%91%A0.md"],
+    ["a decomposed accent", "cafe%CC%81.md"],
+    ["a fullwidth colon in a later segment", "notes/a%EF%BC%9Ab.md"],
+  ])("refuses %s", (_why, path) => {
+    expect(refusedWith(`fold-space:acme-notes/${path}`)).toBe("bad_path");
+    expect(refusalMessage(`fold-space:acme-notes/${path}`)).toContain("NFKC");
+  });
+
+  it("reads a composed name in another script as itself", () => {
+    expect(parseMemorySpaceRef("fold-space:acme-notes/caf%C3%A9/%E7%AC%94%E8%AE%B0.md")).toMatchObject({
+      ok: true,
+      ref: { file: { path: "café/笔记.md" } },
+    });
+  });
+});
+
+describe("an escape the decoder cannot read is refused by the decoder", () => {
+  it.each([
+    ["overlong UTF-8 dots", "%C0%AE%C0%AE/secret.md"],
+    ["a lone surrogate", "a%ED%A0%80.md"],
+    ["a cut-off sequence", "a%E2%80.md"],
+  ])("refuses %s as a malformed escape", (_why, path) => {
+    expect(refusedWith(`fold-space:acme-notes/${path}`)).toBe("bad_path");
+    expect(refusalMessage(`fold-space:acme-notes/${path}`)).toContain("malformed percent escape");
+  });
+
+  it("refuses an escape short of two hex digits before decoding", () => {
+    expect(refusalMessage("fold-space:acme-notes/notes%E0%A4%A.md")).toContain("carries only percent-encoded");
   });
 });
 

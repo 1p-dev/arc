@@ -84,7 +84,8 @@ export function spanLocationOf(candidate: Candidate): SpanLocation | null {
     if (!row || (candidate.foldSlug && row.source !== `fold:${candidate.foldSlug}`)) {
       return null;
     }
-    const relative = urlSafeFoldPath(row.path);
+    // The row id's path is unjudged until `urlSafeFoldPath` judges it.
+    const relative = urlSafeFoldPath(row.unjudgedPath);
     const range = parseReadLines(row.lines);
     return relative && range && !namesProtectedFile(relative)
       ? { kind: "fold", source: row.source, path: relative, range }
