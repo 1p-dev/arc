@@ -253,11 +253,14 @@ describe("a machine seat's key on /mcp", () => {
     expect(held.ok, JSON.stringify(held)).toBe(true);
 
     const client = await connect(token);
+    const own = `T-x:seat:${seatTaskTag(keyId)}`;
     const ended = await client.callTool({
       name: "journal",
       arguments: { ...ROUTINE_WRITE, status: "completed", taskId: "T-x", note: "Harness done" },
     });
     expect(ended.isError, JSON.stringify(ended)).toBeFalsy();
+    // The answer names the id it was filed under, so the harness can read and close its own task.
+    expect(ended.structuredContent).toMatchObject({ written: true, taskId: own });
 
     const holders = await client.callTool({
       name: "journal",
@@ -268,7 +271,6 @@ describe("a machine seat's key on /mcp", () => {
     expect(onTask[0]).toMatchObject({ note: "Holder working", status: "active", taskId: "T-x" });
     expect(onTask[0]?.currentStatus).toBeUndefined();
 
-    const own = `T-x:seat:${seatTaskTag(keyId)}`;
     const seats = await client.callTool({ name: "journal", arguments: { action: "read", scope: "all", taskId: own } });
     const onSeat = (seats.structuredContent as { entries: Array<Record<string, unknown>> }).entries;
     expect(onSeat).toEqual([expect.objectContaining({ note: "Harness done", status: "completed", taskId: own })]);
@@ -276,6 +278,7 @@ describe("a machine seat's key on /mcp", () => {
     // A write with no task id keeps none: an entry with no task has its own status.
     const loose = await client.callTool({ name: "journal", arguments: { ...ROUTINE_WRITE, note: "No task" } });
     expect(loose.isError, JSON.stringify(loose)).toBeFalsy();
+    expect(loose.structuredContent).not.toHaveProperty("taskId");
     const read = await client.callTool({
       name: "journal",
       arguments: { action: "read", scope: "all", text: "No task" },
