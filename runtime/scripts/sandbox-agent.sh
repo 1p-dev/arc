@@ -204,10 +204,10 @@ allocate_gid() {
 # ── the config location, as the canon resolves it ────────────────────
 #
 # runtime/src/canon/config-path.ts owns the rule: the config file is `1p.json`
-# in the state dir, and the config home is `~/.1p`. This is the copy that census
-# cannot reach, exactly like runtime-principal.sh's canonical_path: bash, run as
-# root, before any TypeScript exists. Keep the two in step, or this helper reads
-# a different file from the runtime it serves.
+# in the state dir, and the config home is `~/.1p`. This is a copy that census
+# cannot reach: bash, run as root, before any TypeScript exists. Keep it in step
+# with the canon, or this helper reads a different file from the runtime it
+# serves.
 PLAYER_ONE_CONFIG_FILENAME="1p.json"
 PLAYER_ONE_STATE_DIRNAME=".1p"
 
@@ -316,7 +316,6 @@ resolve_key_dir() {
 # rather than an inline heredoc so the WRITE and the fast-path COMPARISON below
 # cannot drift apart: a policy changed in one place and not the other would
 # either skip an agent that needs the new policy or rewrite every agent forever.
-# runtime-principal.sh's ensure_sshd_policy already works this way.
 sandbox_sshd_policy() {
   local user="$1"
   cat <<EOF

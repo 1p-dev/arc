@@ -304,9 +304,9 @@ function hashConfigRaw(raw: string | null): string {
  *
  * On Linux, when the state dir carries POSIX ACLs, the group bits ARE the ACL
  * mask: rewriting them makes chmod recalculate the mask and silently revokes
- * the effective rights of every named ACL entry. Runtime principals depend on
- * exactly such entries -- runtime/scripts/runtime-principal.sh grants named
- * `user:ocr-*:--x` traverse ACLs on the state dir -- and the previous blanket
+ * the effective rights of every named ACL entry. The retired runtime principals
+ * depended on exactly such entries (named `user:ocr-*:--x` traverse ACLs on the
+ * state dir, granted by their helper until 0.3.206) and the previous blanket
  * chmod 0700 here collapsed those grants on every config write (observed live
  * on mai, 2026-07-31: principals lost traverse until the next spawn re-ran the
  * helper). Mirror security/fix.ts (see chmodCredentialsAndAgentState): from a

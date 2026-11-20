@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const startShPath = resolve(repoRoot, "..", "ops", "deploy", "start.sh");
 const dockerfilePath = resolve(repoRoot, "..", "Dockerfile");
-const runtimePrincipalPath = resolve(repoRoot, "scripts", "runtime-principal.sh");
 const sandboxAgentPath = resolve(repoRoot, "scripts", "sandbox-agent.sh");
 
 async function readStartSh(): Promise<string> {
@@ -229,19 +228,6 @@ describe("shared tool access for agent runtime principals", () => {
     const loop = startSh.slice(loopStart, loopEnd);
     expect(loop).not.toContain("GWS_STATE_DIR");
     expect(loop).not.toContain("SERVICE_CREDENTIALS_DIR");
-  });
-
-  it("gives a runtime principal player-one-tools and asserts it got nothing else", async () => {
-    const script = await readFile(runtimePrincipalPath, "utf8");
-
-    // usermod REPLACES the supplementary set on every ensure run, so the group has
-    // to be named here or it is wiped on the next provisioning pass.
-    expect(script).toContain('-G "$supplementary_groups"');
-    expect(script).not.toContain("-G '' -d");
-    // The invariant is widened, not dropped: still exactly the primary group plus
-    // player-one-tools, so a principal cannot quietly accumulate access.
-    expect(script).toContain('[ "$observed_groups" = "$expected_groups" ]');
-    expect(script).toContain('die "runtime user has unexpected supplementary groups"');
   });
 
   it("does NOT give sandboxed agents shared tool access", async () => {

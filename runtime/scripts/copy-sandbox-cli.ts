@@ -22,9 +22,9 @@ export type SandboxCliAssetPath = {
  * mai's copy was three months stale and nothing said so).
  *
  * `dist/` is what `files` ships and what the image copies, so that is where it
- * goes, beside the chunk that reads it. The source lives in `scripts/` next to
- * `runtime-principal.sh`, which the Dockerfile and the bare-metal deploy both
- * install from there; one home for the pair, one copy for the package.
+ * goes, beside the chunk that reads it. The source lives in `scripts/`, which
+ * the Dockerfile and the bare-metal deploy both install from; one home, one
+ * copy for the package.
  *
  * The source used to sit OUTSIDE this package, in the retired plugin package,
  * which forced the image's runtime-build stage -- carrying `runtime/` and

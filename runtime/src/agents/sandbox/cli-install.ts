@@ -87,7 +87,7 @@ async function sha256(file: string): Promise<string | null> {
  * provisioning tools execute. Staging beside it and renaming closes that
  * window: both paths are in the same directory, so the rename is atomic and a
  * concurrent reader sees either the old CLI or the new one. This is the shape
- * the bare-metal deploy already uses for `runtime-principal`.
+ * the bare-metal deploy uses for its root-owned helpers.
  */
 export function createSudoInstall(
   exec: (file: string, args: string[], options: { timeout: number }) => Promise<unknown> = async (

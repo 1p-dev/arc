@@ -169,8 +169,8 @@ describe("the sweep stays serial (#669 defect 1, decided against)", () => {
     // shadow-utils lock on /etc/passwd, and `sshd -t` validates every drop-in
     // in the directory, so a create part-way through its non-atomic drop-in
     // write can make a concurrent one roll back a jail it just provisioned.
-    // runtime-principal.sh's cmd_ensure -- the sibling provisioner doing the
-    // same class of work -- holds an exclusive flock across its whole body.
+    // The retired runtime-principal.sh, the sibling provisioner doing the same
+    // class of work, held an exclusive flock across its whole ensure.
     const source = readFileSync(fileURLToPath(new URL("./users-reconcile.ts", import.meta.url)), "utf8");
     expect(source, "the sweep must not have gained a Promise.all / pool").not.toMatch(
       /Promise\.(all|allSettled|race)\s*\(/,

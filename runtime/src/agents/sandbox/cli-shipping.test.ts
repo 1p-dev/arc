@@ -123,6 +123,5 @@ describe("the image", () => {
     // Control: the image path is untouched by this series. A container arrives
     // with the CLI already installed, so its reconcile is hash-equal and quiet.
     expect(dockerfile).toContain("COPY runtime/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent");
-    expect(dockerfile).toContain("COPY runtime/scripts/runtime-principal.sh /usr/local/bin/runtime-principal");
   });
 });

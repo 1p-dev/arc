@@ -140,7 +140,6 @@ describe("the plugin directory is retired", () => {
       "ops/deploy/docker-setup.mjs",
       "ops/deploy/pin-bundled-plugins.mjs",
       "runtime/scripts/sandbox-agent.sh",
-      "runtime/scripts/runtime-principal.sh",
       "scripts/probes/debug-job-session-keys.mjs",
       "runtime/assets/skills",
       "runtime/scripts/build-skills-index.mjs",
