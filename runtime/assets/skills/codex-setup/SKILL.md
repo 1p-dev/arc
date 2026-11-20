@@ -162,7 +162,7 @@ On one of the operator's own computers paired through Sidekick, Codex signs in t
 codex exec -m <endpoint model id> -c model_provider=p1 -c model_providers.p1.name=Arc -c model_providers.p1.base_url=<publicEndpoints.openai> -c model_providers.p1.env_key=P1_SEAT_KEY -c model_providers.p1.wire_api=responses -c analytics.enabled=false --skip-git-repo-check --sandbox workspace-write "<the task>"
 ```
 
-- **Its reports:** add `mcp.codex` to the command; it approves only the seat's tools, by name (approval policy `never` refuses the rest).
+- **Its reports:** add `mcp.codex` to the command: it approves only the seat's tools by name, and keeps `P1_SEAT_KEY` out of Codex's shell commands.
 - **The model** is one the endpoint lists, chosen as "On another machine" says: one Codex bundles.
 - **Codex's sandbox** keeps it to the task's folder. Where it cannot start (every command fails), use `--sandbox danger-full-access` in a folder for the task, with the person's ok.
 
