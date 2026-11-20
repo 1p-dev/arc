@@ -18,13 +18,14 @@
  * in. This keeps the module testable and SQLite-only.
  */
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, statSync, writeFileSync } from "fs";
+import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from "fs";
 import { randomUUID } from "node:crypto";
 import { join, dirname, resolve } from "path";
 import { legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { forgetInstanceMemorySpace, recordInstanceMemorySpaceLevel } from "../memory-space-registry/level.js";
 import { slugNamesAnotherSpace } from "../memory-space-registry/linkable.js";
 import { MemorySpaceRefusal } from "../memory-space-registry/refusal.js";
@@ -39,13 +40,14 @@ import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
 import {
   MEMORY_SPACE_FILE_UNREADABLE,
   MEMORY_SPACE_FILE_UNSAFE,
-  writeSpaceFileWithChangelog,
+  writeSpaceFile,
 } from "./memory-space-contract-write.js";
 import { countSpaceDirectoryEntriesSync, PENDING_ENTRIES_MAX } from "./memory-space-directory-listing.js";
-import { resolveSafeExistingPath } from "./memory-space-safe-path.js";
 import { readSafeExistingFile, readSafeExistingFileAsync } from "./memory-space-safe-read.js";
 import { corePrimaryAgentForMemorySlug } from "./memory-system-primary.js";
 import { MEMORY_SPACE_RECALL_READ_GUIDANCE, newMemorySpaceRecallIndex } from "./memory-system-scaffold.js";
+
+const log = createSubsystemLogger("memory-systems");
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1014,7 +1016,7 @@ export function updateAccessJson(slug: string, nextAccess: AccessJson, actor: st
   // older legacy system has none yet); after this, any legacy
   // `<root>/access.json` is shadowed because accessJsonPath() prefers the new
   // location. Through no link: the Space is agent-writable.
-  writeSpaceFileWithChangelog({
+  writeSpaceFile({
     root: row.system_root,
     file: "system/access.json",
     text: JSON.stringify(validated.value, null, 2) + "\n",
@@ -1071,10 +1073,10 @@ export function setMemorySystemTitle(slug: string, title: string, actor: string)
 
   // Read and written through no link, with its changelog line: the Space is
   // agent-writable, and a link at README.md or the changelog is refused.
-  writeSpaceFileWithChangelog({
+  writeSpaceFile({
     root: row.system_root,
     file: "README.md",
-    text: (existing) => rewriteReadmeTitle(existing ?? "", clean),
+    change: (existing) => rewriteReadmeTitle(existing ?? "", clean),
     changelog: `- ${new Date().toISOString()} [${actor}] title set to "${clean}"\n`,
   });
 
@@ -1338,16 +1340,23 @@ function parseSettingsForSleep(raw: string): MemorySystemSettings {
   };
 }
 
+/**
+ * Writes `system/settings.json` (making `system/` in an existing root when it
+ * has none) through no link (`memory-space-contract-write.ts`): the Space is
+ * agent-writable, and a link at settings.json or at `system/` to the state
+ * dir had this write over the live 1p.json. Refused with
+ * `memory_space_file_unsafe` and the file.
+ */
 export function writeSettings(systemRoot: string, settings: MemorySystemSettings): void {
-  const dir = join(systemRoot, "system");
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true });
-  }
   const canonical = {
     ...settings,
     ...parseSpaceIdentity(settings),
   };
-  writeFileSync(settingsPath(systemRoot), JSON.stringify(canonical, null, 2) + "\n", "utf8");
+  writeSpaceFile({
+    root: systemRoot,
+    file: "system/settings.json",
+    text: JSON.stringify(canonical, null, 2) + "\n",
+  });
 }
 
 /** Apply settings from disk into the registry row (best-effort). Called by
@@ -1505,64 +1514,56 @@ export type MemoryRecallBackfillReport = {
   errors: Array<{ slug: string; error: string }>;
 };
 
-/** Cheap idempotent rollout for the root recall contract. Existing content is
- * never overwritten; semantic curation remains Engram's work. */
+/** Logged once for each Space the boot's recall backfill skips: a refused name, a missing READ.md, or a fault. */
+export const MEMORY_RECALL_BACKFILL_SKIPPED_EVENT = "memory-recall-backfill-skipped";
+
+/** READ.md with the pointer to RECALL.md added, or null when it already names it. */
+function readWithRecallGuidance(read: string | null): string | null {
+  if (read === null) {
+    throw new Error("engram_sleep_contract_missing:READ.md");
+  }
+  return /\bRECALL\.md\b/.test(read) ? null : `${read.trimEnd()}\n\n${MEMORY_SPACE_RECALL_READ_GUIDANCE}\n`;
+}
+
+/**
+ * Cheap idempotent rollout for the root recall contract, run at boot. Existing
+ * content is never overwritten (RECALL.md is made only when the Space has
+ * none); semantic curation remains Engram's work. Both files are written
+ * through no link (`memory-space-contract-write.ts`): a Space with a link at
+ * either, or at its root, is refused and skipped, logged once, and the others
+ * are finished, so one hostile Space never stops the boot.
+ */
 export function backfillMemoryRecallContracts(): MemoryRecallBackfillReport {
   const report: MemoryRecallBackfillReport = { updated: [], errors: [] };
   for (const row of listMemorySystems()) {
     const files: string[] = [];
     try {
-      if (readOptionalMemorySystemSleepRecall(row.system_root) === null) {
-        const physicalRoot = resolveSafeExistingPath(
-          row.system_root,
-          row.system_root,
-          "directory",
-          "memory_recall_root_unsafe",
-          "memory_recall_root_unreadable",
-        );
-        if (!physicalRoot) {
-          throw new Error("memory_recall_root_missing");
-        }
-        try {
-          writeFileSync(join(physicalRoot, "RECALL.md"), newMemorySpaceRecallIndex(), {
-            encoding: "utf8",
-            flag: "wx",
-          });
-          files.push("RECALL.md");
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-            throw error;
-          }
-          readOptionalMemorySystemSleepRecall(row.system_root);
-        }
+      if (writeSpaceFile({ root: row.system_root, file: "RECALL.md", create: newMemorySpaceRecallIndex() })) {
+        files.push("RECALL.md");
       }
-
-      const readPath = resolveSafeExistingPath(
-        row.system_root,
-        join(row.system_root, "READ.md"),
-        "file",
-        "engram_sleep_contract_unsafe:READ.md",
-        "engram_sleep_contract_unreadable:READ.md",
-      );
-      const read = readPath ? readSleepContractFile(row.system_root, "READ.md") : null;
-      if (!readPath || read === null) {
-        throw new Error("engram_sleep_contract_missing:READ.md");
-      }
-      if (!/\bRECALL\.md\b/.test(read)) {
-        writeFileSync(readPath, `${read.trimEnd()}\n\n${MEMORY_SPACE_RECALL_READ_GUIDANCE}\n`, "utf8");
+      if (writeSpaceFile({ root: row.system_root, file: "READ.md", change: readWithRecallGuidance })) {
         files.push("READ.md");
       }
       if (files.length > 0) {
         report.updated.push({ slug: row.slug, files });
       }
     } catch (error) {
-      report.errors.push({
-        slug: row.slug,
-        error: error instanceof Error ? error.message : String(error),
-      });
+      const skipped = recallBackfillSkip(error);
+      log.warn(`evt=${MEMORY_RECALL_BACKFILL_SKIPPED_EVENT} slug=${row.slug} ${skipped.fields}`);
+      report.errors.push({ slug: row.slug, error: skipped.error });
     }
   }
   return report;
+}
+
+/** Why the backfill skipped a Space: the report's line, and the log line's fields (a refusal's code and file). */
+function recallBackfillSkip(error: unknown): { error: string; fields: string } {
+  if (error instanceof MemorySpaceRefusal) {
+    const file = typeof error.details?.file === "string" ? error.details.file : ".";
+    return { error: `${error.code}:${file}`, fields: `reason=${error.code} file=${file}` };
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return { error: message, fields: `reason=${JSON.stringify(message)}` };
 }
 
 // ---------------------------------------------------------------------------

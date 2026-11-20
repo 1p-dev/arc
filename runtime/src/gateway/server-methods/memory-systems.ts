@@ -217,7 +217,13 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
       emitMemorySystemsUpdated(p.slug, { action: "settings_set" });
       respond(true, { ok: true, settings });
     } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to write settings" });
+      // A link at system/settings.json or system/ comes back with its own code and step.
+      respond(
+        false,
+        err instanceof MemorySpaceRefusal
+          ? { error: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) }
+          : { message: err?.message ?? "Failed to write settings" },
+      );
     }
   },
 

@@ -727,9 +727,7 @@ export function runPlayerOneBootSequence({
       if (recallBackfill.updated.length > 0) {
         log.info(`[memory-systems] backfilled RECALL.md for ${recallBackfill.updated.length} system(s)`);
       }
-      for (const failure of recallBackfill.errors) {
-        log.warn(`[memory-systems] RECALL.md backfill failed for ${failure.slug}: ${failure.error}`);
-      }
+      // A Space it skipped is logged by the backfill itself, once (`evt=memory-recall-backfill-skipped`).
     } catch (err) {
       if (signal.aborted) {
         throw err;

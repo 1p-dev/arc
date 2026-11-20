@@ -349,6 +349,11 @@ export function createMemorySystemSettingsSetTool() {
         emitMemorySystemsUpdated(slug, { action: "settings_set" });
         return ok({ settings, message: `Updated settings for "${slug}".` });
       } catch (e: any) {
+        // A link at system/settings.json or system/ comes back with its own code and step.
+        if (e instanceof MemorySpaceRefusal) {
+          const refusal: MemorySpaceRefusal = e;
+          return err(refusal.code, refusal.message);
+        }
         return err("set_failed", e?.message ?? String(e));
       }
     },
