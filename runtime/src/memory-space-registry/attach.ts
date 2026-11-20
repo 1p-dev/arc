@@ -104,26 +104,41 @@ export function memorySpaceProjects(spaceId: string): Array<{ projectId: string;
 }
 
 /**
- * Attaches the space to exactly these projects at one access: the memory
- * accounts' connect step and their tool, which set a connection's places as a
- * whole. Every project is checked before anything is written.
+ * Attaches the space to exactly these projects: the memory accounts' connect
+ * step and their tool, which set a connection's places as a whole. With a
+ * policy, every project takes it. Without one, each link it already has keeps
+ * its own, and a new project takes the policy all its links share, else `use`,
+ * so a change of places never raises one. Every project and the cap are
+ * checked before anything is written.
  */
 export function setMemorySpaceProjects(input: {
   memoryId: string;
   projectIds: readonly string[];
-  linkPolicy: MemoryLinkPolicy;
+  linkPolicy?: MemoryLinkPolicy;
 }): void {
   const space = requireAttachableMemorySpace(input.memoryId);
-  const access = requireLinkPolicy(input.linkPolicy);
-  requireWithinCap(space, access);
+  const current = memorySpaceProjects(space.id);
+  const shared = new Set(current.map((link) => link.linkPolicy));
+  const fresh: MemoryLinkPolicy =
+    input.linkPolicy !== undefined
+      ? requireLinkPolicy(input.linkPolicy)
+      : shared.size === 1
+        ? ([...shared][0] as MemoryLinkPolicy)
+        : "use";
   const wanted = [...new Set(input.projectIds)];
-  wanted.forEach(requireProject);
-  const current = memorySpaceProjects(space.id).map((link) => link.projectId);
+  const policyFor = (projectId: string): MemoryLinkPolicy =>
+    input.linkPolicy !== undefined
+      ? fresh
+      : (current.find((link) => link.projectId === projectId)?.linkPolicy ?? fresh);
   for (const projectId of wanted) {
-    setProjectMemoryConnection({ projectId, memoryId: space.id, access: storeAccess(access) });
+    requireProject(projectId);
+    requireWithinCap(space, policyFor(projectId));
   }
-  for (const projectId of current.filter((id) => !wanted.includes(id))) {
-    deleteProjectMemoryConnection(projectId, space.id);
+  for (const projectId of wanted) {
+    setProjectMemoryConnection({ projectId, memoryId: space.id, access: storeAccess(policyFor(projectId)) });
+  }
+  for (const link of current.filter((entry) => !wanted.includes(entry.projectId))) {
+    deleteProjectMemoryConnection(link.projectId, space.id);
   }
 }
 
@@ -143,25 +158,53 @@ export function listGlobalMemoryAccesses(): Map<string, { enabled: true; linkPol
   );
 }
 
-/** Uses the space in every project, or stops. */
-export function setGlobalMemoryAccess(input: {
+type EveryProjectInput = {
   memoryId: string;
   enabled: boolean;
   linkPolicy?: MemoryLinkPolicy;
   confirmGlobalWrite?: boolean;
-}): { enabled: boolean; linkPolicy: MemoryLinkPolicy } {
+};
+
+/**
+ * Throws what `setGlobalMemoryAccess` would refuse, without writing: a caller
+ * that also changes a space's projects asks this first, so a refusal leaves
+ * nothing half changed.
+ */
+export function requireEveryProjectAllowed(input: EveryProjectInput): MemoryLinkPolicy {
   const space = requireAttachableMemorySpace(input.memoryId);
   const access = requireLinkPolicy(input.linkPolicy ?? "use");
   if (!input.enabled) {
-    deleteGlobalMemoryConnection(space.id);
-    return { enabled: false, linkPolicy: "use" };
+    return access;
   }
   requireWithinCap(space, access);
-  if (access === "manage" && input.confirmGlobalWrite !== true) {
-    throw new MemorySpaceRefusal(
-      "global_write_confirmation_required",
-      "global Memory write requires explicit confirmation because every agent can contribute",
-    );
+  const refusal = everyProjectWriteRefusal({ ...input, linkPolicy: access });
+  if (refusal) {
+    throw refusal;
+  }
+  return access;
+}
+
+/** `manage` in every project lets every agent save to the space, so it needs the caller's explicit yes. */
+export function everyProjectWriteRefusal(input: {
+  enabled: boolean;
+  linkPolicy?: MemoryLinkPolicy;
+  confirmGlobalWrite?: boolean;
+}): MemorySpaceRefusal | null {
+  return input.enabled && input.linkPolicy === "manage" && input.confirmGlobalWrite !== true
+    ? new MemorySpaceRefusal(
+        "global_write_confirmation_required",
+        "global Memory write requires explicit confirmation because every agent can contribute",
+      )
+    : null;
+}
+
+/** Uses the space in every project, or stops. */
+export function setGlobalMemoryAccess(input: EveryProjectInput): { enabled: boolean; linkPolicy: MemoryLinkPolicy } {
+  const space = requireAttachableMemorySpace(input.memoryId);
+  const access = requireEveryProjectAllowed(input);
+  if (!input.enabled) {
+    deleteGlobalMemoryConnection(space.id);
+    return { enabled: false, linkPolicy: "use" };
   }
   const connection = setGlobalMemoryConnection({ memoryId: space.id, access: storeAccess(access) });
   return { enabled: true, linkPolicy: accessOf(connection.access) };

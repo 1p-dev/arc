@@ -122,7 +122,16 @@ export function reconcileOrphanProjectLinks(): number {
   // every link below names a space by its registry id (section 10, "The
   // migration"). Connected spaces are the registry's alone and are not
   // backfilled into a project: one may be used in every project only.
-  bringInstanceMemorySpacesLevel(memorySpaces);
+  try {
+    bringInstanceMemorySpacesLevel(memorySpaces);
+  } catch (error) {
+    // The registry records a space as it is first read, so a level that fails
+    // here degrades only the rewrite of old slug links, until the next boot.
+    getTaggedLogger("projects").warn(
+      { evt: "memory-spaces-level-failed", error: error instanceof Error ? error.message : String(error) },
+      "the registry of memory spaces was not brought level at boot",
+    );
+  }
   changed += reconcileProjectEntityLinks(
     "memory",
     memorySpaces.map((row) => row.memory_id),

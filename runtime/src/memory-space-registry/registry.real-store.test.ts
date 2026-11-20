@@ -11,6 +11,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveEffectiveContextSources } from "../knowledge/context-source-resolver.js";
+import { deleteMemorySystem } from "../knowledge/memory-systems.js";
 import { keptInOrderHere } from "../memory-providers/sleep.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
@@ -28,6 +29,7 @@ import {
 } from "./attach.js";
 import { memorySpaceIndexMadeHere, recordMemorySpaceIndexMade } from "./index-made.js";
 import { bringInstanceMemorySpacesLevel } from "./level.js";
+import { slugNamesAnotherSpace } from "./linkable.js";
 import { listMemorySpaces, resolveMemorySpace } from "./registry.js";
 import { readStoredMemorySpace, saveConnectedMemorySpace } from "./store.js";
 
@@ -160,6 +162,21 @@ describe("the level with the instance's own spaces", () => {
     instanceSpace(connected);
     setProjectLink({ projectId: project.id, entityType: "memory", entityId: connected, access: "use" });
     bringInstanceMemorySpacesLevel(systemsForLevel());
+    expect(memoryLinks()).toEqual([{ project_id: project.id, entity_id: connected, access: "use" }]);
+  });
+});
+
+describe("a slug that is another space's registry id", () => {
+  it("is said to name that space, and deleting the space it slugs never drops the other's links", () => {
+    const project = createProject({ name: "Launches" });
+    const connected = connectedSpace("docs-1");
+    setProjectMemoryAccess({ projectId: project.id, memoryId: connected, linkPolicy: "use" });
+    // The slug grammar admits a lowercase uuid: a row written with the connected space's id as its slug.
+    instanceSpace(connected);
+    expect(slugNamesAnotherSpace(connected)).toBe(true);
+    expect(slugNamesAnotherSpace("team-notes")).toBe(false);
+
+    expect(deleteMemorySystem(connected)).toBe(true);
     expect(memoryLinks()).toEqual([{ project_id: project.id, entity_id: connected, access: "use" }]);
   });
 });

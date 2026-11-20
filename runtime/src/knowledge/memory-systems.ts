@@ -34,6 +34,7 @@ import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { forgetInstanceMemorySpace, recordInstanceMemorySpaceLevel } from "../memory-space-registry/level.js";
+import { slugNamesAnotherSpace } from "../memory-space-registry/linkable.js";
 import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
@@ -828,6 +829,10 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
   if (!MEMORY_SYSTEM_SLUG_RE.test(slug)) {
     throw new Error(`invalid memory system slug: ${JSON.stringify(slug)}`);
   }
+  if (!getMemorySystem(slug) && slugNamesAnotherSpace(slug)) {
+    // Every caller that names a memory space reads this as that other space.
+    throw new Error(`memory_system_slug_is_a_registry_id: ${JSON.stringify(slug)} names another memory space`);
+  }
   if (!system_root) {
     throw new Error("system_root is required");
   }
@@ -953,7 +958,8 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
 /** Every project, every-project and search setting row for a space: by its registry id, and by its slug where a row an older build wrote is left. */
 function dropMemoryLinks(row: Pick<MemorySystemRow, "slug" | "memory_id">): void {
   deleteLinksForEntity("memory", row.memory_id);
-  if (row.slug !== row.memory_id) {
+  // A slug that is another space's registry id names that space's links, never this one's.
+  if (row.slug !== row.memory_id && !slugNamesAnotherSpace(row.slug, row.memory_id)) {
     deleteLinksForEntity("memory", row.slug);
   }
 }

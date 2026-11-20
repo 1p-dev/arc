@@ -637,6 +637,23 @@ describe("Memory Space provider", () => {
     expect([contentA, contentB]).toContain(JSON.stringify(manifest));
   });
 
+  it("lists the instance's own spaces from the one registry, each with its provider, and never a connected one, so Engram sleeps exactly them", async () => {
+    const { saveConnectedMemorySpace } = await import("../../runtime/src/memory-space-registry/store.js");
+    const { keptInOrderHere } = await import("../../runtime/src/memory-providers/sleep.js");
+    saveConnectedMemorySpace({
+      provider: "fold-cloud",
+      spaceId: "launch-notes",
+      title: "Launch notes",
+      account: "fold-cloud:1",
+      indexSource: "manual-fold:launch-notes",
+    });
+
+    const spaces = await createMemorySpaceProvider().listSpaces();
+    expect(spaces.map((space) => space.id)).toEqual([mocks.row.memory_id]);
+    expect(spaces[0]?.provider).toBe("fold-community");
+    expect(spaces.filter(keptInOrderHere).map((space) => space.slug)).toEqual(["travel-memory"]);
+  });
+
   it("seeds sleep from the Space's own settings, not the registry mirror an emergency trigger pins off", async () => {
     // tenant-1a2b3c4e still carries the 2026-07-21 memory_sleep_emergency_disable
     // trigger, so every registry row reads sleep_enabled 0 while the Space's

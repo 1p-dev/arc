@@ -53,7 +53,8 @@ const { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } =
 const { listFoldSourceProjectLinks } = await import("../../context-sources/store.js");
 const { createProject, listProjectsForEntity } = await import("../../projects/store.js");
 const { ensureContextSourceStoreReady, getSource } = await import("../../context-sources/service.js");
-const { getGlobalMemoryAccess, memorySpaceProjects } = await import("../../memory-space-registry/attach.js");
+const { getGlobalMemoryAccess, memorySpaceProjects, setProjectMemoryAccess } =
+  await import("../../memory-space-registry/attach.js");
 const { listStoredMemorySpaces } = await import("../../memory-space-registry/store.js");
 const { saveStoredMemoryAccount } = await import("./store.js");
 const { connectMemory, connectMigratedSpace, disconnectMemory, updateMemoryConnection } = await import("./memories.js");
@@ -211,6 +212,40 @@ describe("a space another account holds", () => {
       code: "memory_space_already_connected",
     });
     expect(listStoredMemorySpaces()).toEqual([expect.objectContaining({ id: memory.id, account: first.id })]);
+  });
+});
+
+describe("changing where a connected memory is used", () => {
+  it("keeps each link's own access when the change names none, and never raises one", async () => {
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    const three = createProject({ name: "Three" });
+    const { id } = await account();
+    const memory = await connectMemory({ account: id, space: SPACE, projects: [one.id], access: "update" });
+    // Attached to a second project as use, from the Knowledge page.
+    setProjectMemoryAccess({ projectId: two.id, memoryId: memory.id, linkPolicy: "use" });
+
+    await updateMemoryConnection({ source: memory.id, projects: [one.id, two.id, three.id] });
+    expect(memorySpaceProjects(memory.id).toSorted((a, b) => a.projectId.localeCompare(b.projectId))).toEqual(
+      [
+        { projectId: one.id, linkPolicy: "manage" },
+        { projectId: two.id, linkPolicy: "use" },
+        { projectId: three.id, linkPolicy: "use" },
+      ].toSorted((a, b) => a.projectId.localeCompare(b.projectId)),
+    );
+  });
+
+  it("refuses use and update in every project without the yes, and changes nothing first", async () => {
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    const { id } = await account();
+    const memory = await connectMemory({ account: id, space: SPACE, projects: [one.id], access: "use" });
+
+    await expect(
+      updateMemoryConnection({ source: memory.id, projects: [two.id], everyProject: true, access: "update" }),
+    ).rejects.toMatchObject({ code: "global_write_confirmation_required" });
+    expect(memorySpaceProjects(memory.id)).toEqual([{ projectId: one.id, linkPolicy: "use" }]);
+    expect(getGlobalMemoryAccess(memory.id)).toEqual({ enabled: false, linkPolicy: "use" });
   });
 });
 

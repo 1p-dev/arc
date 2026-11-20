@@ -9,8 +9,12 @@
  */
 
 import { getSource } from "../../context-sources/service.js";
+import { findFoldSourceByIdentity } from "../../context-sources/store.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import {
+  everyProjectWriteRefusal,
+  getGlobalMemoryAccess,
+  requireEveryProjectAllowed,
   setGlobalMemoryAccess,
   setMemorySpaceProjects,
   type MemoryLinkPolicy,
@@ -48,8 +52,9 @@ export type ConnectMemoryInput = {
   confirmGlobalWrite?: unknown;
 };
 
-/** Where a connection is used, checked before anything is written. */
-type Places = { projects: string[]; everyProject: boolean; linkPolicy: MemoryLinkPolicy };
+/** Where a connection is used, checked before anything is written. No
+ *  policy: each link keeps its own (a change of places that named no access). */
+type Places = { projects: string[]; everyProject: boolean; linkPolicy?: MemoryLinkPolicy };
 
 function cleanProjects(value: unknown): string[] {
   if (value === undefined) {
@@ -61,12 +66,14 @@ function cleanProjects(value: unknown): string[] {
   return [...new Set(value.map((entry: string) => entry.trim()))];
 }
 
-function cleanLinkPolicy(value: unknown): MemoryLinkPolicy {
-  const access = value === undefined ? "use" : value;
-  if (access === "use") {
+function cleanLinkPolicy(value: unknown): MemoryLinkPolicy | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value === "use") {
     return "use";
   }
-  if (access === "update" || access === "manage") {
+  if (value === "update" || value === "manage") {
     return "manage";
   }
   throw new FoldSourcesError("memory_access_invalid", 'The access is "use" or "update".');
@@ -93,7 +100,7 @@ function cleanPlaces(
   if (missing.length > 0) {
     throw new FoldSourcesError("project_not_found", `No project with the id ${missing.join(", ")}.`);
   }
-  return { projects, everyProject, linkPolicy };
+  return { projects, everyProject, ...(linkPolicy ? { linkPolicy } : {}) };
 }
 
 /** What the account holds on the space now, from its provider's listing. A
@@ -122,15 +129,31 @@ function ownCall(accountId: string) {
   return { actor: "ui", connectingMemoryOf: accountId } as const;
 }
 
-/** Attaches the space where its connection says, through the one attach path. */
+/**
+ * Attaches the space where its connection says, through the one attach path.
+ * Every refusal is asked before the first write, so a refused change leaves
+ * the connection as it was. In every project it keeps its access there unless
+ * the call names one.
+ */
 function attach(id: string, places: Places, confirmGlobalWrite: boolean): void {
-  setMemorySpaceProjects({ memoryId: id, projectIds: places.projects, linkPolicy: places.linkPolicy });
-  setGlobalMemoryAccess({
+  const everyProject = {
     memoryId: id,
     enabled: places.everyProject,
-    linkPolicy: places.linkPolicy,
+    linkPolicy: places.linkPolicy ?? globalPolicyOf(id) ?? "use",
     confirmGlobalWrite,
+  };
+  requireEveryProjectAllowed(everyProject);
+  setMemorySpaceProjects({
+    memoryId: id,
+    projectIds: places.projects,
+    ...(places.linkPolicy ? { linkPolicy: places.linkPolicy } : {}),
   });
+  setGlobalMemoryAccess(everyProject);
+}
+
+function globalPolicyOf(id: string): MemoryLinkPolicy | undefined {
+  const current = getGlobalMemoryAccess(id);
+  return current.enabled ? current.linkPolicy : undefined;
 }
 
 /** Connects one of an account's spaces as a memory. Connecting the same space
@@ -153,6 +176,15 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
   if (other) {
     throw connectRefusal(other);
   }
+  // Asked before anything is made, so a refusal leaves no index record behind.
+  const everyProjectRefused = everyProjectWriteRefusal({
+    enabled: places.everyProject,
+    ...(places.linkPolicy ? { linkPolicy: places.linkPolicy } : {}),
+    confirmGlobalWrite: input.confirmGlobalWrite === true,
+  });
+  if (everyProjectRefused) {
+    throw everyProjectRefused;
+  }
   const before = findStoredMemorySpace(provider.id, space);
   if (before && before.account !== account.id) {
     throw new FoldSourcesError(
@@ -170,6 +202,7 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
     );
   }
   const service = await foldSources();
+  const sourceBefore = findFoldSourceByIdentity(account.url, space);
   // The provider's index record, with no project link: the space is attached
   // through the registry, never as a source edge beside it.
   const created = await service.create(
@@ -187,13 +220,23 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
     ownCall(account.id),
   );
   const sourceId = created.source.id;
+  // The id the provider gives the space, as the Fold Sources service proved and
+  // stored it: the registry's identity is that, whatever spelling was typed.
+  const spaceId = created.source.foldProjectId || space;
   let id = "";
   try {
+    const heldBy = findStoredMemorySpace(provider.id, spaceId);
+    if (heldBy && heldBy.account !== account.id) {
+      throw new FoldSourcesError(
+        "memory_space_already_connected",
+        "That space is already connected here from another memory account. A space is connected once: disconnect it there first.",
+      );
+    }
     // Connecting again keeps what the connection already said: the migration's
     // yes, and what was held when the listing says nothing now.
     id = saveConnectedMemorySpace({
       provider: provider.id,
-      spaceId: space,
+      spaceId,
       title,
       account: account.id,
       ...(held ? { held } : {}),
@@ -202,14 +245,18 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
     attach(id, places, input.confirmGlobalWrite === true);
   } catch (error) {
     if (!before) {
-      // A memory half made is taken away whole, so none is left searched without its place.
+      // A memory half made is taken away whole, so none is left searched
+      // without its place; an index record that was there before this call
+      // stays.
       if (id) {
         deleteLinksForEntity("memory", id);
         deleteStoredMemorySpace(id);
       }
-      await service
-        .delete({ project: DEFAULT_PROJECT_ID, id: sourceId, confirm: sourceId }, ownCall(account.id))
-        .catch(() => {});
+      if (!sourceBefore) {
+        await service
+          .delete({ project: DEFAULT_PROJECT_ID, id: sourceId, confirm: sourceId }, ownCall(account.id))
+          .catch(() => {});
+      }
     }
     throw error;
   }
@@ -230,7 +277,8 @@ export async function updateMemoryConnection(input: {
     account,
     {
       everyProject: input.everyProject === undefined ? current.everyProject : input.everyProject,
-      access: input.access === undefined ? current.access : input.access,
+      // No access named: each link keeps its own.
+      access: input.access,
     },
     input.projects === undefined ? current.projectIds : cleanProjects(input.projects),
   );

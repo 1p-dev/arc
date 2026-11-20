@@ -40,3 +40,26 @@ export function isLinkableMemorySpaceId(id: string): boolean {
   }
   return readStoredMemorySpace(id)?.kind === "connected";
 }
+
+/**
+ * Whether a slug is the registry id of a memory space other than the one with
+ * this memory_id: a connected space's, or another of the instance's own. A
+ * slug may look like an id (the slug grammar admits a lowercase uuid), and one
+ * that names another space would be read as that space by every caller that
+ * names a space (`resolveMemorySpace`), so it is refused at registration and
+ * never used to drop links.
+ */
+export function slugNamesAnotherSpace(slug: string, memoryId?: string): boolean {
+  if (slug === memoryId) {
+    return false;
+  }
+  const stored = readStoredMemorySpace(slug);
+  if (stored && stored.id !== memoryId) {
+    return true;
+  }
+  return (
+    getOrchestrationDb()
+      .prepare("SELECT 1 FROM memory_systems WHERE memory_id = ? AND memory_id <> ? LIMIT 1")
+      .get(...sqlParams(slug, memoryId ?? "")) !== undefined
+  );
+}
