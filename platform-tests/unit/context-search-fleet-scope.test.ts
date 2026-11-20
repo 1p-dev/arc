@@ -481,7 +481,7 @@ describe("the fleet fixture", () => {
     // A primary is not connectable: the store refuses to scope one separately.
     expect(() =>
       setProjectMemoryAccess({ projectId: DEFAULT_PROJECT_ID, memoryId: "coordinator-mem", linkPolicy: "use" }),
-    ).toThrow(/cannot be scoped separately/);
+    ).toThrow(expect.objectContaining({ code: "memory_space_follows_agent" }));
   });
 
   it("is large enough that the pre-fix fan-out would have been trimmed", () => {
