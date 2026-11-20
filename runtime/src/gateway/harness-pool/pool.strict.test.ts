@@ -182,6 +182,14 @@ const THROTTLE: Reply = {
   status: 429,
   body: JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "Rate limited" } }),
 };
+/** A refusal for a model this account's plan cannot serve: not a limit, and time does not change it. */
+const MODEL_UNAVAILABLE: Reply = {
+  status: 403,
+  body: JSON.stringify({
+    type: "error",
+    error: { type: "permission_error", message: "This model is not available on your current plan." },
+  }),
+};
 const UNAUTHORIZED: Reply = {
   status: 401,
   body: JSON.stringify({ type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } }),
@@ -256,7 +264,7 @@ afterEach(() => {
 });
 
 describe("openHarnessPool", () => {
-  it("excludes a pool-wide limit when the account that refused is still ready", () => {
+  it("withholds a pool-wide limit when the account that refused is still ready, and says so", () => {
     world.store = makeStore({
       usageStats: { "anthropic-a": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } },
     });
@@ -264,7 +272,7 @@ describe("openHarnessPool", () => {
 
     pool.accountRefused("anthropic-b");
 
-    expect(pool.limitAtEnd("limit")).toBeUndefined();
+    expect(pool.limitAtEnd("limit")).toEqual({ refusedReady: true });
   });
 });
 
@@ -301,23 +309,33 @@ describe("a harness's pool on the strict endpoint", () => {
   });
 
   it("relays a ready account's model refusal when the next account hits its weekly limit", async () => {
-    const modelUnavailable: Reply = {
-      status: 403,
-      body: JSON.stringify({
-        type: "error",
-        error: { type: "permission_error", message: "This model is not available on your current plan." },
-      }),
-    };
-    const upstream = stubUpstream({ "anthropic-a": modelUnavailable, "anthropic-b": planLimit(3 * HOUR, "weekly-limit") });
+    const upstream = stubUpstream({
+      "anthropic-a": MODEL_UNAVAILABLE,
+      "anthropic-b": planLimit(3 * HOUR, "weekly-limit"),
+    });
 
     const res = await call();
 
     expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
     expect(res.statusCode).toBe(403);
-    expect(res.bodyText()).toBe(modelUnavailable.body);
+    expect(res.bodyText()).toBe(MODEL_UNAVAILABLE.body);
     expect(res.getHeader("retry-after")).toBeUndefined();
     expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownUntil).toBeUndefined();
     expect(world.store.usageStats?.["anthropic-b"]?.usageCooldownReason).toBe("weekly-limit");
+    expect(world.waiting).toEqual([]);
+  });
+
+  it("relays the next account's passing throttle, not a ready account's model refusal: the throttled one serves soon", async () => {
+    const upstream = stubUpstream({ "anthropic-a": MODEL_UNAVAILABLE, "anthropic-b": THROTTLE });
+
+    const res = await call();
+
+    // Claude Code backs off and retries a 429 with no Retry-After, and b serves it once the throttle passes.
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(res.statusCode).toBe(429);
+    expect(res.bodyText()).toBe(THROTTLE.body);
+    expect(res.getHeader("retry-after")).toBeUndefined();
+    expect(world.store.usageStats?.["anthropic-b"]?.usageCooldownUntil).toBeUndefined();
     expect(world.waiting).toEqual([]);
   });
 
