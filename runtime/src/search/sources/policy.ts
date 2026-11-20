@@ -157,7 +157,9 @@ export function resolvePolicySources(
     }
     dynamicSourceIds = [callerPolicy.sourceId];
   } else if (callerPolicy.kind === "operator") {
-    const reach = operatorCandidates(callerPolicy.kinds, registeredSources).map((candidate) => candidate.sourceId);
+    const reach = operatorCandidates(callerPolicy.kinds, registeredSources, {
+      instanceOnly: callerPolicy.instanceOnly === true,
+    }).map((candidate) => candidate.sourceId);
     const reachable = new Set(reach);
     // The spaces whose descriptions fit the query best first, then the rest in registry order.
     const order = (callerPolicy.order ?? []).filter((id) => reachable.has(id));

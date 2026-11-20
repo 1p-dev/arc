@@ -14,6 +14,7 @@
  * The instance's own spaces keep their SUMMARY.md and purpose, as before.
  */
 
+import { withoutControlOrInvisibleCharacters } from "../shared/text/control-characters.js";
 import type { DescriptionSource } from "./store.js";
 
 /** The most characters a description keeps: a sentence or two, enough to choose by. */
@@ -24,15 +25,23 @@ export type SpaceRepository = { owner: string; repo: string; branch?: string };
 
 export type Described = { description: string; from: DescriptionSource };
 
-/** One line, clipped to `DESCRIPTION_MAX_CHARS` at a word where it can be. */
-export function clipDescription(text: string): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  if (line.length <= DESCRIPTION_MAX_CHARS) {
+/** The most characters a title keeps. */
+export const TITLE_MAX_CHARS = 120;
+
+/**
+ * One line, clipped to `max` at a word where it can be. A provider's words are
+ * another system's, shown to agents as this instance's: every character that
+ * hides or reorders text goes first (`shared/text/control-characters.ts`).
+ */
+export function clipDescription(text: string, max = DESCRIPTION_MAX_CHARS): string {
+  // Whitespace first, so a line break between two words stays a space.
+  const line = withoutControlOrInvisibleCharacters(text.replace(/\s+/g, " ")).trim();
+  if (line.length <= max) {
     return line;
   }
-  const cut = line.slice(0, DESCRIPTION_MAX_CHARS - 1);
+  const cut = line.slice(0, max - 1);
   const space = cut.lastIndexOf(" ");
-  return `${(space > DESCRIPTION_MAX_CHARS / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 const FRONT_MATTER = /^﻿?---\r?\n[\s\S]*?\r?\n---\r?\n/;
@@ -140,7 +149,7 @@ export function displayTitle(input: {
   noun?: string;
   host?: string;
 }): string {
-  const title = (input.title ?? "").replace(/\s+/g, " ").trim();
+  const title = clipDescription(input.title ?? "", TITLE_MAX_CHARS);
   if (title && title.toLowerCase() !== input.spaceId.toLowerCase()) {
     return title;
   }

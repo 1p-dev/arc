@@ -554,12 +554,16 @@ describe("memory_systems.context_search for its other callers", () => {
     expect(answer.text).toContain(arcRef("research"));
   });
 
-  it("answers the voice look-up's format hits with the hits alone, and no text", async () => {
+  it("answers the voice look-up's format hits with the hits alone, and no text, from the instance's own spaces only", async () => {
     const answer = await harness().call<Record<string, unknown>>("memory_systems.context_search", {
       query: "pricing",
       format: "hits",
+      reach: "instance",
+      // Even asked for code indexes, a spoken question never leaves the instance.
+      kinds: ["memory", "code"],
       limit: 5,
     });
+    expect(searchedProjects).not.toContain(STRAY_PROJECT_ID);
 
     expect(answer.text).toBeUndefined();
     expect((answer.hits as Hit[]).length).toBeGreaterThan(0);

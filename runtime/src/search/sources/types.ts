@@ -68,7 +68,7 @@ export type FanOutQuery = {
 export type ContextSearchCallerPolicy =
   | { kind: "agent" }
   | { kind: "operator_memory"; sourceId: string }
-  | { kind: "operator"; kinds: readonly SearchKind[]; order?: readonly string[] };
+  | { kind: "operator"; kinds: readonly SearchKind[]; order?: readonly string[]; instanceOnly?: boolean };
 
 /** One query angle, as every source reads it. */
 export type SourceQuery = {

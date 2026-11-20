@@ -20,6 +20,7 @@ import type { AccountAccess, AccountSpace, MemoryProviderId } from "../memory-pr
 import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
 import { builtDescription, describeFrom, displayTitle } from "./describe.js";
 import { listStoredMemorySpaces, setStoredMemorySpaceDescription, type StoredMemorySpace } from "./store.js";
+import { accountMayBeAskedUnbidden } from "./unbidden.js";
 
 const log = createSubsystemLogger("memory-space-registry");
 
@@ -35,6 +36,8 @@ export const GUIDE_FRESH_MS = 24 * 60 * 60 * 1000;
 
 export type DescribeRefreshDeps = {
   stored: () => StoredMemorySpace[];
+  /** Whether a guide may be read from the account unasked (`unbidden.ts`): never where it could bill by surprise. */
+  mayReadGuide: (accountId: string) => boolean;
   accountUrl: (accountId: string) => string | undefined;
   write: typeof setStoredMemorySpaceDescription;
   guide: ((access: AccountAccess, spaceId: string) => Promise<string | null>) | undefined;
@@ -45,6 +48,7 @@ function productionDeps(provider: MemoryProviderId): DescribeRefreshDeps {
   const describe = memoryProvider(provider).describe;
   return {
     stored: listStoredMemorySpaces,
+    mayReadGuide: accountMayBeAskedUnbidden,
     accountUrl: (accountId) => readStoredMemoryAccount(accountId)?.url,
     write: setStoredMemorySpaceDescription,
     guide: describe ? (access, spaceId) => describe.guide(access, spaceId) : undefined,
@@ -96,8 +100,9 @@ function refresh(seen: ListingSeen, listed: readonly AccountSpace[], deps: Descr
       continue;
     }
     const fresh = row.described?.from === "guide" && now - row.described.at < GUIDE_FRESH_MS;
-    if (fresh || !deps.guide) {
-      if (!fresh) {
+    if (fresh || !deps.guide || !deps.mayReadGuide(row.account)) {
+      // A guide's opening read before stays until it can be read again; only a space with none gets the built line.
+      if (!fresh && row.described?.from !== "guide") {
         deps.write(row.id, { title, ...describeFrom({ built: builtFor(title, noun, provider.name) }) }, now);
       }
       continue;

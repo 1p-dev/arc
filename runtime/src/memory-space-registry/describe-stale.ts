@@ -12,6 +12,7 @@ import { listAccountServerSpaces } from "../memory-providers/accounts/open.js";
 import { readStoredMemoryAccount } from "../memory-providers/accounts/store.js";
 import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
 import { listStoredMemorySpaces, type StoredMemorySpace } from "./store.js";
+import { accountMayBeAskedUnbidden } from "./unbidden.js";
 
 const log = createSubsystemLogger("memory-space-registry");
 
@@ -23,12 +24,15 @@ export const STALE_REFRESH_DEADLINE_MS = 8_000;
 
 export type StaleRefreshDeps = {
   stored: () => StoredMemorySpace[];
+  /** Whether the account may be asked when nobody asked (`unbidden.ts`). */
+  mayAsk: (accountId: string) => boolean;
   list: (accountId: string) => Promise<unknown>;
   now: () => number;
 };
 
 const productionDeps: StaleRefreshDeps = {
   stored: listStoredMemorySpaces,
+  mayAsk: accountMayBeAskedUnbidden,
   list: async (accountId) => {
     const account = readStoredMemoryAccount(accountId);
     return account ? listAccountServerSpaces(account.id, account) : undefined;
@@ -58,7 +62,8 @@ export async function refreshStaleDescriptions(deps: StaleRefreshDeps = producti
   let accounts: string[];
   try {
     accounts = staleAccounts(deps.stored(), now).filter(
-      (accountId) => now - (lastAsked.get(accountId) ?? Number.NEGATIVE_INFINITY) > DESCRIPTION_STALE_MS,
+      (accountId) =>
+        now - (lastAsked.get(accountId) ?? Number.NEGATIVE_INFINITY) > DESCRIPTION_STALE_MS && deps.mayAsk(accountId),
     );
   } catch {
     return;

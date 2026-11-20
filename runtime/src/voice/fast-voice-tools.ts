@@ -62,11 +62,12 @@ export type FastVoiceToolDeps = {
 // are loaded by much of the runtime and its tests, which need neither.
 const defaultDeps: FastVoiceToolDeps = {
   getVoiceSession,
-  searchMemory: async (query, agentId) => {
+  searchMemory: async (query, _agentId) => {
     const { callGateway } = await import("../gateway/call.js");
     return await callGateway<MemoryHits>({
       method: "memory_systems.context_search",
-      params: { query, format: "hits", agent_id: agentId, limit: LOOK_UP_HITS },
+      // The instance's own spaces alone: a spoken question never leaves the instance for a connected memory.
+      params: { query, format: "hits", reach: "instance", limit: LOOK_UP_HITS },
       timeoutMs: LOOK_UP_TIMEOUT_MS,
     });
   },

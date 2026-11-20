@@ -30,7 +30,7 @@ import { isWithin, relativeWithin } from "../canon/paths.js";
 import type { ContextSource } from "../context-sources/service.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { providerFor } from "../memory-providers/registry.js";
-import { hasControlOrInvisibleCharacter } from "../shared/text/control-characters.js";
+import { hasControlOrInvisibleCharacter, quoteWithoutControlCharacters } from "../shared/text/control-characters.js";
 import {
   chatSearchableFoldSources,
   operatorReadableFoldSource,
@@ -308,7 +308,9 @@ export async function handleFoldRead(
   }
   const filePath = absolute ? null : safeFoldPath(rawPath);
   if (!absolute && !filePath) {
-    return formatError(`read takes a path inside the Fold project, relative and without \`..\`: ${rawPath}`);
+    return formatError(
+      `read takes a path inside the Fold project, relative and without \`..\`: ${quoteWithoutControlCharacters(rawPath)}`,
+    );
   }
   const range = parseReadLines(params.lines);
   if (!range) {
@@ -320,15 +322,16 @@ export async function handleFoldRead(
       return formatError(
         readable
           ? "read takes a path inside the memory space, relative to it, as a hit's ref gives it."
-          : `${ref} names no memory space${callerPolicy.kinds.includes("code") ? " or code index" : ""} this key reads. List them with memory_spaces and pass one's ref.`,
+          : `${quoteWithoutControlCharacters(ref)} names no memory space${callerPolicy.kinds.includes("code") ? " or code index" : ""} this key reads. List them with memory_spaces and pass one's ref.`,
       );
     }
+    // No root: this door's reader opens no host path, so a missed read names none.
     return await readFromSource(
       readable.source,
       ref,
       rootRelativeCandidates(filePath!, undefined),
       range,
-      readable.root,
+      undefined,
       readable.spaceRef,
     );
   }
@@ -365,7 +368,9 @@ export async function handleFoldRead(
   if (absolute) {
     const relative = localRoot ? relativeToRoot(localRoot, rawPath) : null;
     if (!relative) {
-      return formatError(`${rawPath} is not inside ${ref}. ${pathBase(ref, root)}`);
+      return formatError(
+        `${quoteWithoutControlCharacters(rawPath)} is not inside ${quoteWithoutControlCharacters(ref)}. ${pathBase(ref, root)}`,
+      );
     }
     candidates = [relative];
   } else {

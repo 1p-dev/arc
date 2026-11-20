@@ -79,7 +79,8 @@ describe("the Memory group of accounts", () => {
       url: "https://query.fold.example",
       credentialRef: TOKEN,
     });
-    expect(found).toEqual(spaces.answer);
+    // Each listed space with the ref it will have once connected (Frank, 2026-11-20).
+    expect(found).toEqual(spaces.answer.map((space) => ({ ...space, ref: `fold-space:${space.id}` })));
     expect(account).toMatchObject({
       provider: "fold-cloud",
       bills: "pay_per_use",

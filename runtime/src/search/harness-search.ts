@@ -37,7 +37,12 @@ import { fileRefOf } from "./space-ref-ids.js";
 /** Who is searching, and through which door. */
 export type HarnessSearchSurface =
   | { kind: "session"; agentId: string; sessionKey: string; config?: PlayerOneConfig }
-  | { kind: "operator"; kinds: readonly SearchKind[] };
+  | {
+      kind: "operator";
+      kinds: readonly SearchKind[];
+      /** The instance's own spaces alone: nothing searched leaves the instance (the voice look-up). */
+      instanceOnly?: boolean;
+    };
 
 /** A refusal a harness reads: a stable code and one sentence with the next step. */
 export class HarnessSearchRefusal extends Error {
@@ -188,8 +193,16 @@ async function runOperatorSearch(
     refuseUnindexed(params.sources ?? [], registered);
   }
   const query = [params.query, params.query2].filter((part) => typeof part === "string" && part.trim()).join(" ");
-  const order = named || !query ? undefined : await orderSpacesByFit(query, operatorCandidates(kinds, registered));
-  const callerPolicy: ContextSearchCallerPolicy = { kind: "operator", kinds, ...(order ? { order } : {}) };
+  const order =
+    named || !query
+      ? undefined
+      : await orderSpacesByFit(query, operatorCandidates(kinds, registered, { instanceOnly }));
+  const callerPolicy: ContextSearchCallerPolicy = {
+    kind: "operator",
+    kinds,
+    ...(order ? { order } : {}),
+    ...(instanceOnly ? { instanceOnly } : {}),
+  };
   if (params.raw === true) {
     const { text, hits } = await handleSearchWithHits(DEFAULT_AGENT_ID, params, undefined, undefined, callerPolicy);
     const refs = spaceRefsBySlug(registered);
@@ -232,5 +245,5 @@ export async function runHarnessSearch(
   surface: HarnessSearchSurface,
   args: Record<string, unknown>,
 ): Promise<HarnessSearchResult> {
-  return surface.kind === "operator" ? runOperatorSearch(surface.kinds, args) : runSessionSearch(surface, args);
+  return surface.kind === "operator" ? runOperatorSearch(surface, args) : runSessionSearch(surface, args);
 }

@@ -30,6 +30,7 @@ function deps(rows: StoredMemorySpace[], guide?: DescribeRefreshDeps["guide"]) {
   const writes: Array<{ id: string; write: DescriptionWrite }> = [];
   const value: DescribeRefreshDeps = {
     stored: () => rows,
+    mayReadGuide: (id) => id !== "acc-billing",
     accountUrl: (id) => (id === "acc-1" ? "https://fold.example.com" : "https://other.example.com"),
     write: (id, write) => {
       writes.push({ id, write });
@@ -110,6 +111,20 @@ describe("refreshing descriptions from a listing", () => {
     expect(writes).toEqual([]);
   });
 
+  it("never reads a guide unasked from an account that could bill by surprise", async () => {
+    const guide = vi.fn(async () => "Text.");
+    const { value, writes } = deps([row({ account: "acc-billing" })], guide);
+    value.accountUrl = () => "https://fold.example.com";
+    await refreshDescriptionsFromListing(
+      { provider: "fold-community", url: "https://fold.example.com", access },
+      listed(""),
+      value,
+    );
+
+    expect(guide).not.toHaveBeenCalled();
+    expect(writes[0]?.write.from).toBe("built");
+  });
+
   it("does not fail the listing when the registry cannot be read", async () => {
     const { value } = deps([]);
     value.stored = () => {
@@ -125,7 +140,20 @@ describe("refreshing descriptions from a listing", () => {
   });
 });
 
-describe("the MCP list refreshes only what is stale", () => {
+describe("the MCP list refreshes only what is stale, and only where it cannot bill", () => {
+  it("never relists an account that could bill by surprise", async () => {
+    const { refreshStaleDescriptions, resetStaleDescriptionsForTests } = await import("./describe-stale.js");
+    resetStaleDescriptionsForTests();
+    const list = vi.fn(async () => undefined);
+    await refreshStaleDescriptions({
+      stored: () => [row({ account: "billing" }), row({ id: "m-2", account: "free" })],
+      mayAsk: (id) => id === "free",
+      list,
+      now: () => 10 * DESCRIPTION_STALE_MS,
+    });
+    expect(list.mock.calls).toEqual([["free"]]);
+  });
+
   it("asks the accounts whose connected spaces were never described or not within the hour", () => {
     const now = 10 * DESCRIPTION_STALE_MS;
     const stored = [

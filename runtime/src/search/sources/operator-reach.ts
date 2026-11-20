@@ -38,8 +38,10 @@ export type OperatorCandidate = {
 export function operatorCandidates(
   kinds: readonly SearchKind[],
   registered: readonly ContextSource[],
+  options: { instanceOnly?: boolean } = {},
 ): OperatorCandidate[] {
-  const spaces = listMemorySpaces();
+  // The instance's own alone, for a caller whose queries must not leave it (the voice look-up).
+  const spaces = listMemorySpaces().filter((space) => !options.instanceOnly || space.kind === "instance");
   const { sourceOf, spaceOf } = memorySpaceSources(spaces, [...registered]);
   const candidates: OperatorCandidate[] = [];
   if (kinds.includes("memory")) {
@@ -52,7 +54,7 @@ export function operatorCandidates(
       candidates.push({ sourceId, kind: "memory", card, title: card.title, description: card.description });
     }
   }
-  if (kinds.includes("code")) {
+  if (kinds.includes("code") && !options.instanceOnly) {
     for (const source of registered) {
       if (source.type !== "fold" || spaceOf.has(source.id)) {
         continue;

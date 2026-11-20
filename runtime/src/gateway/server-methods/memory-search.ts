@@ -27,6 +27,7 @@ import { listMemorySpaces } from "../../memory-space-registry/registry.js";
 import { resolveMemorySpaceRef, type RefFacts } from "../../memory-space-registry/resolve-ref.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
 import { isSearchKind, type SearchKind } from "../../search/sources/operator-reach.js";
+import { quoteWithoutControlCharacters } from "../../shared/text/control-characters.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 const log = createSubsystemLogger("memory-systems");
@@ -38,6 +39,11 @@ type Refusal = { error: string; message: string; next?: string };
 
 function refusal(error: string, message: string, next?: string): Refusal {
   return { error, message: next ? `${message} ${next}` : message, ...(next ? { next } : {}) };
+}
+
+/** A caller's input as a refusal quotes it: cut, in quotes, with what hides or reorders text escaped. */
+function quoted(value: string, max = 200): string {
+  return quoteWithoutControlCharacters(value.length > max ? `${value.slice(0, max)}…` : value);
 }
 
 function refFacts(): RefFacts {
@@ -56,7 +62,7 @@ function readKinds(value: unknown): { ok: true; kinds: SearchKind[] } | { ok: fa
       ok: false,
       refusal: refusal(
         "invalid_argument",
-        `kinds must be a list of "memory" and "code" (got ${JSON.stringify(value)?.slice(0, 80)}).`,
+        `kinds must be a list of "memory" and "code" (got ${quoted(JSON.stringify(value) ?? String(value), 80)}).`,
         'Send kinds: ["memory"] or ["memory", "code"].',
       ),
     };
@@ -89,7 +95,12 @@ export const memorySearchHandlers: GatewayRequestHandlers = {
       const { HarnessSearchRefusal, runHarnessSearch } = await import("../../search/harness-search.js");
       let result;
       try {
-        result = await runHarnessSearch({ kind: "operator", kinds: kinds.kinds }, args);
+        // `reach: "instance"` keeps the search to the instance's own spaces, so
+        // nothing searched leaves it: the voice look-up's call.
+        result = await runHarnessSearch(
+          { kind: "operator", kinds: kinds.kinds, ...(p.reach === "instance" ? { instanceOnly: true } : {}) },
+          args,
+        );
       } catch (error) {
         if (error instanceof HarnessSearchRefusal) {
           respond(false, refusal(error.code, error.message));
@@ -144,7 +155,7 @@ export const memorySearchHandlers: GatewayRequestHandlers = {
           false,
           refusal(
             "invalid_argument",
-            `${JSON.stringify(ref.slice(0, 200))} names a space, not a file in it.`,
+            `${quoted(ref, 200)} names a space, not a file in it.`,
             "Pass a hit's ref, which names the file, or add `path`.",
           ),
         );
@@ -158,10 +169,7 @@ export const memorySearchHandlers: GatewayRequestHandlers = {
       const kinds: SearchKind[] = target.kind === "space" ? ["memory"] : ["code"];
       const sourceId = target.kind === "space" ? target.sourceId : target.source.id;
       if (!sourceId) {
-        respond(
-          false,
-          refusal("unavailable", `${JSON.stringify(ref.slice(0, 200))} has no index here to read from.`, LIST_STEP),
-        );
+        respond(false, refusal("unavailable", `${quoted(ref, 200)} has no index here to read from.`, LIST_STEP));
         return;
       }
       const { handleFoldRead } = await import("../../search/context-search-read.js");
@@ -217,7 +225,7 @@ export const memorySearchHandlers: GatewayRequestHandlers = {
           false,
           refusal(
             "not_a_memory_space",
-            `${JSON.stringify(ref.slice(0, 200))} is the Fold source ${source.id}, a code or document index, not a memory space.`,
+            `${quoted(ref, 200)} is the Fold source ${source.id}, a code or document index, not a memory space.`,
             'Search it with memory_search({ query, kinds: ["code"], sources: [' + JSON.stringify(source.id) + "] }).",
           ),
         );
@@ -279,10 +287,7 @@ async function readInstanceFile(
   }
   const row = getMemorySystem(slug);
   if (!row) {
-    respond(
-      false,
-      refusal("not_found", `No memory space here is called ${JSON.stringify(slug.slice(0, 80))}.`, LIST_STEP),
-    );
+    respond(false, refusal("not_found", `No memory space here is called ${quoted(slug, 80)}.`, LIST_STEP));
     return;
   }
   const { DEFAULT_WINDOW_BYTES, MAX_OVERRIDE_WINDOW_BYTES, indexedRootForSystem, readFileUnderRoot } =
@@ -314,7 +319,7 @@ async function readInstanceFile(
         false,
         refusal(
           "not_found",
-          `No such file in memory space "${row.slug}": ${JSON.stringify(relPath.slice(0, 200))}.`,
+          `No such file in memory space "${row.slug}": ${quoted(relPath, 200)}.`,
           "Pass a hit's ref as memory_search gave it.",
         ),
       );

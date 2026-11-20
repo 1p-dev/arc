@@ -175,7 +175,7 @@ describe("the path stays inside the Fold project", () => {
   it("refuses such a path before asking Fold anything", async () => {
     const out = await read({ source: "fold:player-one", path: "../../etc/passwd" });
     expect(out).toBe(
-      "context_search: error | read takes a path inside the Fold project, relative and without `..`: ../../etc/passwd",
+      'context_search: error | read takes a path inside the Fold project, relative and without `..`: "../../etc/passwd"',
     );
     expect(stubs.reads).toEqual([]);
   });
@@ -442,7 +442,7 @@ describe("a Memory Space's file, in the forms a search shows it (v0.3.282 shaked
     ]) {
       const out = await read({ source: "fold:zz-mem", path: outside });
       expect(out, outside).toBe(
-        `context_search: error | ${outside} is not inside fold:zz-mem. fold:zz-mem paths are relative to ${root}, the folder it indexes (an absolute path inside that folder works too).`,
+        `context_search: error | "${outside}" is not inside "fold:zz-mem". fold:zz-mem paths are relative to ${root}, the folder it indexes (an absolute path inside that folder works too).`,
       );
     }
     expect(stubs.reads).toEqual([]);
@@ -458,7 +458,7 @@ describe("a Memory Space's file, in the forms a search shows it (v0.3.282 shaked
   it("takes no absolute path for a source with no folder on this host", async () => {
     stubs.allowed = new Set(["fold:player-one"]);
     expect(await read({ source: "fold:player-one", path: "/srv/player-one/planning/models/remote.md" })).toBe(
-      "context_search: error | /srv/player-one/planning/models/remote.md is not inside fold:player-one. fold:player-one paths are relative to the root of its Fold project.",
+      'context_search: error | "/srv/player-one/planning/models/remote.md" is not inside "fold:player-one". fold:player-one paths are relative to the root of its Fold project.',
     );
     expect(stubs.reads).toEqual([]);
   });

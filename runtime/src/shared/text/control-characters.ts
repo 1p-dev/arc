@@ -72,3 +72,12 @@ export function quoteWithoutControlCharacters(text: string): string {
     return isFlag(match) ? match : escaped(match);
   });
 }
+
+/**
+ * The text with every character that hides or reorders text taken out (flags
+ * kept), for words another system wrote that are shown as this instance's own,
+ * such as a remote memory space's title and description.
+ */
+export function withoutControlOrInvisibleCharacters(text: string): string {
+  return text.replace(FLAG_OR_HIDDEN_CHARACTER, (match: string) => (isFlag(match) ? match : ""));
+}
