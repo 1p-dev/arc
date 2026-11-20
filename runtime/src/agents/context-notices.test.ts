@@ -213,17 +213,57 @@ Compaction is due: it starts in about 18,000 more.`);
     expect(buildContextNoticeText(monitorFor(capped).observe(130_000)!, NONE)).toContain(
       "Your context is 65% full, about 130,000 of 200,000 tokens, the point set for automatic compaction (the model's window is 1,000,000).",
     );
+    // An early trigger moves the marks with it. At 100,000 the warning is 10,000 before it, so the 90% mark gives way.
     const early = boundariesFor(200_000, { trigger: 100_000 });
-    expect(resolveContextNoticeMarks(early).map((mark) => mark.tokens)).toEqual([60_000, 80_000, 90_000]);
+    expect(resolveContextNoticeMarks(early).map((mark) => mark.tokens)).toEqual([60_000, 80_000]);
   });
 
-  it("follow a session's percentage trigger: at 50% of 200,000 tokens they come at 66,000, 88,000 and 99,000", () => {
+  it.each([
+    // The warning comes 10,000 tokens before a 200,000-token point: exactly the 5% gap, so the 90% mark just fits.
+    { window: 200_000, warning: 190_000, marks: [120_000, 160_000, 180_000] },
+    { window: 1_000_000, warning: 970_000, marks: [600_000, 800_000, 900_000] },
+  ])(
+    "on a $window-token point with the compaction trigger at the window, the warning comes at $warning and the three marks are used",
+    ({ window, warning, marks }) => {
+      const resolved = boundariesFor(window);
+      expect(resolved.warningBoundaryTokens).toBe(warning);
+      expect(resolveContextNoticeMarks(resolved).map((mark) => mark.tokens)).toEqual(marks);
+    },
+  );
+
+  it("with the warning at least 10,000 tokens before the point, a 200,000-token window gets the 60% and 80% notices, a 1,000,000-token one all three, and a 32,000-token one a lead of a tenth of its point", () => {
+    // The default trigger on a 200,000-token window is 191,000 (95% of the room above a 20,000-token base). The warning
+    // comes 10,000 before it, at 181,000, and the 5% gap (9,550) leaves the ceiling at 171,450, below the 90% mark at 171,900.
+    const defaultTrigger = (window: number) =>
+      resolveCompactionTriggerTokens({ trigger: { percent: 95 }, contextWindowTokens: window });
+    const medium = boundariesFor(200_000, { trigger: defaultTrigger(200_000) });
+    expect(medium.compactionTriggerTokens).toBe(191_000);
+    expect(medium.compactionTriggerTokens - medium.warningBoundaryTokens).toBe(10_000);
+    expect(resolveContextNoticeMarks(medium).map((mark) => mark.mark)).toEqual([60, 80]);
+
+    // On 1,000,000 tokens the lead is 3% of the point, and every mark has room.
+    const large = boundariesFor(1_000_000, { trigger: defaultTrigger(1_000_000) });
+    expect(large.compactionTriggerTokens - large.warningBoundaryTokens).toBe(
+      Math.ceil(large.compactionTriggerTokens * 0.03),
+    );
+    expect(resolveContextNoticeMarks(large).map((mark) => mark.mark)).toEqual([60, 80, 90]);
+
+    // On 32,000 tokens 10,000 would be a third of the point: the lead is a tenth of it, and the 90% mark gives way.
+    const small = boundariesFor(32_000, { trigger: defaultTrigger(32_000) });
+    expect(small.compactionTriggerTokens - small.warningBoundaryTokens).toBe(
+      Math.floor(small.compactionTriggerTokens / 10),
+    );
+    expect(resolveContextNoticeMarks(small).map((mark) => mark.mark)).toEqual([60, 80]);
+  });
+
+  it("follow a session's percentage trigger: at 50% of 200,000 tokens they come at 66,000 and 88,000, and the 90% mark gives way to the warning", () => {
     // session-compaction-strategies, section 03, "What follows the trigger".
     const trigger = resolveCompactionTriggerTokens({ trigger: { percent: 50 }, contextWindowTokens: 200_000 });
     const half = boundariesFor(200_000, { trigger });
     expect(half.compactionTriggerTokens).toBe(110_000);
-    expect(half.warningBoundaryTokens).toBe(105_000);
-    expect(resolveContextNoticeMarks(half).map((mark) => mark.tokens)).toEqual([66_000, 88_000, 99_000]);
+    // The warning comes 10,000 before the point (a tenth of it is 11,000), so the 90% mark, 99,000, is within 5% of it.
+    expect(half.warningBoundaryTokens).toBe(100_000);
+    expect(resolveContextNoticeMarks(half).map((mark) => mark.tokens)).toEqual([66_000, 88_000]);
     expect(buildContextNoticeText(monitorFor(half).observe(66_000)!, NONE)).toContain(
       "Your context is 60% full, about 66,000 of 110,000 tokens, the point set for automatic compaction (the model's window is 200,000).",
     );
@@ -232,12 +272,12 @@ Compaction is due: it starts in about 18,000 more.`);
       trigger: resolveCompactionTriggerTokens({ trigger: { percent: 95 }, contextWindowTokens: 200_000 }),
     });
     expect(byDefault.compactionTriggerTokens).toBe(191_000);
-    expect(resolveContextNoticeMarks(byDefault).map((mark) => mark.tokens)).toEqual([114_600, 152_800, 171_900]);
+    expect(resolveContextNoticeMarks(byDefault).map((mark) => mark.tokens)).toEqual([114_600, 152_800]);
   });
 
   it("the notice and the pre-compaction warning never both say the same thing", () => {
     const window = boundariesFor(200_000);
-    expect(window.warningBoundaryTokens).toBe(195_000);
+    expect(window.warningBoundaryTokens).toBe(190_000);
     // One jump past several marks: one notice, for the highest.
     const jumped = monitorFor(window);
     expect(jumped.observe(185_000)?.mark).toBe(90);
@@ -249,11 +289,10 @@ Compaction is due: it starts in about 18,000 more.`);
     warned.noteWarningGiven();
     expect(warned.observe(182_000)).toBeUndefined();
     expect(monitorFor(window, [], "none:" + MODEL, true).observe(182_000)).toBeUndefined();
-    // A mark within 5% of the compaction point of the warning is left to it.
-    const tight = boundariesFor(32_000);
-    expect(resolveContextNoticeMarks(tight).map((mark) => mark.mark)).toEqual([60]);
-    expect(monitorFor(tight).observe(26_000)?.mark).toBe(60);
-    expect(monitorFor(tight).observe(26_900)?.mark).toBe(60);
+    // A mark within 5% of the compaction point of the warning is left to it (a warning set by hand, 15,000 before the point).
+    const crowded = { contextWindowTokens: 200_000, compactionTriggerTokens: 200_000, warningBoundaryTokens: 185_000 };
+    expect(resolveContextNoticeMarks(crowded).map((mark) => mark.mark)).toEqual([60, 80]);
+    expect(monitorFor({ ...window, ...crowded }).observe(183_000)?.mark).toBe(80);
     // Where the provider compacts on its own server, the runtime does not know when.
     expect(monitorFor({ ...window, suppression: "openai_server" }).observe(170_000)).toBeUndefined();
   });

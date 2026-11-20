@@ -28,6 +28,7 @@ import path from "node:path";
 import { isWithin, relativeWithin } from "../canon/paths.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { providerFor } from "../memory-providers/registry.js";
+import { hasControlOrInvisibleCharacter } from "../shared/text/control-characters.js";
 import { chatSearchableFoldSources, resolveReadableFoldSource } from "./context-search-fanout.js";
 import { formatError } from "./context-search-format.js";
 import type { FoldRootLocation } from "./context-search-shared.js";
@@ -36,17 +37,6 @@ import { SEARCH_FILE_MAX_BYTES } from "./read-limits.js";
 /** At most this many lines, and this many characters, in one read. */
 export const READ_LINE_CEILING = 300;
 export const READ_CHAR_CEILING = 12_000;
-
-/** A C0 control character or DEL anywhere in the text. */
-export function hasControlCharacter(text: string): boolean {
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 0x20 || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
 
 /**
  * The path relative to the Fold project, normalised, or null when it is not
@@ -63,8 +53,11 @@ export function safeFoldPath(raw: unknown): string | null {
   }
   // A percent sign, a query or fragment marker or a control character has no
   // place in a file path, and each once changed what the URL named: `%2e%2e`
-  // read as `..` and `?` ended the path (found 2026-11-07).
-  if (/[%?#]/.test(trimmed) || hasControlCharacter(trimmed)) {
+  // read as `..` and `?` ended the path (found 2026-11-07). The shared set
+  // also takes C1 controls, the bidi controls, characters that draw as
+  // nothing and U+2028 and U+2029, which draw a name as something it is not;
+  // the joiners, soft hyphen and directional marks real names hold pass.
+  if (/[%?#]/.test(trimmed) || hasControlOrInvisibleCharacter(trimmed)) {
     return null;
   }
   if (trimmed.split("/").includes("..")) {
@@ -99,14 +92,8 @@ export function parseReadLines(raw: unknown): ReadRange | null {
   return end === undefined ? { start } : { start, end };
 }
 
-/** A ranked Fold-only row's identifier as the read call's arguments. */
-export function parseFoldRowId(id: string): { source: string; path: string; lines?: string } | null {
-  const match = /^(fold:\S+) (.+?)(?::(\d+(?:-\d+)?))?$/.exec(id);
-  if (!match) {
-    return null;
-  }
-  return { source: match[1], path: match[2], ...(match[3] ? { lines: match[3] } : {}) };
-}
+/** A ranked Fold-only row's identifier as the read call's arguments: a legacy memory space form, whose grammar is the canon's. */
+export { parseLegacyFoldRowId as parseFoldRowId } from "../canon/memory-space-ref-legacy.js";
 
 /**
  * The lines asked for, numbered, under a header naming what was read. Past a

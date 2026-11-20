@@ -95,6 +95,10 @@ describe("base prompt split: router maps and brief pointers are searchable, mark
     }
     expect(misc).toContain("prefer a **targeted `edit`**");
     expect(misc).toContain("Do not offer overly complex diagnosis");
+    // Frank, 2026-11-20: talk to people about their work and project, not the agent's own technical needs.
+    expect(misc).toContain(
+      "**When speaking to an operator, present it in terms of their work and their project, not your own technical needs or processes.**",
+    );
     // The operator, 2026-11-19: agents quoted days for work that takes them minutes.
     expect(misc).toContain("**Estimate how long work takes in agent time, never in human time.**");
     // Review of #130: it is about estimates of agent work only, and says nothing of a deadline or a timer,

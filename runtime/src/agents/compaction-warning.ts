@@ -130,9 +130,10 @@ export function describeContextFill(usedTokens: number, boundaries: FillBoundari
 
 /**
  * The last rung of the ladder the context notices start (`context-notices.ts`),
- * so it shows the same figures. It names no tool: five thousand tokens from the
- * automatic compaction an agent's own buys little (review of 2026-11-10,
- * finding 3), and the offer to compact lives in the notices. Like them it is
+ * so it shows the same figures. It names no tool: the lead before the point
+ * (3% to 10% of it, `COMPACTION_WARNING_LEAD_RATIO`) from the automatic
+ * compaction an agent's own buys little (review of 2026-11-10, finding 3), and
+ * the offer to compact lives in the notices. Like them it is
  * an entry, never a turn: crossed on a turn's last reply, it is read at the
  * chat's next real turn (`emitCompactionWarning`).
  */

@@ -334,7 +334,15 @@ describe("arc skill routes", () => {
         "skill-data/arc-manager",
         "**A micro change that affects nothing else (a value, a typo, one simple line) you may make yourself; everything else goes to a worker, or to the manager whose part it is.**",
         "In the management chat even a micro change is ill-advised: its context is the one the whole arc leans on.",
-        "It is `<label>.note.md` in your division's folder",
+      );
+    });
+
+    // Frank, 2026-11-20: a manager's note in the division's folder put session ids and local paths into git.
+    it("keeps a manager's working note in its own space, never in a repo", () => {
+      pins(
+        "skill-data/arc-manager",
+        "It is `note.md` in your own space, `work/<label>/`, and never in a repo",
+        "- [ ] A note of yours still in a division's folder moved to your space, pinned there, and removed from the repo",
       );
     });
 
@@ -430,6 +438,8 @@ describe("arc skill routes", () => {
         // Review of #130: a repo may be shared and keeps its history, so only what is safe for the record is copied.
         "What is safe for the record of the written outcome and the lessons is copied into it in their writers' words, since `work/` is local and nothing in it can be linked from the record; the result is named by where it lives.",
         "so what names a private person or customer, or quotes a local conversation, stays out: ask the owner for a version that can be shared.",
+        // 2026-11-20: a ruling keeps its giver's words, since they settle what was meant.
+        "A ruling on the work is the exception, and keeps the words of whoever gave it",
         "the manager's confirm as the manager wrote it",
       );
       pins(
@@ -484,7 +494,82 @@ describe("arc skill routes", () => {
         "Load `arc-record` once, before your first write",
         "**Nothing but a contradiction you can resolve yourself.**",
         "You were started for one large task, more than one session can hold.",
-        "The division's records are the record keeper's: you write nothing in the division's folder.",
+        // Frank, 2026-11-20: the planner commits its own plan in plans/ as it changes, and nothing else there.
+        "The division's records are the record keeper's: in the division's folder you write your plan and nothing else.",
+        "commit each change as you make it, your plan's files only and by path",
+      );
+    });
+
+    // 2026-11-20: the planner writes its plan the way private-repo's plans are written,
+    // a short PLAN.md over a section for each topic, and the record keeper files it whole.
+    it("writes the plan as a short PLAN.md over sections of the design, with parts that each work end to end", () => {
+      pins(
+        "skill-data/arc-planner",
+        "  sections/NN-<topic>.md   one topic of the design each, numbered in reading order: the core first",
+        "**A section is one topic of the design:** a title, a `Status:` line (proposed, decided, built, live), a `Decisions:` line linking its rulings, the design as it stands now, and `## Open` with its open questions, each linked.",
+        "**A part is a task one session can own,**",
+        "The first is the smallest version that works end to end",
+        "**Say what is true now.**",
+        "**Design, not process.**",
+      );
+      pins(
+        "skill-data/arc-record",
+        "**A large task's plan is its planner's while the task runs,** in `plans/<name>/`, written and committed by the planner at each change",
+      );
+    });
+  });
+
+  describe("setup fits the shape to the work", () => {
+    // Frank, 2026-11-20: not every division or repo needs a memory space; the interview finds the kind of
+    // work and offers the least that serves it, said simply and from the operator's side, not the system's.
+    it("has setup speak from the operator's side and offer the fewest repos and memory spaces the work needs", () => {
+      pins(
+        "skill-data/arc-setup",
+        "**Ask about their work, never about Arc's mechanics, and speak from where they stand.**",
+        "Name each part by what it is in their work",
+        "Leave out what they need not decide, such as ids, folders, skills, pins and labels: settle those yourself.",
+        "**Fit the record and the memory to the work, and keep both small.**",
+        "A division gets its own only when it is big and long-lived, and what it learns would crowd the arc's.",
+        "`memory_system_get` shows it bound, and its first note is found by a search",
+      );
+      pins("skill-data/arc-router", "and the arc has a memory space, and a big division one of its own.");
+    });
+  });
+
+  describe("task size", () => {
+    // Frank, 2026-11-20: too much orchestration slows capable models down; give workers good-sized
+    // chunks, and send a follow-up to the worker that already holds the context.
+    it("has a manager err large on task size and follow up with the worker that holds the context", () => {
+      pins(
+        "skill-data/arc-manager",
+        "**Size a task by judgment, and err large.** Models are very capable, and what slows an arc down is the orchestration around them",
+        "Send a follow-up to the worker that did the work, while it still holds the context, rather than briefing a fresh one.",
+      );
+    });
+  });
+
+  describe("trimming and scope", () => {
+    // The operator, 2026-11-20: a manager's working note grew from 1.7 KB to 8.5 KB in a day, pinned; trimming
+    // its pins and tools is a main part of a manager's job, around each compaction, and entries carry a scope.
+    it("has a manager trim what it carries before and after each compaction, and scope what holds for a while", () => {
+      pins(
+        "skill-data/arc-manager",
+        "**Trimming what you carry is a main part of your job.**",
+        "Trim twice around each compaction: when a context notice says it is coming, at 80% or 90%, and again when you resume after it, with fresh eyes.",
+        "**Give an entry a scope where it holds only for a while,**",
+        "in a page at most and repeating nothing your directives say",
+      );
+    });
+
+    it("has the record keeper prune what is past its scope, and a manager remove an ended position's directive", () => {
+      pins(
+        "skill-data/arc-record-keeper",
+        "**Prune at each filing what is past its scope:** a done task a month after it was done, unless it says otherwise",
+      );
+      pins(
+        "skill-data/arc-record",
+        "removes the line and the position's directive when the position ends",
+        "Finished tasks stay until the record keeper prunes them",
       );
     });
   });
