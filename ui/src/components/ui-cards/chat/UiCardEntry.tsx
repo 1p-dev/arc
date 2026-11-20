@@ -28,13 +28,14 @@ import { HOLD_REPLY_START } from "@/components/assistant-ui/thread/reply-start-h
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CardTabPointer } from "@/components/panels/CardTabPointer";
 import { useGateway } from "@/gateway/hooks";
-import { MarkdownAssetsContext, type MarkdownAssets } from "@/components/markdown/assets-context";
+import { MarkdownAssetsContext } from "@/components/markdown/assets-context";
 import type { UiPress } from "../UiSurface";
 import type { SaveValues } from "../host/live-sync";
 import type { UiResponseEnvelope } from "../host/uiResponse";
 import { entersWithMove, markDrawn } from "./arrival";
 import { CardEntrance } from "./CardEntrance";
 import { CardHead } from "./CardHead";
+import { cardMarkdownAssets } from "./card-markdown-assets";
 import { asksForInput, cardFrame } from "./frame";
 import { cardHead } from "./head";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
@@ -272,24 +273,8 @@ const UiCardMount = memo(function UiCardMount({ result, toolCallId, createdAt, o
     () => (filesWorkspaceId && onWorkspaceOpen ? (path: string) => onWorkspaceOpen({ workspaceId: filesWorkspaceId, path, preview: "standard" }) : undefined),
     [filesWorkspaceId, onWorkspaceOpen],
   );
-  // Pictures in a card's Markdown field: a workspace file from the card's own workspace through a signed link, as a
-  // file's preview draws it; never one from the web or a `data:` one, which shows as a chip, so a quoted email's
-  // tracking picture never loads (operator, 2026-11-07).
-  const markdownAssets = useMemo<MarkdownAssets>(
-    () => ({
-      baseDir: "",
-      remote: false,
-      resolveAssetUrl: async (path: string) => {
-        const base = gateway.httpBaseUrl;
-        if (!filesWorkspaceId || !base || !gateway.token) throw new Error("No workspace for this card's pictures");
-        const url = new URL("/__jobs__/workspace-file", base);
-        url.searchParams.set("workspaceId", filesWorkspaceId);
-        url.searchParams.set("path", path);
-        return gateway.signedUrl(url.toString());
-      },
-    }),
-    [gateway, filesWorkspaceId],
-  );
+  // Pictures in a card's Markdown field draw from the card's own workspace (card-markdown-assets.ts).
+  const markdownAssets = useMemo(() => cardMarkdownAssets(gateway, filesWorkspaceId), [gateway, filesWorkspaceId]);
   // Bumped when a press that carried secrets is refused: the runtime discarded them, so the fields ask again.
   const [surfaceEpoch, setSurfaceEpoch] = useState(0);
 

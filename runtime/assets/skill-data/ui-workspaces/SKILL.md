@@ -20,6 +20,8 @@ The list's type filters are routes: `/workspaces/manual`, `/workspaces/agent`, `
 
 An HTML file's tab redraws by itself when a picture, stylesheet or script it loads changes, so there is no need to ask for it to be reopened.
 
+Markdown in a file tab shows embedded workspace pictures in both the preview and the visual editor. Use the picture's `workspace://` link or a path relative to the Markdown file.
+
 Talk to the operator about "your files" and "where your agent keeps its work", not workspace ids.
 
 **Project scope.** When Projects is switched on and a project is picked from the project row at the top of the sidebar, the list shows only that project's workspaces and a workspace you create here joins that project; the empty state offers **New workspace** and **Add existing...**: a list over the page of every Workspace in every project, each with its projects on one line. Ticked ones join the selected project for use, and the project stays selected; an agent's own Workspace reads "Follows its agent" and has no tick. Each Project has one standalone default Workspace with `manage` access, used by Jobs which do not choose another Workspace. It cannot be deleted while it remains the recorded Project default. It is intentionally not Fold-bound unless the operator chooses to index its files semantically; durable searchable knowledge normally belongs in a Memory Space. Agent-owned and Memory-owned Workspaces cannot replace it. Which projects a Workspace belongs to, and how to select another eligible default, is managed with the `projects` skill.

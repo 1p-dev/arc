@@ -8,6 +8,15 @@ import { createContext } from "react";
  * the moment the card drew (operator, 2026-11-07); a file's editor and preview load them as before.
  *
  * Its own module, apart from the editor's plugins, so the chat page can provide it without loading the editor.
+ *
+ * `allowsWorkspace` says which workspaces' `workspace://` pictures the text may show: any when it is left out (a
+ * file's own text), or the ones it accepts. A card's field accepts its own workspace only and team notes none, so a
+ * picture from anywhere else shows as a chip. An editor with no provider knows no workspace and shows none.
  */
-export type MarkdownAssets = { baseDir: string; resolveAssetUrl: (path: string) => Promise<string>; remote?: boolean };
+export type MarkdownAssets = {
+  baseDir: string;
+  resolveAssetUrl: (path: string) => Promise<string>;
+  remote?: boolean;
+  allowsWorkspace?: (workspaceId: string) => boolean;
+};
 export const MarkdownAssetsContext = createContext<MarkdownAssets | null>(null);

@@ -1,5 +1,5 @@
-// The signed HTTP address of a `workspace://` file, for a tag in a chat reply
-// (an image, a video, an audio clip). The browser cannot fetch the
+// The signed HTTP address of a `workspace://` file, for a Markdown image
+// or a video or audio clip in chat. The browser cannot fetch the
 // `workspace://` scheme itself, so every inline media renderer signs the file's
 // /__jobs__/workspace-file address through here.
 
@@ -76,13 +76,12 @@ export function useSignedWorkspaceFile(src: string | undefined): SignedWorkspace
     return u.toString();
   }, [target, gateway.httpBaseUrl]);
 
-  const [signedUrl, setSignedUrl] = useState<string | undefined>(() =>
-    cacheKey ? signedUrlCache.get(cacheKey) : undefined,
-  );
-  const [signingFailed, setSigningFailed] = useState(false);
+  const [result, setResult] = useState<{ key: string; url?: string }>();
+  const current = result?.key === cacheKey ? result : undefined;
+  const signedUrl = current?.url ?? (cacheKey ? signedUrlCache.get(cacheKey) : undefined);
 
   useEffect(() => {
-    // Once we have a signed URL for this component, never overwrite it. Every
+    // Once we have a signed URL for this request, never overwrite it. Every
     // re-render that touches the runtime object (token rotation, stream
     // chunks bumping context, etc.) used to drop us back through this effect
     // and re-set the URL, which the browser sees as a real `src` change and
@@ -93,10 +92,10 @@ export function useSignedWorkspaceFile(src: string | undefined): SignedWorkspace
     let cancelled = false;
     fetchSignedUrlOnce(cacheKey, gateway).then(
       (url) => {
-        if (!cancelled) setSignedUrl(url);
+        if (!cancelled) setResult({ key: cacheKey, url });
       },
       () => {
-        if (!cancelled) setSigningFailed(true);
+        if (!cancelled) setResult({ key: cacheKey });
       },
     );
     return () => {
@@ -104,6 +103,6 @@ export function useSignedWorkspaceFile(src: string | undefined): SignedWorkspace
     };
   }, [cacheKey, gateway, signedUrl]);
 
-  const namesNoFile = target !== null && !target.path;
-  return { target, signedUrl, failed: signingFailed || namesNoFile };
+  const namesNoFile = target !== null && (!target.workspaceId || !target.path);
+  return { target, signedUrl, failed: namesNoFile || (!!current && !signedUrl) };
 }
