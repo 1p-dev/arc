@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { htmlAssetPaths, rewriteHtmlAssets } from "@/components/workspace/html-asset-urls";
 
 // An HTML file previewed in a tab loads its own stylesheets, scripts and
@@ -92,5 +92,37 @@ describe("htmlAssetPaths", () => {
 
   it("names the files beside a page at the workspace root", () => {
     expect([...htmlAssetPaths('<img src="otto.webp"><link href="css/a.css">', "")].sort()).toEqual(["css/a.css", "otto.webp"]);
+  });
+
+  it("names a file the page loads with a version query as the file, since a ?v=2 is no part of its path", () => {
+    expect([...htmlAssetPaths('<img src="otto.webp?v=2"><link rel="stylesheet" href="css/a.css?rev=9">', "site")].sort()).toEqual([
+      "site/css/a.css",
+      "site/otto.webp",
+    ]);
+  });
+});
+
+describe("a page with a version query on a picture", () => {
+  it("points the picture at the file, not at a path with the query in its name", async () => {
+    const out = await rewriteHtmlAssets('<img src="otto.webp?v=2">', "site", sign);
+    expect(new DOMParser().parseFromString(out, "text/html").querySelector("img")?.getAttribute("src")).toBe(await sign("site/otto.webp"));
+  });
+});
+
+// Naming the files a page loads and pointing them at the workspace read the same page: it is parsed once per text.
+describe("parsing a page's text", () => {
+  it("happens once for the names of the files it loads and the rewrite, and again for a different text", async () => {
+    const parse = vi.spyOn(DOMParser.prototype, "parseFromString");
+    try {
+      const html = '<img src="parsed-once.webp"><p>parse once</p>';
+      expect([...htmlAssetPaths(html, "site")]).toEqual(["site/parsed-once.webp"]);
+      await rewriteHtmlAssets(html, "site", sign);
+      expect(parse).toHaveBeenCalledTimes(1);
+
+      expect([...htmlAssetPaths('<img src="parsed-twice.webp">', "site")]).toEqual(["site/parsed-twice.webp"]);
+      expect(parse).toHaveBeenCalledTimes(2);
+    } finally {
+      parse.mockRestore();
+    }
   });
 });

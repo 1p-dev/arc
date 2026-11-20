@@ -1,5 +1,6 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PanelControlsSlotProvider } from "@/components/panels/panel-controls-slot";
 import FilePreviewPane from "@/components/right-panel/FilePreviewPane";
 import type { OrchestrationEvent } from "@/gateway/orchestrationEvents";
 
@@ -8,11 +9,13 @@ type FileUpdate = Pick<OrchestrationEvent, "type" | "workspaceId" | "payload">;
 const mocks = vi.hoisted(() => {
   const signedUrl = vi.fn(async (url: string) => `${url}&expires=1&sig=test`);
   const downloadNamedWorkspaceFile = vi.fn();
+  const uploadNamedWorkspaceFile = vi.fn();
   return {
     signedUrl,
     downloadNamedWorkspaceFile,
+    uploadNamedWorkspaceFile,
     gateway: { httpBaseUrl: "https://gateway.example", token: "device-token", signedUrl }, // secret-scan-ok -- inert test fixture
-    jobsApi: { downloadNamedWorkspaceFile },
+    jobsApi: { downloadNamedWorkspaceFile, uploadNamedWorkspaceFile },
     eventHandler: undefined as ((event: FileUpdate) => void) | undefined,
   };
 });
@@ -211,5 +214,131 @@ describe("HTML file tab refresh", () => {
 
     expect(mocks.downloadNamedWorkspaceFile).toHaveBeenCalledTimes(2);
     expect(screen.getByTitle("index.html")).not.toBe(originalFrame);
+  });
+
+  // The page names its picture with a cache-busting query, as pages do: the file is otto.webp, and a change to it redraws.
+  it("redraws a page whose picture carries a ?v=2 query when that picture changes, and signs the file without it", async () => {
+    mocks.downloadNamedWorkspaceFile.mockResolvedValue({
+      contentBase64: btoa('<img src="otto.webp?v=2" alt="Otto">'),
+      mimeType: "text/html",
+    });
+    render(pane());
+    await act(async () => {});
+    const originalFrame = screen.getByTitle("index.html");
+    expect(new URL(mocks.signedUrl.mock.calls[0][0]).searchParams.get("path")).toBe(imagePath);
+
+    await emitFileUpdate(imagePath);
+
+    expect(mocks.downloadNamedWorkspaceFile).toHaveBeenCalledTimes(2);
+    expect(screen.getByTitle("index.html")).not.toBe(originalFrame);
+  });
+
+  // One pane serves every file the Files tab steps through, so a redraw waiting for one file must not fire on the next.
+  it("drops a redraw queued for one file when the pane shows another", async () => {
+    const { rerender } = render(pane());
+    await act(async () => {});
+    await act(async () => {
+      mocks.eventHandler?.({ type: "workspace.files.updated", workspaceId: target.workspaceId, payload: { paths: [imagePath] } });
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    rerender(pane({ workspaceId: target.workspaceId, path: "arc/work/other/page.html" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+
+    // The first page's download and the second's, and none for a change the second page never had.
+    expect(mocks.downloadNamedWorkspaceFile).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds no redraw timer once the pane is gone", async () => {
+    const { unmount } = render(pane());
+    await act(async () => {});
+    const idle = vi.getTimerCount();
+    act(() => {
+      mocks.eventHandler?.({ type: "workspace.files.updated", workspaceId: target.workspaceId, payload: { paths: [imagePath] } });
+    });
+    expect(vi.getTimerCount()).toBe(idle + 1);
+
+    unmount();
+
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(idle);
+  });
+});
+
+// While the draft runs in the frame the pane ignores a changed picture (the person is editing); saving then leaves the
+// frame on the text it already ran, so the picture that changed meanwhile has to redraw with the save.
+describe("an HTML file tab left after editing", () => {
+  const PAGE = '<img src="otto.webp" alt="Otto">';
+
+  function renderInBand() {
+    const slot = document.createElement("div");
+    document.body.appendChild(slot);
+    render(<PanelControlsSlotProvider slot={slot}>{pane()}</PanelControlsSlotProvider>);
+    return within(slot);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    let disk = PAGE;
+    mocks.downloadNamedWorkspaceFile.mockImplementation(async () => ({ contentBase64: btoa(disk), mimeType: "text/html" }));
+    mocks.uploadNamedWorkspaceFile.mockImplementation(async (_workspaceId: string, _path: string, base64: string) => {
+      disk = atob(base64);
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    document.body.innerHTML = "";
+    vi.useRealTimers();
+    vi.clearAllMocks();
+    mocks.eventHandler = undefined;
+  });
+
+  it("redraws the page when the draft is saved after a picture it loads changed meanwhile", async () => {
+    const band = renderInBand();
+    await act(async () => {});
+    fireEvent.click(band.getByRole("button", { name: "Source" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: `${PAGE}<p>Edited</p>` } });
+    fireEvent.click(band.getByRole("button", { name: "View" }));
+    await act(async () => {});
+    const running = screen.getByTitle("index.html");
+
+    await emitFileUpdate(imagePath);
+    expect(screen.getByTitle("index.html")).toBe(running);
+
+    await act(async () => {
+      fireEvent.click(band.getByRole("button", { name: /^Save/ }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+
+    expect(screen.getByTitle("index.html")).not.toBe(running);
+  });
+
+  it("does not redraw on leaving when only the page itself was written meanwhile", async () => {
+    const band = renderInBand();
+    await act(async () => {});
+    fireEvent.click(band.getByRole("button", { name: "Source" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: `${PAGE}<p>Edited</p>` } });
+    fireEvent.click(band.getByRole("button", { name: "View" }));
+    await act(async () => {});
+
+    await emitFileUpdate(target.path);
+    await act(async () => {
+      fireEvent.click(band.getByRole("button", { name: /^Save/ }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    const saved = screen.getByTitle("index.html");
+    const downloads = mocks.downloadNamedWorkspaceFile.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(mocks.downloadNamedWorkspaceFile).toHaveBeenCalledTimes(downloads);
+    expect(screen.getByTitle("index.html")).toBe(saved);
   });
 });
