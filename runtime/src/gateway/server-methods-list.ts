@@ -313,6 +313,9 @@ export const GATEWAY_EVENTS = [
   // A chat's tabs changed (private-repo/1p/plans/panels/); its revision only, to that chat's
   // own subscribers, who read `panels.get` again.
   "panels.changed",
+  // Arc apps or their placements changed (apps/events.ts); a revision only, to every operator page,
+  // which reads `apps.list` or `apps.placements` again.
+  "apps.changed",
   // A share changed (private-repo/1p/plans/shared-documents/ D30); ids and a revision only,
   // to every operator page, which reads `shares.list` or `shares.get` again.
   "shares.changed",

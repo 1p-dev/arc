@@ -236,6 +236,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Panels (private-repo/1p/plans/panels/): a chat's tabs. A read, like the history; the
     // person's changes are the WRITE verbs below.
     "panels.get",
+    // Arc apps (private-repo/1p/plans/panels/ phase 4, part 1): the apps there are and where the
+    // operator placed them. Adding, copying, removing and placing are WRITE below.
+    "apps.list",
+    "apps.get",
+    "apps.placements",
     // Sharing (private-repo/1p/plans/shared-documents/ D12): what is shared, who asks, what
     // was sent. The acts are WRITE below; the person-only ones are refused to
     // any other connection in `sharing/rpc.ts`.
@@ -526,6 +531,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "panels.close",
     "panels.saveView",
     "panels.fileSaved",
+    // Arc apps: a project's apps written, and the operator's Page, Side panel and Dashboard placements.
+    "apps.add",
+    "apps.copy",
+    "apps.remove",
+    "apps.place",
+    "apps.unplace",
     // UI cards: what the person types into an open card, saved as they type so the agent can read it
     // (private-repo task card-edits-reach-the-agent). The owner chat's only, checked in `ui-cards/card-edits.ts`.
     "ui.cards.saveValues",

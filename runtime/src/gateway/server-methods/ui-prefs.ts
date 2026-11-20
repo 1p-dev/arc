@@ -1,3 +1,4 @@
+import { APP_PLACEMENTS_PREFS_KEY } from "../../apps/placements.js";
 import { patchUiPrefs, readUiPrefs } from "../../ui-prefs/store.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
@@ -7,6 +8,12 @@ import type { GatewayRequestHandlers } from "./types.js";
 // the machine: sidebar chat folders today, anything similarly cosmetic later.
 // Stored in 1p.db rather than 1p.json so a cosmetic write cannot affect
 // the runtime's boot-critical configuration.
+
+/**
+ * Keys with one writer of their own, which `ui.prefs.set` refuses: the Arc apps placements are changed only through
+ * `apps.place` and `apps.unplace` (and the `apps` tool), which check each app's manifest. They are still read here.
+ */
+const RESERVED_UI_PREFS_KEYS: ReadonlySet<string> = new Set([APP_PLACEMENTS_PREFS_KEY]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -32,6 +39,15 @@ export const uiPrefsHandlers: GatewayRequestHandlers = {
     const patch = params.prefs;
     if (!isPlainObject(patch)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "ui.prefs.set requires a prefs object"));
+      return;
+    }
+    const reserved = Object.keys(patch).find((key) => RESERVED_UI_PREFS_KEYS.has(key.trim()));
+    if (reserved) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, `${reserved} has its own methods and is not set through ui.prefs.set`),
+      );
       return;
     }
     try {

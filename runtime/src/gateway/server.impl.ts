@@ -253,6 +253,7 @@ import {
   refreshGatewayHealthSnapshot,
 } from "./server/health-state.js";
 import { resolveHookClientIpConfig } from "./server/hooks.js";
+import { wireAppsChangedEvents } from "./server/apps-events.js";
 import { wirePanelsChangedEvents } from "./server/panels-events.js";
 import { createReadinessChecker } from "./server/readiness.js";
 import { wireSessionParticipantsEvents } from "./server/session-participants-events.js";
@@ -1932,6 +1933,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     ? null
     : wireTeamsChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
 
+  // Arc apps or their placements changed: a revision, to every operator page that may read (see the module).
+  const appsUnsub = minimalTestGateway
+    ? null
+    : wireAppsChangedEvents({ broadcast: (event, payload) => broadcast(event, payload) });
+
   // A card moved: its numbers, to the chat's own subscribers (see the module).
   const uiCardsUnsub = minimalTestGateway
     ? null
@@ -2978,6 +2984,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       contactsUnsub?.();
       sharesUnsub?.();
       teamsUnsub?.();
+      appsUnsub?.();
       voiceConfigUnsub?.();
       uiCardsUnsub?.();
       panelsUnsub?.();
