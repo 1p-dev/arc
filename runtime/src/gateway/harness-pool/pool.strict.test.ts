@@ -14,6 +14,7 @@ import { setAccountUsageProviderForTests } from "../../agents/cooldown/usage-pro
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { closeUsageDb, setUsageDbPathForTests } from "../usage-db/database.js";
 import { credentialIdentity } from "./credential-identity.js";
+import { openHarnessPool } from "./pool.js";
 import { forgetStickyAccountsForTests } from "./sticky.js";
 
 // A harness's pool on the strict Anthropic endpoint, end to end: the real account walk, the real selector and the real
@@ -254,6 +255,19 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
+describe("openHarnessPool", () => {
+  it("excludes a pool-wide limit when the account that refused is still ready", () => {
+    world.store = makeStore({
+      usageStats: { "anthropic-a": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } },
+    });
+    const pool = openHarnessPool({ apiKeyId: "ak_seat", provider: "anthropic" });
+
+    pool.accountRefused("anthropic-b");
+
+    expect(pool.limitAtEnd("limit")).toBeUndefined();
+  });
+});
+
 describe("a harness's pool on the strict endpoint", () => {
   it("keeps a session on the account it is on, though the order puts another first", async () => {
     const upstream = stubUpstream({});
@@ -286,6 +300,27 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b", "anthropic-b"]);
   });
 
+  it("relays a ready account's model refusal when the next account hits its weekly limit", async () => {
+    const modelUnavailable: Reply = {
+      status: 403,
+      body: JSON.stringify({
+        type: "error",
+        error: { type: "permission_error", message: "This model is not available on your current plan." },
+      }),
+    };
+    const upstream = stubUpstream({ "anthropic-a": modelUnavailable, "anthropic-b": planLimit(3 * HOUR, "weekly-limit") });
+
+    const res = await call();
+
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(res.statusCode).toBe(403);
+    expect(res.bodyText()).toBe(modelUnavailable.body);
+    expect(res.getHeader("retry-after")).toBeUndefined();
+    expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownUntil).toBeUndefined();
+    expect(world.store.usageStats?.["anthropic-b"]?.usageCooldownReason).toBe("weekly-limit");
+    expect(world.waiting).toEqual([]);
+  });
+
   it("skips a resting account on the next request, without a call to it", async () => {
     world.store = makeStore({
       usageStats: { "anthropic-a": { usageCooldownUntil: Date.now() + HOUR, usageCooldownReason: "5h-limit" } },
@@ -309,7 +344,13 @@ describe("a harness's pool on the strict endpoint", () => {
     const retryAfter = Number(res.getHeader("retry-after"));
     expect(retryAfter).toBeGreaterThan(2 * 3600 - 10);
     expect(retryAfter).toBeLessThanOrEqual(2 * 3600);
-    expect(JSON.parse(res.bodyText())).toMatchObject({ type: "error", error: { type: "rate_limit_error" } });
+    expect(JSON.parse(res.bodyText())).toMatchObject({
+      type: "error",
+      error: {
+        type: "rate_limit_error",
+        message: expect.stringMatching(/Every .* account this harness may use is resting/),
+      },
+    });
     // The session is recorded as waiting for that reset.
     expect(world.waiting).toEqual([{ sessionKey: "agent:main:acp:claude-1", until: expect.any(Number) }]);
     expect(world.waiting[0]?.until).toBeGreaterThan(Date.now() + 2 * HOUR - 10_000);
@@ -451,12 +492,13 @@ describe("a harness's pool on the strict endpoint", () => {
     expect(world.store.usageStats?.["anthropic-a"]?.usageCooldownUntil).toBeUndefined();
   });
 
-  it("answers the pool's limit when one account is broken and the other is at its limit", async () => {
-    stubUpstream({ "anthropic-a": UNAUTHORIZED, "anthropic-b": planLimit(2 * HOUR) });
+  it("relays an account's auth refusal when it has no rest and the other account is at its limit", async () => {
+    const upstream = stubUpstream({ "anthropic-a": UNAUTHORIZED, "anthropic-b": planLimit(2 * HOUR) });
     const res = await call();
-    expect(res.statusCode).toBe(429);
-    expect(Number(res.getHeader("retry-after"))).toBeGreaterThan(2 * 3600 - 10);
-    expect(world.waiting).toHaveLength(1);
+    expect(upstream.accounts).toEqual(["anthropic-a", "anthropic-b"]);
+    expect(res.statusCode).toBe(401);
+    expect(res.bodyText()).toBe(UNAUTHORIZED.body);
+    expect(world.waiting).toEqual([]);
   });
 
   it("leaves a waiting session's record alone when only a token count is served", async () => {

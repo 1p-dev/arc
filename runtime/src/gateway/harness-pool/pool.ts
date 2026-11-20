@@ -125,8 +125,7 @@ export function openHarnessPool(params: {
     };
     const onLimit = readHarnessOnLimit(caller.harness, cfg);
     const waits = onLimit === "wait";
-    // Accounts that refused this request for something that is not a limit: out for this request, whatever they say
-    // of themselves.
+    // A non-limit refusal takes an account out of this walk. Only its standing says whether it is resting.
     const refusedHere = new Set<string>();
     let sticky = stickyAccountOf(caller.keyId, provider);
     // An account that left the pool (the operator parked it, its sign-in is dead, it was removed) does not come back
@@ -179,7 +178,10 @@ export function openHarnessPool(params: {
         }
         const accounts = now.accounts.filter((account) => !refusedHere.has(account.profileId));
         const own = waits && sticky ? accounts.find((account) => account.profileId === sticky) : undefined;
-        const first = firstToReturn(accounts);
+        const readyRefused = now.accounts.some(
+          (account) => refusedHere.has(account.profileId) && account.restingUntil === undefined,
+        );
+        const first = readyRefused ? undefined : firstToReturn(accounts);
         const limit = own?.restingUntil
           ? limitOf(provider, "account", { until: own.restingUntil, reason: own.reason })
           : first && limitOf(provider, "pool", first);
