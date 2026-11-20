@@ -113,7 +113,7 @@ const MD_LINK_CLASS = "text-[hsl(var(--brand-icon))] underline underline-offset-
 const fileMarkdownUrl: UrlTransform = (url, key, node) => {
   if (key === "src" && node.tagName === "img") {
     const lower = url.toLowerCase();
-    if (lower.startsWith(WORKSPACE_LINK_PREFIX) || lower.startsWith("data:image/")) return url;
+    if (lower.startsWith(WORKSPACE_LINK_PREFIX)) return url;
   }
   return defaultUrlTransform(url);
 };
