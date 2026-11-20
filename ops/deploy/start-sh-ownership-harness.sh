@@ -122,10 +122,11 @@ echo "== missing directory is a clean no-op =="
 ) && echo "    PASS  returns 0" || { echo "    FAIL  returned nonzero"; FAILED=1; }
 
 # ---------------------------------------------------------------------------
-# Suite 2: shared tool access for agent runtime principals (#300, option 1a).
-# The reclaim above is about OWNER. This is about the GROUP grant that lets an
-# ordinary agent install at all. Same reason it cannot be a vitest: it needs real
-# users in the runtime-principal UID range and real group membership.
+# Suite 2: shared tool access through the player-one-tools group (#300, option 1a).
+# The reclaim above is about OWNER. This is about the GROUP grant that lets a
+# group member install at all. Same reason it cannot be a vitest: it needs real
+# users (one in the retired runtime-principal UID range, which older volumes still
+# hold files for) and real group membership.
 # ---------------------------------------------------------------------------
 
 TOOLS_GROUP_GID=1900
@@ -144,7 +145,7 @@ group_suite_cleanup() {
 }
 
 echo
-echo "== shared tool access for runtime principals =="
+echo "== shared tool access through the player-one-tools group =="
 if ! command -v setfacl >/dev/null 2>&1; then
     echo "    SKIP  setfacl unavailable on this host"
 else

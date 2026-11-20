@@ -2,14 +2,14 @@
 # setup-shared-tool-caches.sh -- opt a bare-metal host into the shared npm/pip caches (#396).
 #
 # The container image gets all of this from the Dockerfile and ops/deploy/start.sh;
-# bare-metal hosts (mai, host.example.com) have none of it, so every runtime principal
-# still builds a private ~/.npm inside its home. This script provides the host
+# bare-metal hosts (mai, host.example.com) have none of it, so a user that installs
+# packages builds a private ~/.npm inside its own home (the per-agent runtime
+# principals that did this in #396 are retired). This script provides the host
 # side: the player-one-tools group, the group-granted cache directories under the
-# runtime state dir, and traverse-only ACLs on the ancestors (mirroring the
-# per-principal workspace traverse grants the runtime-principal helper makes).
+# runtime state dir, and traverse-only ACLs on the ancestors.
 #
 # The runtime service still needs NPM_CONFIG_CACHE and PIP_CACHE_DIR in its
-# environment (a systemd drop-in) so the values project into isolated runs;
+# environment (a systemd drop-in) so the commands it starts use the shared caches;
 # this script prints the drop-in lines for the host it ran on.
 #
 # Idempotent. Run as root ON the host:
@@ -41,7 +41,7 @@ for dir in "$tools" "$tools/npm-cache" "$tools/pip-cache"; do
   setfacl -m g:player-one-tools:rwx -d -m g:player-one-tools:rwx "$dir"
 done
 
-# Traverse only, no read: principals may pass through the runtime home and the
+# Traverse only, no read: group members may pass through the runtime home and the
 # state dir to reach the cache tree, nothing more.
 setfacl -m g:player-one-tools:--x "$home_dir" "$state_dir"
 

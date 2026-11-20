@@ -180,10 +180,10 @@ RUN groupadd --system player-one-vault \
       --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin player-one-vault \
     && usermod --append --groups player-one-vault-control node
 
-# Persistent tool installs are SHARED. Agents run their gateway commands as their own
-# Linux user, so a node-owned tool tree makes `npm i -g`, `pip install` or a binary
-# dropped in bin/ fail with EACCES for every agent -- which defeats the point of a
-# persistent tool directory (#300). player-one-tools is the narrow grant that fixes it:
+# Persistent tool installs are SHARED. Agents used to run their gateway commands as their
+# own Linux user (the runtime principals, retired in 0.3.206), and a node-owned tool tree
+# made `npm i -g`, `pip install` or a binary dropped in bin/ fail with EACCES for every
+# agent (#300). player-one-tools is the narrow grant that fixes it:
 # membership buys write access to $PLAYER_ONE_TOOLS and nothing else, and it stays disjoint
 # from player-one-vault-control, so a principal still cannot reach the control plane.
 # The GID is PINNED. The tool tree lives on the PVC and stores numeric GIDs, so a
@@ -566,9 +566,9 @@ ENV PLAYER_ONE_TOOLS=/data/state/tools
 ENV TOOLBOX_DIR=${PLAYER_ONE_TOOLS}
 ENV NPM_CONFIG_PREFIX=${PLAYER_ONE_TOOLS}/npm
 # One npm/pip cache for the whole instance, shared through the player-one-tools group
-# like the install prefixes above. Without this, every runtime principal builds
-# its own ~/.npm (~500 MB each) inside a root-711 home the safeguard cannot even
-# size, which is what filled a 20 GB tenant PVC in #396.
+# like the install prefixes above. Without this, every agent user built its own
+# ~/.npm (~500 MB each) inside a root-711 home the safeguard could not even size,
+# which is what filled a 20 GB tenant PVC in #396 (those runtime principals are retired).
 ENV NPM_CONFIG_CACHE=${PLAYER_ONE_TOOLS}/npm-cache
 ENV PIP_TARGET=${PLAYER_ONE_TOOLS}/pip
 ENV PYTHONPATH=${PLAYER_ONE_TOOLS}/pip

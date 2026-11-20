@@ -192,11 +192,13 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
 });
 
 /**
- * Agents run their runtime commands as their own Linux user, so a node-owned tool
- * tree blocks every agent install (#300). The player-one-tools group is the narrow grant
- * that fixes it, and these guard the parts that are easy to get subtly wrong.
+ * Agents used to run their runtime commands as their own Linux user (the runtime
+ * principals, retired in 0.3.206), so a node-owned tool tree blocked every agent
+ * install (#300). The player-one-tools group is the narrow grant that fixed it and
+ * stays as the tool tree's group; these guard the parts that are easy to get subtly
+ * wrong.
  */
-describe("shared tool access for agent runtime principals", () => {
+describe("shared tool access through the player-one-tools group", () => {
   it("pins the player-one-tools GID in the image", async () => {
     const dockerfile = await readFile(dockerfilePath, "utf8");
 

@@ -449,7 +449,7 @@ export function worstDiskFraction(mounts: readonly DiskMountSample[]): number | 
  * COVERAGE IS DERIVED, NEVER HAND-LISTED. Every child of the state dir and of
  * the Player One home is a target, discovered per walk, so a directory added in
  * a later release is attributed the day it appears. The previous hand-kept
- * leaf list had drifted: `runtime-principals` (3.9 GB of sandbox homes),
+ * leaf list had drifted: `runtime-principals` (3.9 GB of the retired per-agent users' homes),
  * `tools` (3.1 GB of dotnet/npm/uv caches) and `browser` were never named at
  * all, and no one notices, because the bytes do not vanish — they quietly
  * reappear as "System".
@@ -695,9 +695,9 @@ interface TargetWalk {
 
 /**
  * A path we are not allowed to read is the one failure that must not be
- * silent. On a tenant, `runtime-principals/homes` is root-owned 711 with
- * per-principal `drwx------` homes, so the runtime's own user can never size
- * it — 3.9 GB on the instance that prompted this work. Swallowing that made
+ * silent. On a tenant that still has the retired `runtime-principals/homes`, it
+ * is root-owned 711 with per-principal `drwx------` homes, so the runtime's own
+ * user can never size it — 3.9 GB on the instance that prompted this work. Swallowing that made
  * the label vanish entirely and moved its bytes into the residual, where they
  * read as the machine's own files. Reporting the label at zero AND truncated
  * is honest: we know it is there, we know we cannot measure it, and the UI's
