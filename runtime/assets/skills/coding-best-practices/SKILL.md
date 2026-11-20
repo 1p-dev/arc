@@ -17,7 +17,7 @@ Agents who never saw your conversation will read and change this code, so write 
 
 - [ ] Read the repository's rules (AGENTS.md, CLAUDE.md, README, CONTRIBUTING), at its root and where you work?
 - [ ] Know which repository and branch you are in? If you were asked to build something sizeable outside any repository, tell whoever started you before writing much.
-- [ ] Is a memory or code-search source connected to it (`context_search({ action: "sources" })` lists this project's Fold sources; look for the repository's)? Search it before reading files cold.
+- [ ] Is a memory or code-search source connected to it (`context_search({ action: "sources" })` lists this project's Fold sources; look for the repository's)? Search it before reading files cold. If a source you were told to use errors or finds nothing it should, stop and tell whoever started you, and go on only when they say so in so many words: never code blind.
 - [ ] Searched for code that already does this?
 - [ ] Know how it builds and tests, and where tests should run (its runners or CI, not always this machine)?
 - [ ] In your own branch or worktree, and know who else works in this area (your team, other coders), so you don't collide?
@@ -39,3 +39,5 @@ Small pieces are what the next agent can read whole and change safely. The numbe
 - **One owner per fact:** a shared value, limit, path or name lives in one module and is imported, so a change is made once.
 - **Delete superseded code** in the change that replaces it, with its tests; keep a compatibility path only while something depends on it, and say what.
 - **Test what you change:** a test that pins the new rule or the fixed bug, seen failing once against the old code, since one that never failed proves nothing.
+- **Attack what you build:** ask how the change could be abused, and test that too. Distrust input an agent or a user can shape (`../`, links out of a folder, huge or odd files). A check and then an action on the same path can lose to a link swapped in between. Check a permission where the data is, not only in the caller or the UI, and give every way to the same data the same one. Read what a library helper does before trusting it, since a recursive delete or copy may follow links. Work on files, paths, secrets or permissions is reviewed by someone who did not write it, trying to break it.
+- **Claim only what you checked:** write a report or a pull request description after your last commit, name the test or the code that keeps each guarantee in it, say what you did not check, and read it again after a rebase or a merge.
