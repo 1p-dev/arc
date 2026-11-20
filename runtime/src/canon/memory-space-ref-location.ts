@@ -135,7 +135,9 @@ export function checkRefLines(lines: MemorySpaceRefLines): MemorySpaceRefResult<
 export function parseRefLines(fragment: string): MemorySpaceRefResult<MemorySpaceRefLines> {
   const match = LINES.exec(fragment);
   if (!match) {
-    return badLines(`a ref's fragment is a line span, #L<start> or #L<start>-<end>: ${quoteWithoutControlCharacters(`#${fragment}`)}`);
+    return badLines(
+      `a ref's fragment is a line span, #L<start> or #L<start>-<end>: ${quoteWithoutControlCharacters(`#${fragment}`)}`,
+    );
   }
   const start = Number(match[1]);
   return checkRefLines({ start, end: match[2] === undefined ? start : Number(match[2]) });

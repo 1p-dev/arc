@@ -61,7 +61,9 @@ function parseIPv6(raw: string): MemorySpaceRefResult<string> {
     return badServer(`not an IPv6 address: ${quoteWithoutControlCharacters(raw)}`);
   }
   return isIPv4AsIPv6(host.slice(1, -1))
-    ? badServer(`an IPv4 address written as IPv6, which is the IPv4 address's second spelling: ${quoteWithoutControlCharacters(raw)}`)
+    ? badServer(
+        `an IPv4 address written as IPv6, which is the IPv4 address's second spelling: ${quoteWithoutControlCharacters(raw)}`,
+      )
     : { ok: true, value: host };
 }
 
@@ -98,7 +100,9 @@ function parseHost(raw: string): MemorySpaceRefResult<string> {
   // The same parser reads an account's address (`memorySpaceRefServerOfUrl`),
   // so a host is valid here exactly when it is valid there.
   if (!urlSpellsAsWritten(host)) {
-    return badServer(`not a hostname a URL parser reads as written, such as invalid punycode: ${quoteWithoutControlCharacters(raw)}`);
+    return badServer(
+      `not a hostname a URL parser reads as written, such as invalid punycode: ${quoteWithoutControlCharacters(raw)}`,
+    );
   }
   return { ok: true, value: host };
 }

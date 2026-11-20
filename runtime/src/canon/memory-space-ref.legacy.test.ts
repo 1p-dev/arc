@@ -44,7 +44,11 @@ describe("each legacy form, tagged by its kind", () => {
       unjudgedPath: "notes/a.md",
       lines: "3-9",
     });
-    expect(legacy("fold:docs notes/a.md")).toEqual({ form: "fold-row", source: "fold:docs", unjudgedPath: "notes/a.md" });
+    expect(legacy("fold:docs notes/a.md")).toEqual({
+      form: "fold-row",
+      source: "fold:docs",
+      unjudgedPath: "notes/a.md",
+    });
   });
 
   it("reads the MCP server's memory ref as a space, a path and an optional span", () => {
@@ -146,9 +150,10 @@ describe("the legacy grammars, kept exactly as their tools read and wrote them",
       const row = parseLegacyFoldRowId(input);
       const parsed = parseMemorySpaceRef(input);
       const viaRef = parsed.ok && parsed.form === "legacy" && parsed.legacy.form === "fold-row" ? parsed.legacy : null;
-      expect(viaRef ? { source: viaRef.source, unjudgedPath: viaRef.unjudgedPath, lines: viaRef.lines } : null, JSON.stringify(input)).toEqual(
-        row ? { source: row.source, unjudgedPath: row.unjudgedPath, lines: row.lines } : null,
-      );
+      expect(
+        viaRef ? { source: viaRef.source, unjudgedPath: viaRef.unjudgedPath, lines: viaRef.lines } : null,
+        JSON.stringify(input),
+      ).toEqual(row ? { source: row.source, unjudgedPath: row.unjudgedPath, lines: row.lines } : null);
     }
   });
 

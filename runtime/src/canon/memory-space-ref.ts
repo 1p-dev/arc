@@ -182,7 +182,10 @@ function parseNewRef(scheme: MemorySpaceRefScheme, body: string): MemorySpaceRef
   }
   const file = parseFile(path, fragment);
   return file.ok
-    ? { ok: true, value: { scheme, server: server.value, spaceId: id.value, ...(file.value ? { file: file.value } : {}) } }
+    ? {
+        ok: true,
+        value: { scheme, server: server.value, spaceId: id.value, ...(file.value ? { file: file.value } : {}) },
+      }
     : file;
 }
 

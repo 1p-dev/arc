@@ -167,7 +167,11 @@ describe("a server space id that is a UUID has one spelling, in lower case", () 
     const upper = MEMORY.toUpperCase();
     expect(parseMemorySpaceRef(`arc://arc.example.com/${upper}`)).toMatchObject({ ref: { spaceId: MEMORY } });
     expect(
-      formatMemorySpaceRef({ scheme: "fold-community", server: { host: "fold.example.com", port: 443 }, spaceId: upper }),
+      formatMemorySpaceRef({
+        scheme: "fold-community",
+        server: { host: "fold.example.com", port: 443 },
+        spaceId: upper,
+      }),
     ).toEqual({ ok: true, value: `fold-community://fold.example.com/${MEMORY}` });
   });
 
@@ -204,17 +208,28 @@ describe("a ref's parts that make no ref are an error value, never a throw", () 
     ["no scheme", { server, spaceId: MEMORY }, "not_a_ref"],
     ["a missing server", { scheme: "arc", spaceId: MEMORY }, "bad_server"],
     ["a host that is not a string", { scheme: "arc", server: { host: 7, port: 443 }, spaceId: MEMORY }, "bad_server"],
-    ["a port that is a string", { scheme: "arc", server: { host: "a.example", port: "443" }, spaceId: MEMORY }, "bad_server"],
+    [
+      "a port that is a string",
+      { scheme: "arc", server: { host: "a.example", port: "443" }, spaceId: MEMORY },
+      "bad_server",
+    ],
     ["a space id that is not a string", { scheme: "arc", server, spaceId: 42 }, "bad_space_id"],
     ["a path that is not a string", { scheme: "fold-space", spaceId: "acme-notes", file: { path: 7 } }, "bad_path"],
     ["a file that is not an object", { scheme: "fold-space", spaceId: "acme-notes", file: "a.md" }, "bad_path"],
-    ["lines that are a string", { scheme: "fold-space", spaceId: "acme-notes", file: { path: "a.md", lines: "3-9" } }, "bad_lines"],
+    [
+      "lines that are a string",
+      { scheme: "fold-space", spaceId: "acme-notes", file: { path: "a.md", lines: "3-9" } },
+      "bad_lines",
+    ],
   ])("refuses %s", (_why, parts, code) => {
     expect(() => formatMemorySpaceRef(bad(parts))).not.toThrow();
     expect(formatMemorySpaceRef(bad(parts))).toMatchObject({ ok: false, error: { code } });
   });
 
   it("refuses a ref to parse that is not a string", () => {
-    expect(parseMemorySpaceRef(undefined as unknown as string)).toMatchObject({ ok: false, error: { code: "not_a_ref" } });
+    expect(parseMemorySpaceRef(undefined as unknown as string)).toMatchObject({
+      ok: false,
+      error: { code: "not_a_ref" },
+    });
   });
 });
