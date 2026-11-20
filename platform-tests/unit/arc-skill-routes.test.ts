@@ -509,6 +509,32 @@ describe("arc skill routes", () => {
     });
   });
 
+  describe("trimming and scope", () => {
+    // The operator, 2026-11-20: a manager's working note grew from 1.7 KB to 8.5 KB in a day, pinned; trimming
+    // its pins and tools is a main part of a manager's job, around each compaction, and entries carry a scope.
+    it("has a manager trim what it carries before and after each compaction, and scope what holds for a while", () => {
+      pins(
+        "skill-data/arc-manager",
+        "**Trimming what you carry is a main part of your job.**",
+        "Trim twice around each compaction: when a context notice says it is coming, at 80% or 90%, and again when you resume after it, with fresh eyes.",
+        "**Give an entry a scope where it holds only for a while,**",
+        "in a page at most and repeating nothing your directives say",
+      );
+    });
+
+    it("has the record keeper prune what is past its scope, and a manager remove an ended position's directive", () => {
+      pins(
+        "skill-data/arc-record-keeper",
+        "**Prune at each filing what is past its scope:** a done task a month after it was done, unless it says otherwise",
+      );
+      pins(
+        "skill-data/arc-record",
+        "removes the line and the position's directive when the position ends",
+        "Finished tasks stay until the record keeper prunes them",
+      );
+    });
+  });
+
   describe("arc-record, the record", () => {
     // Carried from the earlier skills: one division's folder sat inside another's, with ids of four characters.
     it("keeps divisions side by side, placed by the reports-to line of their own README", () => {
