@@ -486,7 +486,9 @@ describe("arc skill routes", () => {
         "Load `arc-record` once, before your first write",
         "**Nothing but a contradiction you can resolve yourself.**",
         "You were started for one large task, more than one session can hold.",
-        "The division's records are the record keeper's: you write nothing in the division's folder.",
+        // Frank, 2026-11-20: the planner commits its own plan in plans/ as it changes, and nothing else there.
+        "The division's records are the record keeper's: in the division's folder you write your plan and nothing else.",
+        "commit each change as you make it, your plan's files only and by path",
       );
     });
 
@@ -504,7 +506,7 @@ describe("arc skill routes", () => {
       );
       pins(
         "skill-data/arc-record",
-        "**A large task's plan is filed whole, as its planner wrote it,** in `plans/<name>/`",
+        "**A large task's plan is its planner's while the task runs,** in `plans/<name>/`, written and committed by the planner at each change",
       );
     });
   });
