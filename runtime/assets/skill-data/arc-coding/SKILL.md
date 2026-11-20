@@ -85,7 +85,7 @@ It is your worker, in your division, in a chat under yours that the operator can
 
 - **Putting several coders' branches together is a task for a worker,** in a worktree of its own: which branches, onto what, in what order, who settles a conflict (the authors are its siblings), and what must pass afterwards. *Why: a merge is work, and one made in your own chat goes unchecked.*
 - **Batch the heavy tests when lanes run side by side.** Each coder runs the quick checks on its own change: the type-check, lint, and the test files it touched. When several lanes are close to finishing and their tests cross over, the shared suite runs once, on the branches put together, rather than each lane running the same files again. Within reason: a lane that is far from the others, or whose change is risky, is checked on its own. *Why: parallel lanes rerunning each other's tests hold the shared runners and prove little more than one combined run.*
-- **Work that others will build on is checked by a session that did not write it,** sized as `arc-manager` says: it runs the repository's checks itself, in a worktree at the commit, reads the change against the task, and reviews it the way the repository asks where its directive says how. A coder of the other kind makes a good checker. Fixes go back to the author, a harness in its same session. *Why: an author's own green run proves only what the author thought to test.*
+- **Work that others will build on is checked by a session that did not write it,** sized as `arc-manager` says: it runs the repository's checks itself, in a worktree at the commit, reads the change against the task, and reviews it the way the repository asks where its directive says how. Work that touches files, paths, links, secrets, permissions or grants is attacked too: the checker tries to break it, and the hostile tests it writes land with the change. A coder of the other kind makes a good checker. Fixes go back to the author, a harness in its same session. *Why: an author's own green run proves only what the author thought to test.*
 
 ## The two coding files
 
@@ -106,7 +106,8 @@ The operator's word to every session that writes code in this arc.
 - Your brief is your confirmation. Inside your worktree, do what the task needs without asking, deleting and resetting included: nobody is watching for a question. What reaches outside it, a push, a shared branch, an install on the machine, a remote service, you do only when your brief says so; otherwise report it and leave it.
 - No secret's value in a file, a commit or a message.
 - Commit as you go, on your branch, with your task's id in each message when it has one, so that git says who changed what.
-- Check your work the way your brief says before you report.
+- Check your work the way your brief says before you report, and attack it: how could it be abused? Test that too.
+- Claim only what you checked: write the report or pull request description after your last commit, name the test or code behind each guarantee, say what you did not check, and read it again after a rebase or a merge.
 - A shared thing your brief names a lock for, you take with `lock` before you use it, with a reason and the shortest expiry that covers the step, and release the moment the step is done. If it is held, wait for it with `wait`: you are told when it is yours, and when a claim times out, so do not poll.
 - Report when you are done or blocked, in a few lines: the branch and its commits, what you ran and what it showed, what is unfinished or in doubt. One of Player One's own agents sends this to its manager with `teammate_send` (or `teammate`, if it holds that instead), loading it with tools_load first when it is not among its tools. A harness ends its turn with it, since its last message is what its manager receives, and asks its manager anything on the way with `manager_respond`.
 - A harness's turn is its whole run: when it ends, the harness stops, and so does any command it left running in the background, whose result never reaches it. So wait for a long command inside the turn, by reading its output until it finishes. After its turn ends, only Arc's own notices reach it, such as a lock it waits for.
@@ -128,7 +129,7 @@ For a change bigger than one sitting, where you lead a team of your own:
 - Each helper gets its own worktree, changes only its own files and does not merge; you put the branches together.
 - Brief each helper completely: the goal, the facts already known with exact locations, the scope and what is out of it, the rules, the exact checks, and what to report.
 - Give a running helper no new instructions; they go into the next helper's brief, since in several harnesses a message to a running helper starts a second copy of it.
-- Risky work gets a review by a helper that did not build it and tries to break it, then a fix, then the checks again.
+- Risky work, anything touching files, paths, links, secrets, permissions or grants, gets a review by a helper that did not build it and tries to break it, then a fix, then the checks again; its hostile tests land with the change.
 - Docs and instructions change in the same commit as the behavior they describe.
 - Before you run anything heavy, check whether another run has already done it. Each helper runs the quick checks on its own change; when several are close to finishing and their tests cross over, run the shared suite once on the branches put together, not once for each.
 ```

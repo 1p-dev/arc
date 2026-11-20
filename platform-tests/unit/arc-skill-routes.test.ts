@@ -891,6 +891,36 @@ describe("arc skill routes", () => {
     });
   });
 
+  describe("attack what you build, and claim only what you checked", () => {
+    // Frank, 2026-11-20, after the review of PRs #140 to #150 found path races, an unbound grant and claims the code did not
+    // keep: "tested, not attacked" and "overclaiming" go into the coding skills.
+    it("has every coder attack its change, and a checker try to break risky work", () => {
+      pins(
+        "skills/coding-best-practices",
+        "- **Attack what you build:** ask how the change could be abused, and test that too.",
+        "A check and then an action on the same path can lose to a link swapped in between.",
+        "Read what a library helper does before trusting it, since a recursive delete or copy may follow links.",
+      );
+      pins(
+        "skill-data/arc-coding",
+        "Work that touches files, paths, links, secrets, permissions or grants is attacked too: the checker tries to break it, and the hostile tests it writes land with the change.",
+        "- Risky work, anything touching files, paths, links, secrets, permissions or grants, gets a review by a helper that did not build it and tries to break it, then a fix, then the checks again; its hostile tests land with the change.",
+      );
+    });
+
+    it("has every coder claim only what it checked, after its last commit", () => {
+      pins(
+        "skills/coding-best-practices",
+        "- **Claim only what you checked:** write a report or a pull request description after your last commit, name the test or the code that keeps each guarantee in it, say what you did not check, and read it again after a rebase or a merge.",
+      );
+      pins(HARNESS, "- **Claim only what you checked.** Write a report or a pull request description after your last commit;");
+      pins(
+        "skill-data/arc-coding",
+        "- Claim only what you checked: write the report or pull request description after your last commit, name the test or code behind each guarantee, say what you did not check, and read it again after a rebase or a merge.",
+      );
+    });
+  });
+
   describe("arc-coding, a harness is one position that runs its own team", () => {
     // Frank, 2026-11-17 (harnesses.md, last entry): one harness runs a whole area with its own team.
     it("gives a whole area to one harness, briefed as a lead engineer, and never one harness for each task", () => {
