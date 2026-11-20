@@ -141,8 +141,14 @@ describe("linking a Fold Community project that indexes a repository", () => {
 
     const memory = await connectMemory({ account: id, space: REPO_PROJECT, projects: [project.id] });
     expect(memory).toMatchObject({ kind: "repository", repository: REPOSITORY, takesSaves: true });
+    // Its index record is the one the connect made; its Fold project stays adopted (disconnecting deletes nothing at Fold).
     expect(listStoredMemorySpaces()).toEqual([
-      expect.objectContaining({ id: memory.id, kind: "repository", repository: REPOSITORY, indexMade: null }),
+      expect.objectContaining({
+        id: memory.id,
+        kind: "repository",
+        repository: REPOSITORY,
+        indexMade: memory.sourceId,
+      }),
     ]);
   });
 
