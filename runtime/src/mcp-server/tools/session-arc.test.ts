@@ -140,6 +140,22 @@ describe("a harness session's journal on the MCP", () => {
     expect(entries[0]?.divisions).toContain(DIVISION);
   });
 
+  it("keeps a harness session's task id as given: only a seat's is scoped to its own task", async () => {
+    const written = await call(SESSION_JOURNAL_TOOL, {
+      action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "completed",
+      taskId: "T-7",
+      note: "Parser done",
+    });
+    expect(written.isError, JSON.stringify(written)).toBeFalsy();
+    const read = await call(SESSION_JOURNAL_TOOL, { action: "read", scope: "tree", taskId: "T-7" });
+    const entries = (read.structuredContent as { entries: Array<Record<string, unknown>> }).entries;
+    expect(entries).toEqual([expect.objectContaining({ taskId: "T-7", status: "completed", note: "Parser done" })]);
+  });
+
   it("answers the journal's own refusal as a tool error, and writes nothing for a session that no longer stands", async () => {
     const missing = await call(SESSION_JOURNAL_TOOL, { action: "write", kind: "status", note: "half" });
     expect(missing.isError).toBe(true);

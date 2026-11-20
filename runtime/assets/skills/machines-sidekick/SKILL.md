@@ -62,6 +62,8 @@ Before real work, one turn, stdin closed the same way: a prompt such as "Reply w
 
 When the harness is done, when it fails, or when you are told to stop: `process kill` the run if it is still going, then give the seat back (`lock` release), which stops the key at once. The `timeout` is the backstop: the computer ends the run when the seat would have ended. A dropped Sidekick connection does not stop the harness, though the key ending stops what it can do. Write what you found back with `machines update`.
 
+**Close what its journal left open.** Its entries are on your task id with `:seat:<tag>` added, one tag per key, so they never close your task and only it or you closes theirs. When a run ends without its end entry, or the seat was taken again mid-task, write `stopped` or `failed` yourself on each of those ids still open, which a read of your branch shows. *Why: an open one shows as still going in every read of what waits, for good.*
+
 ## Do not
 
 - **Use the harness's own login or a raw provider key** (an OpenAI, Anthropic, Moonshot or OpenRouter key from the Vault) unless the operator asks for exactly that, in so many words.

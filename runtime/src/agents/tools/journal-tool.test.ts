@@ -69,6 +69,20 @@ describe("the journal tool", () => {
     });
   });
 
+  it("answers a write with the task id it was filed under, so a writer can read and close that task", async () => {
+    const { run } = setup();
+    const written = await run(ARC.worker1.sessionKey, {
+      action: "write",
+      kind: "status",
+      scale: "task",
+      urgency: "routine",
+      status: "active",
+      taskId: "  T-store ",
+      note: "Building the store",
+    });
+    expect(written).toMatchObject({ written: true, taskId: "T-store" });
+  });
+
   it("reads a division by its id, and by team, its old name, through the argument check", async () => {
     const { run, tool } = setup();
     await run(ARC.worker1.sessionKey, {
