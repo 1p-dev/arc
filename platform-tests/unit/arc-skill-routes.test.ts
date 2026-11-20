@@ -430,6 +430,8 @@ describe("arc skill routes", () => {
         // Review of #130: a repo may be shared and keeps its history, so only what is safe for the record is copied.
         "What is safe for the record of the written outcome and the lessons is copied into it in their writers' words, since `work/` is local and nothing in it can be linked from the record; the result is named by where it lives.",
         "so what names a private person or customer, or quotes a local conversation, stays out: ask the owner for a version that can be shared.",
+        // 2026-11-20: a ruling keeps its giver's words, since they settle what was meant.
+        "A ruling on the work is the exception, and keeps the words of whoever gave it",
         "the manager's confirm as the manager wrote it",
       );
       pins(
@@ -485,6 +487,24 @@ describe("arc skill routes", () => {
         "**Nothing but a contradiction you can resolve yourself.**",
         "You were started for one large task, more than one session can hold.",
         "The division's records are the record keeper's: you write nothing in the division's folder.",
+      );
+    });
+
+    // 2026-11-20: the planner writes its plan the way private-repo's plans are written,
+    // a short PLAN.md over a section for each topic, and the record keeper files it whole.
+    it("writes the plan as a short PLAN.md over sections of the design, with parts that each work end to end", () => {
+      pins(
+        "skill-data/arc-planner",
+        "  sections/NN-<topic>.md   one topic of the design each, numbered in reading order: the core first",
+        "**A section is one topic of the design:** a title, a `Status:` line (proposed, decided, built, live), a `Decisions:` line linking its rulings, the design as it stands now, and `## Open` with its open questions, each linked.",
+        "**A part is a task one session can own,**",
+        "The first is the smallest version that works end to end",
+        "**Say what is true now.**",
+        "**Design, not process.**",
+      );
+      pins(
+        "skill-data/arc-record",
+        "**A large task's plan is filed whole, as its planner wrote it,** in `plans/<name>/`",
       );
     });
   });
