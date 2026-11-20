@@ -1,11 +1,8 @@
 import { connectedIndexSourceIds, connectedRowOfSource } from "../../memory-space-registry/registry.js";
-import {
-  createFoldSourcesService,
-  type FoldSourcesService,
-  type ManualFoldSourceRecord,
-  type ManualFoldSourceWrite,
-} from "./service.js";
+import { probeFoldProject, probeFoldSpace } from "./probe.js";
+import { createFoldSourcesService, type FoldSourcesService, type ManualFoldSourceRecord } from "./service.js";
 import { repositoryOfSourceConfig } from "./source-repository.js";
+import { foldSourceStoreInput } from "./store-input.js";
 import { optionalFoldSourceCredentialRef } from "./types.js";
 
 let singleton: Promise<FoldSourcesService> | undefined;
@@ -57,34 +54,6 @@ function toRecord(source: {
   };
 }
 
-function storeInput(source: ManualFoldSourceWrite) {
-  return {
-    id: source.id,
-    name: source.displayName,
-    description: null,
-    endpointUrl: source.endpointUrl,
-    foldProjectId: source.foldProjectId,
-    config: {
-      slug: source.slug,
-      projectId: source.foldProjectId,
-      url: source.endpointUrl,
-      ...(source.provider ? { provider: source.provider } : {}),
-      ...(source.rootPath ? { rootPath: source.rootPath } : {}),
-      ...(source.credentialRef ? { credentialRef: source.credentialRef } : {}),
-      // What the source backend resolver reads for a Fold Space
-      // (`foldSpaceSourceConfig`): the backend, the space and its addresses.
-      ...(source.backend === "fold-spaces"
-        ? {
-            backend: source.backend,
-            space: source.foldProjectId,
-            queryUrl: source.endpointUrl,
-            ...(source.controlUrl ? { controlUrl: source.controlUrl } : {}),
-          }
-        : {}),
-    },
-  };
-}
-
 async function buildDefaultService(): Promise<FoldSourcesService> {
   return createFoldSourcesService({
     async resolveProject(value) {
@@ -132,12 +101,15 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
 
     async createOrPromoteManualSource(source, linkProjectId) {
       const { createOrPromoteManualFoldSource } = await import("../../context-sources/store.js");
-      createOrPromoteManualFoldSource(storeInput(source), linkProjectId ? { projectId: linkProjectId } : undefined);
+      createOrPromoteManualFoldSource(
+        foldSourceStoreInput(source),
+        linkProjectId ? { projectId: linkProjectId } : undefined,
+      );
     },
 
     async upsertManualSource(source) {
       const { updateManualFoldSource } = await import("../../context-sources/store.js");
-      const { id: _id, ...input } = storeInput(source);
+      const { id: _id, ...input } = foldSourceStoreInput(source);
       updateManualFoldSource(source.id, input);
       const { clearFoldSourceClientCache } = await import("../../context-sources/service.js");
       clearFoldSourceClientCache(source.id);
@@ -208,20 +180,7 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
       clearFoldSourceClientCache(sourceId);
     },
 
-    async probeFoldProject(input) {
-      const { withFoldSourceCredential } = await import("../fold-source-credentials.js");
-      const { FoldClient } = await import("../fold-client.js");
-      const { resolveFoldEndpointCredentialForUrl } = await import("../fold-endpoint-credentials.js");
-      // A captured credential wins. Without one, an endpoint this instance
-      // registers is opened with the instance's own token, which is what makes
-      // a project on our own Fold addable with nothing to paste.
-      return withFoldSourceCredential(input.sourceId, input.credentialRef, input.projectId, async (credential) =>
-        new FoldClient(
-          input.endpointUrl,
-          credential || ((await resolveFoldEndpointCredentialForUrl(input.endpointUrl))?.token ?? ""),
-        ).getProject(input.foldProjectId),
-      );
-    },
+    probeFoldProject,
 
     async resolveInstanceFoldProject({ endpointUrl, projectRef }) {
       const { resolveFoldEndpointCredentialForUrl } = await import("../fold-endpoint-credentials.js");
@@ -244,13 +203,7 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
       return foldSourceAgentKeyRefusal(input);
     },
 
-    async probeFoldSpace(input) {
-      const { withFoldSourceCredential } = await import("../fold-source-credentials.js");
-      const { createFoldSpacesClient } = await import("../fold-spaces/client.js");
-      return withFoldSourceCredential(input.sourceId, input.credentialRef, input.projectId, (credential) =>
-        createFoldSpacesClient({ queryUrl: input.queryUrl, token: async () => credential }).getSpace(input.space),
-      );
-    },
+    probeFoldSpace,
 
     async emitUpdated(projectIds, payload) {
       const [{ emitContextConnectionsUpdated }, { withProjectDescendants }] = await Promise.all([

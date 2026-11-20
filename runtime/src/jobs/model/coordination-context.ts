@@ -23,6 +23,7 @@ import { buildSandboxConstraints } from "../../orchestration/sandbox-constraints
 import type { Job, Run, Task, WorkspaceRef } from "../../orchestration/types.js";
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { initLocalWorkspace } from "../../workspaces/files.js";
+import { COPY_SHARED_FILE, COPY_SPECIAL_FILE, CopyRefusedError } from "../../workspaces/pinned-copy.js";
 import { workspaceFailureMessage } from "../../workspaces/tools/failure-message.js";
 import { saveJob } from "../store/jobs.js";
 
@@ -43,6 +44,10 @@ export function workspaceErrorMessage(error: unknown): string {
       return "File is too large to upload via API.";
     case "workspace_file_exists":
       return "Target file already exists.";
+    case COPY_SHARED_FILE:
+      return `${refusedEntry(error)} is a hard link (another name on the disk shares its file), and a copy never reads through one. Delete it or replace it with an ordinary file, then try again.`;
+    case COPY_SPECIAL_FILE:
+      return `${refusedEntry(error)} is a socket, a pipe or a device, which a copy cannot carry.`;
     case "invalid_workspace_config":
       return "Workspace configuration is invalid for this job.";
     case "invalid_workspace_selector":
@@ -62,6 +67,11 @@ export function workspaceErrorMessage(error: unknown): string {
       // a sentence and any other absolute path is removed.
       return error.message ? workspaceFailureMessage(error) : "workspace_operation_failed";
   }
+}
+
+/** The entry a refused copy names, by its workspace path. */
+function refusedEntry(error: Error): string {
+  return error instanceof CopyRefusedError && error.entryPath ? `'${error.entryPath}'` : "A file in the copy";
 }
 
 export async function ensureJobWorkspace(job: Job): Promise<{ provider: string; uri: string; mountPath?: string }> {

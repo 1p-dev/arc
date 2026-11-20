@@ -806,6 +806,90 @@ export function updateManualFoldSource(sourceIdValue: string, input: Omit<Manual
   return getFoldSource(sourceId)!;
 }
 
+export type MemoryIndexRecordWrite = ManualFoldSourceInput & {
+  id: string;
+  /** Rewrites the record `id`, which must hold this identity; otherwise makes a new record under `id`. */
+  rewrite: boolean;
+};
+
+/**
+ * A memory provider's own index record for a space connected from an account
+ * (`memory-providers/accounts/index-record-write.ts` is its one writer): a
+ * manual row on no project, made, or rewritten whole, in one transaction. It
+ * never takes a row anything else holds: whatever holds the space's identity
+ * instead (a plain source, a catalogue row, another record), or a rewrite whose
+ * record is no longer there, is returned as `heldBy` and nothing is written.
+ * The space was just proven, so the row is available.
+ */
+export function writeMemoryIndexRecord(
+  input: MemoryIndexRecordWrite,
+): { written: FoldSource } | { heldBy: FoldSource | null } {
+  const id = input.id.trim();
+  const name = input.name.trim();
+  if (!id) {
+    throw new Error("fold_source_id_required");
+  }
+  if (!name) {
+    throw new Error("fold_source_name_required");
+  }
+  const endpointUrl = normalizeFoldEndpointUrl(input.endpointUrl);
+  const foldProjectId = requireDurableFoldProjectId(input.foldProjectId, input.config);
+  const db = getPlayerOneDb();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const holder = db
+      .prepare(selectFoldSourceSql("WHERE endpoint_url = ? AND fold_project_id = ?"))
+      .get(endpointUrl, foldProjectId) as FoldSourceRow | undefined;
+    const own = input.rewrite && holder?.id === id && holder.is_manual === 1 ? holder : undefined;
+    const taken = input.rewrite
+      ? !own
+      : holder !== undefined || db.prepare("SELECT 1 FROM fold_sources WHERE id = ?").get(id) !== undefined;
+    if (taken) {
+      db.exec("COMMIT");
+      return { heldBy: holder ? rowToFoldSource(holder) : null };
+    }
+    const now = new Date().toISOString();
+    if (own) {
+      const current = rowToFoldSource(own).config as Record<string, unknown>;
+      db.prepare(
+        `UPDATE fold_sources
+            SET name = ?, description = ?, config_json = ?, is_manual = 1, updated_at = ?,
+                availability_checked_at = CASE WHEN availability = 'ok' THEN availability_checked_at ELSE ? END,
+                availability = 'ok', availability_reason = NULL
+          WHERE id = ?`,
+      ).run(
+        name,
+        input.description ?? null,
+        serializeConfig(manualConfig(current, input, endpointUrl, foldProjectId)),
+        now,
+        now,
+        id,
+      );
+    } else {
+      db.prepare(
+        `INSERT INTO fold_sources
+           (id, name, description, config_json, created_at, updated_at,
+            endpoint_url, fold_project_id, is_manual)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      ).run(
+        id,
+        name,
+        input.description ?? null,
+        serializeConfig(manualConfig({}, input, endpointUrl, foldProjectId)),
+        now,
+        now,
+        endpointUrl,
+        foldProjectId,
+      );
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+  return { written: getFoldSource(id)! };
+}
+
 export function listFoldSourceProjectLinks(sourceIdValue: string): ProjectFoldSource[] {
   const sourceId = sourceIdValue.trim();
   if (!sourceId) {

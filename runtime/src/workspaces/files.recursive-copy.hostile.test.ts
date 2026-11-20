@@ -42,6 +42,7 @@ vi.mock("fs/promises", async (importOriginal) =>
 
 const { copyWorkspacePath, crossMoveWorkspacePath } = await import("./files.js");
 const { __testing: pinnedFs } = await import("./pinned-fs.js");
+const { COPY_SHARED_FILE, CopyRefusedError } = await import("./pinned-copy.js");
 
 /** Where a `/proc/self/fd/<fd>/<name>` path really leads now; any other path as it is. */
 function realOf(at: string): string {
@@ -178,11 +179,39 @@ for (const [label, byRealPath] of walks) {
           return; // the move took the source with it
         }
         fs.linkSync(path.join(outside, "auth-profiles.json"), path.join(root, "tree", "child", "hard.json"));
-        await expect(run()).rejects.toThrow("invalid_workspace_path");
+        await expect(run()).rejects.toThrow(COPY_SHARED_FILE);
         expect(fs.readdirSync(other)).toEqual([]);
       });
     });
   }
+
+  describe(`a copy refused by a hard link, under ${label}`, () => {
+    beforeEach(() => {
+      pinnedFs.setPinByRealPath(byRealPath);
+      fs.mkdirSync(path.join(root, "nest"));
+      fs.renameSync(path.join(root, "tree"), path.join(root, "nest", "tree"));
+      fs.linkSync(path.join(outside, "auth-profiles.json"), path.join(root, "nest", "tree", "child", "hard.json"));
+    });
+
+    it("names the file by its path in the source workspace", async () => {
+      const refused = await copyWorkspacePath(refFor(root), "nest/tree", refFor(other), "").catch((e: unknown) => e);
+      expect(refused).toBeInstanceOf(CopyRefusedError);
+      expect(refused).toMatchObject({ message: COPY_SHARED_FILE, entryPath: "nest/tree/child/hard.json" });
+    });
+
+    it("removes the destination folder it made, and keeps one that was there (host.example.com, 2026-11-20)", async () => {
+      await expect(copyWorkspacePath(refFor(root), "nest/tree", refFor(other), "t151-copy")).rejects.toThrow(
+        COPY_SHARED_FILE,
+      );
+      expect(fs.readdirSync(other)).toEqual([]);
+      fs.mkdirSync(path.join(other, "kept"));
+      await expect(copyWorkspacePath(refFor(root), "nest/tree", refFor(other), "kept/new")).rejects.toThrow(
+        COPY_SHARED_FILE,
+      );
+      expect(fs.readdirSync(other)).toEqual(["kept"]);
+      expect(fs.readdirSync(path.join(other, "kept"))).toEqual([]);
+    });
+  });
 
   describe(`a copy into itself, under ${label}`, () => {
     beforeEach(() => {

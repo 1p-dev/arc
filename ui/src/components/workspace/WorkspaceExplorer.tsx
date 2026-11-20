@@ -169,6 +169,12 @@ function friendlyError(err: unknown, fallback: string): string {
   return ERROR_MESSAGES[err.message] ?? err.message;
 }
 
+/** The distinct reasons a batch of copies or moves failed, for the line under its toast; none when nothing said why. */
+function failureDescription(reasons: Set<string>): string | undefined {
+  const said = [...reasons].filter(Boolean);
+  return said.length > 0 ? said.join(" ") : undefined;
+}
+
 const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerProps>(function WorkspaceExplorer({ jobId, workspaces, workspaceIndex, namedWorkspaceId, mounts, remotes, onMountsChanged, syncRevision, mode = "full", className, searchQuery: externalSearchQuery, onSearchClear, hideToolbar = false, onSelectionChange, onPathChange, onOpenFile, headerActions, workspaceName, initialPath, protectedPaths, protectedExact }: WorkspaceExplorerProps, ref) {
   const api = useJobsApi();
   const compact = mode === "compact";
@@ -674,6 +680,8 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
   const onPaste = async () => {
     if (!hasClipboard || !isNamed || !namedWorkspaceId) return;
     const failed: string[] = [];
+    // Why each one failed: the runtime's sentence names the file that stopped a copy (a hard link, say).
+    const reasons = new Set<string>();
     for (const entry of clipboardEntries) {
       // copy/crossMove take the destination DIRECTORY -- the server joins
       // basename(src) itself; passing dir/name here nests the entry inside a
@@ -689,12 +697,15 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
           // Copy (same or cross-workspace)
           await api.copyWorkspacePath(clipboardWorkspaceId!, entry.path, namedWorkspaceId, currentPath);
         }
-      } catch {
+      } catch (error) {
         failed.push(entry.name);
+        reasons.add(friendlyError(error, ""));
       }
     }
     if (failed.length > 0) {
-      toast.error(`Failed to ${clipboardMode === "cut" ? "move" : "copy"}: ${failed.join(", ")}`);
+      toast.error(`Failed to ${clipboardMode === "cut" ? "move" : "copy"}: ${failed.join(", ")}`, {
+        description: failureDescription(reasons),
+      });
     }
     clearClipboard();
     setSelectedPaths(new Set());
@@ -776,6 +787,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
     if (!pendingDrop || !isNamed || !namedWorkspaceId) return;
     setDropAction(mode);
     const failed: string[] = [];
+    const reasons = new Set<string>();
     for (const source of pendingDrop.sources) {
       try {
         if (mode === "move") {
@@ -788,12 +800,13 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
           // Destination DIRECTORY only -- the server joins basename(src).
           await api.copyWorkspacePath(namedWorkspaceId, source.path, namedWorkspaceId, pendingDrop.target.path);
         }
-      } catch {
+      } catch (error) {
         failed.push(source.name);
+        reasons.add(friendlyError(error, ""));
       }
     }
     if (failed.length > 0) {
-      toast.error(`Failed to ${mode}: ${failed.join(", ")}`);
+      toast.error(`Failed to ${mode}: ${failed.join(", ")}`, { description: failureDescription(reasons) });
     }
     setDropAction(null);
     setPendingDrop(null);

@@ -83,14 +83,6 @@ export type FoldSourcesCallContext = {
   currentProjectId?: string;
   callerAgentId?: string;
   requireProjectAccess?: boolean;
-  /** The source is made for a memory connected from this memory account, whose
-   *  connect already checked what else reaches the space. Set only by the
-   *  memory accounts' own code, never from a tool's or a page's input. */
-  connectingMemoryOf?: string;
-  /** The connected memory's own index record this call may change or take
-   *  again, by its source id: no other source is ever taken over by a
-   *  connect. Set only by the memory accounts' own code, with `connectingMemoryOf`. */
-  memoryIndexRecord?: string;
 };
 
 /** A Fold project's durable id, as Fold writes one: a UUID. Anything else a person types for a project is its slug. */

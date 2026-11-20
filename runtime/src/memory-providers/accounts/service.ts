@@ -158,7 +158,7 @@ export async function addMemoryAccount(
     // A new key replaces the old one for the account and for every memory connected from it.
     await revokeFoldSourceCredentialGrant(accountCredentialPrincipal(saved.id), previous).catch(() => {});
     const { rekeyAccountMemories } = await import("./memories.js");
-    await rekeyAccountMemories(saved.id, credentialRef);
+    await rekeyAccountMemories(saved.id);
   }
   return {
     account: viewOf(saved, connectedCounts().get(saved.id) ?? 0),

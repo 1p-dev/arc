@@ -4,7 +4,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { isSamePath, isWithin, resolvePlayerOneWorkspaceBase } from "../canon/paths.js";
 import type { Workspace, WorkspaceRef } from "../orchestration/types.js";
-import { copyPinnedTree } from "./pinned-copy.js";
+import { copyPinnedTree, CopyRefusedError } from "./pinned-copy.js";
 import {
   hashDescriptor,
   openContainedFileSync,
@@ -2531,7 +2531,7 @@ export async function copyWorkspacePath(
   try {
     const into = pinFolderForCreate(destRoot, destDir, expectedInto);
     try {
-      await copyIntoPinnedFolder(from, into);
+      await copyIntoPinnedFolder(from, into, srcRelative);
     } finally {
       into.pin.close();
     }
@@ -2548,22 +2548,29 @@ export async function copyWorkspacePath(
  * through a link, and a regular file another name shares refuses, since a copy
  * reads the bytes and a hard link reads a file outside the workspace through a
  * name inside it. A refused copy removes what it had made; the destination did
- * not exist when the copy began.
+ * not exist when the copy began. A refused entry is named by its path in the
+ * source workspace (`sourcePath` is the copied entry's), so the operator learns
+ * which file stopped the copy.
  */
 async function copyIntoPinnedFolder(
   from: { pin: PinnedDirectory; name: string },
   into: { pin: PinnedDirectory; tail: string[]; realDir: string },
+  sourcePath: string,
 ): Promise<void> {
   // A folder copied into itself would copy for ever. The walk refuses a folder
   // it made when it meets it again; this answers before anything is made.
   if (isWithin(path.join(from.pin.real, from.name), path.join(into.realDir, from.name), { realpath: false })) {
     throw new Error("invalid_destination");
   }
-  await copyPinnedTree(
-    { pin: from.pin, name: from.name },
-    { pin: into.pin, segments: [...into.tail, from.name] },
-    { refuseSharedFiles: true },
-  );
+  try {
+    await copyPinnedTree(
+      { pin: from.pin, name: from.name },
+      { pin: into.pin, segments: [...into.tail, from.name] },
+      { refuseSharedFiles: true },
+    );
+  } catch (error) {
+    throw error instanceof CopyRefusedError ? error.under(path.posix.dirname(sourcePath)) : error;
+  }
 }
 
 /**
@@ -2614,7 +2621,7 @@ export async function crossMoveWorkspacePath(
         await fs.rename(from.entry, into.through(path.basename(srcAbs)));
       } catch {
         // Cross-device: copy then remove, both through the held folders.
-        await copyIntoPinnedFolder(from, into);
+        await copyIntoPinnedFolder(from, into, srcRelative);
         await removePinnedTree(from.pin, [from.name], { missingOk: true });
       }
     } finally {

@@ -407,17 +407,11 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     };
   }
 
-  /** A Memory Space's or Workspace's own index is changed through that resource.
-   *  A connected memory's index record, live or waiting to be connected again,
-   *  is the memory accounts' own to change, and only for the record that call
-   *  names (`memoryIndexRecord`). */
-  async function requireStandaloneSource(
-    source: ManualFoldSourceRecord,
-    context?: FoldSourcesCallContext,
-  ): Promise<void> {
-    if (source.memory && context?.connectingMemoryOf && context.memoryIndexRecord === source.id) {
-      return;
-    }
+  /** A Memory Space's or Workspace's own index is changed through that resource,
+   *  and a connected memory's index record, live or waiting to be connected
+   *  again, only by its memory provider, which writes it itself
+   *  (`memory-providers/accounts/index-record-write.ts`), never through here. */
+  async function requireStandaloneSource(source: ManualFoldSourceRecord): Promise<void> {
     if (await deps.isResourceDerivedSource(source.id)) {
       throw new FoldSourcesError(
         "resource_source_derived",
@@ -426,38 +420,8 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
   }
 
-  /**
-   * A connect from a memory account takes no source over: the only one it may
-   * write again is its memory's own index record, and only while no project
-   * links it as a source of its own. Anything else at the space (a plain
-   * source somebody added, the instance's own catalogue row, a record that
-   * gained project links while it waited) refuses the connect with what it is
-   * and the step that clears it.
-   */
-  async function requireNotTakenOver(existing: ManualFoldSourceRecord, context: FoldSourcesCallContext): Promise<void> {
-    const ownRecord = existing.id === context.memoryIndexRecord;
-    if (ownRecord && (await deps.listSourceProjectIds(existing.id)).length === 0) {
-      return;
-    }
-    const step = existing.custom
-      ? `remove it first, from its projects' Fold sources or with fold_sources action=delete id=${existing.id} confirm=${existing.id}, then connect the space again`
-      : "it is this instance's own Fold project, which stays: link it to the projects that need it with context_connections instead";
-    throw new FoldSourcesError(
-      "memory_space_already_connected",
-      `That space is already reached here by the Fold source ${existing.displayName} (${existing.id})${ownRecord ? ", which projects now search as a source of their own" : ""}, so the connect took nothing over and changed nothing. A space is connected once: ${step}.`,
-      { sourceId: existing.id },
-    );
-  }
-
   /** A plain source is never a second way to a space a memory account holds. */
-  async function requireSpaceNotHeld(
-    backend: FoldSourceBackend,
-    foldProjectId: string,
-    context: FoldSourcesCallContext,
-  ): Promise<void> {
-    if (context.connectingMemoryOf) {
-      return;
-    }
+  async function requireSpaceNotHeld(backend: FoldSourceBackend, foldProjectId: string): Promise<void> {
     const refusal = await deps.refuseSecondWayToSpace({ backend, foldProjectId });
     if (refusal) {
       throw refusal;
@@ -521,11 +485,8 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
   }
 
-  async function requireCustomStandaloneSource(
-    source: ManualFoldSourceRecord,
-    context?: FoldSourcesCallContext,
-  ): Promise<void> {
-    await requireStandaloneSource(source, context);
+  async function requireCustomStandaloneSource(source: ManualFoldSourceRecord): Promise<void> {
+    await requireStandaloneSource(source);
     if (!source.custom) {
       throw new FoldSourcesError(
         "source_not_custom",
@@ -605,12 +566,8 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
         : await resolveProjectRef(endpointUrl, cleanProjectRef(input.foldProjectId));
     const controlUrl = cleanControlUrl(backend, input.controlUrl);
     const incomingCredentialRef = mutationCredentialRef(input);
-    await requireSpaceNotHeld(backend, foldProjectId, context);
+    await requireSpaceNotHeld(backend, foldProjectId);
     const existing = await deps.findSourceByIdentity(endpointUrl, foldProjectId);
-    if (existing && context.connectingMemoryOf) {
-      // Asked again here, by the id the provider gives the space, before anything is written.
-      await requireNotTakenOver(existing, context);
-    }
     const id = existing?.id ?? `${LEGACY_MANUAL_FOLD_ID_PREFIX}${randomUUID()}`;
     if (existing && (existing.backend ?? "fold") !== backend) {
       throw new FoldSourcesError(
@@ -622,7 +579,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       // An explicit create is the operation which turns a discovered catalogue
       // identity into a custom source. Resource-owned identities stay locked.
       requireNotAccountMemory(existing, context);
-      await requireStandaloneSource(existing, context);
+      await requireStandaloneSource(existing);
       await requireSourceAccess(existing, context, "change");
     }
     const previousCredentialRef = existing?.credentialRef;
@@ -708,7 +665,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       throw new FoldSourcesError("source_not_found", "The Fold Source was not found.");
     }
     requireNotAccountMemory(current, context);
-    await requireCustomStandaloneSource(current, context);
+    await requireCustomStandaloneSource(current);
     await requireSourceAccess(current, context, "change");
     const backend = current.backend ?? "fold";
     if (input.backend !== undefined && cleanFoldSourceBackend(input.backend) !== backend) {
@@ -732,7 +689,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     const credentialRef = incomingCredentialRef ?? current.credentialRef;
     let opened: { slug: string; provider?: string; rootPath?: string } | undefined;
     if (identityChanged) {
-      await requireSpaceNotHeld(backend, foldProjectId, context);
+      await requireSpaceNotHeld(backend, foldProjectId);
       const collision = await deps.findSourceByIdentity(endpointUrl, foldProjectId);
       if (collision && collision.id !== id) {
         await requireCustomStandaloneSource(collision);
@@ -810,7 +767,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       throw new FoldSourcesError("source_not_found", "The Fold Source was not found.");
     }
     requireNotAccountMemory(source, context);
-    await requireCustomStandaloneSource(source, context);
+    await requireCustomStandaloneSource(source);
     const projectIds = await requireSourceAccess(source, context, "remove");
     if (input.confirm !== id) {
       throw new FoldSourcesError("delete_confirmation_required", "Confirm deletion with the exact Fold Source id.");
