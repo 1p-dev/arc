@@ -172,6 +172,7 @@ describe("a full backup of a memory connected from an account", () => {
     const projects = plan.projects.map((planned) => ({
       targetId: planned.targetProjectId,
       name: "Launches",
+      description: null,
       create: true,
     }));
     applyProjectGraph({

@@ -193,7 +193,10 @@ export function requireEveryProjectAllowed(input: EveryProjectInput): MemoryLink
     return access;
   }
   requireWithinCap(space, access);
-  const refusal = everyProjectWriteRefusal({ ...input, linkPolicy: access });
+  // The yes is for giving every agent saves, not for keeping what was given:
+  // a space already used as manage in every project keeps it without asking again.
+  const kept = getGlobalMemoryConnection(space.id)?.access === "knowledge_write";
+  const refusal = kept ? null : everyProjectWriteRefusal({ ...input, linkPolicy: access });
   if (refusal) {
     throw refusal;
   }

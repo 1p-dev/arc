@@ -22,7 +22,7 @@ import {
   setStoredMemorySpaceYes,
   type StoredMemorySpace,
 } from "../../memory-space-registry/store.js";
-import { deleteLinksForEntity } from "../../projects/store.js";
+import { deleteLinksForEntity, getGlobalLink } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { VaultRef } from "../../vault/types.js";
 import { heldOf, type SpaceHeld } from "../space-facts.js";
@@ -218,7 +218,8 @@ async function connectChecks(input: ConnectMemoryInput) {
     places.linkPolicy === "manage" ||
     (places.linkPolicy === undefined &&
       typed !== null &&
-      memorySpaceProjects(typed.id).some((link) => link.linkPolicy === "manage"));
+      (memorySpaceProjects(typed.id).some((link) => link.linkPolicy === "manage") ||
+        getGlobalLink("memory", typed.id)?.access === "manage"));
   const capRefused = wantsManage
     ? manageRefusal({ kind: "connected", id: typed?.id ?? "", provider: provider.id, held })
     : null;

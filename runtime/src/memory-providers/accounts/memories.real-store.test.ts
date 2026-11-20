@@ -378,7 +378,14 @@ describe("a memory kept to be connected again", () => {
   it("is connected again from its account with the places it had, and its card lists it apart until then", async () => {
     const one = createProject({ name: "One" });
     const { id } = await account();
-    const memory = await connectMemory({ account: id, space: SPACE, projects: [one.id], access: "update" });
+    const memory = await connectMemory({
+      account: id,
+      space: SPACE,
+      projects: [one.id],
+      everyProject: true,
+      access: "update",
+      confirmGlobalWrite: true,
+    });
     // As a full restore leaves it: the row and its places, no index record.
     restoredWithoutIndexRecord(memory);
     expect(listConnectedMemories()).toEqual([]);
@@ -389,8 +396,10 @@ describe("a memory kept to be connected again", () => {
       code: "memory_connect_again",
     });
 
+    // Its every-project use and update was given its yes already, and is kept without asking again.
     const again = await connectMemory({ account: id, space: SPACE });
-    expect(again).toMatchObject({ id: memory.id, projectIds: [one.id], access: "update" });
+    expect(again).toMatchObject({ id: memory.id, projectIds: [one.id], everyProject: true, access: "update" });
+    expect(getGlobalMemoryAccess(memory.id)).toEqual({ enabled: true, linkPolicy: "manage" });
     expect(listConnectAgainMemories()).toEqual([]);
   });
 
