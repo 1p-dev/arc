@@ -28,8 +28,13 @@ export const APPS_REMOVE_METHOD = "apps.remove";
 export const APPS_PLACE_METHOD = "apps.place";
 export const APPS_UNPLACE_METHOD = "apps.unplace";
 
-export const APPS_READ_METHODS = [APPS_LIST_METHOD, APPS_GET_METHOD, APPS_PLACEMENTS_METHOD] as const;
-export const APPS_WRITE_METHODS = [
+/** The operator's own placements: READ. */
+export const APPS_READ_SCOPE_METHODS = [APPS_PLACEMENTS_METHOD] as const;
+/** Listing and reading apps reads every project's workspace, so it is WRITE, as `workspace.files.list` is
+ *  (operator ruling, 20 Nov 2026); adding, copying, removing and placing are WRITE as changes. */
+export const APPS_WRITE_SCOPE_METHODS = [
+  APPS_LIST_METHOD,
+  APPS_GET_METHOD,
   APPS_ADD_METHOD,
   APPS_COPY_METHOD,
   APPS_REMOVE_METHOD,

@@ -38,7 +38,8 @@ export type AppManifest = {
 
 /**
  * One row of the registry: an app that reads, or the problems that keep it from reading. `trust` says where it came
- * from and grants nothing: every app, Arc's own included, starts with no access and asks the operator once (part 2).
+ * from: Arc's own apps (`arc`) are trusted and never ask; a project's app (`project`) starts with no access and asks
+ * the operator once (part 2; operator ruling, 20 Nov 2026).
  */
 export type AppEntry =
   | { ref: AppRef; key: string; ok: true; manifest: AppManifest; trust: AppSource }

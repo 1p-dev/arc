@@ -51,7 +51,7 @@ The tool always works on the chat's own project; it takes no project argument.
 | `journal.query` | read | The arc journal, a page at a time |
 | `sessions.send` | change | Send a message into a chat |
 
-Nothing else can be listed. Listing a method grants nothing: every app, Arc's own included, starts with no access, and the operator decides once per app. No agent can grant access.
+Nothing else can be listed. Arc's own apps are trusted and never ask. A project's app, a copy of one of Arc's included, starts with no access: listing a method grants nothing, and the operator decides once per app. No agent can grant access.
 
 ## Writing an app
 

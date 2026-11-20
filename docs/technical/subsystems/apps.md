@@ -29,7 +29,7 @@ A name never becomes a path by itself (`folders.ts`). It must match `^[a-z][a-z0
 | `journal.query` | read |
 | `sessions.send` | write |
 
-Each entry's access must equal its method's scope in `method-scopes.ts`; `app-methods.test.ts` pins that, and that the only write is `sessions.send`. `sessions.steer` interrupts a run and is never listed. Listing a method grants nothing: every app, Arc's own included, starts with no access and asks the operator once (part 2). The registry's `trust` (`arc` or `project`) says where an app came from and is never a grant.
+Each entry's access must equal its method's scope in `method-scopes.ts`; `app-methods.test.ts` pins that, and that the only write is `sessions.send`. `sessions.steer` interrupts a run and is never listed. Arc's own apps (`trust: arc`, from `runtime/assets/apps/`) are trusted and never ask. A project's app (`trust: project`), a copy of one of Arc's included, starts with no access: listing a method grants nothing, and it asks the operator once (part 2). Operator ruling, 20 Nov 2026.
 
 ## The registry
 
@@ -51,8 +51,8 @@ The operator's own layout, so it lives in `ui.prefs` under `apps.placements`, th
 
 | Method | Scope | Answer |
 |---|---|---|
-| `apps.list { projectIds? }` | read | `{ apps }` |
-| `apps.get { ref }` | read | `{ ok, app }` |
+| `apps.list { projectIds? }` | write | `{ apps }` |
+| `apps.get { ref }` | write | `{ ok, app }` |
 | `apps.placements` | read | `{ placements }`, each entry `{ ref, key, title, missing, problems? }` |
 | `apps.add { projectId, name, files }` | write | `{ ok, ref }` |
 | `apps.copy { from, projectId, name? }` | write | `{ ok, ref }` |
