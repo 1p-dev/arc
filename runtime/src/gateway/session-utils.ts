@@ -53,6 +53,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import { leadKeyOf, leadLinkOf } from "../sessions/session-lineage.js";
+import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { getTrashItem, isChatGenerationTrashed } from "../trash/store.js";
 import { CHAT_TRASH_TYPE } from "../trash/types.js";
 import { normalizeSessionDeliveryFields } from "../utils/delivery-context.js";
@@ -1431,7 +1432,13 @@ export function loadSessionGroup(sessionKey: string, options: SessionGroupOption
 /**
  * Resolve a group without monopolising the runtime event loop. This is the RPC
  * path: each graph node remains a bounded point/index lookup, and control
- * returns to HTTP and websocket handling between nodes.
+ * returns to HTTP and websocket handling once the turn budget has passed.
+ *
+ * It yields on time, not after every node. Yielding per node made the walk cost
+ * one event-loop iteration per member, so a busy loop timed out a large group
+ * whose lookups were cheap: a 356-member group at about 30 ms per iteration
+ * passed the 10 s deadline on a starved tenant (2026-10-12), and arc trees on a
+ * loaded host failed the same way (mai, 2026-11-20).
  */
 export async function loadSessionGroupCooperatively(
   sessionKey: string,
@@ -1446,7 +1453,7 @@ export async function loadSessionGroupCooperatively(
   let step = traversal.next();
   while (!step.done) {
     options.onProgress?.(step.value);
-    await setImmediatePromise();
+    await yieldTurnIfDue();
     if (timeoutMs > 0 && Date.now() - startedAt >= timeoutMs) {
       throw new Error(`session group traversal timed out after ${timeoutMs}ms`);
     }
