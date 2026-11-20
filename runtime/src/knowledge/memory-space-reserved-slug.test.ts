@@ -49,7 +49,7 @@ function contractFiles(slug: string): string {
 
 describe("the reserved slugs", () => {
   it("are the four that read as the start of a memory ref, and nothing else", () => {
-    expect([...RESERVED_MEMORY_SPACE_SLUGS].sort()).toEqual(["fold", "fold-source", "fold-space", "manual-fold"]);
+    expect(RESERVED_MEMORY_SPACE_SLUGS.toSorted()).toEqual(["fold", "fold-source", "fold-space", "manual-fold"]);
     expect(isReservedMemorySpaceSlug("FOLD")).toBe(true);
     for (const slug of ["fold-notes", "folder", "fold-community", "arc", "manual"]) {
       expect(isReservedMemorySpaceSlug(slug)).toBe(false);
