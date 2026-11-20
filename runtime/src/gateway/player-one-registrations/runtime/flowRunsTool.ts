@@ -344,7 +344,7 @@ async function startConductorRun(args: {
     backbone: "conductor",
   });
   if (typeof inst.artifact.cwd === "string" && inst.artifact.cwd.trim()) {
-    vendorRuntimeIntoFlow(inst.artifact.cwd);
+    await vendorRuntimeIntoFlow(inst.artifact.cwd);
   }
 
   const run = await startArtifactRun({

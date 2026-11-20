@@ -236,7 +236,7 @@ export async function runFlowBuild(
       ...artifact,
       runtimeAgents: resolveSealedRuntimeAgents({ flowName, flowPath, sourceHash: expectedSourceHash }),
     };
-    stagedArtifact = stageFlowBuildArtifact(artifact, dirname(flowPath), {
+    stagedArtifact = await stageFlowBuildArtifact(artifact, dirname(flowPath), {
       workspaceRoot: resolveWorkspaceRoot(workspaceId),
     });
     artifact = stagedArtifact.artifact;
@@ -256,7 +256,7 @@ export async function runFlowBuild(
       // contract / primitive usage / scenarios assume codegen and don't apply).
       // Vendor the runtime, then smoke the backbone so it must start cleanly.
       if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
-        runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
+        runtimeVersion = (await vendorRuntimeIntoFlow(artifact.cwd)).runtimeVersion;
       }
       smokeCasesUsed = resolveAcceptanceSmokeCases(params).map((smokeCase) => ({
         ...smokeCase,
@@ -286,7 +286,7 @@ export async function runFlowBuild(
       smokeCasesUsed = resolveAcceptanceSmokeCases(params);
       validateBuildAcceptanceInputs({ artifact, smokeCases: smokeCasesUsed });
       if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
-        runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
+        runtimeVersion = (await vendorRuntimeIntoFlow(artifact.cwd)).runtimeVersion;
       }
       acceptanceSmoke = await withFlowBuildAcceptanceCopy(stagedArtifact!, (acceptanceArtifact) =>
         runAcceptanceSmokeSuite({
@@ -368,7 +368,7 @@ export async function runFlowBuild(
         );
       }
       if (typeof artifact?.cwd === "string" && artifact.cwd.trim()) {
-        runtimeVersion = vendorRuntimeIntoFlow(artifact.cwd).runtimeVersion;
+        runtimeVersion = (await vendorRuntimeIntoFlow(artifact.cwd)).runtimeVersion;
       }
       // Credential acceptance (#606): open every declared binding as the flow
       // principal, no call, release. The smoke below substitutes an empty vault

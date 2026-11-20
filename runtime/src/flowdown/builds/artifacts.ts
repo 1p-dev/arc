@@ -6,6 +6,8 @@ import { playerOneStatePath as statePath } from "../../canon/paths.js";
 import { isSamePath, isWithin, relativeWithin } from "../../canon/paths.js";
 import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js";
 import { resolveRequiredHomeDir } from "../../infra/home-dir.js";
+import { copyPinnedTree } from "../../workspaces/pinned-copy.js";
+import { withPinnedFolder } from "../../workspaces/pinned-tree.js";
 import type { FlowArtifactSpec } from "./artifact-spec.js";
 
 export interface StagedFlowBuildArtifact {
@@ -58,12 +60,16 @@ export interface StageFlowBuildArtifactOptions {
  * Copy a compiler candidate into a unique private directory before any
  * acceptance code runs. Promotion is an atomic same-filesystem rename; callers
  * retain the final directory only after the build/trigger transaction commits.
+ *
+ * The candidate is usually the flow's folder in a workspace, where an agent can
+ * swap a folder for a link while the copy runs, so it is read through held
+ * folders (#151) and a swap is never followed into the private copy.
  */
-export function stageFlowBuildArtifact(
+export async function stageFlowBuildArtifact(
   artifact: FlowArtifactSpec,
   fallbackCwd: string,
   options: StageFlowBuildArtifactOptions = {},
-): StagedFlowBuildArtifact {
+): Promise<StagedFlowBuildArtifact> {
   const sourceCwd = nodePath.resolve(artifact.cwd?.trim() || fallbackCwd);
   assertSafeCandidateDirectory(sourceCwd, fallbackCwd, options.workspaceRoot);
   if (!nodeFs.existsSync(sourceCwd) || !nodeFs.statSync(sourceCwd).isDirectory()) {
@@ -89,11 +95,20 @@ export function stageFlowBuildArtifact(
   const acceptanceCopies = new Set<string>();
 
   try {
-    nodeFs.cpSync(sourceCwd, stagingCwd, {
-      recursive: true,
-      dereference: false,
-      filter: (source) => shouldCopyCandidatePath(sourceCwd, source),
-    });
+    // From where the candidate really is: a link to it that stays in the Workspace was accepted above.
+    const sourceReal = nodeFs.realpathSync(sourceCwd);
+    await withPinnedFolder(nodePath.dirname(sourceReal), (from) =>
+      withPinnedFolder(root, (into) =>
+        copyPinnedTree(
+          { pin: from, name: nodePath.basename(sourceReal) },
+          { pin: into, segments: [nodePath.basename(stagingCwd)] },
+          {
+            folderOnly: true,
+            filter: (relative) => shouldCopyCandidatePath(sourceCwd, nodePath.join(sourceCwd, relative)),
+          },
+        ),
+      ),
+    );
     inspectCandidateTree(stagingCwd);
     makeFlowBuildArtifactTreeWritable(stagingCwd, sourceExecutableFiles);
     nodeFs.writeFileSync(

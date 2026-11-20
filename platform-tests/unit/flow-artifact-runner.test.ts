@@ -140,7 +140,7 @@ describe("flow artifact runner", () => {
     nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.js"), "process.exit(0);\n");
     nodeFs.writeFileSync(nodePath.join(runtimeDir, "flowdown-runtime.mjs"), "export {};\n");
     setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
-    const staged = stageFlowBuildArtifact({
+    const staged = await stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.js"],
       cwd: sourceDir,
@@ -175,7 +175,7 @@ describe("flow artifact runner", () => {
     nodeFs.mkdirSync(sourceDir, { recursive: true });
     nodeFs.writeFileSync(nodePath.join(sourceDir, "artifact.js"), "process.exit(0);\n");
     setFlowBuildArtifactRootForTests(nodePath.join(tmpDir, "flowdown-builds"));
-    const staged = stageFlowBuildArtifact({
+    const staged = await stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.js"],
       cwd: sourceDir,

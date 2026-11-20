@@ -182,7 +182,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       "export {};\n",
       "utf-8",
     );
-    const stagedArtifact = stageFlowBuildArtifact({
+    const stagedArtifact = await stageFlowBuildArtifact({
       command: process.execPath,
       args: ["flowdown.mjs"],
       cwd: flowDir,
@@ -687,7 +687,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       "utf-8",
     );
     nodeFs.writeFileSync(nodePath.join(flowDir, ".env"), "SENSITIVE_VALUE=fixture-only\n", "utf-8");
-    const stagedArtifact = stageFlowBuildArtifact({
+    const stagedArtifact = await stageFlowBuildArtifact({
       command: process.execPath,
       args: ["flowdown.mjs"],
       cwd: flowDir,

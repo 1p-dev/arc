@@ -12,6 +12,8 @@ import { getVaultInstallationProfile, type VaultInstallationProfile } from "../.
 import { getVaultService } from "../../vault/runtime.js";
 import type { VaultService } from "../../vault/service.js";
 import type { VaultAuthorizationContext, VaultUseSession } from "../../vault/types.js";
+import { copyPinnedTree } from "../../workspaces/pinned-copy.js";
+import { removePinnedTree, withPinnedFolder } from "../../workspaces/pinned-tree.js";
 import {
   FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
   FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
@@ -1338,7 +1340,7 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
 
   // Legacy mutable builds may be repaired. Accepted snapshots are sealed above
   // and fail closed when any pinned runtime byte is missing or changed.
-  if (ensureRuntimeVendored(artifact.cwd)) {
+  if (await ensureRuntimeVendored(artifact.cwd)) {
     appendRuntimeEvent(run.id, "runtime_log", {
       level: "warn",
       message: "re-vendored flowdown-runtime (the build's pinned copy was missing); recompile to re-pin",
@@ -1706,7 +1708,7 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
     return { runAfter: { ...current, status: "running" }, events: [] };
   });
 
-  if (ensureRuntimeVendored(artifact.cwd)) {
+  if (await ensureRuntimeVendored(artifact.cwd)) {
     appendRuntimeEvent(run.id, "runtime_log", {
       level: "warn",
       message: "re-vendored flowdown-runtime on resume (the build's pinned copy was missing); recompile to re-pin",
@@ -2100,17 +2102,31 @@ function computeRuntimeVersion(runtimeDir: string): string {
  * Copy the shipped runtime into `<flowDir>/node_modules/flowdown-runtime`,
  * replacing any prior symlink or stale copy. Pins the build. Returns the
  * runtime version copied, or null if the runtime source could not be found.
+ *
+ * The flow folder can be in a workspace, where an agent can swap a folder for
+ * a link while this runs, so the old copy is removed and the new one made
+ * through the held flow folder (#151): a link at `node_modules` refuses, and
+ * the version answers null. The shipped runtime is copied from its real path
+ * and holds no links.
  */
-export function vendorRuntimeIntoFlow(flowDir: string): { runtimeVersion: string | null } {
+export async function vendorRuntimeIntoFlow(flowDir: string): Promise<{ runtimeVersion: string | null }> {
   const src = resolveFlowdownRuntimeJsDir();
   if (!src) {
     return { runtimeVersion: null };
   }
-  const dest = nodePath.join(flowDir, "node_modules", "flowdown-runtime");
   try {
-    nodeFs.rmSync(dest, { recursive: true, force: true });
-    nodeFs.mkdirSync(nodePath.dirname(dest), { recursive: true });
-    nodeFs.cpSync(src, dest, { recursive: true, dereference: true });
+    nodeFs.mkdirSync(flowDir, { recursive: true });
+    const shipped = nodeFs.realpathSync(src);
+    await withPinnedFolder(flowDir, async (flow) => {
+      await removePinnedTree(flow, ["node_modules", "flowdown-runtime"], { missingOk: true });
+      await withPinnedFolder(nodePath.dirname(shipped), (from) =>
+        copyPinnedTree(
+          { pin: from, name: nodePath.basename(shipped) },
+          { pin: flow, segments: ["node_modules", "flowdown-runtime"] },
+          { folderOnly: true },
+        ),
+      );
+    });
     return { runtimeVersion: computeRuntimeVersion(src) };
   } catch {
     return { runtimeVersion: null };
@@ -2232,7 +2248,7 @@ export function instantiateAgentFlowArtifact(params: {
  * Safety net for legacy mutable builds. Accepted snapshots are checked against
  * their server-computed seal before this function and are never repaired.
  */
-function ensureRuntimeVendored(flowDir: string | undefined): boolean {
+async function ensureRuntimeVendored(flowDir: string | undefined): Promise<boolean> {
   if (!flowDir) {
     return false;
   }
@@ -2250,7 +2266,7 @@ function ensureRuntimeVendored(flowDir: string | undefined): boolean {
     // creates a fresh snapshot without changing historical bytes.
     return false;
   }
-  vendorRuntimeIntoFlow(flowDir);
+  await vendorRuntimeIntoFlow(flowDir);
   return true;
 }
 

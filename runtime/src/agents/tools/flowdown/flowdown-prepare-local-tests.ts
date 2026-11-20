@@ -104,7 +104,7 @@ export function createFlowdownPrepareLocalTestsTool(workspaceDir: string, contex
         };
       }
 
-      const { runtimeVersion } = vendorRuntimeIntoFlow(flowDir);
+      const { runtimeVersion } = await vendorRuntimeIntoFlow(flowDir);
       const prepared = runtimeVersion !== null;
       return {
         content: [

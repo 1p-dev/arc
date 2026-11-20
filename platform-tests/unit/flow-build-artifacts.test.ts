@@ -33,8 +33,8 @@ afterEach(() => {
 });
 
 describe("immutable Flowdown build artifacts", () => {
-  it("promotes a private snapshot and keeps later source edits out", () => {
-    const staged = stageFlowBuildArtifact({
+  it("promotes a private snapshot and keeps later source edits out", async () => {
+    const staged = await stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: sourceDir,
@@ -54,8 +54,8 @@ describe("immutable Flowdown build artifacts", () => {
     expect(() => assertFlowBuildArtifactIntegrity(promoted)).not.toThrow();
   });
 
-  it("runs acceptance from a disposable copy and promotes only the unexecuted candidate", () => {
-    const staged = stageFlowBuildArtifact({
+  it("runs acceptance from a disposable copy and promotes only the unexecuted candidate", async () => {
+    const staged = await stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: sourceDir,
@@ -76,8 +76,8 @@ describe("immutable Flowdown build artifacts", () => {
     expect(() => assertFlowBuildArtifactIntegrity(promoted)).not.toThrow();
   });
 
-  it("refuses promotion when the candidate changes after its acceptance snapshot", () => {
-    const staged = stageFlowBuildArtifact({
+  it("refuses promotion when the candidate changes after its acceptance snapshot", async () => {
+    const staged = await stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: sourceDir,
@@ -93,8 +93,8 @@ describe("immutable Flowdown build artifacts", () => {
     expect(nodeFs.existsSync(staged.finalCwd)).toBe(false);
   });
 
-  it("detects drift in a promoted snapshot and can discard a read-only tree", () => {
-    const staged = stageFlowBuildArtifact({
+  it("detects drift in a promoted snapshot and can discard a read-only tree", async () => {
+    const staged = await stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: sourceDir,
@@ -110,63 +110,63 @@ describe("immutable Flowdown build artifacts", () => {
     expect(nodeFs.existsSync(staged.finalCwd)).toBe(false);
   });
 
-  it("rejects an absolute executable argument outside artifact.cwd", () => {
+  it("rejects an absolute executable argument outside artifact.cwd", async () => {
     const outside = nodePath.join(root, "outside.mjs");
     nodeFs.writeFileSync(outside, "console.log('outside');\n");
 
-    expect(() => stageFlowBuildArtifact({
+    await expect(stageFlowBuildArtifact({
       command: process.execPath,
       args: [outside],
       cwd: sourceDir,
-    }, sourceDir)).toThrow(/escapes artifact\.cwd/i);
+    }, sourceDir)).rejects.toThrow(/escapes artifact\.cwd/i);
   });
 
-  it("rejects relative command and acceptance-config escapes", () => {
-    expect(() => stageFlowBuildArtifact({
+  it("rejects relative command and acceptance-config escapes", async () => {
+    await expect(stageFlowBuildArtifact({
       command: "../outside.sh",
       args: [],
       cwd: sourceDir,
-    }, sourceDir)).toThrow(/command escapes artifact\.cwd/i);
+    }, sourceDir)).rejects.toThrow(/command escapes artifact\.cwd/i);
 
-    expect(() => stageFlowBuildArtifact({
+    await expect(stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: sourceDir,
       acceptanceConfigPath: "../outside.json",
-    }, sourceDir)).toThrow(/acceptance config escapes artifact\.cwd/i);
+    }, sourceDir)).rejects.toThrow(/acceptance config escapes artifact\.cwd/i);
   });
 
-  it("rejects extensionless executable escapes and nested artifact cwd", () => {
-    expect(() => stageFlowBuildArtifact({
+  it("rejects extensionless executable escapes and nested artifact cwd", async () => {
+    await expect(stageFlowBuildArtifact({
       command: "../outside-runner",
       args: [],
       cwd: sourceDir,
-    }, sourceDir)).toThrow(/command escapes artifact\.cwd/i);
+    }, sourceDir)).rejects.toThrow(/command escapes artifact\.cwd/i);
 
-    expect(() => stageFlowBuildArtifact({
+    await expect(stageFlowBuildArtifact({
       command: process.execPath,
       args: ["../outside-payload"],
       cwd: sourceDir,
-    }, sourceDir)).toThrow(/argument escapes artifact\.cwd/i);
+    }, sourceDir)).rejects.toThrow(/argument escapes artifact\.cwd/i);
 
     const nested = nodePath.join(sourceDir, "dist");
     nodeFs.mkdirSync(nested);
     nodeFs.writeFileSync(nodePath.join(nested, "artifact.mjs"), "console.log('nested');\n");
-    expect(() => stageFlowBuildArtifact({
+    await expect(stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: nested,
-    }, sourceDir)).toThrow(/cwd must equal the flow artifact directory/i);
+    }, sourceDir)).rejects.toThrow(/cwd must equal the flow artifact directory/i);
   });
 
-  it("accepts a candidate reached through a link that stays in the Workspace, and refuses one that escapes", () => {
+  it("accepts a candidate reached through a link that stays in the Workspace, and refuses one that escapes", async () => {
     // A link whose target is inside the Workspace is a naming detail, not an
     // escape: this is the shape of every path on a migrated install, where the
     // Player One-name alias sits on the home component (mai, 2026-09-14).
     const workspaceRoot = nodePath.join(root, "workspace");
     const linkedRoot = nodePath.join(root, "workspace", "linked-flow");
     nodeFs.symlinkSync(sourceDir, linkedRoot, process.platform === "win32" ? "junction" : "dir");
-    const staged = stageFlowBuildArtifact({
+    const staged = await stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: linkedRoot,
@@ -182,14 +182,14 @@ describe("immutable Flowdown build artifacts", () => {
     const linkedFlows = nodePath.join(workspaceRoot, "linked-flows");
     nodeFs.symlinkSync(outsideFlows, linkedFlows, process.platform === "win32" ? "junction" : "dir");
     const throughLinkedAncestor = nodePath.join(linkedFlows, "ancestor-flow");
-    expect(() => stageFlowBuildArtifact({
+    await expect(stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: throughLinkedAncestor,
-    }, throughLinkedAncestor, { workspaceRoot })).toThrow(/resolves outside its Workspace/i);
+    }, throughLinkedAncestor, { workspaceRoot })).rejects.toThrow(/resolves outside its Workspace/i);
   });
 
-  it("rejects a symlinked child tree", () => {
+  it("rejects a symlinked child tree", async () => {
     const outsideDirectory = nodePath.join(root, "outside-tree");
     nodeFs.mkdirSync(outsideDirectory);
     nodeFs.writeFileSync(nodePath.join(outsideDirectory, "secret"), "outside\n");
@@ -198,11 +198,11 @@ describe("immutable Flowdown build artifacts", () => {
       nodePath.join(sourceDir, "linked-child"),
       process.platform === "win32" ? "junction" : "dir",
     );
-    expect(() => stageFlowBuildArtifact({
+    await expect(stageFlowBuildArtifact({
       command: process.execPath,
       args: ["artifact.mjs"],
       cwd: sourceDir,
-    }, sourceDir)).toThrow(/do not allow symbolic links/i);
+    }, sourceDir)).rejects.toThrow(/do not allow symbolic links/i);
   });
 
   it("seals canonical executable intent independently of host file modes", () => {

@@ -10,6 +10,16 @@
 import { chmod, lstat, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { playerOneStatePath } from "../canon/paths.js";
+import { removePinnedTree, withPinnedFolder } from "./pinned-tree.js";
+
+/**
+ * Removes the work directory `name` under the cache root through the held root, as every recursive delete here is
+ * (`pinned-tree.ts`, #151). The cache is a state-dir tree no agent can write, so a link swapped in mid-delete is not
+ * expected; the walk costs no more than `fs.rm` and leaves the recursive-delete guard with no exception to keep.
+ */
+export async function removeCacheTree(cacheRoot: string, name: string): Promise<void> {
+  await withPinnedFolder(cacheRoot, (pin) => removePinnedTree(pin, [name], { missingOk: true }));
+}
 
 /**
  * How far past the conversion deadline a work directory's age must be before
@@ -97,7 +107,7 @@ export function createCacheSweeper(options: {
           if (isPdf && at - entryStat.mtimeMs > cacheMaxAgeMs) {
             await rm(entryPath, { force: true });
           } else if (isWorkDir && entryStat.isDirectory() && at - entryStat.mtimeMs > workDirMaxAgeMs) {
-            await rm(entryPath, { recursive: true, force: true });
+            await removeCacheTree(cacheRoot, entry);
           }
         } catch {
           // Another request or the operating system may have removed it.

@@ -32,7 +32,7 @@
  * every other crossing registry in this chunk is: the loader evaluates runtime
  * modules a second time, and the plugin's boot writes through the seam.
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { flowProjectEntityId } from "../../projects/store.js";
@@ -57,6 +57,7 @@ import {
 import { writeTextFileAtomic } from "./build-inputs.js";
 import { resolveWorkspaceId, resolveWorkspaceRoot, withFlowBuildAcceptanceCopy } from "./build-run.js";
 import { isPlainObject, requiredString, resolveAcceptedBuildTriggerState } from "./build-shared.js";
+import { copyIntoNewFlowFolder, removeFlowFolder } from "./flow-dir-tree.js";
 import {
   collectGroundedAcceptanceWarnings,
   validateEntryPointSchema,
@@ -183,7 +184,7 @@ export async function runFlowPatchConfig(params: {
   // Stage the proposed config in the private candidate. The currently accepted
   // artifact remains untouched, while acceptance and promotion seal the same
   // bytes. A rejected patch therefore cannot change live behaviour.
-  const stagedBuildArtifact = stageFlowBuildArtifact(priorArtifact, artifactCwd, {
+  const stagedBuildArtifact = await stageFlowBuildArtifact(priorArtifact, artifactCwd, {
     workspaceRoot: resolveWorkspaceRoot(workspaceId),
   });
   let artifact = stagedBuildArtifact.artifact;
@@ -451,6 +452,7 @@ export async function runFlowInstantiate(params: {
   const sourceDir = dirname(prior.flowPath);
   const flowsDir = dirname(sourceDir);
   const newDir = join(flowsDir, newFlowName);
+  const newFlowFolder = { workspaceRoot: resolveWorkspaceRoot(workspaceId), flowsDir, name: newFlowName };
   const newFlowPath = join(newDir, "FLOW.md");
   const smokeCases = resolvePersistedAcceptanceSmokeCases({
     compileReport: prior.compileReport,
@@ -483,7 +485,8 @@ export async function runFlowInstantiate(params: {
     const sourceArtifact = prior.artifact;
     assertFlowBuildArtifactIntegrity(sourceArtifact);
     const acceptedArtifactDir = sourceArtifact.cwd?.trim() || sourceDir;
-    cpSync(acceptedArtifactDir, newDir, { recursive: true });
+    // Through held folders (#151): the new folder is in the workspace.
+    await copyIntoNewFlowFolder(acceptedArtifactDir, newFlowFolder);
     makeFlowBuildArtifactTreeWritable(
       newDir,
       sourceArtifact.integrityVersion === 2 ? sourceArtifact.executableFiles : undefined,
@@ -577,7 +580,7 @@ export async function runFlowInstantiate(params: {
     if (!expectedSourceHash) {
       throw new Error(`flow_instantiate: copied source is missing or unreadable at ${newFlowPath}.`);
     }
-    stagedBuildArtifact = stageFlowBuildArtifact(copiedArtifact, newDir, {
+    stagedBuildArtifact = await stageFlowBuildArtifact(copiedArtifact, newDir, {
       workspaceRoot: resolveWorkspaceRoot(workspaceId),
     });
     let artifact = stagedBuildArtifact.artifact;
@@ -685,7 +688,7 @@ export async function runFlowInstantiate(params: {
           { cause: error },
         );
       }
-      rmSync(newDir, { recursive: true, force: true });
+      await removeFlowFolder(newFlowFolder);
     }
     throw error;
   } finally {
