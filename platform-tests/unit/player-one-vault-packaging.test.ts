@@ -1,7 +1,5 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -82,22 +80,18 @@ describe("player-one-vault packaging contract", () => {
     expect(nativeApp).toContain('flags.Uint("gateway-uid"');
   });
 
-  // The helper, its sudoers stanza and the local sshd stay in the image until
-  // the sweep release removes the per-agent users and homes they provisioned
-  // (single-user model, 2026-09-07); the runtime no longer calls `ensure`.
-  it("installs the runtime principal helper and supervises local SSH", () => {
+  // The runtime principals were retired by the single-user model (2026-09-07)
+  // and their helper removed after the fleet read (2026-11-20). The local sshd
+  // stays: sandboxed oc-* agents are reached over it.
+  it("ships no runtime principal helper, and still supervises local SSH", () => {
     const dockerfile = read("Dockerfile");
     const start = read("ops/deploy/start.sh");
-    const helper = read("runtime/scripts/runtime-principal.sh");
-    const registryValidator = helper.slice(
-      helper.indexOf("validate_registry()"),
-      helper.indexOf("allocate_uid()"),
-    );
 
-    expect(dockerfile).toContain(
-      "COPY runtime/scripts/runtime-principal.sh /usr/local/bin/runtime-principal",
-    );
-    expect(dockerfile).toContain("node ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal");
+    expect(existsSync(resolve(repoRoot, "runtime/scripts/runtime-principal.sh"))).toBe(false);
+    for (const text of [dockerfile, start]) {
+      expect(text).not.toContain("/usr/local/bin/runtime-principal");
+      expect(text).not.toContain("52-runtime-principal-gateway");
+    }
     for (const runtimePackage of [
       "acl",
       "libc-bin",
@@ -110,33 +104,22 @@ describe("player-one-vault packaging contract", () => {
     ]) {
       expect(dockerfile).toContain(runtimePackage);
     }
-    expect(dockerfile).toContain("test -x /usr/local/bin/runtime-principal");
+    expect(dockerfile).toContain("test -x /usr/local/bin/sandbox-agent");
     expect(dockerfile).toContain("/usr/sbin/sshd -t");
     expect(dockerfile).not.toContain("ENV PLAYER_ONE_AGENT_CACHE_ROOT=");
 
-    expect(start).toContain("RUNTIME_PRINCIPAL_HELPER=/usr/local/bin/runtime-principal");
     expect(start).toContain("supervise_local_ssh &");
     expect(start).toContain("/usr/sbin/sshd -D -e &");
     expect(start).toContain("ssh-keyscan -T 1 -t ed25519 127.0.0.1");
     expect(start).not.toMatch(/sshd[^\n]*\|\s*sed/);
-    expect(helper).toContain("sshd -t");
-    expect(helper).toContain("pkill -HUP sshd");
-    expect(helper).toContain('read -r derived_type derived_key _ <<<"$derived_public"');
-    expect(helper).toContain('[ "$derived_type $derived_key" = "$public_type $public_key" ]');
-    expect(registryValidator).toContain("length($1) != 64");
-    expect(registryValidator).toContain("length($3) != 28");
-    expect(registryValidator).not.toMatch(/\[a-f0-9\]\{(?:24|64)\}/u);
-    expect(helper).toContain('"helper request"|"helper release"');
-    expect(helper).toContain("--no-new-privs");
-    expect(helper).toContain('/usr/local/bin/player-one-vault "$@"');
   });
 
-  it("does not reclaim broker or runtime-principal files", () => {
+  it("does not reclaim broker or sandbox files", () => {
     const start = read("ops/deploy/start.sh");
 
     expect(start).toContain('PLAYER_ONE_VAULT_UID="$(id -u player-one-vault');
-    expect(start).toContain('RUNTIME_PRINCIPAL_STATE="${PLAYER_ONE_STATE_DIR:-/data/state}/runtime-principals"');
-    expect(start).toContain('-path "$RUNTIME_PRINCIPAL_STATE/*"');
+    // uid >= 20000 is excluded, which covers the sandbox users and the files
+    // the retired runtime principals (22000-29999) still own on older volumes.
     expect(start).toContain('WRONG_OWNED_UIDS="! -uid 1000 ! -uid +19999"');
     expect(start).toContain('WRONG_OWNED_UIDS="$WRONG_OWNED_UIDS ! -uid $PLAYER_ONE_VAULT_UID"');
     expect(start).toContain("$WRONG_OWNED_UIDS -exec chown -h node:node {} +");
@@ -219,52 +202,14 @@ describe("player-one-vault packaging contract", () => {
     expect(installer).toContain("groupadd --system player-one-vault-control");
     expect(installer).toContain("validate_control_group");
     expect(installer).toContain('[[ "$GATEWAY_USER" != player-one-vault ]]');
-    expect(installer).toContain(
-      'RUNTIME_HELPER_SOURCE="${SCRIPT_DIR}/../runtime/scripts/runtime-principal.sh"',
-    );
-    expect(installer).toContain("/usr/local/bin/.runtime-principal.new");
     expect(installer).not.toMatch(/ln -s\S* player-one-vault \/usr\/local\/bin\/player-one\b/u);
-    expect(installer).toContain("ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal");
-    expect(installer).toContain("openssh-client openssh-server passwd procps sudo util-linux");
-    expect(installer).toContain('systemctl enable --now "$SSH_SERVICE"');
-    expect(installer).toContain('systemctl reload "$SSH_SERVICE"');
-    expect(installer).toContain("ssh-keyscan -T 5 -t ed25519 127.0.0.1");
+    // The installer no longer installs the retired runtime-principal helper,
+    // its sudoers rule or the loopback SSH it needed.
+    expect(installer).not.toContain("runtime-principal");
+    expect(installer).not.toContain("/etc/sudoers.d");
+    expect(installer).not.toContain("ssh-keyscan");
     expect(installer).toContain("PLAYER_ONE_VAULT_GATEWAY_UID=%s");
     expect(installer).toContain("systemctl restart player-one-vault.service");
-  });
-
-  it("writes one runtime-principal sudoers stanza that both sudo and sudo-rs parse (#622)", () => {
-    const installer = read("scripts/install-player-one-vault.sh");
-    const dockerfile = read("Dockerfile");
-
-    // sudo-rs (Ubuntu 26.04+) rejects closefrom_override and one invalid file invalidates
-    // the whole sudoers set. The setting only permitted `sudo -C`, which nothing
-    // passes, so the stanza carries no Defaults line at all.
-    // On any line that is not a comment: the explanation may name the setting, the stanza may not.
-    const setting = /^\s*[^#\s][^\n]*closefrom_override/mu;
-    expect(installer).not.toMatch(setting);
-    expect(dockerfile).not.toMatch(setting);
-
-    const stanza =
-      /printf '([^']*)' "\$GATEWAY_USER" \\\n\s+>"\$\{TMP_DIR\}\/runtime-principal\.sudoers"/u.exec(
-        installer,
-      )?.[1];
-    expect(stanza).toBe("%s ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\\n");
-    expect(stanza).not.toMatch(/Defaults/u);
-    const rendered = execFileSync("bash", ["-c", `printf '${stanza}' node`], { encoding: "utf8" });
-    expect(rendered).toBe("node ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\n");
-    expect(dockerfile).toContain(
-      "RUN printf 'node ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\\n' \\",
-    );
-
-    // Classic sudo's parser, where this box has one; sudo-rs's parser accepted the same
-    // stanza on the 26.04 host that raised #622.
-    const visudo = ["/usr/sbin/visudo", "/usr/bin/visudo"].find((candidate) => existsSync(candidate));
-    if (visudo) {
-      const file = join(mkdtempSync(join(tmpdir(), "sudoers-622-")), "52-runtime-principal-gateway");
-      writeFileSync(file, rendered, { mode: 0o440 });
-      expect(() => execFileSync(visudo, ["-cf", file], { stdio: "pipe" })).not.toThrow();
-    }
   });
 
   it("keeps compatibility ports while allowing a pinned local artefact", () => {
