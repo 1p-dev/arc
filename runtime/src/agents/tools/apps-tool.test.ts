@@ -1,0 +1,112 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppsService } from "../../apps/service.js";
+import { APPS_TOOL_ACTIONS, APPS_TOOL_NAME, createAppsTool, type AppsToolDeps } from "./apps-tool.js";
+import { AppsInput } from "./registry/tool-schemas.js";
+
+const turn = vi.hoisted(() => ({ refusal: undefined as undefined | "reach" | "outside" }));
+vi.mock("./inside-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./inside-turn.js")>()),
+  readInsideTurnRefusal: () => turn.refusal,
+}));
+
+const CHAT_PROJECT = "11111111-1111-4111-8111-111111111111";
+const OTHER_PROJECT = "22222222-2222-4222-8222-222222222222";
+const SESSION = "agent:main:aa:x";
+
+type ToolResult = { content: Array<{ text: string }> };
+const payload = (result: unknown) => JSON.parse((result as ToolResult).content[0].text) as Record<string, any>;
+
+let service: AppsService;
+let manage: "allow" | "deny";
+
+beforeEach(() => {
+  turn.refusal = undefined;
+  manage = "allow";
+  const view = { page: [], panel: [], tile: [] };
+  service = {
+    list: vi.fn(async () => []),
+    get: vi.fn(async () => null),
+    add: vi.fn(async (p) => ({ ok: true as const, ref: { source: "project" as const, projectId: p.projectId, name: "x" } })),
+    copy: vi.fn(async (p) => ({ ok: true as const, ref: { source: "project" as const, projectId: p.projectId, name: "x" } })),
+    remove: vi.fn(async () => ({ ok: true as const, removed: false, plan: { files: 1, bytes: 1 }, places: [] })),
+    place: vi.fn(async () => ({ ok: true as const, placements: view })),
+    unplace: vi.fn(async () => ({ ok: true as const, placements: view })),
+    placements: vi.fn(async () => view),
+  };
+});
+
+function tool(ctx: Record<string, unknown> = { sessionKey: SESSION }) {
+  const deps: AppsToolDeps = {
+    service: () => service,
+    projectOf: () => CHAT_PROJECT,
+    requireManage: async () => {
+      if (manage === "deny") {
+        throw new Error("workspace_not_found_or_inaccessible");
+      }
+    },
+  };
+  return createAppsTool(ctx, deps);
+}
+
+describe("the apps tool", () => {
+  it("offers exactly its eight actions, and no grant action", () => {
+    expect(APPS_TOOL_NAME).toBe("apps");
+    expect([...AppsInput.properties.action.enum]).toEqual([...APPS_TOOL_ACTIONS]);
+    expect(APPS_TOOL_ACTIONS).not.toContain("grant" as never);
+  });
+
+  it("takes the project from the chat and ignores a projectId argument naming another", async () => {
+    await tool().execute("c", { action: "list", projectId: OTHER_PROJECT });
+    expect(service.list).toHaveBeenCalledWith({ projectIds: [CHAT_PROJECT] });
+    await tool().execute("c", { action: "add", name: "x", files: [], projectId: OTHER_PROJECT });
+    expect(vi.mocked(service.add).mock.calls[0]?.[0].projectId).toBe(CHAT_PROJECT);
+    await tool().execute("c", { action: "get", source: "project", name: "x", projectId: OTHER_PROJECT });
+    expect(service.get).toHaveBeenCalledWith({ source: "project", projectId: CHAT_PROJECT, name: "x" });
+  });
+
+  it("needs manage on the project's workspace to add, copy or remove", async () => {
+    manage = "deny";
+    for (const params of [
+      { action: "add", name: "x", files: [] },
+      { action: "copy", source: "arc", name: "pulse" },
+      { action: "remove", name: "x", confirm: true },
+    ]) {
+      expect(payload(await tool().execute("c", params))).toMatchObject({ error: "not_allowed" });
+    }
+    expect(service.add).not.toHaveBeenCalled();
+    expect(service.copy).not.toHaveBeenCalled();
+    expect(service.remove).not.toHaveBeenCalled();
+    // Control: with manage the same calls reach the service.
+    manage = "allow";
+    await tool().execute("c", { action: "copy", source: "arc", name: "pulse", newName: "mine" });
+    expect(service.copy).toHaveBeenCalledWith({ from: { source: "arc", name: "pulse" }, projectId: CHAT_PROJECT, name: "mine" });
+  });
+
+  it.each([
+    ["a turn from outside", "outside" as const, "outside this installation"],
+    ["a sandboxed session", "reach" as const, "sandboxed session"],
+  ])("refuses place and unplace on %s, though it may still read placements", async (_name, refusal, words) => {
+    turn.refusal = refusal;
+    for (const action of ["place", "unplace"]) {
+      const refused = payload(await tool().execute("c", { action, source: "arc", name: "pulse", place: "page" }));
+      expect(refused).toMatchObject({ error: "owner_only" });
+      expect(refused.message).toContain(words);
+    }
+    expect(service.place).not.toHaveBeenCalled();
+    expect(service.unplace).not.toHaveBeenCalled();
+    expect(payload(await tool().execute("c", { action: "placements" }))).toHaveProperty("placements");
+  });
+
+  it("places on the operator's own turn, from their chat", async () => {
+    await tool().execute("c", { action: "place", source: "arc", name: "pulse", place: "tile", position: 1 });
+    expect(service.place).toHaveBeenCalledWith({ ref: { source: "arc", name: "pulse" }, place: "tile", position: 1 });
+    expect(payload(await tool({}).execute("c", { action: "place", source: "arc", name: "pulse", place: "tile" }))).toMatchObject({
+      error: "no_chat",
+    });
+  });
+
+  it("passes remove's confirm only when it is exactly true", async () => {
+    await tool().execute("c", { action: "remove", name: "x", confirm: "true" });
+    expect(service.remove).toHaveBeenCalledWith({ ref: { source: "project", projectId: CHAT_PROJECT, name: "x" }, confirm: false });
+  });
+});

@@ -669,5 +669,8 @@ export const TOOLS_DYNAMIC_AUTHORING = [
 /** Channel admin (operator config + WhatsApp pairing). Main only. */
 export const TOOLS_CHANNEL_ADMIN = ["operator_channel_config", "whatsapp_connect"];
 
-/** The tabs beside the chat (private-repo/1p/plans/panels/) and the in-tab steering commands. */
-export const TOOLS_UI_PANEL = ["panel_command", "panels"];
+/**
+ * The tabs beside the chat (private-repo/1p/plans/panels/), the in-tab steering commands, and Arc apps. `apps`
+ * is not in WEB_INTERFACE_TOOLS: a coding agent keeps it, to write an app and see why its manifest fails.
+ */
+export const TOOLS_UI_PANEL = ["panel_command", "panels", "apps"];

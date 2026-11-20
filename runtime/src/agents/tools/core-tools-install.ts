@@ -104,6 +104,7 @@ import { createOperatorChannelConfigTool } from "../../agents/tools/operator/cha
 import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js";
 import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
 import { createPanelCommandTool } from "../../agents/tools/panel-command.js";
+import { createAppsTool } from "../../agents/tools/apps-tool.js";
 import { createPanelsTool } from "../../agents/tools/panels.js";
 import { createPinsTool } from "../../agents/tools/pins-tool.js";
 import { createToolsLoadTool } from "../../agents/tools/policy/tools-load.js";
@@ -675,6 +676,15 @@ export function installCoreAgentTools(): void {
     }),
   );
   api.registerTool((ctx: any) => createPanelCommandTool(workspaceCallerContext(ctx)));
+  // Arc apps (private-repo/1p/plans/panels/ phase 4): the run's facts decide whether this turn may place one.
+  api.registerTool((ctx: any) =>
+    createAppsTool({
+      ...workspaceCallerContext(ctx),
+      runId: ctx?.runId,
+      senderIsOwner: ctx?.senderIsOwner,
+      ownerAuthoritySource: ctx?.ownerAuthoritySource,
+    }),
+  );
   // Shares of this chat's files with other instances (private-repo/1p/plans/shared-documents/ D28).
   api.registerTool((ctx: any) =>
     createShareTool({

@@ -1173,6 +1173,62 @@ export const PanelsInput = {
 } as const;
 
 /**
+ * `apps` (private-repo/1p/plans/panels/ phase 4, part 1): Arc apps and where the operator placed them. The
+ * project is always the chat's, so no field names one.
+ */
+export const AppsInput = {
+  type: "object",
+  required: ["action"],
+  properties: {
+    action: {
+      type: "string",
+      enum: ["list", "get", "add", "copy", "remove", "place", "unplace", "placements"],
+      description:
+        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel) or on the Dashboard (tile), on the operator's own turns. unplace: take it out of one place, or every place. placements: where apps are placed now.",
+    },
+    source: {
+      type: "string",
+      enum: ["arc", "project"],
+      description: "get, copy, remove, place and unplace: arc (Arc's own apps, read only) or project (this chat's project's, the default).",
+    },
+    name: {
+      type: "string",
+      description: "The app's name: its folder's name, a lowercase slug (a-z, 0-9 and dashes, at most 40). For add, the new app's name.",
+    },
+    newName: { type: "string", description: "copy only, optional: the copy's name. Default <name>-copy." },
+    files: {
+      type: "array",
+      maxItems: 30,
+      description:
+        "add only: the app's files, at most 30 and 1 MB in all. Relative paths with forward slashes; app.json and index.html at the top are required. Every href, src and fetch inside must be relative.",
+      items: {
+        type: "object",
+        required: ["path", "content"],
+        properties: {
+          path: { type: "string", description: "A relative path, such as index.html or js/app.js." },
+          content: { type: "string", description: "The file's text." },
+        },
+      },
+    },
+    place: {
+      type: "string",
+      enum: ["page", "panel", "tile"],
+      description: "place (required) and unplace (optional, every place when omitted): page, panel or tile. It must be in the app's manifest places.",
+    },
+    position: { type: "integer", minimum: 0, description: "place only, optional: 0-based position in that place. Default the end." },
+    replaces: {
+      type: "object",
+      description: "place only, optional: an app to swap out at the same place and position, such as an older version.",
+      properties: {
+        source: { type: "string", enum: ["arc", "project"] },
+        name: { type: "string" },
+      },
+    },
+    confirm: { type: "boolean", description: "remove only: true deletes the app. Without it, the answer says what would go." },
+  },
+} as const;
+
+/**
  * `share` (private-repo/1p/plans/shared-documents/ D28): one flat object, every field naming
  * the actions that read it. Widening actions wait for the operator's card; no
  * field answers a join request.

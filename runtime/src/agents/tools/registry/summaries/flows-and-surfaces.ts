@@ -71,6 +71,8 @@ export const FLOW_AND_SURFACE_SUMMARIES: Readonly<Record<string, string>> = {
     "Changes a card you showed earlier in place: patches its data, closes one that waits for an answer, or resets it for another. Only the chat that showed the card may. Showing a new card is ui_show.",
   panels:
     "Shows things in tabs beside the chat (workspace files and folders, hosted sites, web pages, the browser's live view, ui_show cards) and manages those tabs. Web chat only; hosting serves what a file tab cannot.",
+  apps:
+    "Lists, adds, copies and removes Arc apps (index.html plus app.json) for this project, and places them as a Page, Side panel or Dashboard tile on the operator's own turns. Not hosting's managed apps.",
   panel_command:
     "Steers an open tab (focus a Flowdown step, zoom, filter the agent gallery) or moves the operator's page, in their browser. Web UI only. Page navigation needs the operator's explicit ask; otherwise give them a link.",
   share:

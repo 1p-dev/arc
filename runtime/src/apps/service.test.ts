@@ -1,0 +1,84 @@
+import { rmSync } from "node:fs";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { readUiPrefs } from "../ui-prefs/store.js";
+import { goodFiles, PROJECT_A, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
+import { onAppsChanged } from "./events.js";
+import { APP_PLACEMENTS_PREFS_KEY } from "./placements.js";
+import { createAppsService } from "./service.js";
+
+let fixture: ReturnType<typeof tempAppRoots>;
+
+beforeEach(() => {
+  fixture = tempAppRoots();
+  setPlayerOneDbPathForTests(path.join(fixture.base, "1p.db"));
+  writeAppFolder(fixture.arc, "pulse", { places: ["page", "tile"] });
+});
+
+afterEach(() => {
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  fixture.done();
+});
+
+describe("the apps service", () => {
+  it("places an app only where its manifest lists, and keeps placements in ui.prefs", async () => {
+    const service = createAppsService({ roots: fixture.roots });
+    const pulse = { source: "arc" as const, name: "pulse" };
+    expect(await service.place({ ref: pulse, place: "panel" })).toMatchObject({ ok: false, code: "place_not_listed" });
+    expect(await service.place({ ref: { source: "arc", name: "nope" }, place: "page" })).toMatchObject({
+      ok: false,
+      code: "not_found",
+    });
+    const result = await service.place({ ref: pulse, place: "page" });
+    expect(result).toMatchObject({ ok: true, placements: { page: [{ key: "arc/pulse", title: "App pulse", missing: false }] } });
+    expect(readUiPrefs()[APP_PLACEMENTS_PREFS_KEY]).toMatchObject({ v: 1, page: [pulse] });
+  });
+
+  it("removing an app also unplaces it; the dry run names the places it would leave", async () => {
+    const service = createAppsService({ roots: fixture.roots });
+    expect(await service.add({ projectId: PROJECT_A, name: "board", files: goodFiles("board") })).toMatchObject({ ok: true });
+    const board = { source: "project" as const, projectId: PROJECT_A, name: "board" };
+    await service.place({ ref: board, place: "tile" });
+    await service.place({ ref: board, place: "page" });
+    expect(await service.remove({ ref: board, confirm: false })).toMatchObject({
+      ok: true,
+      removed: false,
+      places: ["page", "tile"],
+    });
+    expect((await service.placements()).tile).toHaveLength(1);
+    expect(await service.remove({ ref: board, confirm: true })).toMatchObject({ ok: true, removed: true });
+    const after = await service.placements();
+    expect([...after.page, ...after.panel, ...after.tile]).toEqual([]);
+  });
+
+  it("keeps a placed app that has gone, flagged missing, so a restore brings it back", async () => {
+    const service = createAppsService({ roots: fixture.roots });
+    await service.place({ ref: { source: "arc", name: "pulse" }, place: "tile" });
+    rmSync(path.join(fixture.arc, "pulse"), { recursive: true });
+    expect((await service.placements()).tile).toEqual([
+      expect.objectContaining({ key: "arc/pulse", title: "pulse", missing: true }),
+    ]);
+  });
+
+  it("emits apps.changed after each write that changed something, and a throwing listener stops nothing", async () => {
+    const service = createAppsService({ roots: fixture.roots });
+    const revs: number[] = [];
+    const offBad = onAppsChanged(() => {
+      throw new Error("listener broke");
+    });
+    const off = onAppsChanged((change) => revs.push(change.rev));
+    try {
+      await service.add({ projectId: PROJECT_A, name: "board", files: goodFiles("board") });
+      await service.add({ projectId: PROJECT_A, name: "board", files: goodFiles("board") });
+      await service.place({ ref: { source: "arc", name: "pulse" }, place: "page" });
+      await service.place({ ref: { source: "arc", name: "pulse" }, place: "panel" });
+    } finally {
+      off();
+      offBad();
+    }
+    expect(revs).toHaveLength(2);
+    expect(revs[1]).toBeGreaterThan(revs[0] ?? Infinity);
+  });
+});
