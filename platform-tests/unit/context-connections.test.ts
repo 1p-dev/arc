@@ -100,6 +100,10 @@ function makeHarness(options: {
   projectSourceIds?: string[];
   includeUnavailableFoldWorkspace?: boolean;
   namedOnlySourceIds?: string[];
+  /** A refusal the attach path answers a memory link write with. */
+  refuseResourceWrite?: Error & { code?: string };
+  /** Adds `conn`, a memory connected from an account. */
+  withConnectedMemory?: boolean;
 } = {}): Harness {
   const projects = [
     { id: "default", name: "Default", description: null },
@@ -158,6 +162,20 @@ function makeHarness(options: {
       sourceId: null,
     }],
   ]);
+  if (options.withConnectedMemory) {
+    // A memory connected from an account: its places are the operator's and main's.
+    memories.set("conn", {
+      id: "conn",
+      kind: "connected",
+      name: "Launch notes",
+      description: "Launch notes, kept at Fold",
+      spaceKind: "shared",
+      ownerAgentId: null,
+      audience: "internal",
+      access: access(),
+      sourceId: "conn-source",
+    });
+  }
   const agents = [
     { id: "main", name: "Player One", description: "Main agent" },
     { id: "a", name: "Agent A", description: null },
@@ -355,6 +373,7 @@ function makeHarness(options: {
       memberships.set(`${entityType}:${entityId}`, [...ids]);
     },
     setProjectResourceLink(entityType, entityId, projectId, linkPolicy) {
+      if (options.refuseResourceWrite) throw options.refuseResourceWrite;
       resourceWrites.push({ action: "set", entityType, entityId, projectId, linkPolicy });
       const key = `${entityType}:${entityId}`;
       memberships.set(key, [...new Set([...(memberships.get(key) ?? []), projectId])]);
@@ -1728,5 +1747,72 @@ describe("context_connections instance-Fold source membership", () => {
     });
     expect(harness.state.sourceWrites).toHaveLength(0);
     expect(await linkedSourceIds(tool)).toEqual(["instance-project", "source-1"]);
+  });
+});
+
+describe("a memory connected from an account, through context_connections", () => {
+  it("refuses an agent's change of its places, naming memory_accounts and the Memories page as the way", async () => {
+    const { service, state } = makeHarness({ withConnectedMemory: true });
+    for (const input of [
+      { project: "p1", memoryIds: ["conn"], membershipAction: "ensure" as const, linkPolicy: "use" as const },
+      { project: "p1", memoryIds: ["conn"], membershipAction: "remove" as const },
+      {
+        project: "p1",
+        memoryIds: ["conn"],
+        membershipAction: "ensure" as const,
+        linkPolicy: "use" as const,
+        connectionScope: "global" as const,
+      },
+    ]) {
+      await expect(service.bulkUpdate(input, { actor: "main", callerAgentId: "main" })).rejects.toMatchObject({
+        code: "validation_failed",
+        issues: [
+          expect.objectContaining({
+            code: "connected_memory_owner_only",
+            memoryId: "conn",
+            message: expect.stringMatching(/Memories page.*memory_accounts action=update source="conn"/),
+          }),
+        ],
+      });
+    }
+    expect(state.resourceWrites).toHaveLength(0);
+    expect(state.globalWrites).toHaveLength(0);
+  });
+
+  it("refuses an agent's change of how a project searches it", async () => {
+    const { service } = makeHarness({ withConnectedMemory: true });
+    await expect(
+      service.inheritanceUpdate(
+        { project: "p1", itemType: "memory", itemId: "conn", searchMode: "named" },
+        { actor: "a", callerAgentId: "a" },
+      ),
+    ).rejects.toMatchObject({ code: "connected_memory_owner_only" });
+  });
+
+  it("takes the operator's change on the pages", async () => {
+    const { service, state } = makeHarness({ withConnectedMemory: true });
+    await service.bulkUpdate(
+      { project: "p1", memoryIds: ["conn"], membershipAction: "ensure", linkPolicy: "use" },
+      { actor: "ui" },
+    );
+    expect(state.resourceWrites).toEqual([
+      expect.objectContaining({ action: "set", entityType: "memory", entityId: "conn", projectId: "p1" }),
+    ]);
+  });
+
+  it("answers an attach refusal with the attach path's own code, not a generic one", async () => {
+    const refusal = Object.assign(new Error("The account holds Viewer on that space at Fold."), {
+      code: "memory_level_too_low",
+    });
+    const { service } = makeHarness({ refuseResourceWrite: refusal, withConnectedMemory: true });
+    const result = await service.bulkUpdate(
+      { project: "p1", memoryIds: ["conn"], membershipAction: "ensure", linkPolicy: "manage" },
+      { actor: "ui" },
+    );
+    expect(result.results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ entityId: "conn", status: "failed", code: "memory_level_too_low" }),
+      ]),
+    );
   });
 });

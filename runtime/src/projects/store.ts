@@ -1909,6 +1909,7 @@ export function snapshotProjectGraph(scope: ProjectGraphScope): ProjectGraphSnap
         sourceItemId: setting.itemId,
         passOn: setting.passOn,
         inheritedAccess: setting.inheritedAccess,
+        ...(setting.searchMode === "named" ? { searchMode: "named" as const } : {}),
       })),
     };
   } catch (error) {
@@ -2110,6 +2111,7 @@ function presentKnowledgeSettings(requested: NonNullable<ProjectGraphApplyInput[
       passOn: setting.passOn !== false,
       inheritedAccess:
         setting.inheritedAccess === "use" || setting.inheritedAccess === "none" ? setting.inheritedAccess : null,
+      ...(setting.searchMode === "named" ? { searchMode: "named" as const } : {}),
       updatedAt: now,
     });
   }

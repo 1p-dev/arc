@@ -18,11 +18,17 @@ import {
   memorySpaceProjects,
   type MemoryLinkPolicy,
 } from "../../memory-space-registry/attach.js";
+import { connectAgainStep } from "../../memory-space-registry/connect-again.js";
+import { quotedInput } from "../../memory-space-registry/refusal.js";
 import {
+  listConnectAgainMemorySpaces,
   listConnectedMemorySpaces,
   resolveMemorySpace,
+  type ConnectAgainMemorySpace,
+  type ConnectAgainReason,
   type ConnectedMemorySpace,
 } from "../../memory-space-registry/registry.js";
+import { readStoredMemorySpace } from "../../memory-space-registry/store.js";
 import { foldSourceRef } from "../../search/sources/refs.js";
 import { addableProvider, memoryProvider } from "../registry.js";
 import { SPACE_LEVEL_LABELS, type SpaceHeld } from "../space-facts.js";
@@ -33,7 +39,7 @@ import {
   type MemoryProviderId,
 } from "../types.js";
 import { MEMORY_CONNECTION_ACCESS, memoryUse, type MemoryUse } from "./connection.js";
-import type { MemoryAccountPlace } from "./store.js";
+import { readStoredMemoryAccount, type MemoryAccountPlace } from "./store.js";
 import { stepThatRemoves, twinsOf, type SpaceTwin } from "./twins.js";
 import { requireStoredMemoryAccount } from "./views.js";
 
@@ -150,10 +156,84 @@ export function requireConnectedMemory(input: unknown): ConnectedMemoryView {
   const space = resolveMemorySpace(input);
   const memory =
     space?.kind === "connected" ? listConnectedMemories().find((entry) => entry.id === space.id) : undefined;
-  if (!memory) {
-    throw new FoldSourcesError("memory_not_found", "That connected memory was not found.");
+  if (memory) {
+    return memory;
   }
-  return memory;
+  const waiting = connectAgainOf(input);
+  if (waiting) {
+    throw new FoldSourcesError(
+      "memory_connect_again",
+      `The memory ${waiting.title} is kept here but not connected yet. ${connectAgainStep(waiting)}`,
+      { memoryId: waiting.id },
+    );
+  }
+  throw new FoldSourcesError(
+    "memory_not_found",
+    `No connected memory is named ${quotedInput(input)}: it was looked up by its registry id and its source id. List the connected memories with memory_accounts action=list and name one by its id.`,
+  );
+}
+
+function connectAgainOf(input: unknown): ConnectAgainMemorySpace | undefined {
+  const named = typeof input === "string" ? input.trim() : "";
+  return named ? listConnectAgainMemorySpaces().find((space) => space.id === named) : undefined;
+}
+
+/**
+ * A memory kept to be connected again, for a call that removes it: by its
+ * registry id. Anything else rethrows what the live lookup refused.
+ */
+export function requireConnectAgainMemory(
+  input: unknown,
+  refused: unknown,
+): ConnectAgainMemorySpace & { indexSource: string | null } {
+  const waiting = connectAgainOf(input);
+  if (!waiting) {
+    throw refused;
+  }
+  return { ...waiting, indexSource: readStoredMemorySpace(waiting.id)?.indexSource ?? null };
+}
+
+/** A memory kept with its places but not connected here yet, as the Memories page lists it. */
+export type ConnectAgainMemoryView = {
+  id: string;
+  name: string;
+  /** The space's id at the provider. */
+  space: string;
+  provider: MemoryProviderId;
+  providerName: string;
+  /** The account it is connected again from, when that account is here. */
+  account: { id: string; name: string } | null;
+  reason: ConnectAgainReason;
+  /** What to do, in one sentence a person or an agent reads. */
+  step: string;
+  projectIds: string[];
+  everyProject: boolean;
+};
+
+/** The memories that wait to be connected again (restored from a full backup, or kept when their account went). */
+export function listConnectAgainMemories(): ConnectAgainMemoryView[] {
+  const everyProject = listGlobalMemoryAccesses();
+  return listConnectAgainMemorySpaces().flatMap((space): ConnectAgainMemoryView[] => {
+    const provider = addableProvider(space.provider);
+    if (!provider) {
+      return [];
+    }
+    const account = space.account ? readStoredMemoryAccount(space.account) : null;
+    return [
+      {
+        id: space.id,
+        name: space.title,
+        space: space.spaceId,
+        provider: provider.id,
+        providerName: provider.name,
+        account: account ? { id: account.id, name: account.name } : null,
+        reason: space.reason,
+        step: connectAgainStep(space),
+        projectIds: memorySpaceProjects(space.id).map((link) => link.projectId),
+        everyProject: everyProject.has(space.id),
+      },
+    ];
+  });
 }
 
 /**

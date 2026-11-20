@@ -122,16 +122,22 @@ export const memorySystemApplier: EntityApplier = {
       }
       writeFileSync(accessPath, `${JSON.stringify(access, null, 2)}\n`, "utf-8");
     }
-    registerMemorySystem({
-      slug: bundle.slug,
-      workspace_path: workspace.localPath,
-      system_root: targetRoot,
-      fold_project: null,
-      fold_project_id: null,
-      fold_endpoint_url: null,
-      fold_token_var: null,
-      is_legacy_engram: bundle.isLegacyEngram,
-    });
+    // Inside the import's orchestration transaction: the registry, in 1p.db,
+    // is brought level once the import has committed, so one that rolls back
+    // leaves no registry row behind (`bringImportedMemoryLinksLevel`).
+    registerMemorySystem(
+      {
+        slug: bundle.slug,
+        workspace_path: workspace.localPath,
+        system_root: targetRoot,
+        fold_project: null,
+        fold_project_id: null,
+        fold_endpoint_url: null,
+        fold_token_var: null,
+        is_legacy_engram: bundle.isLegacyEngram,
+      },
+      { levelRegistry: false },
+    );
     applySettingsToRow(bundle.slug);
     return true;
   },

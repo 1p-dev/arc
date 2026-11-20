@@ -9,8 +9,29 @@ import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb } from "./schema.js";
+import { describe, expect, it, vi } from "vitest";
+
+const logged = vi.hoisted(() => ({ lines: [] as string[] }));
+
+vi.mock("../logging/subsystem.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../logging/subsystem.js")>();
+  return {
+    ...actual,
+    createSubsystemLogger: (name: string) => {
+      const logger = actual.createSubsystemLogger(name);
+      return new Proxy(logger, {
+        get(target, key, receiver) {
+          if (key === "info") {
+            return (line: string) => logged.lines.push(line);
+          }
+          return Reflect.get(target, key, receiver);
+        },
+      });
+    },
+  };
+});
+
+const { PLAYER_ONE_DB_SCHEMA_VERSION, migratePlayerOneDb } = await import("./schema.js");
 
 const NOW = "2026-11-20T10:00:00.000Z";
 
@@ -19,6 +40,14 @@ function freshDb(): DatabaseSync {
   db.exec("PRAGMA foreign_keys = ON;");
   migratePlayerOneDb(db);
   return db;
+}
+
+/** A memory account here, as its store writes one. */
+function memoryAccount(db: DatabaseSync, id: string, provider = "fold-cloud"): void {
+  db.prepare(
+    `INSERT INTO memory_accounts (id, provider, name, url, place, confirmed_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'automatic', 1, 1, 1)`,
+  ).run(id, provider, id, `https://${id.replace(/[^a-z0-9]/g, "-")}.example`);
 }
 
 function project(db: DatabaseSync, id: string): void {
@@ -33,19 +62,27 @@ function project(db: DatabaseSync, id: string): void {
 /** A memory connected from an account the way the build before the registry kept it: on its Fold source's config. */
 function oldConnectedMemory(
   db: DatabaseSync,
-  input: { id: string; space: string; backend?: string; memory: Record<string, unknown>; projects: string[] },
+  input: {
+    id: string;
+    space: string;
+    backend?: string;
+    memory: Record<string, unknown>;
+    projects: string[];
+    endpoint?: string;
+  },
 ): void {
+  const endpoint = input.endpoint ?? "https://query.fold.example";
   const config = {
     slug: input.space,
     projectId: input.space,
-    url: "https://query.fold.example",
+    url: endpoint,
     ...(input.backend ? { backend: input.backend, space: input.space } : {}),
     memory: input.memory,
   };
   db.prepare(
     `INSERT INTO fold_sources (id, name, description, config_json, created_at, updated_at, endpoint_url, fold_project_id, is_manual)
      VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 1)`,
-  ).run(input.id, `Memory ${input.space}`, JSON.stringify(config), NOW, NOW, "https://query.fold.example", input.space);
+  ).run(input.id, `Memory ${input.space}`, JSON.stringify(config), NOW, NOW, endpoint, input.space);
   for (const projectId of input.projects) {
     db.prepare(
       "INSERT INTO project_fold_sources (project_id, source_id, priority, created_at) VALUES (?, ?, 0, ?)",
@@ -106,6 +143,8 @@ describe("the migration of connected memories", () => {
     try {
       project(db, "alpha");
       project(db, "beta");
+      memoryAccount(db, "fold-cloud:1");
+      memoryAccount(db, "fold-community:2", "fold-community");
       oldConnectedMemory(db, {
         id: "manual-fold:docs",
         space: "docs-1",
@@ -191,6 +230,7 @@ describe("the migration of connected memories", () => {
     const db = freshDb();
     try {
       project(db, "alpha");
+      memoryAccount(db, "fold-cloud:1");
       oldConnectedMemory(db, {
         id: "manual-fold:docs",
         space: "docs-1",
@@ -250,6 +290,122 @@ describe("the migration of connected memories", () => {
       ]);
       const row = db.prepare("SELECT config_json FROM fold_sources").get() as { config_json: string };
       expect("memory" in JSON.parse(row.config_json)).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("the migration's access, accounts and doubles", () => {
+  it("gives manage only within the attach path's cap: Fold at Contributor or above, said; never Fold Community's", () => {
+    const db = freshDb();
+    try {
+      project(db, "alpha");
+      memoryAccount(db, "fold-cloud:1");
+      memoryAccount(db, "fold-community:2", "fold-community");
+      const update = (id: string, space: string, extra: Record<string, unknown>, backend?: string) =>
+        oldConnectedMemory(db, {
+          id,
+          space,
+          ...(backend ? { backend } : {}),
+          memory: { everyProject: false, access: "update", ...extra },
+          projects: ["alpha"],
+        });
+      update(
+        "manual-fold:contributor",
+        "contrib-1",
+        { account: "fold-cloud:1", held: { level: "contribute" } },
+        "fold-spaces",
+      );
+      update("manual-fold:viewer", "viewer-1", { account: "fold-cloud:1", held: { level: "read" } }, "fold-spaces");
+      update("manual-fold:unknown", "unknown-1", { account: "fold-cloud:1" }, "fold-spaces");
+      update("manual-fold:community", "community-1", { account: "fold-community:2" });
+
+      migratePlayerOneDb(db);
+
+      const access = db
+        .prepare(
+          `SELECT s.space_id AS space, l.access AS access FROM project_links l
+             JOIN memory_spaces s ON s.id = l.entity_id ORDER BY s.space_id`,
+        )
+        .all();
+      expect(access).toEqual([
+        { space: "community-1", access: "use" },
+        { space: "contrib-1", access: "manage" },
+        { space: "unknown-1", access: "use" },
+        { space: "viewer-1", access: "use" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("keeps a memory whose account is not here without that account, its record and places intact, to be connected again", () => {
+    const db = freshDb();
+    try {
+      project(db, "alpha");
+      oldConnectedMemory(db, {
+        id: "manual-fold:orphan",
+        space: "orphan-1",
+        backend: "fold-spaces",
+        memory: { account: "fold-cloud:gone", everyProject: false, access: "use" },
+        projects: ["alpha"],
+      });
+      migratePlayerOneDb(db);
+      expect(db.prepare("SELECT account, index_source FROM memory_spaces").all()).toEqual([
+        { account: null, index_source: "manual-fold:orphan" },
+      ]);
+      expect(db.prepare("SELECT project_id FROM project_links WHERE entity_type = 'memory'").all()).toEqual([
+        { project_id: "alpha" },
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("makes two sources of one space one memory, kept by the one whose account is here, and records which and why", () => {
+    const db = freshDb();
+    try {
+      logged.lines = [];
+      project(db, "alpha");
+      project(db, "beta");
+      memoryAccount(db, "fold-cloud:2");
+      // Connected first, from an account that has gone since.
+      oldConnectedMemory(db, {
+        id: "manual-fold:first",
+        space: "docs-1",
+        backend: "fold-spaces",
+        memory: { account: "fold-cloud:gone", everyProject: false, access: "use" },
+        projects: ["alpha"],
+      });
+      oldConnectedMemory(db, {
+        id: "manual-fold:second",
+        space: "DOCS-1",
+        endpoint: "https://query-two.fold.example",
+        backend: "fold-spaces",
+        memory: { account: "fold-cloud:2", everyProject: false, access: "update", held: { level: "admin" } },
+        projects: ["alpha", "beta"],
+      });
+
+      migratePlayerOneDb(db);
+
+      const spaces = db.prepare("SELECT id, space_id, account, index_source FROM memory_spaces").all() as Array<
+        Record<string, unknown>
+      >;
+      expect(spaces).toEqual([
+        expect.objectContaining({ space_id: "docs-1", account: "fold-cloud:2", index_source: "manual-fold:second" }),
+      ]);
+      expect(
+        db
+          .prepare("SELECT project_id, access FROM project_links WHERE entity_type = 'memory' ORDER BY project_id")
+          .all(),
+      ).toEqual([
+        { project_id: "alpha", access: "manage" },
+        { project_id: "beta", access: "manage" },
+      ]);
+      expect(logged.lines.join("\n")).toMatch(
+        /evt=memory_spaces_migration_kept .*kept_account=fold-cloud:2 .*other_account=fold-cloud:gone other_source=manual-fold:first reason=/,
+      );
     } finally {
       db.close();
     }

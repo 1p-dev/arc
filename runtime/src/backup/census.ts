@@ -823,7 +823,7 @@ export const CENSUS: readonly CensusEntry[] = [
     "1p.db",
     "memory_spaces",
     { owner: "instance", filter: MEMORY_SPACES_CARRIED },
-    "The one registry of memory spaces. A space connected from a memory account travels as its registry row, beside its account; its index record is the source's own, so it is connected again from its account on the target, which proves the space with the key. The instance's own spaces are not carried: their rows are rebuilt at boot from the spaces the backup brings, and their links travel by slug in the project graph.",
+    "The one registry of memory spaces. A space connected from a memory account travels as its registry row, beside its account, and its places travel in the project graph by registry id (import-connected-memories.ts); its index record is the source's own, so it arrives as connect again and is connected again from its account on the target, which proves the space with the key. Each row is admitted by memory-space-registry/restore.ts before the boot step writes it. The instance's own spaces are not carried: their rows are rebuilt at boot from the spaces the backup brings, and their links travel by slug in the project graph.",
   ),
   table(
     "1p.db",

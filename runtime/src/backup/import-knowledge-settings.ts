@@ -24,7 +24,7 @@ const ENTITY_KEY_PREFIX = { memory: "memorySystem", workspace: "workspace" } as 
 
 export function mapImportedKnowledgeSettings(
   settings: readonly ManifestKnowledgeSetting[],
-  plan: Pick<ImportPlan, "projectIdMap" | "entities" | "foldSourceConnections">,
+  plan: Pick<ImportPlan, "projectIdMap" | "entities" | "foldSourceConnections" | "connectedMemoryIds">,
   projects: ReadonlyArray<{ targetId: string; create: boolean }>,
 ): { settings: ProjectGraphApplyKnowledgeSetting[]; dropped: ProjectGraphDroppedKnowledgeSetting[] } {
   const createdProjectIds = new Set(projects.filter((project) => project.create).map((project) => project.targetId));
@@ -45,6 +45,9 @@ export function mapImportedKnowledgeSettings(
     let targetItemId: string | undefined;
     if (setting.itemType === "source") {
       targetItemId = sourceByFoldProject.get(setting.sourceItemId.toLocaleLowerCase());
+    } else if (setting.itemType === "memory" && plan.connectedMemoryIds?.includes(setting.sourceItemId)) {
+      // A connected memory keeps its registry id (`import-connected-memories.ts`).
+      targetItemId = setting.sourceItemId;
     } else {
       const planned = plannedByKey.get(`${ENTITY_KEY_PREFIX[setting.itemType]}:${setting.sourceItemId}`);
       targetItemId = planned && planned.operation !== "skip" ? planned.targetId : undefined;
@@ -66,6 +69,7 @@ export function mapImportedKnowledgeSettings(
       targetItemId,
       passOn: setting.passOn,
       inheritedAccess: setting.inheritedAccess,
+      ...(setting.searchMode === "named" ? { searchMode: "named" as const } : {}),
     });
   }
   return { settings: mapped, dropped };

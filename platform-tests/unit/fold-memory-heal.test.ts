@@ -659,6 +659,40 @@ describe("runFoldBindingHealSweep", () => {
     expect(foldMock.reindexProject).toHaveBeenCalledWith("new-b");
   });
 
+  it("never sweeps a duplicate that a Fold source somebody added still reaches", async () => {
+    await wipeRegistry();
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const { createManualFoldSource } = await import("../../runtime/src/context-sources/store.js");
+    const { runFoldBindingHealSweep } = await import("../../runtime/src/knowledge/fold-heal.js");
+    const mainWs = fs.mkdtempSync(path.join(stateDir, "main-ws-reached-"));
+    const ws = path.join(stateDir, "ws-sweep-reached");
+    const root = path.join(ws, "memories", "kb-reach");
+    seedContractFiles(root);
+    registerMemorySystem({
+      slug: "kb-reach", workspace_path: ws, system_root: root,
+      fold_project: "kb-reach-mem", fold_project_id: "live-r",
+    });
+    const memoryRoot = path.join(root, "memory");
+    // The duplicate-slug shape the sweep deletes, except that a plain source reaches it.
+    const duplicate = "9a8b7c6d-5e4f-4321-8fed-cba987654321";
+    createManualFoldSource({ endpointUrl: "http://fold.test.invalid:3030", foldProjectId: duplicate, name: "Old", config: {} });
+    foldMock.getProject.mockResolvedValue({ id: "live-r", slug: "kb-reach-mem", root_path: memoryRoot });
+    foldMock.getProjectStats.mockResolvedValue({ total_memories: 1 });
+    foldMock.listProjects.mockResolvedValue({
+      projects: [
+        { id: "live-r", slug: "kb-reach-mem", root_path: memoryRoot },
+        { id: duplicate, slug: "kb-reach", root_path: memoryRoot },
+      ],
+      total: 2,
+    });
+    foldMock.deleteProject.mockResolvedValue(undefined);
+
+    const result = await runFoldBindingHealSweep({ mainWorkspace: mainWs });
+    expect(result.ran).toBe(true);
+    expect(result.orphansDeleted).toEqual([]);
+    expect(foldMock.deleteProject).not.toHaveBeenCalled();
+  });
+
   it("does not write the marker when the orphan sweep cannot reach fold", async () => {
     await wipeRegistry();
     const { runFoldBindingHealSweep, readHealDb } = await import("../../runtime/src/knowledge/fold-heal.js");
@@ -963,7 +997,7 @@ async function indexMadeHere(slug: string, projectId: string): Promise<void> {
   const { memory_id } = db.prepare("SELECT memory_id FROM memory_systems WHERE slug = ?").get(slug) as {
     memory_id: string;
   };
-  recordInstanceMemorySpaceLevel({ slug, memory_id }, { predates: false });
+  recordInstanceMemorySpaceLevel({ slug, memory_id });
   recordMemorySpaceIndexMade(memory_id, projectId);
 }
 
@@ -1060,21 +1094,28 @@ describe("pendingFoldProjectForMemorySystem", () => {
 // ---------------------------------------------------------------------------
 
 describe("deleteFoldProjectForMemorySystem", () => {
-  it("never deletes an index the instance did not make, and asks nothing about it: the Space was bound to it", async () => {
+  it("never deletes an index the instance did not make, and asks nothing about it, even under the slug the instance gives one", async () => {
     const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const { listMemorySpaces } = await import("../../runtime/src/memory-space-registry/registry.js");
     const { deleteFoldProjectForMemorySystem, pendingFoldProjectForMemorySystem } =
       await import("../../runtime/src/knowledge/fold-manager.js");
     await wipeRegistry();
     const root = path.join(stateDir, "ws-adopted", "memories", "kb-adopted");
     seedContractFiles(root);
-    // Bound to a project someone else made, as memory_systems.set_fold_project binds any.
-    registerMemorySystem({
+    // Bound to a project someone else made, as memory_systems.set_fold_project
+    // binds any, that carries the very slug the instance would give an index
+    // it made for this Space: the slug proves nothing.
+    const input = {
       slug: "kb-adopted", workspace_path: path.join(stateDir, "ws-adopted"), system_root: root,
-      fold_project: "their-corpus", fold_project_id: "theirs-1",
-    });
-    foldMock.getProject.mockResolvedValue({ id: "theirs-1", slug: "their-corpus", memory_count: 9 });
+      fold_project: "kb-adopted-mem", fold_project_id: "theirs-1",
+    };
+    registerMemorySystem(input);
+    // Registered again and read again, as a rescan and a page do: neither makes it the instance's.
+    registerMemorySystem(input);
+    listMemorySpaces();
+    foldMock.getProject.mockResolvedValue({ id: "theirs-1", slug: "kb-adopted-mem", memory_count: 9 });
     foldMock.deleteProject.mockResolvedValue(undefined);
-    const binding = { slug: "kb-adopted", fold_project: "their-corpus", fold_project_id: "theirs-1" };
+    const binding = { slug: "kb-adopted", fold_project: "kb-adopted-mem", fold_project_id: "theirs-1" };
 
     expect(await pendingFoldProjectForMemorySystem(binding)).toBeNull();
     expect(await deleteFoldProjectForMemorySystem(binding)).toEqual({
@@ -1082,6 +1123,26 @@ describe("deleteFoldProjectForMemorySystem", () => {
       reason: "not made by this instance",
       project: "theirs-1",
     });
+    expect(foldMock.deleteProject).not.toHaveBeenCalled();
+  });
+
+  it("never deletes an index it made that a Fold source somebody added still reaches", async () => {
+    const { createManualFoldSource } = await import("../../runtime/src/context-sources/store.js");
+    const { deleteFoldProjectForMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    await wipeRegistry();
+    const project = "0e1d2c3b-4a59-4687-9a1b-2c3d4e5f6a7b";
+    await indexMadeHere("kb-reached", project);
+    // A plain source on the same project, added by an agent or by hand.
+    createManualFoldSource({
+      endpointUrl: "http://fold.test.invalid:3030",
+      foldProjectId: project,
+      name: "Reached",
+      config: {},
+    });
+    foldMock.deleteProject.mockResolvedValue(undefined);
+    expect(
+      await deleteFoldProjectForMemorySystem({ slug: "kb-reached", fold_project: "kb-reached", fold_project_id: project }),
+    ).toMatchObject({ deleted: false, reason: expect.stringMatching(/^shared with fold-source:/) });
     expect(foldMock.deleteProject).not.toHaveBeenCalled();
   });
 
@@ -1241,6 +1302,36 @@ describe("foldDetach", () => {
     // above is a reading rather than a dead query or a wiped table.
     expect(getSource("fold:ws-detach-keeper")).toBeTruthy();
     expect(await readWorkspaceBinding("ws-detach")).toBeNull();
+  });
+
+  it("never deletes a project a Space adopted or a Fold source reaches: only the workspace's binding goes", async () => {
+    const { foldDetach } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const { registerMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const { createManualFoldSource } = await import("../../runtime/src/context-sources/store.js");
+    await wipeRegistry();
+    foldMock.deleteProject.mockResolvedValue(undefined);
+
+    // A Space that adopted the workspace's corpus project (adoptWorkspaceProjectForRoot).
+    const adopted = path.join(stateDir, "ws-detach-adopted");
+    await seedWorkspace("ws-detach-adopted", adopted, "wsp-adopted-1", "fold");
+    seedLegacyContractFiles(path.join(adopted, "fold"), "inbox");
+    registerMemorySystem({
+      slug: "detach-adopted-engram", workspace_path: adopted, system_root: path.join(adopted, "fold"),
+      fold_project: "ws-detach-adopted", fold_project_id: "wsp-adopted-1",
+    });
+    const kept = await foldDetach("ws-detach-adopted");
+    expect(kept).toMatchObject({ projectDeleted: false, reason: "kept: shared with memory-system:detach-adopted-engram" });
+
+    // A plain Fold source somebody added on the workspace's project.
+    const reached = "7c6b5a49-3827-4615-a4b3-c2d1e0f9a8b7";
+    await seedWorkspace("ws-detach-reached", path.join(stateDir, "ws-detach-reached"), reached, "fold");
+    createManualFoldSource({ endpointUrl: "http://fold.test.invalid:3030", foldProjectId: reached, name: "Corpus", config: {} });
+    const alsoKept = await foldDetach("ws-detach-reached");
+    expect(alsoKept).toMatchObject({ projectDeleted: false, reason: expect.stringMatching(/^kept: shared with fold-source:/) });
+
+    expect(foldMock.deleteProject).not.toHaveBeenCalled();
+    expect(await readWorkspaceBinding("ws-detach-adopted")).toBeNull();
+    expect(await readWorkspaceBinding("ws-detach-reached")).toBeNull();
   });
 
   it("keeps the row when Fold refuses to delete the project, and still clears the binding", async () => {

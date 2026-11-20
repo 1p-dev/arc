@@ -445,11 +445,18 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async updateInheritance(input) {
-      const [{ updateKnowledgeInheritance }, { projectDirectSourceAccess }] = await Promise.all([
-        import("../projects/knowledge-inheritance-update.js"),
-        import("../context-sources/service.js"),
-      ]);
-      return updateKnowledgeInheritance(input, input.itemType === "source" ? projectDirectSourceAccess : undefined);
+      const [{ updateKnowledgeInheritance }, { projectDirectSourceAccess }, { requireAttachableMemorySpace }] =
+        await Promise.all([
+          import("../projects/knowledge-inheritance-update.js"),
+          import("../context-sources/service.js"),
+          import("../memory-space-registry/attach.js"),
+        ]);
+      // A memory's setting is written only for a memory space that may be
+      // attached on its own, by its registry id: an id that names no space
+      // writes no row.
+      const named =
+        input.itemType === "memory" ? { ...input, itemId: requireAttachableMemorySpace(input.itemId).id } : input;
+      return updateKnowledgeInheritance(named, named.itemType === "source" ? projectDirectSourceAccess : undefined);
     },
 
     async emitUpdated(projectIds, payload) {

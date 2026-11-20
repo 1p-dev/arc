@@ -52,6 +52,11 @@ function twinOf(
   };
 }
 
+/** A provider's id for a space, as every "connected once" comparison reads it: the providers' ids are lower-case, and a typed one may not be. */
+function sameSpaceId(left: string | null | undefined, right: string): boolean {
+  return typeof left === "string" && left.trim().toLowerCase() === right.trim().toLowerCase();
+}
+
 /** Every source here that reaches the space: by its provider and its own id there, at whatever address. */
 export function sourcesReachingSpace(
   provider: MemoryProviderId,
@@ -60,7 +65,7 @@ export function sourcesReachingSpace(
 ): SpaceTwin[] {
   const connected = listConnectedMemorySpaces();
   return registered
-    .filter((source) => sourceFoldProjectId(source) === spaceId && providerFor(source).id === provider)
+    .filter((source) => sameSpaceId(sourceFoldProjectId(source), spaceId) && providerFor(source).id === provider)
     .map((source) => twinOf(source, registered, connected));
 }
 
@@ -157,7 +162,7 @@ export async function findSpaceHolder(input: { backend: string; foldProjectId: s
       }).catch(() => []),
     ),
   );
-  const index = reached.findIndex((spaces) => spaces.some((space) => space.id === input.foldProjectId));
+  const index = reached.findIndex((spaces) => spaces.some((space) => sameSpaceId(space.id, input.foldProjectId)));
   const account = index >= 0 ? accounts[index] : undefined;
   return account ? { kind: "account", account: { id: account.id, name: account.name } } : null;
 }

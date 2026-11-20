@@ -36,6 +36,7 @@
 import { createReadStream, existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { DatabaseSync } from "node:sqlite";
+import { MEMORY_SPACES_TABLE, admitRestoredMemorySpaceRow } from "../memory-space-registry/restore.js";
 import {
   PENDING_RESTORE_JOURNAL_PATH,
   restoreStagingDir,
@@ -442,6 +443,19 @@ export function toSqlValue(value: unknown): string | number | bigint | null | Ui
 }
 
 /**
+ * The tables whose dumped rows their owner admits one by one before the
+ * restore writes them, each answering the row to write or null to leave it
+ * out. The registry of memory spaces takes only connected rows, and never an
+ * index the target did not make or a source it cannot prove
+ * (`memory-space-registry/restore.ts`).
+ */
+const RESTORED_ROW_ADMISSION: Readonly<
+  Record<string, (db: DatabaseSync, row: Record<string, unknown>) => Record<string, unknown> | null>
+> = {
+  [MEMORY_SPACES_TABLE]: admitRestoredMemorySpaceRow,
+};
+
+/**
  * Inserts one table's row dump by the columns the dump and this schema share,
  * in one transaction that also records the step as done, so a repeat after a
  * crash inserts nothing twice. A row whose key exists is replaced: the target
@@ -495,7 +509,13 @@ export async function insertRowDump(
       if (!line.trim()) {
         continue;
       }
-      const row = JSON.parse(line) as Record<string, unknown>;
+      const parsed = JSON.parse(line) as Record<string, unknown>;
+      // A table whose rows an owner reads as hostile before any is written.
+      const admit = RESTORED_ROW_ADMISSION[table];
+      const row = admit ? admit(db, parsed) : parsed;
+      if (!row) {
+        continue;
+      }
       const shared = Object.keys(row).filter((column) => targetColumns.has(column));
       if (shared.length === 0) {
         continue;

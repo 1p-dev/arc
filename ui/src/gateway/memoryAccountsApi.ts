@@ -153,10 +153,33 @@ export type CopyProgress = {
   reportTo?: string;
 };
 
+/**
+ * A memory kept with its places but used by nothing until it is connected again from its account:
+ * restored from a full backup (its index record stays with the instance it came from), or kept when
+ * its account went. Connecting it again from the account keeps the places it had.
+ */
+export type ConnectAgainMemory = {
+  id: string;
+  name: string;
+  /** The space's id at the provider. */
+  space: string;
+  provider: AddedMemoryProviderId;
+  providerName: string;
+  /** The account it is connected again from, when that account is here. */
+  account: { id: string; name: string } | null;
+  reason: "not_connected_here" | "account_missing";
+  /** What to do, in the runtime's words. */
+  step: string;
+  projectIds: string[];
+  everyProject: boolean;
+};
+
 export type MemoryAccountsAnswer = {
   accounts: MemoryAccount[];
   providers: MemoryProviderChoice[];
   memories: ConnectedMemory[];
+  /** Absent from a runtime that lists none. */
+  connectAgain?: ConnectAgainMemory[];
 };
 
 export class MemoryAccountsError extends Error {
@@ -204,6 +227,9 @@ export const memoryAccountsApi = {
       confirmGlobalWrite?: boolean;
     },
   ) => call<{ memory: ConnectedMemory }>(gateway, "memory_accounts.connect", request),
+  /** Connects a kept memory again from its account; naming no places, it keeps the places it had. */
+  connectAgain: (gateway: GatewayClient, memory: { account: string; space: string }) =>
+    call<{ memory: ConnectedMemory }>(gateway, "memory_accounts.connect", memory),
   updateConnection: (
     gateway: GatewayClient,
     request: {

@@ -13,9 +13,17 @@
  * connected from a memory account is a registry row alone, with the Fold
  * source that is its provider's index record. Every link names a space by its
  * registry id.
+ *
+ * A connected space is live only while its account is here and it has an
+ * index record. One without (restored from a full backup, whose index record
+ * stays with the source instance, or one whose account is gone) keeps its row
+ * and its links, is listed apart as "connect again"
+ * (`listConnectAgainMemorySpaces`), and is never searched, saved to or named
+ * as a space until it is connected again from its account.
  */
 
 import { listMemorySystems, type MemorySystemRow } from "../knowledge/memory-systems.js";
+import { readStoredMemoryAccount } from "../memory-providers/accounts/store.js";
 import type { SpaceHeld } from "../memory-providers/space-facts.js";
 import { INSTANCE_SPACE_PROVIDER_ID } from "../memory-providers/space-providers.js";
 import type { MemoryProviderId } from "../memory-providers/types.js";
@@ -52,6 +60,23 @@ export type ConnectedMemorySpace = {
 
 export type MemorySpace = InstanceMemorySpace | ConnectedMemorySpace;
 
+/** Why a connected space waits to be connected again before anything uses it. */
+export type ConnectAgainReason = "not_connected_here" | "account_missing";
+
+/** A connected space that is not live here: kept with its links, used by nothing until it is connected again. */
+export type ConnectAgainMemorySpace = {
+  kind: "connected";
+  id: string;
+  provider: MemoryProviderId;
+  spaceId: string;
+  title: string;
+  /** The account it came from, when that account is here. */
+  account: string | null;
+  held?: SpaceHeld;
+  yes?: "migrated";
+  reason: ConnectAgainReason;
+};
+
 function instanceSpace(system: MemorySystemRow, stored: StoredMemorySpace | undefined): InstanceMemorySpace {
   return {
     kind: "instance",
@@ -65,8 +90,16 @@ function instanceSpace(system: MemorySystemRow, stored: StoredMemorySpace | unde
   };
 }
 
+/** Why a connected row is not live, or null when it is. */
+function connectAgainReason(stored: StoredMemorySpace): ConnectAgainReason | null {
+  if (!stored.account || !readStoredMemoryAccount(stored.account)) {
+    return "account_missing";
+  }
+  return stored.indexSource ? null : "not_connected_here";
+}
+
 function connectedSpace(stored: StoredMemorySpace): ConnectedMemorySpace | null {
-  if (stored.kind !== "connected" || !stored.account || !stored.indexSource) {
+  if (stored.kind !== "connected" || !stored.account || !stored.indexSource || connectAgainReason(stored)) {
     return null;
   }
   return {
@@ -85,7 +118,8 @@ function connectedSpace(stored: StoredMemorySpace): ConnectedMemorySpace | null 
 /**
  * The instance's own spaces. One registered since the last level (a row
  * written straight into orchestration.db) is recorded as it is first read, so
- * nothing the instance has is missing from the list.
+ * nothing the instance has is missing from the list; as made no index here,
+ * like any row the level records.
  */
 export function listInstanceMemorySpaces(
   stored: readonly StoredMemorySpace[] = listStoredMemorySpaces(),
@@ -95,7 +129,7 @@ export function listInstanceMemorySpaces(
     const row = byId.get(system.memory_id);
     if (!row) {
       try {
-        recordInstanceMemorySpaceLevel(system, { predates: true });
+        recordInstanceMemorySpaceLevel(system);
       } catch {
         // Listed all the same; the next boot's level records it.
       }
@@ -108,6 +142,31 @@ export function listConnectedMemorySpaces(
   stored: readonly StoredMemorySpace[] = listStoredMemorySpaces(),
 ): ConnectedMemorySpace[] {
   return stored.flatMap((space) => connectedSpace(space) ?? []);
+}
+
+/** The connected spaces that wait to be connected again from their account. */
+export function listConnectAgainMemorySpaces(
+  stored: readonly StoredMemorySpace[] = listStoredMemorySpaces(),
+): ConnectAgainMemorySpace[] {
+  return stored.flatMap((space): ConnectAgainMemorySpace[] => {
+    const reason = space.kind === "connected" ? connectAgainReason(space) : null;
+    if (!reason) {
+      return [];
+    }
+    return [
+      {
+        kind: "connected",
+        id: space.id,
+        provider: space.provider,
+        spaceId: space.spaceId,
+        title: space.title ?? space.spaceId,
+        account: reason === "account_missing" ? null : space.account,
+        ...(space.held ? { held: space.held } : {}),
+        ...(space.yes ? { yes: space.yes } : {}),
+        reason,
+      },
+    ];
+  });
 }
 
 /** Every memory space here, of every kind: the instance's own first, in slug order, then the connected ones. */

@@ -400,6 +400,35 @@ export function findFoldSourceByIdentity(endpointUrl: string, foldProjectId: str
   return row ? rowToFoldSource(row) : null;
 }
 
+/** Every row on one Fold project, at any endpoint: discovered, added by hand or made somebody's own. */
+export function listFoldSourcesOfProject(foldProjectId: string): FoldSource[] {
+  const id = foldProjectId.trim().toLowerCase();
+  if (!id) {
+    return [];
+  }
+  const rows = getPlayerOneDb().prepare(selectFoldSourceSql("WHERE fold_project_id = ?")).all(id) as FoldSourceRow[];
+  return rows.map(rowToFoldSource);
+}
+
+/**
+ * The root paths discovery recorded for one Fold project, as the endpoint
+ * answered them (`config.rootPath`), on a row discovery owns or in the copy a
+ * row somebody made their own keeps. Fold's own paths: compare them through
+ * the canon's Fold path mapping, never against this filesystem. An endpoint,
+ * when given, narrows them to the rows of that endpoint.
+ */
+export function discoveredFoldProjectRoots(foldProjectId: string, endpointUrl?: string | null): string[] {
+  const endpoint = endpointUrl?.trim() ? normalizeFoldEndpointUrl(endpointUrl) : null;
+  return listFoldSourcesOfProject(foldProjectId).flatMap((source) => {
+    if (endpoint && source.endpointUrl !== endpoint) {
+      return [];
+    }
+    const config = source.isManual ? readDiscoveredRow(source.config)?.config : source.config;
+    const root = config?.rootPath;
+    return typeof root === "string" && root.trim() ? [root] : [];
+  });
+}
+
 /**
  * Discovery's write: one project an endpoint listed. Discovery owns a row
  * nobody added by hand and rewrites it whole. A row somebody added or made

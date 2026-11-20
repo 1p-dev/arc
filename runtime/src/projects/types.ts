@@ -226,6 +226,8 @@ export type ProjectGraphKnowledgeSetting = {
   sourceItemId: string;
   passOn: boolean;
   inheritedAccess: "use" | "none" | null;
+  /** `named`: searched only when a call names it. Absent: searched automatically. */
+  searchMode?: "named";
 };
 
 export type ProjectGraphSnapshot = {
@@ -287,6 +289,8 @@ export type ProjectGraphApplyKnowledgeSetting = {
   targetItemId: string;
   passOn: boolean;
   inheritedAccess: "use" | "none" | null;
+  /** `named`: searched only when a call names it. Absent: searched automatically. */
+  searchMode?: "named";
 };
 
 export type ProjectGraphDroppedParent = {

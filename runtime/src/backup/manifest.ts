@@ -261,6 +261,8 @@ export type ManifestKnowledgeSetting = {
   sourceItemId: string;
   passOn: boolean;
   inheritedAccess: "use" | "none" | null;
+  /** `named`: searched only when a call names it. Absent: searched automatically, as archives before it read. */
+  searchMode?: "named";
 };
 
 /** Portable intent only. Local source ids and connection configuration never travel. */
@@ -302,6 +304,12 @@ export interface MasterManifest {
   globalLinks?: ManifestGlobalLink[];
   /** Knowledge-inheritance exceptions; absent when there are none or the archive predates them. */
   knowledgeSettings?: ManifestKnowledgeSetting[];
+  /**
+   * The registry ids of the memories connected from an account whose places
+   * the graph carries: a full backup only, beside their registry rows in the
+   * `instance` part (`import-connected-memories.ts`). Absent when there are none.
+   */
+  connectedMemories?: string[];
   entities: ManifestEntity[];
   parts: ManifestPart[];
   /**
@@ -398,6 +406,16 @@ export function validateManifestProjectIds(manifest: MasterManifest): void {
     if (setting.inheritedAccess !== null && setting.inheritedAccess !== "use" && setting.inheritedAccess !== "none") {
       throw new Error("invalid knowledge setting");
     }
+    if (setting.searchMode !== undefined && setting.searchMode !== "named") {
+      throw new Error("invalid knowledge setting");
+    }
+  }
+  if (
+    manifest.connectedMemories !== undefined &&
+    (!Array.isArray(manifest.connectedMemories) ||
+      manifest.connectedMemories.some((id) => typeof id !== "string" || !id.trim() || id.length > 200))
+  ) {
+    throw new Error("invalid connected memories section");
   }
   for (const entity of manifest.entities) {
     if (entity.type !== "projectSkill") {

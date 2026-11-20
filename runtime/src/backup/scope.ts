@@ -1,10 +1,11 @@
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { listManualFoldSources, listProjectFoldSources, type FoldSource } from "../context-sources/store.js";
-import { listMemorySpaces } from "../memory-space-registry/registry.js";
+import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
+import { listStoredConnectedMemorySpaceIds } from "../memory-space-registry/store.js";
 import { parseProjectSkillEntityId } from "../projects/skills-store.js";
 import { snapshotProjectGraph, type ProjectGraphSnapshot } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
-import type { ExportStartRequest } from "./full-contracts.js";
+import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE, type ExportStartRequest } from "./full-contracts.js";
 import {
   SELECTION_KEY_BY_TYPE,
   isFoldProjectUuid,
@@ -106,6 +107,8 @@ export type ExportProjectGraph = {
   foldSourceConnections: ManifestFoldSourceConnection[];
   /** Knowledge-inheritance exceptions of the graph's projects; absent means none. */
   knowledgeSettings?: ManifestKnowledgeSetting[];
+  /** A full backup's connected memories, whose places travel by registry id (`import-connected-memories.ts`). */
+  connectedMemories?: string[];
 };
 
 function selectedTypes(selection: Selection): EntityType[] {
@@ -191,7 +194,7 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
     ...project,
     defaultWorkspaceSourceId: project.defaultWorkspaceSourceId,
   }));
-  const slugOf = portableMemoryIds();
+  const { slugOf, connectedMemories } = portableMemoryIds(scope.kind === "instance");
   const graph = {
     projects,
     memberships: snapshot.memberships.filter(isCarriedMembership).flatMap((membership) => {
@@ -205,6 +208,7 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
     }),
     foldSourceConnections,
     knowledgeSettings: portableKnowledgeSettings(snapshot, sourceById, slugOf),
+    ...(connectedMemories.length > 0 ? { connectedMemories } : {}),
   };
   validateDefaultWorkspaceLinks(graph);
   return graph;
@@ -214,17 +218,24 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
  * A memory space in the archive's vocabulary: one of the instance's own spaces
  * by its slug, the id its packer gives it and the one a target maps (section
  * 10's registry id is this instance's own). A link written by an older build
- * still names it by its slug, and goes as it is. A connected space's links do
- * not travel in the graph: its registry row travels in the instance part, and
- * it is connected again from its account on the target.
+ * still names it by its slug, and goes as it is. A connected memory's places
+ * travel only in a full backup, which carries its registry row in the
+ * `instance` part: by its registry id, which that row keeps on the target, and
+ * listed as `connectedMemories` (operator ruling, 2026-11-20). Any other scope
+ * leaves them out, since nothing there could hold them.
  */
-function portableMemoryIds(): (registryId: string) => string | null {
-  const spaces = listMemorySpaces();
-  const slugById = new Map(
-    spaces.flatMap((space): Array<[string, string]> => (space.kind === "instance" ? [[space.id, space.slug]] : [])),
-  );
-  const connected = new Set(spaces.filter((space) => space.kind === "connected").map((space) => space.id));
-  return (registryId) => slugById.get(registryId) ?? (connected.has(registryId) ? null : registryId);
+function portableMemoryIds(fullBackup: boolean): {
+  slugOf: (registryId: string) => string | null;
+  connectedMemories: string[];
+} {
+  const slugById = new Map(listInstanceMemorySpaces().map((space): [string, string] => [space.id, space.slug]));
+  // Every connected row the census carries, a memory waiting to be connected again included.
+  const connected = new Set(listStoredConnectedMemorySpaceIds());
+  return {
+    slugOf: (registryId) =>
+      slugById.get(registryId) ?? (connected.has(registryId) ? (fullBackup ? registryId : null) : registryId),
+    connectedMemories: fullBackup ? [...connected] : [],
+  };
 }
 
 /**
@@ -262,6 +273,7 @@ function portableKnowledgeSettings(
         sourceItemId,
         passOn: setting.passOn,
         inheritedAccess: setting.inheritedAccess,
+        ...(setting.searchMode === "named" ? { searchMode: "named" as const } : {}),
       },
     ];
   });
@@ -428,10 +440,20 @@ export function filterGraphToExportedEntities(
       entityType as EntityType,
     ]),
   );
+  // A connected memory's places travel with the `instance` part, which carries its row.
+  const connected = new Set(
+    exportedKeys.has(`${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID}`) ? (graph.connectedMemories ?? []) : [],
+  );
+  const carried = (entityType: string, entityId: string): boolean => {
+    if (entityType === "memory" && connected.has(entityId)) {
+      return true;
+    }
+    const type = entityTypeByProjectType.get(entityType as ProjectEntityType);
+    return type ? exportedKeys.has(`${type}:${entityId}`) : false;
+  };
   const includedProjectIds = new Set(requiredProjectIds);
   for (const membership of graph.memberships) {
-    const type = entityTypeByProjectType.get(membership.entityType);
-    if (type && exportedKeys.has(`${type}:${membership.sourceEntityId}`)) {
+    if (carried(membership.entityType, membership.sourceEntityId)) {
       includedProjectIds.add(membership.sourceProjectId);
     }
   }
@@ -449,20 +471,14 @@ export function filterGraphToExportedEntities(
     knowledgeSettings: (graph.knowledgeSettings ?? []).filter((setting) =>
       includedProjectIds.has(setting.sourceProjectId),
     ),
-    globalLinks: graph.globalLinks.filter((link) => {
-      if (!isManifestGlobalLinkEntityType(link.entityType)) {
-        return false;
-      }
-      const type = entityTypeByProjectType.get(link.entityType);
-      return type ? exportedKeys.has(`${type}:${link.sourceEntityId}`) : false;
-    }),
-    memberships: graph.memberships.filter((membership) => {
-      const type = entityTypeByProjectType.get(membership.entityType);
-      return (
-        includedProjectIds.has(membership.sourceProjectId) &&
-        (type ? exportedKeys.has(`${type}:${membership.sourceEntityId}`) : false)
-      );
-    }),
+    globalLinks: graph.globalLinks.filter(
+      (link) => isManifestGlobalLinkEntityType(link.entityType) && carried(link.entityType, link.sourceEntityId),
+    ),
+    memberships: graph.memberships.filter(
+      (membership) =>
+        includedProjectIds.has(membership.sourceProjectId) && carried(membership.entityType, membership.sourceEntityId),
+    ),
+    ...(connected.size > 0 ? { connectedMemories: [...connected] } : {}),
   };
 }
 
@@ -475,5 +491,6 @@ export function filterGraphToProjects(graph: ExportProjectGraph, projectIds: Ite
     globalLinks: graph.globalLinks,
     foldSourceConnections: graph.foldSourceConnections.filter((connection) => included.has(connection.sourceProjectId)),
     knowledgeSettings: (graph.knowledgeSettings ?? []).filter((setting) => included.has(setting.sourceProjectId)),
+    ...(graph.connectedMemories ? { connectedMemories: graph.connectedMemories } : {}),
   };
 }

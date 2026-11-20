@@ -35,6 +35,7 @@ import { getFoldSource } from "../context-sources/store.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { forgetInstanceMemorySpace, recordInstanceMemorySpaceLevel } from "../memory-space-registry/level.js";
 import { slugNamesAnotherSpace } from "../memory-space-registry/linkable.js";
+import { MemorySpaceRefusal } from "../memory-space-registry/refusal.js";
 import { MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
@@ -821,7 +822,18 @@ export function getMemorySystemDetail(slug: string): MemorySystemDetail | null {
  * Upsert a memory system from its contract files. Throws if access.json is
  * missing or invalid — caller is expected to verify presence first.
  */
-export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
+export function registerMemorySystem(
+  input: RegisterInput,
+  options: {
+    /**
+     * False inside a backup import's orchestration transaction: the registry
+     * lives in 1p.db, which that transaction cannot roll back, so the import
+     * brings the registry level once it has committed (`backup/import-run.ts`)
+     * and a rolled-back import leaves no registry row behind.
+     */
+    levelRegistry?: boolean;
+  } = {},
+): MemorySystemRow {
   const { slug, workspace_path, system_root } = input;
   if (!slug) {
     throw new Error("slug is required");
@@ -831,7 +843,11 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
   }
   if (!getMemorySystem(slug) && slugNamesAnotherSpace(slug)) {
     // Every caller that names a memory space reads this as that other space.
-    throw new Error(`memory_system_slug_is_a_registry_id: ${JSON.stringify(slug)} names another memory space`);
+    throw new MemorySpaceRefusal(
+      "memory_system_slug_is_a_registry_id",
+      `The slug ${JSON.stringify(slug)} is already the id of another memory space here, so every call that names a space would read it as that one. Nothing was registered: choose another slug.`,
+      { slug },
+    );
   }
   if (!system_root) {
     throw new Error("system_root is required");
@@ -942,8 +958,12 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
     ),
   );
   const registered = getMemorySystem(slug)!;
-  // The one registry of memory spaces holds it, and its links name it by its registry id from here on.
-  recordInstanceMemorySpaceLevel(registered, { predates: existing !== undefined });
+  // The one registry of memory spaces holds it, and its links name it by its
+  // registry id from here on. A register never says the instance made the
+  // index it is bound to: only the attach that makes one records that.
+  if (options.levelRegistry !== false) {
+    recordInstanceMemorySpaceLevel(registered);
+  }
   if (registered.space_kind === "agent" || registered.owner_agent_id) {
     dropMemoryLinks(registered);
   }

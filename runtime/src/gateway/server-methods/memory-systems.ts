@@ -38,6 +38,7 @@ import {
   listGlobalMemoryAccesses,
   setGlobalMemoryAccess,
 } from "../../memory-space-registry/attach.js";
+import { MemorySpaceRefusal } from "../../memory-space-registry/refusal.js";
 import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
 import type { ContextSearchHit } from "../../search/context-search.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -418,11 +419,17 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
     };
     const slug = trimOrNull(p.slug);
     if (!slug || typeof p.enabled !== "boolean") {
-      respond(false, { error: "slug and enabled are required" });
+      respond(false, {
+        error: "memory_global_access_input_required",
+        message: "Name the memory space (slug) and whether every project uses it (enabled: true or false).",
+      });
       return;
     }
     if (p.linkPolicy !== undefined && p.linkPolicy !== "use" && p.linkPolicy !== "manage") {
-      respond(false, { error: "linkPolicy must be use or manage" });
+      respond(false, {
+        error: "memory_access_invalid",
+        message: 'linkPolicy is "use" (searched and read) or "manage" (agents may also save to it).',
+      });
       return;
     }
     try {
@@ -434,8 +441,17 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
       });
       emitMemorySystemsUpdated(slug, { action: "global_access_set", ...result });
       respond(true, result);
-    } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to update global Memory access" });
+    } catch (err: unknown) {
+      // The attach path's refusal comes back with its own code and sentence.
+      respond(
+        false,
+        err instanceof MemorySpaceRefusal
+          ? { error: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) }
+          : {
+              error: "memory_global_access_failed",
+              message: `Every-project use of the memory space could not be changed: ${err instanceof Error ? err.message : String(err)}`,
+            },
+      );
     }
   },
 

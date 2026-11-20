@@ -48,14 +48,14 @@ const copyRequest = () => import("../../memory-providers/copy-request.js");
 const handlers: GatewayRequestHandlers = {
   "memory_accounts.list": async ({ respond }) => {
     try {
-      const [{ listMemoryAccounts, listMemoryProviderChoices }, { listConnectedMemories }] = await Promise.all([
-        views(),
-        connected(),
-      ]);
+      const [{ listMemoryAccounts, listMemoryProviderChoices }, { listConnectAgainMemories, listConnectedMemories }] =
+        await Promise.all([views(), connected()]);
       respond(true, {
         accounts: listMemoryAccounts(),
         providers: listMemoryProviderChoices(),
         memories: listConnectedMemories(),
+        // Kept with their places, used by nothing until they are connected again from their account.
+        connectAgain: listConnectAgainMemories(),
       });
     } catch (error) {
       respond(false, rpcError(error));
@@ -139,6 +139,10 @@ const handlers: GatewayRequestHandlers = {
           everyProject: p.everyProject,
           access: p.access,
           confirmGlobalWrite: p.confirmGlobalWrite,
+          project: p.project,
+          searchMode: p.searchMode,
+          passOn: p.passOn,
+          inheritedAccess: p.inheritedAccess,
         }),
       });
     } catch (error) {

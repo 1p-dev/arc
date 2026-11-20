@@ -185,7 +185,9 @@ const SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,199}$/i;
 function cleanProjectRef(value: unknown): FoldProjectRef {
   const raw = typeof value === "string" ? value.trim() : "";
   if (UUID_RE.test(raw)) {
-    return { id: raw };
+    // Fold's ids are lower-case, and the store, the registry and every
+    // "connected once" check compare them so: a typed upper-case id is the same project.
+    return { id: raw.toLowerCase() };
   }
   if (SLUG_RE.test(raw)) {
     return { slug: raw };

@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import { phraseCanBill } from "../../canon/billing-phrase.js";
 import { normaliseFoldEndpoint } from "../../knowledge/fold-sources/service.js";
 import { FoldSourcesError, parseFoldSourceCredentialRef } from "../../knowledge/fold-sources/types.js";
-import { listConnectedMemorySpaces } from "../../memory-space-registry/registry.js";
+import { listConnectAgainMemorySpaces, listConnectedMemorySpaces } from "../../memory-space-registry/registry.js";
 import type { MemoryProviderId } from "../types.js";
 import { accountCredentialPrincipal, listAccountServerSpaces, type AccountSpace } from "./open.js";
 import {
@@ -192,6 +192,10 @@ export async function removeMemoryAccount(id: unknown): Promise<{ removed: strin
   for (const space of listConnectedMemorySpaces().filter((entry) => entry.account === account.id)) {
     await disconnectMemory(space.id);
     disconnected.push(space.indexSource);
+  }
+  // A memory of this account kept to be connected again goes with it the same way.
+  for (const space of listConnectAgainMemorySpaces().filter((entry) => entry.account === account.id)) {
+    disconnected.push((await disconnectMemory(space.id)).disconnected);
   }
   if (account.credentialRef) {
     const { revokeFoldSourceCredentialGrant } = await import("../../knowledge/fold-source-credentials.js");

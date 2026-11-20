@@ -21,7 +21,7 @@ import { getTaggedLogger } from "../logging/tagged-log.js";
  *    clear one whose job has since been deleted, without being told. These
  *    checks supply that, and the reconciler below sweeps both directions.
  */
-import { bringInstanceMemorySpacesLevel } from "../memory-space-registry/level.js";
+import { bringAllInstanceMemorySpacesLevel, listInstanceMemorySpaceIds } from "../memory-space-registry/level.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { registerProjectEntityPresenceCheck } from "./entity-presence.js";
 import {
@@ -115,27 +115,27 @@ export function reconcileOrphanProjectLinks(): number {
     "workspace",
     workspaceIds.map((row) => row.id),
   );
-  const memorySpaces = db
-    .prepare("SELECT slug, memory_id, fold_project, fold_project_id FROM memory_systems")
-    .all() as Array<{ slug: string; memory_id: string; fold_project: string | null; fold_project_id: string | null }>;
   // The registry is brought level with the instance's own spaces first, so
   // every link below names a space by its registry id (section 10, "The
   // migration"). Connected spaces are the registry's alone and are not
   // backfilled into a project: one may be used in every project only.
+  let level = true;
   try {
-    bringInstanceMemorySpacesLevel(memorySpaces);
+    bringAllInstanceMemorySpacesLevel();
   } catch (error) {
-    // The registry records a space as it is first read, so a level that fails
-    // here degrades only the rewrite of old slug links, until the next boot.
+    level = false;
     getTaggedLogger("projects").warn(
       { evt: "memory-spaces-level-failed", error: error instanceof Error ? error.message : String(error) },
-      "the registry of memory spaces was not brought level at boot",
+      "the registry of memory spaces was not brought level at boot; Memory Space memberships wait for the next boot",
     );
   }
-  changed += reconcileProjectEntityLinks(
-    "memory",
-    memorySpaces.map((row) => row.memory_id),
-  );
+  // The backfill links a space with no membership to the Default Project. A
+  // space whose links still name it by its slug reads as having none until the
+  // level rewrites them, so after a failed level the backfill would widen its
+  // access to the Default Project: it waits for the next boot's level instead.
+  if (level) {
+    changed += reconcileProjectEntityLinks("memory", listInstanceMemorySpaceIds());
+  }
 
   for (const [entityType, table, idColumn] of [
     ["job", "jobs", "id"],

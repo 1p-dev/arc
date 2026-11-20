@@ -1,6 +1,7 @@
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import { assertProjectId, type ResourceAccessPolicy } from "../projects/store.js";
 import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
+import { connectedMemoryIdsToRestore, plannedConnectedMemoryPlaces } from "./import-connected-memories.js";
 import { isManifestGlobalLinkEntityType, validateManifestProjectIds } from "./manifest.js";
 import type {
   EntityType,
@@ -108,6 +109,8 @@ export type ImportPlan = {
   projectDefaultWorkspaces: PlannedProjectDefaultWorkspace[];
   globalLinks: PlannedGlobalLink[];
   foldSourceConnections: PlannedFoldSourceConnection[];
+  /** The connected memories whose places a full restore carries, by registry id (`import-connected-memories.ts`). */
+  connectedMemoryIds?: string[];
   warnings: ImportWarning[];
 };
 
@@ -463,7 +466,22 @@ export function buildImportPlan(input: {
     });
   }
 
+  // A connected memory's places, which key to the `instance` part rather than to an entity of their own.
+  const instancePlan = plannedByKey.get(INSTANCE_KEY);
+  const connectedMemoryIds = connectedMemoryIdsToRestore(
+    input.manifest,
+    instancePlan !== undefined && instancePlan.operation !== "skip",
+  );
+  const connectedPlaces = plannedConnectedMemoryPlaces(input.manifest, connectedMemoryIds, input.projectIdMap);
+  memberships.push(...connectedPlaces.memberships);
+  for (const membership of connectedPlaces.memberships) {
+    restoredProjectIds.add(membership.sourceProjectId);
+  }
+
   const plannedGlobalByTarget = new Map<string, PlannedGlobalLink>();
+  for (const link of connectedPlaces.globalLinks) {
+    plannedGlobalByTarget.set(`${link.entityType}:${link.targetEntityId}`, link);
+  }
   for (const link of input.manifest.globalLinks ?? []) {
     // Actual imports reject malformed V5 manifests before planning. Keep this
     // pure planner fail-closed as well because it is also used directly by
@@ -626,6 +644,7 @@ export function buildImportPlan(input: {
     projectDefaultWorkspaces,
     globalLinks: [...plannedGlobalByTarget.values()],
     foldSourceConnections: [...plannedFoldSourceByTarget.values()],
+    ...(connectedMemoryIds.size > 0 ? { connectedMemoryIds: [...connectedMemoryIds] } : {}),
     warnings,
   };
 }

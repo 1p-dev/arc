@@ -2,14 +2,15 @@ import { useState } from "react";
 import { AddProviderButton } from "@/components/add-account/AddProviderButton";
 import { Button } from "@/components/ui/button";
 import { useMemoryAccounts, type ConnectedMemory, type MemoryAccount } from "@/gateway/memoryAccountsApi";
+import { ConnectAgainMemories } from "./ConnectAgainMemories";
 import { ConnectedMemorySheet } from "./ConnectedMemorySheet";
 import { ConnectMemorySheet } from "./ConnectMemorySheet";
 
 /**
  * What the Memories page needs to manage the memories connected from an account, which it lists
  * with its own Memory Spaces (memory-space-providers, section 03; Frank, 17 Nov 2026: one list):
- * the card an entry opens, the sheet that changes where one is used, and under the list the two
- * ways to add, **Connect a memory from <account>** for each account that can and **Add a memory
+ * the card an entry opens, the sheet that changes where one is used, the memories kept to be
+ * connected again (`ConnectAgainMemories`), and under the list the two ways to add, **Connect a memory from <account>** for each account that can and **Add a memory
  * provider**, which opens the Add an account dialog on its Memory group.
  */
 export function ConnectedMemoryManager({
@@ -29,6 +30,11 @@ export function ConnectedMemoryManager({
   const editingAccount = editing ? data?.accounts.find((account) => account.id === editing.account.id) : undefined;
   return (
     <section aria-label="Add a memory from an account" className="space-y-2" data-connected-memories>
+      <ConnectAgainMemories
+        memories={data?.connectAgain ?? []}
+        projectName={projectName}
+        onChanged={() => void refresh()}
+      />
       <p className="text-xs text-muted-foreground">
         A space kept by a memory account joins this list once you connect it to your projects. Agents then search it
         beside your Memory Spaces.

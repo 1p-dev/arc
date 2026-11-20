@@ -2,8 +2,9 @@
  * The one registry of memory spaces over the real stores (section 10): every
  * kind listed by one id, the instance's own spaces brought level from
  * orchestration.db with their links rewritten to that id, the one attach path
- * with its cap, a search setting on a space used in every project, the names a
- * caller may use and those that name nothing, and the index the instance made.
+ * with its cap and its refusals, a search setting on a space used in every
+ * project, the names a caller may use and those that name nothing, a connected
+ * memory kept to be connected again, and the index the instance made.
  */
 
 import fs from "node:fs";
@@ -19,18 +20,19 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
+import { updateKnowledgeInheritance } from "../projects/knowledge-inheritance-update.js";
 import { readNamedOnlyItemIds } from "../projects/knowledge-inheritance.js";
 import { createProject, listProjectsForEntity, setProjectLink, setSystemAgentIds } from "../projects/store.js";
 import {
   getGlobalMemoryAccess,
+  requireAttachableMemorySpace,
   setGlobalMemoryAccess,
-  setMemorySpaceSearchMode,
   setProjectMemoryAccess,
 } from "./attach.js";
 import { memorySpaceIndexMadeHere, recordMemorySpaceIndexMade } from "./index-made.js";
 import { bringInstanceMemorySpacesLevel } from "./level.js";
 import { slugNamesAnotherSpace } from "./linkable.js";
-import { listMemorySpaces, resolveMemorySpace } from "./registry.js";
+import { listConnectAgainMemorySpaces, listMemorySpaces, resolveMemorySpace } from "./registry.js";
 import { readStoredMemorySpace, saveConnectedMemorySpace } from "./store.js";
 
 let scratch = "";
@@ -84,15 +86,29 @@ function instanceSpace(
   ).memory_id;
 }
 
-function connectedSpace(spaceId: string, held?: { level: "read" | "contribute" }): string {
+/** A memory account here, written as its store writes one. */
+function accountHere(id = "fold-cloud:1"): void {
+  getPlayerOneDb()
+    .prepare(
+      `INSERT OR IGNORE INTO memory_accounts (id, provider, name, url, place, confirmed_at, created_at, updated_at)
+       VALUES (?, 'fold-cloud', 'Fold', 'https://query.fold.example', 'automatic', 1, 1, 1)`,
+    )
+    .run(id);
+}
+
+/** A connected memory, from an account that is here, with the level the account holds where one is given. */
+function connectedSpace(spaceId: string, held?: { level?: "read" | "contribute" }, account = "fold-cloud:1"): string {
+  if (account === "fold-cloud:1") {
+    accountHere(account);
+  }
   return saveConnectedMemorySpace({
     provider: "fold-cloud",
     spaceId,
     title: `Space ${spaceId}`,
-    account: "fold-cloud:1",
-    ...(held ? { held } : {}),
+    account,
+    held: held ?? { level: "contribute" },
     indexSource: `manual-fold:${spaceId}`,
-  });
+  }).id;
 }
 
 function memoryLinks() {
@@ -189,8 +205,30 @@ describe("the one attach path", () => {
     setProjectMemoryAccess({ projectId: project.id, memoryId: "team-notes", linkPolicy: "use" });
     expect(listProjectsForEntity("memory", id).map((linked) => linked.id)).toEqual([project.id]);
     expect(() => setProjectMemoryAccess({ projectId: project.id, memoryId: "agent-own", linkPolicy: "use" })).toThrow(
-      /agent primary Memory Space cannot be scoped separately/,
+      expect.objectContaining({
+        code: "memory_space_follows_agent",
+        message: expect.stringContaining('context_connections kind=agents agentIds=["scout"]'),
+      }),
     );
+  });
+
+  it("refuses with a code, what it tried and the next step, quoting what the caller named", () => {
+    const project = createProject({ name: "Launches" });
+    const id = instanceSpace("team-notes");
+    expect(() => requireAttachableMemorySpace("no such space")).toThrow(
+      expect.objectContaining({
+        code: "memory_space_not_found",
+        message: expect.stringMatching(
+          /^No memory space is named "no such space": .* context_connections action=inspect/,
+        ),
+      }),
+    );
+    expect(() => setProjectMemoryAccess({ projectId: "nope", memoryId: id, linkPolicy: "use" })).toThrow(
+      expect.objectContaining({ code: "project_not_found", message: expect.stringContaining('"nope"') }),
+    );
+    expect(() =>
+      setProjectMemoryAccess({ projectId: project.id, memoryId: id, linkPolicy: "write" as unknown as "use" }),
+    ).toThrow(expect.objectContaining({ code: "memory_access_invalid", message: expect.stringContaining('"write"') }));
   });
 
   it("names nothing by an id or a slug that differs only by case, or by none at all", () => {
@@ -217,10 +255,25 @@ describe("the one attach path", () => {
     expect(memoryLinks()).toEqual([{ project_id: project.id, entity_id: viewer, access: "use" }]);
   });
 
-  it("needs the caller's yes for manage in every project, whatever the space's kind", () => {
+  it("caps a connected space at use where its provider says levels and none is known, saying why", () => {
+    const project = createProject({ name: "Launches" });
+    const unknown = connectedSpace("docs-1", {});
+    expect(() => setProjectMemoryAccess({ projectId: project.id, memoryId: unknown, linkPolicy: "manage" })).toThrow(
+      expect.objectContaining({
+        code: "memory_level_unknown",
+        message: expect.stringContaining('Connect it as "use"'),
+      }),
+    );
+    expect(memoryLinks()).toEqual([]);
+  });
+
+  it("needs the caller's yes for manage in every project, whatever the space's kind, and names the flag that gives it", () => {
     const connected = connectedSpace("docs-1", { level: "contribute" });
     expect(() => setGlobalMemoryAccess({ memoryId: connected, enabled: true, linkPolicy: "manage" })).toThrow(
-      /requires explicit confirmation/,
+      expect.objectContaining({
+        code: "global_write_confirmation_required",
+        message: expect.stringContaining("confirmGlobalWrite: true"),
+      }),
     );
     setGlobalMemoryAccess({ memoryId: connected, enabled: true, linkPolicy: "manage", confirmGlobalWrite: true });
     expect(getGlobalMemoryAccess(connected)).toEqual({ enabled: true, linkPolicy: "manage" });
@@ -233,11 +286,9 @@ describe("a space used in every project", () => {
     const connected = connectedSpace("docs-1");
     setGlobalMemoryAccess({ memoryId: connected, enabled: true, linkPolicy: "use" });
 
-    expect(setMemorySpaceSearchMode({ memoryId: connected, projectId: project.id, searchMode: "named" })).toMatchObject(
-      {
-        searchMode: "named",
-      },
-    );
+    expect(
+      updateKnowledgeInheritance({ projectId: project.id, itemType: "memory", itemId: connected, searchMode: "named" }),
+    ).toMatchObject({ searchMode: "named" });
     const named = readNamedOnlyItemIds(project.id, "memory");
     expect([...named]).toEqual([connected]);
 
@@ -273,33 +324,59 @@ describe("a space used in every project", () => {
   });
 });
 
+describe("a connected memory kept to be connected again", () => {
+  it("is listed apart, names no space, and refuses a change of places with the step that makes it live", () => {
+    const project = createProject({ name: "Launches" });
+    // As a full restore leaves it: no index record here.
+    accountHere();
+    const restored = saveConnectedMemorySpace({
+      provider: "fold-cloud",
+      spaceId: "docs-1",
+      title: "Docs",
+      account: "fold-cloud:1",
+      indexSource: "manual-fold:docs-1",
+    }).id;
+    getPlayerOneDb().prepare("UPDATE memory_spaces SET index_source = NULL WHERE id = ?").run(restored);
+    // Its account is gone: kept, never lost.
+    const orphaned = connectedSpace("docs-2", { level: "contribute" }, "fold-cloud:gone");
+
+    expect(listMemorySpaces()).toEqual([]);
+    expect(resolveMemorySpace(restored)).toBeNull();
+    expect(listConnectAgainMemorySpaces().map((space) => [space.id, space.reason, space.account])).toEqual([
+      [restored, "not_connected_here", "fold-cloud:1"],
+      [orphaned, "account_missing", null],
+    ]);
+    expect(() => setProjectMemoryAccess({ projectId: project.id, memoryId: restored, linkPolicy: "use" })).toThrow(
+      expect.objectContaining({
+        code: "memory_connect_again",
+        message: expect.stringContaining('memory_accounts action=connect account="fold-cloud:1" space="docs-1"'),
+      }),
+    );
+    expect(() => setProjectMemoryAccess({ projectId: project.id, memoryId: orphaned, linkPolicy: "use" })).toThrow(
+      expect.objectContaining({ code: "memory_connect_again", message: expect.stringContaining("Accounts page") }),
+    );
+    expect(memoryLinks()).toEqual([]);
+  });
+});
+
 describe("the index the instance made", () => {
-  it("is the one recorded when the instance made it, and no other binding", () => {
-    const id = instanceSpace("team-notes", { foldProject: "team-notes", foldProjectId: "project-made" });
+  it("is only the one recorded when the instance made it: a register or a first read records none, whatever the binding's slug", () => {
+    // Bound to a project with the very slug the instance gives an index it makes,
+    // which the instance did not make (memory_systems.set_fold_project binds any).
+    const id = instanceSpace("team-notes", { foldProject: "team-notes-mem", foldProjectId: "project-theirs" });
     listMemorySpaces();
-    const binding = { slug: "team-notes", fold_project: "team-notes", fold_project_id: "project-made" };
-    // Recorded on first read as predating the registry, by the slug the instance gives an index it makes.
-    expect(memorySpaceIndexMadeHere(binding)).toBe(true);
-    // Rebound to an index someone else made: adopted, never the instance's.
-    expect(
-      memorySpaceIndexMadeHere({ ...binding, fold_project: "shared-corpus", fold_project_id: "project-theirs" }),
-    ).toBe(false);
+    const binding = { slug: "team-notes", fold_project: "team-notes-mem", fold_project_id: "project-theirs" };
+    expect(readStoredMemorySpace(id)?.indexMade).toBeNull();
+    expect(memorySpaceIndexMadeHere(binding)).toBe(false);
+    bringInstanceMemorySpacesLevel(systemsForLevel());
+    expect(memorySpaceIndexMadeHere(binding)).toBe(false);
+
     recordMemorySpaceIndexMade(id, "project-new");
     expect(memorySpaceIndexMadeHere({ ...binding, fold_project_id: "project-new" })).toBe(true);
-    expect(memorySpaceIndexMadeHere({ ...binding, fold_project_id: "project-made" })).toBe(false);
+    expect(memorySpaceIndexMadeHere(binding)).toBe(false);
   });
 
-  it("is never assumed for a space bound to an index under a name the instance does not give one", () => {
-    instanceSpace("team-notes", { foldProject: "agent-corpus", foldProjectId: "project-adopted" });
-    listMemorySpaces();
-    expect(
-      memorySpaceIndexMadeHere({
-        slug: "team-notes",
-        fold_project: "agent-corpus",
-        fold_project_id: "project-adopted",
-      }),
-    ).toBe(false);
-    // And a space the registry does not hold at all fails closed.
+  it("is never assumed for a space the registry does not hold", () => {
     expect(memorySpaceIndexMadeHere({ slug: "nobody", fold_project: "nobody", fold_project_id: "x" })).toBe(false);
   });
 });

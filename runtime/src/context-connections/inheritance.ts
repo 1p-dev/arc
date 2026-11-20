@@ -1,3 +1,4 @@
+import { MemorySpaceRefusal } from "../memory-space-registry/refusal.js";
 import { knowledgeAccessCovers } from "../projects/knowledge-inheritance-rule.js";
 import { parseKnowledgeItemId, parseKnowledgeItemType } from "../projects/knowledge-item-ref.js";
 import { projectRefusalAnswer } from "../projects/project-refusal.js";
@@ -216,6 +217,10 @@ export function parseInheritanceUpdate(input: ContextConnectionsInheritanceUpdat
 
 /** A project refusal becomes the service's coded error; anything else stays the fault it is. */
 export function toConnectionsError(error: unknown): unknown {
+  // The attach path's refusal (a memory id that names no space, one that follows its agent) keeps its code.
+  if (error instanceof MemorySpaceRefusal) {
+    return new ContextConnectionsError(error.code, error.message);
+  }
   const answer = projectRefusalAnswer(error);
   return answer ? new ContextConnectionsError(answer.error, answer.message) : error;
 }

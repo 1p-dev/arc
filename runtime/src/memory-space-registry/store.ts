@@ -92,15 +92,27 @@ export function listStoredMemorySpaces(): StoredMemorySpace[] {
   return rows.flatMap((row) => spaceOf(row) ?? []);
 }
 
+/** The registry ids of every connected row, live or waiting to be connected again: what a full backup carries. */
+export function listStoredConnectedMemorySpaceIds(): string[] {
+  return (
+    getPlayerOneDb()
+      .prepare(`SELECT id FROM memory_spaces WHERE kind = 'connected' ORDER BY created_at, id`)
+      .all() as Array<{
+      id: string;
+    }>
+  ).map((row) => row.id);
+}
+
 export function readStoredMemorySpace(id: string): StoredMemorySpace | null {
   const row = getPlayerOneDb().prepare(`${SELECT} WHERE id = ?`).get(id) as Row | undefined;
   return row ? spaceOf(row) : null;
 }
 
+/** By the id the provider gives the space, which is compared lower-cased: a provider's ids are, and a typed one may not be. */
 export function findStoredMemorySpace(provider: MemoryProviderId, spaceId: string): StoredMemorySpace | null {
-  const row = getPlayerOneDb().prepare(`${SELECT} WHERE provider = ? AND space_id = ?`).get(provider, spaceId) as
-    | Row
-    | undefined;
+  const row = getPlayerOneDb()
+    .prepare(`${SELECT} WHERE provider = ? AND space_id = ?`)
+    .get(provider, spaceId.trim().toLowerCase()) as Row | undefined;
   return row ? spaceOf(row) : null;
 }
 
@@ -137,12 +149,18 @@ export type ConnectedMemorySpaceWrite = {
 
 /**
  * Records a connected space, or brings the one already held for this provider
- * and space id up to date: what is held now, its title and its index record.
- * A yes the row already has stays. Returns the registry id.
+ * and space id up to date: what is held now, its title, its account and its
+ * index record. A yes the row already has stays. Says whether this call made
+ * the row, so a connect that is refused after it takes away only what it made,
+ * and `before` is the row as it was, for one it changed (`putBackStoredMemorySpace`).
  */
-export function saveConnectedMemorySpace(space: ConnectedMemorySpaceWrite, now = Date.now()): string {
+export function saveConnectedMemorySpace(
+  space: ConnectedMemorySpaceWrite,
+  now = Date.now(),
+): { id: string; created: boolean; before: StoredMemorySpace | null } {
   const db = getPlayerOneDb();
-  const existing = findStoredMemorySpace(space.provider, space.spaceId);
+  const spaceId = space.spaceId.toLowerCase();
+  const existing = findStoredMemorySpace(space.provider, spaceId);
   const held = space.held ? JSON.stringify(space.held) : null;
   if (existing) {
     db.prepare(
@@ -151,26 +169,34 @@ export function saveConnectedMemorySpace(space: ConnectedMemorySpaceWrite, now =
               index_source = ?, updated_at = ?
         WHERE id = ?`,
     ).run(space.title, space.account, held, space.yes ?? null, space.indexSource, now, existing.id);
-    return existing.id;
+    return { id: existing.id, created: false, before: existing };
   }
   const id = randomUUID();
   db.prepare(
     `INSERT INTO memory_spaces
        (id, kind, provider, space_id, title, account, held_json, yes, index_source, created_at, updated_at)
      VALUES (?, 'connected', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    id,
-    space.provider,
-    space.spaceId,
-    space.title,
-    space.account,
-    held,
-    space.yes ?? null,
-    space.indexSource,
-    now,
-    now,
-  );
-  return id;
+  ).run(id, space.provider, spaceId, space.title, space.account, held, space.yes ?? null, space.indexSource, now, now);
+  return { id, created: true, before: null };
+}
+
+/** Puts a connected space's row back as it was before a refused change wrote it. */
+export function putBackStoredMemorySpace(row: StoredMemorySpace): void {
+  getPlayerOneDb()
+    .prepare(
+      `UPDATE memory_spaces
+          SET title = ?, account = ?, held_json = ?, yes = ?, index_source = ?, updated_at = ?
+        WHERE id = ?`,
+    )
+    .run(
+      row.title,
+      row.account,
+      row.held ? JSON.stringify(row.held) : null,
+      row.yes ?? null,
+      row.indexSource,
+      row.updatedAt,
+      row.id,
+    );
 }
 
 /** Marks a connected space as the one the operator migrated on a card. */

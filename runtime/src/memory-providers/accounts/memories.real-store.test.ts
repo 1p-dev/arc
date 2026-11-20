@@ -14,7 +14,13 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const reach = vi.hoisted(() => ({ spaces: ["launch-notes"] as string[], access: "admin" }));
+const reach = vi.hoisted(() => ({
+  spaces: ["launch-notes"] as string[],
+  access: "admin" as string | undefined,
+  /** Runs while the provider proves the space: between the connect's checks and its writes. */
+  onProbe: null as (() => void) | null,
+}));
+const COMMUNITY_PROJECT = "5f0c2a9e-3b1d-4c7a-9e2f-8a6b4d1c0e7f";
 
 vi.mock("../../knowledge/fold-source-credentials.js", () => ({
   linkFoldSourceCredential: async () => ({ grantCreated: true }),
@@ -40,10 +46,27 @@ vi.mock("../../knowledge/fold-spaces/client.js", async (importOriginal) => ({
         organizationId: "org-1",
         via: "owner",
       })),
-    getSpace: async (space: string) => ({ id: space, title: "Launch notes" }),
+    getSpace: async (space: string) => {
+      reach.onProbe?.();
+      return { id: space, title: "Launch notes" };
+    },
     search: async () => ({ results: [], indexing: false }),
     readFile: async () => null,
   }),
+}));
+
+vi.mock("../../knowledge/fold-client.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../knowledge/fold-client.js")>()),
+  // A Fold Community server: it answers with the project's id as Fold keeps it, lower-case.
+  FoldClient: class {
+    async getProject() {
+      reach.onProbe?.();
+      return { id: COMMUNITY_PROJECT, slug: "notes", name: "Notes", provider: "local", root_path: "/srv/notes" };
+    }
+    async listProjects() {
+      return { projects: [{ id: COMMUNITY_PROJECT, slug: "notes", name: "Notes", description: "" }], total: 1 };
+    }
+  },
 }));
 
 const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
@@ -51,14 +74,15 @@ const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
 const { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } =
   await import("../../player-one-db/database.js");
 const { listFoldSourceProjectLinks } = await import("../../context-sources/store.js");
-const { createProject, listProjectsForEntity } = await import("../../projects/store.js");
+const { createProject, deleteProject, listProjectsForEntity } = await import("../../projects/store.js");
 const { ensureContextSourceStoreReady, getSource } = await import("../../context-sources/service.js");
 const { getGlobalMemoryAccess, memorySpaceProjects, setProjectMemoryAccess } =
   await import("../../memory-space-registry/attach.js");
 const { listStoredMemorySpaces } = await import("../../memory-space-registry/store.js");
 const { saveStoredMemoryAccount } = await import("./store.js");
 const { connectMemory, connectMigratedSpace, disconnectMemory, updateMemoryConnection } = await import("./memories.js");
-const { listConnectedMemories } = await import("./connected.js");
+const { listConnectAgainMemories, listConnectedMemories } = await import("./connected.js");
+const { readNamedOnlyItemIds } = await import("../../projects/knowledge-inheritance.js");
 
 const QUERY = "https://query.fold.example";
 const SPACE = "launch-notes";
@@ -68,6 +92,7 @@ let scratch = "";
 beforeEach(() => {
   reach.spaces = [SPACE];
   reach.access = "admin";
+  reach.onProbe = null;
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "memory-connect-registry-"));
   setOrchestrationDbPathForTests(path.join(scratch, "orchestration.db"));
   setPlayerOneDbPathForTests(path.join(scratch, "1p.db"));
@@ -163,11 +188,20 @@ describe("connecting a memory from an account", () => {
   });
 
   it("takes a half-made memory away whole when its places cannot be attached", async () => {
+    const project = createProject({ name: "Launches" });
     const { id } = await account();
-    // Use and update in every project needs its own yes; without it nothing is left behind.
-    await expect(
-      connectMemory({ account: id, space: SPACE, everyProject: true, access: "update" }),
-    ).rejects.toMatchObject({ code: "global_write_confirmation_required" });
+    // The project goes while the provider proves the space: past every check,
+    // so the refusal comes from the attach, after the registry row and the
+    // index record were made.
+    let probed = false;
+    reach.onProbe = () => {
+      probed = true;
+      deleteProject(project.id);
+    };
+    await expect(connectMemory({ account: id, space: SPACE, projects: [project.id] })).rejects.toMatchObject({
+      code: "project_not_found",
+    });
+    expect(probed).toBe(true);
     expect(listStoredMemorySpaces()).toEqual([]);
     expect(memoryRows()).toEqual([]);
     expect(
@@ -175,6 +209,64 @@ describe("connecting a memory from an account", () => {
     ).toEqual({
       n: 0,
     });
+  });
+
+  it("refuses use and update in every project without its yes before anything is made", async () => {
+    const { id } = await account();
+    let probed = false;
+    reach.onProbe = () => {
+      probed = true;
+    };
+    await expect(
+      connectMemory({ account: id, space: SPACE, everyProject: true, access: "update" }),
+    ).rejects.toMatchObject({
+      code: "global_write_confirmation_required",
+      message: expect.stringContaining("confirmGlobalWrite: true"),
+    });
+    expect(probed).toBe(false);
+    expect(listStoredMemorySpaces()).toEqual([]);
+  });
+
+  it("keeps the memory it already has when a reconnect that spells the space's id in upper case is refused", async () => {
+    const one = createProject({ name: "One" });
+    const two = createProject({ name: "Two" });
+    const community = await saveStoredMemoryAccount({
+      id: "fold-community:1",
+      provider: "fold-community",
+      name: "Our Fold",
+      url: "https://notes.example",
+      credentialRef: REF,
+      place: "automatic",
+      confirmed: true,
+    });
+    const memory = await connectMemory({ account: community.id, space: COMMUNITY_PROJECT, projects: [one.id] });
+    reach.onProbe = () => {
+      deleteProject(two.id);
+    };
+
+    await expect(
+      connectMemory({ account: community.id, space: COMMUNITY_PROJECT.toUpperCase(), projects: [one.id, two.id] }),
+    ).rejects.toMatchObject({ code: "project_not_found" });
+
+    // The same memory, its index record and its place, as they were.
+    expect(listStoredMemorySpaces()).toEqual([
+      expect.objectContaining({ id: memory.id, spaceId: COMMUNITY_PROJECT, indexSource: memory.sourceId }),
+    ]);
+    expect(getSource(memory.sourceId)).not.toBeNull();
+    expect(listConnectedMemories()).toEqual([expect.objectContaining({ id: memory.id, projectIds: [one.id] })]);
+  });
+
+  it("refuses use and update where the provider says levels and does not say the account's, before anything is made", async () => {
+    const project = createProject({ name: "Launches" });
+    const { id } = await account();
+    reach.access = undefined;
+    await expect(
+      connectMemory({ account: id, space: SPACE, projects: [project.id], access: "update" }),
+    ).rejects.toMatchObject({ code: "memory_level_unknown" });
+    expect(listStoredMemorySpaces()).toEqual([]);
+    // Connected as use, which the migration's card falls back to.
+    const memory = await connectMemory({ account: id, space: SPACE, projects: [project.id], access: "use" });
+    expect(memory.access).toBe("use");
   });
 
   it("uses it in every project with the caller's yes to use and update there", async () => {
@@ -210,6 +302,8 @@ describe("a space another account holds", () => {
 
     await expect(connectMemory({ account: second.id, space: SPACE, projects: [project.id] })).rejects.toMatchObject({
       code: "memory_space_already_connected",
+      // Names the account that holds it, and the one step that clears it.
+      message: expect.stringContaining(`from the memory account Fold (${first.id})`),
     });
     expect(listStoredMemorySpaces()).toEqual([expect.objectContaining({ id: memory.id, account: first.id })]);
   });
@@ -261,6 +355,8 @@ describe("changing and disconnecting a connected memory", () => {
     await expect(updateMemoryConnection({ source: memory.id.toUpperCase(), projects: [one.id] })).rejects.toMatchObject(
       {
         code: "memory_not_found",
+        // The name the caller gave, quoted, and the call that lists them.
+        message: expect.stringContaining(`"${memory.id.toUpperCase()}"`),
       },
     );
 
@@ -269,5 +365,56 @@ describe("changing and disconnecting a connected memory", () => {
     expect(listStoredMemorySpaces()).toEqual([]);
     expect(memoryRows()).toEqual([]);
     expect(getSource(memory.sourceId)).toBeNull();
+  });
+});
+
+/** A memory as a full restore brings it: its row and its places, and no index record, which stayed with the source. */
+function restoredWithoutIndexRecord(memory: { id: string; sourceId: string }): void {
+  getPlayerOneDb().prepare("UPDATE memory_spaces SET index_source = NULL WHERE id = ?").run(memory.id);
+  getPlayerOneDb().prepare("DELETE FROM fold_sources WHERE id = ?").run(memory.sourceId);
+}
+
+describe("a memory kept to be connected again", () => {
+  it("is connected again from its account with the places it had, and its card lists it apart until then", async () => {
+    const one = createProject({ name: "One" });
+    const { id } = await account();
+    const memory = await connectMemory({ account: id, space: SPACE, projects: [one.id], access: "update" });
+    // As a full restore leaves it: the row and its places, no index record.
+    restoredWithoutIndexRecord(memory);
+    expect(listConnectedMemories()).toEqual([]);
+    expect(listConnectAgainMemories()).toEqual([
+      expect.objectContaining({ id: memory.id, reason: "not_connected_here", projectIds: [one.id] }),
+    ]);
+    await expect(updateMemoryConnection({ source: memory.id, projects: [one.id] })).rejects.toMatchObject({
+      code: "memory_connect_again",
+    });
+
+    const again = await connectMemory({ account: id, space: SPACE });
+    expect(again).toMatchObject({ id: memory.id, projectIds: [one.id], access: "update" });
+    expect(listConnectAgainMemories()).toEqual([]);
+  });
+
+  it("is removed whole with its places", async () => {
+    const one = createProject({ name: "One" });
+    const { id } = await account();
+    const memory = await connectMemory({ account: id, space: SPACE, projects: [one.id] });
+    restoredWithoutIndexRecord(memory);
+    await disconnectMemory(memory.id);
+    expect(listStoredMemorySpaces()).toEqual([]);
+    expect(memoryRows()).toEqual([]);
+  });
+});
+
+describe("a connected memory's knowledge setting, through memory_accounts", () => {
+  it("sets how one project searches it, the Knowledge page's control for the main agent", async () => {
+    const one = createProject({ name: "One" });
+    const { id } = await account();
+    const memory = await connectMemory({ account: id, space: SPACE, projects: [one.id] });
+    await updateMemoryConnection({ source: memory.id, project: one.id, searchMode: "named" });
+    expect([...readNamedOnlyItemIds(one.id, "memory")]).toEqual([memory.id]);
+    expect(memorySpaceProjects(memory.id)).toEqual([{ projectId: one.id, linkPolicy: "use" }]);
+    await expect(
+      updateMemoryConnection({ source: memory.id, project: "no-such-project", searchMode: "auto" }),
+    ).rejects.toMatchObject({ code: "project_not_found" });
   });
 });

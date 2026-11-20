@@ -15,3 +15,16 @@ export class MemorySpaceRefusal extends Error {
     this.details = details;
   }
 }
+
+/**
+ * A caller's input as a refusal quotes it: a string in quotes, cut to a length
+ * a sentence can carry, and anything else by its type, so raw input is never
+ * echoed bare into a sentence a model or a person reads.
+ */
+export function quotedInput(value: unknown): string {
+  if (typeof value !== "string") {
+    return value === undefined || value === null ? "(none)" : `(a ${typeof value})`;
+  }
+  const cut = value.length > 80 ? `${value.slice(0, 80)}...` : value;
+  return JSON.stringify(cut);
+}

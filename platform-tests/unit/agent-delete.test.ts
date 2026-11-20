@@ -829,11 +829,15 @@ describe("agent_delete confirm lock", () => {
     foldRuntime.client.deleteProject.mockResolvedValue(undefined);
     writeAgentFile("scratch-bound");
     const ws = path.join(stateDir, "ws", "scratch-bound");
-    // Bound to a project someone else made: never recorded as the instance's.
-    registerMemorySystem(seedSpace(path.join(ws, "fold"), "scratch-bound-engram", ws, {
-      fold_project: "their-project",
+    // Bound to a project someone else made, which carries the very slug the
+    // instance would give one it made for this Space: never recorded as the
+    // instance's, whether registered once or again.
+    const bound = seedSpace(path.join(ws, "fold"), "scratch-bound-engram", ws, {
+      fold_project: "scratch-bound-engram-mem",
       fold_project_id: "fp-theirs",
-    }));
+    });
+    registerMemorySystem(bound);
+    registerMemorySystem(bound);
 
     const res = parse(
       await createAgentDeleteTool().execute("t", { agentId: "scratch-bound", confirm: "scratch-bound" }),

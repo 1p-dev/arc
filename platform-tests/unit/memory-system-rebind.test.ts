@@ -769,20 +769,23 @@ describe("attachFoldToMemorySystem verify-and-heal", () => {
     expect(getMemorySystem("kb-half")?.fold_project).toBe("kb-half");
   });
 
-  it("relocates the project when its root is stale (system moved)", async () => {
+  it("relocates the project when its root is stale (system moved), for the index the instance made", async () => {
     const { registerMemorySystem, getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
     const { attachFoldToMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+    const { recordMemorySpaceIndexMade } = await import("../../runtime/src/memory-space-registry/index-made.js");
 
     const ws = path.join(stateDir, "ws-stale");
     const root = path.join(ws, "memories", "kb-stale");
     seedContractFiles(root);
-    registerMemorySystem({
+    const registered = registerMemorySystem({
       slug: "kb-stale",
       workspace_path: ws,
       system_root: root,
       fold_project: "kb-stale",
       fold_project_id: "stale-id-0001",
     });
+    // As its attach recorded when it made the project.
+    recordMemorySpaceIndexMade(registered.memory_id, "stale-id-0001");
 
     const abandoned = path.join(stateDir, "abandoned", "kb-stale", "memory");
     foldMock.getProject.mockResolvedValue({ id: "stale-id-0001", slug: "kb-stale", root_path: abandoned });
@@ -800,6 +803,38 @@ describe("attachFoldToMemorySystem verify-and-heal", () => {
     const row = getMemorySystem("kb-stale")!;
     expect(row.fold_project).toBe("kb-stale");
     expect(row.fold_project_id).toBe("stale-id-0001");
+  });
+
+  it("never re-points a project the instance did not make for the Space: it leaves it and attaches a fresh one", async () => {
+    const { registerMemorySystem, getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
+    const { attachFoldToMemorySystem } = await import("../../runtime/src/knowledge/fold-manager.js");
+
+    const ws = path.join(stateDir, "ws-stale-adopted");
+    const root = path.join(ws, "memories", "kb-stale-adopted");
+    seedContractFiles(root);
+    // Bound to someone else's project, under the slug the instance would give one it made.
+    registerMemorySystem({
+      slug: "kb-stale-adopted",
+      workspace_path: ws,
+      system_root: root,
+      fold_project: "kb-stale-adopted",
+      fold_project_id: "theirs-0001",
+    });
+    foldMock.getProject.mockResolvedValue({
+      id: "theirs-0001",
+      slug: "kb-stale-adopted",
+      root_path: path.join(stateDir, "someone-else", "corpus"),
+    });
+    foldMock.createProject.mockImplementation(async (p: { slug: string; root_path: string }) => ({
+      id: "fresh-0001",
+      slug: p.slug,
+      root_path: p.root_path,
+    }));
+
+    const project = await attachFoldToMemorySystem("kb-stale-adopted");
+    expect(foldMock.relocateProject).not.toHaveBeenCalled();
+    expect(project?.id).toBe("fresh-0001");
+    expect(getMemorySystem("kb-stale-adopted")?.fold_project_id).toBe("fresh-0001");
   });
 
   it("clears a dead binding (project deleted) and attaches a fresh project", async () => {

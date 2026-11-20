@@ -50,9 +50,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { sleepWithAbort } from "../infra/backoff.js";
+import { claimedFoldProjects } from "../memory-space-registry/index-claims.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { FoldApiError, isFoldConfigured, getFoldClient } from "./fold-client.js";
-import { foldPathEquals } from "./fold-manager.js";
+import { foldPathEquals } from "./fold-path-equals.js";
 
 type Log = { info?: (msg: string) => void; warn?: (msg: string) => void };
 
@@ -275,33 +276,22 @@ export async function runFoldBindingHealSweep(opts: { mainWorkspace: string; log
   }
 
   // -- Orphan sweep ----------------------------------------------------------
-  // A fold project no registry row claims is reported; it is DELETED only in
+  // A fold project nothing here claims is reported; it is DELETED only in
   // the provably-safe duplicate-slug case: its root equals a registered
   // system's indexed root while that system is bound to a DIFFERENT project
   // whose slug is a suffix-variant (player-one-support-kb orphan `2ccc57dc` vs the
   // live `player-one-support-kb-mem`). Everything else is operator's call.
+  // What claims one is the registry's to say (`foldProjectClaim`): a Workspace
+  // or a Space bound to it, a Fold source somebody added or a project
+  // searches, or a connected memory, so a project any of them reaches is
+  // never swept.
   try {
-    const db = getDb();
     const { projects } = await client.listProjects();
-    const claimedIds = new Set<string>();
-    const claimedSlugs = new Set<string>();
-    for (const w of db
-      .prepare("SELECT foldProjectId FROM workspaces WHERE foldProjectId IS NOT NULL AND foldProjectId != ''")
-      .all() as Array<{ foldProjectId: string }>) {
-      claimedIds.add(w.foldProjectId);
-    }
-    const systems = listMemorySystems(); // re-read: the heal above rewrote bindings
-    for (const s of systems) {
-      if (s.fold_project_id) {
-        claimedIds.add(s.fold_project_id);
-      }
-      if (s.fold_project) {
-        claimedSlugs.add(s.fold_project);
-      }
-    }
+    const claimed = claimedFoldProjects(); // read after the heal above rewrote bindings
+    const systems = listMemorySystems();
 
     for (const p of projects) {
-      if (claimedIds.has(p.id) || claimedSlugs.has(p.slug)) {
+      if (claimed.ids.has(p.id.toLowerCase()) || claimed.slugs.has(p.slug)) {
         continue;
       }
       const projectRoot = p.root_path.replace(/\/+$/, "");

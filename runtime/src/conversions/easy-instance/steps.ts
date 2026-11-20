@@ -337,7 +337,7 @@ type PathColumn = { table: string; key: string; column: string; report: "memoryS
 
 /**
  * The only stored content this conversion rewrites. `toFoldPath` and
- * `foldPathEquals` (canon/paths.ts, knowledge/fold-manager.ts) compare these
+ * `foldPathEquals` (canon/paths.ts, knowledge/fold-path-equals.ts) compare these
  * as text against Fold's own `root_path`, so `/home/node/.openclaw/...` reads
  * as a moved root and the heal relocates and re-indexes every project.
  */

@@ -261,6 +261,27 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The code a refusal from the attach path or a store carries, passed through rather than replaced by a generic one. */
+function errorCode(error: unknown, fallback: string): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[a-z][a-z0-9_]{2,}$/.test(code) ? code : fallback;
+}
+
+/**
+ * A connected memory's places (where it is attached, its access there, every
+ * project, how a project searches it) change only on the operator's pages and
+ * through the main agent's owner-only `memory_accounts` (operator ruling for
+ * the memory space registry lane, 2026-11-20): this service's page calls come
+ * as `ui`, and an agent's `context_connections` call names its agent.
+ */
+function operatorCall(context: ContextConnectionsCallContext): boolean {
+  return context.actor === "ui" && !context.callerAgentId;
+}
+
+function connectedMemoryRefusal(memory: { id: string; name: string }): string {
+  return `${memory.name} (${JSON.stringify(memory.id)}) is a memory connected from a memory account, so where it is used, its access and how it is searched change only on the Memories page, or through memory_accounts action=update source=${JSON.stringify(memory.id)} (the main agent's tool). Ask the operator, or main, to change it.`;
+}
+
 function uniqueStrings(values: readonly string[]): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
@@ -1283,7 +1304,7 @@ export function createContextConnectionsService(
       if (!memory) {
         issues.push({
           code: "memory_not_found",
-          message: `Memory Space ${memoryId} was not found.`,
+          message: `No memory space is named ${JSON.stringify(memoryId)}. List them with context_connections action=inspect and name one by its id.`,
           entityType: "memory",
           entityId: memoryId,
           memoryId,
@@ -1296,6 +1317,14 @@ export function createContextConnectionsService(
           entityId: memoryId,
           memoryId,
           ...(memory.ownerAgentId ? { agentId: memory.ownerAgentId } : {}),
+        });
+      } else if (memory.kind === "connected" && !operatorCall(context)) {
+        issues.push({
+          code: "connected_memory_owner_only",
+          message: connectedMemoryRefusal(memory),
+          entityType: "memory",
+          entityId: memoryId,
+          memoryId,
         });
       }
     }
@@ -1578,7 +1607,7 @@ export function createContextConnectionsService(
             projectIds,
             linkPolicy: linkPolicy ?? "use",
             global: true,
-            code: "global_resource_update_failed",
+            code: errorCode(error, "global_resource_update_failed"),
             message: errorMessage(error),
           });
         }
@@ -1668,7 +1697,7 @@ export function createContextConnectionsService(
           entityId,
           status: "failed",
           projectIds,
-          code: "membership_update_failed",
+          code: errorCode(error, "membership_update_failed"),
           message: errorMessage(error),
         });
       }
@@ -1772,6 +1801,12 @@ export function createContextConnectionsService(
     const parsed = parseInheritanceUpdate(input);
     const request =
       parsed.itemType === "memory" ? { ...parsed, itemId: (await canonicalMemoryIds([parsed.itemId]))[0] } : parsed;
+    if (request.itemType === "memory" && !operatorCall(context)) {
+      const memory = (await deps.listMemories()).find((candidate) => candidate.id === request.itemId);
+      if (memory?.kind === "connected") {
+        throw new ContextConnectionsError("connected_memory_owner_only", connectedMemoryRefusal(memory));
+      }
+    }
     const project = await resolveSingleProject(input.project, context);
     if (!deps.updateInheritance) {
       throw new ContextConnectionsError("inheritance_unavailable", "Knowledge inheritance is not available here.");

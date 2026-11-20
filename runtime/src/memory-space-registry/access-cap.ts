@@ -3,21 +3,26 @@
  * vocabulary"): `use`, searched and read, or `manage`, agents may also save to
  * it, capped by what the space's provider allows. The instance's own spaces
  * take either. A connected space takes `manage` only where its provider's
- * accounts take saves and the account holds at least Contributor on the space,
- * when the provider says the level. A request above the cap is refused with the
- * level named, and the refusal says which layer refused: the provider's access,
- * not Player One's.
+ * accounts take saves and the account holds at least Contributor on the space.
+ * Where the provider says the level and the level is not known (its listing
+ * did not answer, or did not list the space), the cap is `use`: an unknown
+ * level never grants saves. A request above the cap is refused with the level
+ * named, and the refusal says which layer refused: the provider's access, not
+ * Player One's.
  */
 
 import { addableProvider } from "../memory-providers/registry.js";
-import { SPACE_LEVEL_LABELS, levelAtLeast } from "../memory-providers/space-facts.js";
+import { SPACE_LEVEL_LABELS, levelAtLeast, type SpaceHeld } from "../memory-providers/space-facts.js";
 import { MemorySpaceRefusal } from "./refusal.js";
 import type { MemorySpace } from "./registry.js";
 
 export type MemorySpaceAccess = "use" | "manage";
 
+/** What the cap reads of a space: its kind, its provider and what its account holds on it. */
+type Capped = { kind: MemorySpace["kind"]; id: string; provider: MemorySpace["provider"]; held?: SpaceHeld };
+
 /** Why a space reads but is not saved to from here, or null when it takes `manage`. */
-export function manageRefusal(space: MemorySpace): MemorySpaceRefusal | null {
+export function manageRefusal(space: Capped): MemorySpaceRefusal | null {
   if (space.kind === "instance") {
     return null;
   }
@@ -30,6 +35,13 @@ export function manageRefusal(space: MemorySpace): MemorySpaceRefusal | null {
     );
   }
   const level = space.held?.level;
+  if (!level && provider.spaces.reportsHeld) {
+    return new MemorySpaceRefusal(
+      "memory_level_unknown",
+      `${provider.name} did not say which level the account holds on that space, so agents cannot save to it from here. Connect it as "use", or connect it again once the account lists the space.`,
+      { memoryId: space.id },
+    );
+  }
   if (level && !levelAtLeast(level, "contribute")) {
     return new MemorySpaceRefusal(
       "memory_level_too_low",
@@ -40,11 +52,11 @@ export function manageRefusal(space: MemorySpace): MemorySpaceRefusal | null {
   return null;
 }
 
-export function memorySpaceAccessCap(space: MemorySpace): MemorySpaceAccess {
+export function memorySpaceAccessCap(space: Capped): MemorySpaceAccess {
   return manageRefusal(space) ? "use" : "manage";
 }
 
-export function requireWithinCap(space: MemorySpace, access: MemorySpaceAccess): void {
+export function requireWithinCap(space: Capped, access: MemorySpaceAccess): void {
   const refusal = access === "manage" ? manageRefusal(space) : null;
   if (refusal) {
     throw refusal;

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { addProjectFoldSource } from "../context-sources/store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
-import { bringInstanceMemorySpacesLevel } from "../memory-space-registry/level.js";
+import { bringAllInstanceMemorySpacesLevel } from "../memory-space-registry/level.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { installImportedProjectAvatar } from "../projects/avatars.js";
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
@@ -33,6 +33,7 @@ import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
 import { INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
 import { MAX_MANIFEST_BYTES, StagedArchive, isStagingOwnName, safeStagingPath } from "./import-archive.js";
+import { isConnectedMemoryLink } from "./import-connected-memories.js";
 import { mapImportedKnowledgeSettings, reportDroppedKnowledgeSettings } from "./import-knowledge-settings.js";
 import {
   provisionLegacyImportedProjectDefaults,
@@ -417,21 +418,14 @@ class InPlaceReader {
  * An archive names a Memory Space in a link by its slug, its portable id, and
  * this instance by its registry id (section 10, "One id in every link"), so the
  * links an import just wrote, and those of an older archive, are rewritten to
- * the registry ids of the spaces it brought. The registry's level does it; one
- * that fails here is done by the next boot's.
+ * the registry ids of the spaces it brought. The registry's level does it, and
+ * records the spaces the import registered (their register leaves 1p.db alone
+ * inside the import's transaction); one that fails here is done by the next
+ * boot's.
  */
 function bringImportedMemoryLinksLevel(): void {
   try {
-    bringInstanceMemorySpacesLevel(
-      getDb().prepare("SELECT slug, memory_id, fold_project, fold_project_id FROM memory_systems").all() as Array<{
-        slug: string;
-        memory_id: string;
-        fold_project: string | null;
-        fold_project_id: string | null;
-      }>,
-      Date.now(),
-      false,
-    );
+    bringAllInstanceMemorySpacesLevel();
   } catch (error) {
     getTaggedLogger("backup-import").warn(
       { evt: "memory-links-level-failed", error: error instanceof Error ? error.message : String(error) },
@@ -752,7 +746,12 @@ export async function applyImport(
       }
     }
     if (plan && v2Master) {
-      validatePlannedGlobalLinkTargets(plan.globalLinks);
+      // A connected memory's every-project link names a row the `instance` part brings at the next boot.
+      validatePlannedGlobalLinkTargets(
+        plan.globalLinks.filter(
+          (link) => link.entityType !== "memory" || !isConnectedMemoryLink(plan, link.targetEntityId),
+        ),
+      );
       const importedSettings = mapImportedKnowledgeSettings(v2Master.knowledgeSettings ?? [], plan, projectInputs);
       const graphResult = applyProjectGraph({
         projects: projectInputs.map((project) => ({ ...project, create: false })),

@@ -444,6 +444,7 @@ export async function buildMasterManifest(params: {
     globalLinks: params.graph.globalLinks,
     foldSourceConnections: params.graph.foldSourceConnections,
     ...(params.graph.knowledgeSettings?.length ? { knowledgeSettings: params.graph.knowledgeSettings } : {}),
+    ...(params.graph.connectedMemories?.length ? { connectedMemories: params.graph.connectedMemories } : {}),
     entities: params.entities,
     ...(params.skipped.length > 0 ? { skipped: params.skipped } : {}),
     parts: [],

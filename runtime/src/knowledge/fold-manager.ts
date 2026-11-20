@@ -8,7 +8,8 @@
 import * as fs from "node:fs";
 import * as path from "path";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
-import { isSamePath, isWithin } from "../canon/paths.js";
+import { isWithin } from "../canon/paths.js";
+import { foldProjectClaim } from "../memory-space-registry/index-claims.js";
 import { memorySpaceIndexMadeHere, recordMemorySpaceIndexMade } from "../memory-space-registry/index-made.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import {
@@ -23,6 +24,7 @@ import {
   type FoldSearchResult,
 } from "./fold-client.js";
 import { readFoldJob, type FoldJobReading } from "./fold-job-status.js";
+import { foldPathEquals } from "./fold-path-equals.js";
 import { reindexFoldProject, type FoldReindexActionResult } from "./fold-runtime/reindex.js";
 import { mergeWorkspaceRootExcludes } from "./fold-workspace-excludes.js";
 import { memorySpaceFoldSlugCandidates } from "./memory-space-fold-slugs.js";
@@ -74,26 +76,6 @@ export { toFoldPath };
 // containment check keeps "content inside a claimed corpus project" detection
 // working cross-platform (a no-op on the Linux runtime, where paths are already
 // POSIX). Returns true when `child` equals or sits under `parent`.
-/**
- * Fold paths, compared through the canon API.
- *
- * Both sides are wire values: `project.root_path` is what FOLD has stored and
- * `expectedRoot` is `toFoldPath(...)` of a PERSISTED `memory_systems` row. On
- * a host with no `FOLD_WORKSPACE_PREFIX` those are local paths, so the two
- * spellings of the config home reach here directly -- and a raw comparison
- * reads a healthy binding as a root mismatch, which sends the heal to
- * RELOCATE (and re-index) every project it owns.
- *
- * `realpath: false` is deliberate and load-bearing: with a prefix set these
- * are paths inside FOLD's container, which do not exist on this filesystem and
- * must never be resolved against it.
- */
-export function foldPathEquals(left: string, right: string): boolean {
-  const l = left.replace(/\\/g, "/").replace(/\/+$/, "");
-  const r = right.replace(/\\/g, "/").replace(/\/+$/, "");
-  return l === r || isSamePath(l, r, { realpath: false });
-}
-
 function foldPathContains(parent: string, child: string): boolean {
   const p = parent.replace(/\\/g, "/").replace(/\/+$/, "");
   const c = child.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -319,8 +301,10 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
       // agent's own workspace-corpus project, and an LLM-supplied slug can
       // name any live project. Relocating a claimed project would re-point
       // (and destroy) the other owner's index.
-      const claim = foldProjectClaimedBy(project.id, project.slug, slug);
-      if (claim) {
+      const claim = foldProjectClaim({ id: project.id, slug: project.slug }, { memorySlug: slug });
+      // A project the instance did not make for this Space is someone else's
+      // index too: it is never re-pointed from here (section 10, "One registry").
+      if (claim || !memorySpaceIndexMadeHere(row)) {
         const projectRoot = project.root_path.replace(/\/+$/, "");
         if (foldPathContains(projectRoot, expectedRoot)) {
           // Shared binding (legacy engram inside the corpus project): the
@@ -339,9 +323,9 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
           }
           return project;
         }
-        // Claimed elsewhere AND our content is outside it — a bad binding
-        // from an old migration. Leave the claimed project untouched; clear
-        // the binding and fall through to a fresh attach.
+        // Claimed elsewhere, or adopted rather than made here, AND our
+        // content is outside it — a bad binding. Leave the project untouched;
+        // clear the binding and fall through to a fresh attach.
         registerMemorySystem({
           slug,
           workspace_path: row.workspace_path,
@@ -353,9 +337,10 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
           is_legacy_engram: row.is_legacy_engram,
         });
       } else {
-        // Unclaimed stale root — the system lives somewhere else now.
-        // Re-point the project at the current home and reindex; carry the
-        // full binding (incl. a repaired slug/id pair) back onto the row.
+        // Unclaimed stale root of the index the instance made for this
+        // Space — the system lives somewhere else now. Re-point the project at
+        // the current home and reindex; carry the full binding (incl. a
+        // repaired slug/id pair) back onto the row.
         const res = await relocateFoldForMemorySystem({ slug, newSystemRoot: row.system_root, reindex: true });
         registerMemorySystem({
           slug,
@@ -457,26 +442,6 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
   recordMemorySpaceIndexMade(registered.memory_id, project.id);
   scheduleContextSourceSync();
   return project;
-}
-
-/** Is this fold project referenced by a workspaces row or by ANOTHER memory
- *  system? Such a project must never be relocated on behalf of `exceptSlug` —
- *  it is someone else's index. */
-function foldProjectClaimedBy(projectId: string, projectSlug: string, exceptSlug: string): string | null {
-  const db = getDb();
-  const ws = db.prepare("SELECT id, name FROM workspaces WHERE foldProjectId = ?").get(projectId) as
-    | { id: string; name?: string }
-    | undefined;
-  if (ws) {
-    return `workspace:${ws.name ?? ws.id}`;
-  }
-  const ms = db
-    .prepare("SELECT slug FROM memory_systems WHERE slug != ? AND (fold_project_id = ? OR fold_project = ?)")
-    .get(exceptSlug, projectId, projectSlug) as { slug: string } | undefined;
-  if (ms) {
-    return `memory-system:${ms.slug}`;
-  }
-  return null;
 }
 
 /** Find a live workspace-bound fold project whose root_path is EXACTLY
@@ -865,7 +830,10 @@ export async function getMemorySystemFoldStatus(slug: string): Promise<MemorySys
     status.health = halfBound ? "half_binding" : "live";
     return status;
   }
-  if (foldPathContains(projectRoot, expected) && foldProjectClaimedBy(project.id, project.slug, slug)) {
+  if (
+    foldPathContains(projectRoot, expected) &&
+    foldProjectClaim({ id: project.id, slug: project.slug }, { memorySlug: slug })
+  ) {
     // Content sits inside a claimed (workspace-corpus) project — the shared
     // legacy shape. Indexed, searchable, healthy.
     status.shared_with_workspace = true;
@@ -1030,17 +998,25 @@ export async function foldDetach(workspaceId: string): Promise<FoldWorkspaceDeta
 
   let projectDeleted = false;
   let reason: string | undefined;
-  try {
-    // The same path the Memory Space delete takes, so the catalogue row that
-    // pointed at this project goes with it. A workspace corpus project is
-    // slugged by the workspace/agent id, so the row it leaves behind is
-    // `fold:<agentId>` -- the one an agent teardown was still leaving on mai
-    // after F11 fixed the Space half.
-    await deleteFoldProjectAndSourceRow(client, { fold_project: null, fold_project_id: row.foldProjectId });
-    projectDeleted = true;
-  } catch (err) {
-    // If the project was already deleted on Fold, just clear locally
-    reason = err instanceof Error ? err.message : String(err);
+  // A project something else here holds (a Space that adopted it, a Fold
+  // source somebody added or a project searches, a connected memory) is
+  // never deleted with the workspace: only the binding goes.
+  const claim = foldProjectClaim({ id: row.foldProjectId, slug: null }, { workspaceId });
+  if (claim) {
+    reason = `kept: shared with ${claim}`;
+  } else {
+    try {
+      // The same path the Memory Space delete takes, so the catalogue row that
+      // pointed at this project goes with it. A workspace corpus project is
+      // slugged by the workspace/agent id, so the row it leaves behind is
+      // `fold:<agentId>` -- the one an agent teardown was still leaving on mai
+      // after F11 fixed the Space half.
+      await deleteFoldProjectAndSourceRow(client, { fold_project: null, fold_project_id: row.foldProjectId });
+      projectDeleted = true;
+    } catch (err) {
+      // If the project was already deleted on Fold, just clear locally
+      reason = err instanceof Error ? err.message : String(err);
+    }
   }
 
   const now = new Date().toISOString();
@@ -1094,7 +1070,9 @@ async function foldProjectDeletionBlocker(
   if (!client) {
     return { reason: "fold_not_configured", project };
   }
-  const claim = foldProjectClaimedBy(row.fold_project_id ?? "", row.fold_project ?? "", row.slug);
+  // Anything else here that holds the project: a Workspace, another Space, a
+  // Fold source somebody added or a project searches, a connected memory.
+  const claim = foldProjectClaim({ id: row.fold_project_id, slug: row.fold_project }, { memorySlug: row.slug });
   if (claim) {
     return { reason: `shared with ${claim}`, project };
   }
