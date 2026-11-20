@@ -376,11 +376,14 @@ describe("save_memory guarded Workspace targets", () => {
 
     expect(result).toEqual(expect.any(String));
     const output = result as string;
-    // How to save is said once, for the system; each location only refers to it.
+    // How to save is said once, for the system; each location gives its own
+    // guarded target on its Save line, so an agent writes with no second call
+    // (Frank, 2026-11-20).
     expect(output.match(/^- \*\*instance\*\*: /gm)).toHaveLength(1);
     expect(output).toContain("1. `dedicated` (system: instance)");
     expect(output).toContain("2. `nested` (system: instance)");
-    expect(output).not.toContain("workspaceId");
+    expect(output).toContain(`workspace_write_file({"workspaceId":"${nestedWorkspace.id}","basePath":"memories/nested"`);
+    expect(output).toContain(`workspace_write_file({"workspaceId":"${dedicatedWorkspace.id}","path":`);
 
     const nested = (await tool.execute("guide", { target_slug: "nested" })) as string;
     expect(nested).toContain(`"workspaceId": "${nestedWorkspace.id}"`);
