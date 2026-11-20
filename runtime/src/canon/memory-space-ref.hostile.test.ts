@@ -82,6 +82,7 @@ describe("a path that leaves its space, or reads two ways, is refused", () => {
     ["．env"],
     ["notes/a\u202eb.md"],
     ["notes/a\u2028b.md"],
+    ["notes/a\u2060b.md"],
     ["notes/e\u0301.md"],
   ])("and is never written: %j", (path) => {
     const written = formatMemorySpaceRef({ scheme: "fold-space", spaceId: "acme-notes", file: { path } });
@@ -98,13 +99,42 @@ describe("a path holds no control or invisible character, encoded or not", () =>
     ["the paragraph separator", "a%E2%80%A9b.md"],
     ["a right-to-left override", "invoice%E2%80%AEdm.exe"],
     ["a right-to-left isolate", "a%E2%81%A7b.md"],
+    ["a left-to-right embedding", "a%E2%80%AAb.md"],
     ["a zero-width space", "a%E2%80%8Bb.md"],
+    ["the word joiner", "a%E2%81%A0b.md"],
     ["the byte-order mark", "%EF%BB%BFa.md"],
-    ["a soft hyphen", "a%C2%ADb.md"],
+    ["an interlinear annotation anchor", "a%EF%BF%B9b.md"],
+    ["a tag character", "a%F3%A0%81%81b.md"],
   ])("refuses %s", (_why, path) => {
     for (const head of HEADS) {
       expect(refusedWith(`${head}/notes/${path}`), head).toBe("bad_path");
       expect(refusalMessage(`${head}/notes/${path}`)).toContain("control or invisible character");
+    }
+  });
+});
+
+describe("a path keeps the format characters real names hold, encoded or not", () => {
+  it.each([
+    ["a Persian name with a zero-width non-joiner", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.md"],
+    ["an emoji sequence with zero-width joiners", "\u{1f469}\u200d\u{1f4bb} notes.md"],
+    ["a soft hyphen", "Donau\u00addampf.md"],
+    ["a left-to-right mark", "\u05e9\u05dc\u05d5\u05dd\u200e v2.md"],
+    ["a right-to-left mark", "notes\u200f.md"],
+    ["a region flag", "\u{1f3f4}\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f} trip.md"],
+  ])("reads %s as itself", (_why, name) => {
+    const written = formatMemorySpaceRef({
+      scheme: "fold-space",
+      spaceId: "acme-notes",
+      file: { path: `notes/${name}` },
+    });
+    expect(written.ok, name).toBe(true);
+    const encoded = written.ok ? written.value : "";
+    expect(parseMemorySpaceRef(encoded)).toMatchObject({ ok: true, ref: { file: { path: `notes/${name}` } } });
+    for (const head of HEADS) {
+      expect(parseMemorySpaceRef(`${head}/notes/${encodeURIComponent(name)}`), head).toMatchObject({
+        ok: true,
+        ref: { file: { path: `notes/${name}` } },
+      });
     }
   });
 });

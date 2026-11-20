@@ -134,13 +134,42 @@ describe("the path stays inside the Fold project", () => {
     }
   });
 
-  it("refuses a C1 control, a bidi override, a zero-width character and a line separator, the canon's set", () => {
+  it("refuses a C1 control, a bidi control, a character that draws as nothing and a line separator", () => {
     // Tighter than the C0-and-DEL check it replaced: each of these draws a
     // name as something it is not, or starts a terminal escape (U+009B).
-    for (const bad of ["a/b\u0085c", "a/\u009b31m", "a/inv\u202eexe.md", "a/b\u200bc", "a/b\u2028c", "a/\ufeffb"]) {
+    for (const bad of [
+      "a/b\u0085c",
+      "a/\u009b31m",
+      "a/inv\u202eexe.md",
+      "a/b\u2066c",
+      "a/b\u200bc",
+      "a/b\u2060c",
+      "a/b\u2028c",
+      "a/\ufeffb",
+      "a/b\u{e0041}c",
+    ]) {
       expect(safeFoldPath(bad), JSON.stringify(bad)).toBeNull();
     }
     expect(safeFoldPath("notes/café 笔记.md")).toBe("notes/café 笔记.md");
+  });
+
+  it("reads a name that holds a joiner, a soft hyphen, a directional mark or a decomposed accent", async () => {
+    // Real names in Persian, an emoji sequence, German and Hebrew, and an
+    // accent as macOS writes it: none of these may be refused (2026-11-20).
+    const names = [
+      "notes/\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.md",
+      "notes/\u{1f469}\u200d\u{1f4bb} launch.md",
+      "notes/Donau\u00addampf.md",
+      "notes/\u05e9\u05dc\u05d5\u05dd\u200e v2.md",
+      "notes/cafe\u0301.md",
+    ];
+    for (const name of names) {
+      stubs.files.set(`project-player-one/${name}`, "the note\n");
+      expect(safeFoldPath(name), JSON.stringify(name)).toBe(name);
+      const out = await read({ source: "fold:player-one", path: name });
+      expect(out.split("\n")[0], JSON.stringify(name)).toBe(`fold:player-one ${name}:1-1 (1 lines)`);
+    }
+    expect(stubs.reads.map((entry) => entry.path)).toEqual(names);
   });
 
   it("refuses such a path before asking Fold anything", async () => {

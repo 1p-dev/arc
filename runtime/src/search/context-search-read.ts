@@ -54,8 +54,9 @@ export function safeFoldPath(raw: unknown): string | null {
   // A percent sign, a query or fragment marker or a control character has no
   // place in a file path, and each once changed what the URL named: `%2e%2e`
   // read as `..` and `?` ended the path (found 2026-11-07). The shared set
-  // also takes C1 controls, bidi overrides, zero-width characters and U+2028
-  // and U+2029, which draw a name as something it is not.
+  // also takes C1 controls, the bidi controls, characters that draw as
+  // nothing and U+2028 and U+2029, which draw a name as something it is not;
+  // the joiners, soft hyphen and directional marks real names hold pass.
   if (/[%?#]/.test(trimmed) || hasControlOrInvisibleCharacter(trimmed)) {
     return null;
   }

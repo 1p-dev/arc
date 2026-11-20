@@ -13,7 +13,8 @@
  *   turn into `..`;
  * - no `?` or `#`, which end a path in a URL (`%3F`, `%23`), as the search
  *   read action's `safeFoldPath` refuses them;
- * - no control or invisible character (`shared/text/control-characters.ts`);
+ * - no control character, and no character that hides or reorders a name
+ *   (`shared/text/control-characters.ts`);
  * - no colon in the first segment (RFC 3986's no-colon first segment), so
  *   the path never reads as a scheme (`http:`, `javascript:`) or a drive
  *   (`C:`);
