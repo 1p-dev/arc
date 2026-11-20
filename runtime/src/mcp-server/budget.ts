@@ -41,6 +41,8 @@ export const MCP_BUDGET = {
     memory_search: 30,
     manager_respond: 10,
     teammate_send: 20,
+    // A harness searches before each step; each ranked search spends the embedding quota and a ranker call.
+    context_search: 30,
   } as Readonly<Record<string, number>>,
 
   /**

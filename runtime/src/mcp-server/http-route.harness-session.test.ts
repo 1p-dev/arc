@@ -38,6 +38,26 @@ const report = vi.hoisted(() =>
   })),
 );
 vi.mock("../gateway/server-methods/chat-send-harness.js", () => ({ sendHarnessSessionReport: report }));
+/** Every context_search the session tool runs: whom it was made for, and what it was asked. */
+const searches = vi.hoisted(
+  (): Array<{ agentId: string; sessionKey?: string; options?: unknown; params: Record<string, unknown> }> => [],
+);
+vi.mock("../search/context-search.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../search/context-search.js")>();
+  return {
+    ...actual,
+    createContextSearchTool: (...made: Parameters<typeof actual.createContextSearchTool>) => {
+      const [agentId, , sessionKey, options] = made;
+      return {
+        ...actual.createContextSearchTool(...made),
+        execute: async (_id: string, params: Record<string, unknown>) => {
+          searches.push({ agentId, sessionKey, options, params });
+          return "context_search: one pointer";
+        },
+      };
+    },
+  };
+});
 vi.mock("./harness-session/standing.js", () => ({
   readHarnessSessionStanding: vi.fn(() => ({ ok: true, displayName: "agent:claude:acp:route" })),
 }));
@@ -69,6 +89,7 @@ beforeEach(() => {
   resetHarnessSessionCredentialsForTests();
   dispatch.mockReset();
   report.mockClear();
+  searches.length = 0;
 });
 
 afterEach(() => {
@@ -133,11 +154,26 @@ async function initialize(token: string, headers: Record<string, string> = {}): 
 }
 
 describe("a harness session's credential on /mcp", () => {
-  it("sees manager_respond, journal, lock and teammate_send and nothing else, and is told what they are for", async () => {
+  it("sees manager_respond, journal, lock, teammate_send and context_search and nothing else, and is told what they are for", async () => {
     const client = await connect(sessionToken());
     const { tools } = await client.listTools();
 
-    expect(tools.map((tool) => tool.name)).toEqual(["manager_respond", "journal", "lock", "teammate_send"]);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      "manager_respond",
+      "journal",
+      "lock",
+      "teammate_send",
+      "context_search",
+    ]);
+    // The search's arguments are the agent tool's own, without the defaults actions, public chats or attach.
+    const searchProperties = (tools[4]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;
+    expect(Object.keys(searchProperties)).toEqual(
+      expect.arrayContaining(["brief", "query", "keywords", "sources", "raw", "source", "path", "lines"]),
+    );
+    expect(searchProperties.action?.enum).toEqual(["read"]);
+    for (const leftOut of ["attach", "sourceIds", "publicChats"]) {
+      expect(Object.keys(searchProperties)).not.toContain(leftOut);
+    }
     expect(Object.keys(tools[0]?.inputSchema.properties ?? {}).toSorted()).toEqual(["id", "message"]);
     // The journal's arguments are the agent tool's own; the lock's leave out the operator's break and on_expire.
     expect(Object.keys(tools[1]?.inputSchema.properties ?? {})).toEqual(
@@ -183,6 +219,22 @@ describe("a harness session's credential on /mcp", () => {
       speaker: { speakerKey: SESSION, starterSessionKey: STARTER },
       message: "done",
     });
+    await client.close();
+  });
+
+  // Frank, D-4c33c7141a18: a harness searches what its agent can search; its agent is its starter's, not the harness's.
+  it("runs context_search as its starter's agent, in its starter's session", async () => {
+    const starter = "agent:coder:main";
+    const client = await connect(mintFor("agent:claude:acp:search", starter));
+    const result = await client.callTool({
+      name: "context_search",
+      arguments: { query: "where the seat key is checked" },
+    });
+
+    expect(result.isError, JSON.stringify(result)).toBeFalsy();
+    expect(searches).toHaveLength(1);
+    expect(searches[0]).toMatchObject({ agentId: "coder", sessionKey: starter, options: { senderIsOwner: false } });
+    expect(searches[0]?.params.attach).toEqual([]);
     await client.close();
   });
 

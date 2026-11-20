@@ -37,7 +37,7 @@ const log = createSubsystemLogger("mcp");
  * are in the acp-router and harness setup skills.
  */
 export const MANAGER_RESPOND_BRIEF =
-  "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter.";
+  "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter. Before each new step, search with `context_search` on the same MCP.";
 
 /**
  * The loopback address a harness on this machine reaches the MCP at, or

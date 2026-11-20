@@ -35,6 +35,7 @@ import { seatActor } from "./seat-actor.js";
 import { seatPrincipalOf } from "./seat-principal.js";
 import { runMcpSessionTool } from "./tool-runner.js";
 import { SESSION_JOURNAL_TOOL } from "./tools/session-arc.js";
+import { SESSION_CONTEXT_SEARCH_TOOL } from "./tools/session-search.js";
 
 /**
  * `/mcp` on a machine seat's key (`seat-actor.ts`, `seat-principal.ts`), over
@@ -73,10 +74,37 @@ const report = vi.hoisted(() =>
 );
 vi.mock("../gateway/server-methods/chat-send-harness.js", () => ({ sendHarnessSessionReport: report }));
 
+/** Every context_search the session tool runs: whom it was made for, and what it was asked. */
+type ContextSearchRun = {
+  agentId: string;
+  workspaceDir?: string;
+  sessionKey?: string;
+  options?: { config?: unknown; senderIsOwner?: boolean };
+  params: Record<string, unknown>;
+};
+const searches = vi.hoisted((): ContextSearchRun[] => []);
+// The agent tool's own schema and description stay real; only what it runs is recorded.
+vi.mock("../search/context-search.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../search/context-search.js")>();
+  return {
+    ...actual,
+    createContextSearchTool: (...made: Parameters<typeof actual.createContextSearchTool>) => {
+      const [agentId, workspaceDir, sessionKey, options] = made;
+      return {
+        ...actual.createContextSearchTool(...made),
+        execute: async (_id: string, params: Record<string, unknown>) => {
+          searches.push({ agentId, workspaceDir, sessionKey, options, params });
+          return "context_search: one pointer";
+        },
+      };
+    },
+  };
+});
+
 const LEAD = sessionOf("lead");
 const OTHER = sessionOf("other");
 const SEAT = "machine:box";
-const SESSION_TOOLS = ["manager_respond", "journal", "lock", "teammate_send"];
+const SESSION_TOOLS = ["manager_respond", "journal", "lock", "teammate_send", "context_search"];
 /** Every operator-key tool name a seat key must not reach (`tools/index.ts`). */
 const KEY_TOOLS = ["setup", "agents_list", "chats_list", "chat_read", "chat_start", "chat_send", "notify_operator"];
 /** What a request from another machine, through the instance's reverse proxy, carries. */
@@ -105,6 +133,7 @@ beforeEach(async () => {
   resetHarnessSessionCredentialsForTests();
   dispatch.mockReset();
   report.mockClear();
+  searches.length = 0;
 });
 
 afterEach(async () => {
@@ -168,7 +197,7 @@ async function initialize(token: string | undefined, headers: Record<string, str
 const ROUTINE_WRITE = { action: "write", kind: "event", scale: "task", urgency: "routine", status: "active" };
 
 describe("a machine seat's key on /mcp", () => {
-  it("is taken from another machine, and opens the four session tools and no operator-key tool", async () => {
+  it("is taken from another machine, and opens the five session tools and no operator-key tool", async () => {
     const { token } = await seatKey();
     expect(await initialize(token, { host: "player-one.example.com", "x-forwarded-for": "203.0.113.7" })).toBe(200);
 
@@ -308,6 +337,105 @@ describe("a machine seat's key on /mcp", () => {
     const { token, keyId } = await seatKey();
     expect(revokeApiKey(keyId)).toBe(true);
     expect(await initialize(token, FROM_ELSEWHERE)).toBe(401);
+  });
+});
+
+/** The seat principal of a key, built as the route builds it. */
+function principalOf(keyId: string) {
+  const row = readSeatKeyRow(keyId);
+  const principal = row ? seatPrincipalOf(row) : undefined;
+  if (!principal) {
+    throw new Error("the key is not a machine seat's");
+  }
+  return principal;
+}
+
+// Frank, D-4c33c7141a18: a harness searches what its agent can search, through the agent's own context_search.
+describe("context_search on a seat key", () => {
+  it("runs as the seat row's agent in the holder's session, whatever the request names", async () => {
+    const { token } = await seatKey();
+    const client = await connect(token, { ...FROM_ELSEWHERE, [SESSION_KEY_HEADER]: OTHER, "x-session-key": OTHER });
+    const result = await client.callTool({
+      name: "context_search",
+      arguments: { query: "how the seat key reaches /mcp", sessionKey: OTHER, agentId: "other" },
+    });
+
+    expect(result.isError, JSON.stringify(result)).toBeFalsy();
+    expect(JSON.stringify(result.content)).toContain("context_search: one pointer");
+    expect(searches).toHaveLength(1);
+    expect(searches[0]).toMatchObject({ agentId: "main", sessionKey: LEAD, options: { senderIsOwner: false } });
+    expect(searches[0]?.options?.config).toBeDefined();
+    await client.close();
+  });
+
+  it("forces pointers only: attach is always []", async () => {
+    const { token, keyId } = await seatKey();
+    const client = await connect(token);
+    await client.callTool({
+      name: "context_search",
+      arguments: { brief: "the seat key", query: "seat key", attach: ["skills", "tools", "memory"] },
+    });
+    expect(searches.map((run) => run.params.attach)).toEqual([[]]);
+
+    // Past the schema too: an attach that reaches the tool is replaced.
+    const direct = await runMcpSessionTool({
+      tool: SESSION_CONTEXT_SEARCH_TOOL,
+      actor: seatActor(principalOf(keyId)),
+      args: { query: "seat key", attach: ["tools"], raw: true },
+    });
+    expect(direct.isError, JSON.stringify(direct)).toBeFalsy();
+    expect(searches[1]?.params).toMatchObject({ attach: [], raw: true });
+    await client.close();
+  });
+
+  it("refuses the actions that change the project's search defaults, and publicChats, without running the tool", async () => {
+    const { token, keyId } = await seatKey();
+    const client = await connect(token);
+    for (const action of ["sync", "set_defaults", "add_defaults", "remove_defaults", "sources"]) {
+      const result = await client
+        .callTool({ name: "context_search", arguments: { action, sourceIds: ["fold:1p"] } })
+        .catch(() => ({ isError: true }));
+      expect(result.isError, action).toBe(true);
+    }
+    await client.close();
+
+    // Past the schema too: the tool refuses them itself.
+    const actor = seatActor(principalOf(keyId));
+    for (const args of [{ action: "set_defaults", sourceIds: ["fold:1p"] }, { query: "x", publicChats: true }]) {
+      const refused = await runMcpSessionTool({ tool: SESSION_CONTEXT_SEARCH_TOOL, actor, args });
+      expect(refused.isError, JSON.stringify(args)).toBe(true);
+      expect(refused.structuredContent).toMatchObject({ code: "invalid_argument" });
+    }
+    expect(searches).toHaveLength(0);
+  });
+
+  it("lets action read open a hit", async () => {
+    const { token } = await seatKey();
+    const client = await connect(token);
+    const result = await client.callTool({
+      name: "context_search",
+      arguments: { action: "read", source: "fold:1p", path: "runtime/src/mcp-server/seat-actor.ts", lines: "1-20" },
+    });
+    expect(result.isError, JSON.stringify(result)).toBeFalsy();
+    expect(searches[0]?.params).toMatchObject({ action: "read", source: "fold:1p", lines: "1-20" });
+    await client.close();
+  });
+
+  it("is refused once the seat is released: the next request is 401 and a call already authenticated searches nothing", async () => {
+    const { token, keyId } = await seatKey();
+    const principal = principalOf(keyId);
+    await releaseLock(LEAD, SEAT);
+    await settle();
+
+    expect(await initialize(token, FROM_ELSEWHERE)).toBe(401);
+    const inFlight = await runMcpSessionTool({
+      tool: SESSION_CONTEXT_SEARCH_TOOL,
+      actor: seatActor(principal),
+      args: { query: "after the seat ended" },
+    });
+    expect(inFlight.isError).toBe(true);
+    expect(inFlight.structuredContent).toMatchObject({ code: "unavailable" });
+    expect(searches).toHaveLength(0);
   });
 });
 

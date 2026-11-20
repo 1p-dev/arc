@@ -1,10 +1,12 @@
+import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
 import { requireHarnessSessionStanding } from "./tools/session-standing.js";
 
 /**
  * Who the session tools (`tools/session-tools.ts`) act for: the one small
  * interface the two principals that open them share, so `manager_respond`,
- * `journal`, `lock` and `teammate_send` have one implementation each.
+ * `journal`, `lock`, `teammate_send` and `context_search` have one
+ * implementation each.
  *
  * - A harness session Player One started (`harness-session/`) acts as its own
  *   session and reports to its starter (`harnessSessionActor`, here).
@@ -22,6 +24,11 @@ export type McpSessionActor = {
   sessionKey: string;
   /** The one chat `manager_respond` reaches. */
   starterSessionKey: string;
+  /**
+   * The starter's agent: `context_search` searches as it, in the starter's
+   * project, so a harness finds what that agent can find and no more.
+   */
+  agentId: string;
   /**
    * The key its report is spoken under (`mcp:<speakerKey>`) and its retry keys
    * are scoped to. Never the key of a session it acts as, so a report never
@@ -53,6 +60,8 @@ export function harnessSessionActor(session: HarnessSessionPrincipal): McpSessio
     logId: `credential=${session.credentialId}`,
     sessionKey: session.sessionKey,
     starterSessionKey: session.starterSessionKey,
+    // The starter's agent, not the harness's own: `agent:claude:acp:...` names the harness.
+    agentId: resolveAgentIdFromSessionKey(session.starterSessionKey),
     speakerKey: session.sessionKey,
     requireStanding: (refusal) => requireHarnessSessionStanding(session, refusal),
   };

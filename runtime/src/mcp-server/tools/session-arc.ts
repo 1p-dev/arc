@@ -53,7 +53,7 @@ const LOCK_DESCRIPTION =
   "When a lock you wait for is yours, when your claim times out, or when your wait_minutes run out, Player One tells you in a prompt tagged as its system notice, after your current turn ends, so do not poll: end your turn, or carry on with other work, and act on the notice when it comes.";
 
 /** An agent tool's TypeBox schema as the MCP server's raw zod shape, so the two cannot drift apart. */
-function zodShapeOf(schema: unknown): z.ZodRawShape {
+export function zodShapeOf(schema: unknown): z.ZodRawShape {
   // Through JSON, which drops TypeBox's own symbol-keyed marks and leaves the plain JSON Schema.
   const converted = z.fromJSONSchema(JSON.parse(JSON.stringify(schema)) as Parameters<typeof z.fromJSONSchema>[0]);
   if (!(converted instanceof z.ZodObject)) {
