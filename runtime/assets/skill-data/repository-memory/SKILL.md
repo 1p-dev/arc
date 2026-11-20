@@ -35,7 +35,8 @@ The goal is the current answer in one place, plus when it changed: so the next a
 
 - **Only engram paths.** Stage and commit the files you wrote by name (`git commit -- <paths>`), never with everything else in your checkout, which may hold someone's unfinished work.
 - **Never skip the hooks.** A secret-scan hook that blocks the commit found something: take it out of the note. Never `--no-verify`.
-- **Rebase, then push straight to the branch Fold indexes**, so the next search finds it. Never force-push. If your checkout is on another branch, do not switch it: file the note in a separate worktree of that branch (`git worktree add --detach <dir> origin/<branch>`, push with `git push origin HEAD:<branch>`, then remove the worktree), unless the repository's rules say otherwise.
+- **Rebase, then push straight to the branch Fold indexes**, so the next search finds it. Never force-push. Name the branch in full every time, as `refs/heads/<branch>`, so git can never take the name for a tag: fetch it with `git fetch origin refs/heads/<branch>`, rebase onto `FETCH_HEAD`, and push with `git push origin HEAD:refs/heads/<branch>`. If your checkout is on another branch, do not switch it: file the note in a separate worktree of that branch (`git fetch origin refs/heads/<branch>`, then `git worktree add --detach <dir> FETCH_HEAD`, push as above, then remove the worktree), unless the repository's rules say otherwise.
+- **A branch is a branch name.** If the branch you were given is `HEAD` or starts with `refs/`, push nothing and tell the operator: pushing to a name like `refs/tags/v1` makes a tag on the remote, and in many repositories a tag is a release.
 - **A push that fails is said plainly**: to whoever asked, with the error and what is left (committed here, not pushed). Rebase once more after a rejected push; past that, stop and say so rather than retrying or forcing.
 
 The note is searchable once Fold Community has indexed the push, usually within minutes.
@@ -46,4 +47,4 @@ The note is searchable once Fold Community has indexed the push, usually within 
 - [ ] The note edits or adds a concept, with a dated event line, or sits in the inbox
 - [ ] Nothing in it the repository should not hold
 - [ ] Only engram paths committed, hooks run, no force-push
-- [ ] Pushed to the indexed branch, or the failure said plainly
+- [ ] Pushed to `refs/heads/<the indexed branch>`, or the failure said plainly

@@ -9,6 +9,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { readRepositoryFacts } from "../repository-facts.js";
+import { HOSTILE_BRANCHES } from "../repository-facts.test-support.js";
 
 const listed = vi.hoisted(() => ({ projects: [] as Array<Record<string, unknown>> }));
 
@@ -113,5 +114,23 @@ describe("a repository's facts from a hostile server", () => {
       repo: "arc",
       branch: null,
     });
+  });
+});
+
+describe("a branch a server names that is not one to push to", () => {
+  it.each(HOSTILE_BRANCHES)("leaves %s unsaid, through the listing", async (_case, branch) => {
+    listed.projects = [
+      {
+        id: "p1",
+        slug: "arc",
+        name: "Arc",
+        provider: "github",
+        remote_owner: "org",
+        remote_repo: "arc",
+        remote_branch: branch,
+      },
+    ];
+    const [space] = await foldCommunitySpaces.list(ACCOUNT);
+    expect(space?.repository).toEqual({ owner: "org", repo: "arc", branch: null });
   });
 });
