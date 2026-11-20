@@ -275,6 +275,54 @@ describe("the search setting on a Knowledge row", () => {
     expect(searchControl("Group policies")).toHaveTextContent("Only when asked for");
   });
 
+  // Frank, 2026-11-20 (a live check where one memory row had no search mode):
+  // the runtime gives one to every row the project reaches, and each such row
+  // has the control, whatever way it reaches the project.
+  it("every row the runtime gives a setting has the control: its own, a Global one, one from above, and a Workspace", async () => {
+    state.items.set("acme:memory_spaces", [
+      space("acme-customers", "Acme customers", own("use", "auto")),
+      space("every-project", "Every project notes", {
+        linked: true,
+        membership: "inherited",
+        membershipMutable: false,
+        linkPolicy: "use",
+        globalLinkPolicy: "use",
+        global: true,
+        searchMode: "auto",
+      }),
+      space("group-policies", "Group policies", fromG1("use", "named")),
+    ]);
+    state.items.set("acme:workspaces", [
+      {
+        entityType: "workspace",
+        id: "contracts",
+        name: "Contracts",
+        description: null,
+        workspaceKind: "workspace",
+        linked: true,
+        membership: "direct",
+        membershipMutable: true,
+        linkPolicy: "use",
+        globalLinkPolicy: null,
+        global: false,
+        sourceId: null,
+        binding: "not_attached",
+        searchMode: "named",
+      },
+    ]);
+    const view = renderKnowledge(ACME);
+    await screen.findByText("Every project notes");
+
+    expect(searchControl("Acme customers")).toHaveTextContent("Search automatically");
+    expect(searchControl("Every project notes")).toHaveTextContent("Search automatically");
+    expect(searchControl("Group policies")).toHaveTextContent("Only when asked for");
+    view.unmount();
+
+    renderKnowledge(ACME, "workspaces");
+    await screen.findByText("Contracts");
+    expect(searchControl("Contracts")).toHaveTextContent("Only when asked for");
+  });
+
   it("a row the runtime gives no setting has no control: an Available row and a removed row", async () => {
     seedAcme();
     renderKnowledge(ACME);

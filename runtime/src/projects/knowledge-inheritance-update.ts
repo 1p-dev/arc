@@ -127,15 +127,24 @@ export function updateKnowledgeInheritance(
   const inherited = listInheritedKnowledge(input.projectId, input.itemType, reader).find(
     (item) => item.itemId === input.itemId,
   );
+  // A search mode is set only on an item the project reaches, the rows
+  // `context_connections` inspect gives one (Frank, 2026-11-20, from a live
+  // check where a row the project had stopped getting from above showed no
+  // mode and still took one): its own link, a Global link, or one from above
+  // it still gets, or brings back in this same change.
+  const reachedFromAbove =
+    inherited !== undefined && (input.access !== undefined ? input.access : inherited.access) !== "none";
   if (
     input.searchMode !== undefined &&
-    !inherited &&
+    !reachedFromAbove &&
     !reader(input.projectId).has(input.itemId) &&
     !globallyLinked(input.itemType, input.itemId)
   ) {
     throw new ProjectRefusal(
       "project_knowledge_item_not_connected",
-      "This project doesn't reach that item: connect it first, then choose how it is searched.",
+      inherited
+        ? `This project stopped getting that item from ${inherited.fromProjectName}, so no search here reaches it: show it again first (Show on the Knowledge page, or inherited_access), then choose how it is searched.`
+        : "This project doesn't reach that item: connect it first, then choose how it is searched.",
     );
   }
   if (input.passOn !== undefined && !inherited && !reader(input.projectId).has(input.itemId)) {
