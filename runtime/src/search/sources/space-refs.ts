@@ -7,9 +7,10 @@
  * one of these names back (`named.ts`).
  */
 
-import type { ContextSource } from "../../context-sources/service.js";
+import type { ContextSource, ContextSourceResourceSnapshot } from "../../context-sources/service.js";
+import { INSTANCE_SPACE_PROVIDER_ID } from "../../memory-providers/space-providers.js";
 import { memorySpaceRef } from "../../memory-space-registry/ref.js";
-import { listMemorySpaces } from "../../memory-space-registry/registry.js";
+import { listConnectedMemorySpaces, listMemorySpaces } from "../../memory-space-registry/registry.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
 import { foldSourceSlug } from "../context-search-providers.js";
 
@@ -30,13 +31,40 @@ export function spaceRefsBySource(registered: readonly ContextSource[]): Map<str
   return refs;
 }
 
+/**
+ * Each memory space's source id with its ref, from the search's own resource
+ * snapshot rather than a second read of the instance's spaces: a search reads
+ * `memory_systems` once (`context-search-source-policy.test.ts`). A binding
+ * whose registry id is a connected space's takes that space's ref; any other
+ * is one of the instance's own, whose ref is its memory id at the public origin.
+ */
+export function spaceRefsOfSnapshot(snapshot: Pick<ContextSourceResourceSnapshot, "memories">): Map<string, string> {
+  const refs = new Map<string, string>();
+  try {
+    const connected = new Map(listConnectedMemorySpaces().map((space) => [space.id, space]));
+    for (const binding of snapshot.memories) {
+      const space = connected.get(binding.memoryId);
+      const ref = space
+        ? memorySpaceRef(space)
+        : memorySpaceRef({ kind: "instance", provider: INSTANCE_SPACE_PROVIDER_ID, spaceId: binding.memoryId });
+      if (ref && !refs.has(binding.sourceId)) {
+        refs.set(binding.sourceId, ref);
+      }
+    }
+  } catch {
+    // The registry cannot be read: every source keeps its tag, and search still runs.
+  }
+  return refs;
+}
+
 /** `refs` (source id to shown name) with every memory space's source shown by its ref. */
 export function withSpaceRefs(
   refs: ReadonlyMap<string, string>,
   registered: readonly ContextSource[],
+  snapshot?: Pick<ContextSourceResourceSnapshot, "memories">,
 ): Map<string, string> {
   const shown = new Map(refs);
-  for (const [sourceId, ref] of spaceRefsBySource(registered)) {
+  for (const [sourceId, ref] of snapshot ? spaceRefsOfSnapshot(snapshot) : spaceRefsBySource(registered)) {
     shown.set(sourceId, ref);
   }
   return shown;

@@ -144,7 +144,8 @@ describe("nano-saving-memory keeps what every save needs; the rest is in agent-m
       "stay in the task or session record",
       "follow the `Saving changes:` line",
       "Never invent or infer a skill name.",
-      "call `save_memory` immediately",
+      // Frank, 2026-11-20: the save_memory answer already in the conversation, in place of "call it immediately".
+      "**Use the `save_memory` answer already in this conversation**",
       "Do not run `context_search`, `skills_search`, `skills_load` or load `agent-memory` first",
       "it is agent-reported knowledge, not an operator preference",
       "`READ.md` is already in your prompt",

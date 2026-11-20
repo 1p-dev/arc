@@ -7,11 +7,14 @@
  * a name reads only what this instance holds and contacts nothing.
  */
 
+import { parseLegacyMemorySpaceRef } from "../../canon/memory-space-ref-legacy.js";
 import type { ContextSource } from "../../context-sources/service.js";
+import { FOLD_COMMUNITY_ID } from "../../memory-providers/fold-community/declares.js";
+import { providerIdOfSource } from "../../memory-providers/space-providers.js";
 import { listMemorySpaces } from "../../memory-space-registry/registry.js";
 import { resolveMemorySpaceRef, type RefFacts } from "../../memory-space-registry/resolve-ref.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
-import { sourceIdsForNames } from "./refs.js";
+import { foldSourceTag, sourceIdsForNames } from "./refs.js";
 
 /** The step a refusal of a name points to, for the search surfaces. */
 const LIST_STEP = "name a source as an answer shows it";
@@ -41,6 +44,13 @@ export function sourceIdsForCall(names: readonly string[], registered: readonly 
       ids.push(name);
       continue;
     }
+    // `fold:<slug>` names a Fold Community source by its tag first, every one
+    // that carries it, as `sources` always read it, with no read of the registry.
+    const tagged = legacyTagSources(name, registered);
+    if (tagged.length > 0) {
+      ids.push(...tagged);
+      continue;
+    }
     const known = factsOnce();
     if (!known) {
       ids.push(...sourceIdsForNames([name], registered));
@@ -62,4 +72,20 @@ export function sourceIdsForCall(names: readonly string[], registered: readonly 
     );
   }
   return [...new Set(ids)];
+}
+
+/** The Fold Community sources a legacy `fold:<slug>` tag names; none for any other name. */
+function legacyTagSources(name: string, registered: readonly ContextSource[]): string[] {
+  const parsed = parseLegacyMemorySpaceRef(name);
+  if (parsed?.form !== "fold-tag") {
+    return [];
+  }
+  return registered
+    .filter(
+      (source) =>
+        source.type === "fold" &&
+        providerIdOfSource(source) === FOLD_COMMUNITY_ID &&
+        foldSourceTag(source) === name.trim(),
+    )
+    .map((source) => source.id);
 }

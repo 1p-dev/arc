@@ -129,7 +129,7 @@ export function resolvePolicySources(
   // memory card and the Skipped line show; from here on, ids only.
   const named = params.sources ? sourceIdsForCall(params.sources, registeredSources) : undefined;
   // A memory space's source is shown by the space's ref; any other by its tag (`foldSourceRef`).
-  const sourceRefs = withSpaceRefs(foldSourceRefs(registeredSources), registeredSources);
+  const sourceRefs = withSpaceRefs(foldSourceRefs(registeredSources), registeredSources, resourceSnapshot);
   const shownAs = (id: string) => sourceRefs.get(id) ?? id;
 
   // Explicit `sources` only narrows the structurally available set. It never
