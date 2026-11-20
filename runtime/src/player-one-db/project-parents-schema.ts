@@ -85,7 +85,10 @@ function allowsAutoSearchMode(db: DatabaseSync): boolean {
 /**
  * SQLite cannot change a column's CHECK, so a table made when `search_mode`
  * allowed only `named` is rebuilt once, in one transaction, every row copied
- * whole. Nothing references this table, so dropping it cascades nowhere.
+ * whole. A row whose project is gone (written while foreign keys were off)
+ * cannot enter a table that holds its key and is read by nothing, so it is
+ * left out and counted, rather than failing the boot. Nothing references this
+ * table, so dropping it cascades nowhere.
  */
 function rebuildSettingsForAutoSearchMode(db: DatabaseSync): void {
   db.exec("BEGIN IMMEDIATE");
@@ -93,15 +96,20 @@ function rebuildSettingsForAutoSearchMode(db: DatabaseSync): void {
     db.exec("DROP TABLE IF EXISTS project_knowledge_settings_next");
     db.exec(`CREATE TABLE project_knowledge_settings_next (${SETTINGS_COLUMNS})`);
     db.exec(
-      `INSERT INTO project_knowledge_settings_next (${COPIED_COLUMNS}) SELECT ${COPIED_COLUMNS} FROM project_knowledge_settings`,
+      `INSERT INTO project_knowledge_settings_next (${COPIED_COLUMNS})
+       SELECT ${COPIED_COLUMNS} FROM project_knowledge_settings
+        WHERE project_id IN (SELECT id FROM projects)`,
     );
-    const rows = Number(
-      (db.prepare("SELECT COUNT(*) AS n FROM project_knowledge_settings_next").get() as { n: number }).n,
-    );
+    const count = (table: string) =>
+      Number((db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
+    const before = count("project_knowledge_settings");
+    const rows = count("project_knowledge_settings_next");
     db.exec("DROP TABLE project_knowledge_settings");
     db.exec("ALTER TABLE project_knowledge_settings_next RENAME TO project_knowledge_settings");
     db.exec("COMMIT");
-    log.info(`evt=project-knowledge-settings-rebuilt rows=${rows} reason=search-mode-auto`);
+    log.info(
+      `evt=project-knowledge-settings-rebuilt rows=${rows}${before > rows ? ` skipped=${before - rows}` : ""} reason=search-mode-auto`,
+    );
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;

@@ -80,6 +80,20 @@ describe("project_knowledge_settings takes search_mode auto", () => {
     ).toThrow(/CHECK constraint failed/);
   });
 
+  it("leaves out a row whose project is gone rather than failing the boot", () => {
+    const db = olderDatabase();
+    db.exec("PRAGMA foreign_keys = OFF");
+    db.exec(`
+      INSERT INTO project_knowledge_settings (project_id, item_type, item_id, pass_on, inherited_access, updated_at)
+      VALUES ('gone', 'memory', 'repo', 0, NULL, '2026-11-19T00:00:03.000Z')
+    `);
+    db.exec("PRAGMA foreign_keys = ON");
+    const kept = rows(db).filter((row) => row.project_id !== "gone");
+
+    expect(() => ensureProjectParentsSchema(db)).not.toThrow();
+    expect(rows(db)).toEqual(kept);
+  });
+
   it("keeps the table's tie to its project after the rebuild", () => {
     const db = olderDatabase();
     ensureProjectParentsSchema(db);
