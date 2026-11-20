@@ -18,10 +18,13 @@
  * - no colon in the first segment (RFC 3986's no-colon first segment), so
  *   the path never reads as a scheme (`http:`, `javascript:`) or a drive
  *   (`C:`);
- * - in Unicode's compatibility form (NFKC) already: a segment that folds to
- *   something else (a fullwidth `．env`, the two-dot leader, `ﬁ`, a name in
- *   decomposed form) names one file to a reader that folds and another to
- *   one that does not, so it is refused rather than folded.
+ * - nothing that becomes path syntax in Unicode's compatibility form (NFKC):
+ *   a segment whose folded form is dots alone or holds `/`, `\`, `:`, `%`,
+ *   `?`, `#` or a control is refused, so a reader that folds (`．．`, `／`,
+ *   the two-dot leader) cannot be walked out of the space or handed a drive.
+ *   Any other segment is taken exactly as given and never normalized: a file
+ *   name on Linux is bytes, so an accent in decomposed form (as macOS writes
+ *   it), a ligature or a fullwidth letter names that file and no other.
  */
 
 import { hasControlOrInvisibleCharacter, quoteWithoutControlCharacters } from "../shared/text/control-characters.js";
@@ -66,10 +69,19 @@ function segmentProblem(segment: string, first: boolean): string | null {
   if (first && segment.includes(":")) {
     return "a colon in the first segment, which reads as a scheme or a drive";
   }
-  if (segment.normalize("NFKC") !== segment) {
-    return `a segment not in Unicode's compatibility form (NFKC): ${quoteWithoutControlCharacters(segment)}`;
+  if (foldsToPathSyntax(segment)) {
+    return `a segment that reads as path syntax in Unicode's compatibility form (NFKC): ${quoteWithoutControlCharacters(segment)}`;
   }
   return null;
+}
+
+/** Whether the segment's NFKC form, where it differs, is dots alone or holds path syntax or a control. */
+function foldsToPathSyntax(segment: string): boolean {
+  const folded = segment.normalize("NFKC");
+  if (folded === segment) {
+    return false;
+  }
+  return /^\.+$/.test(folded) || /[/\\:%?#]/.test(folded) || hasControlOrInvisibleCharacter(folded);
 }
 
 function checkSegments(segments: readonly string[]): string | null {

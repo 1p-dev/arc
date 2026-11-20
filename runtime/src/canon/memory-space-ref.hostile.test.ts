@@ -79,11 +79,11 @@ describe("a path that leaves its space, or reads two ways, is refused", () => {
     ["http:evil.com/a.md"],
     ["notes/a?raw=1.md"],
     ["notes/a#L1.md"],
-    ["．env"],
     ["notes/a\u202eb.md"],
     ["notes/a\u2028b.md"],
     ["notes/a\u2060b.md"],
-    ["notes/e\u0301.md"],
+    ["a\uff0fb.md"],
+    ["notes/\u2025"],
   ])("and is never written: %j", (path) => {
     const written = formatMemorySpaceRef({ scheme: "fold-space", spaceId: "acme-notes", file: { path } });
     expect(written).toMatchObject({ ok: false, error: { code: "bad_path" } });
@@ -173,16 +173,53 @@ describe("a path holds no ? or #, which end a path in a URL, as the read action 
   });
 });
 
-describe("a path is in Unicode's compatibility form (NFKC) already, never folded into it", () => {
+describe("a segment that becomes path syntax in Unicode's compatibility form (NFKC) is refused", () => {
   it.each([
-    ["a fullwidth dot before a name", "%EF%BC%8Eenv"],
-    ["a ligature", "%EF%AC%81le.md"],
-    ["a circled digit", "%E2%91%A0.md"],
-    ["a decomposed accent", "cafe%CC%81.md"],
-    ["a fullwidth colon in a later segment", "notes/a%EF%BC%9Ab.md"],
-  ])("refuses %s", (_why, path) => {
-    expect(refusedWith(`fold-space:acme-notes/${path}`)).toBe("bad_path");
-    expect(refusalMessage(`fold-space:acme-notes/${path}`)).toContain("NFKC");
+    ["fullwidth dots", "%EF%BC%8E%EF%BC%8E"],
+    ["a fullwidth dot alone", "%EF%BC%8E"],
+    ["a one-dot leader", "%E2%80%A4"],
+    ["a two-dot leader", "%E2%80%A5"],
+    ["an ellipsis, which folds to dots alone", "%E2%80%A6"],
+    ["a fullwidth solidus", "a%EF%BC%8Fb.md"],
+    ["a fullwidth reverse solidus", "a%EF%BC%BCb.md"],
+    ["a fullwidth colon in a later segment", "a%EF%BC%9Ab.md"],
+    ["a small colon", "a%EF%B9%95b.md"],
+    ["a fullwidth percent", "a%EF%BC%85b.md"],
+    ["a fullwidth question mark", "a%EF%BC%9Fb.md"],
+    ["a double question mark", "a%E2%81%87b.md"],
+    ["a fullwidth number sign", "a%EF%BC%83b.md"],
+    ["a symbol that folds to a slash (account of)", "%E2%84%80.md"],
+  ])("refuses %s", (_why, segment) => {
+    for (const head of HEADS) {
+      expect(refusedWith(`${head}/notes/${segment}`), head).toBe("bad_path");
+      expect(refusedWith(`${head}/notes/${segment}/x.md`), head).toBe("bad_path");
+    }
+    expect(refusalMessage(`fold-space:acme-notes/notes/${segment}`)).toContain("NFKC");
+  });
+
+  it.each([
+    ["a decomposed accent, as macOS writes it", "cafe%CC%81.md", "cafe\u0301.md"],
+    ["a decomposed folder", "cafe%CC%81/menu.md", "cafe\u0301/menu.md"],
+    ["a ligature", "%EF%AC%81le.md", "\ufb01le.md"],
+    ["a circled digit", "%E2%91%A0.md", "\u2460.md"],
+    ["a fullwidth dot before a name", "%EF%BC%8Eenv", "\uff0eenv"],
+    ["an ellipsis inside a name", "wait%E2%80%A6.md", "wait\u2026.md"],
+  ])("takes %s exactly as given, never normalized", (_why, encoded, decoded) => {
+    for (const head of HEADS) {
+      expect(parseMemorySpaceRef(`${head}/${encoded}`), head).toMatchObject({
+        ok: true,
+        ref: { file: { path: decoded } },
+      });
+    }
+    const written = formatMemorySpaceRef({ scheme: "fold-space", spaceId: "acme-notes", file: { path: decoded } });
+    expect(written).toEqual({ ok: true, value: `fold-space:acme-notes/${encoded}` });
+  });
+
+  it("tells a decomposed name from the composed one", () => {
+    const composed = parseMemorySpaceRef("fold-space:acme-notes/caf%C3%A9.md");
+    const decomposed = parseMemorySpaceRef("fold-space:acme-notes/cafe%CC%81.md");
+    expect(composed).toMatchObject({ ok: true, ref: { file: { path: "caf\u00e9.md" } } });
+    expect(decomposed).toMatchObject({ ok: true, ref: { file: { path: "cafe\u0301.md" } } });
   });
 
   it("reads a composed name in another script as itself", () => {
