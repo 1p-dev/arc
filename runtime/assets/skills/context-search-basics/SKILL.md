@@ -23,6 +23,6 @@ If you know a skill's or tool's name, load it with `skills_load` or `tools_load`
 
 **Skills.** When search surfaces a relevant skill, load it with `skills_load` if it's not already loaded and follow it. Skills are token consumers, so just load genuinely relevant ones and don't reload old ones unless asked. The `skill-loading` skill owns the loading rules; the Managing Tools section and the `tool-loading` skill own tools.
 
-**Using the rows.** A label ending `[memory space <slug>, <audience>]` gives the slug to pass as `save_memory.target_slug` (in raw output, the `memory-space:<slug>` of a `[fold:...]` hit). A `chat` row opens with `oc_sessions_history`, its reference passed as `sessionKey`.
+**Using the rows.** A label ending `[memory space <ref>, <audience>]` gives the space's ref, which `save_memory.target_slug` takes (in raw output, the ref a hit's group is headed by). A `chat` row opens with `oc_sessions_history`, its reference passed as `sessionKey`.
 
 **Day notes lag.** Day and event notes are written after the fact, often the next day: check that day's chats (`oc_sessions_list` with `scope: "instance"`) and cron runs (`oc_cron`, action `runs`) before saying nothing happened.

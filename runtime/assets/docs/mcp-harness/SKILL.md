@@ -2,7 +2,7 @@
 name: player-one
 description: "Work with the operator's Player One instance through its MCP server: talk to Player One's agents, read their chats, answer the decisions waiting for the operator, search what Player One knows, and take on work Player One leaves for you. Use when the user mentions Player One, its agents or its projects, or asks you to connect to Player One and watch."
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # Player One
@@ -24,9 +24,18 @@ You see only the tools your key allows, and `setup` says which.
 | `decisions_list` | The decisions waiting for the operator. |
 | `decision_answer` | Answer one of them. Player One records that you answered it. |
 | `notify_operator` | Tell the operator something, through their own channels. One-way: their reply comes back through `inbox`. |
-| `memory_search` | Search what Player One knows, across its memory spaces. |
-| `memory_read` | Read what a search found, by its `ref` (`<space>:<path>#L<start>-<end>`). |
+| `memory_search` | Search what Player One knows: its memory spaces, and its code indexes with `kinds: ["code"]`. It takes `context_search`'s options. |
+| `memory_read` | Read what a search found, by the hit's `ref`. |
+| `memory_spaces` | Every memory space: its title, ref, what it holds, your access and how to save to it; or one, by `ref`. |
 | `inbox` | Messages Player One's agents have left for you, after a cursor. |
+
+## Searching memory
+
+Every memory space has one ref, which says who keeps it and where: `arc://<host>/<id>` for Player One's own, `fold-space:<id>` for a space at Fold, `fold-community://<host>/<id>` for a project on a Fold Community server. A hit's ref is its space's ref with the file and lines after it; pass it to `memory_read` as it is. Older names (`fold:<slug>`, a space's slug, `<slug>:<path>#L12-40`) still work as input.
+
+- Give `memory_search` a `brief` (what you are doing and need) to get ranked hits, each with its probability; leave it out for the unranked list with scores.
+- Without `sources`, it searches the spaces whose descriptions fit your query best, a few at a time. When you know where the answer is, name those spaces in `sources` by ref: they are searched first. `memory_spaces` lists them all.
+- A ref says where, and grants nothing. Keep refs in your own notes, never in text you ship.
 
 ## Changing a chat's model
 

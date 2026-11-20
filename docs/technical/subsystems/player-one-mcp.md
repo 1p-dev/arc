@@ -41,7 +41,7 @@ The scope vocabulary is owned by `runtime/src/canon/api-key-scopes.ts`. A key wi
 | `mcp.chat` | Chat | `chat_start`, `chat_send` | `sessions.create`, `chat.send` |
 | `mcp.decide` | Decide | `decision_answer` | `operator.respondToRequest` |
 | `mcp.notify` | Notify | `notify_operator` | `operator.notify` |
-| `mcp.memory` | Memory | `memory_search`, `memory_read` | `memory_systems.context_search`, `memory_systems.read_file` |
+| `mcp.memory` | Memory | `memory_search`, `memory_read`, `memory_spaces` | `memory_systems.context_search`, `memory_systems.read_file`, `memory_spaces.list` |
 | `mcp.model` | Change a chat's model | none; needs `mcp.chat` | a message that is only `/model` is answered by the door (see below); off by default |
 | `mcp.owner` | Owner | none; needs `mcp.chat` | changes how the harness's messages are treated |
 | any key | | `setup` | none |
@@ -51,7 +51,9 @@ Every read takes a cursor and returns at once. There is no waiting read anywhere
 - `chat_read(chat, after?)` returns compact rows (speaker, text, sequence), cut to a byte and row budget, and the cursor to pass next time. The speaker is named the way the model's own tag names it, so a harness row reads `agent "Claude Code (laptop)" via MCP, not the operator`, never `User`.
 - `chat_start(agent, message, project?)` makes a chat `agent:<agent>:aa:<uuid>` (the shape the sidebar lists as an operator chat), files it under the project, and sends the first message. `chat_start` and `chat_send` return the cursor at acceptance, so `chat_read(after)` finds the reply.
 - `decisions_list(after?)` lists pending decisions, newest first without a cursor and oldest first after one. `decision_answer` records the answer as given by the harness: `answeredVia: "mcp"` and the harness's contact as `answeredFrom`, taken from the caller and never from parameters.
-- `memory_search` searches every Memory Space with a Fold binding, or one, and never reaches Fold's own admin surface. A `memory_read` ref is `<space>:<path>#L<start>-<end>`.
+- `memory_search` is `context_search` itself on the operator's door (`runtime/src/search/harness-search.ts`, one implementation with the harness session's `context_search` below), and never reaches Fold's own admin surface. It takes `query`, `query2`, `brief` (ranked, each hit with its probability, above a floor), `raw` (unranked per source, with scores and which cap cut what; the default without a brief), `sources`, `limit`, `after`, `before` and `kinds` (default `["memory"]`; `"code"` adds the plain Fold sources, code and document indexes). It searches every memory space here, of every kind, under the rules that still hold for the operator's key: a space on an "only when you pick it" account only when named, and a connected space waiting to be connected again never. With no source named and more spaces than the fan-out takes, the spaces whose descriptions fit the query best are searched (`search/space-fit.runtime.ts`: by meaning on the instance's embedding model, else by shared words), never the first by slug. No chats, no catalogues, no `attach`, no defaults actions. Every hit and every line names a space by its ref (`canon/memory-space-ref.ts`): `arc://<public host>/<memory id>` for the instance's own, `fold-space:<id>`, `fold-community://<host>/<project id>`; a hit's `ref` is its file ref, `<space ref>/<path>#L<start>-<end>`, and no host path reaches the harness.
+- `memory_read` reads a hit by its ref, or a space's ref with `path`; the older refs (`<slug>:<path>#L12-40`, `fold:<slug> <path>:<lines>`) are read too. An instance space's file is read from its folder through the jail boundary (`readFileUnderRoot`), any other space's through its provider.
+- `memory_spaces` lists every memory space with its title, kind, ref, description, the key's access, the level its account holds and how to save to it, and looks one up by ref or an older name. Listing first refreshes the descriptions of connected spaces not described in the last hour, through their accounts. A ref resolves only to what this instance holds (`memory-space-registry/resolve-ref.ts`): one naming another instance, an account not here or a loopback server is refused, and nothing is contacted because of it.
 
 ## What a harness message is
 
@@ -148,7 +150,7 @@ HTTP refusals come before the MCP server is loaded:
 | 413 | Body over 1 MB. |
 | 429 | Over a budget, with `Retry-After`. |
 
-A tool that fails answers `isError: true` with a structured `{ code, message }`. The codes are `not_found`, `invalid_argument`, `unavailable` and `missing_scope`. A runtime refusal maps onto them: a tool code passes through, `INVALID_REQUEST` becomes `invalid_argument` and anything else `unavailable`, with the refusal's own message. Any other throw is logged and answered `unavailable` without its text.
+A tool that fails answers `isError: true` with a structured `{ code, message }`. The codes are `not_found`, `invalid_argument`, `unavailable` and `missing_scope`. A runtime refusal maps onto them: a tool code passes through, `INVALID_REQUEST` becomes `invalid_argument`, a runtime's own snake-case code is kept as `reason` beside the code it falls under (`memory_space_not_here` and `memory_space_elsewhere` under `not_found`, `not_a_memory_ref` under `invalid_argument`, `mcp-server/tool-runner.ts`), and anything else is `unavailable`, with the refusal's own message. Any other throw is logged and answered `unavailable` without its text.
 
 Known gaps at the time of writing:
 

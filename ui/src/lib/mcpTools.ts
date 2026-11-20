@@ -45,4 +45,5 @@ export const MCP_TOOL_SUMMARIES: readonly McpToolSummary[] = [
   { name: "notify_operator", scope: "mcp.notify", what: "Sends you a notification." },
   { name: "memory_search", scope: "mcp.memory", what: "Searches what Player One knows." },
   { name: "memory_read", scope: "mcp.memory", what: "Reads what a search found." },
+  { name: "memory_spaces", scope: "mcp.memory", what: "Lists the memory spaces, with each one's ref and what it holds." },
 ];

@@ -26,7 +26,7 @@ const moves: Move[] = [
       "If you know a skill's or tool's name, load it with `skills_load` or `tools_load`; never search for it.",
       "**Ranked rows are your primary material.**",
       "Skills are token consumers, so just load genuinely relevant ones",
-      "**Using the rows.** A label ending `[memory space <slug>, <audience>]`",
+      "**Using the rows.** A label ending `[memory space <ref>, <audience>]`",
       "**Day notes lag.** Day and event notes are written after the fact",
     ],
   },
@@ -131,6 +131,20 @@ describe("what stays in the base prompt holds on every turn", () => {
     expect(naming).toContain(
       "No agent, including `main`, may self-grant through `site_admin` or a raw `tools.*` config write.",
     );
+  });
+
+  // Frank, 2026-11-20: no wasted calls or tokens. One rule replaced "call
+  // save_memory immediately" and "reuse a guide already in this conversation",
+  // and the force-loaded skill got shorter for it, never longer.
+  it("nano-saving-memory saves from the save_memory answer already in the conversation, and stays under its old size", () => {
+    const saving = read("skill-data/nano-saving-memory");
+    expect(saving).toContain("**Use the `save_memory` answer already in this conversation**");
+    expect(saving).toContain("Call `save_memory({})` only when there is none");
+    expect(saving).toContain("add `refresh: true` once it has left your context");
+    expect(saving).not.toContain("call `save_memory` immediately");
+    expect(saving).not.toContain("Reuse a guide already in this conversation");
+    // 4,478 bytes before the rule; it is read on every turn of every ordinary agent.
+    expect(Buffer.byteLength(saving)).toBeLessThan(4478);
   });
 
   it("nano-platform-reference is gone: it held nothing every turn, and its text lives in player-one-system", () => {

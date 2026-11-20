@@ -62,7 +62,11 @@ export function memorySearchShape(): z.ZodRawShape {
 /** A shared search's refusal as an MCP tool error; anything else is a fault and rethrows. */
 export function mcpErrorOf(error: unknown): never {
   if (error instanceof HarnessSearchRefusal) {
-    throw new McpToolError(error.code, error.message);
+    throw new McpToolError(
+      error.code === "invalid_argument" ? "invalid_argument" : "unavailable",
+      error.message,
+      error.code,
+    );
   }
   throw error;
 }

@@ -17,16 +17,21 @@ import { sourceIdsForNames } from "./refs.js";
 const LIST_STEP = "name a source as an answer shows it";
 
 export function sourceIdsForCall(names: readonly string[], registered: readonly ContextSource[]): string[] {
-  let facts: RefFacts | undefined;
-  const factsOnce = (): RefFacts => {
-    if (!facts) {
-      const spaces = listMemorySpaces();
-      facts = {
-        spaces,
-        sources: registered,
-        spaceSources: memorySpaceSources(spaces, [...registered]),
-        listStep: LIST_STEP,
-      };
+  let facts: RefFacts | null | undefined;
+  const factsOnce = (): RefFacts | null => {
+    if (facts === undefined) {
+      try {
+        const spaces = listMemorySpaces();
+        facts = {
+          spaces,
+          sources: registered,
+          spaceSources: memorySpaceSources(spaces, [...registered]),
+          listStep: LIST_STEP,
+        };
+      } catch {
+        // The registry cannot be read: names are read as sources were before refs, by id and tag.
+        facts = null;
+      }
     }
     return facts;
   };
@@ -36,7 +41,12 @@ export function sourceIdsForCall(names: readonly string[], registered: readonly 
       ids.push(name);
       continue;
     }
-    const resolved = resolveMemorySpaceRef(name, factsOnce());
+    const known = factsOnce();
+    if (!known) {
+      ids.push(...sourceIdsForNames([name], registered));
+      continue;
+    }
+    const resolved = resolveMemorySpaceRef(name, known);
     if (resolved.ok) {
       const { target } = resolved;
       const sourceId = target.kind === "space" ? target.sourceId : target.source.id;

@@ -77,6 +77,11 @@ vi.mock("../workspaces/manager.js", async (importOriginal) => ({
 vi.mock("../memory-providers/accounts/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../memory-providers/accounts/store.js")>()),
   memoryAccountPlaces: () => new Map([["fold-community:docs", "when-picked"]]),
+  // Its account's address, which its memory space ref names (Frank, 2026-11-20).
+  readStoredMemoryAccount: (id: string) =>
+    id === "fold-community:docs"
+      ? { id, provider: "fold-community", url: "https://fold.example.com", name: "docs" }
+      : null,
 }));
 
 function foldSource(id: string, slug: string, extra: Record<string, unknown> = {}) {
@@ -101,19 +106,22 @@ const SOURCES = [
 ];
 
 // The one registry of memory spaces holds it, with that source as its index record.
+const DOCS_SPACE = {
+  kind: "connected",
+  id: "registry-docs",
+  provider: "fold-community",
+  spaceId: "docs-vgeipx2t",
+  title: "docs",
+  account: "fold-community:docs",
+  indexSource: DOCS_ID,
+} as const;
+/** What every output shows the fold space by: its memory space ref. */
+const DOCS_REF = "fold-community://fold.example.com/docs-vgeipx2t";
+
 vi.mock("../memory-space-registry/registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../memory-space-registry/registry.js")>()),
-  listConnectedMemorySpaces: () => [
-    {
-      kind: "connected",
-      id: "registry-docs",
-      provider: "fold-community",
-      spaceId: "docs-vgeipx2t",
-      title: "docs",
-      account: "fold-community:docs",
-      indexSource: DOCS_ID,
-    },
-  ],
+  listConnectedMemorySpaces: () => [DOCS_SPACE],
+  listMemorySpaces: () => [DOCS_SPACE],
 }));
 
 function ownBinding(sourceId: string) {
@@ -205,7 +213,7 @@ afterEach(() => {
 });
 
 describe("a source a search names takes the result places first", () => {
-  for (const name of ["fold:docs-vgeipx2t", DOCS_ID]) {
+  for (const name of ["fold:docs-vgeipx2t", DOCS_ID, DOCS_REF]) {
     it(`keeps every row of the named fold space, named as ${name}`, async () => {
       for (const limit of [undefined, 60]) {
         const out = await run({ sources: [name], ...(limit ? { limit } : {}) });
@@ -241,16 +249,23 @@ describe("a source a search names takes the result places first", () => {
 });
 
 describe("the name a search shows a source by", () => {
-  it("lists an unpicked memory by the name `sources` takes", async () => {
+  it("lists an unpicked memory by its ref, which `sources` takes, and never by an older name beside it", async () => {
     const out = await run({});
-    expect(out).toContain("fold:docs-vgeipx2t (only when you pick it: name it in `sources` to search it)");
+    expect(out).toContain(`${DOCS_REF} (only when you pick it: name it in \`sources\` to search it)`);
     expect(out).not.toContain(DOCS_ID);
+    expect(out).not.toContain("fold:docs-vgeipx2t");
+  });
+
+  it("shows a named memory's rows under its ref", async () => {
+    const out = await run({ sources: [DOCS_REF] });
+    expect(out).toContain(`[${DOCS_REF}]`);
+    expect(out).not.toContain("[fold:docs-vgeipx2t]");
   });
 
   it("still refuses a name no source answers to, with the sources this chat can search by name", async () => {
     const out = await run({ sources: ["fold:nothing-here"] });
     expect(out.split("\n")[0]).toBe(
-      "Not searchable from this chat: fold:nothing-here (unknown source). Searchable here: fold:own-notes, fold:own-journal, fold:docs-vgeipx2t.",
+      `Not searchable from this chat: fold:nothing-here (unknown source). Searchable here: fold:own-notes, fold:own-journal, ${DOCS_REF}.`,
     );
   });
 });
@@ -311,7 +326,8 @@ describe("the default ranked search, which opens notes", () => {
     const out = await ranked({ sources: ["fold:docs-vgeipx2t"] });
     expect(opened(out).slice(0, 2)).toEqual(["spaces/sleep.md", "spaces/wake.md"]);
     expect(opened(out)).toContain("notes/1.md");
-    expect(out).toContain("fold:docs-vgeipx2t 2");
+    // The Searched line names it by its ref.
+    expect(out).toContain(`${DOCS_REF} 2`);
   });
 
   it("opens by score alone when the call names nothing", async () => {

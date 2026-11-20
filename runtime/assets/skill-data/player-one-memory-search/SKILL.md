@@ -24,7 +24,7 @@ Search is `context_search`. Work is whatever the task requires. Save is interrup
 Two force-loaded skills enforce this:
 
 - **`nano-loop`** — force-loaded. The skeleton + the triggers for when to save.
-- **`nano-saving-memory`** — the direct save route. It calls `save_memory` without another search or skill load, then follows the tool's result.
+- **`nano-saving-memory`** — the direct save route. It saves from the `save_memory` answer already in the conversation, calling `save_memory` only when there is none, without another search or skill load.
 
 Sandboxed agents (support bots, voice bots) have a separate path — see `sandbox-remember`.
 
@@ -103,10 +103,12 @@ Use `context_connections` or Project Knowledge to inspect and change shared proj
 Agents call `save_memory` to find where a memory belongs. For Memory Spaces it is a **guide tool**: `READ.md` confirms when the target fits, `WRITE.md` says where and how to write, and the guarded Workspace target supplies the exact boundary. The agent then uses `workspace_write_file` or `workspace_edit_file`. New ordinary notes go only to the inbox; intact retained source/reference files go only to `memory/library/`. A small, clear edit to an existing durable memory file is allowed. Agents do not create elsewhere, move or delete files, invent folders, or edit SUMMARY/RECALL/READ/WRITE/NOTES/system. Engram owns all wider maintenance. `save_memory` does not write Memory Space files directly.
 
 ```
-save_memory({})                                  # discovery: returns the systems writable by this agent
-save_memory({ target_slug: "<system>" })         # requires write; returns READ.md + WRITE.md + guarded inbox/library target
+save_memory({})                                  # each writable space: its ref, what it holds, and a Save: line with its target
+save_memory({ target_slug: "<ref or slug>" })    # requires write; returns READ.md + WRITE.md + guarded inbox/library target
 save_memory({ skill: "<name>", lesson: "<one-liner>" })   # writes to the skill's NOTES.md (only direct-write route)
 ```
+
+Every memory space has one ref, the name every answer gives it: `arc://<host>/<id>` for this instance's own, `fold-space:<id>` and `fold-community://<host>/<id>` for connected ones. Older names (`fold:<slug>`, a slug) are still taken as input.
 
 A bare `save_memory({ lesson })` with no target or skill is refused — there's no engram-core fallback any more. The tool uses the same primary/project/global/legacy resolver as `context_search` and surfaces the audience before sensitive content is saved.
 
@@ -167,7 +169,7 @@ A metadata index of chat sessions — token counts, message counts, pins, last-u
 ## Invariants
 
 - `context_search` is the first-call read tool — it covers recall.
-- For Memory Space saves, `save_memory` is a **guide**: it returns the target's contracts and guarded inbox target, then you use guarded Workspace file tools. Do not guess a slug; `save_memory({})` lists what is writable. The only direct-write route inside the tool itself is `save_memory({ skill, lesson })` to a skill's NOTES.md. There is no engram-core fallback.
+- For Memory Space saves, `save_memory` is a **guide**: `save_memory({})` lists what is writable, each space with its ref, what it holds and its guarded inbox target, then you use guarded Workspace file tools. Do not guess a slug. The only direct-write route inside the tool itself is `save_memory({ skill, lesson })` to a skill's NOTES.md. There is no engram-core fallback.
 - Memory Spaces use canonical primary ownership and project/global connection policy. Existing named ACL rows remain additive compatibility only.
 - The engram agent consolidates inboxes on a schedule, following its base prompt and the Space's zone policy while keeping READ.md and WRITE.md useful for other agents.
 - Sandboxed agents never write directly — they use `suggestion_record` (see `sandbox-remember`).
@@ -175,7 +177,7 @@ A metadata index of chat sessions — token counts, message counts, pins, last-u
 ## Related skills
 
 - `nano-loop` — the search / work / save skeleton (force-loaded)
-- `nano-saving-memory` — the force-loaded save-side rule (call `save_memory` directly)
+- `nano-saving-memory` — the force-loaded save-side rule (save from the `save_memory` answer in the conversation)
 - `memory-system` — router for creating/managing memory systems
 - `memory-building` — guided multi-turn sessions to fill a memory system
 - `player-one-context-search` — deeper detail on the unified search tool
