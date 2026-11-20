@@ -271,6 +271,21 @@ for (const [label, walk] of walks) {
         expect(added).toBe(true);
         expect(fs.readdirSync(path.join(destination, "made"))).toEqual(["other.txt"]);
       });
+
+      it("stay when an agent swaps its own folder in under a name the copy made", async () => {
+        let swapped = false;
+        hook.before = (op, at) => {
+          if (!swapped && op === "lstat" && realOf(at) === path.join(source, "tree", "child", "hard.json")) {
+            swapped = true;
+            fs.renameSync(path.join(destination, "made"), path.join(destination, "made.orig"));
+            fs.mkdirSync(path.join(destination, "made"));
+          }
+        };
+        expect(await copyTo(["made", "tree"])).toBeInstanceOf(CopyRefusedError);
+        expect(swapped).toBe(true);
+        // The folder now under the name is not the one the copy made, so the cleanup leaves it.
+        expect(fs.lstatSync(path.join(destination, "made")).isDirectory()).toBe(true);
+      });
     });
 
     it("refuses to copy into itself when it meets a folder it made", async () => {
