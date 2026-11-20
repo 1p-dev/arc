@@ -69,13 +69,13 @@ function endOfString(source: string, open: number): number {
  * after it on the same line.
  */
 function blankComments(source: string): string {
-  const out = [...source];
+  // Built from slices, so every offset stays a UTF-16 index into `source`: `[^\n]` without the `u` flag blanks one
+  // code unit at a time, and a character outside the BMP keeps its two.
+  let out = "";
+  let copied = 0;
   const blank = (from: number, to: number) => {
-    for (let at = from; at < to; at += 1) {
-      if (out[at] !== "\n") {
-        out[at] = " ";
-      }
-    }
+    out += source.slice(copied, from) + source.slice(from, to).replace(/[^\n]/g, " ");
+    copied = to;
   };
   let at = 0;
   while (at < source.length) {
@@ -97,7 +97,7 @@ function blankComments(source: string): string {
       at += 1;
     }
   }
-  return out.join("");
+  return out + source.slice(copied);
 }
 
 /** The text from `open` (an opening parenthesis) to its closing one, skipping parentheses inside string literals. */
