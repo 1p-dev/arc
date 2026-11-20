@@ -73,6 +73,20 @@ describe("classifyMarkdownLink", () => {
     expect(pathOf("docs/guide", "/assets/logo.png")).toBe("assets/logo.png");
   });
 
+  it("takes a query off a link to a workspace file: the file is what comes before the ?", () => {
+    expect(classifyMarkdownLink("docs", "img/otto.webp?v=2")).toEqual({ kind: "workspace", path: "docs/img/otto.webp", hash: "" });
+    expect(classifyMarkdownLink("docs", "/img/otto.webp?v=2&x=1#top")).toEqual({ kind: "workspace", path: "img/otto.webp", hash: "#top" });
+    // An encoded ? is part of the name.
+    expect(pathOf("docs", "a%3Fb.png")).toBe("docs/a?b.png");
+  });
+
+  it("leaves the query of a web address as it is", () => {
+    expect(classifyMarkdownLink("docs", "https://cdn.example.com/otto.webp?v=2")).toEqual({
+      kind: "external",
+      href: "https://cdn.example.com/otto.webp?v=2",
+    });
+  });
+
   it("preserves a trailing fragment", () => {
     expect(classifyMarkdownLink("docs", "./other.md#heading")).toEqual({
       kind: "workspace",

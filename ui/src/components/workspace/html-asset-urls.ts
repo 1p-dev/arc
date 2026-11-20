@@ -29,13 +29,82 @@ const ASSET_ATTRIBUTES: ReadonlyArray<[selector: string, attribute: string]> = [
 
 const SRCSET_SELECTOR = "img[srcset], source[srcset]";
 
+/**
+ * Visit every non-empty attribute that loads something: the ASSET_ATTRIBUTES first, then each srcset (as "srcset").
+ * rewriteHtmlAssets and htmlAssetPaths both walk the page here, so the files a page is said to load are exactly the
+ * ones the rewrite points at the workspace.
+ */
+function eachAssetAttribute(doc: Document, visit: (element: Element, attribute: string, value: string) => void): void {
+  for (const [selector, attribute] of ASSET_ATTRIBUTES) {
+    for (const element of Array.from(doc.querySelectorAll(selector))) {
+      const value = element.getAttribute(attribute);
+      if (value) visit(element, attribute, value);
+    }
+  }
+  for (const element of Array.from(doc.querySelectorAll(SRCSET_SELECTOR))) {
+    const value = element.getAttribute("srcset");
+    if (value) visit(element, "srcset", value);
+  }
+}
+
+/** A srcset's candidates, each as its address and what follows it (`2x`, `480w`). */
+function srcsetCandidates(value: string): Array<[ref: string, descriptor: string[]]> {
+  return value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((candidate): [string, string[]] => {
+      const [ref, ...descriptor] = candidate.split(/\s+/);
+      return [ref, descriptor];
+    });
+}
+
+// Naming the files a page loads (the tab's change events) and pointing them at the workspace (its frame) read the same
+// text, so it is parsed once and the result kept; the rewrite works on a copy. A few are kept, the open tabs' pages.
+const KEPT_PAGES = 4;
+const parsedPages = new Map<string, Document>();
+
+function parsedPage(html: string): Document | null {
+  if (typeof DOMParser === "undefined") return null;
+  const kept = parsedPages.get(html);
+  if (kept) {
+    parsedPages.delete(html);
+    parsedPages.set(html, kept);
+    return kept;
+  }
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  parsedPages.set(html, doc);
+  if (parsedPages.size > KEPT_PAGES) parsedPages.delete(parsedPages.keys().next().value as string);
+  return doc;
+}
+
+/**
+ * The workspace files a page loads, as workspace paths: the ones `rewriteHtmlAssets` would point at the workspace. The
+ * file tab redraws the page when one of these changes, and for no other file beside it.
+ */
+export function htmlAssetPaths(html: string, baseDir: string): Set<string> {
+  const paths = new Set<string>();
+  const doc = parsedPage(html);
+  if (!doc) return paths;
+  const add = (raw: string) => {
+    const link = classifyMarkdownLink(baseDir, raw);
+    if (link?.kind === "workspace") paths.add(link.path);
+  };
+  eachAssetAttribute(doc, (_element, attribute, value) => {
+    if (attribute === "srcset") for (const [ref] of srcsetCandidates(value)) add(ref);
+    else add(value);
+  });
+  return paths;
+}
+
 export async function rewriteHtmlAssets(
   html: string,
   baseDir: string,
   resolveAssetUrl: (path: string) => Promise<string>,
 ): Promise<string> {
-  if (typeof DOMParser === "undefined") return html;
-  const doc = new DOMParser().parseFromString(html, "text/html");
+  const page = parsedPage(html);
+  if (!page) return html;
+  const doc = page.cloneNode(true) as Document;
   const resolved = new Map<string, Promise<string | null>>();
   const resolve = (raw: string): Promise<string | null> => {
     const link = classifyMarkdownLink(baseDir, raw);
@@ -50,34 +119,27 @@ export async function rewriteHtmlAssets(
 
   const jobs: Promise<void>[] = [];
   let changed = false;
-  for (const [selector, attribute] of ASSET_ATTRIBUTES) {
-    for (const element of Array.from(doc.querySelectorAll(selector))) {
-      const value = element.getAttribute(attribute);
-      if (!value) continue;
+  eachAssetAttribute(doc, (element, attribute, value) => {
+    if (attribute === "srcset") {
       jobs.push(
-        resolve(value).then((url) => {
-          if (!url) return;
-          element.setAttribute(attribute, url);
-          changed = true;
-        }),
+        Promise.all(
+          srcsetCandidates(value).map(async ([ref, descriptor]) => {
+            const url = await resolve(ref);
+            if (url) changed = true;
+            return [url ?? ref, ...descriptor].join(" ");
+          }),
+        ).then((parts) => element.setAttribute("srcset", parts.join(", "))),
       );
+      return;
     }
-  }
-  for (const element of Array.from(doc.querySelectorAll(SRCSET_SELECTOR))) {
-    const value = element.getAttribute("srcset");
-    if (!value) continue;
-    const candidates = value.split(",").map((part) => part.trim()).filter(Boolean);
     jobs.push(
-      Promise.all(
-        candidates.map(async (candidate) => {
-          const [ref, ...descriptor] = candidate.split(/\s+/);
-          const url = await resolve(ref);
-          if (url) changed = true;
-          return [url ?? ref, ...descriptor].join(" ");
-        }),
-      ).then((parts) => element.setAttribute("srcset", parts.join(", "))),
+      resolve(value).then((url) => {
+        if (!url) return;
+        element.setAttribute(attribute, url);
+        changed = true;
+      }),
     );
-  }
+  });
   if (jobs.length === 0) return html;
   await Promise.all(jobs);
   // Nothing pointed anywhere new: the page goes out exactly as written.

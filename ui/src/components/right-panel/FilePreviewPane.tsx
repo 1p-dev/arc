@@ -17,6 +17,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { toast } from "sonner";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import FileViewer from "@/components/workspace/FileViewer";
+import { htmlAssetPaths } from "@/components/workspace/html-asset-urls";
 import { dirnameOf } from "@/components/workspace/resolveMarkdownLink";
 import { useClipboard } from "@/contexts/ClipboardContext";
 import { useGateway } from "@/gateway/hooks";
@@ -37,7 +38,12 @@ import { workspaceLinkKind } from "@/lib/workspace-link-kind";
 import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
 import { PREVIEW_CONTROL_BUTTON, PREVIEW_CONTROLS_SURFACE } from "./preview-controls";
 import { usePillPosition, savePillPos } from "./preview-pill-position";
-import { buildPreviewRefreshUrl, shouldReloadFilePreview, shouldReloadHtmlFilePreview } from "./preview-utils";
+import {
+  buildPreviewRefreshUrl,
+  htmlAssetsMayHaveChanged,
+  shouldReloadFilePreview,
+  shouldReloadHtmlFilePreview,
+} from "./preview-utils";
 import { FileTabEditor, type FileTabEditorMode } from "./FileTabEditor";
 import { useFileExportActions } from "./useFileExportActions";
 import LineHighlightView from "@/components/workspace/LineHighlightView";
@@ -93,6 +99,9 @@ interface FilePreviewPaneProps {
 }
 
 const EVENT_DEBOUNCE_MS = 250;
+// An HTML tab waits longer: a page's agent often writes the page and several pictures in quick succession, and each redraw restarts the frame.
+const HTML_EVENT_DEBOUNCE_MS = 500;
+const NO_PATHS: ReadonlySet<string> = new Set();
 
 /**
  * The file menu's nub, the one every dropdown wears (DropdownMenuContent's
@@ -149,6 +158,8 @@ export default function FilePreviewPane({
   // The file's text as this tab last read it into the editor or wrote it from there: a change on disk while editing
   // is measured against it, so the echo of the tab's own save is not taken for someone else's change.
   const editBaseRef = useRef("");
+  // Set when a file the page loads changed while the tab was being edited, so leaving the editor redraws the page.
+  const assetsChangedWhileEditingRef = useRef(false);
   // The highlighted lines, until the person clears them (the workspace pop-up's behaviour, now the tab's).
   const lineKey = line ? `${target.path}:${line.start}-${line.end ?? ""}` : null;
   const [lineCleared, setLineCleared] = useState<string | null>(null);
@@ -194,14 +205,24 @@ export default function FilePreviewPane({
 
   // Revision counter -- bumped by FS change events to trigger reload.
   const [revision, setRevision] = useState(0);
+  const [contentRevision, setContentRevision] = useState(0);
   const revisionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const bumpRevision = useCallback(() => {
+  const bumpRevision = useCallback((delayMs: number) => {
     if (revisionTimerRef.current) clearTimeout(revisionTimerRef.current);
     revisionTimerRef.current = setTimeout(() => {
       revisionTimerRef.current = null;
       setRevision((r) => r + 1);
-    }, EVENT_DEBOUNCE_MS);
+    }, delayMs);
   }, []);
+  // A redraw still waiting belongs to the file it was queued for, and one pane serves every file a Files tab steps
+  // through: it is dropped with the file, and with the pane.
+  useEffect(
+    () => () => {
+      if (revisionTimerRef.current) clearTimeout(revisionTimerRef.current);
+      revisionTimerRef.current = null;
+    },
+    [target.workspaceId, target.path],
+  );
   const loadIdRef = useRef(0);
   const hasLoadedOnce = useRef(false);
   const seenRefreshNonceRef = useRef(refreshNonce);
@@ -226,6 +247,14 @@ export default function FilePreviewPane({
   // via a signed URL. See resolveMarkdownLink.ts.
   const baseDir = useMemo(() => dirnameOf(target.path), [target.path]);
 
+  // The files an HTML page loads, named once per text it was read as, after the text is drawn rather than while it is.
+  // The change handler reads them through the ref, so it is not rebuilt (and the event feed not re-subscribed) when they
+  // change. The parse is shared with the page's own rewrite (html-asset-urls.ts).
+  const assetPathsRef = useRef<ReadonlySet<string>>(NO_PATHS);
+  useEffect(() => {
+    assetPathsRef.current = isHtmlFile ? htmlAssetPaths(content, baseDir) : NO_PATHS;
+  }, [isHtmlFile, content, baseDir]);
+
   // One function for the pane's life that calls the latest `onOpenPath`. The tab's parent hands a new one whenever the
   // panels' state changes, and saving the scroll position as the reader scrolls changes it: a new one here rebuilt the
   // Markdown preview's components, so every picture remounted and fetched a newly signed link, and blinked (operator,
@@ -234,21 +263,32 @@ export default function FilePreviewPane({
   onOpenPathRef.current = onOpenPath;
   const handleOpenPath = useCallback((path: string) => onOpenPathRef.current(path), []);
 
-  const resolveAssetUrl = useCallback(
-    async (assetPath: string) => {
+  // A file in any workspace, for a picture whose `workspace://` link names one (the print view).
+  const resolveWorkspaceFileUrl = useCallback(
+    async (workspaceId: string, assetPath: string) => {
       const base = gateway.httpBaseUrl;
       if (!base || !gateway.token) throw new Error("Runtime unavailable");
       const u = new URL("/__jobs__/workspace-file", base);
-      u.searchParams.set("workspaceId", target.workspaceId);
+      u.searchParams.set("workspaceId", workspaceId);
       u.searchParams.set("path", assetPath);
       return gateway.signedUrl(u.toString());
     },
-    [gateway, target.workspaceId],
+    [gateway],
+  );
+
+  const resolveAssetUrl = useCallback(
+    (assetPath: string) => resolveWorkspaceFileUrl(target.workspaceId, assetPath),
+    [resolveWorkspaceFileUrl, target.workspaceId],
   );
 
   const mdLinkResolver = useMemo(
     () => ({ baseDir, onOpenPath: handleOpenPath, resolveAssetUrl }),
     [baseDir, handleOpenPath, resolveAssetUrl],
+  );
+
+  const printAssets = useMemo(
+    () => ({ baseDir, resolveAssetUrl, resolveWorkspaceFileUrl }),
+    [baseDir, resolveAssetUrl, resolveWorkspaceFileUrl],
   );
 
   // Build signed URL for direct-stream types, and the download link for an archive
@@ -314,6 +354,10 @@ export default function FilePreviewPane({
         const file = decodeDownloadedFile(result.contentBase64, serverMime === "application/octet-stream" ? inferredMime : serverMime);
         setMimeType(file.mimeType);
         setContent(file.content);
+        // Remount the HTML frame when this download answers a new revision, even when the text is identical (a picture
+        // the page loads changed). The revision moves only for a change that reaches the page (handleEvent), a refresh
+        // or the end of an edit, so a download re-run for any other reason keeps the frame.
+        setContentRevision(revision);
         setTextFormat(file.format);
         hasLoadedOnce.current = true;
         setLoading(false);
@@ -364,14 +408,19 @@ export default function FilePreviewPane({
     (event: { type: string; workspaceId?: string; payload?: Record<string, unknown> }) => {
       if (event.type !== "workspace.files.updated") return;
       if (event.workspaceId !== target.workspaceId) return;
-      // A page also redraws when a file beside it changes: its CSS, JS and pictures are drawn with it.
-      const reloads = isHtmlFile ? shouldReloadHtmlFilePreview(event.payload, target.path) : shouldReloadFilePreview(event.payload, target.path);
+      // A page also redraws when a file it loads changes (its CSS, JS and pictures), and for no other file beside it:
+      // each redraw remounts the frame, which loses the reader's scroll and the page's script state.
+      const reloads = isHtmlFile
+        ? shouldReloadHtmlFilePreview(event.payload, target.path, assetPathsRef.current)
+        : shouldReloadFilePreview(event.payload, target.path);
       if (!reloads) return;
       if (editingRef.current) {
+        // The text is compared on disk (checkChangedOnDisk); a picture or stylesheet it loads is not part of it.
+        if (isHtmlFile && htmlAssetsMayHaveChanged(event.payload, assetPathsRef.current)) assetsChangedWhileEditingRef.current = true;
         void checkChangedOnDisk();
         return;
       }
-      bumpRevision();
+      bumpRevision(isHtmlFile ? HTML_EVENT_DEBOUNCE_MS : EVENT_DEBOUNCE_MS);
     },
     [target.workspaceId, target.path, bumpRevision, isHtmlFile, checkChangedOnDisk],
   );
@@ -393,18 +442,33 @@ export default function FilePreviewPane({
       setEditorMode("rich");
       setHtmlView("source");
       setChangedOnDisk(false);
+      assetsChangedWhileEditingRef.current = false;
       setEditing(true);
     },
     [content, handoff, lineKey],
+  );
+  /**
+   * Whether leaving the editor must redraw the page: its frame stayed up running the draft while a file it loads
+   * changed, and the text it shows stays as it is (`textStays`: the draft is saved, or was saved already), so nothing
+   * else would redraw it. A frame taken down for the source view, or one that shows other text, is drawn afresh on
+   * leaving. Reads and clears what the events noted.
+   */
+  const redrawAfterEditing = useCallback(
+    (textStays: boolean) => {
+      const stale = assetsChangedWhileEditingRef.current && htmlPreviewing && textStays;
+      assetsChangedWhileEditingRef.current = false;
+      return stale;
+    },
+    [htmlPreviewing],
   );
   /** Leave the editor with nothing kept: what is on disk shows again, read afresh if it changed meanwhile. */
   const endEditing = useCallback(() => {
     handoff.hold();
     setEditing(false);
     setHtmlView("view");
-    if (changedOnDisk) setRevision((r) => r + 1);
+    if (changedOnDisk || redrawAfterEditing(draft === content)) setRevision((r) => r + 1);
     setChangedOnDisk(false);
-  }, [changedOnDisk, handoff]);
+  }, [changedOnDisk, draft, content, handoff, redrawAfterEditing]);
   const cancelEditing = useCallback(() => {
     if (draft !== content && !window.confirm("Discard your changes to this file?")) return;
     endEditing();
@@ -461,6 +525,7 @@ export default function FilePreviewPane({
         handoff.hold();
         setEditing(false);
         setHtmlView("view");
+        if (redrawAfterEditing(true)) setRevision((r) => r + 1);
       }
       return true;
     } catch (err) {
@@ -470,7 +535,7 @@ export default function FilePreviewPane({
     } finally {
       setSaving(false);
     }
-  }, [saving, changedOnDisk, textFormat, targetKey, api, target.workspaceId, target.path, draft, onSaved, fileName, handoff]);
+  }, [saving, changedOnDisk, textFormat, targetKey, api, target.workspaceId, target.path, draft, onSaved, fileName, handoff, redrawAfterEditing]);
   // Ctrl or Cmd + S saves while editing, inside this tab only, and keeps editing.
   const onEditKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -623,7 +688,7 @@ export default function FilePreviewPane({
     mimeType,
     content,
     directUrl: signedUrl,
-    assets: mdLinkResolver,
+    assets: printAssets,
     ready: !loading && !error && !editing,
     downloadOriginal: () => {
       void handleDownload();
@@ -942,6 +1007,7 @@ export default function FilePreviewPane({
             className="h-full"
             wideMode={mode === "wide"}
             mdLinkResolver={mdLinkResolver}
+            htmlPreviewRevision={contentRevision}
             visualiserEnabled={visualiserEnabled}
           />
         )}

@@ -29,6 +29,7 @@ import {
   ChatAudioAutoplayTargetsContext,
 } from "@/lib/chat-audio-autoplay";
 import {
+  isWorkspaceLink,
   parseWorkspaceHref,
   repairLegacyWorkspaceLinks,
   WORKSPACE_LINK_PREFIX,
@@ -755,7 +756,7 @@ function LinkChipBody({ icon: Icon, label }: { icon: LucideIcon; label: string }
 
 /** A picture on this site: a bare path on the runtime, or a workspace file. */
 function isThisSitePicture(src: string): boolean {
-  return (src.startsWith("/") && !src.startsWith("//")) || src.toLowerCase().startsWith(WORKSPACE_LINK_PREFIX);
+  return (src.startsWith("/") && !src.startsWith("//")) || isWorkspaceLink(src);
 }
 
 /**
