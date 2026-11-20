@@ -121,6 +121,12 @@ export function unplaceApp(current: AppPlacements, params: { ref: AppRef; place?
   return next;
 }
 
+/** Whether two placements hold the same apps in the same order in every place. Pure. */
+export function placementsEqual(a: AppPlacements, b: AppPlacements): boolean {
+  const keys = (refs: AppRef[]) => JSON.stringify(refs.map(appRefKey));
+  return APP_PLACES.every((place) => keys(a[place]) === keys(b[place]));
+}
+
 /** Which places hold `ref`. */
 export function placesOf(current: AppPlacements, ref: AppRef): AppPlace[] {
   return APP_PLACES.filter((place) => current[place].some((item) => sameAppRef(item, ref)));

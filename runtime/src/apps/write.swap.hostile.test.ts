@@ -21,7 +21,11 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       return fn(...args);
     };
   }
-  const wrapped = { readdir: wrap("readdir", actual.readdir), mkdir: wrap("mkdir", actual.mkdir) };
+  const wrapped = {
+    readdir: wrap("readdir", actual.readdir),
+    opendir: wrap("opendir", actual.opendir),
+    mkdir: wrap("mkdir", actual.mkdir),
+  };
   return { ...actual, ...wrapped, default: { ...actual, ...wrapped } };
 });
 

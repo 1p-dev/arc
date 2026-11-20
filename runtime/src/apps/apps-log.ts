@@ -1,0 +1,34 @@
+/**
+ * The apps log: `[apps] lvl=<level> evt=<name> ...`. A confirmed remove deletes an app's files with no trash, so its
+ * outcome always gets a line; a method that throws is a fault, logged once by the handler that answers it. Ids,
+ * codes and counts only, never file content.
+ *
+ * The event names never change once shipped; tests import them from here.
+ */
+
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { createTaggedLogger, type TaggedLogger } from "../logging/tagged-log.js";
+
+export const APP_REMOVED_EVT = "app-removed";
+export const APP_REMOVE_REFUSED_EVT = "app-remove-refused";
+export const APPS_METHOD_FAILED_EVT = "apps-method-failed";
+
+/** The part of the tagged logger the apps code uses, so a test hands in a fake. */
+export type AppsLog = Pick<TaggedLogger, "info" | "warn" | "error">;
+
+let shared: AppsLog | null = null;
+
+export function appsLog(): AppsLog {
+  shared ??= createTaggedLogger(createSubsystemLogger("apps"), "apps");
+  return shared;
+}
+
+/** A code safe to log or answer for a thrown value: an errno code or one of our own snake_case codes, never text. */
+export function safeErrorCode(error: unknown): string {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  if (typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code)) {
+    return code;
+  }
+  const message = error instanceof Error ? error.message : "";
+  return /^[a-z][a-z0-9_]{0,60}$/.test(message) ? message : "unexpected";
+}

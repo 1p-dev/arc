@@ -59,8 +59,6 @@ export function tempAppRoots(): {
     protectedPaths,
     roots: {
       arcDir: () => arc,
-      // RED-RUN ONLY: the old roots' shape, so the new tests run against the code before the fixes.
-      projectDir: async (id: string) => (id === PROJECT_NONE ? null : project(id)),
       projectWorkspace: async (id) =>
         id === PROJECT_NONE
           ? null

@@ -3,7 +3,8 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { goodFiles, PROJECT_A, PROJECT_NONE, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
 import { getApp } from "./registry.js";
-import { addApp, appFilePathProblem, APP_MAX_FILES, copyApp, removeAppFolder } from "./write.js";
+import { appFilePathProblem, APP_MAX_FILES } from "./app-files.js";
+import { addApp, copyApp, removeAppFolder } from "./write.js";
 
 let fixture: ReturnType<typeof tempAppRoots>;
 

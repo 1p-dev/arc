@@ -1,15 +1,20 @@
 /**
  * The one way Arc apps and their placements are read and changed, shared by the gateway methods (`rpc.ts`) and the
- * agent's `apps` tool. Every write that changes something emits `apps.changed`; removing an app also takes it out of
- * every place. Who may call each action is the caller's check (method scopes, the tool's turn and workspace checks).
+ * agent's `apps` tool. Every write that changes something emits `apps.changed`, and one that changes nothing emits
+ * nothing; removing an app also takes it out of every place. A confirmed remove's outcome is logged here, once, for
+ * both callers (`apps-log.ts`). Who may call each action is the caller's check (method scopes, the tool's turn,
+ * profile and workspace checks).
  */
 
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { APP_REMOVE_REFUSED_EVT, APP_REMOVED_EVT, appsLog, type AppsLog } from "./apps-log.js";
+import type { AppWriteFailure } from "./app-files.js";
 import { emitAppsChanged } from "./events.js";
 import { DEFAULT_APP_ROOTS, type AppRoots } from "./folders.js";
 import {
   placeApp,
+  placementsEqual,
   placesOf,
   readAppPlacements,
   unplaceApp,
@@ -19,7 +24,7 @@ import {
 } from "./placements.js";
 import { getApp, listApps } from "./registry.js";
 import { APP_PLACES, appRefKey, emptyPlaceLists, type AppEntry, type AppPlace, type AppRef } from "./types.js";
-import { addApp, copyApp, removeAppFolder, type AppWriteFailure, type RemovePlan } from "./write.js";
+import { addApp, copyApp, removeAppFolder, type RemovePlan } from "./write.js";
 
 export type PlacedApp = { ref: AppRef; key: string; title: string; missing: boolean; problems?: string[] };
 export type PlacementsView = Record<AppPlace, PlacedApp[]>;
@@ -46,10 +51,27 @@ export type AppsService = {
 };
 
 export function createAppsService(
-  deps: { roots?: AppRoots; db?: () => DatabaseSync } = {},
+  deps: { roots?: AppRoots; db?: () => DatabaseSync; log?: AppsLog } = {},
 ): AppsService {
   const roots = deps.roots ?? DEFAULT_APP_ROOTS;
   const db = deps.db ?? (() => getPlayerOneDb());
+  const log = deps.log ?? appsLog();
+
+  /** Writes the placements `change` answers, and emits only when they differ from what was stored. */
+  function changePlacements<R extends { ok: boolean; placements?: AppPlacements }>(
+    change: (current: AppPlacements) => R,
+  ): R {
+    let changed = false;
+    const result = updateAppPlacements((current) => {
+      const next = change(current);
+      changed = next.ok && next.placements !== undefined && !placementsEqual(current, next.placements);
+      return next;
+    }, db());
+    if (changed) {
+      emitAppsChanged();
+    }
+    return result;
+  }
 
   async function view(stored: AppPlacements): Promise<PlacementsView> {
     const out: PlacementsView = emptyPlaceLists<PlacedApp>();
@@ -88,6 +110,9 @@ export function createAppsService(
     async remove(params) {
       const places = placesOf(readAppPlacements(db()), params.ref);
       const result = await removeAppFolder(params, roots);
+      if (params.confirm) {
+        logRemove(log, appRefKey(params.ref), result);
+      }
       if (!result.ok) {
         return result;
       }
@@ -112,21 +137,32 @@ export function createAppsService(
           message: `This app lists only ${entry.manifest.places.join(", ")} in its manifest's places.`,
         };
       }
-      const result: PlaceResult = updateAppPlacements((current) => placeApp(current, params), db());
+      const result: PlaceResult = changePlacements((current) => placeApp(current, params));
       if (!result.ok) {
         return result;
       }
-      emitAppsChanged();
       return { ok: true, placements: await view(result.placements) };
     },
     async unplace(params) {
-      const result = updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, params) }), db());
-      emitAppsChanged();
+      const result = changePlacements((current) => ({ ok: true, placements: unplaceApp(current, params) }));
       return { ok: true, placements: await view(result.placements) };
     },
     placements: async () => view(readAppPlacements(db())),
   };
   return service;
+}
+
+/** A confirmed remove's one line: what went, or why it did not. A dry run is routine and has none. */
+function logRemove(
+  log: AppsLog,
+  app: string,
+  result: { ok: true; removed: boolean; plan: RemovePlan } | AppWriteFailure,
+): void {
+  if (result.ok) {
+    log.info({ evt: APP_REMOVED_EVT, app, files: result.plan.files, bytes: result.plan.bytes });
+    return;
+  }
+  log.warn({ evt: APP_REMOVE_REFUSED_EVT, app, code: result.code, ...(result.cause ? { cause: result.cause } : {}) });
 }
 
 let shared: AppsService | null = null;

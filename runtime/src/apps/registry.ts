@@ -37,8 +37,11 @@ async function entryProblem(dir: string): Promise<string | null> {
   }
 }
 
-/** Reads one app from its checked folder. */
-async function readAppAt(ref: AppRef, dir: string): Promise<AppEntry> {
+/**
+ * Reads one app from its checked folder. The manifest is read through the descriptor walk from `boundary` (the
+ * workspace's root, or Arc's folder), so an `apps/` or app folder swapped for a link since the check is refused.
+ */
+async function readAppAt(ref: AppRef, dir: string, boundary: string): Promise<AppEntry> {
   const manifestPath = path.join(dir, APP_MANIFEST_FILE);
   let text: string | null;
   try {
@@ -46,7 +49,7 @@ async function readAppAt(ref: AppRef, dir: string): Promise<AppEntry> {
     if (stat.isFile() && stat.nlink > 1) {
       return problemsRow(ref, [`${APP_MANIFEST_FILE} is hard-linked; write it as a file of its own`]);
     }
-    text = await readSafeExistingFileAsync(dir, manifestPath, "app_unsafe", "app_unreadable", APP_MANIFEST_MAX_BYTES);
+    text = await readSafeExistingFileAsync(boundary, manifestPath, "app_unsafe", "app_unreadable", APP_MANIFEST_MAX_BYTES);
   } catch (error) {
     const code = error instanceof Error ? error.message : "";
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
@@ -83,7 +86,7 @@ async function listSource(source: { projectId?: string }, roots: AppRoots): Prom
   }
   let names: string[];
   try {
-    names = (await readdir(rooted.root, { withFileTypes: true }))
+    names = (await readdir(rooted.root.real, { withFileTypes: true }))
       // A dot folder is a write in progress (`write.ts`) or the workspace's own, never an app.
       .filter((entry) => (entry.isDirectory() || entry.isSymbolicLink()) && !entry.name.startsWith("."))
       .map((entry) => entry.name)
@@ -100,7 +103,7 @@ async function listSource(source: { projectId?: string }, roots: AppRoots): Prom
     }
     try {
       const checked = await checkAppFolder(rooted.root, name);
-      rows.push(checked.ok ? await readAppAt(ref, checked.dir) : problemsRow(ref, [checked.message]));
+      rows.push(checked.ok ? await readAppAt(ref, checked.dir, checked.root.boundary) : problemsRow(ref, [checked.message]));
     } catch {
       rows.push(problemsRow(ref, ["the folder cannot be read"]));
     }
@@ -128,5 +131,5 @@ export async function getApp(ref: AppRef, roots: AppRoots = DEFAULT_APP_ROOTS): 
       ? null
       : problemsRow(ref, [resolved.message]);
   }
-  return readAppAt(ref, resolved.dir);
+  return readAppAt(ref, resolved.dir, resolved.root.boundary);
 }

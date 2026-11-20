@@ -1,5 +1,6 @@
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import { APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
 import { isAppPlace, readAppRef, readProjectId } from "./placements.js";
 import type { AppsService } from "./service.js";
 import { APP_PLACES, type AppRef } from "./types.js";
@@ -13,6 +14,9 @@ import { APP_PLACES, type AppRef } from "./types.js";
  *
  * A refusal is an answer, `{ ok: false, code, message }`, so the page can say what went wrong; only malformed
  * parameters are a request error. Every write that changes something emits `apps.changed`.
+ *
+ * A method that throws is a fault. Its error can name host paths (an `EACCES` on a workspace file), so the caller
+ * gets a fixed sentence and the code, and the log gets the one line, here where it is handled.
  */
 
 export const APPS_LIST_METHOD = "apps.list";
@@ -61,45 +65,51 @@ function projectIds(value: unknown): string[] {
   return value.map(projectId);
 }
 
-export function createAppsHandlers(params: { service: () => AppsService }): GatewayRequestHandlers {
+export function createAppsHandlers(params: { service: () => AppsService; log?: AppsLog }): GatewayRequestHandlers {
+  const log = params.log ?? appsLog();
   const handle =
-    (run: (p: Record<string, unknown>, service: AppsService) => Promise<unknown>): GatewayRequestHandlers[string] =>
+    (
+      method: string,
+      run: (p: Record<string, unknown>, service: AppsService) => Promise<unknown>,
+    ): GatewayRequestHandlers[string] =>
     async ({ params: raw, respond }) => {
       const p = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
       try {
         respond(true, await run(p, params.service()));
       } catch (error) {
-        const bad = error instanceof BadParams;
+        if (error instanceof BadParams) {
+          respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, error.message));
+          return;
+        }
+        const cause = safeErrorCode(error);
+        log.error({ evt: APPS_METHOD_FAILED_EVT, method, cause });
         respond(
           false,
           undefined,
-          errorShape(
-            bad ? ErrorCodes.INVALID_REQUEST : ErrorCodes.UNAVAILABLE,
-            error instanceof Error ? error.message : String(error),
-          ),
+          errorShape(ErrorCodes.UNAVAILABLE, `The apps service could not finish ${method} (${cause}). The runtime log has the line.`),
         );
       }
     };
 
   return {
-    [APPS_LIST_METHOD]: handle(async (p, service) => ({ apps: await service.list({ projectIds: projectIds(p.projectIds) }) })),
-    [APPS_GET_METHOD]: handle(async (p, service) => {
+    [APPS_LIST_METHOD]: handle(APPS_LIST_METHOD, async (p, service) => ({ apps: await service.list({ projectIds: projectIds(p.projectIds) }) })),
+    [APPS_GET_METHOD]: handle(APPS_GET_METHOD, async (p, service) => {
       const app = await service.get(ref(p.ref));
       return app ? { ok: true, app } : { ok: false, code: "not_found", message: "There is no such app." };
     }),
-    [APPS_PLACEMENTS_METHOD]: handle(async (_p, service) => ({ placements: await service.placements() })),
-    [APPS_ADD_METHOD]: handle((p, service) =>
+    [APPS_PLACEMENTS_METHOD]: handle(APPS_PLACEMENTS_METHOD, async (_p, service) => ({ placements: await service.placements() })),
+    [APPS_ADD_METHOD]: handle(APPS_ADD_METHOD, (p, service) =>
       service.add({ projectId: projectId(p.projectId), name: p.name, files: p.files }),
     ),
-    [APPS_COPY_METHOD]: handle((p, service) =>
+    [APPS_COPY_METHOD]: handle(APPS_COPY_METHOD, (p, service) =>
       service.copy({
         from: ref(p.from, "from"),
         projectId: projectId(p.projectId),
         ...(p.name !== undefined ? { name: p.name } : {}),
       }),
     ),
-    [APPS_REMOVE_METHOD]: handle((p, service) => service.remove({ ref: ref(p.ref), confirm: p.confirm === true })),
-    [APPS_PLACE_METHOD]: handle((p, service) => {
+    [APPS_REMOVE_METHOD]: handle(APPS_REMOVE_METHOD, (p, service) => service.remove({ ref: ref(p.ref), confirm: p.confirm === true })),
+    [APPS_PLACE_METHOD]: handle(APPS_PLACE_METHOD, (p, service) => {
       const place = p.place;
       if (!isAppPlace(place)) {
         throw new BadParams(`place must be one of ${APP_PLACES.join(", ")}`);
@@ -115,7 +125,7 @@ export function createAppsHandlers(params: { service: () => AppsService }): Gate
         ...(p.replaces !== undefined ? { replaces: ref(p.replaces, "replaces") } : {}),
       });
     }),
-    [APPS_UNPLACE_METHOD]: handle((p, service) => {
+    [APPS_UNPLACE_METHOD]: handle(APPS_UNPLACE_METHOD, (p, service) => {
       const place = p.place;
       if (place !== undefined && !isAppPlace(place)) {
         throw new BadParams(`place must be one of ${APP_PLACES.join(", ")}`);
