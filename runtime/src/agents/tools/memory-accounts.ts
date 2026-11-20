@@ -16,7 +16,9 @@
  * Migrating one of the instance's Memory Spaces to another provider is here
  * too (`copy_plan`, `copy_start`, `copy_status`, the page methods' three
  * steps), since the migration also lists accounts and connects the new space:
- * one tool for the whole of it, which the memory-migration skill drives.
+ * one tool for the whole of it, which the memory-migration skill drives. So is
+ * renaming any memory space (`update` with `title`, `memory-accounts-title.ts`),
+ * the Memories page's rename.
  */
 
 import { phraseCanBill } from "../../canon/billing-phrase.js";
@@ -34,6 +36,7 @@ import {
 import { agentHasLocalResourcePrincipal } from "../policy/local-resource-principal.js";
 import { copyPlan, copyStart, copyStatus } from "./memory-accounts-copy.js";
 import { listMembers, removeMember, setMember } from "./memory-accounts-members.js";
+import { namesTitle, renamedNote, renameSpace } from "./memory-accounts-title.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
@@ -120,6 +123,65 @@ async function addAccount(agentId: string, params: Record<string, unknown>) {
   });
 }
 
+/** The fields of `update` that change a connected memory's places or a project's setting for it. */
+const CONNECTION_FIELDS = [
+  "projects",
+  "everyProject",
+  "access",
+  "confirmGlobalWrite",
+  "project",
+  "searchMode",
+  "passOn",
+  "inheritedAccess",
+] as const;
+
+/**
+ * `update`: a connected memory's places and settings through the pages'
+ * method, and with `title`, any memory space's title through the rename's;
+ * the places are changed first, so a refused one renames nothing.
+ */
+async function update(agentId: string, params: Record<string, unknown>) {
+  const changesConnection = CONNECTION_FIELDS.some((field) => params[field] !== undefined);
+  let memory: unknown;
+  if (changesConnection || !namesTitle(params)) {
+    memory = await rpc("memory_accounts.update_connection", {
+      source: params.source,
+      ...Object.fromEntries(CONNECTION_FIELDS.map((field) => [field, params[field]])),
+    });
+  }
+  if (!namesTitle(params)) {
+    return ok(memory as Record<string, unknown>);
+  }
+  const renamed = await renameSpace(agentId, params.source, params.title);
+  if (!renamed.ok) {
+    return err(renamed.code, renamed.message);
+  }
+  return ok({
+    ...(memory ? (memory as Record<string, unknown>) : {}),
+    space: renamed.space,
+    note: renamedNote(renamed),
+  });
+}
+
+/** `connect`: with `title`, the space is called that here, as `update` with `title` sets it. */
+async function connect(agentId: string, params: Record<string, unknown>) {
+  const connected = await rpc<{ memory: { id: string } }>("memory_accounts.connect", {
+    account: params.account,
+    space: params.space,
+    projects: params.projects,
+    everyProject: params.everyProject,
+    access: params.access,
+    confirmGlobalWrite: params.confirmGlobalWrite,
+  });
+  if (typeof params.title !== "string" || !params.title.trim()) {
+    return ok(connected);
+  }
+  const renamed = await renameSpace(agentId, connected.memory.id, params.title);
+  return renamed.ok
+    ? ok({ ...connected, space: renamed.space, note: renamedNote(renamed) })
+    : ok({ ...connected, note: `Connected, but not renamed: ${renamed.message}` });
+}
+
 /** `use_automatically`: a use that can bill asks on a card; nothing changes before Allow. */
 async function useAutomatically(ctx: MemoryAccountsToolContext, agentId: string, params: Record<string, unknown>) {
   const account = requireStoredMemoryAccount(params.account);
@@ -167,31 +229,9 @@ async function run(action: Action, ctx: MemoryAccountsToolContext, agentId: stri
     case "spaces":
       return ok(await rpc("memory_accounts.spaces", { id: params.account }));
     case "connect":
-      return ok(
-        await rpc("memory_accounts.connect", {
-          account: params.account,
-          space: params.space,
-          title: params.title,
-          projects: params.projects,
-          everyProject: params.everyProject,
-          access: params.access,
-          confirmGlobalWrite: params.confirmGlobalWrite,
-        }),
-      );
+      return await connect(agentId, params);
     case "update":
-      return ok(
-        await rpc("memory_accounts.update_connection", {
-          source: params.source,
-          projects: params.projects,
-          everyProject: params.everyProject,
-          access: params.access,
-          confirmGlobalWrite: params.confirmGlobalWrite,
-          project: params.project,
-          searchMode: params.searchMode,
-          passOn: params.passOn,
-          inheritedAccess: params.inheritedAccess,
-        }),
-      );
+      return await update(agentId, params);
     case "use_automatically":
       return await useAutomatically(ctx, agentId, params);
     case "set_place":
@@ -251,9 +291,10 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
       "action=list: accounts (with place: automatic, or when-picked), the providers an account can be added for, connected memories (each with its level held, who pays, and any other source that doubles it), and connectAgain: memories kept with their places but used by nothing until they are connected again (after a full restore, or when their account went), each with its step. " +
       "action=add (provider, url: the server's or Fold's query address, credentialRef, controlUrl for Fold's writes): lists what the key reaches before keeping anything, so a wrong key keeps nothing and Fold's reason comes back. " +
       "action=spaces (account): each space with the level held, who pays, whether it is connected here, and the repository (owner, repo, branch) a Fold Community project indexes. " +
-      "action=connect (account, space: its id, projects: project ids, or everyProject: true; access: use or update where the provider takes saves or the space is a repository; title). A space already reached here another way is refused with the one step that clears it: take that step, then connect. Connecting a connectAgain memory with no projects or everyProject keeps the places it had. A Fold Community project that indexes a git repository connects as a repository space (kind repository): searched only when named in each project it joins, until update with project and searchMode: auto switches one, and saved to by its writers with the repository-memory skill. " +
+      "action=connect (account, space: its id, projects: project ids, or everyProject: true; access: use or update where the provider takes saves or the space is a repository; title: a local title, as update sets one). A space already reached here another way is refused with the one step that clears it: take that step, then connect. Connecting a connectAgain memory with no projects or everyProject keeps the places it had. A Fold Community project that indexes a git repository connects as a repository space (kind repository): searched only when named in each project it joins, until update with project and searchMode: auto switches one, and saved to by its writers with the repository-memory skill. " +
       "action=update (source, projects, everyProject, access; and with project, searchMode, passOn or inheritedAccess, that project's knowledge setting for it, the Knowledge page's search and pass-on controls). A connected memory's places and settings change only here and on the pages: context_connections refuses them. Use and update in every project needs confirmGlobalWrite: true, the operator's own ask. action=use_automatically (account, reason: one sentence): an account that can bill asks the operator on a card in this chat, showing what it is used for, how it bills and what leaves the instance, and nothing changes until Allow; never move it up any other way. " +
       "action=set_place (account, place: when-picked) moves one down, which is yours to do; say you did. action=test (account): lists what the key reaches, as Test on the Accounts page. action=disconnect (source): nothing at the provider is deleted. action=remove (account). " +
+      "RENAME any memory space, the Memories page's rename: action=update with source (its id, its ref, or one of the instance's own by slug) and title, shown here instead of its provider's title; \"\" or null goes back to the provider's (one of the instance's own takes its title from its README's first heading, cleared to its slug). A description is never set here: it stays the provider's, so to change one, edit the Fold project's description, or the repository's engram/README.md. " +
       "MEMBERS of a space its provider shares itself (Fold), by source (a connected memory) or account and space: action=members lists who holds it at what level; action=set_member (person: a 1p id, email, team or organisation: true; level: Viewer, Contributor, Editor or Admin; reason) gives or raises a level only after the operator's Allow on a card, which says who pays, and moves a level down at once; action=remove_member takes every grant away at once. Report a change you made without a card. Sharing is usually done on the space's Members tab in Fold; a person not in the organisation is invited in 1p's console first; the account's holder must be the space's Admin. " +
       "MIGRATE A MEMORY SPACE to another provider (the memory-migration skill has the steps), by space (a Memory Space's slug) and account (one that takes a copy): action=copy_plan says what would go, its size, what stays behind and why, and where it lands (a new space, the one an unfinished copy was filling, or target: one of the account's spaces), sending nothing. action=copy_start (projects or everyProject: where the new space is used, usually the original's; target; fresh: true for a new space even after an unfinished copy; reason) puts it to the operator on a card in this chat, and nothing leaves before Allow; the end, or a restart that cut it off, is reported back into this chat. A target another source already reaches here is refused before anything is sent. action=copy_status (space) follows it: sent, skipped (already there), received, refused with the provider's reason. Starting again picks up where it stopped. The new space is connected and used by itself; the original is unchanged. " +
       "A repository or documents only searched, never saved to, can stay a plain Fold source (fold_sources); one project is reached one way only. Main and owner only.",
@@ -284,7 +325,11 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
           description:
             "connect, members, set_member, remove_member: the space's id at the provider. copy_plan, copy_start, copy_status: the Memory Space's slug.",
         },
-        title: { type: "string", description: "connect: what it is called here; its own title when left out." },
+        title: {
+          type: ["string", "null"],
+          description:
+            "update, connect: a local title shown here instead of the provider's. update: \"\" or null goes back to the provider's.",
+        },
         projects: {
           type: "array",
           items: { type: "string" },
@@ -300,7 +345,7 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
         source: {
           type: "string",
           description:
-            "update, disconnect, members, set_member, remove_member: the connected memory's id (its source id is read the same).",
+            "update, disconnect, members, set_member, remove_member: the connected memory's id (its source id is read the same). update with title alone: any memory space, by its id, its ref, or one of the instance's own by slug.",
         },
         project: {
           type: "string",

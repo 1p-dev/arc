@@ -27,7 +27,6 @@ import {
   registerMemorySystem,
   resolveTrashedMemorySystemPath,
   scanForMemorySystems,
-  setMemorySystemTitle,
   updateAccessJson,
   type AccessJson,
   type MemorySystemSettings,
@@ -366,22 +365,6 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
               message: `Every-project use of the memory space could not be changed: ${err instanceof Error ? err.message : String(err)}`,
             },
       );
-    }
-  },
-
-  // --- Set title (rewrites the README H1, the single source of the title) ---
-  "memory_systems.set_title": async ({ params, respond }: any) => {
-    const p = (params ?? {}) as { slug?: string; title?: string; actor?: string };
-    if (!p.slug || typeof p.title !== "string") {
-      respond(false, { error: "slug and title are required" });
-      return;
-    }
-    try {
-      const row = setMemorySystemTitle(p.slug, p.title, p.actor || "ui");
-      emitMemorySystemsUpdated(p.slug, { action: "set_title" });
-      respond(true, { ok: true, system: row });
-    } catch (err: any) {
-      respond(false, { message: err?.message ?? "Failed to set title" });
     }
   },
 

@@ -60,6 +60,8 @@ type FromAccount = {
   provider: MemoryProviderId;
   spaceId: string;
   title: string;
+  /** Present while the title is a local one set here (`space-title.ts`), with its provider's own as last said. */
+  localTitle?: { providerTitle: string | null };
   account: string;
   held?: SpaceHeld;
   yes?: "migrated";
@@ -134,6 +136,7 @@ function connectedSpace(stored: StoredMemorySpace): ConnectedMemorySpace | null 
     provider: stored.provider,
     spaceId: stored.spaceId,
     title: stored.title ?? stored.spaceId,
+    ...(stored.titleFrom === "local" ? { localTitle: { providerTitle: stored.providerTitle } } : {}),
     account: stored.account,
     ...(stored.held ? { held: stored.held } : {}),
     ...(stored.yes ? { yes: stored.yes } : {}),

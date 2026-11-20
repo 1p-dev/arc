@@ -62,7 +62,9 @@ export type ConnectMemoryInput = {
   account: unknown;
   /** The space's id at the provider. */
   space: unknown;
-  /** What the memory is called here; the space's own title when absent. */
+  /** The space's title as its provider lists it (the pages send the listed one); when absent, the provider's
+   *  title already recorded, else what the call named the space by. A local title shown over it is
+   *  `memory-space-registry/space-title.ts`'s. */
   title?: unknown;
   /** The projects it is connected to. */
   projects?: unknown;
@@ -249,8 +251,10 @@ async function connectChecks(input: ConnectMemoryInput, account: StoredMemoryAcc
   if (everyProjectRefused) {
     throw everyProjectRefused;
   }
+  // The title a connect records is the provider's, as listed; a local title set here stays shown over it.
+  const typedProviderTitle = typed?.titleFrom === "local" ? typed.providerTitle : typed?.title;
   const title =
-    typeof input.title === "string" && input.title.trim() ? input.title.trim() : (typed?.title ?? proven.named);
+    typeof input.title === "string" && input.title.trim() ? input.title.trim() : (typedProviderTitle ?? proven.named);
   const repository = await repositoryNow(provider, account, proven, typed);
   const held = await heldNow(account, space, typed, Date.now());
   // The provider's access refuses this, not Player One's: the cap says which layer and what would change it.

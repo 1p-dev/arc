@@ -1,6 +1,7 @@
 import { connectedIndexSourceIds, connectedRowOfSource } from "../../memory-space-registry/registry.js";
 import { probeFoldProject, probeFoldSpace } from "./probe.js";
 import { createFoldSourcesService, type FoldSourcesService, type ManualFoldSourceRecord } from "./service.js";
+import { repositoryOfSourceConfig } from "./source-repository.js";
 import { foldSourceStoreInput } from "./store-input.js";
 import { optionalFoldSourceCredentialRef } from "./types.js";
 
@@ -34,6 +35,7 @@ function toRecord(source: {
   // whether the memory is live or waits to be connected again.
   const connected = connectedRowOfSource(source.id);
   const memory = connected ? { space: connected.id, account: connected.account ?? "" } : null;
+  const repository = repositoryOfSourceConfig(source.config);
   return {
     id: source.id,
     displayName: source.name,
@@ -46,6 +48,7 @@ function toRecord(source: {
     ...(source.config.backend === "fold-spaces" ? { backend: "fold-spaces" as const } : {}),
     ...(typeof source.config.controlUrl === "string" ? { controlUrl: source.config.controlUrl } : {}),
     ...(memory ? { memory } : {}),
+    ...(repository ? { repository } : {}),
     custom: source.isManual === true,
     updatedAt: source.updatedAt,
   };

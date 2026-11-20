@@ -17,6 +17,8 @@ function row(over: Partial<StoredMemorySpace>): StoredMemorySpace {
     provider: "fold-community",
     spaceId: "8f0e2c1a-7c4b-4b8e-9b0e-2f1d3c4b5a69",
     title: "Old title",
+    titleFrom: null,
+    providerTitle: null,
     account: "acc-1",
     indexSource: "manual-fold:1",
     indexMade: null,
@@ -99,7 +101,7 @@ describe("refreshing descriptions from a listing", () => {
 
   it("keeps a guide's opening read within the day rather than reading it again", async () => {
     const guide = vi.fn(async () => "Text.");
-    const fresh = row({ described: { description: "Read earlier.", from: "guide", titleFrom: "provider", at: 900 } });
+    const fresh = row({ described: { description: "Read earlier.", from: "guide", at: 900 } });
     const { value, writes } = deps([fresh], guide);
     await refreshDescriptionsFromListing(
       { provider: "fold-community", url: "https://fold.example.com", access },
@@ -161,9 +163,9 @@ describe("the MCP list refreshes only what is stale, and only where it cannot bi
       row({
         id: "b",
         account: "fresh",
-        described: { description: "d", from: "provider", titleFrom: "provider", at: now - 1 },
+        described: { description: "d", from: "provider", at: now - 1 },
       }),
-      row({ id: "c", account: "old", described: { description: "d", from: "provider", titleFrom: "provider", at: 0 } }),
+      row({ id: "c", account: "old", described: { description: "d", from: "provider", at: 0 } }),
       row({ id: "d", kind: "instance", account: null }),
     ];
     expect(staleAccounts(stored, now).toSorted()).toEqual(["never", "old"]);

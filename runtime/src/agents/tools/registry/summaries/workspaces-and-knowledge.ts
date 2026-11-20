@@ -105,7 +105,7 @@ export const WORKSPACE_AND_KNOWLEDGE_SUMMARIES: Readonly<Record<string, string>>
   fold_sources:
     "Lists and manages custom Fold sources (extra Fold projects) added for a project: create, update, delete. Not for sources derived from Memory Spaces and Workspaces, nor for a memory: that is memory_accounts.",
   memory_accounts:
-    "Main and owner only: adds a memory account (Fold, a Fold Community server) by a Vault key's reference, lists and connects its spaces, gives a fold space's members, and asks on a card to use a paying account by itself. Never takes a raw key.",
+    "Main and owner only: adds a memory account (Fold, a Fold Community server) by a Vault key's reference, connects its spaces, renames any memory space, shares fold spaces, and asks on a card to use a paying account by itself. Never takes a raw key.",
   engram_status:
     "Reads the Engram coordinator snapshot: pause and circuit state, queue counts, scheduling and per-space sleep faults. Read-only; it cannot clear cooldowns or re-enable Engram.",
   import_conversations:

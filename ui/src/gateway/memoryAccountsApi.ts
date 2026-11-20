@@ -98,6 +98,10 @@ export type ConnectedMemory = AccountFacts & {
   sourceId: string;
   ref: string;
   name: string;
+  /** `local` when its name is a title set on this instance over its provider's. */
+  titleFrom?: "local";
+  /** Its provider's own title, while a local one is shown. */
+  providerTitle?: string;
   space: string;
   account: { id: string; name: string; place: MemoryAccountPlace; stepOpen: boolean };
   provider: AddedMemoryProviderId;

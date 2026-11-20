@@ -75,7 +75,9 @@ export function ensureMemorySpacesSchema(db: DatabaseSync): void {
  * - What a space is called and what it holds, as its provider last said
  *   (Frank, 2026-11-20: descriptions decide where memories are filed, so every
  *   space has a real one): `title_from` says where the title came from
- *   (`provider`, or `local` for an override set here), `description` the text
+ *   (`provider`, or `local` for an override set here), `provider_title` the
+ *   provider's own title, kept while a local one is shown so clearing the
+ *   local one goes back to it (Frank, 2026-11-20), `description` the text
  *   a save and a search choose by, `description_from` where it came from
  *   (`provider`, `guide` or `built`, `memory-space-registry/describe.ts`), and
  *   `described_at` when it was read. A row without them reads as never
@@ -84,6 +86,7 @@ export function ensureMemorySpacesSchema(db: DatabaseSync): void {
 const ADDED_COLUMNS = [
   ["repository_json", "TEXT"],
   ["title_from", "TEXT"],
+  ["provider_title", "TEXT"],
   ["description", "TEXT"],
   ["description_from", "TEXT"],
   ["described_at", "INTEGER"],

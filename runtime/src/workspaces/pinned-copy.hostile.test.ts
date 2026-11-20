@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { copyPinnedTree } from "./pinned-copy.js";
+import { COPY_SHARED_FILE, copyPinnedTree, CopyRefusedError } from "./pinned-copy.js";
 import { pinContainedDirectorySync, type PinnedDirectory } from "./pinned-fs.js";
 
 /**
@@ -220,10 +220,72 @@ for (const [label, walk] of walks) {
       expect(fs.readFileSync(path.join(destination, "tree", "top.txt"), "utf8")).toBe("inside");
     });
 
-    it("refuses a file another name shares, and leaves nothing of the copy behind", async () => {
+    it("refuses a file another name shares by its path, and leaves nothing of the copy behind", async () => {
       fs.linkSync(path.join(outside, "auth-profiles.json"), path.join(source, "tree", "child", "hard.json"));
-      await expect(copy({ refuseSharedFiles: true })).rejects.toThrow("invalid_workspace_path");
+      const refused = await copy({ refuseSharedFiles: true }).catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(CopyRefusedError);
+      expect(refused).toMatchObject({ message: COPY_SHARED_FILE, entryPath: "tree/child/hard.json" });
       expect(fs.readdirSync(destination)).toEqual([]);
+    });
+
+    describe("a failed copy's folders on the way", () => {
+      async function copyTo(segments: string[]): Promise<unknown> {
+        const from = pin(source);
+        const into = pin(destination);
+        try {
+          await copyPinnedTree({ pin: from, name: "tree" }, { pin: into, segments }, { refuseSharedFiles: true });
+          return undefined;
+        } catch (error) {
+          return error;
+        } finally {
+          from.close();
+          into.close();
+        }
+      }
+      beforeEach(() => {
+        fs.linkSync(path.join(outside, "auth-profiles.json"), path.join(source, "tree", "child", "hard.json"));
+      });
+
+      it("are removed when the copy made them (the host.example.com case: a new destination folder left empty)", async () => {
+        expect(await copyTo(["t151-copy", "deeper", "tree"])).toBeInstanceOf(CopyRefusedError);
+        expect(fs.readdirSync(destination)).toEqual([]);
+      });
+
+      it("stay when they were there before the copy", async () => {
+        fs.mkdirSync(path.join(destination, "kept"));
+        expect(await copyTo(["kept", "made", "tree"])).toBeInstanceOf(CopyRefusedError);
+        expect(fs.readdirSync(destination)).toEqual(["kept"]);
+        expect(fs.readdirSync(path.join(destination, "kept"))).toEqual([]);
+      });
+
+      it("stay when something else put a name in one while the copy ran", async () => {
+        let added = false;
+        hook.before = (op, at) => {
+          // The walk looks at the shared file and refuses it there, after it has made `made` and `made/tree`.
+          if (!added && op === "lstat" && realOf(at) === path.join(source, "tree", "child", "hard.json")) {
+            added = true;
+            fs.writeFileSync(path.join(destination, "made", "other.txt"), "another copy's file");
+          }
+        };
+        expect(await copyTo(["made", "tree"])).toBeInstanceOf(CopyRefusedError);
+        expect(added).toBe(true);
+        expect(fs.readdirSync(path.join(destination, "made"))).toEqual(["other.txt"]);
+      });
+
+      it("stay when an agent swaps its own folder in under a name the copy made", async () => {
+        let swapped = false;
+        hook.before = (op, at) => {
+          if (!swapped && op === "lstat" && realOf(at) === path.join(source, "tree", "child", "hard.json")) {
+            swapped = true;
+            fs.renameSync(path.join(destination, "made"), path.join(destination, "made.orig"));
+            fs.mkdirSync(path.join(destination, "made"));
+          }
+        };
+        expect(await copyTo(["made", "tree"])).toBeInstanceOf(CopyRefusedError);
+        expect(swapped).toBe(true);
+        // The folder now under the name is not the one the copy made, so the cleanup leaves it.
+        expect(fs.lstatSync(path.join(destination, "made")).isDirectory()).toBe(true);
+      });
     });
 
     it("refuses to copy into itself when it meets a folder it made", async () => {

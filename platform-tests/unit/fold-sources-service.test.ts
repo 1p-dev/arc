@@ -465,6 +465,78 @@ describe("Fold Sources service", () => {
     expect(listed.items).toEqual([]);
   });
 
+  // Frank, 2026-11-20: the refusal on a source other projects use names who can
+  // make the change, and for one that indexes a git repository, that a
+  // repository space would give it a description agents see.
+  it("refuses a change to a source another project uses, naming the operator's page and the main agent", async () => {
+    const service = createFoldSourcesService(deps);
+    vi.mocked(deps.listAgentProjectIds).mockImplementation(async (agentId) =>
+      agentId === "helper" ? [PROJECT_ID] : agentId === "main" ? [PROJECT_ID, "other-project-id"] : []);
+    sources.set("shared-source", {
+      id: "shared-source",
+      displayName: "Handbook",
+      endpointUrl: "https://fold.example.com",
+      foldProjectId: FOLD_PROJECT_ID,
+      slug: "handbook",
+      custom: true,
+      updatedAt: "2026-07-16T00:00:00.000Z",
+    });
+    links.set("shared-source", new Set([PROJECT_ID, "other-project-id"]));
+    const helper = { actor: "agent", callerAgentId: "helper", requireProjectAccess: true } as const;
+
+    await expect(
+      service.update({ project: PROJECT_ID, id: "shared-source", displayName: "Renamed" }, helper),
+    ).rejects.toMatchObject({
+      code: "source_access_denied",
+      message: expect.stringContaining("tried to change the Fold Source \"Handbook\" (shared-source)"),
+    });
+    await expect(
+      service.delete({ project: PROJECT_ID, id: "shared-source", confirm: "shared-source" }, helper),
+    ).rejects.toMatchObject({
+      code: "source_access_denied",
+      message: expect.stringContaining(
+        "The operator can, on a project's Fold Sources page, or the main agent can, with fold_sources id=shared-source.",
+      ),
+    });
+    expect(sources.get("shared-source")?.displayName).toBe("Handbook");
+
+    // The main agent, in every project, is the one the step names.
+    await expect(
+      service.update(
+        { project: PROJECT_ID, id: "shared-source", displayName: "Renamed" },
+        { ...helper, callerAgentId: "main" },
+      ),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it("adds the repository space step for a shared source whose project indexes a git repository", async () => {
+    const service = createFoldSourcesService(deps);
+    vi.mocked(deps.listAgentProjectIds).mockImplementation(async (agentId) => (agentId === "helper" ? [PROJECT_ID] : []));
+    sources.set("shared-repo", {
+      id: "shared-repo",
+      displayName: "Arc",
+      endpointUrl: "https://fold.example.com",
+      foldProjectId: FOLD_PROJECT_ID,
+      slug: "arc",
+      repository: { owner: "example-org", repo: "arc", branch: "main" },
+      custom: true,
+      updatedAt: "2026-07-16T00:00:00.000Z",
+    });
+    links.set("shared-repo", new Set([PROJECT_ID, "other-project-id"]));
+
+    await expect(
+      service.delete(
+        { project: PROJECT_ID, id: "shared-repo", confirm: "shared-repo" },
+        { actor: "agent", callerAgentId: "helper", requireProjectAccess: true },
+      ),
+    ).rejects.toMatchObject({
+      code: "source_access_denied",
+      message: expect.stringContaining(
+        "It indexes the git repository example-org/arc: linked as a repository space instead, it has a description agents see.",
+      ),
+    });
+  });
+
   it("leaves a memory connected from a memory account to the operator, even with no project link to check", async () => {
     const service = createFoldSourcesService(deps);
     sources.set("account-memory", {

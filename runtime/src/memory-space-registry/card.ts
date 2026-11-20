@@ -23,6 +23,10 @@ export type MemorySpaceCard = {
   /** Its provider as people read it: "Fold", "Fold Community". */
   providerName: string;
   title: string;
+  /** `local` when the title is one set on this instance over its provider's (`space-title.ts`). */
+  titleFrom?: "local";
+  /** Its provider's own title, while a local one is shown; absent when no listing has said it yet. */
+  providerTitle?: string;
   /** The one ref it is shown by; null when it has none here (an instance with no public origin). */
   ref: string | null;
   /** What a caller names it by: its ref, else its slug (the instance's own), else its registry id. */
@@ -91,6 +95,15 @@ export function memorySpaceCard(space: MemorySpace, deps: RefDeps = DEFAULT_REF_
   }
   const host = hostOf(readStoredMemoryAccount(space.account)?.url);
   const title = displayTitle({ title: space.title, spaceId: space.spaceId, providerName: provider.name, noun, host });
+  const providerTitle = space.localTitle?.providerTitle
+    ? displayTitle({
+        title: space.localTitle.providerTitle,
+        spaceId: space.spaceId,
+        providerName: provider.name,
+        noun,
+        host,
+      })
+    : undefined;
   const described = space.described
     ? { description: space.described.description, from: space.described.from }
     : describeFrom({
@@ -102,6 +115,8 @@ export function memorySpaceCard(space: MemorySpace, deps: RefDeps = DEFAULT_REF_
     provider: space.provider,
     providerName: provider.name,
     title,
+    ...(space.localTitle ? { titleFrom: "local" as const } : {}),
+    ...(providerTitle ? { providerTitle } : {}),
     ref,
     name: ref ?? space.id,
     description: described.description,

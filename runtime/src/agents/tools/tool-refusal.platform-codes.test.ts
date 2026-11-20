@@ -242,6 +242,10 @@ describe("guard B: the producers are found by reading the tree", () => {
     // (`connectWhenCloudDriveReady`): `sync_unavailable` or
     // `temporarily_unavailable`, both registered in `tool-refusal.ts`.
     "step.reason": "workspaces/cloud-drive-connect.ts",
+    // `memory_accounts` renaming a memory space forwards `memory_spaces.set_title`'s refusal
+    // (`memory-space-registry/space-title.ts`: `invalid_argument`, `memory_space_not_found`,
+    // `memory_connect_again`, each registered), else `memory_accounts_failed`.
+    "renamed.code": "agents/tools/memory-accounts-title.ts",
   };
 
   it("resolves every code a producer passes indirectly", () => {

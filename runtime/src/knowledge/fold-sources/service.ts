@@ -1,6 +1,7 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { LEGACY_MANUAL_FOLD_ID_PREFIX } from "../../canon/memory-space-ref-legacy.js";
+import type { RepositoryFacts } from "../../memory-providers/repository-facts.js";
 import type { VaultRef } from "../../vault/types.js";
 import type { FoldProject } from "../fold-client.js";
 import type { FoldSpacesSpace } from "../fold-spaces/wire.js";
@@ -11,6 +12,7 @@ import {
   requireFoldSpaceCredential,
   type FoldSourceBackend,
 } from "./fold-space.js";
+import { sharedSourceRefusal, type SharedSourceAttempt } from "./shared-source-refusal.js";
 import {
   FOLD_PROJECT_UUID_RE,
   FoldSourcesError,
@@ -47,11 +49,13 @@ export type ManualFoldSourceRecord = {
    *  account, live or waiting to be connected again: that space's registry id
    *  and the account (empty when the account is gone). */
   memory?: { space: string; account: string };
+  /** The git repository its Fold project indexes, as Fold last listed it; only for a refusal's step. */
+  repository?: RepositoryFacts;
   custom: boolean;
   updatedAt: string;
 };
 
-export type ManualFoldSourceWrite = Omit<ManualFoldSourceRecord, "custom" | "updatedAt">;
+export type ManualFoldSourceWrite = Omit<ManualFoldSourceRecord, "custom" | "updatedAt" | "repository">;
 
 export type ManualFoldSourcePageRequest = {
   query: string;
@@ -370,18 +374,19 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     return project;
   }
 
-  async function requireSourceAccess(sourceId: string, context: FoldSourcesCallContext): Promise<string[]> {
-    const projectIds = await deps.listSourceProjectIds(sourceId);
+  async function requireSourceAccess(
+    source: ManualFoldSourceRecord,
+    context: FoldSourcesCallContext,
+    attempted: SharedSourceAttempt,
+  ): Promise<string[]> {
+    const projectIds = await deps.listSourceProjectIds(source.id);
     if (!context.requireProjectAccess) {
       return projectIds;
     }
     const caller = context.callerAgentId?.trim();
     const allowed = caller ? new Set(await deps.listAgentProjectIds(caller)) : new Set<string>();
     if (projectIds.some((projectId) => !allowed.has(projectId))) {
-      throw new FoldSourcesError(
-        "source_access_denied",
-        "This Fold Source is also used by a project this agent cannot manage.",
-      );
+      throw sharedSourceRefusal(source, attempted);
     }
     return projectIds;
   }
@@ -575,7 +580,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       // identity into a custom source. Resource-owned identities stay locked.
       requireNotAccountMemory(existing, context);
       await requireStandaloneSource(existing);
-      await requireSourceAccess(existing.id, context);
+      await requireSourceAccess(existing, context, "change");
     }
     const previousCredentialRef = existing?.credentialRef;
     const credentialRef = incomingCredentialRef ?? previousCredentialRef;
@@ -661,7 +666,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
     requireNotAccountMemory(current, context);
     await requireCustomStandaloneSource(current);
-    await requireSourceAccess(id, context);
+    await requireSourceAccess(current, context, "change");
     const backend = current.backend ?? "fold";
     if (input.backend !== undefined && cleanFoldSourceBackend(input.backend) !== backend) {
       throw new FoldSourcesError(
@@ -763,7 +768,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
     requireNotAccountMemory(source, context);
     await requireCustomStandaloneSource(source);
-    const projectIds = await requireSourceAccess(id, context);
+    const projectIds = await requireSourceAccess(source, context, "remove");
     if (input.confirm !== id) {
       throw new FoldSourcesError("delete_confirmation_required", "Confirm deletion with the exact Fold Source id.");
     }

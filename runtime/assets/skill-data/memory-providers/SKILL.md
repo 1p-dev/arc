@@ -26,11 +26,11 @@ A memory provider is a service that keeps memory and searches it. Every search i
 
 When the operator asks you to add Fold or a Fold server, do it with `memory_accounts`, which calls the same runtime methods as the Accounts page, rather than sending them there.
 
-1. **The key.** Ask for it with a secret field in a form card (`user_prompt`) and use the reference within half an hour; never ask for it in the chat. A raw key, or a Vault item not typed for this account, is refused, since adding sends the key to the address you name. The Accounts page's Add an account does the same, if the operator would rather.
+1. **The key.** Ask for it with a secret field in a form card (`user_prompt`) and use the reference within half an hour; never ask for it in the chat. A raw key, or a Vault item not typed for this account, is refused, since adding sends the key to the address you name.
 2. **Add.** `memory_accounts action=add` with the provider, the address (Fold's query address, or the server's) and `credentialRef`; for Fold also its control address. A wrong key keeps nothing; report the provider's reason as given. Only `fold_space_token_refused` or `fold_space_not_permitted` needs a new key: on `fold_unavailable` or `fold_space_busy`, try once more in a minute with the same `credentialRef`.
 3. **What it reaches.** The answer lists each space: its name, the level the key holds (Viewer, Contributor, Editor, Admin), who pays for it (`payer: you` is the operator's organisation; no payer means Fold did not say), the `repository` a Fold Community project indexes, and `connectedHere` when something here already reaches it. Tell the operator what is there; do not connect everything by default.
-4. **Connect** the spaces the operator names, to projects (their ids) or to every project, as `use` or `update` (update only for a repository space or where the provider takes saves and says the level is Contributor or above; in every project it also needs `confirmGlobalWrite: true`, passed only when the operator asked for it, since every agent can then save to it). Then `test` lists what the key reaches, the same test as on the Accounts page.
-5. **The billing choice.** A paying account (Fold) starts as **only when you pick it**. When the operator wants it used without naming it, `action=use_automatically` with one sentence of why puts a card in this chat (what it is used for, how it bills, what leaves the instance); nothing changes until Allow, and you are told the answer. Never move an account up any other way. Moving one down (`set_place place=when-picked`), disconnecting or removing is yours to do; say that you did.
+4. **Connect** the spaces the operator names, to projects (their ids) or to every project, as `use` or `update` (update only for a repository space or where the provider takes saves and says the level is Contributor or above; in every project it also needs `confirmGlobalWrite: true`, passed only when the operator asked for it, since every agent can then save to it). Then `test` lists what the key reaches.
+5. **The billing choice.** A paying account (Fold) starts as **only when you pick it**. When the operator wants it used without naming it, `action=use_automatically` with one sentence of why puts a card in this chat (what it is used for, how it bills, what leaves the instance); nothing changes until Allow. Never move an account up any other way. Moving one down (`set_place place=when-picked`), disconnecting or removing is yours to do; say that you did.
 
 `memory_accounts` is the main agent's and the operator's own: a sandboxed agent is refused. A repository or documents only searched, never saved to, can stay a plain Fold source (`fold_sources`).
 
@@ -67,11 +67,11 @@ A space on this instance is not switched to shared: a space that should be share
 Memory accounts are the **Memory** group of the Accounts page (`/admin/accounts`), added there or with **Add a memory provider** on the Memories page. Each has one use, **Memory**, and one switch:
 
 - **Used automatically:** its memories are searched in every search of the projects they are connected to, and offered for saves.
-- **Only when you pick it:** a search or a save reaches them only when it names them. A paying account starts here: the operator's choice about money, never yours to raise.
+- **Only when you pick it:** a search or a save reaches them only when it names them. A paying account starts here, the operator's choice about money.
 
-The account's switch is the main control. A connected memory's `use` says what holds: `account` (the switch), `when-picked` (it waits for a call to name it), `migrated` (a space the operator migrated to Fold, whose card was its yes) or `paid-by-other` (someone else pays; Fold does not yet say this for a space shared with the operator).
+The account's switch is the main control. A connected memory's `use` says what holds: `account` (the switch), `when-picked` (it waits for a call to name it), `migrated` (a space the operator migrated to Fold, whose card was its yes) or `paid-by-other` (someone else pays).
 
-Removing an account disconnects its memories here. Nothing at the provider is deleted, and the key stays in the Vault. **Test** on an account lists what its key reaches, or the provider's refusal ("Fold refused the token ..."): the first thing to try when a connected memory stops answering.
+Removing an account disconnects its memories here. Nothing at the provider is deleted, and the key stays in the Vault. **Test** on an account lists what its key reaches, or the provider's refusal: try it first when a connected memory stops answering.
 
 **Connect again.** A full backup carries a connected memory's account and places, not its index record. Restored, or with its account gone, it keeps its places and is used by nothing (`connectAgain` in `action=list`, with its step). `action=connect` with its account and space and no projects brings it back with those places (a gone account is added again first). `action=disconnect` with its id removes it.
 
@@ -79,11 +79,13 @@ Removing an account disconnects its memories here. Nothing at the provider is de
 
 A connected memory is a memory space like the instance's own, with one registry id (`id` on its card and in `context_connections` inspect). On the Memories page it sits in the one list with its kind ("Fold", "Fold Community"); its card says where it is kept, the level held, who pays, why it is used and what leaves the instance. On a project's Knowledge page it is a Memory Space row, never a Fold source.
 
+**Its title** is its provider's unless one is set here: `action=update` with `source` and `title` renames any memory space (the instance's own by slug: its README's first heading), as its card's rename does; `""` or null goes back.
+
 Its places are memory links. **Only the operator (Memories and Knowledge pages) and you, through `memory_accounts`, change them**, so what an account reaches stays with its holder: `context_connections` refuses other agents (`connected_memory_owner_only`). `action=update` (its id or source id) changes its projects, every project and access, and, with `project`, that project's `searchMode` (`named`: only when named), `passOn` and `inheritedAccess`. Its Fold source is its provider's record: `fold_sources` and a `source_ids` edge cannot change it.
 
 ## Searching
 
-`context_search` searches connected memories with the Memory Spaces, under the same project rules. Each goes by its ref, which its card, its hits and every line show: `fold-space:<id>`, or `fold-community://<host>/<id>` (`fold:<slug>` and its source id still work as input). A memory on an "only when you pick it" account is listed as not searched, by its ref: name it in `sources` when the operator or your brief asks. What `sources` names comes first; the rest fill what is left. Fold cannot bound a search by date, so a dated search lists fold spaces as not searched. A space's description is its provider's, else its guide's opening, else a line built here, refreshed whenever its account's spaces are listed.
+`context_search` searches connected memories with the Memory Spaces, under the same project rules. Each goes by its ref, which its card and hits show: `fold-space:<id>`, or `fold-community://<host>/<id>` (`fold:<slug>` and its source id still work as input). A memory on an "only when you pick it" account is listed as not searched, by its ref: name it in `sources` when the operator or your brief asks. What `sources` names comes first; the rest fill what is left. Fold cannot bound a search by date, so a dated search lists fold spaces as not searched. A space's description is its provider's, else its guide's opening, else a line built here, refreshed whenever its account's spaces are listed. Arc keeps no description of its own: to change one, edit the Fold project's description or the repository's `engram/README.md`.
 
 ## What leaves the instance
 

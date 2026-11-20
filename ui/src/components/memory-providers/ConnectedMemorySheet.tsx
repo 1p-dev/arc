@@ -35,6 +35,7 @@ import {
 } from "@/lib/memory-providers";
 import { toast } from "sonner";
 import { SpaceKindChip } from "./SpaceKindChip";
+import { SpaceTitleEditor } from "./SpaceTitleEditor";
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -49,7 +50,8 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  * A memory connected from an account, opened from the Memories page's list: where it is kept and what leaves
  * the instance, the level this instance holds on it and who pays, whether agents use or update it, why it is
  * used by itself or waits for a pick, the projects it is used in and any other way into the same space, with
- * **Where it is used** and **Disconnect**. Every line is the runtime's view of it (`memory_accounts.list`).
+ * **Where it is used** and **Disconnect**, and a rename on its title (a local title over its provider's, which an
+ * empty one goes back to). Every line is the runtime's view of it (`memory_accounts.list`).
  * The space's page and Members tab in the provider's own web app are left out until the runtime gives their
  * address: none is built here.
  */
@@ -98,7 +100,18 @@ export function ConnectedMemorySheet({
         {memory ? (
           <>
             <SheetHeader className="space-y-1.5 pr-8 text-left">
-              <SheetTitle className="[overflow-wrap:anywhere]">{memory.name}</SheetTitle>
+              <SpaceTitleEditor
+                space={memory.id}
+                title={memory.name}
+                clearsTo={memory.providerTitle ?? memory.name}
+                onRenamed={onChanged}
+                heading={<SheetTitle className="[overflow-wrap:anywhere]">{memory.name}</SheetTitle>}
+              />
+              {memory.titleFrom === "local" && memory.providerTitle ? (
+                <p className="text-xs text-muted-foreground" data-provider-title>
+                  Called {memory.providerTitle} at {memory.providerName}
+                </p>
+              ) : null}
               <SheetDescription asChild>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                   <SpaceKindChip kind={memoryKindLabel(memory)} />
