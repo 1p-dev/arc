@@ -15,7 +15,12 @@ import type { VaultAction } from "./types.js";
 export type FlowWebhookFacts = {
   /** The project the webhook asks the Vault in; undefined when its workspace belongs to more than one. */
   projectId: string | undefined;
-  /** The items the trigger's `signingSecretRef` names: one, unless the flow declares the trigger twice. */
+  /**
+   * The items the trigger's `signingSecretRef` names: one, unless the flow
+   * declares the trigger twice. As the flow wrote them, or as the Vault holds
+   * them now: the Vault service resolves each through the redirects a merge of
+   * duplicate items leaves before comparing.
+   */
   signingItemIds: readonly string[];
 };
 
@@ -34,8 +39,12 @@ export type FlowWebhookGrantCheck = { ok: true } | { ok: false; reason: FlowWebh
 
 /**
  * A webhook may be granted `use` of the one item its trigger verifies with, in
- * the project it asks in, and nothing else. Without the item check an agent
- * could declare a throwaway signed trigger and ask for any item it knows.
+ * the project it asks in, and nothing else. The item check ties the grant to the
+ * secret the trigger itself declares, so the ingress and the grant agree on one
+ * item. It does not stop an agent naming an item: the agent writes the flow, so
+ * it can declare `signingSecretRef` as any item id it knows and pass this check.
+ * The operator's approval on the card, which names the item, is what decides
+ * whether that webhook gets it.
  */
 export function checkFlowWebhookGrant(input: {
   facts: FlowWebhookFacts | null;

@@ -66,6 +66,14 @@ describe("vault service: a flow webhook's grant", () => {
       reason: "verify signed PR events",
     });
 
+  const create = async (title: string) =>
+    (
+      await service.createItem(main, {
+        metadata: { kind: "api-key", title, tags: [], aliases: [] },
+        material: Buffer.from(`material-of-${title}`),
+      })
+    ).id;
+
   const webhookGrants = (itemId: string) =>
     store.listGrants(itemId).filter((grant) => grant.principalType === "integration");
 
@@ -86,13 +94,6 @@ describe("vault service: a flow webhook's grant", () => {
     };
     service = newService();
     await service.initialize();
-    const create = async (title: string) =>
-      (
-        await service.createItem(main, {
-          metadata: { kind: "api-key", title, tags: [], aliases: [] },
-          material: Buffer.from(`material-of-${title}`),
-        })
-      ).id;
     signingItem = await create("GitHub PR webhook secret");
     providerKey = await create("Provider key");
     facts = { projectId, signingItemIds: [signingItem] };
@@ -165,6 +166,40 @@ describe("vault service: a flow webhook's grant", () => {
     // A denial needs no check: the operator can always say no.
     await expect(service.decideAccessRequest(operator, requestId, { decision: "deny" })).resolves.toMatchObject({
       status: "denied",
+    });
+  });
+
+  describe("when the signing item was merged into another", () => {
+    // A merge of duplicate items retires one id as a redirect to the survivor,
+    // which is what the ingress and every request follow. A flow written before
+    // the merge still names the retired id, and its deliveries still verify.
+    let retired: string;
+
+    beforeEach(async () => {
+      retired = await create("Duplicate GitHub PR webhook secret");
+      expect(store.mergeItemInto(retired, signingItem)).toBe(true);
+      facts = { projectId, signingItemIds: [retired] };
+    });
+
+    it("grants the survivor to a flow that still names the retired id", async () => {
+      const requested = await ask(signingItem);
+      expect(requested.status).toBe("pending");
+      const requestId = requested.status === "pending" ? requested.request.id : "";
+      await expect(service.decideAccessRequest(operator, requestId, { decision: "approve" })).resolves.toMatchObject({
+        status: "approved",
+      });
+      expect(webhookGrants(signingItem)).toEqual([
+        expect.objectContaining({ principalId, projectId, effect: "allow", actions: ["use"] }),
+      ]);
+    });
+
+    it("grants it too when the agent asks by the retired id", async () => {
+      await expect(ask(retired)).resolves.toMatchObject({ status: "pending" });
+    });
+
+    it("still refuses an item the merge did not touch", async () => {
+      await expect(ask(providerKey)).rejects.toMatchObject({ reason: "flow_webhook_item_mismatch" });
+      expect(store.listAccessRequests({ itemId: providerKey })).toEqual([]);
     });
   });
 

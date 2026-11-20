@@ -4,7 +4,12 @@ import {
   notifyVaultApprovalResolved,
   type VaultApprovalEntryEmitters,
 } from "./approval-entries.js";
-import { checkFlowWebhookGrant, type FlowWebhookLookup, registeredFlowWebhookLookup } from "./flow-webhook-grant.js";
+import {
+  checkFlowWebhookGrant,
+  type FlowWebhookFacts,
+  type FlowWebhookLookup,
+  registeredFlowWebhookLookup,
+} from "./flow-webhook-grant.js";
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
@@ -464,6 +469,24 @@ export class VaultService {
   }
 
   /**
+   * The trigger's signing items under the ids the Vault holds them by now. A
+   * flow names its item by the id it was written with, and a merge of duplicate
+   * items leaves that id as a redirect to the survivor, which is what `getItem`
+   * (and so the ingress and the item a request is raised on) follows. The store
+   * owns that rule, so an id it cannot resolve stays as written and matches
+   * nothing.
+   */
+  #withCurrentItemIds(facts: FlowWebhookFacts | null): FlowWebhookFacts | null {
+    if (!facts) {
+      return facts;
+    }
+    return {
+      ...facts,
+      signingItemIds: facts.signingItemIds.map((id) => this.#store.resolveItemId(id) ?? id),
+    };
+  }
+
+  /**
    * Refuse a request for a flow webhook's grant unless the webhook exists, is
    * signed with exactly this item, and asks in the target's project, for `use`
    * alone. Run when the request is raised and again on approval, since the flow
@@ -484,7 +507,7 @@ export class VaultService {
       this.#deny(context, action, item.id, "flow_webhook_lookup_unavailable");
     }
     const check = checkFlowWebhookGrant({
-      facts: await lookup(principal),
+      facts: this.#withCurrentItemIds(await lookup(principal)),
       itemId: item.id,
       projectId: request.target.projectId,
       effect: request.effect,
