@@ -110,6 +110,25 @@ The operator's word to every session that writes code in this arc.
 
 When the arc uses a harness (`coding-setup.md` lists the ready ones), add a `## How we write code` section below that: the "Before you start" checklist and the rules of `coding-best-practices` (`skills_load` it), with its `context_search` tick rewritten as how a harness reaches the arc's Fold sources. Add it when a harness is first set up, too. *Why: a harness cannot load a skill, so this file is the only way the house rules reach it. It is the one long part of a file every coder carries, and a coding worker carries the skill already, so an arc without a harness leaves it out.* Where the operator has coding rules of their own, theirs go there instead.
 
+With a harness, add a `## Running a bigger change` section too, for the change it leads with a team of its own. *Why: a harness runs its own team inside its area, which nobody here directs, and this is how a coordinator of coding lanes does it well; a coding worker, one session on one piece, leaves it out.*
+
+```
+## Running a bigger change
+
+For a change bigger than one sitting, where you lead a team of your own:
+
+- Understand before deciding: search the repository and its memory from a few angles, read only what the results point to, and map what exists, its duplication and its gaps, before you plan.
+- Settle first what two pieces of work both depend on, such as a shared type, an interface or a file layout, before either starts. Choices inside one piece are its owner's.
+- Write the plan where the repository keeps its plans, and have a helper that did not write it check the facts it rests on.
+- Split by area, the piece everything else builds on first. Independent pieces run in parallel, and one that cannot be split stays whole. Err large: every split costs a brief and a merge.
+- Each helper gets its own worktree, changes only its own files and does not merge; you put the branches together.
+- Brief each helper completely: the goal, the facts already known with exact locations, the scope and what is out of it, the rules, the exact checks, and what to report.
+- Give a running helper no new instructions; they go into the next helper's brief, since in several harnesses a message to a running helper starts a second copy of it.
+- Risky work gets a review by a helper that did not build it and tries to break it, then a fix, then the checks again.
+- Docs and instructions change in the same commit as the behavior they describe.
+- Before you run anything heavy, check whether another run has already done it.
+```
+
 ## Checklists
 
 Starting a coder

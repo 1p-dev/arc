@@ -536,6 +536,27 @@ describe("arc skill routes", () => {
     });
   });
 
+  describe("orchestration habits", () => {
+    // Frank, 2026-11-20: from a coordinator's way of running coding lanes, the parts that fit Arc.
+    it("settles shared dependencies first, researches from several angles, checks a plan's facts, and gives a harness the coordinator's habits", () => {
+      pins(
+        "skill-data/arc-manager",
+        "**Settle what two parts both depend on before either starts,**",
+      );
+      pins(
+        "skill-data/arc-common",
+        "from a few angles and not one query: your memory, your brief's spaces, the code and its links, and whether someone has done it already",
+      );
+      pins("skill-data/arc-planner", "- [ ] The facts the plan rests on checked by a helper that did not write it");
+      pins(
+        "skill-data/arc-coding",
+        "With a harness, add a `## Running a bigger change` section too",
+        "- Give a running helper no new instructions; they go into the next helper's brief",
+        "- Each helper gets its own worktree, changes only its own files and does not merge; you put the branches together.",
+      );
+    });
+  });
+
   describe("task size", () => {
     // Frank, 2026-11-20: too much orchestration slows capable models down; give workers good-sized
     // chunks, and send a follow-up to the worker that already holds the context.
