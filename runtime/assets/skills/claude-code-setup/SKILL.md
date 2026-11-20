@@ -159,7 +159,7 @@ Everything above is for this machine. On a server in `machines` (`machines-ssh`)
 ```
 
 - **The model** is a plain Anthropic id from the endpoint's own list (the ids `GET /proxy/anthropic/v1/models` names): the catalogue's coding pick for real work, the smallest for a quick check.
-- **Add `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`** beside the token: it keeps the token out of the commands its tools run, and needs bubblewrap (`command -v bwrap`). No bwrap, or Claude Code refuses to start ("bubblewrap is required…"): do not run it on a seat key, since without the scrub its Bash tool sees the key.
+- **Add `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`** beside the token: it keeps the token from its tools' commands, and needs bubblewrap (`command -v bwrap`). No bwrap, or Claude Code refuses to start ("bubblewrap is required…"): do not run it on a seat key, since without the scrub its Bash tool sees the key.
 - **When it is done,** give the seat back (`lock` release): the key stops at once. Ending the command ends Claude Code on the server, at once on a clean close, after a network break once the server notices (`machines-ssh`).
 
 ## On a paired computer
@@ -172,8 +172,8 @@ On one of the operator's own computers paired through Sidekick, Claude Code sign
   - `ANTHROPIC_MODEL`: a plain Anthropic id the endpoint lists (`GET <publicEndpoints.anthropic>/v1/models` with the key as a bearer token).
   - `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL`: the listed id of each family, or the main model for a family the list does not have. *Why: Claude Code picks these for subagents, and its defaults are ids the endpoint does not serve.*
 - **Run it** in a folder for the task, stdin closed (`machines-sidekick`): `claude -p "<the task>" --setting-sources project --permission-mode acceptEdits`, the prompt straight after `-p` as above. *Why `--setting-sources project`: an `env` block in the person's `~/.claude/settings.json` outranks the process environment and would send the run to their own endpoint and account.*
-- **The scrub** needs bubblewrap: no `bwrap`, no Claude Code on a seat key. On Windows the scrub and the deny below are unproven. It forces `acceptEdits` to default: name every tool needed on `--allowedTools`.
-- **Its Player One MCP:** add `mcp.claudeCode` as it is. Only that server loads (`--strict-mcp-config`): the repo's own `.mcp.json` servers do not. The key is in `P1_SEAT_MCP`, hidden from Bash, but hooks, `apiKeyHelper` and repo scripts a hook runs DO see it: only the operator's own repositories.
+- **The scrub** needs bubblewrap: no `bwrap`, no Claude Code on a seat key. On Windows it and the deny are unproven. It forces `acceptEdits` to default: name every tool needed on `--allowedTools`.
+- **Its Player One MCP:** add `mcp.claudeCode` as it is. Only that server loads, not the repo's `.mcp.json` ones. Bash never sees the key, but hooks, `apiKeyHelper` and repo scripts a hook runs DO: only the operator's own repositories. First turn: stream-json must show player-one `connected`; `failed`: stop and report.
 
 ## After setup
 
