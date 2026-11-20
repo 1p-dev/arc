@@ -42,7 +42,8 @@ export type ArcTree = {
   truncated: boolean;
 };
 
-function divisionRowOf(row: SessionTeamRow): DivisionRow {
+/** A team tree row as the divisions read it. */
+export function divisionRowOf(row: SessionTeamRow): DivisionRow {
   return {
     key: row.key,
     parentKey: row.parentKey ?? null,

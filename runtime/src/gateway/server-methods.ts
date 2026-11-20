@@ -224,7 +224,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   // The operator's go-ahead for an arc (sessions/arc-approval.ts): given only from their own connection.
   ...createArcApprovalHandlers(),
   ...createArcMoveHandlers(),
-  // A live arc for the operator's pages (arc-live/rpc.ts): its tree, read only.
+  // A live arc for the operator's pages (arc-live/rpc.ts): its tree and what waits in it, read only.
   ...createArcLiveHandlers(),
   ...chatHistoryPageHandlers,
   ...inboxHandlers,

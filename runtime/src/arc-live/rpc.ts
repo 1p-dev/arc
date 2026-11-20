@@ -1,8 +1,9 @@
 /**
  * The live arc's gateway methods, for a page that shows an arc as it runs
  * (Pulse): `arc.tree`, the arc's whole tree with its divisions and each
- * session's latest journal entry. Paged journal reads are `journal.query`, and
- * changes arrive as `arc.changed` (`events.ts`).
+ * session's latest journal entry, and `arc.waiting`, what waits in it
+ * (`waiting.ts`). Paged journal reads are `journal.query`, and changes arrive
+ * as `arc.changed` (`events.ts`).
  *
  * READ scope, and the operator's own connection only (`isOperatorCaller`): an
  * agent's tool, a plugin or a harness is refused `operator_only`, so these
@@ -18,16 +19,21 @@ import { invalidRequest, readRequestParams, readSessionKeyParam } from "../gatew
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { defaultArcLiveDeps, type ArcLiveDeps } from "./deps.js";
 import { RECORD_KEEPER_SKILL } from "./divisions.js";
-import { readLatestEntries } from "./journal-reads.js";
+import { readLatestEntries, readWaitingEntries } from "./journal-reads.js";
 import { buildArcTree } from "./tree.js";
+import { buildWaitingItems } from "./waiting.js";
 
-export const ARC_LIVE_METHODS = { tree: "arc.tree" } as const;
+export const ARC_LIVE_METHODS = { tree: "arc.tree", waiting: "arc.waiting" } as const;
 
 /** Rows `arc.tree` answers when the caller names no limit, and the most it ever answers. */
 export const ARC_TREE_DEFAULT_LIMIT = 300;
 export const ARC_TREE_MAX_LIMIT = 1_000;
+/** Items `arc.waiting` answers when the caller names no limit, and the most it ever answers. */
+export const ARC_WAITING_DEFAULT_LIMIT = 50;
+export const ARC_WAITING_MAX_LIMIT = 200;
 
 const TREE_PARAMS: ReadonlySet<string> = new Set(["sessionKey", "limit"]);
+const WAITING_PARAMS: ReadonlySet<string> = new Set(["sessionKey", "limit"]);
 
 type Handler = GatewayRequestHandlers[string];
 type Respond = Parameters<Handler>[0]["respond"];
@@ -106,6 +112,40 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
       },
       ARC_LIVE_METHODS.tree,
       TREE_PARAMS,
+    ),
+
+    [ARC_LIVE_METHODS.waiting]: operatorRead(
+      ({ sessionKey, params, respond }) => {
+        const limit = readLimit(
+          params.limit,
+          ARC_WAITING_DEFAULT_LIMIT,
+          ARC_WAITING_MAX_LIMIT,
+          ARC_LIVE_METHODS.waiting,
+        );
+        if (!limit.ok) {
+          return invalidRequest(respond, limit.message);
+        }
+        const live = deps();
+        // Every session the tree answers, so a wait deep in the arc is not missed.
+        const tree = live.readTree(sessionKey, ARC_TREE_MAX_LIMIT);
+        if (tree.rows.length === 0) {
+          return unknownSession(respond);
+        }
+        const waiting = readWaitingEntries(
+          live.journalDb(),
+          tree.rows.map((row) => row.key),
+          limit.value,
+        );
+        respond(true, {
+          ok: true,
+          rootKey: tree.rootKey,
+          items: buildWaitingItems({ rows: tree.rows, entries: waiting.items }),
+          // The tree or the list was cut: some of what waits may not be here.
+          truncated: tree.truncated || waiting.truncated,
+        });
+      },
+      ARC_LIVE_METHODS.waiting,
+      WAITING_PARAMS,
     ),
   };
 }
