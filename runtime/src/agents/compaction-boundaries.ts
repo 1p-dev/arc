@@ -3,7 +3,19 @@ import { DEFAULT_COMPACTION_SUMMARY_TOKENS } from "../config/compaction-settings
 import type { PlayerOneConfig } from "../config/config.js";
 import { CHARS_PER_TOKEN_ESTIMATE } from "./pi-embedded-runner/tool-result-char-estimator.js";
 
-export const COMPACTION_WARNING_LEAD_TOKENS = 5_000;
+/**
+ * The pre-compaction warning comes max(3% of the compaction point, min(10,000
+ * tokens, 10% of the point)) before it (operator, 2026-11-20: "the compaction
+ * should fire 10k tokens minimum before, or 3% - so there's always tokens to do
+ * something"). The agent always gets room for a few steps to leave its work in
+ * a resumable state, and the floor never takes more than a tenth of a small
+ * window. A fixed 5,000 tokens was 0.5% of a 1,000,000-token point, so one tool
+ * batch passed the warning and the trigger together and the warning was
+ * dropped.
+ */
+export const COMPACTION_WARNING_LEAD_RATIO = 0.03;
+export const COMPACTION_WARNING_MIN_LEAD_TOKENS = 10_000;
+export const COMPACTION_WARNING_MIN_LEAD_MAX_RATIO = 0.1;
 export const WARNING_REARM_WINDOW_RATIO = 0.05;
 export const COMPACTOR_HEADROOM_TOKENS = 1_000;
 export const MINIMUM_REPLY_HEADROOM_TOKENS = 1_000;
@@ -250,7 +262,13 @@ export function resolveCompactionBoundaries(params: ResolveCompactionBoundariesP
   const warningTargetTokens = automaticCompactionEnabled // secret-scan-ok -- boolean policy
     ? compactionTriggerTokens
     : contextWindowTokens;
-  const warningBoundaryTokens = Math.max(0, warningTargetTokens - COMPACTION_WARNING_LEAD_TOKENS);
+  // The share rounds up, so the warning is never less than the ratio before its target.
+  const warningLeadShareTokens = Math.ceil(warningTargetTokens * COMPACTION_WARNING_LEAD_RATIO); // secret-scan-ok -- token count
+  const warningLeadFloorTokens = Math.min(
+    COMPACTION_WARNING_MIN_LEAD_TOKENS,
+    Math.floor(warningTargetTokens * COMPACTION_WARNING_MIN_LEAD_MAX_RATIO),
+  ); // secret-scan-ok -- token count
+  const warningBoundaryTokens = warningTargetTokens - Math.max(warningLeadShareTokens, warningLeadFloorTokens); // secret-scan-ok -- token count
 
   const reasons = [
     configuredContextWindowTokens
@@ -289,9 +307,7 @@ export function resolveCompactionBoundaries(params: ResolveCompactionBoundariesP
       ? ["compaction_viability:latest_safe_cap_applied"]
       : []),
     ...(impossibleFitReason ? ["compaction_viability:base_prompt_exceeds_model_window"] : []),
-    automaticCompactionEnabled
-      ? "warning:fixed_trigger_lead"
-      : "warning:fixed_physical_window_lead_auto_compaction_disabled",
+    automaticCompactionEnabled ? "warning:trigger_lead" : "warning:physical_window_lead_auto_compaction_disabled",
   ];
 
   return {

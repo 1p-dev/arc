@@ -77,6 +77,11 @@ function summaryFigures(stored: Stored) {
   return { requestedTokens: requested, targetTokens: target, replyRoomTokens: replyRoom, cappedByOutputLimit: requested > cap }; // secret-scan-ok -- token count
 }
 
+/** Where the runtime puts the pre-compaction warning: the larger of 3% of the point and the smaller of 10,000 tokens and a tenth of it, before the point. */
+function warningLeadTokens(point: number) {
+  return Math.max(Math.ceil(point * 0.03), Math.min(10_000, Math.floor(point * 0.1)));
+}
+
 function onModel(stored: Stored) {
   const setting = stored.trigger ?? DEFAULTS.trigger;
   const summary = summaryFigures(stored);
@@ -84,6 +89,7 @@ function onModel(stored: Stored) {
   const requested = setting === "full" ? undefined : BASE + Math.round(((WINDOW - BASE) * setting.percent) / 100);
   const raised = requested !== undefined && requested < floor;
   const idle = stored.idle?.percent ?? DEFAULTS.idle.percent;
+  const effectiveTokens = setting === "full" ? WINDOW : Math.max(requested ?? 0, floor);
   return {
     provider: "anthropic",
     model: "claude-sonnet-5-5",
@@ -93,9 +99,9 @@ function onModel(stored: Stored) {
     basePromptMeasured: true,
     trigger: {
       ...(requested === undefined ? {} : { requestedTokens: requested }),
-      effectiveTokens: setting === "full" ? WINDOW : Math.max(requested ?? 0, floor),
+      effectiveTokens,
       ...(raised ? { clamp: "raised_to_floor", floorTokens: floor } : {}),
-      warningTokens: WINDOW - 5_000,
+      warningTokens: effectiveTokens - warningLeadTokens(effectiveTokens), // secret-scan-ok -- token count
       reasons: ["fixture"],
     },
     summary,

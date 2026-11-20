@@ -208,6 +208,38 @@ describe("urlSafeFoldPath", () => {
     expect(urlSafeFoldPath("a/b.md\u007f")).toBeNull();
   });
 
+  it("refuses a C1 control, a bidi control, a character that draws as nothing or a line separator", () => {
+    for (const hostile of [
+      "a/b\u0085.md",
+      "a/\u009b31m.md",
+      "a/inv\u202eexe.md",
+      "a/b\u2067c.md",
+      "a/b\u200b.md",
+      "a/b\u2060.md",
+      "a/\ufeffb.md",
+      "a/b\u2028c.md",
+      "a/b\u{e0041}.md",
+    ]) {
+      expect(urlSafeFoldPath(hostile), JSON.stringify(hostile)).toBeNull();
+      expect(spanLocationOf(foldOnly("docs", hostile, ":1-2")), JSON.stringify(hostile)).toBeNull();
+      expect(spanLocationOf(local(`/space/memory/${hostile}`)), JSON.stringify(hostile)).toBeNull();
+    }
+  });
+
+  it("keeps a name's joiners, soft hyphen, directional marks and decomposed accents", () => {
+    for (const name of [
+      "notes/\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.md",
+      "notes/\u{1f469}\u200d\u{1f4bb} launch.md",
+      "notes/Donau\u00addampf.md",
+      "notes/\u05e9\u05dc\u05d5\u05dd\u200e v2.md",
+      "notes/cafe\u0301.md",
+    ]) {
+      expect(urlSafeFoldPath(name), JSON.stringify(name)).toBe(name);
+      expect(spanLocationOf(foldOnly("docs", name, ":1-2")), JSON.stringify(name)).toMatchObject({ path: name });
+      expect(spanLocationOf(local(`/space/memory/${name}`)), JSON.stringify(name)).toMatchObject({ kind: "local" });
+    }
+  });
+
   it("refuses a segment that trims to a dot step or ends in a dot or a space, as Windows reads them", () => {
     for (const hostile of [
       "a/ ../b.md",

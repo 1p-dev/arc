@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import type { ContextConnectionFromProject } from "@/gateway/contextConnectionsApi";
 import { inheritedAccessOptions, knowledgeAccessLabel } from "@/pages/projects/knowledge/inherited-row-options";
 import { passOnHelp } from "@/pages/projects/knowledge/pass-on";
+import { searchModeNotice, searchModeOptions } from "@/pages/projects/knowledge/search-mode";
 
 const KNOWLEDGE_DIR = path.resolve(__dirname, "../pages/projects/knowledge");
 
@@ -70,6 +71,14 @@ describe("the Knowledge page's wording for a project tree", () => {
       ),
     );
     built.push(passOnHelp([]), passOnHelp(["Acme Ltd"]), passOnHelp(["Beta GmbH", "Europe", "Acme Ltd"]));
+    built.push(
+      ...[false, true].flatMap((hasSubProjects) =>
+        searchModeOptions(hasSubProjects).flatMap((option) => [option.label, option.description]),
+      ),
+      ...(["auto", "named"] as const).flatMap((wanted) =>
+        (["auto", "named", undefined] as const).map((shown) => searchModeNotice("Board minutes", wanted, shown).message),
+      ),
+    );
     expect(offending(built)).toEqual([]);
   });
 

@@ -40,7 +40,7 @@ Setup tells the operator this in plain words, as choices, never as a manual.
 
 - **A division for each part,** made early even when its build is far off, so that every plan is in one managed place. An idle division costs nothing, since nothing polls it.
 - **A division cloned in one step,** "make the Paris division from the Berlin one": the shape and never the work.
-- **Memory that grows:** each role has an agent of its own, which learns its job everywhere it works, and the arc and each division have a memory space.
+- **Memory that grows:** each role has an agent of its own, which learns its job everywhere it works, and the arc has a memory space, and a big division one of its own.
 - **Records kept by a record keeper in each division,** and decisions filed so the same question is not asked twice.
 - **Work that goes straight from whoever asks to whoever does it,** with paperwork that follows its size: a small task files nothing.
 - **Coding,** with coding workers and harnesses directed by managers (`arc-coding`).

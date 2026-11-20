@@ -41,7 +41,7 @@ describe("the adapter against the runtime's own answers", () => {
     expect(plain.defaults).toEqual({
       trigger: { percent: 95 },
       summary: { tokens: 10_000 },
-      idle: { enabled: true, percent: 60 },
+      idle: { enabled: false, percent: 60 },
       sources: { trigger: "default", summary: "default", idleEnabled: "default", idlePercent: "default" },
     });
     expect(plain.applies).toBe(true);
@@ -98,8 +98,18 @@ describe("the adapter against the runtime's own answers", () => {
     expect(cacheLifetimeText(idle)).toBeNull();
   });
 
-  it("reads idle with no cache lifetime known, and idle turned off, and shows no next or last check for either", () => {
-    const unknown = read("plain").idle;
+  it("reads idle off by default before a chat's first message, idle on with an unknown cache, and idle turned off, and shows no next or last check for any", () => {
+    // Idle is off by default until the chat's first message shows what kind of chat it is.
+    const byDefault = read("plain").idle;
+    expect(byDefault).toMatchObject({ applies: false, why: "chat_kind", cacheLifetime: { kind: "unknown" } });
+    expect(byDefault.hasLastRequest).toBe(false);
+    expect(idleReasonText(byDefault)).toBe(
+      "Idle compaction is off until this chat's first message. After that it is on for chats you use directly, and off for helper chats and scheduled tasks.",
+    );
+    expect(idleCheckLines(byDefault, new Date())).toEqual([]);
+
+    // Turned on by the chat itself, the cache's length is still not known.
+    const unknown = read("full").idle;
     expect(unknown).toMatchObject({ applies: false, why: "cache_unknown", cacheLifetime: { kind: "unknown" } });
     // This chat has sent no request yet, as the runtime's answer for it says by giving none.
     expect(unknown.hasLastRequest).toBe(false);

@@ -15,7 +15,9 @@ import { shouldTryNextAccount, type AccountAttempt, type AccountWalk } from "./p
  * walk is over accounts alone: the next account for the SAME model, never a different one. Whether a refusal is worth
  * another account is the canon reason policy's answer (`shouldTryNextAccount`). The first account's refusal is what
  * the caller sees when no sibling could be tried, and the LAST one's when siblings were tried and also refused,
- * because that is the state the instance actually ended in.
+ * because that is the state the instance actually ended in. One exception: when every other account rests and the pool
+ * withholds its pool-wide answer because an account that refused for something that is not a limit is ready
+ * (`PoolEnd`), a harness model call gets that account's refusal, which is why the pool could not serve it.
  *
  * A limit met on an account rests it for every caller (`harness-pool/resting.ts`), so the next request does not pay
  * for it again; what the refusal says is the provider's own reading (`harness-pool/limit-signal.ts`). A harness's
@@ -32,7 +34,7 @@ export type AttemptOutcome<T> = { served: T } | { refusal: Refusal };
 export type AccountAttemptsResult<T> =
   /** An account served the request; the endpoint relays it. */
   | { served: T; profileId?: string }
-  /** The last refusal, to relay as the upstream wrote it. */
+  /** The refusal to relay as the upstream wrote it. */
   | { refusal: Refusal }
   /** The pool has no account to serve until one returns: the endpoint answers 429 with the reset, in its wire's words. */
   | { limit: PoolLimit }
@@ -59,6 +61,7 @@ export async function attemptAccounts<T>(params: {
 }): Promise<AccountAttemptsResult<T>> {
   const { provider, cfg, pool, walk, modelCall } = params;
   let refusal: Refusal | undefined;
+  let lastNonLimitRefusal: Refusal | undefined;
   let lastWasLimit = false;
   const answer = async (limit: PoolLimit | undefined): Promise<AccountAttemptsResult<T>> => {
     if (!limit) {
@@ -73,7 +76,13 @@ export async function attemptAccounts<T>(params: {
     const account = await walk.next();
     if (!account) {
       const last = refusal === undefined ? "none" : lastWasLimit ? "limit" : "other";
-      return await answer(pool.limitAtEnd(last));
+      const end = pool.limitAtEnd(last, modelCall);
+      // Only when the pool withheld its answer for a ready account that refused (the pool decides for whom): a
+      // throttle that rested nothing leaves the last refusal as the answer, for the harness to ride out.
+      if (end && "refusedReady" in end && lastNonLimitRefusal) {
+        return { refusal: lastNonLimitRefusal };
+      }
+      return await answer(end && "limit" in end ? end.limit : undefined);
     }
     const outcome = await params.attempt(account);
     if ("served" in outcome) {
@@ -110,6 +119,7 @@ export async function attemptAccounts<T>(params: {
       // to it is held no longer.
       pool.accountRefused(account.profileId);
       walk.liftRestriction();
+      lastNonLimitRefusal = refusal;
     }
     log.debug?.(`${refusal.status} from ${provider} on one account, trying the next`);
   }

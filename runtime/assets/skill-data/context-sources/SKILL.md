@@ -85,7 +85,7 @@ The older `context_search` actions `set_defaults`, `add_defaults` and `remove_de
 
 ## Connect only what the work needs
 
-Every connected source is searched on every call and takes one of the eight places, Memory Spaces first, so too many push code out of search. Connect a source only where the work needs it, and set one needed now and then to search only when named (`search_mode`).
+Every connected source is searched on every call and takes one of the eight places, Memory Spaces first, so too many push code out of search. Connect a source only where the work needs it, and set one needed now and then to search only when named: `inheritance_update` with `search_mode: "named"` (`"auto"` puts it back), on any Memory Space, Workspace or Fold source the project reaches, its own, Global or from above. It changes search only, never access or saves. Named on a project holds for every project below it and cannot be undone there, so `auto` below a named level is stored but the row still reads `searchMode: "named"`; change it on the level that set it. The operator sees it as each Knowledge row's **Search automatically** or **Only when asked for**.
 
 ## Knowledge from the levels above
 

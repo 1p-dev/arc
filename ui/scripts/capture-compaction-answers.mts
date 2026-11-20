@@ -3,11 +3,19 @@
 // a few sessions of one configuration. The UI's adapter test reads that file, so the adapter is checked against what
 // the runtime sends and not only against what the UI expects it to send. Run it on a runner:
 //
-//   cd runtime && node --import tsx ../ui/scripts/capture-compaction-answers.mts > ../ui/src/test/fixtures/sessions-compaction-get.answers.json
+//   cd runtime && node --import tsx ../ui/scripts/capture-compaction-answers.mts ../ui/src/test/fixtures/sessions-compaction-get.answers.json
 //
 // (the runtime's `node_modules` carries tsx; the answers hold `Date`-free figures, so a new capture differs only when
-// the runtime's answer does).
+// the runtime's answer does). The script writes the file itself and never to stdout: importing the runtime prints a
+// subsystem log line (`[agents/auth-profiles] ...`) on stdout, which a shell redirect put at the top of the JSON.
+import { writeFileSync } from "node:fs";
 import { readSessionCompactionSettings } from "../../runtime/src/gateway/session-compaction-read.ts";
+
+const outPath = process.argv[2];
+if (!outPath) {
+  console.error("usage: capture-compaction-answers.mts <output file>");
+  process.exit(2);
+}
 
 const SESSION_KEY = "agent:main:chat:one";
 
@@ -76,4 +84,4 @@ const answers = {
   idleOff: answer({ ...row, compaction: { idle: { enabled: false } } }),
 };
 
-console.log(JSON.stringify(answers, null, 2));
+writeFileSync(outPath, `${JSON.stringify(answers, null, 2)}\n`);

@@ -378,7 +378,8 @@ const PROJECT_ASSIST_DEFS = [
     },
     summary:
       "Memory Spaces connects shared durable knowledge to this project as Use or Use and update. Agent-owned Spaces " +
-      "follow their agent rather than being linked independently here.",
+      "follow their agent rather than being linked independently here." +
+      " Each row the project reaches also sets whether searches look there automatically or only when asked for.",
     skills: ["ui-projects"],
   }),
   defineAssist({
@@ -391,7 +392,8 @@ const PROJECT_ASSIST_DEFS = [
     },
     summary:
       "Workspaces connects standalone file spaces to this project as Use or Use and update. Agent-owned and " +
-      "Memory-Space-owned Workspaces follow their owner.",
+      "Memory-Space-owned Workspaces follow their owner." +
+      " Each row the project reaches also sets whether searches look there automatically or only when asked for.",
     skills: ["ui-projects"],
   }),
   defineAssist({
@@ -404,7 +406,8 @@ const PROJECT_ASSIST_DEFS = [
     },
     summary:
       "Fold Sources connects an existing standalone semantic source directly to this project. This is for sources " +
-      "that are not already represented by a Memory Space or Workspace connection.",
+      "that are not already represented by a Memory Space or Workspace connection." +
+      " Each row the project reaches also sets whether searches look there automatically or only when asked for.",
     skills: ["ui-projects"],
   }),
   defineAssist({

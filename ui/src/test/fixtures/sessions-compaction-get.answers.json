@@ -11,7 +11,7 @@
         "tokens": 10000
       },
       "idle": {
-        "enabled": true,
+        "enabled": false,
         "percent": 60
       },
       "source": {
@@ -29,7 +29,7 @@
         "tokens": 10000
       },
       "idle": {
-        "enabled": true,
+        "enabled": false,
         "percent": 60
       },
       "source": {
@@ -51,12 +51,12 @@
         "requestedTokens": 96500,
         "effectiveTokens": 96500,
         "floorTokens": 40096,
-        "warningTokens": 91500,
+        "warningTokens": 86850,
         "reasons": [
           "context_window:models_config",
           "compaction_trigger:configured",
           "compaction_viability:configured_trigger_sufficient",
-          "warning:fixed_trigger_lead"
+          "warning:trigger_lead"
         ]
       },
       "summary": {
@@ -69,7 +69,7 @@
     },
     "idle": {
       "applies": false,
-      "reason": "cache_unknown",
+      "reason": "chat_kind",
       "route": {
         "provider": "test-provider",
         "model": "small-model",
@@ -77,7 +77,8 @@
         "source": "current_model"
       },
       "cacheLifetime": "unknown",
-      "minimumCacheLifetimeMs": 1800000
+      "minimumCacheLifetimeMs": 1800000,
+      "thresholdTokens": 72000
     }
   },
   "raised": {
@@ -100,7 +101,7 @@
         "tokens": 10000
       },
       "idle": {
-        "enabled": true,
+        "enabled": false,
         "percent": 60
       },
       "source": {
@@ -118,7 +119,7 @@
         "percent": 30
       },
       "idle": {
-        "enabled": true,
+        "enabled": false,
         "percent": 60
       },
       "source": {
@@ -141,12 +142,12 @@
         "effectiveTokens": 40096,
         "clamp": "raised_to_floor",
         "floorTokens": 40096,
-        "warningTokens": 35096,
+        "warningTokens": 36087,
         "reasons": [
           "context_window:models_config",
           "compaction_trigger:configured_raised_to_model_relative_viability_floor",
           "compaction_viability:checkpoint_reduction_floor_applied",
-          "warning:fixed_trigger_lead"
+          "warning:trigger_lead"
         ]
       },
       "summary": {
@@ -159,7 +160,7 @@
     },
     "idle": {
       "applies": false,
-      "reason": "cache_unknown",
+      "reason": "chat_kind",
       "route": {
         "provider": "test-provider",
         "model": "small-model",
@@ -167,7 +168,8 @@
         "source": "current_model"
       },
       "cacheLifetime": "unknown",
-      "minimumCacheLifetimeMs": 1800000
+      "minimumCacheLifetimeMs": 1800000,
+      "thresholdTokens": 72000
     }
   },
   "full": {
@@ -189,7 +191,7 @@
         "tokens": 10000
       },
       "idle": {
-        "enabled": true,
+        "enabled": false,
         "percent": 60
       },
       "source": {
@@ -226,12 +228,12 @@
       "trigger": {
         "effectiveTokens": 100000,
         "floorTokens": 40096,
-        "warningTokens": 95000,
+        "warningTokens": 90000,
         "reasons": [
           "context_window:models_config",
           "compaction_trigger:managed_physical_window",
           "compaction_viability:provider_output_allowance_guard",
-          "warning:fixed_trigger_lead"
+          "warning:trigger_lead"
         ]
       },
       "summary": {
@@ -252,7 +254,8 @@
         "source": "current_model"
       },
       "cacheLifetime": "unknown",
-      "minimumCacheLifetimeMs": 1800000
+      "minimumCacheLifetimeMs": 1800000,
+      "thresholdTokens": 72000
     }
   },
   "idleTooShort": {
@@ -272,7 +275,7 @@
         "tokens": 10000
       },
       "idle": {
-        "enabled": true,
+        "enabled": false,
         "percent": 60
       },
       "source": {
@@ -312,12 +315,12 @@
         "requestedTokens": 96500,
         "effectiveTokens": 96500,
         "floorTokens": 40096,
-        "warningTokens": 91500,
+        "warningTokens": 86850,
         "reasons": [
           "context_window:models_config",
           "compaction_trigger:configured",
           "compaction_viability:configured_trigger_sufficient",
-          "warning:fixed_trigger_lead"
+          "warning:trigger_lead"
         ]
       },
       "summary": {
@@ -339,6 +342,7 @@
       },
       "cacheLifetime": 300000,
       "minimumCacheLifetimeMs": 1800000,
+      "thresholdTokens": 132000,
       "lastRequest": {
         "startedAt": 1700000000000,
         "provider": "anthropic",
@@ -364,7 +368,7 @@
         "tokens": 10000
       },
       "idle": {
-        "enabled": true,
+        "enabled": false,
         "percent": 60
       },
       "source": {
@@ -404,12 +408,12 @@
         "requestedTokens": 96500,
         "effectiveTokens": 96500,
         "floorTokens": 40096,
-        "warningTokens": 91500,
+        "warningTokens": 86850,
         "reasons": [
           "context_window:models_config",
           "compaction_trigger:configured",
           "compaction_viability:configured_trigger_sufficient",
-          "warning:fixed_trigger_lead"
+          "warning:trigger_lead"
         ]
       },
       "summary": {
@@ -430,7 +434,8 @@
         "source": "current_model"
       },
       "cacheLifetime": "unknown",
-      "minimumCacheLifetimeMs": 1800000
+      "minimumCacheLifetimeMs": 1800000,
+      "thresholdTokens": 72000
     }
   }
 }
