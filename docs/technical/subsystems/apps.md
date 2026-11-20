@@ -68,5 +68,5 @@ The same actions through the same service (`agents/tools/apps-tool.ts`). The pro
 
 ## What part 2 relies on
 
-- `getApp(ref)` answers `{ manifest, trust }` or the problems; `resolveAppDir(ref)` answers the checked real root an app is served from, and nothing outside it.
+- `getApp(ref)` answers `{ manifest, trust }` or the problems; `resolveAppDir(ref)` answers the app's checked real folder and its `root.boundary`. The check is a moment, not a promise: serving must open each file through the descriptor walk from `root.boundary` (`readSafeExistingFileBytesAsync`, as the registry reads `app.json`) or prove each opened file inside the app's folder (`openContainedFileSync`, as a copy does), never read by the joined path alone.
 - App URLs (part 3): `/apps/arc/:name` and `/apps/project/:projectId/:name`.
