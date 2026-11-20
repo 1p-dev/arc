@@ -4,9 +4,15 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ensureContextSourceStoreReady } from "../context-sources/service.js";
 import { createManualFoldSource } from "../context-sources/store.js";
+import { recordInstanceMemorySpaceLevel } from "../memory-space-registry/level.js";
 import { listConnectAgainMemorySpaces, listConnectedMemorySpaces } from "../memory-space-registry/registry.js";
+import { instanceSpaceNames, restorableConnectedRows } from "../memory-space-registry/restore.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
-import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../player-one-db/orchestration-store.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../player-one-db/orchestration-store.js";
 import { readNamedOnlyItemIds } from "../projects/knowledge-inheritance.js";
 import { setKnowledgeSetting } from "../projects/knowledge-settings.js";
 import {
@@ -20,7 +26,9 @@ import {
 import { insertRowDump } from "./boot-restore.js";
 import { MEMORY_SPACES_CARRIED } from "./census.js";
 import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
+import { withAdmittedConnectedMemories } from "./import-connected-memories.js";
 import { mapImportedKnowledgeSettings } from "./import-knowledge-settings.js";
+import { validatePlannedGlobalLinkTargets } from "./import-validate.js";
 import type { MasterManifestV2 } from "./manifest.js";
 import { buildImportPlan } from "./planner.js";
 import { captureExportProjectGraph } from "./scope.js";
@@ -297,7 +305,8 @@ describe("a hostile archive's registry rows", () => {
         kind: "connected",
         space_id: "docs-vgeipx2t",
         account: ACCOUNT,
-        held_json: '{"level":"admin"}',
+        // The archive's word for the level held is not believed: unknown until it is connected again.
+        held_json: null,
         yes: null,
         index_source: null,
         index_made: null,
@@ -309,5 +318,161 @@ describe("a hostile archive's registry rows", () => {
       ["c-1", "not_connected_here"],
       ["c-2", "account_missing"],
     ]);
+  });
+});
+
+describe("a restored connected row", () => {
+  it("is never live without a connect again, even when a source here has its id, its account's address and its space", async () => {
+    account();
+    const index = createManualFoldSource({
+      endpointUrl: QUERY,
+      foldProjectId: "docs-vgeipx2t",
+      name: "Docs",
+      config: { backend: "fold-spaces", space: "docs-vgeipx2t" },
+    });
+    const dump = path.join(scratch, "live.jsonl");
+    fs.writeFileSync(
+      dump,
+      `${JSON.stringify({
+        id: "c-live",
+        kind: "connected",
+        provider: "fold-cloud",
+        space_id: "docs-vgeipx2t",
+        account: ACCOUNT,
+        held_json: '{"level":"admin"}',
+        index_source: index.id,
+        created_at: 1,
+        updated_at: 1,
+      })}\n`,
+    );
+    await insertRowDump(getPlayerOneDb(), "imp1", 0, "memory_spaces", dump);
+    expect(listConnectedMemorySpaces()).toEqual([]);
+    expect(listConnectAgainMemorySpaces()).toEqual([
+      expect.objectContaining({ id: "c-live", reason: "not_connected_here" }),
+    ]);
+    expect(getPlayerOneDb().prepare("SELECT held_json FROM memory_spaces WHERE id = 'c-live'").get()).toEqual({
+      held_json: null,
+    });
+  });
+});
+
+describe("a crafted archive that names an agent's own Space as a connected memory", () => {
+  /** An agent's own Space on the target, as the registry records it. */
+  function agentsOwnSpace(): { memoryId: string; slug: string } {
+    const now = new Date().toISOString();
+    getOrchestrationDb()
+      .prepare(
+        `INSERT INTO memory_systems (slug, workspace_path, system_root, access_json, created_at, updated_at, space_kind, owner_agent_id)
+         VALUES ('nora-memory', ?, ?, '{"audience":"internal","owners":["nora"],"agents":{}}', ?, ?, 'agent', 'nora')`,
+      )
+      .run(path.join(scratch, "ws"), path.join(scratch, "ws", "memories", "nora-memory"), now, now);
+    const { memory_id } = getOrchestrationDb()
+      .prepare("SELECT memory_id FROM memory_systems WHERE slug = 'nora-memory'")
+      .get() as { memory_id: string };
+    recordInstanceMemorySpaceLevel({ slug: "nora-memory", memory_id });
+    return { memoryId: memory_id, slug: "nora-memory" };
+  }
+
+  function craftedManifest(ids: string[], projectId: string): MasterManifestV2 {
+    return manifestOf({
+      projects: [{ sourceId: projectId, name: "Launches", description: null, defaultWorkspaceSourceId: null }],
+      memberships: ids.map((id) => ({
+        sourceProjectId: projectId,
+        entityType: "memory",
+        sourceEntityId: id,
+        access: "manage",
+      })),
+      globalLinks: ids.map((id) => ({ entityType: "memory", sourceEntityId: id, access: "manage" })),
+      foldSourceConnections: [],
+      connectedMemories: ids,
+    } as unknown as ReturnType<typeof captureExportProjectGraph>);
+  }
+
+  it("plans none of its places, by its registry id or its slug", () => {
+    const own = agentsOwnSpace();
+    const project = createProject({ name: "Launches" });
+    const plan = buildImportPlan({
+      manifest: craftedManifest([own.memoryId, own.slug], project.id),
+      selectedEntityKeys: [`${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID}`],
+      projectIdMap: { [project.id]: project.id },
+      instanceSpaceNames: instanceSpaceNames(getPlayerOneDb(), getOrchestrationDb()),
+    });
+    expect(plan.connectedMemoryIds).toBeUndefined();
+    expect(plan.memberships.filter((membership) => membership.entityType === "memory")).toEqual([]);
+    expect(plan.globalLinks).toEqual([]);
+  });
+
+  it("keeps at the apply only places the archive's own dump admits, and refuses an every-project link to the Space", () => {
+    const own = agentsOwnSpace();
+    const project = createProject({ name: "Launches" });
+    // A plan that did not know the Space's names, as one made before it was registered.
+    const plan = buildImportPlan({
+      manifest: craftedManifest([own.memoryId], project.id),
+      selectedEntityKeys: [`${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID}`],
+      projectIdMap: { [project.id]: project.id },
+    });
+    expect(plan.connectedMemoryIds).toEqual([own.memoryId]);
+    const dumped = [
+      { id: own.memoryId, kind: "connected", provider: "fold-cloud", space_id: "x-abcd1234" },
+      { id: "c-9", kind: "connected", provider: "fold-community", space_id: own.memoryId },
+    ];
+    const admitted = restorableConnectedRows(dumped, instanceSpaceNames(getPlayerOneDb(), getOrchestrationDb()));
+    expect(admitted).toEqual([]);
+
+    const connected = withAdmittedConnectedMemories(plan, new Set(admitted.map((row) => String(row.id))));
+    expect(connected.plan.memberships.filter((membership) => membership.entityType === "memory")).toEqual([]);
+    expect(connected.dropped).toHaveLength(1);
+    expect(connected.plan.connectedMemoryIds).toBeUndefined();
+    expect(() => validatePlannedGlobalLinkTargets(connected.plan.globalLinks, new Set())).toThrow(
+      `invalid global link target: ${own.memoryId}`,
+    );
+  });
+
+  it("writes no row at boot over the Space's names, and takes along the links of a row it leaves out", async () => {
+    const own = agentsOwnSpace();
+    const project = createProject({ name: "Launches" });
+    setProjectLink({ projectId: project.id, entityType: "memory", entityId: own.memoryId, access: "manage" });
+    // What the import wrote for a row the boot step then leaves out.
+    setProjectLink({ projectId: project.id, entityType: "memory", entityId: "c-gone", access: "use" });
+    getPlayerOneDb()
+      .prepare(
+        "INSERT INTO memory_spaces (id, kind, provider, space_id, created_at, updated_at) VALUES ('c-other', 'connected', 'fold-cloud', 'docs-vgeipx2t', 1, 1)",
+      )
+      .run();
+    const rows = [
+      {
+        id: own.memoryId,
+        kind: "connected",
+        provider: "fold-cloud",
+        space_id: "x-abcd1234",
+        created_at: 1,
+        updated_at: 1,
+      },
+      { id: "c-slug", kind: "connected", provider: "fold-community", space_id: own.slug, created_at: 1, updated_at: 1 },
+      {
+        id: "c-gone",
+        kind: "connected",
+        provider: "fold-cloud",
+        space_id: "docs-vgeipx2t",
+        created_at: 1,
+        updated_at: 1,
+      },
+    ];
+    const dump = path.join(scratch, "crafted.jsonl");
+    fs.writeFileSync(dump, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+
+    await insertRowDump(getPlayerOneDb(), "imp1", 0, "memory_spaces", dump, { orchestration: getOrchestrationDb() });
+
+    expect(
+      getPlayerOneDb()
+        .prepare("SELECT id, kind FROM memory_spaces ORDER BY id")
+        .all()
+        .map((row) => (row as { id: string }).id),
+    ).toEqual([own.memoryId, "c-other"].toSorted());
+    expect(getPlayerOneDb().prepare("SELECT kind FROM memory_spaces WHERE id = ?").get(own.memoryId)).toEqual({
+      kind: "instance",
+    });
+    expect(listProjectsForEntity("memory", own.memoryId).map((linked) => linked.id)).toEqual([project.id]);
+    expect(listProjectsForEntity("memory", "c-gone")).toEqual([]);
   });
 });

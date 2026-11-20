@@ -45,6 +45,9 @@ import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { shouldAutostart, type AutostartCandidate } from "../agents/tools/host-app/reconciler.js";
+import { instanceSpaceNames, MEMORY_SPACES_TABLE, restorableConnectedRows } from "../memory-space-registry/restore.js";
+import { getPlayerOneDb } from "../player-one-db/database.js";
+import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { VERSION } from "../version.js";
 import type { ApplyContext, EntityApplier } from "./apply-types.js";
 import { withRestoredContactAvatars } from "./contact-list-pictures.js";
@@ -127,6 +130,12 @@ export interface PreparedInstanceRestore {
   a2aLeftBehind: boolean;
   /** Public addresses of hosted apps, which stay with the source. */
   hostedAppAddresses: string[];
+  /**
+   * The registry ids of the memories connected from an account that the
+   * restore brings: connected rows in the archive's own dump that name none of
+   * the instance's own spaces. The only ones whose places the import writes.
+   */
+  connectedMemoryIds: string[];
 }
 
 const preparedByImport = new Map<string, PreparedInstanceRestore>();
@@ -480,6 +489,7 @@ export const instanceApplier: EntityApplier = {
     const a2aHere = sameA2aOrigin(bundle.sourceA2aOrigin, resolveA2aExpectedOrigin());
     let a2aLeftBehind = false;
     let revokedApiKeys: string[] = [];
+    let connectedMemoryIds: string[] = [];
     const writeRows = (staged: string, rows: Array<Record<string, unknown>>): void => {
       writeStagedFile(
         roots.state,
@@ -512,6 +522,17 @@ export const instanceApplier: EntityApplier = {
         const rows = await readRows();
         held.push(...holdA2aGrantRows(rows));
         writeRows(staged, rows);
+      } else if (dump.database === "1p.db" && dump.table === MEMORY_SPACES_TABLE) {
+        // Only connected rows that name none of the instance's own spaces, this
+        // import's among them (written above, in this transaction), go to the
+        // boot step; their ids are the only connected memories whose places
+        // the import writes (`import-connected-memories.ts`).
+        const rows = restorableConnectedRows(
+          await readRows(),
+          instanceSpaceNames(getPlayerOneDb(), getOrchestrationDb()),
+        );
+        connectedMemoryIds = rows.map((row) => String(row.id));
+        writeRows(staged, rows);
       } else if (dump.database === "orchestration.db" && dump.table === "contacts") {
         // Contacts in no list: no picture travels with them, so a row keeps
         // only a picture it may show here (contact-list-pictures.ts).
@@ -541,6 +562,7 @@ export const instanceApplier: EntityApplier = {
       revokedApiKeys,
       a2aLeftBehind,
       hostedAppAddresses,
+      connectedMemoryIds,
     });
     return true;
   },

@@ -28,12 +28,16 @@ import {
   setProjectDefaultWorkspace,
 } from "../projects/store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { commitPreparedInstanceRestore, type PreparedInstanceRestore } from "./apply-instance.js";
+import {
+  commitPreparedInstanceRestore,
+  peekPreparedInstanceRestore,
+  type PreparedInstanceRestore,
+} from "./apply-instance.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
 import { INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
 import { MAX_MANIFEST_BYTES, StagedArchive, isStagingOwnName, safeStagingPath } from "./import-archive.js";
-import { isConnectedMemoryLink } from "./import-connected-memories.js";
+import { withAdmittedConnectedMemories } from "./import-connected-memories.js";
 import { mapImportedKnowledgeSettings, reportDroppedKnowledgeSettings } from "./import-knowledge-settings.js";
 import {
   provisionLegacyImportedProjectDefaults,
@@ -69,7 +73,7 @@ import {
   type ManifestEntity,
   type MasterManifest,
 } from "./manifest.js";
-import { proposeProjectMappings, type ImportPlan } from "./planner.js";
+import { proposeProjectMappings, type ImportPlan, type PlannedMembership } from "./planner.js";
 import { getImport, updateImportStatus } from "./registry.js";
 import type { RestoreHoldCollector } from "./restore-hold.js";
 import { PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
@@ -434,6 +438,17 @@ function bringImportedMemoryLinksLevel(): void {
   }
 }
 
+/** Project links the plan carried for a connected memory whose row the archive's dump did not hold, or that names one of the instance's own spaces. */
+function reportDroppedConnectedMemoryPlaces(dropped: readonly PlannedMembership[]): void {
+  if (dropped.length === 0) {
+    return;
+  }
+  getTaggedLogger("backup-import").warn(
+    { evt: "connected-memory-places-dropped", count: dropped.length },
+    "project links for connected memories the restore does not bring were not written",
+  );
+}
+
 export function reportDroppedMemberships(dropped: ProjectGraphDroppedMembership[]): void {
   if (dropped.length === 0) {
     return;
@@ -746,23 +761,25 @@ export async function applyImport(
       }
     }
     if (plan && v2Master) {
-      // A connected memory's every-project link names a row the `instance` part brings at the next boot.
-      validatePlannedGlobalLinkTargets(
-        plan.globalLinks.filter(
-          (link) => link.entityType !== "memory" || !isConnectedMemoryLink(plan, link.targetEntityId),
-        ),
-      );
-      const importedSettings = mapImportedKnowledgeSettings(v2Master.knowledgeSettings ?? [], plan, projectInputs);
+      // A connected memory's places, only for a row the `instance` part admitted
+      // from the archive's own dump and brings at the next boot; its
+      // every-project link is checked as every other is.
+      const admitted = new Set(peekPreparedInstanceRestore(importId)?.connectedMemoryIds ?? []);
+      const connected = withAdmittedConnectedMemories(plan, admitted);
+      reportDroppedConnectedMemoryPlaces(connected.dropped);
+      const graphPlan = connected.plan;
+      validatePlannedGlobalLinkTargets(graphPlan.globalLinks, new Set(graphPlan.connectedMemoryIds ?? []));
+      const importedSettings = mapImportedKnowledgeSettings(v2Master.knowledgeSettings ?? [], graphPlan, projectInputs);
       const graphResult = applyProjectGraph({
         projects: projectInputs.map((project) => ({ ...project, create: false })),
-        memberships: plan.memberships.map((membership) => ({
+        memberships: graphPlan.memberships.map((membership) => ({
           targetProjectId: membership.targetProjectId,
           entityType: membership.entityType,
           targetEntityId: membership.targetEntityId,
           mode: membership.mode,
           access: membership.access,
         })),
-        globalLinks: plan.globalLinks.map((link) => ({
+        globalLinks: graphPlan.globalLinks.map((link) => ({
           entityType: link.entityType,
           targetEntityId: link.targetEntityId,
           access: link.access,
