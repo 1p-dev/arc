@@ -142,12 +142,8 @@ function moveOne(db: DatabaseSync, row: SourceRow, now: number, iso: string): vo
   }
   const access = connection.access === "update" ? "manage" : "use";
   // search-scope-allow: the migration moves a connected memory's source edges into memory links; it decides no search.
-  const edges = db
-    .prepare("SELECT project_id, created_at FROM project_fold_sources WHERE source_id = ?")
-    .all(row.id) as Array<{
-    project_id: string;
-    created_at: string;
-  }>;
+  const edgeQuery = db.prepare("SELECT project_id, created_at FROM project_fold_sources WHERE source_id = ?");
+  const edges = edgeQuery.all(row.id) as Array<{ project_id: string; created_at: string }>;
   const link = db.prepare(
     `INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access)
      VALUES (?, 'memory', ?, ?, ?)

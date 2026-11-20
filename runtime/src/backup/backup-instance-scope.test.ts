@@ -1464,9 +1464,10 @@ describe("a project scope, an exclusion and the full backup", () => {
         fs.writeFileSync(path.join(home, folder, `file-${n}.js`), "x");
       }
     };
+    // The second folder stays clear of the instance part's row files (one for each table it carries).
     for (let p = 0; p < 6; p++) {
       files(`workspaces/app/node_modules/package-${p}`, 10);
-      files(`workspaces/web/node_modules/package-${p}`, 5);
+      files(`workspaces/web/node_modules/package-${p}`, 6);
     }
     files("workspaces/app/src", 8);
     // Registered Workspaces: the backup packs what a Workspace row names, and counts what it packs.
@@ -1486,7 +1487,7 @@ describe("a project scope, an exclusion and the full backup", () => {
       const reason = startRefusal(started.exportId)?.message ?? "";
       // Everything was counted, dependency folders included, and nothing was left out to make it fit.
       expect(reason).toMatch(
-        /^This backup would hold about [\d,]+ files, more than the 50 a restore reads\. The folders with the most files: workspaces\/app\/node_modules: 60 files; workspaces\/web\/node_modules: 30 files; /,
+        /^This backup would hold about [\d,]+ files, more than the 50 a restore reads\. The folders with the most files: workspaces\/app\/node_modules: 60 files; workspaces\/web\/node_modules: 36 files; /,
       );
       expect(reason).toContain("workspaces/app/src: 8 files");
       expect(reason).toMatch(/Clean them up or leave them out, then try again\.$/);
