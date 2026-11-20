@@ -34,7 +34,7 @@ The runtime image copies in:
 - `flowdown/runtime/` as `/app/flowdown/runtime`
 - `ops/deploy/` as `/app/deploy`
 - `services/player-one-docs/` as `/opt/player-one-docs`
-- two shell wrappers into `/usr/local/bin/`: `runtime/scripts/sandbox-agent.sh` and `runtime/scripts/runtime-principal.sh`
+- one shell wrapper into `/usr/local/bin/`: `runtime/scripts/sandbox-agent.sh`
 
 The UI image builds `ui/` and serves the result from nginx. Its build stage also reads `runtime/src/flowdown/lib` and `flowdown/runtime/js/entry-point-schema.mjs`, so the front end compiles against the same Flowdown schema as the runtime.
 

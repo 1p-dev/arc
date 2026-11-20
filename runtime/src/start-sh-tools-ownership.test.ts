@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const startShPath = resolve(repoRoot, "..", "ops", "deploy", "start.sh");
 const dockerfilePath = resolve(repoRoot, "..", "Dockerfile");
-const runtimePrincipalPath = resolve(repoRoot, "scripts", "runtime-principal.sh");
 const sandboxAgentPath = resolve(repoRoot, "scripts", "sandbox-agent.sh");
 
 async function readStartSh(): Promise<string> {
@@ -193,11 +192,13 @@ describe("ops/deploy/start.sh persistent tool ownership", () => {
 });
 
 /**
- * Agents run their runtime commands as their own Linux user, so a node-owned tool
- * tree blocks every agent install (#300). The player-one-tools group is the narrow grant
- * that fixes it, and these guard the parts that are easy to get subtly wrong.
+ * Agents used to run their runtime commands as their own Linux user (the runtime
+ * principals, retired in 0.3.206), so a node-owned tool tree blocked every agent
+ * install (#300). The player-one-tools group is the narrow grant that fixed it and
+ * stays as the tool tree's group; these guard the parts that are easy to get subtly
+ * wrong.
  */
-describe("shared tool access for agent runtime principals", () => {
+describe("shared tool access through the player-one-tools group", () => {
   it("pins the player-one-tools GID in the image", async () => {
     const dockerfile = await readFile(dockerfilePath, "utf8");
 
@@ -229,19 +230,6 @@ describe("shared tool access for agent runtime principals", () => {
     const loop = startSh.slice(loopStart, loopEnd);
     expect(loop).not.toContain("GWS_STATE_DIR");
     expect(loop).not.toContain("SERVICE_CREDENTIALS_DIR");
-  });
-
-  it("gives a runtime principal player-one-tools and asserts it got nothing else", async () => {
-    const script = await readFile(runtimePrincipalPath, "utf8");
-
-    // usermod REPLACES the supplementary set on every ensure run, so the group has
-    // to be named here or it is wiped on the next provisioning pass.
-    expect(script).toContain('-G "$supplementary_groups"');
-    expect(script).not.toContain("-G '' -d");
-    // The invariant is widened, not dropped: still exactly the primary group plus
-    // player-one-tools, so a principal cannot quietly accumulate access.
-    expect(script).toContain('[ "$observed_groups" = "$expected_groups" ]');
-    expect(script).toContain('die "runtime user has unexpected supplementary groups"');
   });
 
   it("does NOT give sandboxed agents shared tool access", async () => {

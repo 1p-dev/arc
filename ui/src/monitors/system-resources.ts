@@ -363,7 +363,9 @@ const DISK_CATEGORY_NAMES: Record<string, string> = {
   // SDKs, global packages and binaries on PATH. Calling it a cache invites an
   // agent to reclaim a working toolchain.
   tools: "Installed tools",
-  "runtime-principals": "Sandbox homes",
+  // The retired per-agent users' homes, still on older volumes (unused since
+  // 0.3.206). Not the live sandbox users' homes, which sit elsewhere.
+  "runtime-principals": "Old agent homes",
   browser: "Browser data",
   skills: "Skills",
   other: "Other",

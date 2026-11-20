@@ -270,8 +270,9 @@ async function backupConfigRaw(current: string | null): Promise<string | null> {
     return null;
   } // nothing to back up (first write)
   // Every copy is a whole config, so the folder and each copy are owner-only.
-  // Runtime principals can traverse the state dir, and a 0775 folder of 0664
-  // copies let them read old configs. mkdir's mode applies only to a new
+  // Other users on the machine must not read old configs, and a 0775 folder of
+  // 0664 copies let them (the retired per-agent runtime principals could
+  // traverse the state dir). mkdir's mode applies only to a new
   // folder, so the chmod closes one an older build left open.
   await fs.mkdir(backupDir(), { recursive: true, mode: 0o700 });
   await fs.chmod(backupDir(), 0o700).catch(() => {

@@ -129,7 +129,7 @@ function snapshot(): ResourceSnapshot {
             { name: "npm-cache", bytes: 200_000_000, truncated: false },
           ],
         },
-        // Root-owned sandbox homes: present, real, and unreadable by the runtime.
+        // Root-owned homes of the retired per-agent users: present, real, and unreadable by the runtime.
         {
           label: "runtime-principals",
           path: "/data/state/runtime-principals",
@@ -314,7 +314,7 @@ describe("SystemResources page", () => {
     expect(truncatedSizes.length).toBeGreaterThan(0);
     // A folder Player One may not read must still be named, not silently absorbed
     // into System where it reads as the machine's own files.
-    expect(screen.getByText("Sandbox homes")).toBeInTheDocument();
+    expect(screen.getByText("Old agent homes")).toBeInTheDocument();
     expect(screen.getByText("not measurable")).toBeInTheDocument();
     expect(screen.queryByText("Scheduled tasks")).not.toBeInTheDocument();
   });

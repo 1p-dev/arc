@@ -67,8 +67,8 @@ describe("agent runtime environment", () => {
       sourceEnv: {
         PLAYER_ONE_TOOLS: "/data/state/tools",
         NPM_CONFIG_PREFIX: "/data/state/tools/npm",
-        // The shared caches (#396): without these each runtime principal
-        // rebuilds a private ~/.npm and ~/.cache/pip in an unmeasurable home.
+        // The shared caches (#396): without these each agent user rebuilds a
+        // private ~/.npm and ~/.cache/pip in an unmeasurable home.
         NPM_CONFIG_CACHE: "/data/state/tools/npm-cache",
         PIP_CACHE_DIR: "/data/state/tools/pip-cache",
         PIPX_HOME: "/data/state/tools/pipx",

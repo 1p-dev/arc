@@ -318,7 +318,7 @@ export function getOrchestrationDb(): DatabaseSync {
   // the historical write convoy is gone, but the pragmas stay: WAL is still
   // required, and busy_timeout remains the floor for every writer that cannot
   // reach `runOrchestrationWrite` -- another process CAN hold this file (the
-  // container preflight, a CLI invocation, a sandboxed runtime principal).
+  // container preflight, a CLI invocation).
   //
   // It is not, however, "cheap insurance", which is what this comment used to
   // claim. The pragma's wait is a sleep-retry loop on the event-loop thread:

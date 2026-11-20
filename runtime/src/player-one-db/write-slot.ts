@@ -6,8 +6,8 @@
  * 5000`. That pragma is not a hint to the caller: it is a sleep-retry loop
  * inside the C call, on the thread that runs the event loop. When another
  * connection holds the WAL single-writer lock -- another process, which on
- * this platform means a CLI invocation, a sandboxed runtime principal, or a
- * `player-one-vault` wrapper opening the same file -- a single `BEGIN IMMEDIATE`
+ * this platform means a CLI invocation or a `player-one-vault` wrapper
+ * opening the same file -- a single `BEGIN IMMEDIATE`
  * takes the whole five seconds and then throws `database is locked` anyway.
  *
  * Measured on this box (lane fix-event-loop-block-193): a contended

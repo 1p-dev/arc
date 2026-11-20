@@ -40,7 +40,7 @@ Paths below are relative to the state directory. The third column names the func
 | `config-backups/` | The rolling backup ring for the config file, and the copy of each database taken before its schema migrates, three kept per database | `runtime/src/agents/tools/site-admin.ts`, `runtime/src/player-one-db/pre-migration-copy.ts` |
 | `logs/` | Rolling JSONL logs, including `config-audit.jsonl` | `playerOneStatePath` |
 | `migrations/` | One-off migration markers, the skills-sync hash and the custom-skills cache | `playerOneStatePath` |
-| `runtime-principals/keys/` | Legacy: SSH identities for the per-agent Linux users of the removed identity-separation model; unused since 0.3.206 and swept by a later release | `runtime/scripts/runtime-principal.sh` |
+| `runtime-principals/keys/` | Legacy: SSH identities for the per-agent Linux users of the removed identity-separation model; unused since 0.3.206. Nothing in the image writes or reads it any more; older volumes still hold it until it is removed from them | the removed `runtime/scripts/runtime-principal.sh` |
 | `flowdown-app-data/` | Data written by applications a flow hosts | `FLOWDOWN_APP_DATA_ROOT`, else `playerOneStatePath` |
 | `tools/` | Persistently installed tools, package prefixes and their caches (`$PLAYER_ONE_TOOLS`) | Image environment |
 | `.env` | Environment variables the service unit loads at start | `runtime/src/config/state-dir-dotenv.ts` |

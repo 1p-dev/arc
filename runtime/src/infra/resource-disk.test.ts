@@ -6,8 +6,6 @@ import { appendCronRunLog, pruneAllCronRunLogs } from "../cron/run-log.js";
 import {
   DiskSafeguardTracker,
   DiskPressureTracker,
-  PrivilegedPrincipalHomesSizer,
-  applyPrincipalHomesUsage,
   diskAttributionCoverage,
   diskMountAttribution,
   diskRowSizeText,
@@ -612,114 +610,6 @@ describe("attribution coverage (#918)", () => {
     expect(partial && diskUnmeasuredText(partial, gib)).toBe("15 GiB (75% of used) not measured");
     const covered = diskAttributionCoverage(mounts, [row("media", "/data/state/media", 20)]);
     expect(covered && diskUnmeasuredText(covered, gib)).toBe("");
-  });
-});
-
-describe("privileged principal-home sizing (#396)", () => {
-  it("merges the helper total into an unreadable runtime-principals entry", () => {
-    const entries: DiskUsageEntry[] = [
-      {
-        label: "runtime-principals",
-        path: "/s/runtime-principals",
-        bytes: 1_000,
-        truncated: true,
-        unreadable: true,
-      },
-      { label: "media", path: "/s/media", bytes: 5_000, truncated: false },
-    ];
-    applyPrincipalHomesUsage(entries, { totalBytes: 500_000, atMs: 1 });
-    const principals = entries.find((entry) => entry.label === "runtime-principals");
-    // Walked bytes (keys, registry) plus the helper's homes total.
-    expect(principals?.bytes).toBe(501_000);
-    expect(principals?.unreadable).toBeUndefined();
-    expect(principals?.truncated).toBe(false);
-    expect(entries.find((entry) => entry.label === "media")?.bytes).toBe(5_000);
-  });
-
-  it("keeps a budget truncation truncated after the merge", () => {
-    const entries: DiskUsageEntry[] = [
-      { label: "runtime-principals", path: "/s/rp", bytes: 0, truncated: true, unreadable: true },
-    ];
-    applyPrincipalHomesUsage(entries, { totalBytes: 1, atMs: 1 }, { budgetTruncated: true });
-    expect(entries[0].truncated).toBe(true);
-    expect(entries[0].unreadable).toBeUndefined();
-  });
-
-  it("changes nothing without a completed figure or without a permission failure", () => {
-    const unreadable: DiskUsageEntry[] = [
-      { label: "runtime-principals", path: "", bytes: 0, truncated: true, unreadable: true },
-    ];
-    applyPrincipalHomesUsage(unreadable, null);
-    expect(unreadable[0].unreadable).toBe(true);
-    expect(unreadable[0].bytes).toBe(0);
-
-    const readable: DiskUsageEntry[] = [{ label: "runtime-principals", path: "", bytes: 700, truncated: false }];
-    applyPrincipalHomesUsage(readable, { totalBytes: 500, atMs: 1 });
-    expect(readable[0].bytes).toBe(700);
-  });
-
-  it("attributes root-only homes through the sizer during a real walk", async () => {
-    const stateDir = await makeTempDir("disk-attr-privileged-");
-    const homes = path.join(stateDir, "runtime-principals", "homes");
-    await fs.mkdir(homes, { recursive: true });
-    // Owner-denied stands in for the tenant's root-owned drwx------ homes.
-    await fs.chmod(homes, 0o000);
-    const seen: string[] = [];
-    const sizer = {
-      ensureFresh: (dir: string) => {
-        seen.push(dir);
-      },
-      getCompleted: () => ({ totalBytes: 123_456, atMs: 1 }),
-    };
-    try {
-      const entries = await measureDiskAttribution({ stateDir, principalHomesSizer: sizer });
-      const principals = entries.find((entry) => entry.label === "runtime-principals");
-      expect(principals?.bytes).toBe(123_456);
-      expect(principals?.unreadable).toBeUndefined();
-      expect(principals?.truncated).toBe(false);
-      expect(seen).toEqual([stateDir]);
-    } finally {
-      await fs.chmod(homes, 0o700);
-    }
-  });
-
-  it("parses and caches the helper payload", async () => {
-    const sizer = new PrivilegedPrincipalHomesSizer(
-      async () =>
-        '{"version":1,"homes":[{"username":"ocr-1234567890abcdef12345678","kb":100}],"totalKb":100,"truncated":false}\n',
-      60_000,
-      async () => {},
-    );
-    await sizer.ensureFresh("/data/state", 1_000);
-    expect(sizer.getCompleted()?.totalBytes).toBe(102_400);
-  });
-
-  it("caches a failed helper attempt for the TTL instead of retrying each pass", async () => {
-    let calls = 0;
-    const sizer = new PrivilegedPrincipalHomesSizer(
-      async () => {
-        calls += 1;
-        throw new Error("sudo: a password is required");
-      },
-      60_000,
-      async () => {},
-    );
-    await sizer.ensureFresh("/data/state", 1_000);
-    await sizer.ensureFresh("/data/state", 2_000);
-    expect(calls).toBe(1);
-    expect(sizer.getCompleted()).toBeNull();
-    await sizer.ensureFresh("/data/state", 70_000);
-    expect(calls).toBe(2);
-  });
-
-  it("rejects an invalid helper payload without caching a figure", async () => {
-    const sizer = new PrivilegedPrincipalHomesSizer(
-      async () => '{"version":2,"totalKb":"x"}',
-      60_000,
-      async () => {},
-    );
-    await sizer.ensureFresh("/data/state", 1_000);
-    expect(sizer.getCompleted()).toBeNull();
   });
 });
 

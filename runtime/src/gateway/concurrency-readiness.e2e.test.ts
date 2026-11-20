@@ -151,7 +151,7 @@ const TRANSCRIPT_BYTES = 96 * MB;
  * What does explain it is the last thing the handler does. The move publishes a
  * domain event, and the bus's first INLINE sink writes it to
  * `orchestration.db` -- a store another PROCESS can hold the WAL writer lock on
- * (a CLI invocation, a sandboxed runtime principal, the container preflight).
+ * (a CLI invocation, the container preflight).
  * On the pragma that write was a sleep-retry loop on the event-loop thread. So
  * the fixture here is a real cross-process lock holder, and the index is sized
  * to the tenant's so nothing about the reading is smaller than what shipped.
