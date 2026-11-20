@@ -526,6 +526,8 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-setup",
         "**Ask about their work, never about Arc's mechanics, and speak from where they stand.**",
+        "Name each part by what it is in their work",
+        "Leave out what they need not decide, such as ids, folders, skills, pins and labels: settle those yourself.",
         "**Fit the record and the memory to the work, and keep both small.**",
         "A division gets its own only when it is big and long-lived, and what it learns would crowd the arc's.",
         "`memory_system_get` shows it bound, and its first note is found by a search",
