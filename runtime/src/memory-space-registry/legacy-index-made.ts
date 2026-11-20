@@ -47,8 +47,19 @@ export function legacyIndexMade(input: {
   return input.recordedRoots.every((root) => foldPathEquals(root, input.expectedRoot)) ? projectId : null;
 }
 
-/** The spaces whose made index the migration records: each by its registry id, with the project's id. */
-export function legacyIndexMadeUpdates(): Array<{ memoryId: string; indexId: string; recorded: boolean }> {
+/** A space the migration could not read, and so left as made nowhere. */
+export type LegacyIndexMadeSkip = { memoryId: string; reason: string };
+
+/**
+ * The spaces whose made index the migration records: each by its registry id,
+ * with the project's id. A space whose row cannot be read (an endpoint that is
+ * not a URL, a root the path mapping refuses) is one space's fault, never
+ * every space's: it is left as made nowhere, the fail-closed answer, and
+ * handed to `onSkip` so the run can say so once.
+ */
+export function legacyIndexMadeUpdates(
+  onSkip?: (skip: LegacyIndexMadeSkip) => void,
+): Array<{ memoryId: string; indexId: string; recorded: boolean }> {
   const spaces = getOrchestrationDb()
     .prepare("SELECT memory_id, system_root, fold_project_id, fold_endpoint_url FROM memory_systems")
     .all() as LegacySpace[];
@@ -57,11 +68,17 @@ export function legacyIndexMadeUpdates(): Array<{ memoryId: string; indexId: str
     if (stored?.indexMade || !space.fold_project_id) {
       return [];
     }
-    const indexId = legacyIndexMade({
-      boundProjectId: space.fold_project_id,
-      expectedRoot: toFoldPath(foldIndexedRoot(space.system_root)),
-      recordedRoots: discoveredFoldProjectRoots(space.fold_project_id, space.fold_endpoint_url),
-    });
+    let indexId: string | null;
+    try {
+      indexId = legacyIndexMade({
+        boundProjectId: space.fold_project_id,
+        expectedRoot: toFoldPath(foldIndexedRoot(space.system_root)),
+        recordedRoots: discoveredFoldProjectRoots(space.fold_project_id, space.fold_endpoint_url),
+      });
+    } catch (error) {
+      onSkip?.({ memoryId: space.memory_id, reason: error instanceof Error ? error.message : "unreadable" });
+      return [];
+    }
     return indexId ? [{ memoryId: space.memory_id, indexId, recorded: stored !== null }] : [];
   });
 }

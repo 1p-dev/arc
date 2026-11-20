@@ -16,6 +16,7 @@ import {
 import {
   MEMORY_SPACE_INDEX_MADE_EVENT,
   MEMORY_SPACE_INDEX_MADE_ID,
+  MEMORY_SPACE_INDEX_MADE_SKIPPED_EVENT,
   migration,
 } from "./2026-11-20-memory-space-index-made.js";
 import { PLAYER_ONE_MIGRATIONS, runPlayerOneMigrations } from "./index.js";
@@ -119,6 +120,22 @@ describe("the one-time pass that says which index each older Memory Space made",
         fold_project_id: "22222222-2222-4222-8222-222222222222",
       }),
     ).toBe(false);
+  });
+
+  it("skips one Space whose endpoint is not a URL as made nowhere, says so once, and decides every other", () => {
+    const own = olderSpace("team-notes", { project: "team-notes", projectId: "55555555-5555-4555-8555-555555555555" });
+    discovered("55555555-5555-4555-8555-555555555555", "team-notes", own.indexed);
+    const bad = olderSpace("odd-notes", { project: "odd-notes", projectId: "66666666-6666-4666-8666-666666666666" });
+    getOrchestrationDb()
+      .prepare("UPDATE memory_systems SET fold_endpoint_url = ? WHERE memory_id = ?")
+      .run("not a url at all", bad.memoryId);
+
+    expect(boot().results).toMatchObject([{ id: MEMORY_SPACE_INDEX_MADE_ID, outcome: "ran", verified: true }]);
+    expect(readStoredMemorySpace(own.memoryId)?.indexMade).toBe("55555555-5555-4555-8555-555555555555");
+    expect(readStoredMemorySpace(bad.memoryId)?.indexMade ?? null).toBeNull();
+    const skipped = lines.filter((line) => line.includes(`evt=${MEMORY_SPACE_INDEX_MADE_SKIPPED_EVENT}`));
+    expect(skipped).toEqual([expect.stringContaining(`memory=${bad.memoryId}`)]);
+    expect(skipped[0]).not.toContain("not a url at all");
   });
 
   it("fails closed where discovery recorded no root for the project", () => {
