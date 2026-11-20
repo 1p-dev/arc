@@ -554,7 +554,7 @@ describe("arc skill routes", () => {
       pins(
         "skill-data/arc-reorg",
         "**A running session is handed on, never stopped and started again,**",
-        "To put it into a division that exists, name that division as `arcDivision` and leave `under` out, and a worker joins under the division's first manager, its lead;",
+        "To put it into a division that exists, name that division as `arcDivision` and leave `under` out, and a worker joins under the division's first manager, its lead; with none live the move is refused, so start one first.",
         "A move that puts a session where it already is changes nothing and answers `already_there`.",
         "A new id as `arcDivision`, with `role` set to `manager`, founds a division that the moved session leads",
         "the fewest levels are the default",
