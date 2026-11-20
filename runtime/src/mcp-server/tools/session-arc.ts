@@ -27,7 +27,8 @@ import { type McpSessionToolDefinition, McpToolError, type McpToolResult } from 
  * A harness on a seat key (`seat-actor.ts`) has no session of its own here,
  * so it writes and holds as the seat's holder, the session that started it:
  * its entries are the holder's, with `who` naming the harness and its machine
- * (`journalDepsFor`), and its claims are the holder's claims, so it releases
+ * (`journalDepsFor`) and filed under its own task id (`journalArgsFor`), and
+ * its claims are the holder's claims, so it releases
  * what the holder may and nothing of anyone else's.
  *
  * `lock` has `wait`: a queued claim is granted, and a claim that times out
@@ -116,6 +117,20 @@ function journalDepsFor(actor: McpSessionActor): (() => JournalServiceDeps) | un
   };
 }
 
+/**
+ * A write's arguments with its task id set by the actor when it acts as a
+ * session it is not (a seat, as its holder): the harness's own task, so its
+ * END does not close the holder's (T-dd36c09cff3d). A write with no task id,
+ * or with one that is not text (the journal refuses it by name), is unchanged.
+ */
+function journalArgsFor(actor: McpSessionActor, args: Record<string, unknown>): Record<string, unknown> {
+  const taskId = typeof args.taskId === "string" ? args.taskId.trim() : "";
+  if (!actor.mark || args.action !== "write" || !taskId) {
+    return args;
+  }
+  return { ...args, taskId: actor.mark.journalTaskId(taskId) };
+}
+
 export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
   name: JOURNAL_TOOL_NAME,
   description: JOURNAL_TOOL_DESCRIPTION,
@@ -125,7 +140,10 @@ export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
     actor.requireStanding(STANDING_REFUSAL);
     // No call id: an MCP call is not replayed, so each write is written.
     return await answerOf(() =>
-      createJournalTool({ sessionKey: actor.sessionKey }, journalDepsFor(actor)).execute("", args),
+      createJournalTool({ sessionKey: actor.sessionKey }, journalDepsFor(actor)).execute(
+        "",
+        journalArgsFor(actor, args),
+      ),
     );
   },
 };

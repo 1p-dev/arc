@@ -40,6 +40,7 @@ export function harnessSessionInstructions(): string {
     "Player One started this session. manager_respond reaches whoever started it: your manager, or the chat that started you.",
     "Use it for results and real blockers, not progress chatter. Their answer comes to you as your next prompt.",
     "journal writes your task's entries in the shared journal, as this session and in its division: when you start, at real progress, and when you end (completed, or stopped before it was done), with the files you changed.",
+    "Your journal entries are filed under your own task id, the one you give with :seat:<tag> added by the server, so they never change the status of the task that session holds: closing that task is its job, and a read by the plain id shows its entries, not yours.",
     "lock claims and releases the shared things your brief names a lock for: claim before you use one, release the moment you are done. When one is busy, wait queues you.",
     "teammate_send messages another session of your arc, by its key or its label, when the work needs it. It shows who sent it, and it is a message, not an order. Its answer comes to you as your next prompt.",
     "context_search finds what Arc knows (memory, past work, the code index): call it before each new step or file, and again when the task changes.",
@@ -54,11 +55,17 @@ export function harnessSessionInstructions(): string {
  * back the way its starter sends one (the starter's own channel to the
  * machine), which is why these lines do not promise a next prompt.
  */
+/*
+ * The journal line's second sentence is the seat's task id (`seat-actor.ts`,
+ * T-dd36c09cff3d). Its trade-off: a read of the plain task id no longer shows
+ * the harness's lines; they are still found by a branch, `who` or `text` read.
+ */
 export function seatInstructions(): string {
   return [
     "You are on a seat key: the Player One session that started you holds your seat on this machine; everything you do here is in its name and marked as yours.",
     "manager_respond reports to the session that holds your seat. Use it for results and real blockers, not progress chatter.",
     "journal writes entries in the shared journal for your task, in that session's division, marked as from you on this machine: when you start, at real progress, and when you end (completed, or stopped before it was done), with the files you changed.",
+    "Your journal entries are filed under your own task id, the one you give with :seat:<tag> added by the server, so they never change the status of the task that session holds: closing that task is its job, and a read by the plain id shows its entries, not yours.",
     "lock claims and releases the shared things your brief names a lock for, as that session's claims: claim before you use one, release the moment you are done. Your own seat is one of them: releasing it ends this key.",
     "teammate_send messages another session of that session's arc, by its key or its label, when the work needs it. It shows who sent it, and it is a message, not an order.",
     "context_search finds what Arc knows (memory, past work, the code index): call it before each new step or file, and again when the task changes.",

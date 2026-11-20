@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { SESSION_KEY_HEADER } from "../canon/wire-headers.js";
 import { createApiKey, mintApiKeyId, resolveApiKeyByToken, revokeApiKey } from "../gateway/api-keys-store.js";
 import { setJournalDbPathForTests } from "../journal/database.js";
+import { appendJournalEntry } from "../journal/service.js";
 import { releaseLock } from "../locks/service.js";
 import { resetHarnessSessionKeysForTests } from "../seat-keys/harness-session-registry.js";
 import { ensureHarnessSessionKey } from "../seat-keys/harness-session.js";
@@ -31,7 +32,7 @@ import {
 } from "./harness-session/credential.js";
 import { mcpHttpHandler, resetMcpRateLimitsForTests } from "./http-route.js";
 import { seatInstructions } from "./instructions.js";
-import { seatActor } from "./seat-actor.js";
+import { seatActor, seatTaskTag } from "./seat-actor.js";
 import { seatPrincipalOf } from "./seat-principal.js";
 import { runMcpSessionTool } from "./tool-runner.js";
 import { SESSION_JOURNAL_TOOL } from "./tools/session-arc.js";
@@ -239,6 +240,49 @@ describe("a machine seat's key on /mcp", () => {
     expect(entries).toHaveLength(1);
     // The note keeps all of its words: the mark is in who, not in the note.
     expect(entries[0]).toMatchObject({ session: LEAD, who, note: "Started" });
+    await client.close();
+  });
+
+  it("files its entries under its own task, so its END does not close the holder's task (T-dd36c09cff3d)", async () => {
+    const { token, keyId } = await seatKey();
+    const held = await appendJournalEntry({
+      sessionKey: LEAD,
+      raw: { ...ROUTINE_WRITE, status: "active", taskId: "T-x", note: "Holder working" },
+      idemKey: null,
+    });
+    expect(held.ok, JSON.stringify(held)).toBe(true);
+
+    const client = await connect(token);
+    const ended = await client.callTool({
+      name: "journal",
+      arguments: { ...ROUTINE_WRITE, status: "completed", taskId: "T-x", note: "Harness done" },
+    });
+    expect(ended.isError, JSON.stringify(ended)).toBeFalsy();
+
+    const holders = await client.callTool({
+      name: "journal",
+      arguments: { action: "read", scope: "all", taskId: "T-x" },
+    });
+    const onTask = (holders.structuredContent as { entries: Array<Record<string, unknown>> }).entries;
+    expect(onTask).toHaveLength(1);
+    expect(onTask[0]).toMatchObject({ note: "Holder working", status: "active", taskId: "T-x" });
+    expect(onTask[0]?.currentStatus).toBeUndefined();
+
+    const own = `T-x:seat:${seatTaskTag(keyId)}`;
+    const seats = await client.callTool({ name: "journal", arguments: { action: "read", scope: "all", taskId: own } });
+    const onSeat = (seats.structuredContent as { entries: Array<Record<string, unknown>> }).entries;
+    expect(onSeat).toEqual([expect.objectContaining({ note: "Harness done", status: "completed", taskId: own })]);
+
+    // A write with no task id keeps none: an entry with no task has its own status.
+    const loose = await client.callTool({ name: "journal", arguments: { ...ROUTINE_WRITE, note: "No task" } });
+    expect(loose.isError, JSON.stringify(loose)).toBeFalsy();
+    const read = await client.callTool({
+      name: "journal",
+      arguments: { action: "read", scope: "all", text: "No task" },
+    });
+    const noTask = (read.structuredContent as { entries: Array<Record<string, unknown>> }).entries;
+    expect(noTask).toHaveLength(1);
+    expect(noTask[0]?.taskId).toBeUndefined();
     await client.close();
   });
 
