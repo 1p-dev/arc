@@ -20,7 +20,7 @@ import { ListPlugin } from "@platejs/list/react";
 import { MarkdownPlugin } from "@platejs/markdown";
 import { TableCellHeaderPlugin, TableCellPlugin, TablePlugin, TableRowPlugin } from "@platejs/table/react";
 import remarkGfm from "remark-gfm";
-import { useMarkdownImageUrl } from "@/lib/markdown-image-url";
+import { isLoadablePictureUrl, useMarkdownImageUrl } from "@/lib/markdown-image-url";
 import { MarkdownAssetsContext } from "./assets-context";
 import { RAW_BLOCK, RAW_INLINE, RULES, STRINGIFY, remarkKeepRaw } from "./round-trip";
 
@@ -68,15 +68,16 @@ function LinkElement(props: PlateElementProps) {
 export { MarkdownAssetsContext, type MarkdownAssets } from "./assets-context";
 
 // An image, which had no element of its own: it showed as nothing, and a save wrote its alt text in again as a
-// title. A picture on the web shows; a workspace path shows from the workspace when the editor knows the file's
-// folder (MarkdownAssetsContext), and otherwise as a chip naming it. Void, so the cursor steps over it.
+// title. A picture on the web shows where the editor allows it; a `workspace://` link or a workspace path shows
+// from the workspace when the editor's context (MarkdownAssetsContext) knows the file's folder and accepts that
+// workspace, and otherwise as a chip naming it (useMarkdownImageUrl decides). Void, so the cursor steps over it.
 function ImageElement({ children, ...props }: PlateElementProps) {
   const url = typeof props.element.url === "string" ? props.element.url : "";
   const caption = Array.isArray(props.element.caption) ? (props.element.caption as { text?: string }[]) : [];
   const alt = caption.map((part) => part.text ?? "").join("");
   const assets = useContext(MarkdownAssetsContext);
   // A picture from the web, or a `data:` one, loads only where the editor allows it (never in a card's field).
-  const remote = assets?.remote !== false && /^(https?:|data:image\/)/i.test(url);
+  const remote = assets?.remote !== false && isLoadablePictureUrl(url);
   const { src } = useMarkdownImageUrl(url, { assets, directSrc: remote ? url : null });
   return (
     <PlateElement {...props} className="my-3">

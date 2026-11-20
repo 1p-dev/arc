@@ -18,7 +18,7 @@ import CodeViewer from "@/components/workspace/CodeViewer";
 import { rewriteHtmlAssets } from "./html-asset-urls";
 import { pointInPageLinksAtFrame } from "./html-preview-anchors";
 import { splitFrontmatter } from "@/lib/markdown-frontmatter";
-import { useMarkdownImageUrl } from "@/lib/markdown-image-url";
+import { isLoadablePictureUrl, useMarkdownImageUrl } from "@/lib/markdown-image-url";
 import { WORKSPACE_LINK_PREFIX } from "@/lib/workspace-link";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { MissingFileOr } from "@/components/MissingFileNotice";
@@ -110,10 +110,12 @@ function FileMarkdownImage({
 
 const MD_LINK_CLASS = "text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80";
 
+/** react-markdown strips every address but a few schemes; a picture also keeps a `workspace://` link (signed by
+ *  `useMarkdownImageUrl`) and an inline `data:image/`, as the editor shows them. Links and other attributes keep
+ *  the default, so `javascript:`, `vbscript:`, `data:text/html` and a `workspace://` href reach no element. */
 const fileMarkdownUrl: UrlTransform = (url, key, node) => {
-  if (key === "src" && node.tagName === "img") {
-    const lower = url.toLowerCase();
-    if (lower.startsWith(WORKSPACE_LINK_PREFIX)) return url;
+  if (key === "src" && node.tagName === "img" && (url.toLowerCase().startsWith(WORKSPACE_LINK_PREFIX) || isLoadablePictureUrl(url))) {
+    return url;
   }
   return defaultUrlTransform(url);
 };

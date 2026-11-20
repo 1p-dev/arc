@@ -35,9 +35,15 @@ function useMarkdownPreview(wanted: boolean): { Preview?: Preview; failed: boole
 /**
  * Notes an agent may have written: a picture from the web, or a `data:` one, never loads (it shows as a chip naming
  * it), as in a card's field, so a planted tracking picture does not load when the operator previews (operator,
- * 2026-11-07, for agent and email text). The notes have no workspace, so a relative picture shows as a chip too.
+ * 2026-11-07, for agent and email text). The notes have no workspace, so a relative picture and a `workspace://` one
+ * (whichever workspace it names) show as a chip too.
  */
-const NO_PICTURES: MarkdownAssets = { baseDir: "", remote: false, resolveAssetUrl: () => Promise.reject(new Error("Team notes have no workspace.")) };
+const NO_PICTURES: MarkdownAssets = {
+  baseDir: "",
+  remote: false,
+  allowsWorkspace: () => false,
+  resolveAssetUrl: () => Promise.reject(new Error("Team notes have no workspace.")),
+};
 const PREVIEW_FAILED = "Could not load the preview. Switch back to Markdown: your text is kept.";
 
 type NotesView = "markdown" | "preview";
