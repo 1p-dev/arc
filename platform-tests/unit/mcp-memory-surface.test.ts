@@ -617,6 +617,8 @@ describe("memory_search names each space by its title beside its ref", () => {
     const raw = await run(harness(), "memory_search", { query: "restart order" });
     const skipped = raw.text.split("\n").find((line) => line.startsWith("Skipped:"));
     expect(skipped).toContain(`Ops runbook (${arcRef("ops")}) (no search index here`);
+    // The ranked answer with nothing to rank needs no ranker.
+    nothingFound();
     const ranked = await run(harness(), "memory_search", { query: "restart order", brief: "The restart order." });
     expect(ranked.text).toContain(`Not searched: Ops runbook (${arcRef("ops")}) (no search index here`);
 
