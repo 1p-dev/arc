@@ -173,7 +173,7 @@ On one of the operator's own computers paired through Sidekick, Claude Code sign
   - `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL`: the listed id of each family, or the main model for a family the list does not have. *Why: Claude Code picks these for subagents, and its defaults are ids the endpoint does not serve.*
 - **Run it** in a folder for the task, stdin closed (`machines-sidekick`): `claude -p "<the task>" --setting-sources project --permission-mode acceptEdits`, the prompt straight after `-p` as above. *Why `--setting-sources project`: an `env` block in the person's `~/.claude/settings.json` outranks the process environment and would send the run to their own endpoint and account.*
 - **The scrub** needs bubblewrap: no `bwrap`, no Claude Code on a seat key. On Windows it and the deny are unproven. It forces `acceptEdits` to default: name every tool needed on `--allowedTools`.
-- **Its Player One MCP:** add `mcp.claudeCode` as it is. Only that server loads, not the repo's `.mcp.json` ones. Bash never sees the key, but hooks, `apiKeyHelper` and repo scripts a hook runs DO: only the operator's own repositories. First turn: stream-json must show player-one `connected`; `failed`: stop and report.
+- **Its Player One MCP:** add `mcp.claudeCode` as it is. Only that server loads, not the repo's `.mcp.json` ones. Bash never sees the key, but hooks, `apiKeyHelper` and repo scripts a hook runs DO: only the operator's own repositories. First turn: stream-json must show player-one `connected`, or stop and report.
 
 ## After setup
 
