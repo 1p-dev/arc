@@ -500,8 +500,7 @@ export function createContextConnectionsService(
     if (!deps.resolveMemoryId) {
       return [...ids];
     }
-    const resolve = deps.resolveMemoryId;
-    return uniqueStrings(await Promise.all(ids.map(async (id) => (await resolve(id)) ?? id)));
+    return uniqueStrings(await Promise.all(ids.map(async (id) => (await deps.resolveMemoryId?.(id)) ?? id)));
   }
 
   async function requireProjectAccess(projectId: string, context: ContextConnectionsCallContext): Promise<void> {

@@ -20,9 +20,11 @@ const AGENT = "scout";
 const INSTANCE: SaveSystem = { id: "instance", name: "this instance's Memory Spaces", outside: false, how: "inbox" };
 const ELSEWHERE: SaveSystem = { id: "elsewhere", name: "Elsewhere", outside: true, how: "its own tools" };
 
+/** A Space whose registry id, the key its policies are read by, is its slug here, so the table below reads by name. */
 function space(slug: string, overrides: Partial<MemorySystemRow> = {}): MemorySystemRow {
   return {
     slug,
+    memory_id: slug,
     space_kind: "shared",
     owner_agent_id: null,
     audience: "internal",

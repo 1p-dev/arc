@@ -28,7 +28,7 @@ import {
   listInstanceFoldEndpoints,
   type FoldEndpointDescriptor,
 } from "../knowledge/fold-instance-endpoints.js";
-import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../knowledge/memory-system-access-store.js";
+import { memorySystemScopePolicy } from "../knowledge/memory-system-access-store.js";
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -643,32 +643,6 @@ export function removeProjectSources(projectId: string, sourceIds: string[]): vo
     // search-scope-allow: the same read-back, on the removal side.
     getProjectDirectSourceIds(projectId).filter((id) => !drop.has(id)),
   );
-}
-
-/**
- * Fold source IDs for the memory spaces this agent auto-searches, of every
- * kind in the one registry: the same snapshot context_search and save_memory
- * read, so canonical primary ownership, project and every-project links and
- * the additive legacy overlays all apply. The wildcard row never creates
- * normal scope. Best-effort: never throws.
- */
-export function getAgentMemorySystemSourceIds(agentId: string, projectId?: string): string[] {
-  let policies: ReadonlyMap<string, MemorySystemScopePolicy> | undefined;
-  try {
-    policies = resolveMemorySystemScopePolicies(projectId);
-  } catch {
-    policies = undefined;
-  }
-  try {
-    const snapshot = getContextSourceResourceSnapshot(agentId, {
-      memoryRelations: new Map(),
-      memoryPolicies: policies,
-      workspaceRelations: new Map(),
-    });
-    return snapshot.memories.filter((binding) => binding.searchAccess).map((binding) => binding.sourceId);
-  } catch {
-    return [];
-  }
 }
 
 /**

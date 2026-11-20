@@ -141,6 +141,7 @@ function moveOne(db: DatabaseSync, row: SourceRow, now: number, iso: string): vo
     );
   }
   const access = connection.access === "update" ? "manage" : "use";
+  // search-scope-allow: the migration moves a connected memory's source edges into memory links; it decides no search.
   const edges = db
     .prepare("SELECT project_id, created_at FROM project_fold_sources WHERE source_id = ?")
     .all(row.id) as Array<{
@@ -155,6 +156,7 @@ function moveOne(db: DatabaseSync, row: SourceRow, now: number, iso: string): vo
   for (const edge of edges) {
     link.run(edge.project_id, id, edge.created_at || iso, access);
   }
+  // search-scope-allow: the old copy of those edges, deleted in the same step.
   db.prepare("DELETE FROM project_fold_sources WHERE source_id = ?").run(row.id);
   if (connection.everyProject) {
     db.prepare(

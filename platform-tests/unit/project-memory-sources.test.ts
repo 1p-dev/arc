@@ -26,13 +26,20 @@ import { upsertFoldSource } from "../../runtime/src/context-sources/store.js";
 import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import {
   getContextSourceResourceBindings,
-  getAgentMemorySystemSourceIds,
   listSources,
   setProjectSources,
   upsertSource,
 } from "../../runtime/src/context-sources/service.js";
 import { createProject, listLinksForProject, setProjectLink } from "player-one/plugin-sdk/projects";
 import { setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
+import { buildContextSearchResourceScope } from "../../runtime/src/search/context-search-scope.js";
+
+/** The Memory Space sources this agent's access lets it search, as the snapshot the resolver reads classifies them. */
+function searchableMemorySources(agentId: string, projectId?: string): string[] {
+  return getContextSourceResourceBindings(agentId, buildContextSearchResourceScope(projectId, agentId))
+    .memories.filter((binding) => binding.searchAccess)
+    .map((binding) => binding.sourceId);
+}
 
 /** A Memory Space's registry id, its memory_id: the id its links and the search scope name it by. */
 function memoryIdOf(slug: string): string {
@@ -96,9 +103,9 @@ describe("project-aware memory source fan-out", () => {
     setProjectMemoryAccess({ projectId: one.id, memoryId: "memory-one", linkPolicy: "use" });
     setProjectMemoryAccess({ projectId: two.id, memoryId: "memory-two", linkPolicy: "use" });
 
-    expect(getAgentMemorySystemSourceIds("main")).toEqual([]);
-    expect(getAgentMemorySystemSourceIds("main", one.id)).toEqual(["fold:memory-one"]);
-    expect(getAgentMemorySystemSourceIds("main", two.id)).toEqual(["fold:memory-two"]);
+    expect(searchableMemorySources("main")).toEqual([]);
+    expect(searchableMemorySources("main", one.id)).toEqual(["fold:memory-one"]);
+    expect(searchableMemorySources("main", two.id)).toEqual(["fold:memory-two"]);
 
     // The public API rejects derived sources. Simulate a stale persisted edge
     // directly to prove resource classification still wins at resolution time.
