@@ -67,6 +67,12 @@ const SYSTEM = "system";
 const CHANGELOG = "changelog.md";
 const CHANGELOG_PATH = `${SYSTEM}/${CHANGELOG}`;
 
+/** The files this writes, by their path in the Space: the folder each is in and its name there. */
+const SPACE_FILES = {
+  "README.md": { inSystem: false, name: "README.md" },
+  "system/access.json": { inSystem: true, name: "access.json" },
+} as const;
+
 /** A folder of the Space this write holds: through its descriptor, or by its checked real path. */
 type Folder = { at(name: string): string; real?: string; close(): void };
 
@@ -74,7 +80,7 @@ export type SpaceFileWrite = {
   /** The Space's root (`system_root`). */
   root: string;
   /** The file written, by its path in the Space. */
-  file: "README.md" | "system/access.json";
+  file: keyof typeof SPACE_FILES;
   /** Its new text, or how to make it from the text it has now (null when it has none yet). */
   text: string | ((current: string | null) => string);
   /** The line added to `system/changelog.md` once the file is written. */
@@ -288,8 +294,7 @@ function addChangelogEntry(system: Folder, held: number | null, entry: string): 
 
 /** Writes one of the Space's own files and its changelog line, through no link (the file comment says how). */
 export function writeSpaceFileWithChangelog(write: SpaceFileWrite): void {
-  const inSystem = write.file.startsWith(`${SYSTEM}/`);
-  const name = inSystem ? write.file.slice(SYSTEM.length + 1) : write.file;
+  const { inSystem, name } = SPACE_FILES[write.file];
   const reads = typeof write.text === "function";
   const release: Array<() => void> = [];
   try {

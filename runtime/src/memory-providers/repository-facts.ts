@@ -49,6 +49,7 @@ function part(value: unknown, shape: RegExp, max: number): string | null {
 function branchOf(value: unknown): string | null {
   const branch = part(value, BRANCH, 200);
   // `refs/heads/x` given as a branch is refused with the rest: the save line names a branch, and the skill writes the `refs/heads/` itself.
+  // path-comparison-allow: a git ref name's prefix, not a filesystem path.
   if (!branch || branch.startsWith("refs/") || !isGitBranchName(branch)) {
     return null;
   }
