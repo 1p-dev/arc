@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FileX, ChevronRight, Download, ExternalLink, FileText } from "lucide-react";
 import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
@@ -18,6 +18,8 @@ import CodeViewer from "@/components/workspace/CodeViewer";
 import { rewriteHtmlAssets } from "./html-asset-urls";
 import { pointInPageLinksAtFrame } from "./html-preview-anchors";
 import { splitFrontmatter } from "@/lib/markdown-frontmatter";
+import { useMarkdownImageUrl } from "@/lib/markdown-image-url";
+import { WORKSPACE_LINK_PREFIX } from "@/lib/workspace-link";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { MissingFileOr } from "@/components/MissingFileNotice";
 import { DelayedViewerLoader, ViewerLoading } from "./viewers/ViewerLoading";
@@ -80,34 +82,15 @@ export interface MarkdownLinkResolver {
   resolveAssetUrl: (path: string) => Promise<string>;
 }
 
-/** Async-resolving image for relative markdown image sources. The signed/
- *  streamable URL is fetched on mount; a spinner holds the spot until it
- *  arrives and an inline notice replaces a source that fails to load. */
-function WorkspaceAssetImage({
-  resolve,
-  path,
-  alt,
-  title,
-}: {
-  resolve: (path: string) => Promise<string>;
-  path: string;
-  alt?: string;
-  title?: string;
-}) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [errored, setErrored] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setErrored(false);
-    setSrc(null);
-    resolve(path)
-      .then((url) => { if (!cancelled) setSrc(url); })
-      .catch(() => { if (!cancelled) setErrored(true); });
-    return () => { cancelled = true; };
-  }, [resolve, path]);
-
-  if (errored) {
+function FileMarkdownImage({
+  src: source,
+  node: _node,
+  assets,
+  ...props
+}: ComponentPropsWithoutRef<"img"> & { node?: unknown; assets?: MarkdownLinkResolver }) {
+  const { src, loading, failed } = useMarkdownImageUrl(source, { assets });
+  const [failedSrc, setFailedSrc] = useState<string>();
+  if (failed || (src && failedSrc === src)) {
     return (
       <span className="not-prose my-2 inline-flex items-center gap-2 rounded-md border border-border bg-muted/50 px-3 py-1.5 text-sm text-muted-foreground">
         <FileX className="h-4 w-4 shrink-0" />
@@ -115,24 +98,35 @@ function WorkspaceAssetImage({
       </span>
     );
   }
-  if (!src) {
+  if (loading) {
     return (
       <span className="not-prose my-2 inline-flex items-center">
         <DelayedViewerLoader size="1rem" label="Loading image" />
       </span>
     );
   }
-  return <img src={src} alt={alt} title={title} onError={() => setErrored(true)} />;
+  return <img {...props} src={src} onError={() => setFailedSrc(src)} />;
 }
 
 const MD_LINK_CLASS = "text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80";
 
+const fileMarkdownUrl: UrlTransform = (url, key, node) => {
+  if (key === "src" && node.tagName === "img") {
+    const lower = url.toLowerCase();
+    if (lower.startsWith(WORKSPACE_LINK_PREFIX) || lower.startsWith("data:image/")) return url;
+  }
+  return defaultUrlTransform(url);
+};
+
 /** Build the `a`/`img` overrides that reinterpret relative hrefs against the
  *  previewed file's workspace directory. Relative links to other workspace
- *  files re-open the preview in place; relative images stream via signed URLs;
+ *  files re-open the preview in place; workspace images stream via signed URLs;
  *  external links, anchors, and absolute URLs behave normally. */
-function makeWorkspaceMarkdownComponents(resolver: MarkdownLinkResolver): Components {
-  const { baseDir, onOpenPath, resolveAssetUrl } = resolver;
+function makeWorkspaceMarkdownComponents(resolver?: MarkdownLinkResolver): Components {
+  const img: Components["img"] = (props) => <FileMarkdownImage {...props} assets={resolver} />;
+  if (!resolver) return { img };
+
+  const { baseDir, onOpenPath } = resolver;
   return {
     a: ({ href, children, node: _node, ...props }: ComponentPropsWithoutRef<"a"> & { node?: unknown }) => {
       const link = typeof href === "string" ? classifyMarkdownLink(baseDir, href) : null;
@@ -160,16 +154,7 @@ function makeWorkspaceMarkdownComponents(resolver: MarkdownLinkResolver): Compon
         </a>
       );
     },
-    img: ({ src, alt, title, node: _node, ...props }: ComponentPropsWithoutRef<"img"> & { node?: unknown }) => {
-      const rawSrc = typeof src === "string" ? src : "";
-      const link = classifyMarkdownLink(baseDir, rawSrc);
-      const altText = typeof alt === "string" ? alt : undefined;
-      const titleText = typeof title === "string" ? title : undefined;
-      if (link?.kind === "workspace") {
-        return <WorkspaceAssetImage resolve={resolveAssetUrl} path={link.path} alt={altText} title={titleText} />;
-      }
-      return <img {...props} src={rawSrc} alt={altText} title={titleText} />;
-    },
+    img,
   };
 }
 
@@ -742,11 +727,9 @@ export default function FileViewer({
   // fall through to the raw `<pre>` text branch for an .html/.htm file.
   const isHtml = mime === "text/html" || /\.(html?|htm)$/i.test(fileName ?? "");
 
-  // Relative-link/image overrides for the markdown renderer, only when a
-  // resolver is supplied. Memoised so the async image effect isn't re-run on
-  // every render (the resolver is expected to be stable from the caller).
-  const mdComponents = useMemo<Components | undefined>(
-    () => (mdLinkResolver ? makeWorkspaceMarkdownComponents(mdLinkResolver) : undefined),
+  // Keep the image component stable so re-renders do not restart resolution.
+  const mdComponents = useMemo(
+    () => makeWorkspaceMarkdownComponents(mdLinkResolver),
     [mdLinkResolver],
   );
 
@@ -775,7 +758,12 @@ export default function FileViewer({
       <div className={cn("h-full overflow-auto p-4", className)} {...anchorScroller}>
         <div className={cn("prose prose-base dark:prose-invert", wideMode ? "max-w-[720px] mx-auto" : "max-w-none")}>
           {frontmatter != null && <FrontmatterBlock raw={frontmatter} range={{ start: 0, end: lfOffsets(content)(bodyStart) }} />}
-          <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSourceRanges(content, bodyStart)]} components={mdComponents}>
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={[rehypeSourceRanges(content, bodyStart)]}
+            components={mdComponents}
+            urlTransform={fileMarkdownUrl}
+          >
             {body}
           </ReactMarkdown>
         </div>
