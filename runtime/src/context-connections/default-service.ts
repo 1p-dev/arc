@@ -185,7 +185,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async setProjectResourceLink(entityType, entityId, projectId, linkPolicy) {
       if (entityType === "memory") {
-        const { setProjectMemoryAccess } = await import("../projects/memory-access.js");
+        const { setProjectMemoryAccess } = await import("../memory-space-registry/attach.js");
         setProjectMemoryAccess({ projectId, memoryId: entityId, linkPolicy });
         return;
       }
@@ -195,7 +195,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async deleteProjectResourceLink(entityType, entityId, projectId) {
       if (entityType === "memory") {
-        const { removeProjectMemoryAccess } = await import("../projects/memory-access.js");
+        const { removeProjectMemoryAccess } = await import("../memory-space-registry/attach.js");
         return removeProjectMemoryAccess(projectId, entityId);
       }
       const { deleteProjectLink } = await import("../projects/store.js");
@@ -204,7 +204,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async getGlobalResourceLink(entityType, entityId) {
       if (entityType === "memory") {
-        const { getGlobalMemoryAccess } = await import("../projects/memory-access.js");
+        const { getGlobalMemoryAccess } = await import("../memory-space-registry/attach.js");
         return getGlobalMemoryAccess(entityId);
       }
       const { getGlobalLink } = await import("../projects/store.js");
@@ -214,7 +214,7 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
 
     async setGlobalResourceLink(entityType, entityId, enabled, linkPolicy, confirmGlobalWrite) {
       if (entityType === "memory") {
-        const { setGlobalMemoryAccess } = await import("../projects/memory-access.js");
+        const { setGlobalMemoryAccess } = await import("../memory-space-registry/attach.js");
         setGlobalMemoryAccess({
           memoryId: entityId,
           enabled,
@@ -268,21 +268,45 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listMemories() {
-      const [{ listMemorySystems }, { listSources, resolveMemorySystemFoldSourceId }] = await Promise.all([
-        import("../knowledge/memory-systems.js"),
-        import("../context-sources/service.js"),
-      ]);
+      const [{ listMemorySpaces }, { listSources, resolveMemorySystemFoldSourceId }, { memoryProvider }] =
+        await Promise.all([
+          import("../memory-space-registry/registry.js"),
+          import("../context-sources/service.js"),
+          import("../memory-providers/registry.js"),
+        ]);
       const sources = listSources();
-      return listMemorySystems().map((memory) => ({
-        id: memory.slug,
-        name: memory.title ?? memory.slug,
-        description: memory.summary ?? memory.purpose,
-        spaceKind: memory.space_kind,
-        ownerAgentId: memory.owner_agent_id,
-        audience: memory.audience,
-        access: memory.access_json,
-        sourceId: resolveMemorySystemFoldSourceId(memory, sources),
-      }));
+      // Every memory space, of every kind, from the one registry, by its registry id.
+      return listMemorySpaces().map((space) =>
+        space.kind === "instance"
+          ? {
+              id: space.id,
+              kind: "instance" as const,
+              slug: space.slug,
+              name: space.title,
+              description: space.system.summary ?? space.system.purpose,
+              spaceKind: space.system.space_kind,
+              ownerAgentId: space.system.owner_agent_id,
+              audience: space.system.audience,
+              access: space.system.access_json,
+              sourceId: resolveMemorySystemFoldSourceId(space.system, sources),
+            }
+          : {
+              id: space.id,
+              kind: "connected" as const,
+              name: space.title,
+              description: `${space.title}, kept at ${memoryProvider(space.provider).name}`,
+              spaceKind: "shared" as const,
+              ownerAgentId: null,
+              audience: "internal" as const,
+              access: { audience: "internal" as const, owners: [], agents: {} },
+              sourceId: sources.some((source) => source.id === space.indexSource) ? space.indexSource : null,
+            },
+      );
+    },
+
+    async resolveMemoryId(value) {
+      const { resolveMemorySpace } = await import("../memory-space-registry/registry.js");
+      return resolveMemorySpace(value)?.id ?? null;
     },
 
     async listWorkspaces() {

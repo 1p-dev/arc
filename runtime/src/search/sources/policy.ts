@@ -15,8 +15,9 @@ import {
   type ContextSourceResourceSnapshot,
 } from "../../context-sources/service.js";
 import { memoryBindingOwnedByCaller } from "../../knowledge/context-source-resolver.js";
-import { memoryConnectionOf, memoryUse } from "../../memory-providers/accounts/connection.js";
+import { memoryUse } from "../../memory-providers/accounts/connection.js";
 import { memoryAccountPlaces } from "../../memory-providers/accounts/store.js";
+import { listConnectedMemorySpaces, type ConnectedMemorySpace } from "../../memory-space-registry/registry.js";
 import { foldRootLocations, formatError } from "../context-search-format.js";
 import { foldSourceSlug } from "../context-search-providers.js";
 import {
@@ -257,8 +258,10 @@ export function withoutUnpicked(
   sources: readonly ContextSource[],
   named: readonly string[] | undefined,
   readPlaces: () => ReadonlyMap<string, string> = memoryAccountPlaces,
+  connected: readonly ConnectedMemorySpace[] = listConnectedMemorySpaces(),
 ): { kept: ContextSource[]; waitingForPick: string[]; picked: ReadonlySet<string> } {
-  if (!sources.some((source) => memoryConnectionOf(source.config))) {
+  const spaceOf = new Map(connected.map((space) => [space.indexSource, space]));
+  if (!sources.some((source) => spaceOf.has(source.id))) {
     // No memory from an account: nothing to read, as on most instances.
     return { kept: [...sources], waitingForPick: [], picked: new Set() };
   }
@@ -268,10 +271,10 @@ export function withoutUnpicked(
   const waitingForPick: string[] = [];
   const picked = new Set<string>();
   for (const source of sources) {
-    const connection = memoryConnectionOf(source.config);
+    const space = spaceOf.get(source.id);
     // The account's switch, a migrated space's card or another payer (decision 15); a memory
     // whose account cannot be read is used only when picked.
-    if (!connection || memoryUse(connection, places.get(connection.account)) !== "when-picked") {
+    if (!space || memoryUse(space, places.get(space.account)) !== "when-picked") {
       kept.push(source);
     } else if (pinned.has(source.id)) {
       kept.push(source);

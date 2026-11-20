@@ -1,16 +1,15 @@
 /**
  * A memory connected from an account: a fold space, or a project on a Fold
- * Community server, kept as a Fold source whose row says which account it
- * came from, whether every project uses it, and whether agents may update it
- * (section 03: "connect a memory to a project or to every project", as "Use"
- * or "Use and update"). The projects it is connected to are the source's
- * ordinary project links, so search, the Knowledge page and the project tree
- * read them as they read any Fold source's.
+ * Community server, connected to projects or to every project, as "Use" or
+ * "Use and update" (section 03). Its record is a connected space in the one
+ * registry of memory spaces (`memory-space-registry/`), attached by its links.
  *
- * Stored on the source row's config as `memory`; this module is the one
- * reader and writer of that shape. Imports only `space-facts.ts`, which
- * imports nothing, so the Fold sources store can carry it without reaching
- * the providers.
+ * `MemoryConnection` is the shape an older build kept on a Fold source row's
+ * config as `memory`; `memoryConnectionOf` reads it for the 1p.db migration
+ * that moved every one into the registry (`player-one-db/memory-spaces-schema.ts`)
+ * and for an older backup restored onto this build, and nothing else.
+ * `memoryUse` is the billing rule, read for a connected space. Imports only
+ * `space-facts.ts`, so the migration carries it without reaching the providers.
  */
 
 import { readSpaceHeld, type SpaceHeld } from "../space-facts.js";
@@ -43,7 +42,10 @@ export type MemoryConnection = {
  */
 export type MemoryUse = "account" | "migrated" | "paid-by-other" | "when-picked";
 
-export function memoryUse(connection: MemoryConnection, accountPlace: string | undefined): MemoryUse {
+export function memoryUse(
+  connection: Pick<MemoryConnection, "held" | "yes">,
+  accountPlace: string | undefined,
+): MemoryUse {
   if (accountPlace === undefined) {
     return "when-picked";
   }

@@ -537,7 +537,7 @@ function memoryAccessForPath(
     spaceKind: memory.space_kind,
     ownerAgentId: memory.owner_agent_id,
     access: memory.access_json,
-    policy: memorySystemScopePolicy(policies, memory.slug),
+    policy: memorySystemScopePolicy(policies, memory.memory_id),
   });
   return {
     matched: true,

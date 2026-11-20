@@ -21,6 +21,7 @@ import { getTaggedLogger } from "../logging/tagged-log.js";
  *    clear one whose job has since been deleted, without being told. These
  *    checks supply that, and the reconciler below sweeps both directions.
  */
+import { bringInstanceMemorySpacesLevel } from "../memory-space-registry/level.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 import { registerProjectEntityPresenceCheck } from "./entity-presence.js";
 import {
@@ -114,12 +115,17 @@ export function reconcileOrphanProjectLinks(): number {
     "workspace",
     workspaceIds.map((row) => row.id),
   );
-  const memoryIds = db.prepare("SELECT slug AS id FROM memory_systems").all() as Array<{
-    id: string;
-  }>;
+  const memorySpaces = db
+    .prepare("SELECT slug, memory_id, fold_project, fold_project_id FROM memory_systems")
+    .all() as Array<{ slug: string; memory_id: string; fold_project: string | null; fold_project_id: string | null }>;
+  // The registry is brought level with the instance's own spaces first, so
+  // every link below names a space by its registry id (section 10, "The
+  // migration"). Connected spaces are the registry's alone and are not
+  // backfilled into a project: one may be used in every project only.
+  bringInstanceMemorySpacesLevel(memorySpaces);
   changed += reconcileProjectEntityLinks(
     "memory",
-    memoryIds.map((row) => row.id),
+    memorySpaces.map((row) => row.memory_id),
   );
 
   for (const [entityType, table, idColumn] of [

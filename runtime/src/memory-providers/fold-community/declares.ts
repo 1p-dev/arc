@@ -11,6 +11,9 @@ import type { MemoryProviderDeclares } from "../types.js";
 /** The provider's id, which only this folder spells. */
 export const FOLD_COMMUNITY_ID = "fold-community" as const;
 
+/** The `backend` a Fold source row stores for one of its spaces; a row older than Fold stores none. */
+export const FOLD_COMMUNITY_SOURCE_BACKEND = "fold" as const;
+
 export const foldCommunityDeclares: MemoryProviderDeclares = {
   serves: ["notes", "files"],
   hitOpens: "file-lines",

@@ -8,7 +8,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { setProjectMemoryAccess } from "../../projects/memory-access.js";
+import { setProjectMemoryAccess } from "../../memory-space-registry/attach.js";
 import { createProject, setSystemAgentIds } from "../../projects/store.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { createSaveMemoryTool } from "./save-memory.js";

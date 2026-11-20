@@ -84,7 +84,12 @@ export type ContextConnectionMemoryAccess = {
 
 export type ContextConnectionMemoryItem = {
   entityType: "memory";
+  /** The space's registry id, the id every link names it by. */
   id: string;
+  /** Made on the instance, or connected from a memory account. */
+  kind?: "instance" | "connected";
+  /** The instance's own space's slug, which its own page and `memory_systems.*` take. */
+  slug?: string;
   name: string;
   description: string | null;
   audience: "internal" | "public";

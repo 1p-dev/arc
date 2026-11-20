@@ -1,0 +1,179 @@
+/**
+ * The `memory_spaces` table of 1p.db: every read and write of it. The schema,
+ * and the migration that moved connected memories in, are
+ * `player-one-db/memory-spaces-schema.ts`. A row is read back through `spaceOf`,
+ * which leaves out a row it cannot read rather than guessing at it. What counts
+ * as a memory space, and the list every consumer reads, is `registry.ts`'s.
+ */
+
+import { randomUUID } from "node:crypto";
+import { getPlayerOneDb } from "../player-one-db/database.js";
+import { readSpaceHeld, type SpaceHeld } from "../memory-providers/space-facts.js";
+import { isMemoryProviderId, type MemoryProviderId } from "../memory-providers/types.js";
+
+/** Made on the instance, or connected from a memory account. */
+export const MEMORY_SPACE_KINDS = ["instance", "connected"] as const;
+export type MemorySpaceKind = (typeof MEMORY_SPACE_KINDS)[number];
+
+export type StoredMemorySpace = {
+  /** The registry id every link names it by. The instance's own: its `memory_id`. */
+  id: string;
+  kind: MemorySpaceKind;
+  provider: MemoryProviderId;
+  /** The id its provider gives it, which never changes. */
+  spaceId: string;
+  /** What a connected space is called here; the instance's own take theirs from their files. */
+  title: string | null;
+  /** The memory account a connected space came from. */
+  account: string | null;
+  /** What that account held on it when it was connected. */
+  held?: SpaceHeld;
+  /** The operator's yes for this space itself: one they migrated on a card. */
+  yes?: "migrated";
+  /** The Fold source that is its provider's own index record, for a connected space. */
+  indexSource: string | null;
+  /** The index the instance itself created for it, by id. Only that one is ever deleted from here. */
+  indexMade: string | null;
+  createdAt: number;
+  updatedAt: number;
+};
+
+type Row = {
+  id: string;
+  kind: string;
+  provider: string;
+  space_id: string;
+  title: string | null;
+  account: string | null;
+  held_json: string | null;
+  yes: string | null;
+  index_source: string | null;
+  index_made: string | null;
+  created_at: number;
+  updated_at: number;
+};
+
+function heldOfJson(raw: string | null): SpaceHeld | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  try {
+    return readSpaceHeld(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+function spaceOf(row: Row): StoredMemorySpace | null {
+  if (!isMemoryProviderId(row.provider) || !(MEMORY_SPACE_KINDS as readonly string[]).includes(row.kind)) {
+    return null;
+  }
+  const held = heldOfJson(row.held_json);
+  return {
+    id: row.id,
+    kind: row.kind as MemorySpaceKind,
+    provider: row.provider,
+    spaceId: row.space_id,
+    title: row.title,
+    account: row.account,
+    ...(held ? { held } : {}),
+    ...(row.yes === "migrated" ? { yes: "migrated" as const } : {}),
+    indexSource: row.index_source,
+    indexMade: row.index_made,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const SELECT = "SELECT * FROM memory_spaces";
+
+export function listStoredMemorySpaces(): StoredMemorySpace[] {
+  const rows = getPlayerOneDb().prepare(`${SELECT} ORDER BY created_at, id`).all() as Row[];
+  return rows.flatMap((row) => spaceOf(row) ?? []);
+}
+
+export function readStoredMemorySpace(id: string): StoredMemorySpace | null {
+  const row = getPlayerOneDb().prepare(`${SELECT} WHERE id = ?`).get(id) as Row | undefined;
+  return row ? spaceOf(row) : null;
+}
+
+export function findStoredMemorySpace(provider: MemoryProviderId, spaceId: string): StoredMemorySpace | null {
+  const row = getPlayerOneDb().prepare(`${SELECT} WHERE provider = ? AND space_id = ?`).get(provider, spaceId) as
+    | Row
+    | undefined;
+  return row ? spaceOf(row) : null;
+}
+
+export function findStoredMemorySpaceByIndexSource(sourceId: string): StoredMemorySpace | null {
+  const row = getPlayerOneDb().prepare(`${SELECT} WHERE index_source = ?`).get(sourceId) as Row | undefined;
+  return row ? spaceOf(row) : null;
+}
+
+/** The instance's own space, recorded once: a second call changes nothing. True when it was new. */
+export function recordInstanceMemorySpace(
+  memoryId: string,
+  provider: MemoryProviderId,
+  indexMade: string | null,
+  now = Date.now(),
+): boolean {
+  const result = getPlayerOneDb()
+    .prepare(
+      `INSERT OR IGNORE INTO memory_spaces (id, kind, provider, space_id, index_made, created_at, updated_at)
+       VALUES (?, 'instance', ?, ?, ?, ?, ?)`,
+    )
+    .run(memoryId, provider, memoryId, indexMade, now, now);
+  return Number(result.changes ?? 0) > 0;
+}
+
+export type ConnectedMemorySpaceWrite = {
+  provider: MemoryProviderId;
+  spaceId: string;
+  title: string;
+  account: string;
+  held?: SpaceHeld;
+  yes?: "migrated";
+  indexSource: string;
+};
+
+/**
+ * Records a connected space, or brings the one already held for this provider
+ * and space id up to date: what is held now, its title and its index record.
+ * A yes the row already has stays. Returns the registry id.
+ */
+export function saveConnectedMemorySpace(space: ConnectedMemorySpaceWrite, now = Date.now()): string {
+  const db = getPlayerOneDb();
+  const existing = findStoredMemorySpace(space.provider, space.spaceId);
+  const held = space.held ? JSON.stringify(space.held) : null;
+  if (existing) {
+    db.prepare(
+      `UPDATE memory_spaces
+          SET title = ?, account = ?, held_json = COALESCE(?, held_json), yes = COALESCE(?, yes),
+              index_source = ?, updated_at = ?
+        WHERE id = ?`,
+    ).run(space.title, space.account, held, space.yes ?? null, space.indexSource, now, existing.id);
+    return existing.id;
+  }
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO memory_spaces
+       (id, kind, provider, space_id, title, account, held_json, yes, index_source, created_at, updated_at)
+     VALUES (?, 'connected', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(id, space.provider, space.spaceId, space.title, space.account, held, space.yes ?? null, space.indexSource, now, now);
+  return id;
+}
+
+/** Marks a connected space as the one the operator migrated on a card. */
+export function setStoredMemorySpaceYes(id: string, yes: "migrated", now = Date.now()): void {
+  getPlayerOneDb().prepare("UPDATE memory_spaces SET yes = ?, updated_at = ? WHERE id = ?").run(yes, now, id);
+}
+
+/** Records the index the instance itself made for the space; null forgets it. */
+export function setStoredMemorySpaceIndexMade(id: string, indexId: string | null, now = Date.now()): void {
+  getPlayerOneDb()
+    .prepare("UPDATE memory_spaces SET index_made = ?, updated_at = ? WHERE id = ?")
+    .run(indexId, now, id);
+}
+
+export function deleteStoredMemorySpace(id: string): boolean {
+  return Number(getPlayerOneDb().prepare("DELETE FROM memory_spaces WHERE id = ?").run(id).changes ?? 0) > 0;
+}

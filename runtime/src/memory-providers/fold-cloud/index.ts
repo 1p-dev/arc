@@ -10,7 +10,7 @@ import { NO_FOLD_CLIENT } from "../fold-community/index.js";
 import type { AddableProvider, SpaceProvider } from "../types.js";
 import { createFoldSpacesBackend, foldSpaceSourceConfig } from "./backend.js";
 import { foldCloudCopyIn } from "./copy-in.js";
-import { FOLD_CLOUD_ID, foldCloudDeclares } from "./declares.js";
+import { FOLD_CLOUD_ID, FOLD_CLOUD_SOURCE_BACKEND, foldCloudDeclares } from "./declares.js";
 import { foldCloudMembers } from "./members.js";
 import { foldCloudSpaces } from "./spaces.js";
 
@@ -31,7 +31,7 @@ export const foldCloudProvider: SpaceProvider & AddableProvider = {
   spaces: foldCloudSpaces,
   members: foldCloudMembers,
   copyIn: foldCloudCopyIn,
-  sourceBackend: "fold-spaces",
+  sourceBackend: FOLD_CLOUD_SOURCE_BACKEND,
   async open(space) {
     const config = foldSpaceSourceConfig(space.config);
     if (!config) {

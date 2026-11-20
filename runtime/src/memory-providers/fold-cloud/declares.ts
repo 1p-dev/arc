@@ -11,6 +11,9 @@ import type { MemoryProviderDeclares } from "../types.js";
 /** The provider's id, which only this folder spells. */
 export const FOLD_CLOUD_ID = "fold-cloud" as const;
 
+/** The `backend` a Fold source row stores for one of its spaces. */
+export const FOLD_CLOUD_SOURCE_BACKEND = "fold-spaces" as const;
+
 export const foldCloudDeclares: MemoryProviderDeclares = {
   serves: ["notes", "files"],
   hitOpens: "file-lines",

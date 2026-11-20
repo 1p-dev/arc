@@ -16,7 +16,7 @@ import {
   setPlayerOneDbPathForTests,
 } from "../../runtime/src/player-one-db/database.js";
 import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
-import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
+import { setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
 import { createProject } from "player-one/plugin-sdk/projects";
 import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";
 import { createWorkspaceWriteFileTool } from "../../runtime/src/workspaces/tools.js";

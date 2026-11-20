@@ -26,8 +26,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { isSamePath } from "../canon/paths.js";
 import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
-import { setGlobalMemoryAccess, setProjectMemoryAccess, type MemoryLinkPolicy } from "../projects/memory-access.js";
-import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
+import { setGlobalMemoryAccess, setProjectMemoryAccess, type MemoryLinkPolicy } from "../memory-space-registry/attach.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { resolveCreationProjectIds } from "../projects/store.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
@@ -729,8 +728,8 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         if (isAgentPrimary) {
           // Primary scope is derived from canonical ownership only. Remove
           // stale links left by the previous generic project-membership model.
-          deleteLinksForEntity("memory", slug);
-          deleteGlobalMemoryConnection(slug);
+          // Links name the space by its registry id, its `memory_id`.
+          deleteLinksForEntity("memory", row.memory_id);
         } else if (connectionScope === "global") {
           setGlobalMemoryAccess({
             memoryId: slug,

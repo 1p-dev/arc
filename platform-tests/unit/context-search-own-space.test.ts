@@ -97,7 +97,7 @@ import {
   setOrchestrationDbPathForTests as setDbPathForTests,
 } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { FoldClient } from "../../runtime/src/knowledge/fold-client.js";
-import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
+import { setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
 import { MAX_SEARCH_SOURCES } from "../../runtime/src/search/context-search-scope.js";
 import { handleSearchWithHits } from "../../runtime/src/search/context-search.js";
 import { createProject } from "player-one/plugin-sdk/projects";

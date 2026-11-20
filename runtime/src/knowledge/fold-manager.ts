@@ -9,6 +9,7 @@ import * as fs from "node:fs";
 import * as path from "path";
 import { isAgentJailed } from "../agents/policy/local-resource-principal.js";
 import { isSamePath, isWithin } from "../canon/paths.js";
+import { memorySpaceIndexMadeHere, recordMemorySpaceIndexMade } from "../memory-space-registry/index-made.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import {
   getFoldBaseUrl,
@@ -24,6 +25,7 @@ import {
 import { readFoldJob, type FoldJobReading } from "./fold-job-status.js";
 import { reindexFoldProject, type FoldReindexActionResult } from "./fold-runtime/reindex.js";
 import { mergeWorkspaceRootExcludes } from "./fold-workspace-excludes.js";
+import { memorySpaceFoldSlugCandidates } from "./memory-space-fold-slugs.js";
 
 // Normalise a subdir param: strip leading/trailing slashes, reject "..", reject empty.
 function normaliseSubdir(subdir: string | undefined): string | undefined {
@@ -413,7 +415,7 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
   // stay separate; do NOT merge/relocate the colliding project onto the memory
   // system. context_search resolves by fold_project_id (UUID) first, slug
   // second, so the stored slug is cosmetic -- we persist whatever Fold assigns.
-  const slugCandidates = [slug, `${slug}-mem`, `${slug}-mem-2`, `${slug}-mem-3`];
+  const slugCandidates = memorySpaceFoldSlugCandidates(slug);
   let project: FoldProject | undefined;
   let lastCreateErr: unknown;
   for (const candidate of slugCandidates) {
@@ -442,7 +444,7 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
 
   // Store the full binding (slug + immutable UUID) on the memory_systems row,
   // so context_search resolves it by id first, slug as fallback.
-  registerMemorySystem({
+  const registered = registerMemorySystem({
     slug,
     workspace_path: row.workspace_path,
     system_root: row.system_root,
@@ -450,6 +452,9 @@ export async function attachFoldToMemorySystem(slug: string): Promise<FoldProjec
     fold_project_id: project.id,
     is_legacy_engram: row.is_legacy_engram,
   });
+  // The instance made this index, so deleting the Space may delete it too
+  // (section 10: an index the instance did not make is never deleted from here).
+  recordMemorySpaceIndexMade(registered.memory_id, project.id);
   scheduleContextSourceSync();
   return project;
 }
@@ -1064,6 +1069,8 @@ type FoldProjectRef = {
 
 type MemorySystemFoldBinding = FoldProjectRef & {
   slug: string;
+  /** The space's registry id; read by its slug when absent. */
+  memory_id?: string;
 };
 
 /**
@@ -1090,6 +1097,12 @@ async function foldProjectDeletionBlocker(
   const claim = foldProjectClaimedBy(row.fold_project_id ?? "", row.fold_project ?? "", row.slug);
   if (claim) {
     return { reason: `shared with ${claim}`, project };
+  }
+  // Only an index this instance made is ever deleted from here; one a Space was
+  // bound to (`memory_systems.set_fold_project`, an adopted workspace project)
+  // is someone else's (section 10, "One registry").
+  if (!memorySpaceIndexMadeHere(row)) {
+    return { reason: "not made by this instance", project };
   }
   return null;
 }

@@ -1,4 +1,5 @@
 import { foldSourcesRefusal } from "../../knowledge/fold-sources/store-errors.js";
+import { MemorySpaceRefusal } from "../../memory-space-registry/refusal.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import { MEMORY_ACCOUNTS_REFUSALS, withRefusalLog } from "./refusal-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -22,8 +23,10 @@ import type { GatewayRequestHandlers } from "./types.js";
  */
 
 function rpcError(error: unknown): Record<string, unknown> {
-  // A page never shows a code: a store refusal comes back as its sentence (`store-errors.ts`).
-  const refusal = foldSourcesRefusal(error, MEMORY_ACCOUNTS_REFUSALS.faultCode);
+  // A page never shows a code: a store refusal comes back as its sentence
+  // (`store-errors.ts`), and the attach path's own refusal as it is.
+  const refusal =
+    error instanceof MemorySpaceRefusal ? error : foldSourcesRefusal(error, MEMORY_ACCOUNTS_REFUSALS.faultCode);
   return {
     error: refusal.code,
     message: refusal.message,
@@ -117,6 +120,7 @@ const handlers: GatewayRequestHandlers = {
           projects: p.projects,
           everyProject: p.everyProject,
           access: p.access,
+          confirmGlobalWrite: p.confirmGlobalWrite,
         }),
       });
     } catch (error) {
@@ -134,6 +138,7 @@ const handlers: GatewayRequestHandlers = {
           projects: p.projects,
           everyProject: p.everyProject,
           access: p.access,
+          confirmGlobalWrite: p.confirmGlobalWrite,
         }),
       });
     } catch (error) {

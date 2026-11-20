@@ -82,7 +82,10 @@ export type ConnectionAgentRecord = {
   executionKind?: AgentExecutionKind;
 };
 export type ConnectionMemoryRecord = {
+  /** The registry id (`memory-space-registry/registry.ts`). */
   id: string;
+  kind?: "instance" | "connected";
+  slug?: string;
   name: string;
   description: string | null;
   spaceKind: "agent" | "shared";
@@ -172,6 +175,12 @@ export type ContextConnectionsServiceDependencies = {
   listAgents(): Awaitable<ConnectionAgentRecord[]>;
   isAgentJailed(agentId: string): Awaitable<boolean>;
   listMemories(): Awaitable<ConnectionMemoryRecord[]>;
+  /**
+   * The registry id of the memory space a caller names: by that id, or in an
+   * older form the registry accepts (a slug, a connected space's Fold source
+   * id). Null names nothing. Absent in a port with one id per space.
+   */
+  resolveMemoryId?(value: string): Awaitable<string | null>;
   listWorkspaces(): Awaitable<ConnectionWorkspaceRecord[]>;
   listSources(): Awaitable<ConnectionSourceRecord[]>;
   listProjectSkills(projectId: string): Awaitable<ConnectionProjectSkillRecord[]>;
@@ -486,6 +495,15 @@ export function createContextConnectionsService(
 ): ContextConnectionsService {
   const deps = dependencies;
 
+  /** A memory space as the caller named it, as its registry id; a name the registry does not know stays as given, and is refused as not found. */
+  async function canonicalMemoryIds(ids: readonly string[]): Promise<string[]> {
+    if (!deps.resolveMemoryId) {
+      return [...ids];
+    }
+    const resolve = deps.resolveMemoryId;
+    return uniqueStrings(await Promise.all(ids.map(async (id) => (await resolve(id)) ?? id)));
+  }
+
   async function requireProjectAccess(projectId: string, context: ContextConnectionsCallContext): Promise<void> {
     if (!context.requireProjectAccess) {
       return;
@@ -635,6 +653,8 @@ export function createContextConnectionsService(
           return {
             entityType: "memory" as const,
             id: memory.id,
+            ...(memory.kind ? { kind: memory.kind } : {}),
+            ...(memory.slug ? { slug: memory.slug } : {}),
             name: memory.name,
             description: memory.description,
             audience: memory.audience,
@@ -755,10 +775,11 @@ export function createContextConnectionsService(
         "Entity projects supports agents, memory_spaces, and workspaces.",
       );
     }
-    const entityId = cleanString(input.entityId);
-    if (!entityId) {
+    const named = cleanString(input.entityId);
+    if (!named) {
       throw new ContextConnectionsError("entity_id_required", "entityId is required.");
     }
+    const entityId = input.kind === "memory_spaces" ? (await canonicalMemoryIds([named]))[0] : named;
 
     const ownerResult = (
       owner: ContextConnectionsEntityProjectsResult["owner"],
@@ -1137,7 +1158,7 @@ export function createContextConnectionsService(
   ): Promise<ContextConnectionsBulkUpdateResult> {
     const issues: ContextConnectionsValidationIssue[] = [];
     const agentIds = normalizeIds(input.agentIds, "agentIds", issues);
-    const memoryIds = normalizeIds(input.memoryIds, "memoryIds", issues);
+    const memoryIds = await canonicalMemoryIds(normalizeIds(input.memoryIds, "memoryIds", issues));
     const workspaceIds = normalizeIds(input.workspaceIds, "workspaceIds", issues);
     const sourceIds = normalizeIds(input.sourceIds, "sourceIds", issues);
     const membershipAction = input.membershipAction;
@@ -1315,11 +1336,17 @@ export function createContextConnectionsService(
           entityId: sourceId,
         });
       } else if (derivedSourceIds.has(sourceId)) {
+        // A memory space's index is attached through the space, by the one
+        // attach path, never as a source edge beside it (section 10).
+        const memory = memories.find((candidate) => candidate.sourceId === sourceId);
         issues.push({
           code: "resource_source_derived",
-          message: `Source ${sourceId} is managed through its Memory Space or Workspace.`,
+          message: memory
+            ? `Source ${sourceId} is the index of the memory space ${memory.name}, which is attached as a memory space: use kind memory_spaces with memoryIds ["${memory.id}"].`
+            : `Source ${sourceId} is managed through its Memory Space or Workspace.`,
           entityType: "source",
           entityId: sourceId,
+          ...(memory ? { memoryId: memory.id } : {}),
         });
       } else if (
         membershipAction === "ensure" &&
@@ -1743,7 +1770,9 @@ export function createContextConnectionsService(
     input: ContextConnectionsInheritanceUpdateInput,
     context: ContextConnectionsCallContext,
   ): Promise<ContextConnectionsInheritanceUpdateResult> {
-    const request = parseInheritanceUpdate(input);
+    const parsed = parseInheritanceUpdate(input);
+    const request =
+      parsed.itemType === "memory" ? { ...parsed, itemId: (await canonicalMemoryIds([parsed.itemId]))[0] } : parsed;
     const project = await resolveSingleProject(input.project, context);
     if (!deps.updateInheritance) {
       throw new ContextConnectionsError("inheritance_unavailable", "Knowledge inheritance is not available here.");

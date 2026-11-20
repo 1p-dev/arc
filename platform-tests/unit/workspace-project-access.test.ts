@@ -59,7 +59,7 @@ import {
 import { createFlowdownLintTool } from "../../runtime/src/agents/tools/flowdown/flowdown-lint.js";
 import { createFlowCompilationNotesTool } from "../../runtime/src/agents/tools/flowdown/flow-compilation-notes.js";
 import { createSaveMemoryTool } from "../../runtime/src/agents/memory/save-memory.js";
-import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
+import { setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
 import { setKnowledgeSetting } from "../../runtime/src/projects/knowledge-settings.js";
 import { setProjectParent } from "../../runtime/src/projects/store.js";
 import type { Workspace } from "../../runtime/src/orchestration/types.js";

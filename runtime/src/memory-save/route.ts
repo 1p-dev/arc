@@ -22,7 +22,8 @@ import type { RouteFacts, RouteMemory, SaveCaller, SaveLocation, SaveReason, Sav
 type Policies = ReadonlyMap<string, MemorySystemScopePolicy> | undefined;
 
 function effectiveAccess(row: MemorySystemRow, agentId: string | undefined, policies: Policies) {
-  const policy = memorySystemScopePolicy(policies, row.slug);
+  // Links name a space by its registry id, its `memory_id`.
+  const policy = memorySystemScopePolicy(policies, row.memory_id);
   const access: EffectiveMemorySystemAccess = resolveMemorySystemAccess({
     agentId,
     spaceKind: row.space_kind,

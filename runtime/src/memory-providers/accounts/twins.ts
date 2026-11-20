@@ -15,7 +15,11 @@ import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { foldSourceRef } from "../../search/sources/refs.js";
 import { addableProvider, providerFor } from "../registry.js";
 import type { MemoryProviderId } from "../types.js";
-import { memoryConnectionOf } from "./connection.js";
+import {
+  connectedSpaceOfSource,
+  listConnectedMemorySpaces,
+  type ConnectedMemorySpace,
+} from "../../memory-space-registry/registry.js";
 import { listAccountServerSpaces } from "./open.js";
 import { listStoredMemoryAccounts, readStoredMemoryAccount } from "./store.js";
 
@@ -31,9 +35,14 @@ export type SpaceTwin = {
   account?: { id: string; name: string };
 };
 
-function twinOf(source: ContextSource, registered: readonly ContextSource[]): SpaceTwin {
-  const connection = memoryConnectionOf(source.config);
-  const account = connection ? readStoredMemoryAccount(connection.account) : null;
+function twinOf(
+  source: ContextSource,
+  registered: readonly ContextSource[],
+  connected: readonly ConnectedMemorySpace[],
+): SpaceTwin {
+  // A source that is a connected memory's index record is that memory, from its account.
+  const space = connectedSpaceOfSource(source.id, connected);
+  const account = space ? readStoredMemoryAccount(space.account) : null;
   return {
     sourceId: source.id,
     name: source.name,
@@ -49,9 +58,10 @@ export function sourcesReachingSpace(
   spaceId: string,
   registered: readonly ContextSource[] = listSources(),
 ): SpaceTwin[] {
+  const connected = listConnectedMemorySpaces();
   return registered
     .filter((source) => sourceFoldProjectId(source) === spaceId && providerFor(source).id === provider)
-    .map((source) => twinOf(source, registered));
+    .map((source) => twinOf(source, registered, connected));
 }
 
 /** The other sources that reach the same space as this one: what a connected memory's card names. */

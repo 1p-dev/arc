@@ -15,7 +15,7 @@ import {
 import { buildContextSearchResourceScope } from "../search/context-search-scope.js";
 import { requireWorkspaceAccess } from "../workspaces/access.js";
 import { workspaceCreate } from "../workspaces/manager.js";
-import { setProjectMemoryAccess } from "./memory-access.js";
+import { setProjectMemoryAccess } from "../memory-space-registry/attach.js";
 import { createProject, setProjectLink, setSystemAgentIds } from "./store.js";
 
 /**

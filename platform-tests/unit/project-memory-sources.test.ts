@@ -32,7 +32,7 @@ import {
   upsertSource,
 } from "../../runtime/src/context-sources/service.js";
 import { createProject, listLinksForProject, setProjectLink } from "player-one/plugin-sdk/projects";
-import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
+import { setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
 import {
   buildProjectContextSearchScope,
   resolveContextSearchSources,

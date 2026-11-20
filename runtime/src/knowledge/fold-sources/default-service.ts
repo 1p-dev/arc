@@ -1,4 +1,4 @@
-import { memoryConnectionOf } from "../../memory-providers/accounts/connection.js";
+import { connectedSpaceOfSource } from "../../memory-space-registry/registry.js";
 import {
   createFoldSourcesService,
   type FoldSourcesService,
@@ -27,7 +27,9 @@ function toRecord(source: {
     throw new Error(`manual_fold_source_identity_missing:${source.id}`);
   }
   const credentialRef = optionalFoldSourceCredentialRef(source.config.credentialRef);
-  const memory = memoryConnectionOf(source.config);
+  // The one registry says which sources are a connected memory's index record.
+  const connected = connectedSpaceOfSource(source.id);
+  const memory = connected ? { space: connected.id, account: connected.account } : null;
   return {
     id: source.id,
     displayName: source.name,

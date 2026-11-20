@@ -83,7 +83,7 @@ import {
   interleaveResults,
 } from "../../runtime/src/search/context-search-rank.js";
 import { type UnifiedResult } from "../../runtime/src/search/context-search-shared.js";
-import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
+import { setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
 import { handleSearchWithHits } from "../../runtime/src/search/context-search.js";
 import { createProject } from "player-one/plugin-sdk/projects";
 

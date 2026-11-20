@@ -1,6 +1,5 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import type { MemoryConnection } from "../../memory-providers/accounts/connection.js";
 import type { VaultRef } from "../../vault/types.js";
 import type { FoldProject } from "../fold-client.js";
 import type { FoldSpacesSpace } from "../fold-spaces/wire.js";
@@ -42,8 +41,9 @@ export type ManualFoldSourceRecord = {
   backend?: FoldSourceBackend;
   /** A Fold Space's control address. */
   controlUrl?: string;
-  /** Set when the source is a memory connected from a memory account. */
-  memory?: MemoryConnection;
+  /** Set when the source is the index record of a memory connected from a memory
+   *  account: that space's registry id and the account. */
+  memory?: { space: string; account: string };
   custom: boolean;
   updatedAt: string;
 };
@@ -398,7 +398,13 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     };
   }
 
-  async function requireStandaloneSource(source: ManualFoldSourceRecord): Promise<void> {
+  /** A Memory Space's or Workspace's own index is changed through that resource.
+   *  A connected memory's index record is the memory accounts' own to change,
+   *  and only theirs, for that memory's account (`connectingMemoryOf`). */
+  async function requireStandaloneSource(source: ManualFoldSourceRecord, context?: FoldSourcesCallContext): Promise<void> {
+    if (source.memory && context?.connectingMemoryOf === source.memory.account) {
+      return;
+    }
     if (await deps.isResourceDerivedSource(source.id)) {
       throw new FoldSourcesError(
         "resource_source_derived",
@@ -479,8 +485,11 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     }
   }
 
-  async function requireCustomStandaloneSource(source: ManualFoldSourceRecord): Promise<void> {
-    await requireStandaloneSource(source);
+  async function requireCustomStandaloneSource(
+    source: ManualFoldSourceRecord,
+    context?: FoldSourcesCallContext,
+  ): Promise<void> {
+    await requireStandaloneSource(source, context);
     if (!source.custom) {
       throw new FoldSourcesError(
         "source_not_custom",
@@ -573,7 +582,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       // An explicit create is the operation which turns a discovered catalogue
       // identity into a custom source. Resource-owned identities stay locked.
       requireNotAccountMemory(existing, context);
-      await requireStandaloneSource(existing);
+      await requireStandaloneSource(existing, context);
       await requireSourceAccess(existing.id, context);
     }
     const previousCredentialRef = existing?.credentialRef;
@@ -659,7 +668,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       throw new FoldSourcesError("source_not_found", "The Fold Source was not found.");
     }
     requireNotAccountMemory(current, context);
-    await requireCustomStandaloneSource(current);
+    await requireCustomStandaloneSource(current, context);
     await requireSourceAccess(id, context);
     const backend = current.backend ?? "fold";
     if (input.backend !== undefined && cleanFoldSourceBackend(input.backend) !== backend) {
@@ -761,7 +770,7 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
       throw new FoldSourcesError("source_not_found", "The Fold Source was not found.");
     }
     requireNotAccountMemory(source, context);
-    await requireCustomStandaloneSource(source);
+    await requireCustomStandaloneSource(source, context);
     const projectIds = await requireSourceAccess(id, context);
     if (input.confirm !== id) {
       throw new FoldSourcesError("delete_confirmation_required", "Confirm deletion with the exact Fold Source id.");

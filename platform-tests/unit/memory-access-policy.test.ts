@@ -13,7 +13,7 @@ import {
   removeProjectMemoryAccess,
   setGlobalMemoryAccess,
   setProjectMemoryAccess,
-} from "../../runtime/src/projects/memory-access.js";
+} from "../../runtime/src/memory-space-registry/attach.js";
 import { createProject } from "player-one/plugin-sdk/projects";
 
 /**

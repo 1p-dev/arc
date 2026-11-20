@@ -175,6 +175,7 @@ async function run(action: Action, ctx: MemoryAccountsToolContext, agentId: stri
           projects: params.projects,
           everyProject: params.everyProject,
           access: params.access,
+          confirmGlobalWrite: params.confirmGlobalWrite,
         }),
       );
     case "update":
@@ -184,6 +185,7 @@ async function run(action: Action, ctx: MemoryAccountsToolContext, agentId: stri
           projects: params.projects,
           everyProject: params.everyProject,
           access: params.access,
+          confirmGlobalWrite: params.confirmGlobalWrite,
         }),
       );
     case "use_automatically":
@@ -246,7 +248,7 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
       "action=add (provider, url: the server's or Fold's query address, credentialRef, controlUrl for Fold's writes): lists what the key reaches before keeping anything, so a wrong key keeps nothing and Fold's reason comes back. " +
       "action=spaces (account): each space with the level held, who pays and whether it is connected here. " +
       "action=connect (account, space: its id, projects: project ids, or everyProject: true; access: use or update where the provider takes saves; title). A space already reached here another way is refused with the one step that clears it: take that step, then connect. " +
-      "action=update (source, projects, everyProject, access). action=use_automatically (account, reason: one sentence): an account that can bill asks the operator on a card in this chat, showing what it is used for, how it bills and what leaves the instance, and nothing changes until Allow; never move it up any other way. " +
+      "action=update (source, projects, everyProject, access). Use and update in every project needs confirmGlobalWrite: true, the operator's own ask. action=use_automatically (account, reason: one sentence): an account that can bill asks the operator on a card in this chat, showing what it is used for, how it bills and what leaves the instance, and nothing changes until Allow; never move it up any other way. " +
       "action=set_place (account, place: when-picked) moves one down, which is yours to do; say you did. action=test (account): lists what the key reaches, as Test on the Accounts page. action=disconnect (source): nothing at the provider is deleted. action=remove (account). " +
       "MEMBERS of a space its provider shares itself (Fold), by source (a connected memory) or account and space: action=members lists who holds it at what level; action=set_member (person: a 1p id, email, team or organisation: true; level: Viewer, Contributor, Editor or Admin; reason) gives or raises a level only after the operator's Allow on a card, which says who pays, and moves a level down at once; action=remove_member takes every grant away at once. Report a change you made without a card. Sharing is usually done on the space's Members tab in Fold; a person not in the organisation is invited in 1p's console first; the account's holder must be the space's Admin. " +
       "MIGRATE A MEMORY SPACE to another provider (the memory-migration skill has the steps), by space (a Memory Space's slug) and account (one that takes a copy): action=copy_plan says what would go, its size, what stays behind and why, and where it lands (a new space, the one an unfinished copy was filling, or target: one of the account's spaces), sending nothing. action=copy_start (projects or everyProject: where the new space is used, usually the original's; target; fresh: true for a new space even after an unfinished copy; reason) puts it to the operator on a card in this chat, and nothing leaves before Allow; the end, or a restart that cut it off, is reported back into this chat. A target another source already reaches here is refused before anything is sent. action=copy_status (space) follows it: sent, skipped (already there), received, refused with the provider's reason. Starting again picks up where it stopped. The new space is connected and used by itself; the original is unchanged. " +
@@ -286,9 +288,15 @@ export function createMemoryAccountsTool(ctx: MemoryAccountsToolContext = {}) {
         },
         everyProject: { type: "boolean", description: "connect, update, copy_start: every project uses it." },
         access: { type: "string", enum: ["use", "update"], description: "connect, update: use, or use and update." },
+        confirmGlobalWrite: {
+          type: "boolean",
+          description:
+            "connect, update: true only when the operator asked for use and update in every project, where every agent can then save to it.",
+        },
         source: {
           type: "string",
-          description: "update, disconnect, members, set_member, remove_member: the connected memory's source id.",
+          description:
+            "update, disconnect, members, set_member, remove_member: the connected memory's id (its source id is read the same).",
         },
         place: { type: "string", enum: ["when-picked"], description: "set_place: only down, to when-picked." },
         reason: {

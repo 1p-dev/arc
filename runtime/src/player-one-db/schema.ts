@@ -23,6 +23,7 @@ import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureMachinesSchema } from "./machines-schema.js";
 import { ensureMemoryAccountsSchema } from "./memory-accounts-schema.js";
 import { ensureMemoryCopiesSchema } from "./memory-copies-schema.js";
+import { ensureMemorySpacesSchema } from "./memory-spaces-schema.js";
 import { ensureProjectParentsSchema } from "./project-parents-schema.js";
 import { ensureSeatKeysSchema } from "./seat-keys-schema.js";
 import { ensureShareKindTables } from "./share-kinds-schema.js";
@@ -219,7 +220,18 @@ const MEMORY_COPIES_REPORT_SCHEMA_VERSION = TEAMS_NO_REPORTING_LINES_SCHEMA_VERS
  * report, never a literal.
  */
 export const MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION = MEMORY_COPIES_REPORT_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION;
+/**
+ * The one registry of memory spaces (private-repo/1p/plans/
+ * memory-space-providers/sections/10-one-registry-of-memory-spaces.md): the
+ * `memory_spaces` table, owned by `ensureMemorySpacesSchema` in
+ * `memory-spaces-schema.ts`, which also moves every memory connected from an
+ * account out of its Fold source, with its links, and deletes the old copy.
+ * The version moves so the copy taken before this migration, on the first
+ * open, keeps the old shape (no rollbacks; Frank, 2026-11-20). Chained after
+ * paired computers, never a literal.
+ */
+export const MEMORY_SPACES_SCHEMA_VERSION = MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_SPACES_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2655,6 +2667,9 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureEngramCleanupCadence(db);
   ensureEngramBaselineMaintenanceColumns(db);
   reconcileFoldSourceIdentities(db);
+  // After the Fold source identity columns and the knowledge settings' search
+  // mode, both of which it reads.
+  ensureMemorySpacesSchema(db);
 
   db.exec("BEGIN IMMEDIATE");
   try {

@@ -121,8 +121,8 @@ async function listUnmanagedResources(kind?: string, limit = 25, query?: string)
 
 async function resourceNames(includeWorkspaces: boolean): Promise<Map<string, string>> {
   const names = new Map<string, string>();
-  const [{ listMemorySystems }, workspaces] = await Promise.all([
-    import("../knowledge/memory-systems.js"),
+  const [{ listMemorySpaces }, workspaces] = await Promise.all([
+    import("../memory-space-registry/registry.js"),
     includeWorkspaces
       ? import("../workspaces/manager.js").then(({ workspaceList }) => workspaceList())
       : Promise.resolve([]),
@@ -130,12 +130,9 @@ async function resourceNames(includeWorkspaces: boolean): Promise<Map<string, st
   for (const workspace of workspaces) {
     names.set(workspace.id, workspace.name);
   }
-  // Memory Spaces are linked by slug, and title is a nullable cache of the
-  // README H1, so callers fall back to the slug.
-  for (const memory of listMemorySystems()) {
-    if (memory.slug) {
-      names.set(memory.slug, memory.title ?? memory.slug);
-    }
+  // Memory spaces are linked by their registry id, every kind from the one registry.
+  for (const space of listMemorySpaces()) {
+    names.set(space.id, space.title);
   }
   return names;
 }

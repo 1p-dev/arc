@@ -5,6 +5,7 @@ import {
   getProjectLink,
   listGlobalLinks,
   listLinksForProject,
+  listProjectsForEntity,
   resolveEntityLinks,
   setGlobalLink,
   setProjectLink,
@@ -109,6 +110,13 @@ export function getProjectMemoryConnection(projectId: string, memoryId: string):
 
 export function listProjectMemoryConnections(projectId: string): ProjectMemoryConnection[] {
   return listLinksForProject(projectId, "memory").map(projectConnectionFromLink);
+}
+
+/** Every project the space is attached to directly, at its access. */
+export function listMemoryProjectConnections(memoryId: string): ProjectMemoryConnection[] {
+  return listProjectsForEntity("memory", memoryId).flatMap(
+    (project) => getProjectMemoryConnection(project.id, memoryId) ?? [],
+  );
 }
 
 export function setProjectMemoryConnection(input: SetProjectMemoryConnectionInput): ProjectMemoryConnection {

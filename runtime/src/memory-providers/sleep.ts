@@ -12,6 +12,7 @@
 import { FOLD_CLOUD_ID, foldCloudDeclares } from "./fold-cloud/declares.js";
 import { FOLD_COMMUNITY_ID, foldCommunityDeclares } from "./fold-community/declares.js";
 import { INSTANCE_INDEX_ID, instanceIndexDeclares } from "./instance-index/declares.js";
+import { INSTANCE_SPACE_PROVIDER_ID } from "./space-providers.js";
 import { isMemoryProviderId, type MemoryProviderDeclares, type MemoryProviderId } from "./types.js";
 
 const DECLARES: Readonly<Record<MemoryProviderId, MemoryProviderDeclares>> = {
@@ -20,11 +21,8 @@ const DECLARES: Readonly<Record<MemoryProviderId, MemoryProviderDeclares>> = {
   [FOLD_CLOUD_ID]: foldCloudDeclares,
 };
 
-/** The provider a Memory Space's row records, or the instance's own when it records none. */
-const ON_THE_INSTANCE: MemoryProviderId = FOLD_COMMUNITY_ID;
-
 /** A provider this build does not know is not the instance's, so Engram leaves its space alone. */
 export function keptInOrderHere(space: { provider?: unknown }): boolean {
-  const provider = space.provider ?? ON_THE_INSTANCE;
+  const provider = space.provider ?? INSTANCE_SPACE_PROVIDER_ID;
   return isMemoryProviderId(provider) && DECLARES[provider].sleep === "instance";
 }

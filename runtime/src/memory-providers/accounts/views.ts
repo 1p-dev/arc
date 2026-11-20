@@ -5,8 +5,8 @@
  * step's answer, listing spaces and removing are `service.ts`'s.
  */
 
-import { listSources } from "../../context-sources/service.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import { listConnectedMemorySpaces } from "../../memory-space-registry/registry.js";
 import { addableProvider, addableProviders, ownAccountProviders } from "../registry.js";
 import {
   savesFromAgents,
@@ -16,7 +16,6 @@ import {
   type MemoryProviderDeclares,
   type MemoryProviderId,
 } from "../types.js";
-import { memoryConnectionOf } from "./connection.js";
 import {
   listStoredMemoryAccounts,
   readStoredMemoryAccount,
@@ -68,13 +67,11 @@ export function hostOf(url: string): string {
   }
 }
 
+/** How many memories each account has connected here, from the one registry. */
 export function connectedCounts(): Map<string, number> {
   const counts = new Map<string, number>();
-  for (const source of listSources()) {
-    const connection = memoryConnectionOf(source.config);
-    if (connection) {
-      counts.set(connection.account, (counts.get(connection.account) ?? 0) + 1);
-    }
+  for (const space of listConnectedMemorySpaces()) {
+    counts.set(space.account, (counts.get(space.account) ?? 0) + 1);
   }
   return counts;
 }

@@ -657,7 +657,8 @@ export class FoldRuntimeService {
         slug: memory.slug,
         name: memoryDisplayName(memory),
       });
-      for (const project of safePlayerOneProjectsFor("memory", memory.slug)) {
+      // Links name a space by its registry id, its `memory_id`.
+      for (const project of safePlayerOneProjectsFor("memory", memory.memory_id)) {
         candidate.associations.projects.set(project.id, {
           id: project.id,
           name: project.name,

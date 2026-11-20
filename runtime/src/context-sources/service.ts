@@ -32,7 +32,7 @@ import { memorySystemScopePolicy, resolveMemorySystemScopePolicies } from "../kn
 import { resolveMemorySystemAccess, type MemorySystemScopePolicy } from "../knowledge/memory-system-access.js";
 import { foldIndexedRoot, listMemorySystems } from "../knowledge/memory-systems.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { memoryConnectionOf } from "../memory-providers/accounts/connection.js";
+import { listMemorySpaces, type MemorySpace } from "../memory-space-registry/registry.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   listInheritedKnowledge,
@@ -573,22 +573,7 @@ export function getProjectEffectiveSourceBindings(projectId: string): ProjectCon
   if (inherited.length > 0) {
     bindings.push(...inheritedSourceBindings(inherited));
   }
-  // A memory connected to every project reaches this one as its own
-  // connection would, after the project's own and inherited sources.
-  const reached = new Set(bindings.map((binding) => binding.sourceId));
-  for (const sourceId of everyProjectMemorySourceIds()) {
-    if (!reached.has(sourceId)) {
-      bindings.push({ sourceId, relation: "direct" });
-    }
-  }
   return bindings;
-}
-
-/** The memories connected from an account to every project (`memory-providers/accounts/connection.ts`). */
-function everyProjectMemorySourceIds(): string[] {
-  return listSources()
-    .filter((source) => memoryConnectionOf(source.config)?.everyProject === true)
-    .map((source) => source.id);
 }
 
 /** Inherited sources in search order: nearest level first, each in its origin's own order. */
@@ -661,47 +646,42 @@ export function removeProjectSources(projectId: string, sourceIds: string[]): vo
 }
 
 /**
- * Fold source IDs for the Memory Spaces this agent auto-searches. Canonical
- * primary ownership, project/global connection policy and additive legacy
- * overlays all use the same resolver as context_search and save_memory. The
- * wildcard row never creates normal scope. Best-effort: never throws.
+ * Fold source IDs for the memory spaces this agent auto-searches, of every
+ * kind in the one registry: the same snapshot context_search and save_memory
+ * read, so canonical primary ownership, project and every-project links and
+ * the additive legacy overlays all apply. The wildcard row never creates
+ * normal scope. Best-effort: never throws.
  */
 export function getAgentMemorySystemSourceIds(agentId: string, projectId?: string): string[] {
-  let systems: ReturnType<typeof listMemorySystems>;
-  try {
-    systems = listMemorySystems();
-  } catch {
-    return [];
-  }
-  if (systems.length === 0) {
-    return [];
-  }
   let policies: ReadonlyMap<string, MemorySystemScopePolicy> | undefined;
   try {
     policies = resolveMemorySystemScopePolicies(projectId);
   } catch {
     policies = undefined;
   }
-  const sources = listSources();
-  const out: string[] = [];
-  for (const sys of systems) {
-    const access = resolveMemorySystemAccess({
-      agentId,
-      spaceKind: sys.space_kind,
-      ownerAgentId: sys.owner_agent_id,
-      access: sys.access_json,
-      policy: memorySystemScopePolicy(policies, sys.slug),
+  try {
+    const snapshot = getContextSourceResourceSnapshot(agentId, {
+      memoryRelations: new Map(),
+      memoryPolicies: policies,
+      workspaceRelations: new Map(),
     });
-    if (!access.search) {
-      continue;
-    }
-    const sourceId = resolveMemorySystemFoldSourceId(sys, sources);
-    if (sourceId) {
-      out.push(sourceId);
-    }
+    return snapshot.memories.filter((binding) => binding.searchAccess).map((binding) => binding.sourceId);
+  } catch {
+    return [];
   }
-  return out;
 }
+
+/**
+ * A connected space's access on the instance: shared, owned by no agent, no
+ * legacy grants. It is reached through its project and every-project links
+ * alone, so a jailed agent never inherits it (the sandbox clamp in
+ * `resolveMemorySystemAccess`).
+ */
+const CONNECTED_SPACE_ACCESS = {
+  spaceKind: "shared" as const,
+  ownerAgentId: null,
+  access: { audience: "internal" as const, owners: [], agents: {} },
+};
 
 /**
  * Classify every registered Fold source backed by a Memory Space or Workspace.
@@ -742,26 +722,38 @@ export function getContextSourceResourceSnapshot(
 ): ContextSourceResourceSnapshot {
   const memories: ContextSourceMemoryBinding[] = [];
   const memoryProvenanceByFoldSlug = new Map<string, MemoryProvenance>();
-  let systems: ReturnType<typeof listMemorySystems> = [];
+  let spaces: MemorySpace[] = [];
   try {
-    systems = listMemorySystems();
+    spaces = listMemorySpaces();
   } catch {
-    systems = [];
+    spaces = [];
   }
-  for (const system of systems) {
-    addMemorySystemProvenance(memoryProvenanceByFoldSlug, system);
-    const sourceId = resolveMemorySystemFoldSourceId(system, sources);
+  const registered = new Set(sources.map((source) => source.id));
+  // Every memory space in the one registry, by its registry id: the instance's
+  // own by their files' access, a connected one by its links alone.
+  for (const space of spaces) {
+    if (space.kind === "instance") {
+      addMemorySystemProvenance(memoryProvenanceByFoldSlug, space.system);
+    }
+    const sourceId =
+      space.kind === "instance"
+        ? resolveMemorySystemFoldSourceId(space.system, sources)
+        : registered.has(space.indexSource)
+          ? space.indexSource
+          : null;
     if (!sourceId) {
       continue;
     }
-    const policy = memorySystemScopePolicy(scope?.memoryPolicies, system.slug);
-    const access = resolveMemorySystemAccess({
-      agentId,
-      spaceKind: system.space_kind,
-      ownerAgentId: system.owner_agent_id,
-      access: system.access_json,
-      policy,
-    });
+    const policy = memorySystemScopePolicy(scope?.memoryPolicies, space.id);
+    const system =
+      space.kind === "instance"
+        ? {
+            spaceKind: space.system.space_kind,
+            ownerAgentId: space.system.owner_agent_id,
+            access: space.system.access_json,
+          }
+        : CONNECTED_SPACE_ACCESS;
+    const access = resolveMemorySystemAccess({ agentId, ...system, policy });
     const priority =
       access.scope === "primary"
         ? 0
@@ -774,11 +766,11 @@ export function getContextSourceResourceSnapshot(
               : 4;
     memories.push({
       sourceId,
-      memoryId: system.slug,
-      projectRelation: scope?.memoryRelations.get(system.slug) ?? null,
+      memoryId: space.id,
+      projectRelation: scope?.memoryRelations.get(space.id) ?? null,
       // Only a Space reached through the project scope alone sorts by depth:
       // primary, Global and legacy access come first, as they always have.
-      inheritedDepth: access.scope === "project" ? (scope?.memoryInheritedDepths?.get(system.slug) ?? 0) : 0,
+      inheritedDepth: access.scope === "project" ? (scope?.memoryInheritedDepths?.get(space.id) ?? 0) : 0,
       global: policy.global,
       readAccess: access.read,
       writeAccess: access.write,
@@ -786,8 +778,8 @@ export function getContextSourceResourceSnapshot(
       primaryOwner: access.primaryOwner,
       legacyNamedOverlay: access.legacyNamedOverlay,
       legacyOwnerOverlay: access.legacyOwnerOverlay,
-      ownerScoped: system.access_json.owners.length > 0,
-      publicAudience: system.access_json.audience === "public",
+      ownerScoped: system.access.owners.length > 0,
+      publicAudience: system.access.audience === "public",
       priority,
     });
   }

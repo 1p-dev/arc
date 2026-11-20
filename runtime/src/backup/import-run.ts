@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { addProjectFoldSource } from "../context-sources/store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
+import { bringInstanceMemorySpacesLevel } from "../memory-space-registry/level.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { installImportedProjectAvatar } from "../projects/avatars.js";
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
@@ -412,6 +413,33 @@ class InPlaceReader {
  * filtered at plan time, so anything landing here is an entity whose write was
  * skipped or failed afterwards -- worth a line, never worth failing the import.
  */
+/**
+ * An archive names a Memory Space in a link by its slug, its portable id, and
+ * this instance by its registry id (section 10, "One id in every link"), so the
+ * links an import just wrote, and those of an older archive, are rewritten to
+ * the registry ids of the spaces it brought. The registry's level does it; one
+ * that fails here is done by the next boot's.
+ */
+function bringImportedMemoryLinksLevel(): void {
+  try {
+    bringInstanceMemorySpacesLevel(
+      getDb().prepare("SELECT slug, memory_id, fold_project, fold_project_id FROM memory_systems").all() as Array<{
+        slug: string;
+        memory_id: string;
+        fold_project: string | null;
+        fold_project_id: string | null;
+      }>,
+      Date.now(),
+      false,
+    );
+  } catch (error) {
+    getTaggedLogger("backup-import").warn(
+      { evt: "memory-links-level-failed", error: error instanceof Error ? error.message : String(error) },
+      "the imported Memory Space links keep their slugs until the next boot",
+    );
+  }
+}
+
 export function reportDroppedMemberships(dropped: ProjectGraphDroppedMembership[]): void {
   if (dropped.length === 0) {
     return;
@@ -788,6 +816,7 @@ export async function applyImport(
       await provisionLegacyImportedProjectDefaults(projectInputs, fsUndo);
     }
     db.exec("COMMIT");
+    bringImportedMemoryLinksLevel();
   } catch (err) {
     const compensationErrors: string[] = [];
     try {

@@ -6,6 +6,7 @@ import {
   triggerCoordinatedSleep,
   writeCoordinatedMemorySettings,
 } from "../../engram/coordinator-bridge.js";
+import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
 import { emitMemorySystemsUpdated } from "../../infra/domain-events/publishers.js";
 import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { FoldReindexActionError } from "../../knowledge/fold-runtime/reindex.js";
@@ -21,7 +22,6 @@ import {
   deleteMemorySystem,
   getMemorySystem,
   getMemorySystemDetail,
-  listMemorySystems,
   listTrashedMemorySystems,
   parseAccessJson,
   registerMemorySystem,
@@ -38,7 +38,7 @@ import {
   getGlobalMemoryAccess,
   listGlobalMemoryAccesses,
   setGlobalMemoryAccess,
-} from "../../projects/memory-access.js";
+} from "../../memory-space-registry/attach.js";
 import type { ContextSearchHit } from "../../search/context-search.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -184,7 +184,8 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
   "memory_systems.list": async ({ respond }: any) => {
     try {
       const globalAccessByMemory = listGlobalMemoryAccesses();
-      const registered = listMemorySystems();
+      // The instance's own spaces, as the one registry of memory spaces lists them.
+      const registered = listInstanceMemorySpaces().map((space) => space.system);
       const coordinated = await readCoordinatedMemoryStates(registered.map((row) => row.slug));
       const rows = registered.map((row) => {
         const { settings, coordinator, queue } = coordinated.get(row.slug)!;
@@ -203,7 +204,7 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
           sleep_session_key: queue?.sessionKey ?? null,
           global_access:
             row.space_kind === "shared"
-              ? (globalAccessByMemory.get(row.slug) ?? {
+              ? (globalAccessByMemory.get(row.memory_id) ?? {
                   enabled: false,
                   linkPolicy: "use" as const,
                 })
@@ -965,7 +966,7 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
         ]);
         const sources = listSources();
         const searchable: SearchableMemorySpace[] = [];
-        for (const row of listMemorySystems()) {
+        for (const row of listInstanceMemorySpaces().map((space) => space.system)) {
           if (!row.fold_project && !row.fold_project_id) {
             continue;
           }

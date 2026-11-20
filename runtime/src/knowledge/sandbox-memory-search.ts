@@ -43,7 +43,8 @@ import { listSharesForAgent, getShare } from "../workspaces/sandbox.js";
 import { FoldClient, getFoldClient, type FoldSearchResult } from "./fold-client.js";
 import { FOLD_EMBEDDING_UNAVAILABLE_MESSAGE, isFoldEmbeddingUnavailableError } from "./fold-embedding-outage.js";
 import { resolveFoldEndpointCredentialForUrl } from "./fold-endpoint-credentials.js";
-import { listMemorySystems, getMemorySystem, inboxPath, type MemorySystemRow } from "./memory-systems.js";
+import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
+import { getMemorySystem, inboxPath, type MemorySystemRow } from "./memory-systems.js";
 
 // ── Limits ───────────────────────────────────────────────────────────
 
@@ -119,7 +120,8 @@ export function jailReadAccess(row: MemorySystemRow, agentId: string | undefined
 export function grantedMemorySystems(agentId: string | undefined): Array<{ row: MemorySystemRow; via: JailGrant }> {
   let systems: MemorySystemRow[];
   try {
-    systems = listMemorySystems();
+    // The instance's own spaces, as the one registry of memory spaces lists them.
+    systems = listInstanceMemorySpaces().map((space) => space.system);
   } catch {
     return [];
   }

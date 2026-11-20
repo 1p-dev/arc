@@ -19,8 +19,10 @@ import type {
 } from "../memory-spaces/provider.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
-import { getGlobalMemoryConnection, listProjectMemoryConnections } from "../projects/memory-connections.js";
-import { listProjects, listProjectsForEntity } from "../projects/store.js";
+import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
+import type { MemoryProviderId } from "../memory-providers/types.js";
+import { getGlobalMemoryConnection } from "../projects/memory-connections.js";
+import { listProjectsForEntity } from "../projects/store.js";
 import { handleSearchWithHits } from "../search/context-search.js";
 import {
   createWorkspaceDirectory,
@@ -91,15 +93,11 @@ function requireRow(selector: MemorySpaceSelector): MemorySystemRow {
 }
 
 function projectAssociations(row: MemorySystemRow): Array<{ id: string; name: string }> {
+  // Links name the space by its registry id, its `memory_id`.
   const projects =
     row.space_kind === "agent" && row.owner_agent_id
       ? listProjectsForEntity("agent", row.owner_agent_id)
-      : [
-          ...listProjects().filter((project) =>
-            listProjectMemoryConnections(project.id).some((connection) => connection.memoryId === row.slug),
-          ),
-          ...listProjectsForEntity("memory", row.slug),
-        ];
+      : listProjectsForEntity("memory", row.memory_id);
   return [...new Map(projects.map((project) => [project.id, project])).values()]
     .toSorted((left, right) => left.id.localeCompare(right.id))
     .map(({ id, name }) => ({ id, name }));
@@ -142,10 +140,11 @@ function legacySleep(row: MemorySystemRow): NonNullable<MemorySpaceDescriptor["l
   };
 }
 
-function descriptor(row: MemorySystemRow): MemorySpaceDescriptor {
+function descriptor(row: MemorySystemRow, provider?: MemoryProviderId): MemorySpaceDescriptor {
   return {
     id: row.memory_id,
     bindingVersion: row.binding_version,
+    ...(provider ? { provider } : {}),
     slug: row.slug,
     title: row.title,
     kind: row.space_kind,
@@ -155,7 +154,7 @@ function descriptor(row: MemorySystemRow): MemorySpaceDescriptor {
     summary: row.summary,
     categories: [...row.categories],
     projectAssociations: projectAssociations(row),
-    globallyAvailable: getGlobalMemoryConnection(row.slug) !== null,
+    globallyAvailable: getGlobalMemoryConnection(row.memory_id) !== null,
     createdAt: row.created_at,
     legacySleep: legacySleep(row),
   };
@@ -517,7 +516,8 @@ async function withMutationLocks<T>(keys: readonly string[], operation: () => Pr
 
 export function createMemorySpaceProvider(): MemorySpaceProvider {
   return {
-    listSpaces: () => listMemorySystems().map(descriptor),
+    // The instance's own spaces, as the one registry lists them, each with the provider that keeps it.
+    listSpaces: () => listInstanceMemorySpaces().map((space) => descriptor(space.system, space.provider)),
     async getSnapshot(selector, options) {
       const row = rowForSelector(selector);
       return row ? await withTargetFaultBoundary(row, () => snapshot(row, options)) : null;

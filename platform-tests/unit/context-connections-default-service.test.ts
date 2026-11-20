@@ -43,7 +43,7 @@ import {
 } from "../../runtime/src/context-connections/default-service.js";
 import { listSources } from "../../runtime/src/context-sources/service.js";
 import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
-import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
+import { setGlobalMemoryAccess, setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
 import {
   createProject,
   getGlobalLink,

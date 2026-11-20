@@ -10,6 +10,7 @@
  * orchestration store -- so this module is the one place that joins them.
  */
 import path from "node:path";
+import { isLinkableMemorySpaceId } from "../memory-space-registry/linkable.js";
 import { getOrchestrationDb } from "../player-one-db/orchestration-store.js";
 
 export type ProjectWorkspaceOwnership = {
@@ -35,15 +36,16 @@ export function projectWorkspaceOwnershipById(): Map<string, ProjectWorkspaceOwn
     kind: string | null;
     agentId: string | null;
   }>;
-  const memories = db.prepare("SELECT slug, workspace_path FROM memory_systems").all() as Array<{
-    slug: string;
+  // By registry id, the id every link names a memory space by.
+  const memories = db.prepare("SELECT memory_id, workspace_path FROM memory_systems").all() as Array<{
+    memory_id: string;
     workspace_path: string;
   }>;
   const memoryIdsByPath = new Map<string, string[]>();
   for (const memory of memories) {
     const key = comparablePath(memory.workspace_path);
     const ids = memoryIdsByPath.get(key) ?? [];
-    ids.push(memory.slug);
+    ids.push(memory.memory_id);
     memoryIdsByPath.set(key, ids);
   }
   return new Map(
@@ -65,19 +67,7 @@ export function isStandaloneProjectWorkspaceId(workspaceId: string): boolean {
   return projectWorkspaceOwnershipById().get(workspaceId)?.standalone === true;
 }
 
-/** Only shared Memory Spaces may carry their own generic Project link. */
-export function isSharedProjectMemoryId(memoryId: string): boolean {
-  const row = getOrchestrationDb()
-    .prepare("SELECT space_kind, owner_agent_id FROM memory_systems WHERE slug = ?")
-    .get(memoryId) as
-    | {
-        space_kind: string | null;
-        owner_agent_id: string | null;
-      }
-    | undefined;
-  return row?.space_kind === "shared" && !row.owner_agent_id;
-}
-
+/** A memory space may carry its own Project link when the registry says so: shared, or connected, by its registry id. */
 export function isDirectProjectResourceLinkable(entityType: "memory" | "workspace", entityId: string): boolean {
-  return entityType === "memory" ? isSharedProjectMemoryId(entityId) : isStandaloneProjectWorkspaceId(entityId);
+  return entityType === "memory" ? isLinkableMemorySpaceId(entityId) : isStandaloneProjectWorkspaceId(entityId);
 }

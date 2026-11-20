@@ -39,7 +39,7 @@ import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
 } from "../player-one-db/orchestration-schema.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
-import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
+import { forgetInstanceMemorySpace, recordInstanceMemorySpaceLevel } from "../memory-space-registry/level.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
 import { countSpaceDirectoryEntriesSync, PENDING_ENTRIES_MAX } from "./memory-space-directory-listing.js";
@@ -937,24 +937,36 @@ export function registerMemorySystem(input: RegisterInput): MemorySystemRow {
     ),
   );
   const registered = getMemorySystem(slug)!;
+  // The one registry of memory spaces holds it, and its links name it by its registry id from here on.
+  recordInstanceMemorySpaceLevel(registered, { predates: existing !== undefined });
   if (registered.space_kind === "agent" || registered.owner_agent_id) {
-    deleteLinksForEntity("memory", slug);
+    dropMemoryLinks(registered);
   }
   for (const [workspaceId, ownership] of projectWorkspaceOwnershipById()) {
-    if (ownership.memorySpaceIds.includes(slug)) {
+    if (ownership.memorySpaceIds.includes(registered.memory_id)) {
       deleteLinksForEntity("workspace", workspaceId);
     }
   }
   return registered;
 }
 
+/** Every project, every-project and search setting row for a space: by its registry id, and by its slug where a row an older build wrote is left. */
+function dropMemoryLinks(row: Pick<MemorySystemRow, "slug" | "memory_id">): void {
+  deleteLinksForEntity("memory", row.memory_id);
+  if (row.slug !== row.memory_id) {
+    deleteLinksForEntity("memory", row.slug);
+  }
+}
+
 /** Delete a row. Filesystem is untouched. */
 export function deleteMemorySystem(slug: string): boolean {
   const db = getDb();
+  const row = getMemorySystem(slug);
   const res = db.prepare("DELETE FROM memory_systems WHERE slug = ?").run(...sqlParams(slug));
   const deleted = (res.changes ?? 0) > 0;
-  if (deleted) {
-    deleteLinksForEntity("memory", slug);
+  if (deleted && row) {
+    dropMemoryLinks(row);
+    forgetInstanceMemorySpace(row.memory_id);
   }
   return deleted;
 }
@@ -1395,8 +1407,7 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
     if (row.space_kind !== "agent") {
       continue;
     }
-    deleteLinksForEntity("memory", row.slug);
-    deleteGlobalMemoryConnection(row.slug);
+    dropMemoryLinks(row);
   }
   const candidatesByAgent = new Map<string, PrimaryAgentMemoryCandidate[]>();
 
@@ -1471,8 +1482,7 @@ export function backfillPrimaryAgentMemoryMetadata(): PrimaryAgentMemoryBackfill
     writeSettings(candidate.row.system_root, next);
     try {
       applySettingsToRow(candidate.slug);
-      deleteLinksForEntity("memory", candidate.slug);
-      deleteGlobalMemoryConnection(candidate.slug);
+      dropMemoryLinks(candidate.row);
     } catch (error) {
       writeSettings(candidate.row.system_root, previous);
       applySettingsToRow(candidate.slug);

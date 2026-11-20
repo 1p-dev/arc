@@ -191,7 +191,7 @@ export {
  * separately, and a global `manage` link needs explicit confirmation. A caller
  * that reached the store rows directly would be a caller neither rule applies
  * to. `context-connections/default-service.ts` took its copy into the runtime
- * with chunk 20; this seam dies with `rpc/memory-systems.ts`.
+ * with chunk 20; it is the one attach path of section 10 (`memory-space-registry/attach.ts`).
  */
 export {
   getGlobalMemoryAccess,
@@ -200,7 +200,7 @@ export {
   setGlobalMemoryAccess,
   setProjectMemoryAccess,
   type MemoryLinkPolicy,
-} from "../projects/memory-access.js";
+} from "../memory-space-registry/attach.js";
 
 /**
  * Project provisioning (chunk 08). Creating a Project and creating its

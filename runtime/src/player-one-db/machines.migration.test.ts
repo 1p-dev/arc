@@ -262,7 +262,7 @@ describe("paired computers in the machines table", () => {
   it("is its own schema version, chained after the memory copies' report, never a literal", () => {
     const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
     expect(source).toMatch(/MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION = MEMORY_COPIES_REPORT_SCHEMA_VERSION \+ 1;/);
-    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION;/);
+    expect(source).toMatch(/MEMORY_SPACES_SCHEMA_VERSION = MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION \+ 1;/);
   });
 
   it("holds a computer by its node id alone, once, and refuses one with an address, a hostile id or none", () => {

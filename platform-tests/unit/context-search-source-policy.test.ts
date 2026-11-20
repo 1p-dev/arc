@@ -47,7 +47,7 @@ import {
 } from "../../runtime/src/context-sources/service.js";
 import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
 import { createProject, setSessionProjectId } from "player-one/plugin-sdk/projects";
-import { setProjectMemoryAccess } from "../../runtime/src/projects/memory-access.js";
+import { setProjectMemoryAccess } from "../../runtime/src/memory-space-registry/attach.js";
 import {
   buildContextSearchResourceScope,
   buildProjectContextSearchScope,

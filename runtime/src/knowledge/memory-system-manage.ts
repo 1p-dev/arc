@@ -10,6 +10,7 @@
  * Engram coordinator, exposed as agent tools.
  */
 
+import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
 import * as fs from "fs/promises";
 import { existsSync } from "node:fs";
 import * as path from "path";
@@ -30,7 +31,7 @@ import {
 } from "../engram/coordinator-bridge.js";
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
-import { listGlobalMemoryAccesses } from "../projects/memory-access.js";
+import { listGlobalMemoryAccesses } from "../memory-space-registry/attach.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { workspaceList } from "../workspaces/manager.js";
 import { validateLegacyMemoryAccessUpdate } from "./memory-system-access.js";
@@ -131,7 +132,8 @@ export function createMemorySystemListTool() {
     async execute() {
       try {
         const globalAccessByMemory = listGlobalMemoryAccesses();
-        const registered = listMemorySystems();
+        // The instance's own spaces, as the one registry of memory spaces lists them.
+        const registered = listInstanceMemorySpaces().map((space) => space.system);
         const coordinated = await readCoordinatedMemoryStates(registered.map((row) => row.slug));
         const rows = registered.map((r) => {
           const { settings, coordinator, queue } = coordinated.get(r.slug)!;
@@ -157,7 +159,7 @@ export function createMemorySystemListTool() {
             owner_agent_id: r.owner_agent_id,
             global_access:
               r.space_kind === "shared"
-                ? (globalAccessByMemory.get(r.slug) ?? {
+                ? (globalAccessByMemory.get(r.memory_id) ?? {
                     enabled: false,
                     linkPolicy: "use" as const,
                   })

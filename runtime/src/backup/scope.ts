@@ -1,5 +1,6 @@
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { listManualFoldSources, listProjectFoldSources, type FoldSource } from "../context-sources/store.js";
+import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
 import { parseProjectSkillEntityId } from "../projects/skills-store.js";
 import { snapshotProjectGraph, type ProjectGraphSnapshot } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
@@ -190,15 +191,37 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
     ...project,
     defaultWorkspaceSourceId: project.defaultWorkspaceSourceId,
   }));
+  const slugOf = portableMemoryIds();
   const graph = {
     projects,
-    memberships: snapshot.memberships.filter(isCarriedMembership),
-    globalLinks: snapshot.globalLinks,
+    memberships: snapshot.memberships.filter(isCarriedMembership).flatMap((membership) => {
+      const entityId = membership.entityType === "memory" ? slugOf(membership.sourceEntityId) : membership.sourceEntityId;
+      return entityId ? [{ ...membership, sourceEntityId: entityId }] : [];
+    }),
+    globalLinks: snapshot.globalLinks.flatMap((link) => {
+      const entityId = link.entityType === "memory" ? slugOf(link.sourceEntityId) : link.sourceEntityId;
+      return entityId ? [{ ...link, sourceEntityId: entityId }] : [];
+    }),
     foldSourceConnections,
-    knowledgeSettings: portableKnowledgeSettings(snapshot, sourceById),
+    knowledgeSettings: portableKnowledgeSettings(snapshot, sourceById, slugOf),
   };
   validateDefaultWorkspaceLinks(graph);
   return graph;
+}
+
+/**
+ * A memory space in the archive's vocabulary: one of the instance's own spaces
+ * by its slug, the id its packer gives it and the one a target maps (section
+ * 10's registry id is this instance's own). A link written by an older build
+ * still names it by its slug, and goes as it is. A connected space's links do
+ * not travel in the graph: its registry row travels in the instance part, and
+ * it is connected again from its account on the target.
+ */
+function portableMemoryIds(): (registryId: string) => string | null {
+  const spaces = listInstanceMemorySpaces();
+  const slugById = new Map(spaces.map((space) => [space.id, space.slug]));
+  const slugs = new Set(spaces.map((space) => space.slug));
+  return (registryId) => slugById.get(registryId) ?? (slugs.has(registryId) ? registryId : null);
 }
 
 /**
@@ -210,9 +233,17 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
 function portableKnowledgeSettings(
   snapshot: ProjectGraphSnapshot,
   sourceById: ReadonlyMap<string, FoldSource>,
+  slugOf: (registryId: string) => string | null,
 ): ManifestKnowledgeSetting[] {
   return snapshot.knowledgeSettings.flatMap((setting) => {
     let sourceItemId = setting.sourceItemId;
+    if (setting.itemType === "memory") {
+      const slug = slugOf(setting.sourceItemId);
+      if (!slug) {
+        return [];
+      }
+      sourceItemId = slug;
+    }
     if (setting.itemType === "source") {
       const source = sourceById.get(setting.sourceItemId);
       const foldProjectId = source ? durableFoldProjectId(source) : "";

@@ -200,6 +200,8 @@ export const A2A_PEERS_CARRIED = "is_self = 0";
  * record (what is installed, how much room) describes the source host and is wrong on the target.
  */
 export const MACHINES_CARRIED = "kind <> 'local'";
+/** The memory spaces a full backup carries: those connected from an account. */
+export const MEMORY_SPACES_CARRIED = "kind = 'connected'";
 
 export const CENSUS: readonly CensusEntry[] = [
   // -------------------------------------------------------------------------
@@ -816,6 +818,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "memory_accounts",
     { owner: "instance" },
     "The memory accounts the operator added: a Fold Community server or Fold, with its address, the vault reference of its key or token, and its place for Memory. A key reference whose vault item did not travel names nothing on the target, and the account fails to open until the key is added there.",
+  ),
+  table(
+    "1p.db",
+    "memory_spaces",
+    { owner: "instance", filter: MEMORY_SPACES_CARRIED },
+    "The one registry of memory spaces. A space connected from a memory account travels as its registry row, beside its account; its index record is the source's own, so it is connected again from its account on the target, which proves the space with the key. The instance's own spaces are not carried: their rows are rebuilt at boot from the spaces the backup brings, and their links travel by slug in the project graph.",
   ),
   table(
     "1p.db",

@@ -21,7 +21,8 @@
  */
 
 import { resolveMemorySystemScopePolicies } from "../../knowledge/memory-system-access-store.js";
-import { getMemorySystem, listMemorySystems, type MemorySystemRow } from "../../knowledge/memory-systems.js";
+import { getMemorySystem, type MemorySystemRow } from "../../knowledge/memory-systems.js";
+import { listInstanceMemorySpaces } from "../../memory-space-registry/registry.js";
 import { INSTANCE_SAVE_SYSTEM } from "../../memory-providers/fold-community/index.js";
 import { PUBLIC_NOTE, renderSingleSystemGuideForConversation } from "../../memory-providers/fold-community/save-how.js";
 import {
@@ -52,6 +53,11 @@ import {
 } from "../skills/notes.js";
 import { isSkillName, resolveSkillWithContext } from "../skills/resolution.js";
 import { clearFailures } from "./turn-failures.js";
+
+/** The instance's own spaces, as the one registry of memory spaces lists them. */
+function instanceSpaces(): MemorySystemRow[] {
+  return listInstanceMemorySpaces().map((space) => space.system);
+}
 
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
@@ -175,7 +181,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           }
           const row = getMemorySystem(targetSlug);
           if (!row) {
-            const writable = routeOf(listMemorySystems()).locations;
+            const writable = routeOf(instanceSpaces()).locations;
             const writableList = writable.length
               ? writable.map((location) => `\`${location.space}\``).join(", ")
               : "(none — ask the operator to grant access via the Memories UI)";
@@ -201,7 +207,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           return renderSingleSystemGuideForConversation(row, target, writeScopeLabel(location.via), guideContext);
         }
 
-        const spaces = listMemorySystems();
+        const spaces = instanceSpaces();
         const route = routeOf(spaces);
         const rowOf = new Map(spaces.map((row) => [row.slug, row]));
         // A connected memory has no Workspace target: its provider's tools write it.

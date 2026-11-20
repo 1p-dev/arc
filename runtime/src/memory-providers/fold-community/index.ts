@@ -11,7 +11,7 @@ import type { SaveSystem } from "../../memory-save/types.js";
 import type { AddableProvider, SpaceProvider } from "../types.js";
 import { createFoldBackend } from "./backend.js";
 import { foldCommunityCopyOut } from "./copy-out.js";
-import { FOLD_COMMUNITY_ID, foldCommunityDeclares } from "./declares.js";
+import { FOLD_COMMUNITY_ID, FOLD_COMMUNITY_SOURCE_BACKEND, foldCommunityDeclares } from "./declares.js";
 import { foldCommunitySpaces } from "./spaces.js";
 
 /** This instance's Memory Spaces, as a memory system in `save_memory`'s answer.
@@ -67,7 +67,7 @@ export const foldCommunityProvider: SpaceProvider & AddableProvider = {
   spaces: foldCommunitySpaces,
   copyOut: foldCommunityCopyOut,
   // Rows written before Fold had a second backend carry none, and are Fold Community's.
-  sourceBackend: "fold",
+  sourceBackend: FOLD_COMMUNITY_SOURCE_BACKEND,
   async open(space) {
     const client = await getClientForSource(space);
     if (!client) {
