@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { emitArcChanged } from "../arc-live/events.js";
 import { resolveProjectIdByIdOrName } from "../projects/store.js";
 import { readJournalBranch, type JournalBranchReader } from "./branch.js";
 import { JOURNAL_ALL_PROJECTS, parseJournalWrite, type JournalStatus, type JournalWriteFields } from "./fields.js";
@@ -170,6 +171,9 @@ export async function appendJournalEntry(
     return made;
   }
   const written = await deps.store.append(made.entry);
+  if (!written.duplicate) {
+    announceEntry(made.entry, written.id);
+  }
   return {
     ok: true,
     ...written,
@@ -193,7 +197,34 @@ export async function appendRuntimeTaskEvent(
   if (!made.ok) {
     return made;
   }
-  return { ok: true, written: await deps.store.appendRuntime(made.entry, params.onlyAfter) };
+  const written = await deps.store.appendRuntime(made.entry, params.onlyAfter);
+  if (written) {
+    announceEntry({ ...made.entry, runtime: true }, undefined);
+  }
+  return { ok: true, written };
+}
+
+/**
+ * Tell a page showing the arc live that an entry was written (`arc.changed`,
+ * `arc-live/events.ts`): a replay wrote nothing, so it is not told. The
+ * runtime's own row comes back from its write without its id.
+ */
+function announceEntry(entry: NewJournalEntry, id: number | undefined): void {
+  emitArcChanged({
+    what: "journal",
+    sessionKey: entry.sessionKey,
+    rootKey: entry.rootKey,
+    divisionIds: [...entry.teams],
+    entry: {
+      ...(id === undefined ? {} : { id }),
+      at: entry.at,
+      kind: entry.kind,
+      status: entry.status,
+      taskId: entry.taskId,
+      note: entry.note,
+      runtime: entry.runtime,
+    },
+  });
 }
 
 /**
