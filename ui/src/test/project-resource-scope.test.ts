@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { memorySystemMatchesProject } from "@/lib/memory-scope";
 import { projectResourceMatchesProject } from "@/lib/project-resource-scope";
 
-// Memory links name a space by its registry id, its memory_id.
+// A Workspace link names it by its id; a memory link names a space by its registry id, its memory_id.
 const resourceMembership = {
+  shared: ["project-a"],
   "id-shared": ["project-a"],
 };
 const agentMembership = {
