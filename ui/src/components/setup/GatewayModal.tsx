@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { PlayerOneLoader } from "@/components/PlayerOneLoader";
-import { PlayerOneMark } from "@/components/PlayerOneMark";
+import { PlayerOneInlineMark } from "@/components/PlayerOneInlineMark";
 import { ErrorInfoBox, getErrorInfo, INSTANCE_UNAVAILABLE } from "./setupErrors";
 
 // ---------------------------------------------------------------------------
@@ -132,15 +132,18 @@ export function GatewayModal({
     <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-background/80 backdrop-blur-sm p-4">
       <div className={`w-full max-w-md text-center ${PHASE_TRANSITIONS[phase].enter}`}>
         <div className="bg-card border border-border rounded-2xl p-8 space-y-6 shadow-xl transition-all duration-500">
-          {/* Brand mark — transparent SVG in the brand palette, on a soft
-              tinted badge so it reads light on the card (no dark lockup box). */}
+          {/* Brand mark fills its own tile: no ring, no border, lifted by
+              shadow-surface. Inline, not an <img>: this modal is on screen
+              precisely when the gateway is unreachable, and the UI is served by
+              that same gateway, so a fetched asset is guaranteed to fail here.
+              17.1875% is the artwork's 88/512 corner; corner-shape round keeps
+              the global squircle from changing it, so the shadow hugs it. */}
           <div className="flex justify-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/5 ring-1 ring-border">
-              {/* Inline, not an <img>: this modal is on screen precisely when
-                  the gateway is unreachable, and the UI is served by that same
-                  gateway, so a fetched asset is guaranteed to fail here. */}
-              <PlayerOneMark className="h-9 w-9" />
-            </div>
+            <PlayerOneInlineMark
+              plain
+              label="Player One"
+              className="h-16 w-16 rounded-[17.1875%] [corner-shape:round] shadow-surface"
+            />
           </div>
 
           {/* Title + subtitle -- updated in place; no remount, no blink */}

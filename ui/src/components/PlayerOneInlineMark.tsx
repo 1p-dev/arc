@@ -32,9 +32,11 @@ export interface PlayerOneInlineMarkProps {
    * still transparent and be over before it appears.
    */
   animate?: boolean;
+  /** Drop the dark-mode ring: for a caller that carries its own edge (a shadow-surface tile). */
+  plain?: boolean;
 }
 
-export function PlayerOneInlineMark({ className = "", label, animate = false }: PlayerOneInlineMarkProps) {
+export function PlayerOneInlineMark({ className = "", label, animate = false, plain = false }: PlayerOneInlineMarkProps) {
   // Latched: the hero drops its intro flag 600ms in, which is barely after
   // these have started moving. Reading the prop directly would pull the class
   // mid-draw and snap all three bars to full width.
@@ -60,7 +62,7 @@ export function PlayerOneInlineMark({ className = "", label, animate = false }: 
         fill="#121A2D"
         strokeWidth={1}
         vectorEffect="non-scaling-stroke"
-        className="stroke-transparent dark:stroke-[hsl(var(--brand-mark-ring))]"
+        className={plain ? "stroke-transparent" : "stroke-transparent dark:stroke-[hsl(var(--brand-mark-ring))]"}
       />
       <g fill="#F4F3EE">
         <path d="M50 82H190V318H104V168L50 146Z" />
