@@ -168,12 +168,12 @@ On one of the operator's own computers paired through Sidekick, Claude Code sign
 
 - **The operator's switch:** seat keys need **Let agents make seat keys** on **Admin > API keys**; when it is off, ask the operator as `machines-sidekick` says.
 - **Install it, with the person's ok,** by Anthropic's installer for that system: on a Mac, Linux or WSL, `curl -fsSL https://claude.ai/install.sh | bash`, which puts `claude` in `~/.local/bin`; in PowerShell on Windows, `irm https://claude.ai/install.ps1 | iex`, which puts it in `%USERPROFILE%\.local\bin`. On Windows Claude Code needs Git for Windows for its shell tool. `claude --version` checks it.
-- **It reads everything from its environment,** so it all goes in the exec's `env` and the person's own `~/.claude` is left as it is; the token outranks a sign-in saved there. `connect.exec.env` already has `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`; add:
+- **It reads everything from its environment,** so it all goes in the exec's `env`, leaving the person's `~/.claude` as it is; the token outranks a saved sign-in. `connect.exec.env` already has `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`; add:
   - `ANTHROPIC_MODEL`: a plain Anthropic id the endpoint lists (`GET <publicEndpoints.anthropic>/v1/models` with the key as a bearer token).
   - `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL`: the listed id of each family, or the main model for a family the list does not have. *Why: Claude Code picks these itself for subagents, and its defaults are ids the endpoint does not serve.*
 - **Run it** in a folder for the task, stdin closed (`machines-sidekick`): `claude -p "<the task>" --setting-sources project --permission-mode acceptEdits`, the prompt straight after `-p` as above. *Why `--setting-sources project`: an `env` block in the person's own `~/.claude/settings.json` outranks the process environment and would send the run to their own endpoint and account.*
-- **The scrub** keeps the token out of its tools' commands on Linux with bubblewrap; without `bwrap` Claude Code refuses to start, so drop it there. On Windows it starts, but the scrub is not proven. With it, `acceptEdits` is forced to default: name every tool the task needs on `--allowedTools`.
-- **No Player One MCP on a seat key yet:** the scrub that keeps the key out of its tools also empties the key in an MCP header, so it has models only; journal for it yourself.
+- **The scrub** keeps the token out of its tools' commands on Linux with bubblewrap (without `bwrap` Claude Code will not start: drop it there; on Windows it is unproven). It forces `acceptEdits` to default: name every tool needed on `--allowedTools`.
+- **Its Player One MCP:** add the answer's `mcp.claudeCode` as it is: the key is read from `P1_SEAT_MCP` and hidden from the Bash tool. Hooks are not sandboxed and DO see it: only the operator's own repositories, whose hooks their team owns.
 
 ## After setup
 
