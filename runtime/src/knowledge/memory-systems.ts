@@ -30,6 +30,7 @@ import {
 } from "fs";
 import { randomUUID } from "node:crypto";
 import { join, dirname, resolve } from "path";
+import { legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
@@ -2164,7 +2165,7 @@ export function backfillFoldBinding(): string[] {
 
   const updated: string[] = [];
   for (const r of rows) {
-    const source = getFoldSource(`fold:${r.fold_project}`);
+    const source = getFoldSource(legacyFoldTag(r.fold_project));
     if (!source) {
       continue;
     }

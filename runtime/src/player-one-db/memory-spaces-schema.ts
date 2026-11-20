@@ -57,7 +57,37 @@ export function ensureMemorySpacesSchema(db: DatabaseSync): void {
   db.exec(
     "CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_spaces_index_source ON memory_spaces(index_source) WHERE index_source IS NOT NULL",
   );
+  addDescriptionColumns(db);
   moveConnectedMemories(db);
+}
+
+/**
+ * What a space is called and what it holds, as its provider last said
+ * (Frank, 2026-11-20: descriptions decide where memories are filed, so every
+ * space has a real one). `title_from` says where the title came from
+ * (`provider`, or `local` for an override set here), `description` the text
+ * a save and a search choose by, `description_from` where it came from
+ * (`provider`, `guide` or `built`, `memory-space-registry/describe.ts`), and
+ * `described_at` when it was read. Added to a table an older build made, so
+ * a running instance gains them by `ALTER TABLE`; all are nullable, and a row
+ * without them reads as never described.
+ */
+const DESCRIPTION_COLUMNS = [
+  ["title_from", "TEXT"],
+  ["description", "TEXT"],
+  ["description_from", "TEXT"],
+  ["described_at", "INTEGER"],
+] as const;
+
+function addDescriptionColumns(db: DatabaseSync): void {
+  const present = new Set(
+    (db.prepare("PRAGMA table_info(memory_spaces)").all() as Array<{ name: string }>).map((column) => column.name),
+  );
+  for (const [name, type] of DESCRIPTION_COLUMNS) {
+    if (!present.has(name)) {
+      db.exec(`ALTER TABLE memory_spaces ADD COLUMN ${name} ${type}`);
+    }
+  }
 }
 
 type SourceRow = {

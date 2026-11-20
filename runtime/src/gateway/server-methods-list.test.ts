@@ -288,6 +288,8 @@ const ADVERTISED = [
   "memory_systems.trash_list",
   "memory_systems.trash_purge",
   "memory_systems.update_access",
+  // Every memory space, or one by its ref, for the MCP server's memory_spaces.
+  "memory_spaces.list",
   "node.rename",
   "observe.enabled",
   "observe.session.get",

@@ -18,7 +18,9 @@ import {
   memorySpaceProjects,
   type MemoryLinkPolicy,
 } from "../../memory-space-registry/attach.js";
+import { memorySpaceCard, type MemorySpaceCard } from "../../memory-space-registry/card.js";
 import { connectAgainStep } from "../../memory-space-registry/connect-again.js";
+import { displayTitle } from "../../memory-space-registry/describe.js";
 import { quotedInput } from "../../memory-space-registry/refusal.js";
 import {
   listConnectAgainMemorySpaces,
@@ -51,11 +53,14 @@ export type ConnectedMemoryView = MemoryAccountFacts & {
   savesFromAgents: boolean;
   /** Its provider's index record. The memory accounts' calls take this or the registry id. */
   sourceId: string;
-  /** What an agent names it by in a search or a read, and what searches
-   *  show it as: `fold:<slug>`, or its source id when another source shares
-   *  that tag (`foldSourceRef`). */
+  /** What an agent names it by in a search or a read, and what every output
+   *  shows it as: its memory space ref (`memory-space-registry/ref.ts`), or,
+   *  when it has none here, the name searches show its source by (`foldSourceRef`). */
   ref: string;
   name: string;
+  /** What it holds, as every output describes it, and where that came from (`describe.ts`). */
+  description: string;
+  descriptionFrom: MemorySpaceCard["descriptionFrom"];
   /** The space's id at the provider. */
   space: string;
   account: { id: string; name: string; place: MemoryAccountPlace; stepOpen: boolean };
@@ -114,13 +119,16 @@ function viewOf(
   const links = memorySpaceProjects(space.id);
   const everyProject = everyProjectLinks.get(space.id);
   const writes = links.some((link) => link.linkPolicy === "manage") || everyProject?.linkPolicy === "manage";
+  const card = memorySpaceCard(space);
   return {
     ...accountFacts,
     id: space.id,
     savesFromAgents: savesFromAgents(provider, accountFacts),
     sourceId: space.indexSource,
-    ref: source ? foldSourceRef(source, registered) : space.indexSource,
-    name: space.title,
+    ref: card.ref ?? (source ? foldSourceRef(source, registered) : space.indexSource),
+    name: card.title,
+    description: card.description,
+    descriptionFrom: card.descriptionFrom,
     space: space.spaceId,
     account: { id: account.id, name: account.name, place: account.place, stepOpen: !account.confirmed },
     provider: provider.id,
@@ -222,7 +230,14 @@ export function listConnectAgainMemories(): ConnectAgainMemoryView[] {
     return [
       {
         id: space.id,
-        name: space.title,
+        // Never a raw id as a title: an untitled space reads as what it is and where.
+        name: displayTitle({
+          title: space.title,
+          spaceId: space.spaceId,
+          providerName: provider.name,
+          noun: provider.spaces.noun.one,
+          host: account ? hostOf(account.url) : undefined,
+        }),
         space: space.spaceId,
         provider: provider.id,
         providerName: provider.name,
@@ -267,7 +282,8 @@ export async function connectedSaveMemories(
     return [
       {
         space: memory.sourceId,
-        description: `${memory.name}, kept at ${memory.providerName}`,
+        ref: memory.ref,
+        description: memory.description,
         system: save,
         everyProject: policy.global,
       },

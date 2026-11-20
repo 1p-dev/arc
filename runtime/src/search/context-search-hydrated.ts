@@ -58,7 +58,6 @@ import {
   type HydrateDecision,
 } from "./hydrate/plan.js";
 import { orProblem } from "./hydrate/problems.js";
-import "./hydrate/select.js";
 import type { HydratedAdditions } from "./hydrate/record.js";
 import {
   renderHydratedResult,
@@ -66,6 +65,9 @@ import {
   type PointerRow,
   type RefusedToolLine,
 } from "./hydrate/render.js";
+import "./hydrate/select.js";
+import { refsByFoldSlug } from "./sources/space-refs.js";
+import { shownCandidateId } from "./space-ref-ids.js";
 
 export type { HydratedSearchResult } from "./hydrate/execute.js";
 
@@ -357,7 +359,7 @@ function pointerRow(
   return {
     probability,
     kind: `${kind}${candidate.exact ? `, exact ${candidate.exact}` : ""}`,
-    id: candidate.id,
+    id: shownCandidateId(candidate, refsByFoldSlug(fan.foldSources, fan.sourceRefs), false),
     label: `${candidate.untrusted && candidate.bareLabel ? candidate.bareLabel : candidate.label}${memorySpaceTag(candidate, fan, agentId)}`,
     ...(candidate.untrusted && candidate.bareLabel ? { untrusted: true as const } : {}),
     ...(sizeBytes > 0 ? { sizeBytes } : {}),

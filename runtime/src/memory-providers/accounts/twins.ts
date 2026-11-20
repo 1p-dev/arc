@@ -12,6 +12,7 @@
 import { listSources, sourceFoldProjectId, type ContextSource } from "../../context-sources/service.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import { memorySpaceRef } from "../../memory-space-registry/ref.js";
 import {
   connectedSpaceOfSource,
   listConnectedMemorySpaces,
@@ -46,7 +47,8 @@ function twinOf(
   return {
     sourceId: source.id,
     name: source.name,
-    ref: foldSourceRef(source, registered),
+    // A connected memory is named by its memory space ref; a plain source by its tag.
+    ref: (space ? memorySpaceRef(space) : null) ?? foldSourceRef(source, registered),
     manual: source.isManual === true,
     ...(account ? { account: { id: account.id, name: account.name } } : {}),
   };

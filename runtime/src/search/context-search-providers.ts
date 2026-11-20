@@ -25,6 +25,7 @@ import { searchSkills, type SearchableSkill } from "../agents/skills/sync.js";
 import { searchTools, type ToolEntry } from "../agents/tools/registry/catalog.js";
 import { toolSchemaBytes, toolsetSchemaBytes } from "../agents/tools/registry/tool-size.js";
 import { searchToolsets } from "../agents/tools/registry/toolsets.js";
+import { legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
 import { type ContextSource } from "../context-sources/service.js";
 import { type SourceHit } from "../context-sources/source-backend.js";
 import { searchFlowRuntime, type FlowRuntimeHit } from "../flowdown/runtime-search.js";
@@ -782,7 +783,7 @@ export async function searchFoldSource(
       .map((s) => s.title?.trim() ?? "")
       .filter((title): title is string => title.length > 0);
     return {
-      provider: `fold:${slug}`,
+      provider: legacyFoldTag(slug),
       score: hit.score,
       path,
       snippet,

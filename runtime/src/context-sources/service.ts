@@ -11,6 +11,7 @@
  */
 
 import { agentHasLocalResourcePrincipal, isAgentJailed } from "../agents/policy/local-resource-principal.js";
+import { legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
 import { emitContextConnectionsUpdated } from "../infra/domain-events/publishers.js";
 import {
   ContextProjectRelation,
@@ -311,8 +312,8 @@ function legacyResourceSourceIds(db: ReturnType<typeof getDb>, sources: readonly
     for (const system of listMemorySystems()) {
       const sourceId =
         (system.fold_project_id ? byFoldProjectId.get(system.fold_project_id) : undefined) ??
-        (system.fold_project && sourceIds.has(`fold:${system.fold_project}`)
-          ? `fold:${system.fold_project}`
+        (system.fold_project && sourceIds.has(legacyFoldTag(system.fold_project))
+          ? legacyFoldTag(system.fold_project)
           : undefined);
       if (sourceId) {
         ids.add(sourceId);
@@ -827,7 +828,7 @@ export function resolveMemorySystemFoldSourceId(
     }
   }
   if (sys.fold_project) {
-    const direct = getSource(`fold:${sys.fold_project}`);
+    const direct = getSource(legacyFoldTag(sys.fold_project));
     if (direct) {
       return direct.id;
     }
@@ -1090,7 +1091,7 @@ async function readEndpointProjects(
           // The id a project NEW to this instance is stored under. One already
           // stored keeps its row and its id through a rename: the store finds
           // it by endpoint and project id, and updates its slug and name.
-          id: `fold:${p.slug}`,
+          id: legacyFoldTag(p.slug),
           type: "fold",
           name: p.name,
           description: p.description ?? null,

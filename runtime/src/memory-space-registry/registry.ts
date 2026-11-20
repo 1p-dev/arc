@@ -28,7 +28,7 @@ import type { SpaceHeld } from "../memory-providers/space-facts.js";
 import { INSTANCE_SPACE_PROVIDER_ID } from "../memory-providers/space-providers.js";
 import type { MemoryProviderId } from "../memory-providers/types.js";
 import { recordInstanceMemorySpaceLevel } from "./level.js";
-import { listStoredMemorySpaces, type StoredMemorySpace } from "./store.js";
+import { listStoredMemorySpaces, type StoredDescription, type StoredMemorySpace } from "./store.js";
 
 /** One of the instance's own spaces. */
 export type InstanceMemorySpace = {
@@ -56,6 +56,8 @@ export type ConnectedMemorySpace = {
   yes?: "migrated";
   /** The Fold source that is its provider's own index record. */
   indexSource: string;
+  /** What its provider last said it is called and holds (`describe.ts`); absent until first described. */
+  described?: StoredDescription;
 };
 
 export type MemorySpace = InstanceMemorySpace | ConnectedMemorySpace;
@@ -112,6 +114,7 @@ function connectedSpace(stored: StoredMemorySpace): ConnectedMemorySpace | null 
     ...(stored.held ? { held: stored.held } : {}),
     ...(stored.yes ? { yes: stored.yes } : {}),
     indexSource: stored.indexSource,
+    ...(stored.described ? { described: stored.described } : {}),
   };
 }
 

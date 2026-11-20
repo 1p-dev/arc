@@ -86,6 +86,8 @@ export type ConnectionMemoryRecord = {
   id: string;
   kind?: "instance" | "connected";
   slug?: string;
+  /** Its memory space ref (`memory-space-registry/ref.ts`), the name every output gives it; absent when it has none here. */
+  ref?: string;
   name: string;
   description: string | null;
   spaceKind: "agent" | "shared";
@@ -675,6 +677,7 @@ export function createContextConnectionsService(
             id: memory.id,
             ...(memory.kind ? { kind: memory.kind } : {}),
             ...(memory.slug ? { slug: memory.slug } : {}),
+            ...(memory.ref ? { ref: memory.ref } : {}),
             name: memory.name,
             description: memory.description,
             audience: memory.audience,

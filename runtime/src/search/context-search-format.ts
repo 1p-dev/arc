@@ -7,6 +7,7 @@
  * like. Split out of `context-search.ts` on 2026-08-30. Bodies verbatim.
  */
 
+import { LEGACY_FOLD_TAG_PREFIX, legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
 import { fromFoldPath } from "../canon/paths.js";
 import { type MemoryProvenance } from "../context-sources/service.js";
 import { toChatReference } from "../sessions/chat-reference.js";
@@ -23,13 +24,56 @@ import {
   UnifiedResult,
   truncate,
 } from "./context-search-shared.js";
+import { fileRefOf } from "./space-ref-ids.js";
 
 // ---------------------------------------------------------------------------
 // Output formatting
 // ---------------------------------------------------------------------------
 
+const FOLD_TAG_SLUG = new RegExp(`(?:^|\\+)${LEGACY_FOLD_TAG_PREFIX}([^+\\s]+)`);
+
 export function foldProjectSlugFromProvider(provider: string): string | null {
-  return /(?:^|\+)fold:([^+\s]+)/.exec(provider)?.[1] ?? null;
+  return FOLD_TAG_SLUG.exec(provider)?.[1] ?? null;
+}
+
+/** How many names a "not searched" list shows before it counts the rest. */
+export const NAMES_SHOWN = 6;
+
+/** Names joined, the first `NAMES_SHOWN` written out and the rest counted, so a long list costs a line. */
+export function namesWithMore(names: readonly string[], shown = NAMES_SHOWN): string {
+  return names.length <= shown
+    ? names.join(", ")
+    : `${names.slice(0, shown).join(", ")} and ${names.length - shown} more`;
+}
+
+/** Row slug to the memory space ref its rows are shown by (`sources/space-refs.ts`). */
+export type SpaceRefsBySlug = ReadonlyMap<string, string>;
+
+/** A Fold row's file as its memory space's file ref, or null when its space has none or its path is not relative. */
+function rowFileRef(result: UnifiedResult, refs: SpaceRefsBySlug | undefined): string | null {
+  const slug = foldProjectSlugFromProvider(result.provider);
+  const spaceRef = slug ? refs?.get(slug) : undefined;
+  if (!spaceRef || !result.filePath || result.filePath.startsWith("/")) {
+    return null;
+  }
+  const lines =
+    result.lineStart == null
+      ? undefined
+      : `${result.lineStart}${result.lineEnd != null && result.lineEnd !== result.lineStart ? `-${result.lineEnd}` : ""}`;
+  return fileRefOf(spaceRef, result.filePath, lines);
+}
+
+/** A provider tag with each memory space's `fold:<slug>` part shown by the space's ref. */
+function withSpaceRef(provider: string, refs: SpaceRefsBySlug | undefined): string {
+  if (!refs || refs.size === 0) {
+    return provider;
+  }
+  return provider
+    .split("+")
+    .map((part) =>
+      part.startsWith(LEGACY_FOLD_TAG_PREFIX) ? (refs.get(part.slice(LEGACY_FOLD_TAG_PREFIX.length)) ?? part) : part,
+    )
+    .join("+");
 }
 
 /** The one line a result set carries when any hit came from Fold. */
@@ -48,7 +92,7 @@ export const TOOLSETS_GROUP_NOTE =
   "  A toolset attaches every tool it holds for the rest of the chat: load one when the work ahead needs most of them, otherwise load the one tool by name.";
 
 function isFoldProvider(provider: string): boolean {
-  return provider.split("+").some((part) => part === "fold" || part.startsWith("fold:"));
+  return provider.split("+").some((part) => part === "fold" || part.startsWith(LEGACY_FOLD_TAG_PREFIX));
 }
 
 function isFullTextChatHit(result: UnifiedResult): boolean {
@@ -60,6 +104,7 @@ function isFullTextChatHit(result: UnifiedResult): boolean {
 export function formatResultProviderTag(
   result: UnifiedResult,
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>,
+  spaceRefs?: SpaceRefsBySlug,
 ): string {
   if (result.provider.split("+").includes("fts5") && result.session) {
     return "fts5:sessions";
@@ -71,6 +116,10 @@ export function formatResultProviderTag(
   }
   const base = result.type && result.provider === "fts5" ? `${result.provider}:${result.type}` : result.provider;
   const foldSlug = foldProjectSlugFromProvider(result.provider);
+  // A memory space with a ref is named by it alone; the ref says which space.
+  if (foldSlug && spaceRefs?.has(foldSlug)) {
+    return withSpaceRef(base, spaceRefs);
+  }
   const memorySlug = foldSlug ? memoryProvenanceByFoldSlug.get(foldSlug)?.slug : undefined;
   return memorySlug ? `${base} memory-space:${memorySlug}` : base;
 }
@@ -78,9 +127,14 @@ export function formatResultProviderTag(
 export function formatFoldSourceTag(
   foldSlug: string,
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>,
+  spaceRefs?: SpaceRefsBySlug,
 ): string {
+  const ref = spaceRefs?.get(foldSlug);
+  if (ref) {
+    return ref;
+  }
   const memorySlug = memoryProvenanceByFoldSlug.get(foldSlug)?.slug;
-  return memorySlug ? `fold:${foldSlug} memory-space:${memorySlug}` : `fold:${foldSlug}`;
+  return memorySlug ? `${legacyFoldTag(foldSlug)} memory-space:${memorySlug}` : legacyFoldTag(foldSlug);
 }
 
 export function appendSessionResultGroups(
@@ -225,8 +279,8 @@ export function foldRootLocations(
 }
 
 /** A Roots line's text for one source: the host path, or how to open its files. */
-function formatFoldRoot(slug: string, location: FoldRootLocation | undefined): string {
-  const read = `files open with context_search({ action: "read", source: "fold:${slug}", path, lines })`;
+function formatFoldRoot(slug: string, location: FoldRootLocation | undefined, ref?: string): string {
+  const read = `files open with context_search({ action: "read", source: "${ref ?? legacyFoldTag(slug)}", path, lines })`;
   if (location?.kind === "local") {
     return location.path;
   }
@@ -316,6 +370,12 @@ export function formatResults(opts: {
   detail: boolean;
   /** Provenance captured with the same resource facts used by source policy. */
   memoryProvenanceByFoldSlug: ReadonlyMap<string, MemoryProvenance>;
+  /** The memory spaces' refs, by row slug: a space's rows are shown by its ref. */
+  spaceRefs?: SpaceRefsBySlug;
+  /** What to do about the sources the limit left out, where the project's connections are not the cause. */
+  trimmedAdvice?: string;
+  /** Each memory space row shown by its file ref, and no host root: for a reader that opens no host path. */
+  refRows?: boolean;
 }): string {
   const lines: string[] = [];
   const multi = opts.buckets.length > 1;
@@ -374,8 +434,8 @@ export function formatResults(opts: {
     const searched = opts.searchedSourceCount ?? MAX_SEARCH_SOURCES;
     const total = searched + opts.trimmedSources.length;
     lines.push(
-      `⚠️ SOURCES TRIMMED: searched ${searched}/${total} by priority; skipped ${opts.trimmedSources.join(", ")}. ` +
-        `Trim this project's connections or pin a smaller available sources:[...] list.`,
+      `⚠️ SOURCES TRIMMED: searched ${searched}/${total} by priority; skipped ${namesWithMore(opts.trimmedSources)}. ` +
+        (opts.trimmedAdvice ?? `Trim this project's connections or pin a smaller available sources:[...] list.`),
     );
     lines.push("");
   }
@@ -406,7 +466,7 @@ export function formatResults(opts: {
     if (seen.size > 0) {
       const labels = [...seen.values()].map(
         (info) =>
-          `[fold:${info.foldProject} memory-space:${info.slug}] ${info.title ?? info.slug} (${info.audience})${info.summary ? ` — ${info.summary}` : ""}`,
+          `[${opts.spaceRefs?.get(info.foldProject) ?? `${legacyFoldTag(info.foldProject)} memory-space:${info.slug}`}] ${info.title ?? info.slug} (${info.audience})${info.summary ? ` — ${info.summary}` : ""}`,
       );
       lines.push(`Memory sources: ${labels.join(" · ")}`);
       lines.push("");
@@ -450,7 +510,7 @@ export function formatResults(opts: {
 
   const resultGroups = new Map<string, UnifiedResult[]>();
   for (const result of opts.results) {
-    const providerTag = formatResultProviderTag(result, opts.memoryProvenanceByFoldSlug);
+    const providerTag = formatResultProviderTag(result, opts.memoryProvenanceByFoldSlug, opts.spaceRefs);
     const group = resultGroups.get(providerTag);
     if (group) {
       group.push(result);
@@ -470,7 +530,7 @@ export function formatResults(opts: {
     }
     for (const r of results) {
       const score = multi ? formatQueryMatches(r.queryMatches).trim() : r.score != null ? r.score.toFixed(2) : "";
-      lines.push(`- ${score ? `${score} | ` : ""}${r.path}`);
+      lines.push(`- ${score ? `${score} | ` : ""}${(opts.refRows ? rowFileRef(r, opts.spaceRefs) : null) ?? r.path}`);
       const snippet = fullTextRowSnippet(r, opts.workspaceHeaders);
       if (snippet.includes("\n")) {
         // Multi-line snippet (verbose template sections, catalogue listings):
@@ -558,9 +618,12 @@ export function formatResults(opts: {
     if (!foldSlug) {
       continue;
     }
-    const label = formatFoldSourceTag(foldSlug, opts.memoryProvenanceByFoldSlug);
+    const label = formatFoldSourceTag(foldSlug, opts.memoryProvenanceByFoldSlug, opts.spaceRefs);
+    if (opts.refRows && opts.spaceRefs?.has(foldSlug)) {
+      continue;
+    }
     if (!roots.has(label)) {
-      roots.set(label, formatFoldRoot(foldSlug, opts.foldRoots.get(foldSlug)));
+      roots.set(label, formatFoldRoot(foldSlug, opts.foldRoots.get(foldSlug), opts.spaceRefs?.get(foldSlug)));
     }
   }
   if (roots.size > 0) {

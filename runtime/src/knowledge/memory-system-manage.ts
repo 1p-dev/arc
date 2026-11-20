@@ -13,6 +13,7 @@
 import * as fs from "fs/promises";
 import { existsSync } from "node:fs";
 import * as path from "path";
+import { legacyFoldTag } from "../canon/memory-space-ref-legacy.js";
 import {
   isSamePath,
   isWithin,
@@ -550,7 +551,7 @@ export function createMemorySystemRegisterTool() {
                 }
               }
             } else if (foldProject) {
-              const src = getSource(`fold:${foldProject}`);
+              const src = getSource(legacyFoldTag(foldProject));
               if (src) {
                 const cfg = src.config as FoldSourceCfg;
                 if (!foldProjectId && cfg.projectId) {

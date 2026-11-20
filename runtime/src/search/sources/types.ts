@@ -14,6 +14,7 @@ import type { ContextSource, ContextSourceResourceSnapshot } from "../../context
 import type { FoldCeilings } from "../context-search-providers.js";
 import type { ProjectContextSearchScope } from "../context-search-scope.js";
 import type { UnifiedResult } from "../context-search-shared.js";
+import type { SearchKind } from "./operator-reach.js";
 
 /** Where a source's hits wait in a ranked search's budget, each bucket with its share. */
 export type SourceBucket = "memory" | "full text" | "tools" | "skills" | "flows" | "agents";
@@ -57,7 +58,17 @@ export type FanOutQuery = {
   publicChats?: boolean;
 };
 
-export type ContextSearchCallerPolicy = { kind: "agent" } | { kind: "operator_memory"; sourceId: string };
+/**
+ * Who is searching. `agent`: an agent under the source policy. `operator_memory`:
+ * one Memory Space read for the operator (Engram's search of a space).
+ * `operator`: the operator's key (`operator-reach.ts`): every memory space
+ * here, and with `code` the plain Fold sources, in `order` when the call names
+ * none (the spaces whose descriptions fit the query best first, `space-fit.ts`).
+ */
+export type ContextSearchCallerPolicy =
+  | { kind: "agent" }
+  | { kind: "operator_memory"; sourceId: string }
+  | { kind: "operator"; kinds: readonly SearchKind[]; order?: readonly string[] };
 
 /** One query angle, as every source reads it. */
 export type SourceQuery = {

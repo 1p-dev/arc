@@ -645,6 +645,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "memory_accounts.add",
     // Asks the provider with the account's key, which a paying provider bills.
     "memory_accounts.spaces",
+    // Lists every memory space for the MCP server's `memory_spaces`, and first
+    // asks the accounts whose spaces were not described lately, with their keys.
+    "memory_spaces.list",
     "memory_accounts.set_place",
     "memory_accounts.remove",
     "memory_accounts.connect",

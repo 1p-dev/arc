@@ -301,6 +301,10 @@ export type NamedWorkspace = {
 /** One structured hit from memory_systems.context_search -- the facts behind
  *  the markdown `text`, so the UI can build deep links without parsing it. */
 export type ContextSearchHit = {
+  /** The file's ref (`<space ref>/<path>#L<a>-<b>`), the name every output gives it. */
+  ref?: string;
+  /** The space's ref. */
+  space?: string;
   provider: string;
   type?: string;
   path: string;

@@ -9,6 +9,7 @@
  * may be narrowed by explicit selection.
  */
 
+import { LEGACY_FOLD_TAG_PREFIX } from "../canon/memory-space-ref-legacy.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../sessions/public-chat.js";
@@ -67,6 +68,7 @@ import {
 } from "./context-search-sources.js";
 import { pointersOnly, readHydrateOptions } from "./hydrate/options.js";
 import { foldSourceTag } from "./sources/refs.js";
+import { refsByFoldSlug } from "./sources/space-refs.js";
 import type { ContextSearchCallerPolicy } from "./sources/types.js";
 
 export {
@@ -126,6 +128,9 @@ export type ContextSearchToolOptions = {
   /** Whether the run's sender is the owner: owner-only tools attach for the
    *  owner alone, as tools_load reads the same flag. Absent reads as not. */
   senderIsOwner?: boolean;
+  /** Who is searching: the agent's own source policy unless said. The
+   *  operator's key (`harness-search.ts`) searches every memory space here. */
+  callerPolicy?: ContextSearchCallerPolicy;
 };
 
 export function createContextSearchTool(
@@ -263,6 +268,7 @@ export function createContextSearchTool(
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const p = params as ContextSearchParams;
+      const callerPolicy: ContextSearchCallerPolicy = options.callerPolicy ?? { kind: "agent" };
       try {
         // context_search is not reachable by sandboxed agents -- they are
         // restricted to a `sandbox_`-prefixed toolset (which excludes this
@@ -289,7 +295,7 @@ export function createContextSearchTool(
           return handleRemoveDefaults(agentId, projectId, p.sourceIds ?? []);
         }
         if (p.action === "read") {
-          return await handleFoldRead(agentId, projectId, params);
+          return await handleFoldRead(agentId, projectId, params, callerPolicy);
         }
 
         const call = classifyContextSearchCall(params);
@@ -301,7 +307,7 @@ export function createContextSearchTool(
           case "raw": {
             // Today's search, byte for byte (context-search.raw-pin.test.ts),
             // with one line first when a brief came along, which raw ignores.
-            const text = await handleSearch(agentId, p, workspaceDir, projectId, { kind: "agent" });
+            const text = await handleSearch(agentId, p, workspaceDir, projectId, callerPolicy);
             return typeof p.brief === "string" && p.brief.trim() ? `${RAW_BRIEF_NOTE}\n${text}` : text;
           }
           case "ranked": {
@@ -312,7 +318,7 @@ export function createContextSearchTool(
             if (pointersOnly(hydrate)) {
               const { createRankedSearchDeps } = await import("./context-search-ranker.runtime.js");
               return await handleRankedSearch(
-                { agentId, workspaceDir, projectId },
+                { agentId, workspaceDir, projectId, callerPolicy },
                 p,
                 call.brief,
                 createRankedSearchDeps({ agentId, workspaceDir, sessionKey, ...options }),
@@ -322,7 +328,7 @@ export function createContextSearchTool(
             const { createHydratedSearchDeps } = await import("./context-search-hydrated.runtime.js");
             const { handleHydratedSearch } = await import("./context-search-hydrated.js");
             return await handleHydratedSearch(
-              { agentId, workspaceDir, projectId },
+              { agentId, workspaceDir, projectId, callerPolicy },
               p,
               call.brief,
               hydrate,
@@ -575,7 +581,7 @@ export async function handleSearchWithHits(
       continue;
     } else if (!withinLimit.has(tag)) {
       droppedStrands.push(shownAs(label));
-    } else if (tag.startsWith("fold:")) {
+    } else if (tag.startsWith(LEGACY_FOLD_TAG_PREFIX)) {
       foldCappedStrands.push(shownAs(label));
     } else {
       kindCappedStrands.push(shownAs(label));
@@ -603,6 +609,14 @@ export async function handleSearchWithHits(
     foldRoots,
     workspaceHeaders,
     memoryProvenanceByFoldSlug: resourceSnapshot.memoryProvenanceByFoldSlug,
+    spaceRefs: refsByFoldSlug(foldSources, fan.sourceRefs),
+    ...(callerPolicy.kind === "operator"
+      ? {
+          trimmedAdvice:
+            "The spaces searched are those whose descriptions fit the query best; name others in `sources` to search them.",
+          refRows: true,
+        }
+      : {}),
     detail: params.detail === true,
   });
   // A pinned source this chat cannot search was ignored: one line says so.

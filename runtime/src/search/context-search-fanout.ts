@@ -10,15 +10,24 @@
  * (`context-search.raw-pin.test.ts`) holds the output byte for byte.
  */
 
-import { type ContextSource, type ContextSourceResourceSnapshot } from "../context-sources/service.js";
+import {
+  getContextSourceResourceSnapshot,
+  listSources,
+  type ContextSource,
+  type ContextSourceResourceSnapshot,
+} from "../context-sources/service.js";
+import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { foldRootLocations } from "./context-search-format.js";
 import { foldSourceSlug } from "./context-search-providers.js";
-import { resolveContextSearchSources } from "./context-search-scope.js";
+import { buildContextSearchResourceScope, resolveContextSearchSources } from "./context-search-scope.js";
 import { type FoldRootLocation } from "./context-search-shared.js";
+import { sourceIdsForCall } from "./sources/named.js";
+import { operatorCandidates, type SearchKind } from "./sources/operator-reach.js";
 import { planSearch } from "./sources/plan.js";
 import { chatSearchScope, type FanOutRefused } from "./sources/policy.js";
 import { foldSourceTag } from "./sources/refs.js";
 import { runPlannedSources } from "./sources/run.js";
+import { spaceRefsBySource } from "./sources/space-refs.js";
 import type { ContextSearchCallerPolicy, FanOutBucket, FanOutProfile, FanOutQuery } from "./sources/types.js";
 
 export type FanOutRan = {
@@ -111,8 +120,10 @@ export function resolveReadableFoldSource(
   projectId?: string,
 ): { source: ContextSource; root: FoldRootLocation | undefined } | null {
   const { registeredSources, projectScope, resourceSnapshot, own } = chatSearchScope(agentId, projectId);
+  // A source id, its tag, a memory space's ref or an older form of naming it.
+  const named = new Set(sourceIdsForCall([ref], registeredSources));
   const matches = registeredSources.filter(
-    (source) => source.type === "fold" && (source.id === ref || `fold:${foldSourceSlug(source)}` === ref),
+    (source) => source.type === "fold" && (named.has(source.id) || foldSourceTag(source) === ref),
   );
   const withRoot = (source: ContextSource) => ({
     source,
@@ -137,6 +148,34 @@ export function resolveReadableFoldSource(
     }
   }
   return null;
+}
+
+/**
+ * The source the operator's key may read, and where its files are: one the
+ * operator's search reaches for these kinds (`operator-reach.ts`), named by
+ * its id, its tag, a memory space's ref or an older form. Null when it names
+ * none of them; nothing is contacted to find out.
+ */
+export function operatorReadableFoldSource(
+  ref: string,
+  kinds: readonly SearchKind[],
+): { source: ContextSource; root: FoldRootLocation | undefined; spaceRef?: string } | null {
+  const registered = listSources();
+  const reach = new Set(operatorCandidates(kinds, registered).map((candidate) => candidate.sourceId));
+  const id = sourceIdsForCall([ref], registered).find((entry) => reach.has(entry));
+  const source = id ? registered.find((entry) => entry.id === id && entry.type === "fold") : undefined;
+  if (!source) {
+    return null;
+  }
+  const snapshot = getContextSourceResourceSnapshot(
+    DEFAULT_AGENT_ID,
+    buildContextSearchResourceScope(undefined, DEFAULT_AGENT_ID),
+    registered,
+  );
+  const slug = foldSourceSlug(source);
+  const root = foldRootLocations([{ slug, config: source.config }], snapshot.memoryProvenanceByFoldSlug).get(slug);
+  const spaceRef = spaceRefsBySource([source]).get(source.id);
+  return { source, root, ...(spaceRef ? { spaceRef } : {}) };
 }
 
 /**

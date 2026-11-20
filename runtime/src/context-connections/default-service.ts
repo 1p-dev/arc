@@ -268,22 +268,24 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
     },
 
     async listMemories() {
-      const [{ listMemorySpaces }, { listSources, resolveMemorySystemFoldSourceId }, { memoryProvider }] =
+      const [{ listMemorySpaces }, { listSources, resolveMemorySystemFoldSourceId }, { memorySpaceCard }] =
         await Promise.all([
           import("../memory-space-registry/registry.js"),
           import("../context-sources/service.js"),
-          import("../memory-providers/registry.js"),
+          import("../memory-space-registry/card.js"),
         ]);
       const sources = listSources();
-      // Every memory space, of every kind, from the one registry, by its registry id.
-      return listMemorySpaces().map((space) =>
-        space.kind === "instance"
+      // Every memory space, of every kind, from the one registry, by its
+      // registry id, with the ref, title and description every output gives it.
+      return listMemorySpaces().map((space) => {
+        const card = memorySpaceCard(space);
+        const shown = { name: card.title, description: card.description, ...(card.ref ? { ref: card.ref } : {}) };
+        return space.kind === "instance"
           ? {
               id: space.id,
               kind: "instance" as const,
               slug: space.slug,
-              name: space.title,
-              description: space.system.summary ?? space.system.purpose,
+              ...shown,
               spaceKind: space.system.space_kind,
               ownerAgentId: space.system.owner_agent_id,
               audience: space.system.audience,
@@ -293,15 +295,14 @@ async function buildDefaultService(): Promise<ContextConnectionsService> {
           : {
               id: space.id,
               kind: "connected" as const,
-              name: space.title,
-              description: `${space.title}, kept at ${memoryProvider(space.provider).name}`,
+              ...shown,
               spaceKind: "shared" as const,
               ownerAgentId: null,
               audience: "internal" as const,
               access: { audience: "internal" as const, owners: [], agents: {} },
               sourceId: sources.some((source) => source.id === space.indexSource) ? space.indexSource : null,
-            },
-      );
+            };
+      });
     },
 
     async resolveMemoryId(value) {

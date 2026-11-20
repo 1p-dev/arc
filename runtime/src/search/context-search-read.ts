@@ -25,14 +25,23 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import { formatMemorySpaceRef, parseMemorySpaceRef } from "../canon/memory-space-ref.js";
 import { isWithin, relativeWithin } from "../canon/paths.js";
+import type { ContextSource } from "../context-sources/service.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { providerFor } from "../memory-providers/registry.js";
 import { hasControlOrInvisibleCharacter } from "../shared/text/control-characters.js";
-import { chatSearchableFoldSources, resolveReadableFoldSource } from "./context-search-fanout.js";
+import {
+  chatSearchableFoldSources,
+  operatorReadableFoldSource,
+  resolveReadableFoldSource,
+} from "./context-search-fanout.js";
 import { formatError } from "./context-search-format.js";
 import type { FoldRootLocation } from "./context-search-shared.js";
 import { SEARCH_FILE_MAX_BYTES } from "./read-limits.js";
+import { spaceRefsBySource } from "./sources/space-refs.js";
+import type { ContextSearchCallerPolicy } from "./sources/types.js";
+import { fileRefOf } from "./space-ref-ids.js";
 
 /** At most this many lines, and this many characters, in one read. */
 export const READ_LINE_CEILING = 300;
@@ -100,7 +109,14 @@ export { parseLegacyFoldRowId as parseFoldRowId } from "../canon/memory-space-re
  * ceiling the text is cut at a whole line and `truncateForModel` says so and
  * says how to read on.
  */
-export function renderFoldRead(params: { source: string; path: string; text: string; range: ReadRange }): string {
+export function renderFoldRead(params: {
+  source: string;
+  path: string;
+  text: string;
+  range: ReadRange;
+  /** The memory space's ref, when the source is one: the header is then the file's ref. */
+  spaceRef?: string;
+}): string {
   const lines = params.text.split("\n");
   if (lines.length > 1 && lines.at(-1) === "") {
     lines.pop();
@@ -139,7 +155,8 @@ export function renderFoldRead(params: { source: string; path: string; text: str
           howToGetTheRest: `Call again with lines: "${last + 1}-${last + READ_LINE_CEILING}".`,
         });
   const shownEnd = kept === numbered.length ? end : last;
-  return `${params.source} ${params.path}:${start}-${shownEnd} (${total} lines)\n${shown}`;
+  const fileRef = params.spaceRef ? fileRefOf(params.spaceRef, params.path, `${start}-${shownEnd}`) : null;
+  return `${fileRef ?? `${params.source} ${params.path}:${start}-${shownEnd}`} (${total} lines)\n${shown}`;
 }
 
 /** How many searchable sources a refusal names. */
@@ -275,24 +292,45 @@ export async function handleFoldRead(
   agentId: string,
   projectId: string | undefined,
   params: Record<string, unknown>,
+  callerPolicy: ContextSearchCallerPolicy = { kind: "agent" },
 ): Promise<string> {
-  const ref = typeof params.source === "string" ? params.source.trim() : "";
-  const rawPath = typeof params.path === "string" ? params.path.trim() : "";
+  const named = splitFileRef(params);
+  const ref = named.source;
+  const rawPath = named.path;
+  params = { ...params, ...(named.lines !== undefined ? { lines: named.lines } : {}) };
   // An absolute path is a row's local path: it is placed under the source's
   // root once the source is known. Anything else must already be relative.
   const absolute = path.isAbsolute(rawPath) && !rawPath.includes("\\");
   if (!ref) {
-    return readWithoutSource(agentId, projectId, absolute ? rawPath : undefined, params.lines);
+    return callerPolicy.kind === "operator"
+      ? formatError("read needs `source`: a memory space's ref, or a hit's file ref, as memory_search shows it.")
+      : readWithoutSource(agentId, projectId, absolute ? rawPath : undefined, params.lines);
   }
-  const filePath = absolute ? null : safeFoldPath(params.path);
+  const filePath = absolute ? null : safeFoldPath(rawPath);
   if (!absolute && !filePath) {
-    return formatError(
-      `read takes a path inside the Fold project, relative and without \`..\`: ${typeof params.path === "string" ? params.path : ""}`,
-    );
+    return formatError(`read takes a path inside the Fold project, relative and without \`..\`: ${rawPath}`);
   }
   const range = parseReadLines(params.lines);
   if (!range) {
     return formatError('`lines` is a line range such as "120-160", or a line to start from.');
+  }
+  if (callerPolicy.kind === "operator") {
+    const readable = operatorReadableFoldSource(ref, callerPolicy.kinds);
+    if (!readable || absolute) {
+      return formatError(
+        readable
+          ? "read takes a path inside the memory space, relative to it, as a hit's ref gives it."
+          : `${ref} names no memory space${callerPolicy.kinds.includes("code") ? " or code index" : ""} this key reads. List them with memory_spaces and pass one's ref.`,
+      );
+    }
+    return await readFromSource(
+      readable.source,
+      ref,
+      rootRelativeCandidates(filePath!, undefined),
+      range,
+      readable.root,
+      readable.spaceRef,
+    );
   }
   const readable = resolveReadableFoldSource(agentId, ref, projectId);
   if (!readable) {
@@ -333,6 +371,18 @@ export async function handleFoldRead(
   } else {
     candidates = rootRelativeCandidates(filePath!, localRoot);
   }
+  return await readFromSource(source, ref, candidates, range, root, spaceRefsBySource([source]).get(source.id));
+}
+
+/** Reads the first of `candidates` the source holds, through its provider, under the header its ref gives. */
+async function readFromSource(
+  source: ContextSource,
+  ref: string,
+  candidates: readonly string[],
+  range: ReadRange,
+  root: FoldRootLocation | undefined,
+  spaceRef: string | undefined,
+): Promise<string> {
   const opened = await providerFor(source).open(source);
   if ("unavailable" in opened) {
     return formatError(`${ref} cannot be read: ${opened.unavailable}.`);
@@ -348,7 +398,28 @@ export async function handleFoldRead(
     if (text === null) {
       continue;
     }
-    return renderFoldRead({ source: ref, path: candidate, text, range });
+    return renderFoldRead({ source: ref, path: candidate, text, range, ...(spaceRef ? { spaceRef } : {}) });
   }
   return formatError(`${ref} has no file ${candidates[0]}. ${pathBase(ref, root)}`);
+}
+
+/**
+ * `source` as a caller gave it, with a file ref split into its space and file:
+ * `<ref>/<path>#L<a>-<b>` names the space, the path and the lines, and a
+ * `path` or `lines` given beside it wins over the ref's own.
+ */
+function splitFileRef(params: Record<string, unknown>): { source: string; path: string; lines?: string } {
+  const source = typeof params.source === "string" ? params.source.trim() : "";
+  const path = typeof params.path === "string" ? params.path.trim() : "";
+  const parsed = source ? parseMemorySpaceRef(source) : null;
+  if (!parsed?.ok || parsed.form !== "ref" || !parsed.ref.file) {
+    return { source, path };
+  }
+  const { file, ...space } = parsed.ref;
+  const bare = formatMemorySpaceRef(space);
+  return {
+    source: bare.ok ? bare.value : source,
+    path: path || file.path,
+    ...(params.lines === undefined && file.lines ? { lines: `${file.lines.start}-${file.lines.end}` } : {}),
+  };
 }

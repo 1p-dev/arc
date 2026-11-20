@@ -8,6 +8,7 @@
 
 import { TimeoutError, withTimeout } from "../../infra/timeout.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
+import { refreshDescriptionsFromListing } from "../../memory-space-registry/describe-refresh.js";
 import type { VaultRef } from "../../vault/types.js";
 import { addableProvider } from "../registry.js";
 import type { AccountAccess, AccountSpace, MemoryProviderId } from "../types.js";
@@ -54,12 +55,17 @@ export async function listAccountServerSpaces(accountId: string, address: Accoun
   if (!provider) {
     throw new FoldSourcesError("memory_provider_not_addable", "That memory provider is not added as an account.");
   }
+  const access = accountAccess(accountId, address);
   try {
     // The provider ends its request at the deadline where it can; for one that cannot, the wait ends anyway and a late answer is dropped unread.
-    return await withTimeout(
-      () => provider.spaces.list(accountAccess(accountId, address), { deadlineMs: ACCOUNT_LISTING_DEADLINE_MS }),
-      { timeoutMs: ACCOUNT_LISTING_DEADLINE_MS, label: `listing ${provider.name}'s ${provider.spaces.noun.many}` },
-    );
+    const spaces = await withTimeout(() => provider.spaces.list(access, { deadlineMs: ACCOUNT_LISTING_DEADLINE_MS }), {
+      timeoutMs: ACCOUNT_LISTING_DEADLINE_MS,
+      label: `listing ${provider.name}'s ${provider.spaces.noun.many}`,
+    });
+    // Every listing refreshes what the registry says the spaces it reaches
+    // are called and hold; the guides it must read are not waited for.
+    void refreshDescriptionsFromListing({ provider: address.provider, url: address.url, access }, spaces);
+    return spaces;
   } catch (error) {
     if (TimeoutError.is(error)) {
       throw new FoldSourcesError(

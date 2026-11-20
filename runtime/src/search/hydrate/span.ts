@@ -21,6 +21,7 @@
  */
 
 import path from "node:path";
+import { legacyFoldTag } from "../../canon/memory-space-ref-legacy.js";
 import { isWithin, relativeWithin } from "../../canon/paths.js";
 import { readPathWithinRoot, type SafeLocalReadResult } from "../../infra/fs-safe.js";
 import { hasControlOrInvisibleCharacter } from "../../shared/text/control-characters.js";
@@ -81,7 +82,7 @@ export function urlSafeFoldPath(raw: string): string | null {
 export function spanLocationOf(candidate: Candidate): SpanLocation | null {
   if (candidate.foldOnly) {
     const row = parseFoldRowId(candidate.id);
-    if (!row || (candidate.foldSlug && row.source !== `fold:${candidate.foldSlug}`)) {
+    if (!row || (candidate.foldSlug && row.source !== legacyFoldTag(candidate.foldSlug))) {
       return null;
     }
     // The row id's path is unjudged until `urlSafeFoldPath` judges it.

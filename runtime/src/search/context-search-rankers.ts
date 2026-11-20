@@ -21,6 +21,7 @@ import {
   type HelperStep,
 } from "../agents/routing/helper-model.js";
 import type { JudgementQuestions, JudgementResult } from "../canon/judgement-contract.js";
+import { LEGACY_FOLD_TAG_PREFIX } from "../canon/memory-space-ref-legacy.js";
 import { fenceExternalLines } from "../security/external-content.js";
 import type { Candidate, CandidateKind } from "./context-search-candidates.js";
 import type { BudgetBucket } from "./sources/merge.js";
@@ -50,7 +51,7 @@ export const RANKED_SOURCE_CAPS = {
 
 /** The cap for one source as the budget queues it (`fold:<slug>` is a Fold source). */
 export function rankedSourceCap(budgetSource: string): number {
-  if (budgetSource === "fold" || budgetSource.startsWith("fold:")) {
+  if (budgetSource === "fold" || budgetSource.startsWith(LEGACY_FOLD_TAG_PREFIX)) {
     return RANKED_SOURCE_CAPS.fold;
   }
   return RANKED_SOURCE_CAPS[budgetSource as keyof typeof RANKED_SOURCE_CAPS] ?? RANKED_SOURCE_CAPS.fts5;
