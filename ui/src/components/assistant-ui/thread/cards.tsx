@@ -921,6 +921,30 @@ type SystemNoticeMeta = {
  * honestly, and a block request is a revocation, so both get Details and the
  * review link with no inline decision.
  */
+/** One piece of the card's question: `bold` for what a person scans for, `name` for text an agent chose. */
+type ApprovalHeadlinePart = { text: string; bold: boolean; name?: boolean };
+
+/**
+ * A name an agent chose, such as a flow's or a trigger's, shown as a chip of its
+ * own and never inside quotation marks. Quotes only mark where a name ends if
+ * the name cannot hold one, and an agent writes the flow, so a name holding a
+ * closing quote could finish the card's sentence and start one of its own. In a
+ * chip every character stays literal and the whole name stays visibly inside it;
+ * `dir` and `unicode-bidi` keep a direction override in the name from reaching
+ * the text around it.
+ */
+function AgentChosenName({ children }: { children: string }) {
+  return (
+    <code
+      dir="ltr"
+      data-vault-approval-name
+      className="break-all rounded bg-muted px-1 py-0.5 font-mono text-[0.92em] font-medium [unicode-bidi:isolate]"
+    >
+      {children}
+    </code>
+  );
+}
+
 function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   const gateway = useGateway();
   const text = (key: string): string =>
@@ -1032,18 +1056,21 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
   // sentence together is not. `b` marks a segment as one of the former.
   const b = (value: string) => ({ text: value, bold: true });
   const p = (value: string) => ({ text: value, bold: false });
-  // "the webhook “github-pr” of the flow “gh-pr-events” in project Site": the
-  // recipient the operator is granting, named the way the flow names it.
-  const webhookName: Array<{ text: string; bold: boolean }> = flowWebhook
+  // `n` marks text an agent chose, which the card shows as a chip (`AgentChosenName`).
+  const n = (value: string) => ({ text: value, bold: false, name: true });
+  // "the webhook github-pr of the flow gh-pr-events in project Site": the
+  // recipient the operator is granting, named the way the flow names it, with
+  // the two names set apart as chips.
+  const webhookName: ApprovalHeadlinePart[] = flowWebhook
     ? [
         p("the webhook "),
-        b(`“${flowWebhook.trigger}”`),
+        n(flowWebhook.trigger),
         p(" of the flow "),
-        b(`“${flowWebhook.flow}”`),
+        n(flowWebhook.flow),
         ...(askedProject ? [p(" in project "), b(askedProject)] : []),
       ]
     : [];
-  const webhookHeadline: Array<{ text: string; bold: boolean }> =
+  const webhookHeadline: ApprovalHeadlinePart[] =
     state === "approved"
       ? [b("Approved:"), p(" "), ...webhookName, p(" can verify signed deliveries with "), b(itemName)]
       : state === "denied"
@@ -1051,7 +1078,7 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         : state === "expired"
           ? [b("Expired:"), p(" "), ...webhookName, p(" never got "), b(itemName)]
           : [b(who), p(" asks to let "), ...webhookName, p(" verify signed deliveries with "), b(itemName)];
-  const fileHeadline: Array<{ text: string; bold: boolean }> =
+  const fileHeadline: ApprovalHeadlinePart[] =
     state === "approved"
       ? [b("Approved:"), p(" "), b(fileFor), p(": "), b(itemName)]
       : state === "denied"
@@ -1059,7 +1086,7 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
         : state === "expired"
           ? [b("Expired:"), p(" "), b(fileFor), p(" was never given: "), b(itemName)]
           : [b(who), p(" asks for "), b(fileFor), p(": "), b(itemName)];
-  const headline: Array<{ text: string; bold: boolean }> = isFile
+  const headline: ApprovalHeadlinePart[] = isFile
     ? fileHeadline
     : flowWebhook
       ? webhookHeadline
@@ -1092,7 +1119,7 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
           : "The agent was told."
         : "";
 
-  const details: Array<[string, string]> = [
+  const details: Array<[string, ReactNode]> = [
     ["Item", itemKind ? `${itemName} (${itemKind})` : itemName],
     ["Requested by", requester.id || "unknown"],
     [
@@ -1100,10 +1127,15 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
       isFile
         ? `${harnessName} (coding harness)`
         : flowWebhook
-          ? `The webhook “${flowWebhook.trigger}” of the flow “${flowWebhook.flow}”`
+          ? (
+              <>
+                The webhook <AgentChosenName>{flowWebhook.trigger}</AgentChosenName> of the flow{" "}
+                <AgentChosenName>{flowWebhook.flow}</AgentChosenName>
+              </>
+            )
           : recipient.id || "unknown",
     ],
-    ...(askedProject ? ([["Project", askedProject]] as Array<[string, string]>) : []),
+    ...(askedProject ? ([["Project", askedProject]] as Array<[string, ReactNode]>) : []),
     [
       "Permissions",
       isFile
@@ -1112,8 +1144,8 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
           ? "Verify signed deliveries (use)"
           : grants,
     ],
-    ...(effect === "deny" ? ([["Effect", "block"]] as Array<[string, string]>) : []),
-    ...(reason ? ([["Reason", reason]] as Array<[string, string]>) : []),
+    ...(effect === "deny" ? ([["Effect", "block"]] as Array<[string, ReactNode]>) : []),
+    ...(reason ? ([["Reason", reason]] as Array<[string, ReactNode]>) : []),
   ];
 
   const settledBadly = state === "denied" || state === "expired" || state === "error";
@@ -1138,11 +1170,15 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
           className="leading-snug text-foreground"
           data-vault-approval-headline
         >
-          {headline.map((part, index) => (
-            <span key={index} className={part.bold ? "font-semibold" : undefined}>
-              {part.text}
-            </span>
-          ))}
+          {headline.map((part, index) =>
+            part.name ? (
+              <AgentChosenName key={index}>{part.text}</AgentChosenName>
+            ) : (
+              <span key={index} className={part.bold ? "font-semibold" : undefined}>
+                {part.text}
+              </span>
+            ),
+          )}
         </p>
         {subline ? (
           <p className="mt-0.5 text-muted-foreground" data-vault-approval-subline>
