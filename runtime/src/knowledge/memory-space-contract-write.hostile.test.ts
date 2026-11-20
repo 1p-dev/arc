@@ -408,13 +408,12 @@ describe.skipIf(process.platform !== "linux")(
           fs.symlinkSync(state, root);
         },
       );
-      // The READ.md write after it opens the Space's folder again, finds the link, and skips the Space.
-      expect(backfillMemoryRecallContracts().errors).toEqual([
-        { slug: "team-notes", error: "memory_space_file_unsafe:." },
-      ]);
+      const report = backfillMemoryRecallContracts();
       expect(swapped()).toBe(true);
       stateUnchanged();
       expect(fs.readFileSync(path.join(moved, "RECALL.md"), "utf8")).toMatch(/^# Recall\n/);
+      // The READ.md write after it opens the Space's folder again, finds the link, and skips the Space.
+      expect(report.errors).toEqual([{ slug: "team-notes", error: "memory_space_file_unsafe:." }]);
     });
   },
 );
