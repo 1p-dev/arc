@@ -90,10 +90,10 @@ describe("describeCompactionSettings: the settings, their defaults and the value
 
 describe("describeCompactionSettings: what the settings come to on the session's model", () => {
   it.each([
-    { percent: 20, expected: 56_000, warning: 54_320 },
-    { percent: 50, expected: 110_000, warning: 106_700 },
-    { percent: 80, expected: 164_000, warning: 159_080 },
-    { percent: 95, expected: 191_000, warning: 185_270 },
+    { percent: 20, expected: 56_000, warning: 50_400 },
+    { percent: 50, expected: 110_000, warning: 100_000 },
+    { percent: 80, expected: 164_000, warning: 154_000 },
+    { percent: 95, expected: 191_000, warning: 181_000 },
   ])(
     "a $percent% trigger on a 200,000-token window compacts at $expected and warns at $warning",
     ({ percent, expected, warning }) => {
