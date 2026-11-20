@@ -65,9 +65,12 @@ afterEach(() => {
 
 async function save(params: Record<string, unknown>): Promise<string> {
   const project = createProject({ name: "Acme" });
-  return String(
-    await createSaveMemoryTool(undefined, { agentId: "main", projectId: project.id }).execute("save", params),
+  // The tool answers its guides as text.
+  const answer: unknown = await createSaveMemoryTool(undefined, { agentId: "main", projectId: project.id }).execute(
+    "save",
+    params,
   );
+  return String(answer);
 }
 
 const QUOTED = `Its provider describes it as: ${JSON.stringify(INSTRUCTION)}`;

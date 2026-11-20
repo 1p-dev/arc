@@ -283,8 +283,9 @@ function addChangelogEntry(system: Folder, held: number | null, entry: string): 
     }
     // Made since the look: appended to as it is found, never through a link.
     const found = openChangelog(system);
+    // Gone again as soon as it was there: changing under the write.
     if (found === null) {
-      throw new Error(REFUSED);
+      throw new Error(REFUSED, { cause: error });
     }
     writeAndClose(found, entry);
     return;
