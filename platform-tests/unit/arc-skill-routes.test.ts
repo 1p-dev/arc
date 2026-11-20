@@ -859,6 +859,38 @@ describe("arc skill routes", () => {
     });
   });
 
+  describe("no coding blind", () => {
+    // Frank, 2026-11-20, after the review of PRs #145 to #150: the harnesses' memory was not attached, so they did not know the
+    // codebase. "always raise an issue if any of their memory spaces they were told to read are not working - this is
+    // IMPORTANT, explicit confirmation is required for them to continue"; "NO CODING BLIND".
+    it("has every coder check its brief's memory spaces first, stop when one fails, and go on only on its manager's explicit word", () => {
+      pins(
+        HARNESS,
+        "- [ ] **Then, before you read or change any code: check that every memory space your brief names works.**",
+        "A space that errors or comes back empty is not working: stop, and end your turn with a report saying which space and what you searched. Go on only when your manager tells you to in so many words. Never code blind.",
+      );
+      pins(
+        "skill-data/arc-coding",
+        "- No coding blind. Before you change anything, search each memory space your brief names for the thing it says is there, and see it come back. If a space errors or comes back empty, stop and report it to your manager: which space, and what you searched. Go on only when your manager tells you to, in so many words.",
+      );
+      pins(
+        "skills/coding-best-practices",
+        "If a source you were told to use errors or finds nothing it should, stop and tell whoever started you, and go on only when they say so in so many words: never code blind.",
+      );
+      const text = read(HARNESS);
+      expect(text.indexOf("check that every memory space your brief names works")).toBeLessThan(text.indexOf("**Then, before the work:** research the brief"));
+    });
+
+    it("has a manager name each space with something to find, check it first, and answer a failed space in so many words", () => {
+      pins(
+        "skill-data/arc-coding",
+        "- **Memory:** each space it must read, the repository's code index first, by the name it is searched by, each with one thing known to be in it, such as the repository's `AGENTS.md`. Search each yourself first and see that thing come back: a harness searches as you do, so a space that fails for you fails for it.",
+        "- **A coder that reports a memory space not working waits for your explicit word.** Fix it, by attaching the space to the project or asking the main chat, search it again yourself, then tell the coder in so many words to go on. Going on without that space is the operator's call, asked through the main chat.",
+        "- [ ] Each memory space in the brief searched by you, and the thing it should hold found",
+      );
+    });
+  });
+
   describe("arc-coding, a harness is one position that runs its own team", () => {
     // Frank, 2026-11-17 (harnesses.md, last entry): one harness runs a whole area with its own team.
     it("gives a whole area to one harness, briefed as a lead engineer, and never one harness for each task", () => {
