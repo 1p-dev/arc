@@ -1,11 +1,12 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { splitFrontmatter } from "@/lib/markdown-frontmatter";
 import { markLongBlocks } from "@/lib/print-document";
-import { parseWorkspaceHref, WORKSPACE_LINK_PREFIX } from "@/lib/workspace-link";
+import { fileMarkdownUrlTransform } from "@/lib/markdown-file-url";
+import { isWorkspaceLink, parseWorkspaceHref } from "@/lib/workspace-link";
 
 /**
  * Where a Markdown file's pictures come from: its folder, and the signed links the preview draws them with.
@@ -17,10 +18,6 @@ export type PrintAssets = {
   resolveAssetUrl: (path: string) => Promise<string>;
   resolveWorkspaceFileUrl?: (workspaceId: string, path: string) => Promise<string>;
 };
-
-function isWorkspaceLink(src: string): boolean {
-  return src.toLowerCase().startsWith(WORKSPACE_LINK_PREFIX);
-}
 
 /**
  * A Markdown file as the preview draws it (react-markdown with GFM, inside the
@@ -62,9 +59,7 @@ export async function renderMarkdownForPrint(markdown: string, assets: PrintAsse
           remarkPlugins={[remarkGfm]}
           components={components}
           // A picture's workspace:// link is read by the img handler above and never reaches the page as it is.
-          urlTransform={(url, key, node) =>
-            key === "src" && node.tagName === "img" && isWorkspaceLink(url) ? url : defaultUrlTransform(url)
-          }
+          urlTransform={fileMarkdownUrlTransform}
         >
           {body}
         </ReactMarkdown>,

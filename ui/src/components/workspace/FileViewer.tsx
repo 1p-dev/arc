@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
-import ReactMarkdown, { defaultUrlTransform, type Components, type UrlTransform } from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FileX, ChevronRight, Download, ExternalLink, FileText } from "lucide-react";
 import { PANEL_BAND_BUTTON, PanelBandControls, usePanelControlsSlot } from "@/components/panels/panel-controls-slot";
@@ -18,8 +18,8 @@ import CodeViewer from "@/components/workspace/CodeViewer";
 import { rewriteHtmlAssets } from "./html-asset-urls";
 import { pointInPageLinksAtFrame } from "./html-preview-anchors";
 import { splitFrontmatter } from "@/lib/markdown-frontmatter";
-import { isLoadablePictureUrl, useMarkdownImageUrl } from "@/lib/markdown-image-url";
-import { WORKSPACE_LINK_PREFIX } from "@/lib/workspace-link";
+import { fileMarkdownUrlTransform } from "@/lib/markdown-file-url";
+import { useMarkdownImageUrl } from "@/lib/markdown-image-url";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { MissingFileOr } from "@/components/MissingFileNotice";
 import { DelayedViewerLoader, ViewerLoading } from "./viewers/ViewerLoading";
@@ -111,16 +111,6 @@ function FileMarkdownImage({
 }
 
 const MD_LINK_CLASS = "text-[hsl(var(--brand-icon))] underline underline-offset-2 hover:opacity-80";
-
-/** react-markdown strips every address but a few schemes; a picture also keeps a `workspace://` link (signed by
- *  `useMarkdownImageUrl`) and an inline `data:image/`, as the editor shows them. Links and other attributes keep
- *  the default, so `javascript:`, `vbscript:`, `data:text/html` and a `workspace://` href reach no element. */
-const fileMarkdownUrl: UrlTransform = (url, key, node) => {
-  if (key === "src" && node.tagName === "img" && (url.toLowerCase().startsWith(WORKSPACE_LINK_PREFIX) || isLoadablePictureUrl(url))) {
-    return url;
-  }
-  return defaultUrlTransform(url);
-};
 
 /** Build the `a`/`img` overrides that reinterpret relative hrefs against the
  *  previewed file's workspace directory. Relative links to other workspace
@@ -767,7 +757,7 @@ export default function FileViewer({
             remarkPlugins={[remarkGfm]}
             rehypePlugins={[rehypeSourceRanges(content, bodyStart)]}
             components={mdComponents}
-            urlTransform={fileMarkdownUrl}
+            urlTransform={fileMarkdownUrlTransform}
           >
             {body}
           </ReactMarkdown>

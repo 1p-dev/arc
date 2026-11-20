@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { MarkdownAssets } from "@/components/markdown/assets-context";
 import { classifyMarkdownLink } from "@/components/workspace/resolveMarkdownLink";
 import { useSignedWorkspaceFile } from "@/lib/workspace-file-url";
-import { parseWorkspaceHref, WORKSPACE_LINK_PREFIX } from "@/lib/workspace-link";
+import { isWorkspaceLink, parseWorkspaceHref } from "@/lib/workspace-link";
 
 /**
  * A picture address a browser may load as written: one on the web, or an inline `data:image/` one, which fetches
@@ -39,7 +39,7 @@ export function useMarkdownImageUrl(
   source: string | undefined,
   { assets, directSrc = source && (isLoadablePictureUrl(source) || !HAS_SCHEME.test(source)) ? source : undefined }: MarkdownImageOptions = {},
 ): MarkdownImageUrl {
-  const named = source?.toLowerCase().startsWith(WORKSPACE_LINK_PREFIX) ? parseWorkspaceHref(source) : null;
+  const named = source && isWorkspaceLink(source) ? parseWorkspaceHref(source) : null;
   const refused = named !== null && !showsWorkspace(assets, named.workspaceId);
   const workspace = useSignedWorkspaceFile(refused ? undefined : source);
   const link = !workspace.target && !refused && source && assets ? classifyMarkdownLink(assets.baseDir, source) : null;

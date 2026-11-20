@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useGateway } from "@/gateway/hooks";
-import { parseWorkspaceHref, WORKSPACE_LINK_PREFIX, type WorkspaceOpenTarget } from "@/lib/workspace-link";
+import { isWorkspaceLink, parseWorkspaceHref, type WorkspaceOpenTarget } from "@/lib/workspace-link";
 
 /** Module-scope cache of signed URLs so a remount doesn't flash a fresh
  *  fetch + media reload. Keyed by the gateway-URL string we'd request a
@@ -62,7 +62,7 @@ export function useSignedWorkspaceFile(src: string | undefined): SignedWorkspace
   const gateway = useGateway();
 
   const target = useMemo(() => {
-    if (!src || !src.toLowerCase().startsWith(WORKSPACE_LINK_PREFIX)) return null;
+    if (!src || !isWorkspaceLink(src)) return null;
     return parseWorkspaceHref(src);
   }, [src]);
 

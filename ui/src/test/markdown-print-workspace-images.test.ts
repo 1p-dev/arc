@@ -71,12 +71,23 @@ describe("a workspace:// picture in the print view of a Markdown file", () => {
     expect(resolveWorkspaceFileUrl).not.toHaveBeenCalled();
   });
 
-  it("does not widen what a picture may be drawn from: a data: picture still carries no source", async () => {
+  // The print view reads a picture's address as the file tab does (one transform, lib/markdown-file-url.ts).
+  it("draws a data:image/ picture as it is, as the file tab does, and signs nothing for it", async () => {
     const { assets, resolveAssetUrl, resolveWorkspaceFileUrl } = assetsWith();
     const doc = await printed("![inline](data:image/png;base64,AAAA)", assets);
-    expect(doc.querySelector("img")?.getAttribute("src") ?? "").toBe("");
+    expect(doc.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAAA");
     expect(resolveAssetUrl).not.toHaveBeenCalled();
     expect(resolveWorkspaceFileUrl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["javascript:", "javascript:alert(1)"],
+    ["vbscript:", "vbscript:msgbox(1)"],
+    ["data:text/html", "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=="],
+  ])("carries no source for a %s picture", async (_scheme, address) => {
+    const { assets } = assetsWith();
+    const doc = await printed(`![trap](${address})`, assets);
+    expect(doc.querySelector("img")?.getAttribute("src") ?? "").toBe("");
   });
 
   it("leaves a link to a workspace file as its text", async () => {
