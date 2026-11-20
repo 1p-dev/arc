@@ -400,13 +400,7 @@ In the GitHub repo settings → Webhooks → Add webhook:
 GitHub webhooks don't support custom `Authorization` headers natively. An operator may configure a separate trusted proxy that adds the bearer header, but the token must remain outside agent commands and model context.
 
 **Option B — Runtime-owned HMAC validation:**
-Use a persistent Flowdown webhook trigger with `signingSecretRef`, then ask for
-its `flow-webhook:<workspaceId>:<flowName>:<name>` integration principal to use
-that vault item with `oc_vault` `access_request` (`principalType: "integration"`,
-`access: "use"`). The operator's approval grants it; never grant it yourself. The runtime verifies the raw request before the payload
-reaches the transform or agent. Transform modules must never read ENV, files or
-vault values. Load `flow-webhooks` for the declaration and
-`heal-vault-migration` when converting an existing transform.
+Use a persistent Flowdown webhook trigger with `signingSecretRef`, then ask for its `flow-webhook:<workspaceId>:<flowName>:<name>` integration principal to use that vault item with `oc_vault` `access_request` (`principalType: "integration"`, `access: "use"`). The operator's approval grants it; never grant it yourself. The runtime verifies the raw request before the payload reaches the transform or agent. Transform modules must never read ENV, files or vault values. Load `flow-webhooks` for the declaration and `heal-vault-migration` when converting an existing transform.
 
 **Option C — Token in URL path (if supported by your proxy):**
 Some setups pass the token as part of the path, but Arc explicitly rejects query-string tokens. This option requires proxy rewriting.
