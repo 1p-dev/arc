@@ -795,7 +795,7 @@ describe("the instance packer without secrets", () => {
     expect([...entries.keys()].some((name) => name.includes("a-new-store"))).toBe(false);
   });
 
-  it("leaves the sandbox principals' keys on this machine", async () => {
+  it("leaves the retired runtime principals' keys on this machine", async () => {
     write(path.join(state, "runtime-principals", "keys", "principal-1"), "a private key\n");
     const { bundle } = await pack(false);
     expect(bundle.files.some((file) => file.path.startsWith("runtime-principals"))).toBe(false);

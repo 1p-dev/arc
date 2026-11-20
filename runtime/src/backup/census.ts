@@ -510,7 +510,7 @@ export const CENSUS: readonly CensusEntry[] = [
     "keepTarget",
     "state",
     "runtime-principals",
-    "Sandbox principals of this machine: their SSH keys and UID registry, instance-bound.",
+    "Homes, SSH keys and UID registry of the retired per-agent runtime principals (ocr-*, unused since 0.3.206); never carried, and named so older volumes that still hold them do not list them as unclassified. Goes when no tenant holds the tree.",
   ),
   pathOwner(
     "leave",

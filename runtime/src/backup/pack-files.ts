@@ -153,6 +153,8 @@ const SECRET_FOLDER_NAMES = new Set([
   ".credentials",
   "service-credentials",
   "vault-keys",
+  // The retired runtime principals' tree: homes holding projected Codex
+  // sign-ins and the principals' SSH keys, still on older volumes.
   "runtime-principals",
 ]);
 

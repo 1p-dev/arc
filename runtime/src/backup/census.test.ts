@@ -743,7 +743,7 @@ describe("a restore writes only what the census gives the instance part", () => 
     ["a store nobody named", "state", "mystery/data.json"],
     ["a database as a file", "state", "usage.db"],
     ["the gateway's TLS", "cfg", "gateway/tls/key.pem"],
-    ["the sandbox principals' keys", "state", "runtime-principals/keys/p1"],
+    ["the retired runtime principals' keys", "state", "runtime-principals/keys/p1"],
   ] as const)("refuses %s", (_label, root, relPath) => {
     const problems = bundleCensusProblems(
       bundle((value) => {
