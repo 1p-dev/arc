@@ -94,6 +94,34 @@ describe("adding a memory account from chat", () => {
     });
   });
 
+  it("passes on each memory a new key left on the old one, with its step, and says to tell the operator", async () => {
+    const left = {
+      id: "memory-1",
+      title: "Team notes",
+      sourceId: "manual-fold:1",
+      code: "fold_project_unavailable",
+      message: "Fold did not open Team notes with the account's key.",
+    };
+    mocks.request.mockResolvedValue({
+      account: { id: "fold-cloud:1", place: "automatic" },
+      spaces: [],
+      leftOnOldKey: [left],
+    });
+
+    const result = await run({
+      action: "add",
+      provider: "fold-cloud",
+      url: "https://query.fold.example",
+      credentialRef: REF,
+    });
+
+    expect(result).toMatchObject({
+      status: "ok",
+      leftOnOldKey: [left],
+      next: expect.stringMatching(/^The account's key did not reach every memory .* leftOnOldKey/),
+    });
+  });
+
   it("refuses a raw key before anything is asked", async () => {
     const result = await run({
       action: "add",

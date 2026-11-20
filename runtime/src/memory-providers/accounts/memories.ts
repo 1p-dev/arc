@@ -23,7 +23,6 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { manageRefusal } from "../../memory-space-registry/access-cap.js";
 import { everyProjectWriteRefusal, memorySpaceProjects } from "../../memory-space-registry/attach.js";
 import { quotedInput } from "../../memory-space-registry/refusal.js";
-import { listConnectedMemorySpaces } from "../../memory-space-registry/registry.js";
 import {
   deleteStoredMemorySpace,
   findStoredMemorySpace,
@@ -48,7 +47,7 @@ import { oneConnectAtATime, provenSpace, type ProvenSpace } from "./connect-spac
 import { requireConnectAgainMemory, requireConnectedMemory, type ConnectedMemoryView } from "./connected.js";
 import { emitMemoryConnectionUpdated } from "./connections-updated.js";
 import { heldNow } from "./held-now.js";
-import { rekeyIndexRecord, removeIndexRecord, writeIndexRecord } from "./index-record-write.js";
+import { removeIndexRecord, writeIndexRecord } from "./index-record-write.js";
 import { indexRecordIsTheMemorys } from "./index-record.js";
 import { applyMemoryKnowledgeSetting, knowledgeSettingOf } from "./memory-setting.js";
 import { listAccountServerSpaces } from "./open.js";
@@ -334,18 +333,6 @@ export async function updateMemoryConnection(input: {
     await applyMemoryKnowledgeSetting(current.id, setting);
   }
   return requireConnectedMemory(current.id);
-}
-
-/** Moves every memory connected from an account onto its key as the
- *  account's row holds it now: each index record links that vault item and
- *  lets go of the one it held. Never a key a caller names. */
-export async function rekeyAccountMemories(accountId: string): Promise<void> {
-  for (const space of listConnectedMemorySpaces().filter((entry) => entry.account === accountId)) {
-    if (getSource(space.indexSource)) {
-      await rekeyIndexRecord({ accountId, space: space.spaceId, sourceId: space.indexSource });
-      emitMemoryConnectionUpdated("rekey", space.id);
-    }
-  }
 }
 
 /** Disconnects a memory: its links, its registry row, its index record and its

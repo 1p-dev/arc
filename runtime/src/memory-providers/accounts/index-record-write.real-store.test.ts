@@ -397,8 +397,8 @@ describe("a connect refused after its record was written", () => {
     // The server does not take the new key for the project yet: the account
     // takes it, and the record keeps the first.
     fold.refuseKeyOnce = "second-key";
-    const rekey = await refusalOf(addMemoryAccount({ provider: "fold-community", url: SERVER, credentialRef: second }));
-    expect(rekey.code).toBe("fold_project_unavailable");
+    const rekey = await addMemoryAccount({ provider: "fold-community", url: SERVER, credentialRef: second });
+    expect(rekey.leftOnOldKey).toEqual([expect.objectContaining({ id: memory.id, code: "fold_project_unavailable" })]);
     expect(readStoredMemoryAccount(account.id)?.credentialRef).toEqual(second);
     expect(getSource(memory.sourceId)?.config).toMatchObject({ credentialRef: first });
 

@@ -6,8 +6,8 @@ import { describe, expect, it } from "vitest";
 
 /**
  * One writer for a connected memory's index record (Frank, 2026-11-20):
- * `index-record-write.ts`, reached only from the memory accounts' own connect,
- * key change and disconnect in `memories.ts`; and the store's
+ * `index-record-write.ts`, reached only from the memory accounts' own connect
+ * and disconnect in `memories.ts` and key change in `rekey.ts`; and the store's
  * `writeMemoryIndexRecord` and `putBackMemoryIndexRecord`, called only by that
  * writer. The writer grants the account's stored key with no project check, so
  * a tool, a page's method or a plugin that reached it directly could link a key
@@ -61,7 +61,10 @@ function filesWhoseCode(pattern: RegExp): string[] {
 
 describe("a connected memory's index record has one writer", () => {
   it("is written only through index-record-write.ts, which only the memory accounts' own code imports", () => {
-    expect(filesWhoseCode(IMPORTS_THE_WRITER)).toEqual(["src/memory-providers/accounts/memories.ts"]);
+    expect(filesWhoseCode(IMPORTS_THE_WRITER)).toEqual([
+      "src/memory-providers/accounts/memories.ts",
+      "src/memory-providers/accounts/rekey.ts",
+    ]);
   });
 
   it("is written in the store only by that writer", () => {
