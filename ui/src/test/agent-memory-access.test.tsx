@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
 let systems = [
   {
     slug: "writer-memory",
+    memory_id: "id-writer-memory",
     title: "Writer Memory",
     summary: "Primary notes",
     audience: "internal" as const,
@@ -35,6 +36,7 @@ let systems = [
   },
   {
     slug: "legacy-research",
+    memory_id: "id-legacy-research",
     title: "Legacy Research",
     summary: null,
     audience: "internal" as const,
@@ -48,6 +50,7 @@ let systems = [
   },
   {
     slug: "global-handbook",
+    memory_id: "id-global-handbook",
     title: "Global Handbook",
     summary: null,
     audience: "internal" as const,

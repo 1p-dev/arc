@@ -19,6 +19,7 @@ vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ request: vi.fn() }) }))
 
 const DECLARES = { serves: ["notes", "files"], hitOpens: "file-lines", dateFilter: false, sleep: "provider", sharesWith: [], copiesOut: false, copiesIn: true, meters: [] };
 const FOLD: ConnectedMemory = {
+  id: "registry-1",
   sourceId: "src-1",
   ref: "fold:launch-notes",
   name: "Launch notes",

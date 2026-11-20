@@ -79,17 +79,19 @@ describe("reading every item with its projects", () => {
   });
 
   it("puts an agent's own Memory Space where its agent is, not to be added alone, and a global one everywhere", async () => {
-    const gateway = gatewayWith({ agent: { studio: ["scout"] }, memory: { garden: ["recipes"] } });
-    const system = (slug: string, extra: Partial<MemorySystemRow>) => ({ slug, title: slug.toUpperCase(), ...extra }) as MemorySystemRow;
+    // A project link names a Memory Space by its registry id, its memory_id, never its slug.
+    const gateway = gatewayWith({ agent: { studio: ["scout"] }, memory: { garden: ["id-recipes"], studio: ["recipes"] } });
+    const system = (slug: string, extra: Partial<MemorySystemRow>) =>
+      ({ slug, memory_id: `id-${slug}`, title: slug.toUpperCase(), ...extra }) as MemorySystemRow;
     const read = await memorySpacesKind([
       system("recipes", { space_kind: "shared" }),
       system("scout-notes", { space_kind: "agent", owner_agent_id: "scout" }),
       system("brand", { space_kind: "shared", global_access: { enabled: true } as MemorySystemRow["global_access"] }),
     ]).read(gateway, PROJECTS, context());
     expect(read.items).toEqual([
-      { id: "recipes", name: "RECIPES", projectIds: ["garden"] },
-      { id: "scout-notes", name: "SCOUT-NOTES", projectIds: ["studio"], locked: "Follows its agent" },
-      { id: "brand", name: "BRAND", projectIds: [DEFAULT_PROJECT_ID, "garden", "studio"] },
+      { id: "id-recipes", name: "RECIPES", projectIds: ["garden"] },
+      { id: "id-scout-notes", name: "SCOUT-NOTES", projectIds: ["studio"], locked: "Follows its agent" },
+      { id: "id-brand", name: "BRAND", projectIds: [DEFAULT_PROJECT_ID, "garden", "studio"] },
     ]);
   });
 
