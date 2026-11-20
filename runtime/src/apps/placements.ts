@@ -24,7 +24,8 @@ export const APP_PLACEMENTS_MAX = 20;
 
 export type AppPlacements = { v: 1; page: AppRef[]; panel: AppRef[]; tile: AppRef[] };
 
-export const EMPTY_APP_PLACEMENTS: AppPlacements = Object.freeze({ v: 1, page: [], panel: [], tile: [] }) as AppPlacements;
+/** Nothing placed. Never mutated: every change here makes a new value. */
+export const EMPTY_APP_PLACEMENTS: AppPlacements = { v: 1, page: [], panel: [], tile: [] };
 
 /** A ref from outside (a stored value, an RPC frame, a tool call), or null. */
 export function readAppRef(value: unknown): AppRef | null {
@@ -32,15 +33,16 @@ export function readAppRef(value: unknown): AppRef | null {
     return null;
   }
   const raw = value as Record<string, unknown>;
-  if (!isAppName(raw.name)) {
+  const name = raw.name;
+  if (!isAppName(name)) {
     return null;
   }
   if (raw.source === "arc") {
-    return { source: "arc", name: raw.name };
+    return { source: "arc", name };
   }
   if (raw.source === "project") {
     const projectId = readProjectId(raw.projectId);
-    return projectId ? { source: "project", projectId, name: raw.name } : null;
+    return projectId ? { source: "project", projectId, name } : null;
   }
   return null;
 }

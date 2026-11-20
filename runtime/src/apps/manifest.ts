@@ -114,10 +114,11 @@ function fieldProblems(raw: Record<string, unknown>, folderName: string): string
   if (raw.version !== undefined && !oneLine(raw.version, APP_VERSION_MAX_CHARS)) {
     problems.push(`/version: must be one line of at most ${APP_VERSION_MAX_CHARS} characters`);
   }
-  if (raw.icon !== undefined && (typeof raw.icon !== "string" || !ICONS.includes(raw.icon))) {
-    const text = typeof raw.icon === "string" ? raw.icon : JSON.stringify(raw.icon);
+  const icon = raw.icon;
+  if (icon !== undefined && (typeof icon !== "string" || !ICONS.includes(icon))) {
+    const text = typeof icon === "string" ? icon : JSON.stringify(icon);
     problems.push(
-      `/icon: "${text}" is not an icon name${typeof raw.icon === "string" ? hint(raw.icon, ICONS) : ""}; it names one of the chat catalogue's icons, never a file`,
+      `/icon: "${text}" is not an icon name${typeof icon === "string" ? hint(icon, ICONS) : ""}; it names one of the chat catalogue's icons, never a file`,
     );
   }
   return problems;

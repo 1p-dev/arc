@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppsService } from "../../apps/service.js";
-import { APPS_TOOL_ACTIONS, APPS_TOOL_NAME, createAppsTool, type AppsToolDeps } from "./apps-tool.js";
+import {
+  APPS_TOOL_ACTIONS,
+  APPS_TOOL_NAME,
+  createAppsTool,
+  type AppsToolContext,
+  type AppsToolDeps,
+} from "./apps-tool.js";
 import { AppsInput } from "./registry/tool-schemas.js";
 
 const turn = vi.hoisted(() => ({ refusal: undefined as undefined | "reach" | "outside" }));
@@ -26,8 +32,14 @@ beforeEach(() => {
   service = {
     list: vi.fn(async () => []),
     get: vi.fn(async () => null),
-    add: vi.fn(async (p) => ({ ok: true as const, ref: { source: "project" as const, projectId: p.projectId, name: "x" } })),
-    copy: vi.fn(async (p) => ({ ok: true as const, ref: { source: "project" as const, projectId: p.projectId, name: "x" } })),
+    add: vi.fn(async (p: { projectId: string }) => ({
+      ok: true as const,
+      ref: { source: "project" as const, projectId: p.projectId, name: "x" },
+    })),
+    copy: vi.fn(async (p: { projectId: string }) => ({
+      ok: true as const,
+      ref: { source: "project" as const, projectId: p.projectId, name: "x" },
+    })),
     remove: vi.fn(async () => ({ ok: true as const, removed: false, plan: { files: 1, bytes: 1 }, places: [] })),
     place: vi.fn(async () => ({ ok: true as const, placements: view })),
     unplace: vi.fn(async () => ({ ok: true as const, placements: view })),
@@ -35,7 +47,7 @@ beforeEach(() => {
   };
 });
 
-function tool(ctx: Record<string, unknown> = { sessionKey: SESSION }) {
+function tool(ctx: AppsToolContext = { sessionKey: SESSION }) {
   const deps: AppsToolDeps = {
     service: () => service,
     projectOf: () => CHAT_PROJECT,
