@@ -560,7 +560,9 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     ).toBe(true);
     // The operator, 2026-11-19: a harness that read the skill still wrote no journal entry, so the line that sends
     // it there asks for its start outright.
-    expect(arcHarnessBrief(skillPath)).toContain("Then write your start in the journal (the journal tool, status active)");
+    expect(arcHarnessBrief(skillPath)).toContain(
+      "Then write your start in the journal (the journal tool, status active)",
+    );
     // The tag is still named, since a harness must know its manager's words when they come.
     expect(sent[0]).toContain(
       '[From your manager "Roll 50 test arc", who started you and directs this work. Not the operator.]',
