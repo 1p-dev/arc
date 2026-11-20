@@ -39,7 +39,7 @@ describe("diskCategoryName", () => {
     // "Tool caches" was wrong and dangerous: the directory is mostly installed
     // SDKs and global packages, and the name invited an agent to reclaim them.
     expect(diskCategoryName("tools")).toBe("Installed tools");
-    expect(diskCategoryName("runtime-principals")).toBe("Sandbox homes");
+    expect(diskCategoryName("runtime-principals")).toBe("Old agent homes");
     expect(diskCategoryName("browser")).toBe("Browser data");
     expect(diskCategoryName("other")).toBe("Other");
   });
