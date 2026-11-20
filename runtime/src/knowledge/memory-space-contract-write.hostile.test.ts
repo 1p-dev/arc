@@ -245,7 +245,9 @@ describe.skipIf(process.platform !== "linux")("a link swapped in after the write
         fs.symlinkSync(state, path.join(root, "system"));
       },
     );
-    rename();
+    // The register after the write reads the Space by path, finds no access.json behind the swapped
+    // system/, and refuses; the write itself went into the system/ it held.
+    expect(rename).toThrow(/contract files missing/);
     expect(swapped()).toBe(true);
     stateUnchanged();
     expect(fs.readFileSync(path.join(moved, "changelog.md"), "utf8")).toContain('title set to "Launch lessons"');
