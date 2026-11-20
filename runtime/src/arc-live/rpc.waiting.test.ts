@@ -13,7 +13,15 @@ const WAITING = ARC_LIVE_METHODS.waiting;
 describe("arc.waiting", () => {
   it("lists what waits in the arc, with who asked, their division and since when", async () => {
     const { deps, asked } = await liveDeps([
-      { sessionKey: KEYS.w1, at: 100, kind: "event", urgency: "notable", status: "waiting", taskId: "B-1", note: "Postgres or SQLite?" },
+      {
+        sessionKey: KEYS.w1,
+        at: 100,
+        kind: "event",
+        urgency: "notable",
+        status: "waiting",
+        taskId: "B-1",
+        note: "Postgres or SQLite?",
+      },
       { sessionKey: KEYS.mgr, at: 200, status: "blocked", taskId: "T-2", note: "no deploy key" },
       { sessionKey: KEYS.w1, at: 300, status: "waiting", taskId: "T-3", note: "answered" },
       { sessionKey: KEYS.mgr, at: 400, status: "completed", taskId: "T-3", note: "answered it" },

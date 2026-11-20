@@ -40,7 +40,9 @@ describe("arc.changed", () => {
     const broadcaster = createGatewayBroadcaster({
       clients: new Set([reader.client, writer.client, node.client, blind.client]),
     });
-    const off = wireArcChangedEvents({ broadcast: (event, payload, opts) => broadcaster.broadcast(event, payload, opts) });
+    const off = wireArcChangedEvents({
+      broadcast: (event, payload, opts) => broadcaster.broadcast(event, payload, opts),
+    });
     emitArcChanged(
       { what: "journal", sessionKey: "agent:main:w1", rootKey: "agent:main:main", divisionIds: ["d1"], entry: ENTRY },
       5,

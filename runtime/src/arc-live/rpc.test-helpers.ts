@@ -89,7 +89,12 @@ export async function liveDeps(
 
 export const dashboard = {
   connect: {
-    client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, version: "4.0.40", platform: "test", mode: GATEWAY_CLIENT_MODES.WEBCHAT },
+    client: {
+      id: GATEWAY_CLIENT_IDS.WEBCHAT_UI,
+      version: "4.0.40",
+      platform: "test",
+      mode: GATEWAY_CLIENT_MODES.WEBCHAT,
+    },
   },
 };
 
@@ -107,7 +112,7 @@ export const backendTool = {
 
 /** Call one handler and hand back what it answered. */
 export async function call(handlers: GatewayRequestHandlers, method: string, params: unknown, client: unknown = dashboard) {
-  let answer: { ok: boolean; payload: unknown; error: unknown } | null = null;
+  const answers: Array<{ ok: boolean; payload: unknown; error: unknown }> = [];
   const handler = handlers[method];
   if (!handler) {
     throw new Error(`no handler for ${method}`);
@@ -115,12 +120,16 @@ export async function call(handlers: GatewayRequestHandlers, method: string, par
   await handler({
     params: params as Record<string, unknown>,
     respond: (ok: boolean, payload?: unknown, error?: unknown) => {
-      answer = { ok, payload, error };
+      answers.push({ ok, payload, error });
     },
     client,
   } as unknown as Parameters<typeof handler>[0]);
-  if (!answer) {
-    throw new Error(`${method} did not answer`);
+  if (answers.length !== 1) {
+    throw new Error(`${method} answered ${answers.length} times`);
   }
-  return answer as { ok: boolean; payload: Record<string, unknown>; error: { message?: string; details?: unknown } };
+  return answers[0] as {
+    ok: boolean;
+    payload: Record<string, unknown>;
+    error: { message?: string; details?: unknown };
+  };
 }

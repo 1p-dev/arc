@@ -45,6 +45,8 @@ describe("announceSessionRun", () => {
     off = onArcChanged((change) => heard.push(change));
     announceSessionRun({ sessionKey: "agent:main:plain", entry: row({}), teammate: false });
     announceSessionRun({ sessionKey: "agent:main:subagent:w1", entry: row({ role: "worker" }), teammate: false });
-    expect(heard).toEqual([{ what: "session", sessionKey: "agent:main:subagent:w1", reason: "run", ts: expect.any(Number) }]);
+    expect(heard).toEqual([
+      { what: "session", sessionKey: "agent:main:subagent:w1", reason: "run", ts: expect.any(Number) },
+    ]);
   });
 });

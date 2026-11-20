@@ -61,7 +61,8 @@ describe("a journal write tells the live arc", () => {
     listen();
     const deps = arcServiceDeps(memoryJournal().store);
     await appendJournalEntry({ sessionKey: "agent:main:nobody", raw: FIELDS, idemKey: null }, deps);
-    await appendJournalEntry({ sessionKey: ARC.worker1.sessionKey, raw: { ...FIELDS, status: "nope" }, idemKey: null }, deps);
+    const bad = { ...FIELDS, status: "nope" };
+    await appendJournalEntry({ sessionKey: ARC.worker1.sessionKey, raw: bad, idemKey: null }, deps);
     expect(heard).toEqual([]);
   });
 

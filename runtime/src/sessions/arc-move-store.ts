@@ -184,7 +184,12 @@ export async function writeArcMove(params: {
   const divisionIds = [plan.from.division, plan.to.division, plan.founds, ...(plan.teamsLed ?? [])].filter(
     (id): id is string => Boolean(id),
   );
-  emitArcChanged({ what: "division", sessionKey: plan.sessionKey, divisionIds: [...new Set(divisionIds)], reason: "moved" });
+  emitArcChanged({
+    what: "division",
+    sessionKey: plan.sessionKey,
+    divisionIds: [...new Set(divisionIds)],
+    reason: "moved",
+  });
   return true;
 }
 
