@@ -73,7 +73,7 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
       run: (p: Record<string, unknown>, service: AppsService) => Promise<unknown>,
     ): GatewayRequestHandlers[string] =>
     async ({ params: raw, respond }) => {
-      const p = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+      const p = raw && typeof raw === "object" ? raw : {};
       try {
         respond(true, await run(p, params.service()));
       } catch (error) {

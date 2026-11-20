@@ -1190,11 +1190,13 @@ export const AppsInput = {
     source: {
       type: "string",
       enum: ["arc", "project"],
-      description: "get, copy, remove, place and unplace: arc (Arc's own apps, read only) or project (this chat's project's, the default).",
+      description:
+        "get, copy, remove, place and unplace: arc (Arc's own apps, read only) or project (this chat's project's, the default).",
     },
     name: {
       type: "string",
-      description: "The app's name: its folder's name, a lowercase slug (a-z, 0-9 and dashes, at most 40). For add, the new app's name.",
+      description:
+        "The app's name: its folder's name, a lowercase slug (a-z, 0-9 and dashes, at most 40). For add, the new app's name.",
     },
     newName: { type: "string", description: "copy only, optional: the copy's name. Default <name>-copy." },
     files: {
@@ -1217,7 +1219,11 @@ export const AppsInput = {
       description:
         "place (required) and unplace (optional, every place when omitted): page, panel, tile or window (the app on its own URL in a separate browser window). It must be in the app's manifest places.",
     },
-    position: { type: "integer", minimum: 0, description: "place only, optional: 0-based position in that place. Default the end." },
+    position: {
+      type: "integer",
+      minimum: 0,
+      description: "place only, optional: 0-based position in that place. Default the end.",
+    },
     replaces: {
       type: "object",
       description: "place only, optional: an app to swap out at the same place and position, such as an older version.",
@@ -1226,7 +1232,10 @@ export const AppsInput = {
         name: { type: "string" },
       },
     },
-    confirm: { type: "boolean", description: "remove only: true deletes the app. Without it, the answer says what would go." },
+    confirm: {
+      type: "boolean",
+      description: "remove only: true deletes the app. Without it, the answer says what would go.",
+    },
   },
 } as const;
 

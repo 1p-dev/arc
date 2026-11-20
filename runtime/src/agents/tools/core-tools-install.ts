@@ -18,6 +18,7 @@ import { createToolResultUnmaskTool } from "../../agents/tool-result-mask/unmask
 import { createAgentDeleteTool } from "../../agents/tools/agent-delete-tool.js";
 import { createAgentForgeTool } from "../../agents/tools/agent-forge-tool.js";
 import { createAgentProfileUpdateTool } from "../../agents/tools/agent-profile-update-tool.js";
+import { createAppsTool } from "../../agents/tools/apps-tool.js";
 import { createAvatarBrowseTool } from "../../agents/tools/avatar-browse-tool.js";
 import { createAvatarSetTool } from "../../agents/tools/avatar-set-tool.js";
 import { createChatInfoTool } from "../../agents/tools/chat-info.js";
@@ -104,7 +105,6 @@ import { createOperatorChannelConfigTool } from "../../agents/tools/operator/cha
 import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js";
 import { createOperatorOpenChatTool } from "../../agents/tools/operator/open-chat.js";
 import { createPanelCommandTool } from "../../agents/tools/panel-command.js";
-import { createAppsTool } from "../../agents/tools/apps-tool.js";
 import { createPanelsTool } from "../../agents/tools/panels.js";
 import { createPinsTool } from "../../agents/tools/pins-tool.js";
 import { createToolsLoadTool } from "../../agents/tools/policy/tools-load.js";

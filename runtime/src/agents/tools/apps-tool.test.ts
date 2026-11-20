@@ -22,7 +22,7 @@ const OTHER_PROJECT = "22222222-2222-4222-8222-222222222222";
 const SESSION = "agent:main:aa:x";
 
 type ToolResult = { content: Array<{ text: string }> };
-const payload = (result: unknown) => JSON.parse((result as ToolResult).content[0].text) as Record<string, any>;
+const payload = (result: unknown) => JSON.parse((result as ToolResult).content[0].text) as Record<string, unknown>;
 
 let service: AppsService;
 let manage: "allow" | "deny";
@@ -85,7 +85,10 @@ describe("the apps tool", () => {
       { action: "unplace", source: "arc", name: "pulse" },
       { action: "placements" },
     ]) {
-      expect(payload(await tool({ sessionKey: SESSION, agentId: "coder" }).execute("c", params)), params.action).toMatchObject({
+      expect(
+        payload(await tool({ sessionKey: SESSION, agentId: "coder" }).execute("c", params)),
+        params.action,
+      ).toMatchObject({
         error: "coding_profile",
       });
     }
@@ -99,10 +102,10 @@ describe("the apps tool", () => {
       { action: "add", name: "x", files: [] },
       { action: "copy", source: "arc", name: "pulse" },
     ]) {
-      expect(payload(await tool({ sessionKey: SESSION, agentId: "coder" }).execute("c", params)), params.action).not.toHaveProperty(
-        "error",
-        "coding_profile",
-      );
+      expect(
+        payload(await tool({ sessionKey: SESSION, agentId: "coder" }).execute("c", params)),
+        params.action,
+      ).not.toHaveProperty("error", "coding_profile");
     }
     expect(service.add).toHaveBeenCalled();
     expect(service.copy).toHaveBeenCalled();
@@ -132,7 +135,11 @@ describe("the apps tool", () => {
     // Control: with manage the same calls reach the service.
     manage = "allow";
     await tool().execute("c", { action: "copy", source: "arc", name: "pulse", newName: "mine" });
-    expect(service.copy).toHaveBeenCalledWith({ from: { source: "arc", name: "pulse" }, projectId: CHAT_PROJECT, name: "mine" });
+    expect(service.copy).toHaveBeenCalledWith({
+      from: { source: "arc", name: "pulse" },
+      projectId: CHAT_PROJECT,
+      name: "mine",
+    });
   });
 
   it.each([
@@ -153,13 +160,18 @@ describe("the apps tool", () => {
   it("places on the operator's own turn, from their chat", async () => {
     await tool().execute("c", { action: "place", source: "arc", name: "pulse", place: "tile", position: 1 });
     expect(service.place).toHaveBeenCalledWith({ ref: { source: "arc", name: "pulse" }, place: "tile", position: 1 });
-    expect(payload(await tool({}).execute("c", { action: "place", source: "arc", name: "pulse", place: "tile" }))).toMatchObject({
+    expect(
+      payload(await tool({}).execute("c", { action: "place", source: "arc", name: "pulse", place: "tile" })),
+    ).toMatchObject({
       error: "no_chat",
     });
   });
 
   it("passes remove's confirm only when it is exactly true", async () => {
     await tool().execute("c", { action: "remove", name: "x", confirm: "true" });
-    expect(service.remove).toHaveBeenCalledWith({ ref: { source: "project", projectId: CHAT_PROJECT, name: "x" }, confirm: false });
+    expect(service.remove).toHaveBeenCalledWith({
+      ref: { source: "project", projectId: CHAT_PROJECT, name: "x" },
+      confirm: false,
+    });
   });
 });

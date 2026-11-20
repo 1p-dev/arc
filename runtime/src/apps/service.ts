@@ -31,23 +31,28 @@ export type PlacementsView = Record<AppPlace, PlacedApp[]>;
 
 export type AppsRefusal = { ok: false; code: string; message: string };
 
+/** Function-typed members, not methods: a caller or a test holds one apart from the object (`unbound-method`). */
 export type AppsService = {
-  list(params: { projectIds?: readonly string[] }): Promise<AppEntry[]>;
-  get(ref: AppRef): Promise<AppEntry | null>;
-  add(params: { projectId: string; name: unknown; files: unknown }): Promise<{ ok: true; ref: AppRef } | AppWriteFailure>;
-  copy(params: { from: AppRef; projectId: string; name?: unknown }): Promise<{ ok: true; ref: AppRef } | AppWriteFailure>;
-  remove(params: {
+  list: (params: { projectIds?: readonly string[] }) => Promise<AppEntry[]>;
+  get: (ref: AppRef) => Promise<AppEntry | null>;
+  add: (params: { projectId: string; name: unknown; files: unknown }) => Promise<{ ok: true; ref: AppRef } | AppWriteFailure>;
+  copy: (params: {
+    from: AppRef;
+    projectId: string;
+    name?: unknown;
+  }) => Promise<{ ok: true; ref: AppRef } | AppWriteFailure>;
+  remove: (params: {
     ref: AppRef;
     confirm: boolean;
-  }): Promise<{ ok: true; removed: boolean; plan: RemovePlan; places: AppPlace[] } | AppWriteFailure>;
-  place(params: {
+  }) => Promise<{ ok: true; removed: boolean; plan: RemovePlan; places: AppPlace[] } | AppWriteFailure>;
+  place: (params: {
     ref: AppRef;
     place: AppPlace;
     position?: number;
     replaces?: AppRef;
-  }): Promise<{ ok: true; placements: PlacementsView } | AppsRefusal>;
-  unplace(params: { ref: AppRef; place?: AppPlace }): Promise<{ ok: true; placements: PlacementsView }>;
-  placements(): Promise<PlacementsView>;
+  }) => Promise<{ ok: true; placements: PlacementsView } | AppsRefusal>;
+  unplace: (params: { ref: AppRef; place?: AppPlace }) => Promise<{ ok: true; placements: PlacementsView }>;
+  placements: () => Promise<PlacementsView>;
 };
 
 export function createAppsService(
