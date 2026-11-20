@@ -4,6 +4,7 @@ import {
   notifyVaultApprovalResolved,
   type VaultApprovalEntryEmitters,
 } from "./approval-entries.js";
+import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { maskableSecretValues } from "./maskable-values.js";
@@ -272,6 +273,11 @@ function concreteAccessRequestActor(actor: VaultActorRef, role: "requester" | "t
     }
   } else if (actor.principalType === "agent" || actor.principalType === "harness") {
     if (!principalId) {
+      throw new Error("vault_access_request_target_invalid");
+    }
+  } else if (actor.principalType === "integration") {
+    // The one integration a request may name is a flow's webhook.
+    if (!parseFlowWebhookPrincipalId(principalId)) {
       throw new Error("vault_access_request_target_invalid");
     }
   } else if (actor.principalType === "project") {
@@ -934,7 +940,11 @@ export class VaultService {
           },
       "target",
     );
-    if (!(["agent", "project", "trusted-agents", "harness"] as VaultPrincipalType[]).includes(target.principalType)) {
+    if (
+      !(["agent", "project", "trusted-agents", "harness", "integration"] as VaultPrincipalType[]).includes(
+        target.principalType,
+      )
+    ) {
       this.#deny(context, "access_request", item.id, "principal_operator_required");
     }
     const grants = this.#store.listGrants(item.id);
@@ -946,8 +956,12 @@ export class VaultService {
         target.principalType === "project" &&
         target.principalId === context.projectId &&
         target.projectId === context.projectId;
+      // A flow webhook in the asker's own project, as `oc_vault` checks it is
+      // the webhook of a flow in the asker's own workspace.
+      const targetsOwnFlowWebhook =
+        target.principalType === "integration" && target.projectId === context.projectId;
       const ownsSharing = authorizeVaultAction(grants, "share", context);
-      if (!targetsSelf && !targetsOwnProject && !ownsSharing) {
+      if (!targetsSelf && !targetsOwnProject && !targetsOwnFlowWebhook && !ownsSharing) {
         this.#deny(context, "access_request", item.id, "request_target_denied");
       }
     }
@@ -958,6 +972,12 @@ export class VaultService {
       throw new Error(
         "A harness is granted discover and use only: it is handed a file, and reads, manages and shares nothing",
       );
+    }
+    if (
+      target.principalType === "integration" &&
+      (input.effect === "deny" || !input.actions.every((action) => action === "use"))
+    ) {
+      throw new Error("A flow webhook is granted use only: it verifies signatures with the item and sees nothing else");
     }
     if (input.actions.includes("read") && !isModelReadableVaultItem(item.metadata)) {
       throw new Error("Only secure-note items that were not captured through user_prompt may receive a read grant");

@@ -62,6 +62,7 @@ import {
   VAULT_USE_HELP,
   vaultReviewPath,
 } from "./oc-vault-tool.prompts.js";
+import { type FlowWebhookTriggerLookup, resolveFlowWebhookRecipient } from "./oc-vault-tool.flow-webhook.js";
 import { describeThrownVaultError, errorResult, jsonResult } from "./oc-vault-tool.results.js";
 
 type OcVaultDependencies = {
@@ -72,6 +73,8 @@ type OcVaultDependencies = {
   resolveRuntimeIdentity?: typeof resolveGatewayRuntimeIdentity;
   broker?: Pick<VaultBrokerControlClient, "revoke">;
   resolveProjectId?: VaultProjectIdResolver;
+  /** Test seam for the webhook triggers of the asker's workspace. */
+  lookupFlowWebhooks?: FlowWebhookTriggerLookup;
 };
 
 export function createOcVaultTool(context: VaultToolContext, dependencies: OcVaultDependencies = {}) {
@@ -229,14 +232,15 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
         },
         principalType: {
           type: "string",
-          enum: ["agent", "project", "harness"],
+          enum: ["agent", "project", "harness", "integration"],
           description:
-            "Recipient. Omit for the requesting agent itself. harness is a coding harness such as claude or codex, never an agent: name it in principalId and give it access file.",
+            "Recipient. Omit for the requesting agent itself. harness is a coding harness such as claude or codex, never an agent: name it in principalId and give it access file. integration is a signed flow webhook in your own workspace, access_request with access use only: the operator's approval grants it.",
         },
         principalId: {
           type: "string",
-          maxLength: 200,
-          description: "The recipient agent, or for a harness its id such as claude or codex.",
+          maxLength: 300,
+          description:
+            "The recipient agent; for a harness its id such as claude or codex; for an integration the flow webhook flow-webhook:<workspaceId>:<flowName>:<trigger>.",
         },
         projectId: {
           type: "string",
@@ -561,10 +565,31 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             purpose: text(raw.reason) ?? (raw.action === "share" ? "share vault access" : "request vault access"),
           });
           const principalType = (text(raw.principalType) ?? "agent") as VaultPrincipalType;
-          if (principalType !== "agent" && principalType !== "project" && principalType !== "harness") {
+          // The one integration an agent may name is a flow's webhook, and only
+          // in a request: the operator's approval is what grants it.
+          const flowWebhook =
+            principalType === "integration"
+              ? raw.action !== "access_request" || raw.access !== "use"
+                ? ({
+                    ok: false,
+                    reason: "flow_webhook_request_only",
+                    message:
+                      "A flow webhook is asked for with access_request and access use; the operator's approval grants it. Do not share it yourself.",
+                  } as const)
+                : await resolveFlowWebhookRecipient(context, text(raw.principalId), dependencies.lookupFlowWebhooks)
+              : undefined;
+          if (flowWebhook && !flowWebhook.ok) {
+            return errorResult("invalid_request", { reason: flowWebhook.reason, message: flowWebhook.message });
+          }
+          if (
+            principalType !== "agent" &&
+            principalType !== "project" &&
+            principalType !== "harness" &&
+            principalType !== "integration"
+          ) {
             return errorResult("invalid_request", {
               reason: "unsupported_principal_type",
-              message: "principalType must be agent, project or harness",
+              message: "principalType must be agent, project, harness or integration",
             });
           }
           // A harness reads a key from a file and an agent runs commands with it:
@@ -577,7 +602,9 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             });
           }
           const requestedProject = text(raw.projectId) ?? authorization.projectId;
-          const projectId = requestedProject
+          const projectId = flowWebhook
+            ? flowWebhook.projectId
+            : requestedProject
             ? resolveVaultProjectId(requestedProject, dependencies.resolveProjectId)
             : undefined;
           if (!projectId) {
@@ -594,8 +621,9 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
               : principalType === "harness"
                 ? undefined
                 : (text(context.agentId) ?? authorization.principalId));
-          const principalId =
-            principalType === "project"
+          const principalId = flowWebhook
+            ? flowWebhook.principalId
+            : principalType === "project"
               ? requestedPrincipal
                 ? resolveVaultProjectId(requestedPrincipal, dependencies.resolveProjectId)
                 : undefined
@@ -673,7 +701,8 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
             itemId: ref.id,
             target: { principalType, principalId, projectId },
             effect: access.effect,
-            actions: access.actions,
+            // An integration is granted use and nothing else (`authorizeVaultAction`).
+            actions: flowWebhook ? ["use"] : access.actions,
             reason: text(raw.reason),
           });
           if (requested.status === "already-granted") {

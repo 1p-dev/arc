@@ -232,8 +232,8 @@ Compiler emits triggerSubscriptions:
 flow.build registers the subscription into flow_trigger_state.
 
 Operator copies https://${PLAYER_ONE_PUBLIC_URL}/webhooks/github-push
-into GitHub's webhook config. The signing item grants `use` to
-`flow-webhook:<workspaceId>:<flowName>:github-push`.
+into GitHub's webhook config. The signing item needs a `use` grant to
+`flow-webhook:<workspaceId>:<flowName>:github-push` (see "Granting the signing secret").
 
 Each push:
   GitHub POSTs → /webhooks/github-push
@@ -311,3 +311,7 @@ Three places to look when a webhook didn't fire:
 ## Operator-facing reference
 
 For the operator: webhooks let flows say "call this URL when you're done" and have the flow resume on its own. They cost nothing to use. The only deployment requirement is that the runtime knows its own public URL — the operator sets `PLAYER_ONE_PUBLIC_URL` once per deployment (see `dev-skills/operations/SKILL.md` → Public URL configuration). After that, any flow that needs a callback works.
+
+## Granting the signing secret
+
+A signed trigger verifies with its Vault item only once the item grants `use` to the trigger's integration principal, `flow-webhook:<workspaceId>:<flowName>:<trigger>`, exactly as `flow_triggers_list` shows the workspace, flow and trigger name. Ask for it after the build, with `oc_vault` `access_request`, `access: "use"`, `principalType: "integration"` and that `principalId`. Only a flow in your own workspace can be asked for. The operator approves or denies it on the request's card, and the grant exists only after the approval, so until then the webhook answers `hmac_verification_unavailable_sha256`. Never try to grant it yourself (`share` is refused for a webhook) or through the Vault admin endpoint: the operator's approval is the grant.

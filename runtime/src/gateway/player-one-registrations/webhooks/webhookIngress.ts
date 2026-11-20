@@ -43,7 +43,7 @@ import { publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import { fireCompiledTrigger } from "../../../flowdown/runtime/trigger-fire.js";
 import type { FlowTriggerSubscription } from "../../../flowdown/store/trigger-registry.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
-import { DEFAULT_PROJECT_ID, listProjectsForEntity } from "../../../projects/store.js";
+import { flowWebhookPrincipalId, flowWebhookProjectId } from "../../../vault/flow-webhook-principal.js";
 import { getVaultService } from "../../../vault/runtime.js";
 import type { VaultRef } from "../../../vault/types.js";
 
@@ -367,22 +367,19 @@ function parseWebhookVaultRef(configured: unknown): VaultRef | null {
     : null;
 }
 
-function webhookIntegrationPrincipal(sub: FlowTriggerSubscription): string {
-  return `flow-webhook:${sub.workspaceId}:${sub.flowName}:${webhookSubscriptionName(sub) ?? "unnamed"}`;
-}
-
 async function resolveWebhookSigningSecret(sub: FlowTriggerSubscription, ref: VaultRef): Promise<Buffer> {
-  const projects = listProjectsForEntity("workspace", sub.workspaceId);
-  if (projects.length > 1) {
-    throw new Error("webhook_project_required");
-  }
-  const principalId = webhookIntegrationPrincipal(sub);
+  const projectId = flowWebhookProjectId(sub.workspaceId);
+  const principalId = flowWebhookPrincipalId({
+    workspaceId: sub.workspaceId,
+    flowName: sub.flowName,
+    trigger: webhookSubscriptionName(sub) ?? "unnamed",
+  });
   const service = await getVaultService();
   return await service.resolveForIntegration(
     {
       principalType: "integration",
       principalId,
-      projectId: projects[0]?.id ?? DEFAULT_PROJECT_ID,
+      projectId,
       consumer: principalId,
       purpose: "verify inbound webhook HMAC",
     },

@@ -3,6 +3,7 @@ import { resolveActiveProjectId } from "../agents/skills/resolution.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { resolveProjectIdByIdOrName } from "../projects/store.js";
 import { isValidAgentId } from "../routing/session-key.js";
+import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import type { VaultAccessRequest, VaultAuthorizationContext } from "./types.js";
 
 const PASSTHROUGH_AGENT_ID = "passthrough";
@@ -190,6 +191,10 @@ export function validateVaultAccessRequestIdentities(
   }
   if (target.principalType === "trusted-agents") {
     return { ok: true };
+  }
+  if (target.principalType === "integration") {
+    // Only a flow webhook is ever asked for (`oc_vault` access_request).
+    return parseFlowWebhookPrincipalId(target.principalId) ? { ok: true } : { ok: false, reason: "target_invalid" };
   }
   return { ok: false, reason: "target_invalid" };
 }
