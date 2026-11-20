@@ -17,6 +17,7 @@ import {
   type MemorySystemScopePolicy,
 } from "../knowledge/memory-system-access.js";
 import type { MemorySystemRow } from "../knowledge/memory-systems.js";
+import { isProviderDescription } from "../memory-space-registry/describe.js";
 import type { RouteFacts, RouteMemory, SaveCaller, SaveLocation, SaveReason, SaveRoute, SaveSystem } from "./types.js";
 
 type Policies = ReadonlyMap<string, MemorySystemScopePolicy> | undefined;
@@ -177,6 +178,9 @@ function locateMemory(memory: RouteMemory): { location: SaveLocation; system: Sa
       ...(memory.ref ? { ref: memory.ref } : {}),
       ...(memory.title ? { title: memory.title } : {}),
       description: memory.description,
+      ...(isProviderDescription({ kind: "connected", descriptionFrom: memory.descriptionFrom })
+        ? { descriptionBy: "provider" as const }
+        : {}),
       when: whenOf(reason),
       system: memory.system.id,
       audience: "internal",

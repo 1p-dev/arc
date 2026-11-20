@@ -301,6 +301,7 @@ export async function connectedSaveMemories(
         ref: memory.ref,
         title: memory.name,
         description: memory.description,
+        descriptionFrom: memory.descriptionFrom,
         system: save,
         everyProject: policy.global,
       },

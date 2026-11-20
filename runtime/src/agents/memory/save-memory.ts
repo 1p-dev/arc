@@ -45,9 +45,10 @@ import {
 import { saveRoute, spaceDescription, writeScopeLabel } from "../../memory-save/route.js";
 import type { RouteFacts, RouteMemory, SaveLocation, SaveRoute } from "../../memory-save/types.js";
 import { memorySpaceCard, type MemorySpaceCard } from "../../memory-space-registry/card.js";
+import { descriptionBesideSteps, isProviderDescription } from "../../memory-space-registry/describe.js";
 import { listInstanceMemorySpaces, listMemorySpaces } from "../../memory-space-registry/registry.js";
 import { resolveMemorySpaceRef } from "../../memory-space-registry/resolve-ref.js";
-import { titleBeside } from "../../memory-space-registry/space-label.js";
+import { spaceLabel, titleBeside } from "../../memory-space-registry/space-label.js";
 import { memorySpaceSources } from "../../memory-space-registry/space-sources.js";
 import {
   appendProjectSkillNote,
@@ -263,7 +264,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           if (memory) {
             // A memory kept by a provider is saved to with that provider's own
             // skill and tools; this tool only says which.
-            return [`# ${memory.description}`, "", `System: ${memory.system.name}. ${memory.system.how}`].join("\n");
+            return renderMemoryGuide(memory);
           }
           const row = getMemorySystem(targetSlug);
           if (!row) {
@@ -393,6 +394,24 @@ function locationName(location: SaveLocation): string {
 }
 
 /**
+ * How to save to one memory kept by a provider: headed by its title and ref,
+ * then its provider's description, quoted as the provider's (it is an outside
+ * server's text, and the instructions follow it), then its save system.
+ */
+function renderMemoryGuide(memory: RouteMemory): string {
+  const described = descriptionBesideSteps(
+    memory.description,
+    isProviderDescription({ kind: "connected", descriptionFrom: memory.descriptionFrom }),
+  );
+  return [
+    `# ${spaceLabel(memory.ref ?? memory.space, memory.title)}`,
+    ...(described ? ["", described] : []),
+    "",
+    `System: ${memory.system.name}. ${memory.system.how}`,
+  ].join("\n");
+}
+
+/**
  * The route, written out (Frank, 15 November 2026: "a short list of the memory
  * systems being used (so there's no duplication) and then each memory location
  * and its description (when to use etc) and a ref to that memory space type").
@@ -411,7 +430,12 @@ function renderSaveRoute(route: SaveRoute, resolved: readonly MemoryWorkspaceRes
   route.locations.forEach((location, index) => {
     const tags = [`system: ${location.system}`, ...(location.audience === "public" ? ["public ⚠️"] : [])];
     lines.push(`${index + 1}. ${locationName(location)} (${tags.join(", ")})`);
-    for (const line of location.description.split(/\r?\n/)) {
+    // A provider's description is one line, quoted as its own; the instance's own spaces' summaries keep their lines.
+    const described =
+      location.descriptionBy === "provider"
+        ? [descriptionBesideSteps(location.description, true)]
+        : location.description.split(/\r?\n/);
+    for (const line of described) {
       if (line.trim()) {
         lines.push(`   ${line.trim()}`);
       }
