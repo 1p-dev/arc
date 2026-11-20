@@ -684,6 +684,17 @@ describe("memory_spaces", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  // Frank, 2026-11-20: every output shows the ref, never another name beside it.
+  it("names each space once, by its ref, with no `name` repeating it", async () => {
+    const listed = await run(harness(), "memory_spaces", {});
+    const one = await run(harness(), "memory_spaces", { ref: "ops" });
+
+    for (const space of [...(listed.structured?.spaces as Array<Record<string, unknown>>), one.structured?.space]) {
+      expect(space).not.toHaveProperty("name");
+    }
+    expect(one.structured?.space).toMatchObject({ ref: arcRef("ops"), slug: "ops" });
+  });
+
   it.each([
     ["its ref", () => arcRef("ops")],
     ["its slug", () => "ops"],
