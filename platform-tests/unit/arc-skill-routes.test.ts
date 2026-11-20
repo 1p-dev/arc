@@ -519,6 +519,21 @@ describe("arc skill routes", () => {
     });
   });
 
+  describe("setup fits the shape to the work", () => {
+    // Frank, 2026-11-20: not every division or repo needs a memory space; the interview finds the kind of
+    // work and offers the least that serves it, said simply and from the operator's side, not the system's.
+    it("has setup speak from the operator's side and offer the fewest repos and memory spaces the work needs", () => {
+      pins(
+        "skill-data/arc-setup",
+        "**Ask about their work, never about Arc's mechanics, and speak from where they stand.**",
+        "**Fit the record and the memory to the work, and keep both small.**",
+        "A division gets its own only when it is big and long-lived, and what it learns would crowd the arc's.",
+        "`memory_system_get` shows it bound, and its first note is found by a search",
+      );
+      pins("skill-data/arc-router", "and the arc has a memory space, and a big division one of its own.");
+    });
+  });
+
   describe("task size", () => {
     // Frank, 2026-11-20: too much orchestration slows capable models down; give workers good-sized
     // chunks, and send a follow-up to the worker that already holds the context.
