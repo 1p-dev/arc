@@ -21,7 +21,6 @@ const store = vi.hoisted(() => ({
   getMemorySystem: vi.fn(),
   registerMemorySystem: vi.fn(),
   scanForMemorySystems: vi.fn(),
-  setMemorySystemTitle: vi.fn(),
   listTrashedMemorySystems: vi.fn(),
   resolveTrashedMemorySystemPath: vi.fn(),
 }));
@@ -95,7 +94,8 @@ const ALL_METHODS = [
   "memory_systems.register",
   "memory_systems.scan",
   "memory_systems.set_fold_project",
-  "memory_systems.set_title",
+  // `memory_systems.set_title` is `memory_spaces.set_title` now, one rename for every kind of memory space,
+  // pinned in runtime/src/gateway/server-methods/memory-space-title.test.ts.
   "memory_systems.settings_get",
   "memory_systems.settings_set",
   "memory_systems.sleep_trigger",
@@ -142,13 +142,14 @@ beforeEach(() => {
 afterEach(() => { vi.clearAllMocks(); });
 
 describe("the memory_systems RPC registration", () => {
-  it("registers exactly these twenty-one methods", () => {
+  it("registers exactly these twenty methods", () => {
     // The census the cutover is checked against: every one of these becomes a
     // `coreGatewayHandlers` key, joins `method-scopes.ts`, and appears in the
     // advertised list. A name lost in the move fails here first. Twenty-two
     // moved from the plugin and `read_file` joined later; `context_search` and
     // `read_file` moved to the operator's memory search (`memory-search.ts`,
-    // 2026-11-20), pinned in mcp-memory-surface.test.ts.
+    // 2026-11-20), pinned in mcp-memory-surface.test.ts; `set_title` became
+    // `memory_spaces.set_title` the same day.
     expect([...handlers().keys()].sort()).toEqual([...ALL_METHODS].sort());
   });
 });
@@ -171,14 +172,6 @@ describe("memory_systems refusals that no suite named", () => {
       .toEqual({ error: "workspace_paths[] is required" });
     expect(store.scanForMemorySystems).not.toHaveBeenCalled();
     expect(store.listTrashedMemorySystems).not.toHaveBeenCalled();
-  });
-
-  it("set_title requires a slug and a title that is a string, empty included", async () => {
-    expect((await call("memory_systems.set_title", { slug: "s" })).payload)
-      .toEqual({ error: "slug and title are required" });
-    // "" is a legitimate title (clearing it); only a non-string is refused.
-    store.setMemorySystemTitle.mockReturnValue({ slug: "s", title: "" });
-    expect((await call("memory_systems.set_title", { slug: "s", title: "" })).ok).toBe(true);
   });
 
   it("trash_purge requires both halves of the path it will delete", async () => {
@@ -277,12 +270,7 @@ describe("memory_systems writes announce themselves", () => {
     expect(attachOrder).toBeLessThan(emitOrder);
   });
 
-  it("set_title and settings_set announce their own slug", async () => {
-    store.setMemorySystemTitle.mockReturnValue({ slug: "s", title: "New" });
-    await call("memory_systems.set_title", { slug: "s", title: "New" });
-    expect(emitMemorySystemsUpdated).toHaveBeenCalledWith("s", { action: "set_title" });
-
-    emitMemorySystemsUpdated.mockClear();
+  it("settings_set announces its own slug", async () => {
     store.getMemorySystem.mockReturnValue({ slug: "s" });
     engram.writeCoordinatedMemorySettings.mockResolvedValue({ sleep: { enabled: true } });
     const { ok, payload } = await call("memory_systems.settings_set", { slug: "s", settings: { sleep: { enabled: true } } });

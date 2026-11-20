@@ -266,19 +266,6 @@ export async function setGlobalMemoryAccess(
   return res.payload as GlobalMemoryAccess;
 }
 
-export async function setMemorySystemTitle(
-  gw: GatewayClient,
-  slug: string,
-  title: string,
-  actor = "ui",
-): Promise<MemorySystemRow> {
-  const res = await gw.request("memory_systems.set_title", { slug, title, actor });
-  if (!res.ok || !res.payload) {
-    throw new Error(res.error?.message ?? "memory_systems.set_title failed");
-  }
-  return (res.payload as { system: MemorySystemRow }).system;
-}
-
 export interface MemorySystemsScanReport {
   registered: string[];
   skipped_v1_engrams?: string[];

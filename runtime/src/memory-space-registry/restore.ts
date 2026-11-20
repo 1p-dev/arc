@@ -193,6 +193,9 @@ function admittedRow(
     provider,
     space_id: spaceId,
     title: text(row.title),
+    // A local title the operator set is theirs, kept through a restore; the provider's own comes with it.
+    title_from: row.title_from === "local" ? "local" : null,
+    provider_title: text(row.provider_title),
     account: accountHere(db, text(row.account), provider),
     // An archive's word for the level held is not believed: unknown until the connect again reads it.
     held_json: null,

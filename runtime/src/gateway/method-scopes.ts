@@ -485,7 +485,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // already classified READ above and is pinned there by
     // `method-scopes.test.ts`. Listing it here as well would have moved a live
     // method from READ to WRITE, which the move must not do; the guard caught
-    // it on the first run.
+    // it on the first run. `memory_systems.set_title` has since become
+    // `memory_spaces.set_title`, for every kind of memory space.
     "memory_systems.attach_fold",
     "memory_systems.context_search",
     "memory_systems.delete",
@@ -500,7 +501,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "memory_systems.register",
     "memory_systems.scan",
     "memory_systems.set_fold_project",
-    "memory_systems.set_title",
     "memory_systems.settings_get",
     "memory_systems.settings_set",
     "memory_systems.sleep_trigger",
@@ -656,6 +656,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // Lists every memory space for the MCP server's `memory_spaces`, and first
     // asks the accounts whose spaces were not described lately, with their keys.
     "memory_spaces.list",
+    // Renames a memory space of any kind: the Memories page's rename and memory_accounts update with title.
+    "memory_spaces.set_title",
     // One file in any memory space by its ref (`memory_read` on /mcp): a
     // connected space's through its provider, with the account's key, so a
     // write like `memory_accounts.spaces`, not the read it was while it read

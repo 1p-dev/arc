@@ -92,6 +92,7 @@ import { CopySpaceStatus } from "@/components/memory-providers/copy/CopySpaceSta
 import { MemorySpaceFilters } from "@/components/memory-providers/MemorySpaceFilters";
 import { CHIP_BASE, CHIP_OUTLINE } from "@/components/chat/model-picker/pickerStyles";
 import { SpaceKindChip } from "@/components/memory-providers/SpaceKindChip";
+import { SpaceTitleEditor } from "@/components/memory-providers/SpaceTitleEditor";
 import { useMemoryAccounts } from "@/gateway/memoryAccountsApi";
 import {
   ALL,
@@ -114,7 +115,6 @@ import {
   scanMemorySystems,
   setMemorySystemFoldProject,
   setMemorySystemSettings,
-  setMemorySystemTitle,
   setGlobalMemoryAccess,
   triggerSleep,
   type AccessJson,
@@ -2174,7 +2174,6 @@ function MemoryDetailContent({
   onTabChange: (tab: MemoryDetailTab) => void;
   onDeleted: () => void;
 }) {
-  const gw = useContext(GatewayContext);
   const { enabled: projectsEnabled } = useProject();
   const api = useJobsApi();
   useAssistDefinitions(
@@ -2212,27 +2211,6 @@ function MemoryDetailContent({
       await api.uploadNamedWorkspaceFile(contractWsId, path, textToBase64(text), true);
     };
   };
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState("");
-  const [savingTitle, setSavingTitle] = useState(false);
-
-  async function saveTitle() {
-    const next = titleDraft.trim();
-    if (!next || next === (detail.title ?? "")) { setEditingTitle(false); return; }
-    setSavingTitle(true);
-    try {
-      // The README's first heading IS the title — set_title rewrites it on disk
-      // and refreshes the row; the detail refetches via the updated event.
-      await setMemorySystemTitle(gw, detail.slug, next);
-      toast.success("Title updated");
-      setEditingTitle(false);
-    } catch (e) {
-      toast.error((e as Error)?.message ?? "Failed to update title");
-    } finally {
-      setSavingTitle(false);
-    }
-  }
-
   return (
     <div data-assist-surface={`Memory Space > ${MEMORY_DETAIL_TAB_LABELS[activeTab]}`}>
       <Card className="rounded-2xl border-border shadow-sm p-5 mb-5">
@@ -2243,39 +2221,15 @@ function MemoryDetailContent({
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
-                {editingTitle ? (
-                  <span className="flex items-center gap-1.5">
-                    <Input
-                      value={titleDraft}
-                      onChange={(e) => setTitleDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") void saveTitle();
-                        if (e.key === "Escape") setEditingTitle(false);
-                      }}
-                      autoFocus
-                      disabled={savingTitle}
-                      className="h-8 w-56 max-w-full text-base font-semibold"
-                    />
-                    <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => void saveTitle()} disabled={savingTitle} title="Save title">
-                      {savingTitle ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                    </Button>
-                    <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => setEditingTitle(false)} disabled={savingTitle} title="Cancel">
-                      <X className="w-4 h-4" />
-                    </Button>
-                  </span>
-                ) : (
-                  <>
-                    <h1 className="text-xl font-semibold leading-tight break-words min-w-0">{detail.title ?? detail.slug}</h1>
-                    <button
-                      type="button"
-                      onClick={() => { setTitleDraft(detail.title ?? detail.slug); setEditingTitle(true); }}
-                      className="text-muted-foreground hover:text-foreground transition-colors shrink-0"
-                      title="Edit title"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                  </>
-                )}
+                {/* The README's first heading is the title: the rename rewrites it on disk, and the detail
+                    refetches on the updated event. The same rename as a connected memory's card. */}
+                <SpaceTitleEditor
+                  space={detail.slug}
+                  title={detail.title ?? detail.slug}
+                  clearsTo={detail.slug}
+                  inputClassName="text-base font-semibold"
+                  heading={<h1 className="text-xl font-semibold leading-tight break-words min-w-0">{detail.title ?? detail.slug}</h1>}
+                />
                 <AudienceBadge audience={detail.audience} />
                 {detail.is_legacy_engram && (
                   <Badge variant="outline" className="text-xs">legacy engram layout</Badge>

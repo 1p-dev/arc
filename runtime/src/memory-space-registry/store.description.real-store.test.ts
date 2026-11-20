@@ -41,8 +41,8 @@ describe("a space's cached description", () => {
     setStoredMemorySpaceDescription(id, { title: "Research notes", description: "Pricing.", from: "provider" }, 1_000);
 
     const row = readStoredMemorySpace(id);
-    expect(row?.title).toBe("Research notes");
-    expect(row?.described).toEqual({ description: "Pricing.", from: "provider", titleFrom: "provider", at: 1_000 });
+    expect(row).toMatchObject({ title: "Research notes", titleFrom: "provider", providerTitle: "Research notes" });
+    expect(row?.described).toEqual({ description: "Pricing.", from: "provider", at: 1_000 });
   });
 
   it("never writes the provider's title over one set on this instance", () => {
@@ -51,8 +51,8 @@ describe("a space's cached description", () => {
     setStoredMemorySpaceDescription(id, { title: "Theirs", description: "Pricing.", from: "guide" }, 2_000);
 
     const row = readStoredMemorySpace(id);
-    expect(row?.title).toBe("Ours");
-    expect(row?.described).toMatchObject({ description: "Pricing.", from: "guide", titleFrom: "local" });
+    expect(row).toMatchObject({ title: "Ours", titleFrom: "local", providerTitle: "Theirs" });
+    expect(row?.described).toMatchObject({ description: "Pricing.", from: "guide" });
   });
 
   it("reads a row never described as having no description", () => {
@@ -76,7 +76,9 @@ describe("a table an older build made", () => {
     const columns = (db.prepare("PRAGMA table_info(memory_spaces)").all() as Array<{ name: string }>).map(
       (c) => c.name,
     );
-    expect(columns).toEqual(expect.arrayContaining(["title_from", "description", "description_from", "described_at"]));
+    expect(columns).toEqual(
+      expect.arrayContaining(["title_from", "provider_title", "description", "description_from", "described_at"]),
+    );
     db.close();
   });
 });

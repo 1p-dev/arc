@@ -4,6 +4,7 @@
  * `player-one-db/memory-spaces-schema.ts`. A row is read back through `spaceOf`,
  * which leaves out a row it cannot read rather than guessing at it. What counts
  * as a memory space, and the list every consumer reads, is `registry.ts`'s.
+ * It stays one file past its size because it is the one owner of one table.
  */
 
 import { randomUUID } from "node:crypto";
@@ -31,6 +32,10 @@ export type StoredMemorySpace = {
   spaceId: string;
   /** What a connected space is called here; the instance's own take theirs from their files. */
   title: string | null;
+  /** Where that title came from: its provider, or a local title set here (`space-title.ts`). */
+  titleFrom: TitleSource | null;
+  /** The provider's own title as last said, which clearing a local title goes back to. */
+  providerTitle: string | null;
   /** The memory account a connected space came from. */
   account: string | null;
   /** What that account held on it when it was connected. */
@@ -63,7 +68,6 @@ export type TitleSource = "provider" | "local";
 export type StoredDescription = {
   description: string;
   from: DescriptionSource;
-  titleFrom: TitleSource | null;
   /** When it was read, in ms. */
   at: number;
 };
@@ -80,6 +84,7 @@ type Row = {
   index_source: string | null;
   index_made: string | null;
   title_from?: string | null;
+  provider_title?: string | null;
   description?: string | null;
   description_from?: string | null;
   described_at?: number | null;
@@ -107,7 +112,6 @@ function describedOf(row: Row): StoredDescription | undefined {
   return {
     description: row.description,
     from: from as DescriptionSource,
-    titleFrom: row.title_from === "provider" || row.title_from === "local" ? row.title_from : null,
     at: typeof row.described_at === "number" ? row.described_at : 0,
   };
 }
@@ -140,6 +144,8 @@ function spaceOf(row: Row): StoredMemorySpace | null {
     provider: row.provider,
     spaceId: row.space_id,
     title: row.title,
+    titleFrom: row.title_from === "provider" || row.title_from === "local" ? row.title_from : null,
+    providerTitle: row.provider_title ?? null,
     account: row.account,
     ...(held ? { held } : {}),
     ...(row.yes === "migrated" ? { yes: "migrated" as const } : {}),
@@ -223,8 +229,10 @@ export type ConnectedMemorySpaceWrite = {
  * Records a connected space, or brings the one already held for this provider
  * and space id up to date: what is held now, its title, its account and its
  * index record, and the index record the instance made for it when this write
- * made it. A yes the row already has stays, and so does a row's repository
- * when the call names none (its listing gave no facts that read): a
+ * made it. The title written is the one listed for the space, its
+ * provider's: a local title set here stays shown over it. A yes the row
+ * already has stays, and so does a row's repository when the call names none
+ * (its listing gave no facts that read): a
  * repository space is never turned back into a plain connected one. A
  * connected row whose project is now listed as a repository becomes a
  * repository space, since its facts were only unread before. Says whether this call made
@@ -243,12 +251,14 @@ export function saveConnectedMemorySpace(
   if (existing) {
     db.prepare(
       `UPDATE memory_spaces
-          SET title = ?, account = ?, held_json = CASE WHEN ? THEN ? ELSE held_json END, yes = COALESCE(?, yes),
+          SET title = CASE WHEN COALESCE(title_from, '') = 'local' THEN title ELSE ? END, provider_title = ?,
+              account = ?, held_json = CASE WHEN ? THEN ? ELSE held_json END, yes = COALESCE(?, yes),
               index_source = ?, index_made = COALESCE(?, index_made),
               repository_json = COALESCE(?, repository_json),
               kind = CASE WHEN ? IS NOT NULL THEN 'repository' ELSE kind END, updated_at = ?
         WHERE id = ?`,
     ).run(
+      space.title,
       space.title,
       space.account,
       space.held === undefined ? 0 : 1,
@@ -266,14 +276,15 @@ export function saveConnectedMemorySpace(
   const id = randomUUID();
   db.prepare(
     `INSERT INTO memory_spaces
-       (id, kind, provider, space_id, title, account, held_json, yes, index_source, index_made, repository_json,
-        created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, kind, provider, space_id, title, provider_title, account, held_json, yes, index_source, index_made,
+        repository_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     repository ? "repository" : "connected",
     space.provider,
     spaceId,
+    space.title,
     space.title,
     space.account,
     held,
@@ -292,13 +303,15 @@ export function putBackStoredMemorySpace(row: StoredMemorySpace): void {
   getPlayerOneDb()
     .prepare(
       `UPDATE memory_spaces
-          SET kind = ?, title = ?, account = ?, held_json = ?, yes = ?, index_source = ?, index_made = ?,
-              repository_json = ?, updated_at = ?
+          SET kind = ?, title = ?, title_from = ?, provider_title = ?, account = ?, held_json = ?, yes = ?,
+              index_source = ?, index_made = ?, repository_json = ?, updated_at = ?
         WHERE id = ?`,
     )
     .run(
       row.kind,
       row.title,
+      row.titleFrom,
+      row.providerTitle,
       row.account,
       row.held ? JSON.stringify(row.held) : null,
       row.yes ?? null,
@@ -334,9 +347,10 @@ export type DescriptionWrite = {
 };
 
 /**
- * Records what a space is called and holds, as just read. A title the
- * operator set here (`title_from = 'local'`) stays: the provider's is the
- * default, never an override of the operator's. Safe to repeat.
+ * Records what a space is called and holds, as just read. A title set here
+ * (`title_from = 'local'`) stays shown: the provider's is the default, never
+ * an override of a local one, and is kept as `provider_title` for when the
+ * local one is cleared. Safe to repeat.
  */
 export function setStoredMemorySpaceDescription(id: string, write: DescriptionWrite, now = Date.now()): void {
   getPlayerOneDb()
@@ -344,8 +358,39 @@ export function setStoredMemorySpaceDescription(id: string, write: DescriptionWr
       `UPDATE memory_spaces
           SET title = CASE WHEN ? IS NOT NULL AND COALESCE(title_from, '') <> 'local' THEN ? ELSE title END,
               title_from = CASE WHEN ? IS NOT NULL AND COALESCE(title_from, '') <> 'local' THEN 'provider' ELSE title_from END,
+              provider_title = COALESCE(?, provider_title),
               description = ?, description_from = ?, described_at = ?
         WHERE id = ?`,
     )
-    .run(write.title, write.title, write.title, write.description, write.from, now, id);
+    .run(write.title, write.title, write.title, write.title, write.description, write.from, now, id);
+}
+
+/**
+ * Sets the local title shown for a space connected from an account, or clears
+ * it (null) to show its provider's own again. Setting one first keeps the
+ * title shown so far as the provider's when no listing has recorded it yet (a
+ * row older than `provider_title`). Safe to repeat. True when a row was there.
+ */
+export function setStoredMemorySpaceLocalTitle(id: string, title: string | null, now = Date.now()): boolean {
+  const db = getPlayerOneDb();
+  const result =
+    title === null
+      ? db
+          .prepare(
+            `UPDATE memory_spaces
+                SET title = COALESCE(provider_title, title),
+                    title_from = CASE WHEN provider_title IS NULL THEN NULL ELSE 'provider' END, updated_at = ?
+              WHERE id = ?`,
+          )
+          .run(now, id)
+      : db
+          .prepare(
+            `UPDATE memory_spaces
+                SET provider_title = COALESCE(provider_title,
+                      CASE WHEN COALESCE(title_from, '') <> 'local' THEN title END),
+                    title = ?, title_from = 'local', updated_at = ?
+              WHERE id = ?`,
+          )
+          .run(title, now, id);
+  return Number(result.changes ?? 0) > 0;
 }

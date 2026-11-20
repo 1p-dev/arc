@@ -64,6 +64,10 @@ export type ConnectedMemoryView = MemoryAccountFacts & {
    *  when it has none here, the name searches show its source by (`foldSourceRef`). */
   ref: string;
   name: string;
+  /** `local` when its name is a title set on this instance over its provider's (`space-title.ts`). */
+  titleFrom?: "local";
+  /** Its provider's own title, while a local one is shown. */
+  providerTitle?: string;
   /** What it holds, as every output describes it, and where that came from (`describe.ts`). */
   description: string;
   descriptionFrom: MemorySpaceCard["descriptionFrom"];
@@ -137,6 +141,8 @@ function viewOf(
     sourceId: space.indexSource,
     ref: card.ref ?? (source ? foldSourceRef(source, registered) : space.indexSource),
     name: card.title,
+    ...(card.titleFrom ? { titleFrom: card.titleFrom } : {}),
+    ...(card.providerTitle ? { providerTitle: card.providerTitle } : {}),
     description: card.description,
     descriptionFrom: card.descriptionFrom,
     space: space.spaceId,

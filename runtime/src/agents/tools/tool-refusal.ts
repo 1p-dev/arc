@@ -171,8 +171,11 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "member_target_invalid",
   "member_level_invalid",
   "memory_space_required",
-  // A connect naming a space its provider does not answer to for the account; the sentence names the listing.
+  // A connect naming a space its provider does not answer to for the account, or a rename naming no memory space
+  // here; the sentence names the listing.
   "memory_space_not_found",
+  // A rename of a memory kept to be connected again: the sentence names the connect that makes it live.
+  "memory_connect_again",
   "projects_required",
   "copy_not_found",
   "unknown_tool",

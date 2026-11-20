@@ -264,3 +264,84 @@ describe("a space's members through Fold", () => {
     });
   });
 });
+
+describe("renaming a memory space (Frank, 2026-11-20)", () => {
+  const renamed = { space: { id: "registry-1", kind: "connected", title: "Launch lessons" }, cleared: false };
+
+  it("sets a local title through the method the Memories page's rename calls", async () => {
+    mocks.request.mockResolvedValueOnce(renamed);
+    const result = await run({ action: "update", source: "registry-1", title: "Launch lessons" });
+
+    expect(mocks.request.mock.calls).toEqual([
+      ["memory_spaces.set_title", { space: "registry-1", title: "Launch lessons", actor: "main" }],
+    ]);
+    expect(result).toMatchObject({ status: "ok", space: { title: "Launch lessons" } });
+    expect(String((result as { note?: unknown }).note)).toContain("description stays its provider's");
+  });
+
+  it("clears it with null, for one of the instance's own by its slug too", async () => {
+    mocks.request.mockResolvedValueOnce({ space: { id: "m-1", kind: "instance", title: "team-notes" }, cleared: true });
+    const result = await run({ action: "update", source: "team-notes", title: null });
+
+    expect(mocks.request).toHaveBeenCalledWith("memory_spaces.set_title", {
+      space: "team-notes",
+      title: null,
+      actor: "main",
+    });
+    expect(String((result as { note?: unknown }).note)).toContain("slug again");
+  });
+
+  it("changes the places first and renames after, in one update", async () => {
+    mocks.request.mockResolvedValueOnce({ memory: { id: "registry-1" } }).mockResolvedValueOnce(renamed);
+    await run({ action: "update", source: "registry-1", projects: ["p-1"], title: "Launch lessons" });
+
+    expect(mocks.request.mock.calls.map(([method]) => method)).toEqual([
+      "memory_accounts.update_connection",
+      "memory_spaces.set_title",
+    ]);
+  });
+
+  it("names a connected memory by a title given on connect", async () => {
+    mocks.request.mockResolvedValueOnce({ memory: { id: "registry-1" } }).mockResolvedValueOnce(renamed);
+    await run({
+      action: "connect",
+      account: "fold-cloud:1",
+      space: "team-notes",
+      projects: ["p-1"],
+      title: "Launch lessons",
+    });
+
+    expect(mocks.request.mock.calls[0]?.[1]).not.toHaveProperty("title");
+    expect(mocks.request.mock.calls[1]).toEqual([
+      "memory_spaces.set_title",
+      { space: "registry-1", title: "Launch lessons", actor: "main" },
+    ]);
+  });
+
+  it("hands back the method's refusal with its code and step", async () => {
+    mocks.request.mockRejectedValueOnce(
+      Object.assign(new Error('No memory space here is named "x", so nothing was renamed. List them with ...'), {
+        gatewayCode: "memory_space_not_found",
+      }),
+    );
+    expect(await run({ action: "update", source: "x", title: "Y" })).toMatchObject({
+      status: "error",
+      error: "memory_space_not_found",
+      message: expect.stringContaining("nothing was renamed"),
+    });
+  });
+
+  it("is main's and the owner's only: a sandboxed agent is refused with the step, and nothing is asked", async () => {
+    const { TOOLS_PROVISIONING } = await import("./policy/agent-tool-groups.js");
+    expect(TOOLS_PROVISIONING).toContain("memory_accounts");
+    expect(tool().ownerOnly).toBe(true);
+
+    mocks.jailed = true;
+    expect(await run({ action: "update", source: "registry-1", title: "Launch lessons" })).toMatchObject({
+      status: "error",
+      error: "sandboxed_agent",
+      message: expect.stringContaining("Ask the operator's main agent"),
+    });
+    expect(mocks.request).not.toHaveBeenCalled();
+  });
+});

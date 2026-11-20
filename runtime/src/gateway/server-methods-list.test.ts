@@ -290,7 +290,6 @@ const ADVERTISED = [
   "memory_systems.register",
   "memory_systems.scan",
   "memory_systems.set_fold_project",
-  "memory_systems.set_title",
   "memory_systems.settings_get",
   "memory_systems.settings_set",
   "memory_systems.sleep_trigger",
@@ -299,6 +298,8 @@ const ADVERTISED = [
   "memory_systems.update_access",
   // Every memory space, or one by its ref, for the MCP server's memory_spaces.
   "memory_spaces.list",
+  // Renames a memory space of any kind (Frank, 2026-11-20).
+  "memory_spaces.set_title",
   "node.rename",
   "observe.enabled",
   "observe.session.get",
