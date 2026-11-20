@@ -28,6 +28,25 @@ vi.mock("../../projects/store.js", async (importOriginal) => ({
   getProject: () => undefined,
 }));
 
+// The chat's project workspace and the asker's jail, as the real seam reads them.
+const chat = vi.hoisted(() => ({ projectWorkspaceId: null as string | null, jailed: {} as Record<string, boolean> }));
+vi.mock("../session-project-workspace.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../session-project-workspace.js")>()),
+  // Its folder is one the asker's own lookup does not know: the match is by id alone.
+  resolveSessionProjectWorkspace: () =>
+    chat.projectWorkspaceId
+      ? { workspaceDir: "/tmp/project-folder", workspaceId: chat.projectWorkspaceId, workspaceName: "Testing" }
+      : null,
+}));
+vi.mock("../policy/local-resource-principal.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../policy/local-resource-principal.js")>();
+  return {
+    ...original,
+    isAgentJailed: (agentId: string | null | undefined) =>
+      agentId && agentId in chat.jailed ? chat.jailed[agentId] : original.isAgentJailed(agentId),
+  };
+});
+
 import type { FlowWebhookWorkspaceLookup } from "./oc-vault-tool.flow-webhook.js";
 import { createOcVaultTool } from "./oc-vault-tool.js";
 
@@ -46,12 +65,18 @@ const principalId = `flow-webhook:${workspaceId}:gh-pr-events:github-pr`;
 const config = { agents: { list: [{ id: "main", default: true }, { id: "worker-a" }] } };
 const notifications: Array<{ question: string }> = [];
 
+const agentOwnWorkspaceId = "8f0c2d4e-3333-4a2b-9c3d-000000000003";
+const workspacesByDir: Record<string, string> = {
+  "/tmp/workspace": workspaceId,
+  "/tmp/other-workspace": otherWorkspaceId,
+  "/tmp/agent-own": agentOwnWorkspaceId,
+};
 const lookup: FlowWebhookWorkspaceLookup = async (workspaceDir) =>
-  workspaceDir === "/tmp/workspace" ? { workspaceId, projectId } : null;
+  workspacesByDir[workspaceDir] ? { workspaceId: workspacesByDir[workspaceDir], projectId } : null;
 
-function toolFor(agentId: string) {
+function toolFor(agentId: string, workspaceDir = "/tmp/workspace") {
   const tool = createOcVaultTool(
-    { agentId, sessionKey: `agent:${agentId}:main`, workspaceDir: "/tmp/workspace", projectId, config },
+    { agentId, sessionKey: `agent:${agentId}:main`, workspaceDir, projectId, config },
     {
       resolveProjectId: (value) => (value === projectId ? projectId : undefined),
       lookupFlowWebhookWorkspace: lookup,
@@ -118,6 +143,8 @@ describe("oc_vault access_request for a flow's webhook", () => {
 
   beforeEach(async () => {
     notifications.length = 0;
+    chat.projectWorkspaceId = null;
+    chat.jailed = {};
     root = fs.mkdtempSync(path.join(os.tmpdir(), "oc-vault-flow-webhook-"));
     store = new VaultStore({
       dbPath: path.join(root, "vault.db"),
@@ -215,6 +242,54 @@ describe("oc_vault access_request for a flow's webhook", () => {
     );
     expect(answer).toMatchObject({ ok: false, reason: "flow_webhook_outside_workspace" });
     expect(store.listAccessRequests({ itemId })).toEqual([]);
+  });
+
+  it("in a project chat, asks for the webhook of a flow in the project's workspace, where the agent's flows land", async () => {
+    // host.example.com, 20 Nov: main built gh-pr-events in the Testing project's workspace,
+    // and its ask was refused because main's own workspace is another one.
+    chat.projectWorkspaceId = workspaceId;
+    chat.jailed = { main: false };
+    const answer = await call(toolFor("main", "/tmp/agent-own"), ask());
+    expect(answer).toMatchObject({
+      ok: true,
+      status: "pending_operator_approval",
+      request: { target: { principalType: "integration", principalId, projectId }, actions: ["use"] },
+    });
+    await service.decideAccessRequest(operator, (answer.request as { id: string }).id, { decision: "approve" });
+    await expect(deliver()).resolves.toEqual({ ok: true });
+  });
+
+  it("lets an agent other than main ask from a project chat too", async () => {
+    // main skips the Vault's own-project check; an ordinary agent does not.
+    chat.projectWorkspaceId = workspaceId;
+    chat.jailed = { "worker-a": false };
+    const answer = await call(toolFor("worker-a", "/tmp/agent-own"), ask());
+    expect(answer).toMatchObject({
+      ok: true,
+      status: "pending_operator_approval",
+      request: { target: { principalType: "integration", principalId, projectId }, actions: ["use"] },
+    });
+  });
+
+  it("refuses a jailed agent the project's workspace, since it cannot write a flow there", async () => {
+    chat.projectWorkspaceId = workspaceId;
+    chat.jailed = { main: true };
+    const answer = await call(toolFor("main", "/tmp/agent-own"), ask());
+    expect(answer).toMatchObject({ ok: false, reason: "flow_webhook_outside_workspace" });
+    expect(store.listAccessRequests({ itemId })).toEqual([]);
+  });
+
+  it("reaches only the chat's own project workspace, never another workspace", async () => {
+    chat.projectWorkspaceId = workspaceId;
+    chat.jailed = { main: false };
+    holder.subscriptions = [subscription(otherWorkspaceId)];
+    const answer = await call(
+      toolFor("main", "/tmp/agent-own"),
+      ask({ principalId: `flow-webhook:${otherWorkspaceId}:gh-pr-events:github-pr` }),
+    );
+    expect(answer).toMatchObject({ ok: false, reason: "flow_webhook_outside_workspace" });
+    expect(store.listAccessRequests({ itemId })).toEqual([]);
+    expect(notifications).toEqual([]);
   });
 
   it("refuses any item but the one the trigger signs with", async () => {

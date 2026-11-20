@@ -211,6 +211,8 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/dynamic/tool-create.ts",
   "agents/tools/flowdown/flowdown-lint.ts",
   "agents/tools/memory-accounts.ts",
+  // A flow webhook's Vault ask: a jailed agent gets no project workspace (2026-11-20).
+  "agents/tools/oc-vault-tool.flow-webhook.ts",
   "agents/tools/onboarding-complete.ts",
   "agents/tools/operator-notes.ts",
   "agents/tools/operator/notify.ts",
