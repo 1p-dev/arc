@@ -33,6 +33,7 @@ import { INSTANCE_SPACE_PROVIDER_ID } from "../memory-providers/space-providers.
 import type { MemoryProviderId } from "../memory-providers/types.js";
 import { recordInstanceMemorySpaceLevel } from "./level.js";
 import {
+  findStoredMemorySpaceByIndexSource,
   isAccountMemorySpaceKind,
   listStoredMemorySpaces,
   type StoredDescription,
@@ -229,12 +230,21 @@ export function resolveMemorySpace(
   );
 }
 
-/** The connected space whose provider keeps its index in this Fold source, if any. */
-export function connectedSpaceOfSource(
-  sourceId: string,
-  spaces: readonly ConnectedMemorySpace[] = listConnectedMemorySpaces(),
-): ConnectedMemorySpace | null {
-  return spaces.find((space) => space.indexSource === sourceId) ?? null;
+/**
+ * The connected space, live or waiting to be connected again, whose provider
+ * keeps its index in this Fold source: that source is the memory's, never a
+ * plain one, for Fold Sources access and for "a space is connected once".
+ */
+export function connectedRowOfSource(sourceId: string): StoredMemorySpace | null {
+  const row = findStoredMemorySpaceByIndexSource(sourceId);
+  return row && isAccountMemorySpaceKind(row.kind) ? row : null;
+}
+
+/** Every Fold source that is a connected space's index record, live or waiting to be connected again. */
+export function connectedIndexSourceIds(stored: readonly StoredMemorySpace[] = listStoredMemorySpaces()): Set<string> {
+  return new Set(
+    stored.flatMap((space) => (isAccountMemorySpaceKind(space.kind) && space.indexSource ? [space.indexSource] : [])),
+  );
 }
 
 /** The registry id of one of the instance's own spaces, by its slug. */

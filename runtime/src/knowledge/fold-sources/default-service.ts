@@ -1,4 +1,4 @@
-import { connectedSpaceOfSource } from "../../memory-space-registry/registry.js";
+import { connectedIndexSourceIds, connectedRowOfSource } from "../../memory-space-registry/registry.js";
 import {
   createFoldSourcesService,
   type FoldSourcesService,
@@ -9,9 +9,15 @@ import { optionalFoldSourceCredentialRef } from "./types.js";
 
 let singleton: Promise<FoldSourcesService> | undefined;
 
+/**
+ * The sources that belong to a resource and are changed through it: a Memory
+ * Space's or Workspace's index, and every connected memory's index record,
+ * live or waiting to be connected again. One waiting is still the memory's,
+ * never a plain source an agent or a page could change or take.
+ */
 async function resourceDerivedSourceIds(): Promise<ReadonlySet<string>> {
   const { getContextSourceResourceSourceIds } = await import("../../context-sources/service.js");
-  return getContextSourceResourceSourceIds();
+  return new Set([...getContextSourceResourceSourceIds(), ...connectedIndexSourceIds()]);
 }
 
 function toRecord(source: {
@@ -27,9 +33,10 @@ function toRecord(source: {
     throw new Error(`manual_fold_source_identity_missing:${source.id}`);
   }
   const credentialRef = optionalFoldSourceCredentialRef(source.config.credentialRef);
-  // The one registry says which sources are a connected memory's index record.
-  const connected = connectedSpaceOfSource(source.id);
-  const memory = connected ? { space: connected.id, account: connected.account } : null;
+  // The one registry says which sources are a connected memory's index record,
+  // whether the memory is live or waits to be connected again.
+  const connected = connectedRowOfSource(source.id);
+  const memory = connected ? { space: connected.id, account: connected.account ?? "" } : null;
   return {
     id: source.id,
     displayName: source.name,

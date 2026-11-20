@@ -377,7 +377,11 @@ async function runStep(
       const dumpPath = resolveUnderRoot(roots.state, step.from);
       assertNoSymlinkBelow(roots.state, dumpPath);
       const db = await database(step.database);
-      await insertRowDump(db, journal.importId, index, step.table, dumpPath);
+      // An owner that admits rows one by one reads the instance's own spaces from orchestration.db too.
+      const orchestration = Object.hasOwn(RESTORED_ROW_ADMISSION, step.table)
+        ? await database("orchestration.db")
+        : null;
+      await insertRowDump(db, journal.importId, index, step.table, dumpPath, { orchestration });
       return;
     }
     case "clearMigrationMarkers": {
@@ -442,17 +446,23 @@ export function toSqlValue(value: unknown): string | number | bigint | null | Ui
   return JSON.stringify(value);
 }
 
+/** The other database a row's owner may read while it admits a row. */
+export type RowAdmissionContext = { orchestration?: DatabaseSync | null };
+
 /**
  * The tables whose dumped rows their owner admits one by one before the
  * restore writes them, each answering the row to write or null to leave it
- * out. The registry of memory spaces takes only connected rows, and never an
- * index the target did not make or a source it cannot prove
+ * out. The registry of memory spaces takes only connected rows that name none
+ * of the instance's own spaces, never live and never with an index made here
  * (`memory-space-registry/restore.ts`).
  */
 const RESTORED_ROW_ADMISSION: Readonly<
-  Record<string, (db: DatabaseSync, row: Record<string, unknown>) => Record<string, unknown> | null>
+  Record<
+    string,
+    (db: DatabaseSync, row: Record<string, unknown>, context: RowAdmissionContext) => Record<string, unknown> | null
+  >
 > = {
-  [MEMORY_SPACES_TABLE]: admitRestoredMemorySpaceRow,
+  [MEMORY_SPACES_TABLE]: (db, row, context) => admitRestoredMemorySpaceRow(db, row, context.orchestration),
 };
 
 /**
@@ -470,6 +480,7 @@ export async function insertRowDump(
   stepIndex: number,
   table: string,
   dumpPath: string,
+  context: RowAdmissionContext = {},
 ): Promise<{ inserted: number; skipped: boolean }> {
   db.exec(
     `CREATE TABLE IF NOT EXISTS ${RESTORE_PROGRESS_TABLE} (
@@ -512,7 +523,7 @@ export async function insertRowDump(
       const parsed = JSON.parse(line) as Record<string, unknown>;
       // A table whose rows an owner reads as hostile before any is written.
       const admit = RESTORED_ROW_ADMISSION[table];
-      const row = admit ? admit(db, parsed) : parsed;
+      const row = admit ? admit(db, parsed, context) : parsed;
       if (!row) {
         continue;
       }

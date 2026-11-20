@@ -39,7 +39,11 @@ export type StoredMemorySpace = {
   yes?: "migrated";
   /** The Fold source that is its provider's own index record, for a connected space. */
   indexSource: string | null;
-  /** The index the instance itself created for it, by id. Only that one is ever deleted from here. */
+  /**
+   * The index the instance itself created for it, by id: for one of the
+   * instance's own, its Fold project; for a connected space, the Fold source
+   * its connect made as the index record. Only that one is ever deleted from here.
+   */
   indexMade: string | null;
   /** What it holds and what it is called, as last read (`describe.ts`); absent when never described. */
   described?: StoredDescription;
@@ -205,20 +209,24 @@ export type ConnectedMemorySpaceWrite = {
   spaceId: string;
   title: string;
   account: string;
-  held?: SpaceHeld;
+  /** What is held now; null says nothing is known now. Absent keeps what the row has. */
+  held?: SpaceHeld | null;
   yes?: "migrated";
   indexSource: string;
   /** The git repository it indexes: the row is a repository space. */
   repository?: RepositoryFacts;
+  /** The index record the instance made for this space, when this write is the one that made it. Absent keeps the row's. */
+  indexMade?: string;
 };
 
 /**
  * Records a connected space, or brings the one already held for this provider
  * and space id up to date: what is held now, its title, its account and its
- * index record. A yes the row already has stays, and so does a row's
- * repository when the call does not know it (its account's listing did not
- * answer): a repository space is never turned back into a plain connected one.
- * A connected row whose project is now listed as a repository becomes a
+ * index record, and the index record the instance made for it when this write
+ * made it. A yes the row already has stays, and so does a row's repository
+ * when the call names none (its listing gave no facts that read): a
+ * repository space is never turned back into a plain connected one. A
+ * connected row whose project is now listed as a repository becomes a
  * repository space, since its facts were only unread before. Says whether this call made
  * the row, so a connect that is refused after it takes away only what it made,
  * and `before` is the row as it was, for one it changed (`putBackStoredMemorySpace`).
@@ -235,16 +243,19 @@ export function saveConnectedMemorySpace(
   if (existing) {
     db.prepare(
       `UPDATE memory_spaces
-          SET title = ?, account = ?, held_json = COALESCE(?, held_json), yes = COALESCE(?, yes),
-              index_source = ?, repository_json = COALESCE(?, repository_json),
+          SET title = ?, account = ?, held_json = CASE WHEN ? THEN ? ELSE held_json END, yes = COALESCE(?, yes),
+              index_source = ?, index_made = COALESCE(?, index_made),
+              repository_json = COALESCE(?, repository_json),
               kind = CASE WHEN ? IS NOT NULL THEN 'repository' ELSE kind END, updated_at = ?
         WHERE id = ?`,
     ).run(
       space.title,
       space.account,
+      space.held === undefined ? 0 : 1,
       held,
       space.yes ?? null,
       space.indexSource,
+      space.indexMade ?? null,
       repository,
       repository,
       now,
@@ -255,8 +266,9 @@ export function saveConnectedMemorySpace(
   const id = randomUUID();
   db.prepare(
     `INSERT INTO memory_spaces
-       (id, kind, provider, space_id, title, account, held_json, yes, index_source, repository_json, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, kind, provider, space_id, title, account, held_json, yes, index_source, index_made, repository_json,
+        created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     repository ? "repository" : "connected",
@@ -267,6 +279,7 @@ export function saveConnectedMemorySpace(
     held,
     space.yes ?? null,
     space.indexSource,
+    space.indexMade ?? null,
     repository,
     now,
     now,
@@ -279,8 +292,8 @@ export function putBackStoredMemorySpace(row: StoredMemorySpace): void {
   getPlayerOneDb()
     .prepare(
       `UPDATE memory_spaces
-          SET kind = ?, title = ?, account = ?, held_json = ?, yes = ?, index_source = ?, repository_json = ?,
-              updated_at = ?
+          SET kind = ?, title = ?, account = ?, held_json = ?, yes = ?, index_source = ?, index_made = ?,
+              repository_json = ?, updated_at = ?
         WHERE id = ?`,
     )
     .run(
@@ -290,6 +303,7 @@ export function putBackStoredMemorySpace(row: StoredMemorySpace): void {
       row.held ? JSON.stringify(row.held) : null,
       row.yes ?? null,
       row.indexSource,
+      row.indexMade,
       row.repository ? JSON.stringify(row.repository) : null,
       row.updatedAt,
       row.id,

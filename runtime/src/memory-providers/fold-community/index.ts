@@ -13,6 +13,7 @@ import { createFoldBackend } from "./backend.js";
 import { foldCommunityCopyOut } from "./copy-out.js";
 import { FOLD_COMMUNITY_ID, FOLD_COMMUNITY_SOURCE_BACKEND, foldCommunityDeclares } from "./declares.js";
 import { foldCommunityDescribe } from "./describe.js";
+import { identifyFoldCommunityProject } from "./identify.js";
 import { foldCommunitySpaces } from "./spaces.js";
 
 /** This instance's Memory Spaces, as a memory system in `save_memory`'s answer.
@@ -65,7 +66,8 @@ export const foldCommunityProvider: SpaceProvider & AddableProvider = {
     keyHint: "Give the server's API key.",
     accountName: (host) => `Fold Community at ${host}`,
   },
-  spaces: foldCommunitySpaces,
+  // A project is named by its id or its slug, so a connect asks the server which project a name is.
+  spaces: { ...foldCommunitySpaces, identify: identifyFoldCommunityProject },
   describe: foldCommunityDescribe,
   copyOut: foldCommunityCopyOut,
   // Rows written before Fold had a second backend carry none, and are Fold Community's.

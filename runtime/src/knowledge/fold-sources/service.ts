@@ -12,6 +12,7 @@ import {
   type FoldSourceBackend,
 } from "./fold-space.js";
 import {
+  FOLD_PROJECT_UUID_RE,
   FoldSourcesError,
   optionalFoldSourceCredentialRef,
   rejectLegacyFoldSourceCredentialInput,
@@ -43,7 +44,8 @@ export type ManualFoldSourceRecord = {
   /** A Fold Space's control address. */
   controlUrl?: string;
   /** Set when the source is the index record of a memory connected from a memory
-   *  account: that space's registry id and the account. */
+   *  account, live or waiting to be connected again: that space's registry id
+   *  and the account (empty when the account is gone). */
   memory?: { space: string; account: string };
   custom: boolean;
   updatedAt: string;
@@ -139,7 +141,6 @@ export type FoldSourcesService = {
 
 const DEFAULT_PAGE_SIZE = 30;
 const MAX_PAGE_SIZE = 100;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function cleanName(value: unknown): string {
   const name = typeof value === "string" ? value.trim() : "";
@@ -185,7 +186,7 @@ const SLUG_RE = /^[a-z0-9][a-z0-9._-]{0,199}$/i;
 
 function cleanProjectRef(value: unknown): FoldProjectRef {
   const raw = typeof value === "string" ? value.trim() : "";
-  if (UUID_RE.test(raw)) {
+  if (FOLD_PROJECT_UUID_RE.test(raw)) {
     // Fold's ids are lower-case, and the store, the registry and every
     // "connected once" check compare them so: a typed upper-case id is the same project.
     return { id: raw.toLowerCase() };
@@ -402,13 +403,14 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
   }
 
   /** A Memory Space's or Workspace's own index is changed through that resource.
-   *  A connected memory's index record is the memory accounts' own to change,
-   *  and only theirs, for that memory's account (`connectingMemoryOf`). */
+   *  A connected memory's index record, live or waiting to be connected again,
+   *  is the memory accounts' own to change, and only for the record that call
+   *  names (`memoryIndexRecord`). */
   async function requireStandaloneSource(
     source: ManualFoldSourceRecord,
     context?: FoldSourcesCallContext,
   ): Promise<void> {
-    if (source.memory && context?.connectingMemoryOf === source.memory.account) {
+    if (source.memory && context?.connectingMemoryOf && context.memoryIndexRecord === source.id) {
       return;
     }
     if (await deps.isResourceDerivedSource(source.id)) {
@@ -417,6 +419,29 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
         "This Fold project belongs to a Memory Space or Workspace. Manage it through that resource instead.",
       );
     }
+  }
+
+  /**
+   * A connect from a memory account takes no source over: the only one it may
+   * write again is its memory's own index record, and only while no project
+   * links it as a source of its own. Anything else at the space (a plain
+   * source somebody added, the instance's own catalogue row, a record that
+   * gained project links while it waited) refuses the connect with what it is
+   * and the step that clears it.
+   */
+  async function requireNotTakenOver(existing: ManualFoldSourceRecord, context: FoldSourcesCallContext): Promise<void> {
+    const ownRecord = existing.id === context.memoryIndexRecord;
+    if (ownRecord && (await deps.listSourceProjectIds(existing.id)).length === 0) {
+      return;
+    }
+    const step = existing.custom
+      ? `remove it first, from its projects' Fold sources or with fold_sources action=delete id=${existing.id} confirm=${existing.id}, then connect the space again`
+      : "it is this instance's own Fold project, which stays: link it to the projects that need it with context_connections instead";
+    throw new FoldSourcesError(
+      "memory_space_already_connected",
+      `That space is already reached here by the Fold source ${existing.displayName} (${existing.id})${ownRecord ? ", which projects now search as a source of their own" : ""}, so the connect took nothing over and changed nothing. A space is connected once: ${step}.`,
+      { sourceId: existing.id },
+    );
   }
 
   /** A plain source is never a second way to a space a memory account holds. */
@@ -577,6 +602,10 @@ export function createFoldSourcesService(deps: FoldSourcesServiceDependencies): 
     const incomingCredentialRef = mutationCredentialRef(input);
     await requireSpaceNotHeld(backend, foldProjectId, context);
     const existing = await deps.findSourceByIdentity(endpointUrl, foldProjectId);
+    if (existing && context.connectingMemoryOf) {
+      // Asked again here, by the id the provider gives the space, before anything is written.
+      await requireNotTakenOver(existing, context);
+    }
     const id = existing?.id ?? `${LEGACY_MANUAL_FOLD_ID_PREFIX}${randomUUID()}`;
     if (existing && (existing.backend ?? "fold") !== backend) {
       throw new FoldSourcesError(

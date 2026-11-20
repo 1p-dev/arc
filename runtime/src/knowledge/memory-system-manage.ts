@@ -884,6 +884,10 @@ export function createFoldRelocateTool() {
       } catch (e: any) {
         const msg = e?.message ?? String(e);
         // Map known throw reasons to stable codes so the skill can branch.
+        const refused = /^(fold_relocate_claimed|fold_relocate_not_made_here): (.*)$/s.exec(msg);
+        if (refused) {
+          return err(refused[1], refused[2]);
+        }
         const code = /fold_not_configured/.test(msg)
           ? "fold_not_configured"
           : /memory_system_not_found/.test(msg)

@@ -570,6 +570,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "the registry brought level with the instance's own Memory Spaces: one BEGIN IMMEDIATE recording missing rows and rewriting links that still name a space by its slug, at boot, after a backup import, and for one space as it is registered. Idempotent; a level with nothing to do writes nothing but INSERT OR IGNORE.",
   },
+  "memory-space-registry/restore.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "a full restore's boot step admitting the registry's dumped rows: for a row it leaves out whose id names nothing here, it deletes the project links, every-project link and knowledge settings the import wrote for it, inside insertRowDump's own BEGIN IMMEDIATE (backup/boot-restore.ts), before any handler or run exists.",
+  },
   "memory-providers/accounts/store.ts": {
     store: "1p.db",
     route: "slot",

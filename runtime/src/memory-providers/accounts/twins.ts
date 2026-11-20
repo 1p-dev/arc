@@ -13,11 +13,7 @@ import { listSources, sourceFoldProjectId, type ContextSource } from "../../cont
 import { withTimeout } from "../../infra/timeout.js";
 import { FoldSourcesError } from "../../knowledge/fold-sources/types.js";
 import { memorySpaceRef } from "../../memory-space-registry/ref.js";
-import {
-  connectedSpaceOfSource,
-  listConnectedMemorySpaces,
-  type ConnectedMemorySpace,
-} from "../../memory-space-registry/registry.js";
+import { connectedRowOfSource } from "../../memory-space-registry/registry.js";
 import { foldSourceRef } from "../../search/sources/refs.js";
 import { addableProvider, providerFor } from "../registry.js";
 import type { MemoryProviderId } from "../types.js";
@@ -32,25 +28,27 @@ export type SpaceTwin = {
   ref: string;
   /** Added by hand or by an agent, rather than found on an endpoint this instance runs. */
   manual: boolean;
-  /** The memory account it was connected from, when it is a connected memory. */
+  /** The memory account it was connected from, when it is a connected memory and that account is here. */
   account?: { id: string; name: string };
+  /** The connected memory whose index record it is, by registry id; `waiting` while it waits to be connected again. */
+  memory?: { id: string; waiting: boolean };
 };
 
-function twinOf(
-  source: ContextSource,
-  registered: readonly ContextSource[],
-  connected: readonly ConnectedMemorySpace[],
-): SpaceTwin {
-  // A source that is a connected memory's index record is that memory, from its account.
-  const space = connectedSpaceOfSource(source.id, connected);
-  const account = space ? readStoredMemoryAccount(space.account) : null;
+function twinOf(source: ContextSource, registered: readonly ContextSource[]): SpaceTwin {
+  // A source that is a connected memory's index record is that memory, from
+  // its account, live or waiting to be connected again: never a plain source.
+  const row = connectedRowOfSource(source.id);
+  const account = row?.account ? readStoredMemoryAccount(row.account) : null;
   return {
     sourceId: source.id,
     name: source.name,
     // A connected memory is named by its memory space ref; a plain source by its tag.
-    ref: (space ? memorySpaceRef(space) : null) ?? foldSourceRef(source, registered),
+    ref:
+      (row ? memorySpaceRef({ ...row, account: row.account ?? undefined }) : null) ?? foldSourceRef(source, registered),
     manual: source.isManual === true,
     ...(account ? { account: { id: account.id, name: account.name } } : {}),
+    // Its index record is set (found by it), so it waits only while its account is gone.
+    ...(row ? { memory: { id: row.id, waiting: account === null } } : {}),
   };
 }
 
@@ -65,10 +63,9 @@ export function sourcesReachingSpace(
   spaceId: string,
   registered: readonly ContextSource[] = listSources(),
 ): SpaceTwin[] {
-  const connected = listConnectedMemorySpaces();
   return registered
     .filter((source) => sameSpaceId(sourceFoldProjectId(source), spaceId) && providerFor(source).id === provider)
-    .map((source) => twinOf(source, registered, connected));
+    .map((source) => twinOf(source, registered));
 }
 
 /** The other sources that reach the same space as this one: what a connected memory's card names. */
@@ -84,6 +81,11 @@ export function twinsOf(source: ContextSource, registered: readonly ContextSourc
 
 /** The one step that clears a source in the way, or why there is none to take. */
 export function stepThatRemoves(twin: SpaceTwin): string {
+  if (twin.memory?.waiting) {
+    // A memory waiting to be connected again is named by its registry id.
+    const from = twin.account ? ` from the account ${twin.account.name}` : "";
+    return `disconnect ${twin.name} (${twin.ref})${from}, kept to be connected again, on the Memories page or with memory_accounts action=disconnect source=${twin.memory.id}`;
+  }
   if (twin.account) {
     return `disconnect ${twin.name} (${twin.ref}) from the account ${twin.account.name}, on the Memories page or with memory_accounts action=disconnect source=${twin.sourceId}`;
   }
@@ -97,7 +99,7 @@ export function stepThatRemoves(twin: SpaceTwin): string {
 /** Connecting a space from an account while another source reaches it. */
 export function connectRefusal(twin: SpaceTwin): FoldSourcesError {
   const message =
-    twin.account || twin.manual
+    twin.account || twin.memory || twin.manual
       ? `That space is already reached here by ${twin.name} (${twin.ref}). A space is connected once. To connect it from the account, first ${stepThatRemoves(twin)}.`
       : `That space is already here as this instance's own Fold project ${twin.name} (${twin.ref}), so it is not connected from an account too. Link it to the projects that need it with context_connections.`;
   return new FoldSourcesError("memory_space_already_connected", message, { twin });
@@ -120,7 +122,7 @@ export function copyTargetRefusal(
     return null;
   }
   const way =
-    other.account || other.manual
+    other.account || other.memory || other.manual
       ? `To copy into it, first ${stepThatRemoves(other)}. Or copy into a new space.`
       : "Copy into a new space instead.";
   return new FoldSourcesError(
@@ -146,7 +148,7 @@ export type SpaceHolder =
  */
 export async function findSpaceHolder(input: { backend: string; foldProjectId: string }): Promise<SpaceHolder | null> {
   const provider = providerFor({ config: { backend: input.backend } });
-  const memory = sourcesReachingSpace(provider.id, input.foldProjectId).find((twin) => twin.account);
+  const memory = sourcesReachingSpace(provider.id, input.foldProjectId).find((twin) => twin.account || twin.memory);
   if (memory) {
     return { kind: "memory", twin: memory };
   }
@@ -171,6 +173,13 @@ export async function findSpaceHolder(input: { backend: string; foldProjectId: s
 
 /** Making a plain Fold source for a space something else holds. */
 export function plainSourceRefusal(holder: SpaceHolder): FoldSourcesError {
+  if (holder.kind === "memory" && holder.twin.memory?.waiting) {
+    return new FoldSourcesError(
+      "source_is_connected_memory",
+      `That space is kept here as the memory ${holder.twin.name} (${holder.twin.ref}), waiting to be connected again from its account. A space is connected once: connect it again on the Memories page, or ${stepThatRemoves(holder.twin)} first.`,
+      { twin: holder.twin },
+    );
+  }
   if (holder.kind === "memory") {
     return new FoldSourcesError(
       "source_is_connected_memory",

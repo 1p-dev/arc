@@ -27,6 +27,7 @@ import {
   deleteStoredMemorySpace,
   findStoredMemorySpace,
   putBackStoredMemorySpace,
+  readStoredMemorySpace,
   saveConnectedMemorySpace,
   setStoredMemorySpaceYes,
   type StoredMemorySpace,
@@ -34,7 +35,8 @@ import {
 import { deleteLinksForEntity, getGlobalLink } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 import type { VaultRef } from "../../vault/types.js";
-import { heldOf, type AccountSpace, type SpaceHeld } from "../space-facts.js";
+import type { RepositoryFacts } from "../repository-facts.js";
+import type { AccountSpace } from "../space-facts.js";
 import {
   alreadyConnectedElsewhere,
   attachPlaces,
@@ -43,7 +45,10 @@ import {
   placesOf,
   takenByConnect,
 } from "./connect-places.js";
+import { oneConnectAtATime, provenSpace, type ProvenSpace } from "./connect-space.js";
 import { requireConnectAgainMemory, requireConnectedMemory, type ConnectedMemoryView } from "./connected.js";
+import { heldNow } from "./held-now.js";
+import { indexRecordIsTheMemorys } from "./index-record.js";
 import { applyMemoryKnowledgeSetting, knowledgeSettingOf } from "./memory-setting.js";
 import { listAccountServerSpaces } from "./open.js";
 import type { StoredMemoryAccount } from "./store.js";
@@ -102,13 +107,28 @@ function repositoryUnsaid(
   );
 }
 
-/** What the account holds on the space, where its provider's listing says. */
-function spaceHeld(account: StoredMemoryAccount, listed: AccountSpace | undefined): SpaceHeld | undefined {
-  if (!listed || !requireAddableProvider(account.provider).spaces.reportsHeld) {
+/**
+ * The repository the space indexes, for a provider whose listing says which
+ * spaces index one (Frank, 2026-11-20): read from the listing now, or the
+ * row's own when the listing gives no facts that read, since a repository
+ * space is never turned back into a plain one. A listing that fails or does
+ * not name the space refuses the connect, before anything is written.
+ */
+async function repositoryNow(
+  provider: { name: string; spaces: { noun: { many: string }; namesRepositories: boolean } },
+  account: StoredMemoryAccount,
+  proven: ProvenSpace,
+  typed: StoredMemorySpace | null,
+): Promise<RepositoryFacts | undefined> {
+  if (!provider.spaces.namesRepositories) {
     return undefined;
   }
-  const held = heldOf(listed);
-  return Object.keys(held).length > 0 ? held : undefined;
+  const listing = await listedSpace(account, proven.id);
+  const listed = listing.answered ? listing.space : undefined;
+  if (!listed) {
+    throw repositoryUnsaid(provider, account, proven.named, listing.answered);
+  }
+  return listed.repository ?? typed?.repository;
 }
 
 async function foldSources() {
@@ -116,9 +136,9 @@ async function foldSources() {
   return getFoldSourcesService();
 }
 
-/** The memory accounts' own call context: the one that may change a connected memory's index record. */
-function ownCall(accountId: string) {
-  return { actor: "ui", connectingMemoryOf: accountId } as const;
+/** The memory accounts' own call context: the one that may change this connected memory's index record. */
+function ownCall(accountId: string, indexRecord?: string | null) {
+  return { actor: "ui", connectingMemoryOf: accountId, ...(indexRecord ? { memoryIndexRecord: indexRecord } : {}) };
 }
 
 /**
@@ -129,8 +149,22 @@ function ownCall(accountId: string) {
  * here some other way, at any address, is refused with the step that clears it.
  */
 export async function connectMemory(input: ConnectMemoryInput): Promise<ConnectedMemoryView> {
-  const { account, provider, space, typed, places, namesNoPlaces, title, held, repository } =
-    await connectChecks(input);
+  const account = requireStoredMemoryAccount(input.account);
+  // The id the provider gives the space, before anything compares it.
+  const proven = await provenSpace(account, input.space);
+  return oneConnectAtATime(account.provider, proven.id, () => connectProvenSpace(input, account, proven));
+}
+
+async function connectProvenSpace(
+  input: ConnectMemoryInput,
+  account: StoredMemoryAccount,
+  proven: ProvenSpace,
+): Promise<ConnectedMemoryView> {
+  const { provider, space, typed, ownRecord, places, namesNoPlaces, title, held, repository } = await connectChecks(
+    input,
+    account,
+    proven,
+  );
   const service = await foldSources();
   // What this call makes is all a refusal after it takes away: a source that
   // was already someone's stays as it was.
@@ -148,8 +182,10 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
       ...(account.credentialRef ? { credentialRef: account.credentialRef } : {}),
       linkToProject: false,
     },
-    // The connect checked what else reaches the space above, so the plain source's own check stands aside.
-    ownCall(account.id),
+    // The connect checked what else reaches the space above, so the plain
+    // source's own check stands aside; the create asks again that it takes no
+    // source but this memory's own record.
+    ownCall(account.id, ownRecord),
   );
   const sourceId = created.source.id;
   // The id the provider gives the space, as the Fold Sources service proved and
@@ -165,16 +201,18 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
       proved?.id === typed?.id
         ? places
         : cleanPlaces(input, places.projects, namesNoPlaces ? placesOf(proved) : undefined);
-    // Connecting again keeps what the connection already said: the migration's
-    // yes, and what was held when the listing says nothing now.
+    // Connecting again keeps the migration's yes. What is held is what the
+    // listing says now: a level it does not say is unknown, never the old one.
     saved = saveConnectedMemorySpace({
       provider: provider.id,
       spaceId,
       title,
       account: account.id,
-      ...(held ? { held } : {}),
+      ...(held !== undefined ? { held } : {}),
       ...(repository ? { repository } : {}),
       indexSource: sourceId,
+      // A record this connect made is the memory's to delete later; one taken again keeps what the row said.
+      ...(manualBefore.has(sourceId) ? {} : { indexMade: sourceId }),
     });
     attachPlaces(saved.id, placesNow, input.confirmGlobalWrite === true);
   } catch (error) {
@@ -188,7 +226,7 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
     }
     if (!manualBefore.has(sourceId)) {
       await service
-        .delete({ project: DEFAULT_PROJECT_ID, id: sourceId, confirm: sourceId }, ownCall(account.id))
+        .delete({ project: DEFAULT_PROJECT_ID, id: sourceId, confirm: sourceId }, ownCall(account.id, sourceId))
         .catch((cleanup: unknown) =>
           log.warn(
             `evt=memory_connect_cleanup_failed source=${sourceId} error=${cleanup instanceof Error ? cleanup.name : "unknown"}`,
@@ -207,18 +245,11 @@ export async function connectMemory(input: ConnectMemoryInput): Promise<Connecte
  * holds for it, its places, what else reaches it, every project's yes, and the
  * provider's access cap on what the account holds there.
  */
-async function connectChecks(input: ConnectMemoryInput) {
-  const account = requireStoredMemoryAccount(input.account);
-  const space = typeof input.space === "string" ? input.space.trim() : "";
-  if (!space) {
-    throw new FoldSourcesError(
-      "memory_space_required",
-      "Name the space to connect by the id its account lists (memory_accounts action=spaces).",
-    );
-  }
+async function connectChecks(input: ConnectMemoryInput, account: StoredMemoryAccount, proven: ProvenSpace) {
+  const space = proven.id;
   const provider = requireAddableProvider(account.provider);
-  // The registry's row for the space, by the id as typed (compared lower-cased);
-  // looked up again by the id the provider proves once the source is made.
+  // The registry's row for the space, by the id its provider gives it
+  // (compared lower-cased); looked up again once the source has proved it.
   const typed = findStoredMemorySpace(provider.id, space);
   if (typed && !takenByConnect(typed, account)) {
     throw alreadyConnectedElsewhere(typed);
@@ -228,10 +259,10 @@ async function connectChecks(input: ConnectMemoryInput) {
   const places = cleanPlaces(input, cleanProjects(input.projects), namesNoPlaces ? placesOf(typed) : undefined);
   // Connected once: whatever else reaches this space here, at any address, is
   // named with the step that clears it, and nothing is taken over. The row's
-  // own index record is that memory, not another way to it.
-  const other = sourcesReachingSpace(provider.id, space).find(
-    (twin) => twin.account?.id !== account.id && twin.sourceId !== typed?.indexSource,
-  );
+  // own index record is that memory, not another way to it, while no project
+  // links it as a source of its own.
+  const ownRecord = typed && indexRecordIsTheMemorys(typed, typed.indexSource) ? typed.indexSource : null;
+  const other = sourcesReachingSpace(provider.id, space).find((twin) => twin.sourceId !== ownRecord);
   if (other) {
     throw connectRefusal(other);
   }
@@ -244,15 +275,10 @@ async function connectChecks(input: ConnectMemoryInput) {
   if (everyProjectRefused) {
     throw everyProjectRefused;
   }
-  const title = typeof input.title === "string" && input.title.trim() ? input.title.trim() : (typed?.title ?? space);
-  const listing = await listedSpace(account, space);
-  const listed = listing.answered ? listing.space : undefined;
-  if (!listed && provider.spaces.namesRepositories) {
-    throw repositoryUnsaid(provider, account, space, listing.answered);
-  }
-  const held = spaceHeld(account, listed);
-  // A row already a repository space stays one when the listing gives no facts that read now.
-  const repository = listed?.repository ?? typed?.repository;
+  const title =
+    typeof input.title === "string" && input.title.trim() ? input.title.trim() : (typed?.title ?? proven.named);
+  const repository = await repositoryNow(provider, account, proven, typed);
+  const held = await heldNow(account, space, typed, Date.now());
   // The provider's access refuses this, not Player One's: the cap says which layer and what would change it.
   const wantsManage =
     places.linkPolicy === "manage" ||
@@ -261,27 +287,37 @@ async function connectChecks(input: ConnectMemoryInput) {
       (memorySpaceProjects(typed.id).some((link) => link.linkPolicy === "manage") ||
         getGlobalLink("memory", typed.id)?.access === "manage"));
   const capRefused = wantsManage
-    ? manageRefusal({ kind: repository ? "repository" : "connected", id: typed?.id ?? "", provider: provider.id, held })
+    ? manageRefusal({
+        kind: repository ? "repository" : "connected",
+        id: typed?.id ?? "",
+        provider: provider.id,
+        ...(held ? { held } : {}),
+      })
     : null;
   if (capRefused) {
     throw capRefused;
   }
-  return { account, provider, space, typed, places, namesNoPlaces, title, held, repository };
+  return { provider, space, typed, ownRecord, places, namesNoPlaces, title, held, repository };
 }
 
-/** A memory connected again from another address keeps one index record: the old one goes once the new one holds. */
+/** A memory connected again from another address keeps one index record: the
+ *  old one goes once the new one holds, if it is still the memory's own. */
 async function retireOldIndexRecord(
   before: StoredMemorySpace | null,
   sourceId: string,
   accountId: string,
 ): Promise<void> {
-  const old = before?.indexSource;
+  const old = before?.indexSource ?? null;
   if (!old || old === sourceId || !getSource(old)) {
+    return;
+  }
+  if (!indexRecordIsTheMemorys(before, old)) {
+    log.warn(`evt=memory_old_index_record_kept source=${old} reason=not_the_memorys`);
     return;
   }
   const service = await foldSources();
   await service
-    .delete({ project: DEFAULT_PROJECT_ID, id: old, confirm: old }, ownCall(accountId))
+    .delete({ project: DEFAULT_PROJECT_ID, id: old, confirm: old }, ownCall(accountId, old))
     .catch((error: unknown) =>
       log.warn(
         `evt=memory_old_index_record_kept source=${old} error=${error instanceof Error ? error.name : "unknown"}`,
@@ -336,14 +372,19 @@ export async function rekeyAccountMemories(accountId: string, credentialRef: Vau
   const service = await foldSources();
   for (const space of listConnectedMemorySpaces().filter((entry) => entry.account === accountId)) {
     if (getSource(space.indexSource)) {
-      await service.update({ project: DEFAULT_PROJECT_ID, id: space.indexSource, credentialRef }, ownCall(accountId));
+      await service.update(
+        { project: DEFAULT_PROJECT_ID, id: space.indexSource, credentialRef },
+        ownCall(accountId, space.indexSource),
+      );
     }
   }
 }
 
 /** Disconnects a memory: its links, its registry row, its index record and its
  *  grant on the account's key go. Nothing at the provider is touched. A memory
- *  kept to be connected again goes the same way, with what it has. */
+ *  kept to be connected again goes the same way, with what it has. A source
+ *  the instance did not make for this memory, or that projects link as a
+ *  source of their own, stays as it is: only the memory goes. */
 export async function disconnectMemory(input: unknown): Promise<{ disconnected: string }> {
   let memory: { id: string; sourceId: string | null; accountId: string | null };
   try {
@@ -353,13 +394,19 @@ export async function disconnectMemory(input: unknown): Promise<{ disconnected: 
     const waiting = requireConnectAgainMemory(input, error);
     memory = { id: waiting.id, sourceId: waiting.indexSource, accountId: waiting.account };
   }
+  // Read before the row goes: whether its index record is the memory's own to delete.
+  const ownRecord = indexRecordIsTheMemorys(readStoredMemorySpace(memory.id), memory.sourceId);
   deleteLinksForEntity("memory", memory.id);
   deleteStoredMemorySpace(memory.id);
   if (memory.sourceId && getSource(memory.sourceId)) {
+    if (!ownRecord) {
+      log.warn(`evt=memory_disconnect_source_kept source=${memory.sourceId} memory=${memory.id}`);
+      return { disconnected: memory.sourceId };
+    }
     const service = await foldSources();
     await service.delete(
       { project: DEFAULT_PROJECT_ID, id: memory.sourceId, confirm: memory.sourceId },
-      ownCall(memory.accountId ?? ""),
+      ownCall(memory.accountId ?? "", memory.sourceId),
     );
   }
   return { disconnected: memory.sourceId ?? memory.id };
