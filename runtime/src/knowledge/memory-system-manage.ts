@@ -32,6 +32,7 @@ import {
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
 import { listGlobalMemoryAccesses } from "../memory-space-registry/attach.js";
+import { MemorySpaceRefusal } from "../memory-space-registry/refusal.js";
 import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { workspaceList } from "../workspaces/manager.js";
@@ -415,6 +416,11 @@ export function createMemorySystemUpdateAccessTool() {
         emitMemorySystemsUpdated(slug, { action: "update_access" });
         return ok({ system: row, message: `Access updated for "${slug}" by ${actor || "agent"}.` });
       } catch (e: any) {
+        // A link at a file the edit would write comes back with its own code and step.
+        if (e instanceof MemorySpaceRefusal) {
+          const refusal: MemorySpaceRefusal = e;
+          return err(refusal.code, refusal.message);
+        }
         return err("update_failed", e?.message ?? String(e));
       }
     },

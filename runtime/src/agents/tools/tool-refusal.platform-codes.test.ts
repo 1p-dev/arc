@@ -244,8 +244,13 @@ describe("guard B: the producers are found by reading the tree", () => {
     "step.reason": "workspaces/cloud-drive-connect.ts",
     // `memory_accounts` renaming a memory space forwards `memory_spaces.set_title`'s refusal
     // (`memory-space-registry/space-title.ts`: `invalid_argument`, `memory_space_not_found`,
-    // `memory_connect_again`, each registered), else `memory_accounts_failed`.
+    // `memory_connect_again`, and `memory_space_file_unsafe` from `knowledge/memory-space-contract-write.ts`,
+    // each registered), else `memory_accounts_failed`.
     "renamed.code": "agents/tools/memory-accounts-title.ts",
+    // `memory_system_update_access` forwards the access edit's `MemorySpaceRefusal`: `memory_space_file_unsafe`
+    // (`knowledge/memory-space-contract-write.ts`), registered. The register's slug refusal cannot reach it, since
+    // the edit names a space already registered.
+    "refusal.code": "knowledge/memory-system-manage.ts",
   };
 
   it("resolves every code a producer passes indirectly", () => {
