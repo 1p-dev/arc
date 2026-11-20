@@ -22,10 +22,14 @@ import {
 import { readNamedOnlyItemIds } from "../projects/knowledge-inheritance.js";
 import { createProject, setSystemAgentIds } from "../projects/store.js";
 import { setGlobalMemoryAccess, setMemorySpaceProjects, setProjectMemoryAccess } from "./attach.js";
+import { refreshDescriptionsFromListing } from "./describe-refresh.js";
 import { claimedFoldProjects, foldProjectClaim } from "./index-claims.js";
+import { memorySpaceEntry } from "./listing.js";
 import { listConnectedMemorySpaces, listMemorySpaces } from "./registry.js";
+import { resolveMemorySpaceRef } from "./resolve-ref.js";
 import { admitRestoredMemorySpaceRow } from "./restore.js";
-import { listStoredMemorySpaces, saveConnectedMemorySpace } from "./store.js";
+import { memorySpaceSources } from "./space-sources.js";
+import { listStoredMemorySpaces, saveConnectedMemorySpace, setStoredMemorySpaceDescription } from "./store.js";
 
 const PROJECT = "5f0c2a9e-3b1d-4c7a-9e2f-8a6b4d1c0e7f";
 const REPOSITORY = { owner: "example-org", repo: "arc", branch: "main" };
@@ -212,5 +216,73 @@ describe("a repository space in a full backup", () => {
       repository_json: repositoryJson,
     });
     expect(admitted).toBeNull();
+  });
+});
+
+// The merge of the descriptions-and-refs lane with the repository lane: every
+// output 2a built reads a repository space as one, and its save line comes
+// from the one save answer `save_memory` reads too (`save-system.ts`).
+describe("a repository space on the card, ref and save line every output reads", () => {
+  function space() {
+    const id = repositorySpace();
+    const found = listMemorySpaces().find((entry) => entry.id === id);
+    if (!found) {
+      throw new Error("the repository space is not listed");
+    }
+    return found;
+  }
+
+  it("is listed as a repository, by its Fold Community ref, saved to by its repository's save system", () => {
+    const entry = memorySpaceEntry(space());
+    expect(entry).toMatchObject({
+      kind: "repository",
+      ref: `fold-community://fold.example.com/${PROJECT}`,
+      repository: REPOSITORY,
+    });
+    expect(entry.description).toContain("example-org/arc");
+    expect(entry.save).toContain("the example-org/arc repository's engram");
+    expect(entry.save).toContain("`repository-memory`");
+  });
+
+  it("is what its fold-community ref resolves to", () => {
+    const found = space();
+    const spaces = listMemorySpaces();
+    const resolved = resolveMemorySpaceRef(`fold-community://fold.example.com/${PROJECT.toUpperCase()}`, {
+      spaces,
+      sources: [],
+      spaceSources: memorySpaceSources(spaces, []),
+      listStep: "list the memory spaces with memory_spaces",
+    });
+    expect(resolved).toMatchObject({ ok: true, target: { kind: "space", space: { id: found.id } } });
+  });
+
+  it("is described again by its account's listing, its built line naming the repository", async () => {
+    const found = space();
+    await refreshDescriptionsFromListing(
+      {
+        provider: "fold-community",
+        url: "https://fold.example.com",
+        access: {
+          url: "https://fold.example.com",
+          key: async () => {
+            throw new Error("no key is read");
+          },
+        },
+      },
+      [{ id: PROJECT, title: "Arc code", summary: "" }],
+      {
+        stored: listStoredMemorySpaces,
+        mayReadGuide: () => false,
+        accountUrl: () => "https://fold.example.com",
+        write: setStoredMemorySpaceDescription,
+        guide: undefined,
+        now: () => 1,
+      },
+    );
+    expect(listStoredMemorySpaces()[0]?.described).toMatchObject({ from: "built" });
+    expect(memorySpaceEntry(listMemorySpaces().find((entry) => entry.id === found.id)!)).toMatchObject({
+      title: "Arc code",
+      description: expect.stringContaining("It indexes the repository example-org/arc (branch main)."),
+    });
   });
 });

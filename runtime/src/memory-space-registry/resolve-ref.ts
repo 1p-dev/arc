@@ -99,7 +99,7 @@ function resolveNewRef(input: string, ref: MemorySpaceRef, facts: RefFacts): Ref
   if (ref.scheme === "fold-space") {
     const id = ref.spaceId.toLowerCase();
     const space = facts.spaces.find(
-      (entry) => entry.kind === "connected" && entry.provider === FOLD_CLOUD_ID && entry.spaceId.toLowerCase() === id,
+      (entry) => entry.kind !== "instance" && entry.provider === FOLD_CLOUD_ID && entry.spaceId.toLowerCase() === id,
     );
     return space ? { ok: true, target: spaceTarget(space, facts), file: fileOf(ref) } : notHere("a fold space");
   }
@@ -125,7 +125,7 @@ function resolveNewRef(input: string, ref: MemorySpaceRef, facts: RefFacts): Ref
   // A Fold Community project: held here only through an account registered at that server.
   const id = ref.spaceId.toLowerCase();
   const space = facts.spaces.find((entry) => {
-    if (entry.kind !== "connected" || entry.provider !== FOLD_COMMUNITY_ID || entry.spaceId.toLowerCase() !== id) {
+    if (entry.kind === "instance" || entry.provider !== FOLD_COMMUNITY_ID || entry.spaceId.toLowerCase() !== id) {
       return false;
     }
     const url = deps.accountUrl(entry.account);

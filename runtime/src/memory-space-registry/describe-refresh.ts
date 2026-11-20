@@ -19,7 +19,12 @@ import { memoryProvider } from "../memory-providers/registry.js";
 import type { AccountAccess, AccountSpace, MemoryProviderId } from "../memory-providers/types.js";
 import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
 import { builtDescription, describeFrom, displayTitle } from "./describe.js";
-import { listStoredMemorySpaces, setStoredMemorySpaceDescription, type StoredMemorySpace } from "./store.js";
+import {
+  isAccountMemorySpaceKind,
+  listStoredMemorySpaces,
+  setStoredMemorySpaceDescription,
+  type StoredMemorySpace,
+} from "./store.js";
 import { accountMayBeAskedUnbidden } from "./unbidden.js";
 
 const log = createSubsystemLogger("memory-space-registry");
@@ -87,7 +92,7 @@ function refresh(seen: ListingSeen, listed: readonly AccountSpace[], deps: Descr
   const guides: Array<{ row: StoredMemorySpace; space: AccountSpace; title: string }> = [];
   for (const row of deps.stored()) {
     const space = byId.get(row.spaceId.toLowerCase());
-    if (row.kind !== "connected" || row.provider !== seen.provider || !space || !row.account) {
+    if (!isAccountMemorySpaceKind(row.kind) || row.provider !== seen.provider || !space || !row.account) {
       continue;
     }
     if (deps.accountUrl(row.account) !== seen.url) {
@@ -103,7 +108,7 @@ function refresh(seen: ListingSeen, listed: readonly AccountSpace[], deps: Descr
     if (fresh || !deps.guide || !deps.mayReadGuide(row.account)) {
       // A guide's opening read before stays until it can be read again; only a space with none gets the built line.
       if (!fresh && row.described?.from !== "guide") {
-        deps.write(row.id, { title, ...describeFrom({ built: builtFor(title, noun, provider.name) }) }, now);
+        deps.write(row.id, { title, ...describeFrom({ built: builtFor(row, title, noun, provider.name) }) }, now);
       }
       continue;
     }
@@ -125,7 +130,7 @@ function refresh(seen: ListingSeen, listed: readonly AccountSpace[], deps: Descr
     });
     deps.write(
       row.id,
-      { title, ...describeFrom({ guide: text, built: builtFor(title, noun, provider.name) }) },
+      { title, ...describeFrom({ guide: text, built: builtFor(row, title, noun, provider.name) }) },
       deps.now(),
     );
   });
@@ -140,6 +145,21 @@ function refresh(seen: ListingSeen, listed: readonly AccountSpace[], deps: Descr
   }).then(() => undefined);
 }
 
-function builtFor(title: string, noun: string | undefined, providerName: string): string {
-  return builtDescription({ title, kind: "connected", providerName, noun });
+function builtFor(row: StoredMemorySpace, title: string, noun: string | undefined, providerName: string): string {
+  const repository = row.kind === "repository" ? row.repository : undefined;
+  return builtDescription({
+    title,
+    kind: row.kind,
+    providerName,
+    noun,
+    ...(repository
+      ? {
+          repository: {
+            owner: repository.owner,
+            repo: repository.repo,
+            ...(repository.branch ? { branch: repository.branch } : {}),
+          },
+        }
+      : {}),
+  });
 }

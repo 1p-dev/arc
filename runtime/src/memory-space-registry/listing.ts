@@ -13,6 +13,7 @@ import { memorySpaceCard, type MemorySpaceCard } from "./card.js";
 import { connectAgainStep } from "./connect-again.js";
 import { displayTitle } from "./describe.js";
 import { listConnectAgainMemorySpaces, listMemorySpaces, type MemorySpace } from "./registry.js";
+import { connectedSpaceSaveSystem } from "./save-system.js";
 
 export type MemorySpaceEntry = MemorySpaceCard & {
   status: "live" | "connect-again";
@@ -28,9 +29,9 @@ function saveHow(space: MemorySpace, card: MemorySpaceCard): string {
   if (space.kind === "instance") {
     return "An Arc agent saves here: ask one in a chat (chat_start or chat_send), and it files the note in this space's inbox with save_memory.";
   }
-  const provider = memoryProvider(space.provider);
-  if (provider.save) {
-    return `${provider.save.name}: ${provider.save.how}`;
+  const save = connectedSpaceSaveSystem(space);
+  if (save) {
+    return `${save.name}: ${save.how}`;
   }
   return `Arc takes no saves for it yet: notes are added at ${card.providerName}${card.host ? ` (${card.host})` : ""} with its own tools and your own key.`;
 }

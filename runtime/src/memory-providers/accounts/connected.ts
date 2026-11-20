@@ -30,10 +30,10 @@ import {
   type ConnectAgainReason,
   type ConnectedMemorySpace,
 } from "../../memory-space-registry/registry.js";
-import { repositorySaveSystem } from "../../memory-space-registry/repository-save.js";
+import { connectedSpaceSaveSystem } from "../../memory-space-registry/save-system.js";
 import { readStoredMemorySpace } from "../../memory-space-registry/store.js";
 import { foldSourceRef } from "../../search/sources/refs.js";
-import { addableProvider, memoryProvider } from "../registry.js";
+import { addableProvider } from "../registry.js";
 import type { RepositoryFacts } from "../repository-facts.js";
 import { SPACE_LEVEL_LABELS, type SpaceHeld } from "../space-facts.js";
 import {
@@ -283,7 +283,7 @@ export async function connectedSaveMemories(
   }
   const policies = resolveMemorySystemScopePolicies(projectId);
   return listConnectedMemories().flatMap((memory): RouteMemory[] => {
-    const save = repositorySaveSystem(memory) ?? memoryProvider(memory.provider).save;
+    const save = connectedSpaceSaveSystem(memory);
     const policy = memorySystemScopePolicy(policies, memory.id);
     const writes = (policy.projectLinked && policy.projectWrite) || (policy.global && policy.globalWrite);
     if (!save || !memory.takesSaves || !writes || memory.use === "when-picked") {

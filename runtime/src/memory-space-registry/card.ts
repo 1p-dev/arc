@@ -18,7 +18,7 @@ import type { DescriptionSource } from "./store.js";
 export type MemorySpaceCard = {
   /** The registry id every link names it by. */
   id: string;
-  kind: "instance" | "connected";
+  kind: MemorySpace["kind"];
   provider: MemoryProviderId;
   /** Its provider as people read it: "Fold", "Fold Community". */
   providerName: string;
@@ -54,26 +54,19 @@ function hostOf(url: string | undefined): string | undefined {
   }
 }
 
-/** The repository field the repository kind adds to a space, read where present. */
+/** The repository a repository space indexes, as a card shows it. */
 function repositoryOf(space: MemorySpace): SpaceRepository | undefined {
-  const value = (space as { repository?: unknown }).repository;
-  if (!value || typeof value !== "object") {
+  if (space.kind !== "repository") {
     return undefined;
   }
-  const { owner, repo, branch } = value as Record<string, unknown>;
-  return typeof owner === "string" && typeof repo === "string"
-    ? { owner, repo, ...(typeof branch === "string" && branch ? { branch } : {}) }
-    : undefined;
+  const { owner, repo, branch } = space.repository;
+  return { owner, repo, ...(branch ? { branch } : {}) };
 }
 
 export function memorySpaceCard(space: MemorySpace, deps: RefDeps = DEFAULT_REF_DEPS): MemorySpaceCard {
   const provider = memoryProvider(space.provider);
   const noun = provider.spaces?.noun.one;
-  const ref = memorySpaceRef(
-    space.kind === "connected" ? { ...space, account: space.account } : space,
-    undefined,
-    deps,
-  );
+  const ref = memorySpaceRef(space, undefined, deps);
   const repository = repositoryOf(space);
   if (space.kind === "instance") {
     const title = space.system.title?.trim() || space.slug;
@@ -101,11 +94,11 @@ export function memorySpaceCard(space: MemorySpace, deps: RefDeps = DEFAULT_REF_
   const described = space.described
     ? { description: space.described.description, from: space.described.from }
     : describeFrom({
-        built: builtDescription({ title, kind: "connected", providerName: provider.name, noun, repository }),
+        built: builtDescription({ title, kind: space.kind, providerName: provider.name, noun, repository }),
       });
   return {
     id: space.id,
-    kind: "connected",
+    kind: space.kind,
     provider: space.provider,
     providerName: provider.name,
     title,

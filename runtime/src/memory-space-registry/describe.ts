@@ -92,7 +92,7 @@ export function guideOpening(text: string | null | undefined): string {
 
 /** The kind of space as a reader names it, with its provider. */
 export function kindLabel(facts: {
-  kind: "instance" | "connected";
+  kind: "instance" | "connected" | "repository";
   providerName: string;
   noun?: string;
   repository?: SpaceRepository;
@@ -109,7 +109,7 @@ export function kindLabel(facts: {
 /** The line built from what is known, when neither the provider nor the guide says what a space holds. */
 export function builtDescription(facts: {
   title: string;
-  kind: "instance" | "connected";
+  kind: "instance" | "connected" | "repository";
   providerName: string;
   noun?: string;
   repository?: SpaceRepository;

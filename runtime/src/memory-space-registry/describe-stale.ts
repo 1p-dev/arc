@@ -11,7 +11,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { listAccountServerSpaces } from "../memory-providers/accounts/open.js";
 import { readStoredMemoryAccount } from "../memory-providers/accounts/store.js";
 import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
-import { listStoredMemorySpaces, type StoredMemorySpace } from "./store.js";
+import { isAccountMemorySpaceKind, listStoredMemorySpaces, type StoredMemorySpace } from "./store.js";
 import { accountMayBeAskedUnbidden } from "./unbidden.js";
 
 const log = createSubsystemLogger("memory-space-registry");
@@ -44,7 +44,7 @@ const productionDeps: StaleRefreshDeps = {
 export function staleAccounts(stored: readonly StoredMemorySpace[], now: number): string[] {
   const accounts = new Set<string>();
   for (const row of stored) {
-    if (row.kind !== "connected" || !row.account || !row.indexSource) {
+    if (!isAccountMemorySpaceKind(row.kind) || !row.account || !row.indexSource) {
       continue;
     }
     if (!row.described || now - row.described.at > DESCRIPTION_STALE_MS) {
