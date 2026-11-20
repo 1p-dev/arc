@@ -122,23 +122,26 @@ describe("connecting a Fold Space as a Fold Source", () => {
     expect(sources.size).toBe(0);
   });
 
-  it("lets the memory accounts' own connect make its source, having checked the space itself", async () => {
+  it("asks what holds the space for every caller, the pages included: a memory's index record is never made here", async () => {
     vi.mocked(deps.refuseSecondWayToSpace).mockResolvedValue(
       new FoldSourcesError("source_reached_by_account", "The memory account Fold reaches that space."),
     );
-    await createFoldSourcesService(deps).create(
-      {
-        project: PROJECT_ID,
-        displayName: "Docs",
-        backend: "fold-spaces",
-        endpointUrl: QUERY_URL,
-        foldProjectId: SPACE,
-        credentialRef: TOKEN_REF,
-      },
-      { actor: "ui", connectingMemoryOf: "fold-cloud:1" },
-    );
-    expect(deps.refuseSecondWayToSpace).not.toHaveBeenCalled();
-    expect(sources.size).toBe(1);
+    await expect(
+      createFoldSourcesService(deps).create(
+        {
+          project: PROJECT_ID,
+          displayName: "Docs",
+          backend: "fold-spaces",
+          endpointUrl: QUERY_URL,
+          foldProjectId: SPACE,
+          credentialRef: TOKEN_REF,
+        },
+        { actor: "ui" },
+      ),
+    ).rejects.toMatchObject({ code: "source_reached_by_account" });
+    expect(deps.refuseSecondWayToSpace).toHaveBeenCalled();
+    expect(deps.linkCredential).not.toHaveBeenCalled();
+    expect(sources.size).toBe(0);
   });
 
   it("needs a token, since there is no instance credential to fall back on", async () => {
