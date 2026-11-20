@@ -65,10 +65,12 @@ Nothing else can be listed. Listing a method grants nothing: every app, Arc's ow
 - `list`: Arc's apps and this project's, each with its manifest or its `problems`.
 - `get`: one app (`source`: `arc` or `project`, and `name`).
 - `add`: `name` and `files` (`{ path, content }`). Needs manage on the project's workspace.
-- `copy`: `source` and `name` of the app to copy, optional `newName` (default `<name>-copy`).
+- `copy`: `source` and `name` of the app to copy, optional `newName` (default `<name>-copy`). An app holding a link or a hard-linked file is not copied.
 - `remove`: without `confirm: true` it answers the files, bytes and places it would leave; with it the folder is deleted (there is no trash) and the app leaves every place.
 - `place`: `place` (`page`, `panel`, `tile` or `window`), optional `position` (0 first) and `replaces` (an app to swap out in the same spot, such as an older version). Only on the operator's own turns, when they asked.
 - `unplace`: from one `place`, or every place when none is given.
 - `placements`: where apps are placed now, each with its title and `missing` when the app has gone.
 
 Placement is the operator's layout: place an app only when they asked for it.
+
+A coding agent may only `list`, `get`, `add` and `copy`. To remove or place an app, tell whoever gave you the task.

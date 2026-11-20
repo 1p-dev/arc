@@ -6,7 +6,7 @@
     "apps.copy": "Copy an Arc or project app into a project, `<name>-copy` by default, with the copy's manifest renamed.",
     "apps.get": "One Arc app by ref: its manifest and trust, or the problems that keep it from reading.",
     "apps.list": "Arc's own apps and each asked project's, each with its manifest or its problems.",
-    "apps.place": "Place an app as a Page (`page`), Side panel (`panel`) or Dashboard tile (`tile`), only where its manifest lists. Optional `position` and `replaces`.",
+    "apps.place": "Place an app as a Page (`page`), Side panel (`panel`), Dashboard tile (`tile`) or Window (`window`), only where its manifest lists. Optional `position` and `replaces`.",
     "apps.placements": "Where the operator placed apps, each with its title and `missing` when the app has gone.",
     "apps.remove": "Remove a project app. Without `confirm: true` it answers what it would remove; with it the folder is deleted and the app leaves every place.",
     "apps.unplace": "Take an app out of one place, or every place.",
