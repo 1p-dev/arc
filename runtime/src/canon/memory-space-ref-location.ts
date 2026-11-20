@@ -13,7 +13,7 @@
  *   turn into `..`;
  * - no `?` or `#`, which end a path in a URL (`%3F`, `%23`), as the search
  *   read action's `safeFoldPath` refuses them;
- * - no control or invisible character (`control-characters.ts`);
+ * - no control or invisible character (`shared/text/control-characters.ts`);
  * - no colon in the first segment (RFC 3986's no-colon first segment), so
  *   the path never reads as a scheme (`http:`, `javascript:`) or a drive
  *   (`C:`);
@@ -23,7 +23,7 @@
  *   one that does not, so it is refused rather than folded.
  */
 
-import { hasControlOrInvisibleCharacter, quoteWithoutControlCharacters } from "./control-characters.js";
+import { hasControlOrInvisibleCharacter, quoteWithoutControlCharacters } from "../shared/text/control-characters.js";
 import { refRefused, type MemorySpaceRefError, type MemorySpaceRefResult } from "./memory-space-ref-error.js";
 
 /** An inclusive span of lines, 1-based: `end` equals `start` for one line. */

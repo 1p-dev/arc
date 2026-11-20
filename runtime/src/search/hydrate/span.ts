@@ -21,9 +21,9 @@
  */
 
 import path from "node:path";
-import { hasControlOrInvisibleCharacter } from "../../canon/control-characters.js";
 import { isWithin, relativeWithin } from "../../canon/paths.js";
 import { readPathWithinRoot, type SafeLocalReadResult } from "../../infra/fs-safe.js";
+import { hasControlOrInvisibleCharacter } from "../../shared/text/control-characters.js";
 import type { Candidate } from "../context-search-candidates.js";
 import { foldProjectSlugFromProvider } from "../context-search-format.js";
 import type { ReadSpan } from "../context-search-hydrated.js";

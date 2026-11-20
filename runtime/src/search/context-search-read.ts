@@ -25,10 +25,10 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { hasControlOrInvisibleCharacter } from "../canon/control-characters.js";
 import { isWithin, relativeWithin } from "../canon/paths.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { providerFor } from "../memory-providers/registry.js";
+import { hasControlOrInvisibleCharacter } from "../shared/text/control-characters.js";
 import { chatSearchableFoldSources, resolveReadableFoldSource } from "./context-search-fanout.js";
 import { formatError } from "./context-search-format.js";
 import type { FoldRootLocation } from "./context-search-shared.js";
@@ -53,7 +53,7 @@ export function safeFoldPath(raw: unknown): string | null {
   }
   // A percent sign, a query or fragment marker or a control character has no
   // place in a file path, and each once changed what the URL named: `%2e%2e`
-  // read as `..` and `?` ended the path (found 2026-11-07). The canon's set
+  // read as `..` and `?` ended the path (found 2026-11-07). The shared set
   // also takes C1 controls, bidi overrides, zero-width characters and U+2028
   // and U+2029, which draw a name as something it is not.
   if (/[%?#]/.test(trimmed) || hasControlOrInvisibleCharacter(trimmed)) {

@@ -10,7 +10,7 @@
  */
 
 import { BlockList, isIPv4, isIPv6 } from "node:net";
-import { quoteWithoutControlCharacters } from "./control-characters.js";
+import { quoteWithoutControlCharacters } from "../shared/text/control-characters.js";
 import { refRefused, type MemorySpaceRefError, type MemorySpaceRefResult } from "./memory-space-ref-error.js";
 
 /** The port a ref means when it names none. */
