@@ -7,6 +7,7 @@ import {
   Pause,
   Pencil,
   Play,
+  RefreshCw,
   Settings2,
   Square,
   Trash2,
@@ -27,6 +28,7 @@ import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { useChatModel } from "@/contexts/ChatModelContext";
+import { DELIVERY_RETRY_ISSUE } from "@/hooks/useChatQueueReconcile";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
 
@@ -119,6 +121,7 @@ export const QueuedMessagesPanel = ({
     moveQueuedMessage,
     clearQueuedMessages,
     isQueuePaused,
+    queuePauseReason,
     pauseQueue,
     resumeQueue,
     editingQueuedId,
@@ -128,6 +131,9 @@ export const QueuedMessagesPanel = ({
   const { revertQueuedModel } = useChatModel();
   const aui = useAui();
   const isRunning = useAuiState((s) => s.thread.isRunning);
+  // A send that got no answer holds the queue only until the connection is
+  // back; anything else waits for the person.
+  const reconnecting = isQueuePaused && queuePauseReason === "transient";
   const [dragState, setDragState] = useState<{
     id: string;
     startY: number;
@@ -194,8 +200,8 @@ export const QueuedMessagesPanel = ({
           <span className="whitespace-nowrap">{queuedMessages.length} queued</span>
           {isQueuePaused && (
             <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
-              <Pause className="h-2.5 w-2.5" />
-              Paused
+              {reconnecting ? <RefreshCw className="h-2.5 w-2.5" /> : <Pause className="h-2.5 w-2.5" />}
+              {reconnecting ? "Reconnecting" : "Paused"}
             </span>
           )}
           {!isQueuePaused && isRunning && (
@@ -241,6 +247,13 @@ export const QueuedMessagesPanel = ({
             ? text.split(/\r?\n/, 1)[0]?.trim() || text
             : "Attachment-only message";
         const deliveryIssue = queued.kind === "message" ? queued.deliveryIssue : undefined;
+        // "Being sent again" explains the row without changing where it is:
+        // it is delivering, or next in line, like any other row. Every other
+        // notice on a row that is not delivering is one the paused queue
+        // holds for the person.
+        const heldIssue = deliveryIssue && deliveryIssue !== DELIVERY_RETRY_ISSUE
+          ? deliveryIssue
+          : undefined;
         const cancellable = queued.kind === "message" && queued.cancellable === true;
         // Past the last point a delivering message can be taken back: the
         // running turn has read it (the runtime said so when Remove asked).
@@ -356,7 +369,7 @@ export const QueuedMessagesPanel = ({
               role={isProcessingAudio ? "status" : undefined}
               aria-live={isProcessingAudio ? "polite" : undefined}
             >
-              {deliveryIssue
+              {heldIssue
                 ? queued.status === "delivering" ? "Next turn" : "Paused"
                 : queued.status === "delivering"
                 ? agentRead
@@ -423,7 +436,7 @@ export const QueuedMessagesPanel = ({
                     queued.status === "delivering" && "pointer-events-none opacity-40",
                   )}
                   title={queued.status === "delivering"
-                    ? deliveryIssue
+                    ? heldIssue
                       ? "Already queued on the server for the next turn"
                       : "Already delivering into the current run"
                     : "Edit"}
@@ -445,7 +458,7 @@ export const QueuedMessagesPanel = ({
                   title={queued.status === "delivering"
                     ? agentRead
                       ? "The agent has already read this"
-                      : deliveryIssue
+                      : heldIssue
                         ? "Remove from the next turn"
                         : cancellable
                           ? "Cancel attachment processing"

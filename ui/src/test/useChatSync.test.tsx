@@ -11,7 +11,9 @@ import {
 import { ThreadMessageList } from "@/components/assistant-ui/thread/ThreadMessageList";
 import { GatewayContext } from "@/gateway/store";
 import { beginEarlyChatOpen } from "@/gateway/chatOpenCoordinator";
+import { GatewayRequestError } from "@/gateway/requestError";
 import { useChatSync } from "@/hooks/useChatSync";
+import { DELIVERY_RETRY_ISSUE } from "@/hooks/useChatQueueReconcile";
 import { convertToThreadMessages } from "@/lib/message-converter";
 import { chatDebug } from "@/lib/chat-debug";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
@@ -354,12 +356,17 @@ function createWrapper(gateway: MockGatewayClient) {
   };
 }
 
-function seedPausedQueue(sessionKey: string, messages: Array<{ id: string; text: string }>) {
+function seedPausedQueue(
+  sessionKey: string,
+  messages: Array<{ id: string; text: string }>,
+  pauseReason?: "transient" | "user",
+) {
   window.localStorage.setItem(
     `player-one:chat-queue:${sessionKey}`,
     JSON.stringify({
       version: 1,
       paused: true,
+      pauseReason,
       pending: messages.map((message) => ({ ...message, sessionKey })),
     }),
   );
@@ -1926,6 +1933,235 @@ describe("useChatSync", () => {
       "agent",
       expect.objectContaining({ message: expect.stringContaining("follow up") }),
     );
+  });
+
+  it("retries a disconnected idle send on reconnect with the same idempotency key", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:queue-reconnect";
+    seedPausedQueue(sessionKey, [{ id: "reconnect-message", text: "send after reconnect" }]);
+    gateway.requestObserver = (method) => {
+      if (method === "agent") throw new GatewayRequestError("Not connected", "not_connected");
+    };
+    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    act(() => result.current.resumeQueue());
+    const sends = () => gateway.request.mock.calls.filter(([method]) => method === "agent");
+    await waitFor(() => {
+      expect(sends()).toHaveLength(1);
+      expect(result.current.isQueuePaused).toBe(true);
+    });
+
+    gateway.requestObserver = null;
+    act(() => gateway.emitStatus("connected"));
+    await waitFor(() => {
+      expect(result.current.isQueuePaused).toBe(false);
+      expect(sends().map(([, params]) => params?.idempotencyKey))
+        .toEqual(["reconnect-message", "reconnect-message"]);
+    });
+  });
+
+  it("keeps Stop's queue pause on reconnect and stores it as the person's pause", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:queue-stop-reconnect";
+    const { result } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    act(() => gateway.emit("sessions.changed", { sessionKey, phase: "start", runId: "stop-run" }));
+    await act(async () => {
+      await result.current.sendMessage("keep stopped");
+      await result.current.cancelRun();
+    });
+    gateway.request.mockClear();
+    await act(async () => gateway.emitStatus("connected"));
+
+    expect(result.current.isQueuePaused).toBe(true);
+    expect(result.current.queuedCount).toBe(1);
+    expect(gateway.request.mock.calls.some(([method]) => method === "agent" || method === "chat.send"))
+      .toBe(false);
+    expect(JSON.parse(window.localStorage.getItem(`player-one:chat-queue:${sessionKey}`) ?? "{}"))
+      .toMatchObject({ paused: true, pauseReason: "user" });
+  });
+
+  it("restores a reconnecting queue ready to send and keeps a stored Stop pause", async () => {
+    const reconnectKey = "agent:test:aa:queue-restore-reconnect";
+    const stopKey = "agent:test:aa:queue-restore-stop";
+    seedPausedQueue(reconnectKey, [{ id: "restored-send", text: "reconnecting row" }], "transient");
+    seedPausedQueue(stopKey, [{ id: "stopped-send", text: "stopped row" }], "user");
+    const reconnectGateway = new MockGatewayClient();
+    const stoppedGateway = new MockGatewayClient();
+    const reconnecting = renderHook(() => useChatSync(reconnectKey, { agentId: "test" }), {
+      wrapper: createWrapper(reconnectGateway),
+    });
+    const stopped = renderHook(() => useChatSync(stopKey, { agentId: "test" }), {
+      wrapper: createWrapper(stoppedGateway),
+    });
+
+    await waitFor(() => {
+      expect(reconnecting.result.current.isQueuePaused).toBe(false);
+      expect(reconnectGateway.request).toHaveBeenCalledWith("agent", expect.objectContaining({
+        idempotencyKey: "restored-send",
+      }));
+      expect(stopped.result.current.isLoadingHistory).toBe(false);
+    });
+    expect(stopped.result.current.isQueuePaused).toBe(true);
+    expect(stopped.result.current.queuedCount).toBe(1);
+    expect(stoppedGateway.request).not.toHaveBeenCalledWith("agent", expect.anything());
+  });
+
+  it.each(["ok", "timeout"] as const)(
+    "reconciles an unconfirmed steer without overtaking it when agent.wait returns %s",
+    async (status) => {
+      const gateway = new MockGatewayClient();
+      const sessionKey = `agent:test:aa:unconfirmed-steer-${status}`;
+      const originalRequest = gateway.request.getMockImplementation()!;
+      gateway.request.mockImplementation(async (method, params) => {
+        if (method === "agent.wait") {
+          return { ok: true, payload: { status, waitExpired: status === "timeout" } };
+        }
+        if (method === "chat.send") {
+          return { ok: true, payload: { runId: params?.idempotencyKey, status: "started" } };
+        }
+        return originalRequest(method, params);
+      });
+      const { result, unmount } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+        wrapper: createWrapper(gateway),
+      });
+      await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+      vi.useFakeTimers();
+      try {
+        act(() => gateway.emit("sessions.changed", { sessionKey, phase: "start", runId: "steer-run" }));
+        await act(async () => result.current.sendMessage("unconfirmed first"));
+        const firstId = result.current.queuedMessages[0]?.id;
+        expect(result.current.queuedMessages[0]?.status).toBe("delivering");
+        await act(async () => {
+          gateway.emit("sessions.changed", { sessionKey, phase: "end", runId: "steer-run" });
+        });
+        expect(result.current.isRunning).toBe(false);
+        await act(async () => result.current.sendMessage("waiting second"));
+        const agentSends = () => gateway.request.mock.calls.filter(([method]) => method === "agent");
+        expect(agentSends()).toHaveLength(0);
+
+        const resend = deferred();
+        gateway.agentGate = resend.promise;
+        await act(async () => vi.advanceTimersByTimeAsync(status === "ok" ? 8_100 : 65_000));
+        expect(gateway.request).toHaveBeenCalledWith("agent.wait", { runId: firstId, timeoutMs: 0 });
+
+        if (status === "timeout") {
+          expect(agentSends()).toHaveLength(0);
+          expect(result.current.isQueuePaused).toBe(true);
+          expect(result.current.queuedMessages).toHaveLength(2);
+          expect(result.current.queuedMessages[0]).toMatchObject({
+            id: firstId,
+            deliveryIssue: expect.stringMatching(/never confirmed.*Resume/i),
+          });
+          expect(JSON.stringify(result.current.queuedMessages[1])).toContain("waiting second");
+          expect(result.current.queuedMessages[0]?.status).toBeUndefined();
+          gateway.agentGate = null;
+          await act(async () => {
+            result.current.resumeQueue();
+            await vi.advanceTimersByTimeAsync(10);
+          });
+          expect(agentSends()).toHaveLength(1);
+          expect(agentSends()[0]?.[1]).toMatchObject({ message: "unconfirmed first" });
+          expect(agentSends()[0]?.[1]?.idempotencyKey).toEqual(expect.any(String));
+          expect(agentSends()[0]?.[1]?.idempotencyKey).not.toBe(firstId);
+          return;
+        }
+
+        expect(agentSends()).toHaveLength(1);
+        const retryId = agentSends()[0]?.[1]?.idempotencyKey;
+        expect(retryId).toEqual(expect.any(String));
+        expect(retryId).not.toBe(firstId);
+        expect(agentSends()[0]?.[1]?.message).toBe("unconfirmed first");
+        expect(result.current.queuedMessages[0]).toMatchObject({
+          id: firstId,
+          deliveryIssue: expect.stringMatching(/not confirmed.*sent again/i),
+        });
+        await act(async () => {
+          gateway.emit("session.message", {
+            sessionKey,
+            messageId: "retried-message",
+            messageSeq: 1,
+            message: {
+              role: "user",
+              content: "unconfirmed first",
+              __playerOne: { id: "retried-message", seq: 1, clientMessageId: retryId },
+            },
+          });
+          resend.resolve();
+        });
+        expect(result.current.queuedMessages.some((message) => message.id === firstId)).toBe(false);
+        const sends = gateway.request.mock.calls.filter(([method]) => method === "agent" || method === "chat.send");
+        expect(sends.map(([, params]) => params?.message))
+          .toEqual(["unconfirmed first", "unconfirmed first", "waiting second"]);
+      } finally {
+        unmount();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("holds a message for the person when its resend is not confirmed either, rather than send it a third time", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:unconfirmed-resend";
+    window.localStorage.setItem(
+      `player-one:chat-queue:${sessionKey}`,
+      JSON.stringify({
+        version: 1,
+        paused: true,
+        pauseReason: "user",
+        pending: [{
+          kind: "message",
+          id: "resent-once",
+          createdAt: Date.now(),
+          sessionKey,
+          text: "already sent again",
+          serverAttemptId: "second-attempt",
+          deliveryIssue: DELIVERY_RETRY_ISSUE,
+        }],
+      }),
+    );
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation(async (method, params) => {
+      if (method === "agent.wait") return { ok: true, payload: { status: "ok", waitExpired: false } };
+      return originalRequest(method, params);
+    });
+    const { result, unmount } = renderHook(() => useChatSync(sessionKey, { agentId: "test" }), {
+      wrapper: createWrapper(gateway),
+    });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+    expect(result.current.queuePauseReason).toBe("user");
+    vi.useFakeTimers();
+    try {
+      const agentSends = () => gateway.request.mock.calls.filter(([method]) => method === "agent");
+      await act(async () => {
+        result.current.resumeQueue();
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(agentSends()).toHaveLength(1);
+      expect(agentSends()[0]?.[1]?.idempotencyKey).toBe("second-attempt");
+      // The gateway took it and the turn ended, with no transcript row for it.
+      await act(async () => {
+        gateway.emit("sessions.changed", { sessionKey, phase: "end", runId: "run-2" });
+      });
+      expect(result.current.isRunning).toBe(false);
+
+      await act(async () => vi.advanceTimersByTimeAsync(8_100));
+      expect(gateway.request).toHaveBeenCalledWith("agent.wait", { runId: "second-attempt", timeoutMs: 0 });
+      expect(agentSends()).toHaveLength(1);
+      expect(result.current.queuePauseReason).toBe("needs-person");
+      expect(result.current.queuedMessages[0]).toMatchObject({
+        id: "resent-once",
+        deliveryIssue: expect.stringMatching(/never confirmed.*Resume/i),
+      });
+      expect(result.current.queuedMessages[0]?.status).toBeUndefined();
+    } finally {
+      unmount();
+      vi.useRealTimers();
+    }
   });
 
   it("parks old-boot deliveries after a restart and lets the user remove or resume them", async () => {

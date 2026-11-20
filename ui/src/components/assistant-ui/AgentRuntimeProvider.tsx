@@ -23,6 +23,7 @@ import {
   type SendMessageOptions,
 } from "@/hooks/useChatSync";
 import { convertToThreadMessages } from "@/lib/message-converter";
+import type { QueuePauseReason } from "@/lib/chat-queue-storage";
 import { INITIAL_WINDOW, WINDOW_STEP, sliceTailWindow } from "@/lib/message-window";
 import { indexTelephonyCalls } from "@/lib/telephony-calls";
 import { clearTelephonyCalls, publishTelephonyCalls } from "@/lib/telephony-call-store";
@@ -263,6 +264,8 @@ interface ChatComposerCtx {
   queuedMessages: QueuedChatMessagePreview[];
   queuedCount: number;
   isQueuePaused: boolean;
+  /** Why the queue is held: `transient` reads as Reconnecting, and lifts by itself. */
+  queuePauseReason: QueuePauseReason | null;
   removeQueuedMessage: (id: string) => void;
   updateQueuedMessage: (id: string, text: string, displayText?: string) => void;
   moveQueuedMessage: (id: string, targetId: string) => void;
@@ -295,6 +298,7 @@ const ChatComposerContext = createContext<ChatComposerCtx>({
   queuedMessages: [],
   queuedCount: 0,
   isQueuePaused: false,
+  queuePauseReason: null,
   removeQueuedMessage: () => {},
   updateQueuedMessage: () => {},
   moveQueuedMessage: () => {},
@@ -587,6 +591,7 @@ export function AgentRuntimeProvider({
     initialHistoryReady,
     seededFromRevisitCache,
     isQueuePaused,
+    queuePauseReason,
     modelOverride,
     modelInitiatedBy,
     modelChosenBy,
@@ -1591,6 +1596,7 @@ export function AgentRuntimeProvider({
     queuedMessages,
     queuedCount,
     isQueuePaused,
+    queuePauseReason,
     removeQueuedMessage: readOnly ? ignoreChatMutation : removeQueuedMessage,
     updateQueuedMessage: readOnly ? ignoreChatMutation : updateQueuedMessage,
     moveQueuedMessage: readOnly ? ignoreChatMutation : moveQueuedMessage,
@@ -1610,6 +1616,7 @@ export function AgentRuntimeProvider({
     queuedMessages,
     queuedCount,
     isQueuePaused,
+    queuePauseReason,
     removeQueuedMessage,
     updateQueuedMessage,
     moveQueuedMessage,
