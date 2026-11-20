@@ -41,13 +41,21 @@ export function spaceRefsBySource(registered: readonly ContextSource[]): Map<str
 export function spaceRefsOfSnapshot(snapshot: Pick<ContextSourceResourceSnapshot, "memories">): Map<string, string> {
   const refs = new Map<string, string>();
   try {
-    const connected = new Map(listConnectedMemorySpaces().map((space) => [space.id, space]));
+    const connected = listConnectedMemorySpaces();
+    // A connected space is searched through its index record, whatever scope this call has.
+    for (const space of connected) {
+      const ref = memorySpaceRef(space);
+      if (ref) {
+        refs.set(space.indexSource, ref);
+      }
+    }
+    const connectedIds = new Set(connected.map((space) => space.id));
     for (const binding of snapshot.memories) {
-      const space = connected.get(binding.memoryId);
-      const ref = space
-        ? memorySpaceRef(space)
-        : memorySpaceRef({ kind: "instance", provider: INSTANCE_SPACE_PROVIDER_ID, spaceId: binding.memoryId });
-      if (ref && !refs.has(binding.sourceId)) {
+      if (connectedIds.has(binding.memoryId) || refs.has(binding.sourceId)) {
+        continue;
+      }
+      const ref = memorySpaceRef({ kind: "instance", provider: INSTANCE_SPACE_PROVIDER_ID, spaceId: binding.memoryId });
+      if (ref) {
         refs.set(binding.sourceId, ref);
       }
     }
