@@ -187,6 +187,21 @@ export type ConnectAgainMemory = {
   everyProject: boolean;
 };
 
+/**
+ * A memory connected from an account that the account's key did not reach when it was added again: it still
+ * searches with the key it had, until it is moved. `code` says why, and so which step moves it;
+ * `memory_index_record_not_here` means it has no record of its own at the account's address, and only connecting
+ * it again moves it. `message` is the step in the agent's words, naming the call that takes it.
+ */
+export type MemoryLeftOnOldKey = {
+  /** The memory's registry id, the `id` of its row in the list's `memories`. */
+  id: string;
+  title: string;
+  sourceId: string;
+  code: string;
+  message: string;
+};
+
 export type MemoryAccountsAnswer = {
   accounts: MemoryAccount[];
   providers: MemoryProviderChoice[];
@@ -220,7 +235,12 @@ export const memoryAccountsApi = {
   add: (
     gateway: GatewayClient,
     request: { provider: AddedMemoryProviderId; url: string; credentialRef?: VaultRef; controlUrl?: string },
-  ) => call<{ account: MemoryAccount; spaces: AccountSpace[] }>(gateway, "memory_accounts.add", request),
+  ) =>
+    call<{ account: MemoryAccount; spaces: AccountSpace[]; leftOnOldKey?: MemoryLeftOnOldKey[] }>(
+      gateway,
+      "memory_accounts.add",
+      request,
+    ),
   setPlace: (gateway: GatewayClient, request: { id: string; place: MemoryAccountPlace; confirm?: boolean }) =>
     call<{ account: MemoryAccount }>(gateway, "memory_accounts.set_place", request),
   remove: (gateway: GatewayClient, id: string) =>

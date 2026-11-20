@@ -51,6 +51,7 @@ export function MemorySpacesStep({
   onNext,
   onBusyChange,
   close,
+  notice,
 }: {
   account: MemoryAccount;
   spaces: AccountSpace[];
@@ -58,6 +59,8 @@ export function MemorySpacesStep({
   onBusyChange?: (busy: boolean) => void;
   /** The dialog's close button, beside the title. */
   close?: ReactNode;
+  /** Above the spaces: the memories the key did not reach, when it was added again with a new one. */
+  notice?: ReactNode;
 }) {
   const gateway = useGateway();
   const { projects } = useProject();
@@ -119,6 +122,7 @@ export function MemorySpacesStep({
         {close}
       </div>
       <div className={`min-h-0 flex-1 px-[var(--add-account-gutter,1.5rem)] py-5 ${FRAME_SCROLLER}`}>
+        {notice ? <div className="mb-4">{notice}</div> : null}
         <div className={SECTION_LIST_CLASS}>
         {spaces.map((space) => {
           const pick = pickOf(space.id);

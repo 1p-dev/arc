@@ -4,6 +4,7 @@ import { CHIP_BASE, CHIP_NEUTRAL } from "@/components/chat/model-picker/pickerSt
 import { PANEL_BAND_BUTTON } from "@/components/panels/panel-controls-slot";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { BillingChip } from "@/components/routing-list/BillingChip";
+import { MemoriesLeftOnOldKey } from "@/components/memory-providers/MemoriesLeftOnOldKey";
 import { MemoryAccountForm } from "@/components/memory-providers/MemoryAccountForm";
 import { MemoryLastStep } from "@/components/memory-providers/MemoryLastStep";
 import { MemorySpacesStep } from "@/components/memory-providers/MemorySpacesStep";
@@ -12,7 +13,7 @@ import { ProviderSetupScreen, type ProviderConnected } from "@/components/setup/
 import { ShellTouchReach } from "@/components/shell/corner-segments";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useGateway } from "@/gateway/hooks";
-import type { AccountSpace, MemoryAccount } from "@/gateway/memoryAccountsApi";
+import type { AccountSpace, MemoryAccount, MemoryLeftOnOldKey } from "@/gateway/memoryAccountsApi";
 import { useSurface } from "@/hooks/use-surface";
 import { accountDisplayName } from "@/lib/accountName";
 import { providerDisplayName } from "@/lib/provider-display";
@@ -201,7 +202,8 @@ type Step =
   | { step: "memory-spaces"; account: MemoryAccount; spaces: AccountSpace[] }
   | { step: "connect"; providerId: string; profileId?: string; notice?: string; fromChooser: boolean }
   | { step: "used-for"; profileId: string; accountName: string }
-  | { step: "memory-used-for"; account: MemoryAccount };
+  /** `afterSave`: straight from the connect step, with nothing shown since the save. */
+  | { step: "memory-used-for"; account: MemoryAccount; afterSave?: boolean };
 
 function firstStep(opensOn: AddAccountOpening): Step {
   if (opensOn.step === "connect") return { ...opensOn, fromChooser: false };
@@ -243,6 +245,21 @@ function AddAccountSteps({
   const { rows, loaded } = useConnectableProviders();
   const accounts = useConnectedAccounts();
   const memory = useMemoryProviderCatalogue();
+  // The memories the add's key did not reach, and those connected again since: held here, so the spaces step
+  // and the last step show one notice.
+  const [left, setLeft] = useState<MemoryLeftOnOldKey[]>([]);
+  const [movedAgain, setMovedAgain] = useState<ReadonlySet<string>>(() => new Set());
+  const leftNotice = (account: MemoryAccount, takeFocus: boolean) =>
+    left.length > 0 ? (
+      <MemoriesLeftOnOldKey
+        account={account}
+        left={left}
+        memories={memory.memories}
+        moved={movedAgain}
+        onMoved={(id) => setMovedAgain((ids) => new Set(ids).add(id))}
+        takeFocus={takeFocus}
+      />
+    ) : undefined;
   const choices = useMemo(
     () => [...providerChoices(rows), ...memoryProviderChoices(memory.providers)],
     [rows, memory.providers],
@@ -298,6 +315,7 @@ function AddAccountSteps({
           account={step.account}
           spaces={step.spaces}
           close={<CloseButton disabled={busy} />}
+          notice={leftNotice(step.account, true)}
           onBusyChange={onBusyChange}
           onNext={() => setStep({ step: "memory-used-for", account: step.account })}
         />
@@ -312,7 +330,13 @@ function AddAccountSteps({
         data-add-account-step="memory-used-for"
         data-assist-surface="Add an account › What it is used for"
       >
-        <MemoryLastStep key={step.account.id} account={step.account} close={<CloseButton />} onFinished={onDone} />
+        <MemoryLastStep
+          key={step.account.id}
+          account={step.account}
+          close={<CloseButton />}
+          notice={leftNotice(step.account, step.afterSave === true)}
+          onFinished={onDone}
+        />
       </div>
     );
   }
@@ -371,11 +395,18 @@ function AddAccountSteps({
           <MemoryAccountForm
             provider={choice.memory}
             onBusyChange={onBusyChange}
-            onAdded={(account, spaces) => {
+            onAdded={(account, spaces, leftOnOldKey) => {
               // The runtime proved the address and the key before keeping the account. The spaces the key reaches
               // come next, to connect before the last step; an account that reaches none goes straight to it.
+              // Both say which memories the key did not reach, when it was added again with a new one.
               if (onConnected(undefined, undefined) === "closed") return;
-              setStep(spaces.length > 0 ? { step: "memory-spaces", account, spaces } : { step: "memory-used-for", account });
+              setLeft(leftOnOldKey);
+              setMovedAgain(new Set());
+              setStep(
+                spaces.length > 0
+                  ? { step: "memory-spaces", account, spaces }
+                  : { step: "memory-used-for", account, afterSave: true },
+              );
             }}
           />
         ) : (

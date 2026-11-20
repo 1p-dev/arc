@@ -97,6 +97,20 @@ export function memoryPayerLine(payer: MemorySpacePayer | undefined): string {
   return payer === "you" ? "Your organisation pays" : "Paid by the space's owner";
 }
 
+/** The refusal only connecting a memory again answers: it has no record of its own at the account's address. */
+const RECORD_NOT_HERE = "memory_index_record_not_here";
+
+/**
+ * The step that moves a memory a key change left on its old key (`memory_accounts.add`'s `leftOnOldKey`) onto
+ * the account's key, chosen by the code of what refused it: the runtime's own `message` names the call that
+ * takes the step, which is the agent's to read, not the operator's.
+ */
+export function leftOnOldKeyStep(code: string, account: Pick<Where, "providerName" | "host">): string {
+  const where = account.host ? ` at ${account.host}` : "";
+  if (code === RECORD_NOT_HERE) return `It has no record of its own${where}, so it was left as it was. Connect it again to move it.`;
+  return `${account.providerName}${where} did not open it with the account's key. Once the key reaches it, add the account again with the same key, or connect it again. Or give the account a key that reaches it.`;
+}
+
 /** A second way in to a space, with the one step the runtime gave that removes it. */
 export function memoryTwinLine(twin: { name: string; ref: string; step: string }): string {
   return `Also reached here as ${twin.name} (${twin.ref}). ${twin.step}`;
