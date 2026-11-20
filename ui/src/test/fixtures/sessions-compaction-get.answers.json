@@ -51,12 +51,12 @@
         "requestedTokens": 96500,
         "effectiveTokens": 96500,
         "floorTokens": 40096,
-        "warningTokens": 91500,
+        "warningTokens": 93605,
         "reasons": [
           "context_window:models_config",
           "compaction_trigger:configured",
           "compaction_viability:configured_trigger_sufficient",
-          "warning:fixed_trigger_lead"
+          "warning:trigger_lead_ratio"
         ]
       },
       "summary": {
@@ -141,12 +141,12 @@
         "effectiveTokens": 40096,
         "clamp": "raised_to_floor",
         "floorTokens": 40096,
-        "warningTokens": 35096,
+        "warningTokens": 38893,
         "reasons": [
           "context_window:models_config",
           "compaction_trigger:configured_raised_to_model_relative_viability_floor",
           "compaction_viability:checkpoint_reduction_floor_applied",
-          "warning:fixed_trigger_lead"
+          "warning:trigger_lead_ratio"
         ]
       },
       "summary": {
@@ -226,12 +226,12 @@
       "trigger": {
         "effectiveTokens": 100000,
         "floorTokens": 40096,
-        "warningTokens": 95000,
+        "warningTokens": 97000,
         "reasons": [
           "context_window:models_config",
           "compaction_trigger:managed_physical_window",
           "compaction_viability:provider_output_allowance_guard",
-          "warning:fixed_trigger_lead"
+          "warning:trigger_lead_ratio"
         ]
       },
       "summary": {
@@ -312,12 +312,12 @@
         "requestedTokens": 96500,
         "effectiveTokens": 96500,
         "floorTokens": 40096,
-        "warningTokens": 91500,
+        "warningTokens": 93605,
         "reasons": [
           "context_window:models_config",
           "compaction_trigger:configured",
           "compaction_viability:configured_trigger_sufficient",
-          "warning:fixed_trigger_lead"
+          "warning:trigger_lead_ratio"
         ]
       },
       "summary": {
@@ -404,12 +404,12 @@
         "requestedTokens": 96500,
         "effectiveTokens": 96500,
         "floorTokens": 40096,
-        "warningTokens": 91500,
+        "warningTokens": 93605,
         "reasons": [
           "context_window:models_config",
           "compaction_trigger:configured",
           "compaction_viability:configured_trigger_sufficient",
-          "warning:fixed_trigger_lead"
+          "warning:trigger_lead_ratio"
         ]
       },
       "summary": {
