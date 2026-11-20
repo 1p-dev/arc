@@ -23,7 +23,7 @@
 import path from "node:path";
 import { isSecretPath } from "../../backup/pack-files.js";
 import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
-import { hasControlCharacter } from "../context-search-read.js";
+import { hasControlOrInvisibleCharacter } from "../../canon/control-characters.js";
 
 /** The extensions a memory note is written in. */
 const NOTE_EXTENSIONS: ReadonlySet<string> = new Set([".md", ".markdown", ".txt", ".rst", ".adoc"]);
@@ -32,10 +32,10 @@ const NOTE_EXTENSIONS: ReadonlySet<string> = new Set([".md", ".markdown", ".txt"
  * A path's segments as a file system that folds them may open them: in
  * Unicode's compatibility form (a fullwidth `．ｅｎｖ` is `.env`), lower case,
  * and without characters that draw as nothing. Null for a path with a control
- * character.
+ * or invisible character (`canon/control-characters.ts`).
  */
 function foldedSegments(relativePath: string): string[] | null {
-  if (relativePath === "" || hasControlCharacter(relativePath)) {
+  if (relativePath === "" || hasControlOrInvisibleCharacter(relativePath)) {
     return null;
   }
   return relativePath.split(/[\\/]/).map((segment) =>

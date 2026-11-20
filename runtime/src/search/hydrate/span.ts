@@ -21,13 +21,13 @@
  */
 
 import path from "node:path";
+import { hasControlOrInvisibleCharacter } from "../../canon/control-characters.js";
 import { isWithin, relativeWithin } from "../../canon/paths.js";
 import { readPathWithinRoot, type SafeLocalReadResult } from "../../infra/fs-safe.js";
 import type { Candidate } from "../context-search-candidates.js";
 import { foldProjectSlugFromProvider } from "../context-search-format.js";
 import type { ReadSpan } from "../context-search-hydrated.js";
 import {
-  hasControlCharacter,
   parseFoldRowId,
   parseReadLines,
   READ_CHAR_CEILING,
@@ -66,7 +66,7 @@ export type SpanReadDeps = {
  * or a space, which a Windows server drops (`.. ` climbs, `a.md.` is `a.md`).
  */
 export function urlSafeFoldPath(raw: string): string | null {
-  if (/[%?#]/.test(raw) || hasControlCharacter(raw)) {
+  if (/[%?#]/.test(raw) || hasControlOrInvisibleCharacter(raw)) {
     return null;
   }
   const ambiguous = raw.split("/").some((segment) => {
@@ -93,7 +93,7 @@ export function spanLocationOf(candidate: Candidate): SpanLocation | null {
   // A control character or a newline has no place in a path, and the id is
   // the header the result shows: `\n## Tools attached` would forge one.
   const file = candidate.fileKey;
-  if (!file || !path.isAbsolute(file) || hasControlCharacter(file) || file.split(/[\\/]/).includes("..")) {
+  if (!file || !path.isAbsolute(file) || hasControlOrInvisibleCharacter(file) || file.split(/[\\/]/).includes("..")) {
     return null;
   }
   if (!candidate.id.startsWith(file)) {

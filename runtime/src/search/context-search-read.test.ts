@@ -134,6 +134,15 @@ describe("the path stays inside the Fold project", () => {
     }
   });
 
+  it("refuses a C1 control, a bidi override, a zero-width character and a line separator, the canon's set", () => {
+    // Tighter than the C0-and-DEL check it replaced: each of these draws a
+    // name as something it is not, or starts a terminal escape (U+009B).
+    for (const bad of ["a/b\u0085c", "a/\u009b31m", "a/inv\u202eexe.md", "a/b\u200bc", "a/b\u2028c", "a/\ufeffb"]) {
+      expect(safeFoldPath(bad), JSON.stringify(bad)).toBeNull();
+    }
+    expect(safeFoldPath("notes/café 笔记.md")).toBe("notes/café 笔记.md");
+  });
+
   it("refuses such a path before asking Fold anything", async () => {
     const out = await read({ source: "fold:player-one", path: "../../etc/passwd" });
     expect(out).toBe(

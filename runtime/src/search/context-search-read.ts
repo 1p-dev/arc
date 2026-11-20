@@ -25,6 +25,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import { hasControlOrInvisibleCharacter } from "../canon/control-characters.js";
 import { isWithin, relativeWithin } from "../canon/paths.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { providerFor } from "../memory-providers/registry.js";
@@ -36,17 +37,6 @@ import { SEARCH_FILE_MAX_BYTES } from "./read-limits.js";
 /** At most this many lines, and this many characters, in one read. */
 export const READ_LINE_CEILING = 300;
 export const READ_CHAR_CEILING = 12_000;
-
-/** A C0 control character or DEL anywhere in the text. */
-export function hasControlCharacter(text: string): boolean {
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code < 0x20 || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
 
 /**
  * The path relative to the Fold project, normalised, or null when it is not
@@ -63,8 +53,10 @@ export function safeFoldPath(raw: unknown): string | null {
   }
   // A percent sign, a query or fragment marker or a control character has no
   // place in a file path, and each once changed what the URL named: `%2e%2e`
-  // read as `..` and `?` ended the path (found 2026-11-07).
-  if (/[%?#]/.test(trimmed) || hasControlCharacter(trimmed)) {
+  // read as `..` and `?` ended the path (found 2026-11-07). The canon's set
+  // also takes C1 controls, bidi overrides, zero-width characters and U+2028
+  // and U+2029, which draw a name as something it is not.
+  if (/[%?#]/.test(trimmed) || hasControlOrInvisibleCharacter(trimmed)) {
     return null;
   }
   if (trimmed.split("/").includes("..")) {

@@ -208,6 +208,14 @@ describe("urlSafeFoldPath", () => {
     expect(urlSafeFoldPath("a/b.md\u007f")).toBeNull();
   });
 
+  it("refuses a C1 control, a bidi override, a zero-width character or a line separator (the canon's set)", () => {
+    for (const hostile of ["a/b\u0085.md", "a/\u009b31m.md", "a/inv\u202eexe.md", "a/b\u200b.md", "a/b\u2028c.md"]) {
+      expect(urlSafeFoldPath(hostile), JSON.stringify(hostile)).toBeNull();
+      expect(spanLocationOf(foldOnly("docs", hostile, ":1-2")), JSON.stringify(hostile)).toBeNull();
+      expect(spanLocationOf(local(`/space/memory/${hostile}`)), JSON.stringify(hostile)).toBeNull();
+    }
+  });
+
   it("refuses a segment that trims to a dot step or ends in a dot or a space, as Windows reads them", () => {
     for (const hostile of [
       "a/ ../b.md",
