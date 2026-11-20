@@ -95,7 +95,7 @@ function onModel(stored: Stored) {
       ...(requested === undefined ? {} : { requestedTokens: requested }),
       effectiveTokens: setting === "full" ? WINDOW : Math.max(requested ?? 0, floor),
       ...(raised ? { clamp: "raised_to_floor", floorTokens: floor } : {}),
-      warningTokens: WINDOW - 5_000,
+      warningTokens: WINDOW - Math.ceil(WINDOW * 0.03),
       reasons: ["fixture"],
     },
     summary,

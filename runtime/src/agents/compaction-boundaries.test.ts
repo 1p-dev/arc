@@ -2,7 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import {
-  COMPACTION_WARNING_LEAD_TOKENS,
+  COMPACTION_WARNING_LEAD_RATIO,
   COMPACTOR_HEADROOM_TOKENS,
   DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS,
   estimateCompactionImmutablePromptTokens,
@@ -29,11 +29,11 @@ function resolveForWindow(contextWindowTokens: number) {
 describe("resolveCompactionBoundaries", () => {
   it.each([
     [16_000, 0, 0],
-    [32_000, 12_000, 7_000],
-    [64_000, 44_000, 39_000],
-    [128_000, 108_000, 103_000],
-    [200_000, 180_000, 175_000],
-    [1_000_000, 980_000, 975_000],
+    [32_000, 12_000, 11_640],
+    [64_000, 44_000, 42_680],
+    [128_000, 108_000, 104_760],
+    [200_000, 180_000, 174_600],
+    [1_000_000, 980_000, 950_600],
   ])("resolves the interim trigger and warning boundary for a %i-token window", (window, trigger, warning) => {
     expect(resolveForWindow(window)).toMatchObject({
       contextWindowTokens: window,
@@ -61,11 +61,11 @@ describe("resolveCompactionBoundaries", () => {
     ).toMatchObject({
       contextWindowTokens: 200_000,
       compactionTriggerTokens: 108_000,
-      warningBoundaryTokens: 103_000,
+      warningBoundaryTokens: 104_760,
     });
   });
 
-  it("clamps a custom trigger to a non-negative warning boundary", () => {
+  it("a small custom trigger keeps a proportional lead, so its warning is not swallowed by a fixed amount", () => {
     expect(
       resolveCompactionBoundaries({
         cfg: undefined,
@@ -78,7 +78,7 @@ describe("resolveCompactionBoundaries", () => {
       }),
     ).toMatchObject({
       compactionTriggerTokens: 5_000,
-      warningBoundaryTokens: 0,
+      warningBoundaryTokens: 4_850,
     });
   });
 
@@ -95,7 +95,7 @@ describe("resolveCompactionBoundaries", () => {
       }),
     ).toMatchObject({
       compactionTriggerTokens: 108_000,
-      warningBoundaryTokens: 103_000,
+      warningBoundaryTokens: 104_760,
       reasons: expect.arrayContaining(["compaction_trigger:configured_clamped_to_effective_window_minus_reserve"]),
     });
   });
@@ -115,7 +115,7 @@ describe("resolveCompactionBoundaries", () => {
       }),
     ).toMatchObject({
       compactionTriggerTokens: 32_000,
-      warningBoundaryTokens: 27_000,
+      warningBoundaryTokens: 31_040,
       reasons: expect.arrayContaining([
         "compaction_trigger:managed_physical_window",
         "compaction_viability:provider_output_allowance_guard",
@@ -301,7 +301,7 @@ describe("resolveCompactionBoundaries", () => {
       }),
     ).toMatchObject({
       compactionTriggerTokens: 64_000,
-      warningBoundaryTokens: 59_000,
+      warningBoundaryTokens: 62_080,
       reasons: expect.arrayContaining([
         "compaction_trigger:managed_physical_window",
         "compaction_viability:provider_output_allowance_guard",
@@ -309,24 +309,28 @@ describe("resolveCompactionBoundaries", () => {
     });
   });
 
-  it("warns 5,000 tokens before a 200,000-token managed physical boundary", () => {
-    expect(
-      resolveCompactionBoundaries({
-        cfg: undefined,
-        provider: "test",
-        model: "managed-200k",
-        modelContextWindow: 200_000,
-        effectiveContextWindowTokens: 200_000,
-        compactionReserveTokens: 20_000,
-        managedCompaction: true,
-        estimatedImmutablePromptTokens: 20_000,
-        compactionKeepRecentTokens: 5_000,
-      }),
-    ).toMatchObject({
-      contextWindowTokens: 200_000,
-      compactionTriggerTokens: 200_000,
-      warningBoundaryTokens: 195_000,
+  it.each([
+    { window: 200_000, warning: 194_000 },
+    { window: 1_000_000, warning: 970_000 },
+  ])("the warning comes 3% of the compaction point before it on a $window-token window", ({ window, warning }) => {
+    const resolved = resolveCompactionBoundaries({
+      cfg: undefined,
+      provider: "test",
+      model: `managed-${window}`,
+      modelContextWindow: window,
+      effectiveContextWindowTokens: window,
+      compactionReserveTokens: 20_000,
+      managedCompaction: true,
+      estimatedImmutablePromptTokens: 20_000,
+      compactionKeepRecentTokens: 5_000,
     });
+    expect(resolved).toMatchObject({
+      contextWindowTokens: window,
+      compactionTriggerTokens: window,
+      warningBoundaryTokens: warning,
+      reasons: expect.arrayContaining(["warning:trigger_lead_ratio"]),
+    });
+    expect(resolved.compactionTriggerTokens - resolved.warningBoundaryTokens).toBe(window * 0.03);
   });
 
   it("raises an explicitly early trigger to the model-relative viability floor", () => {
@@ -345,7 +349,7 @@ describe("resolveCompactionBoundaries", () => {
       }),
     ).toMatchObject({
       compactionTriggerTokens: 56_000,
-      warningBoundaryTokens: 51_000,
+      warningBoundaryTokens: 54_320,
       reasons: expect.arrayContaining(["compaction_trigger:configured_raised_to_model_relative_viability_floor"]),
     });
   });
@@ -366,7 +370,7 @@ describe("resolveCompactionBoundaries", () => {
       }),
     ).toMatchObject({
       compactionTriggerTokens: 60_000,
-      warningBoundaryTokens: 55_000,
+      warningBoundaryTokens: 58_200,
       reasons: expect.arrayContaining(["compaction_trigger:configured"]),
     });
   });
@@ -387,7 +391,7 @@ describe("resolveCompactionBoundaries", () => {
       }),
     ).toMatchObject({
       compactionTriggerTokens: 42_000,
-      warningBoundaryTokens: 37_000,
+      warningBoundaryTokens: 40_740,
       reasons: expect.arrayContaining(["compaction_trigger:configured"]),
     });
   });
@@ -407,7 +411,7 @@ describe("resolveCompactionBoundaries", () => {
       }),
     ).toMatchObject({
       compactionTriggerTokens: 32_000,
-      warningBoundaryTokens: 27_000,
+      warningBoundaryTokens: 31_040,
     });
   });
 
@@ -423,7 +427,7 @@ describe("resolveCompactionBoundaries", () => {
 
     expect(resolved).toMatchObject({
       compactionTriggerTokens: 31_900,
-      warningBoundaryTokens: 26_900,
+      warningBoundaryTokens: 30_943,
     });
     expect(resolved.diagnostics).toBeUndefined();
   });
@@ -443,7 +447,7 @@ describe("resolveCompactionBoundaries", () => {
       }),
     ).toMatchObject({
       compactionTriggerTokens: 16_000,
-      warningBoundaryTokens: 11_000,
+      warningBoundaryTokens: 15_520,
       reasons: expect.not.arrayContaining(["compaction_viability:base_prompt_exceeds_model_window"]),
     });
   });
@@ -482,11 +486,11 @@ describe("resolveCompactionBoundaries", () => {
     ).toMatchObject({
       suppression: "openai_server",
       compactionTriggerTokens: 180_000,
-      warningBoundaryTokens: 175_000,
+      warningBoundaryTokens: 174_600,
     });
   });
 
-  it("warns 5,000 tokens before the physical window when automatic compaction is disabled", () => {
+  it("warns 3% of the physical window before it when automatic compaction is disabled", () => {
     expect(
       resolveCompactionBoundaries({
         cfg: undefined,
@@ -499,12 +503,13 @@ describe("resolveCompactionBoundaries", () => {
       }),
     ).toMatchObject({
       compactionTriggerTokens: 180_000,
-      warningBoundaryTokens: 195_000,
+      warningBoundaryTokens: 194_000,
+      reasons: expect.arrayContaining(["warning:physical_window_lead_ratio_auto_compaction_disabled"]),
     });
   });
 
   it("exports the locked policy constants", () => {
-    expect(COMPACTION_WARNING_LEAD_TOKENS).toBe(5_000);
+    expect(COMPACTION_WARNING_LEAD_RATIO).toBe(0.03);
     expect(WARNING_REARM_WINDOW_RATIO).toBe(0.05);
     expect(COMPACTOR_HEADROOM_TOKENS).toBe(1_000);
     expect(DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS).toBe(10_000);

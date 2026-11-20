@@ -217,12 +217,22 @@ Compaction is due: it starts in about 18,000 more.`);
     expect(resolveContextNoticeMarks(early).map((mark) => mark.tokens)).toEqual([60_000, 80_000, 90_000]);
   });
 
+  it.each([
+    { window: 200_000, marks: [120_000, 160_000, 180_000] },
+    { window: 1_000_000, marks: [600_000, 800_000, 900_000] },
+  ])(
+    "with the warning 3% of the point before the trigger, all three marks are used on a $window-token window",
+    ({ window, marks }) => {
+      expect(resolveContextNoticeMarks(boundariesFor(window)).map((mark) => mark.tokens)).toEqual(marks);
+    },
+  );
+
   it("follow a session's percentage trigger: at 50% of 200,000 tokens they come at 66,000, 88,000 and 99,000", () => {
     // session-compaction-strategies, section 03, "What follows the trigger".
     const trigger = resolveCompactionTriggerTokens({ trigger: { percent: 50 }, contextWindowTokens: 200_000 });
     const half = boundariesFor(200_000, { trigger });
     expect(half.compactionTriggerTokens).toBe(110_000);
-    expect(half.warningBoundaryTokens).toBe(105_000);
+    expect(half.warningBoundaryTokens).toBe(106_700);
     expect(resolveContextNoticeMarks(half).map((mark) => mark.tokens)).toEqual([66_000, 88_000, 99_000]);
     expect(buildContextNoticeText(monitorFor(half).observe(66_000)!, NONE)).toContain(
       "Your context is 60% full, about 66,000 of 110,000 tokens, the point set for automatic compaction (the model's window is 200,000).",
@@ -237,7 +247,7 @@ Compaction is due: it starts in about 18,000 more.`);
 
   it("the notice and the pre-compaction warning never both say the same thing", () => {
     const window = boundariesFor(200_000);
-    expect(window.warningBoundaryTokens).toBe(195_000);
+    expect(window.warningBoundaryTokens).toBe(194_000);
     // One jump past several marks: one notice, for the highest.
     const jumped = monitorFor(window);
     expect(jumped.observe(185_000)?.mark).toBe(90);
@@ -250,10 +260,9 @@ Compaction is due: it starts in about 18,000 more.`);
     expect(warned.observe(182_000)).toBeUndefined();
     expect(monitorFor(window, [], "none:" + MODEL, true).observe(182_000)).toBeUndefined();
     // A mark within 5% of the compaction point of the warning is left to it.
-    const tight = boundariesFor(32_000);
-    expect(resolveContextNoticeMarks(tight).map((mark) => mark.mark)).toEqual([60]);
-    expect(monitorFor(tight).observe(26_000)?.mark).toBe(60);
-    expect(monitorFor(tight).observe(26_900)?.mark).toBe(60);
+    const crowded = { contextWindowTokens: 200_000, compactionTriggerTokens: 200_000, warningBoundaryTokens: 185_000 };
+    expect(resolveContextNoticeMarks(crowded).map((mark) => mark.mark)).toEqual([60, 80]);
+    expect(monitorFor({ ...window, ...crowded }).observe(183_000)?.mark).toBe(80);
     // Where the provider compacts on its own server, the runtime does not know when.
     expect(monitorFor({ ...window, suppression: "openai_server" }).observe(170_000)).toBeUndefined();
   });

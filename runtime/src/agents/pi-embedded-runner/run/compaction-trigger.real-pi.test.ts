@@ -228,7 +228,7 @@ describe("the session's trigger on a real pi session, at 50% of a 200,000-token 
     const turn = await createTurn({ steps: [], trigger: { percent: 50 } });
 
     expect(turn.boundaries.compactionTriggerTokens).toBe(110_000);
-    expect(turn.boundaries.warningBoundaryTokens).toBe(105_000);
+    expect(turn.boundaries.warningBoundaryTokens).toBe(106_700);
   });
 
   it("crossed mid-turn, stops the turn after the tool batch and before the next model call", async () => {

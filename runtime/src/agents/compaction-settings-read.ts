@@ -45,7 +45,7 @@ export type CompactionTriggerFigures = {
   clamp?: "raised_to_floor" | "lowered_to_window";
   /** The lowest trigger that still frees something: the base, the kept part, the summary and the minimum saving. */
   floorTokens?: number;
-  /** Where the pre-compaction warning comes: 5,000 tokens before the trigger. */
+  /** Where the pre-compaction warning comes: 3% of the trigger before the trigger (`COMPACTION_WARNING_LEAD_RATIO`). */
   warningTokens: number;
   /** The base prompt alone fills the window: no compaction can make the session fit this model. */
   impossible?: "base_prompt_exceeds_model_window";

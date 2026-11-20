@@ -90,19 +90,22 @@ describe("describeCompactionSettings: the settings, their defaults and the value
 
 describe("describeCompactionSettings: what the settings come to on the session's model", () => {
   it.each([
-    { percent: 20, expected: 56_000 },
-    { percent: 50, expected: 110_000 },
-    { percent: 80, expected: 164_000 },
-    { percent: 95, expected: 191_000 },
-  ])("a $percent% trigger on a 200,000-token window compacts at $expected", ({ percent, expected }) => {
-    const read = describeCompactionSettings(inputs({ entry: entryWith({ trigger: { percent } }) }));
-    expect(read.onModel?.trigger.requestedTokens).toBe(expected);
-    expect(read.onModel?.trigger.effectiveTokens).toBe(expected);
-    expect(read.onModel?.trigger.clamp).toBeUndefined();
-    expect(read.onModel?.trigger.warningTokens).toBe(expected - 5_000);
-    expect(read.onModel?.basePromptTokens).toBe(20_000);
-    expect(read.onModel?.basePromptMeasured).toBe(false);
-  });
+    { percent: 20, expected: 56_000, warning: 54_320 },
+    { percent: 50, expected: 110_000, warning: 106_700 },
+    { percent: 80, expected: 164_000, warning: 159_080 },
+    { percent: 95, expected: 191_000, warning: 185_270 },
+  ])(
+    "a $percent% trigger on a 200,000-token window compacts at $expected and warns at $warning",
+    ({ percent, expected, warning }) => {
+      const read = describeCompactionSettings(inputs({ entry: entryWith({ trigger: { percent } }) }));
+      expect(read.onModel?.trigger.requestedTokens).toBe(expected);
+      expect(read.onModel?.trigger.effectiveTokens).toBe(expected);
+      expect(read.onModel?.trigger.clamp).toBeUndefined();
+      expect(read.onModel?.trigger.warningTokens).toBe(warning);
+      expect(read.onModel?.basePromptTokens).toBe(20_000);
+      expect(read.onModel?.basePromptMeasured).toBe(false);
+    },
+  );
 
   it("counts from the session's measured base", () => {
     const read = describeCompactionSettings(
