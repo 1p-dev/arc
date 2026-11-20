@@ -598,6 +598,28 @@ describe("context connections service", () => {
     expect(explicitSelections[0]).not.toContain("unrelated");
   });
 
+  it("refuses a memory space's index as a source edge, and routes the caller to the space by its registry id", async () => {
+    // The bypass section 10 closes: a connected memory's index record linked to
+    // a project as a plain source, beside the one attach path.
+    const { service, state } = makeHarness();
+    await expect(service.bulkUpdate({
+      project: "p1",
+      sourceIds: ["mem-source"],
+      membershipAction: "ensure",
+    }, { actor: "main", callerAgentId: "main" })).rejects.toMatchObject({
+      code: "validation_failed",
+      issues: [
+        expect.objectContaining({
+          code: "resource_source_derived",
+          entityId: "mem-source",
+          memoryId: "mem",
+          message: expect.stringContaining('kind memory_spaces with memoryIds ["mem"]'),
+        }),
+      ],
+    });
+    expect(state.sourceWrites).toHaveLength(0);
+  });
+
   it("fully prevalidates inherited rows and derived sources before writing", async () => {
     const { service, state } = makeHarness();
     await expect(service.bulkUpdate({
