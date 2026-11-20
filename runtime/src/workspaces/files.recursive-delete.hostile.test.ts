@@ -60,6 +60,7 @@ vi.mock("./access.js", async (importOriginal) => ({
 const { copyWorkspacePath, crossMoveWorkspacePath, deleteWorkspacePath, deleteWorkspaceTree } =
   await import("./files.js");
 const { __testing: pinnedFs } = await import("./pinned-fs.js");
+const { COPY_SHARED_FILE } = await import("./pinned-copy.js");
 const { createWorkspaceDeleteFileTool } = await import("./tools.js");
 
 /** Where a `/proc/self/fd/<fd>/<name>` path really leads now; any other path as it is. */
@@ -178,9 +179,7 @@ for (const [label, byRealPath] of walks) {
     it("a refused copy's cleanup deletes nothing it points to, and the copy keeps its own refusal", async () => {
       plantSharedFile();
       const swapped = swapWhenListed(path.join(other, "tree", "child"));
-      await expect(copyWorkspacePath(refFor(root), "tree", refFor(other), "")).rejects.toThrow(
-        "invalid_workspace_path",
-      );
+      await expect(copyWorkspacePath(refFor(root), "tree", refFor(other), "")).rejects.toThrow(COPY_SHARED_FILE);
       expect(swapped()).toBe(true);
       expect(outsideIntact()).toEqual(OUTSIDE_NAMES);
       expect(fs.readFileSync(path.join(root, "tree", "child", "victim.txt"), "utf8")).toBe("inside");
@@ -229,9 +228,7 @@ for (const [label, byRealPath] of walks) {
 
     it("a refused copy leaves no partial tree behind", async () => {
       plantSharedFile();
-      await expect(copyWorkspacePath(refFor(root), "tree", refFor(other), "")).rejects.toThrow(
-        "invalid_workspace_path",
-      );
+      await expect(copyWorkspacePath(refFor(root), "tree", refFor(other), "")).rejects.toThrow(COPY_SHARED_FILE);
       expect(fs.readdirSync(other)).toEqual([]);
       // The source keeps its hard link to the auth store, so the store still has two names.
       expect(outsideIntact()).toEqual(OUTSIDE_NAMES);

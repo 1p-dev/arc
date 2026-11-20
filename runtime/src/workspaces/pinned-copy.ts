@@ -8,16 +8,17 @@
  *
  * - A link is copied as a link, its target bytes as they are, and is never followed.
  * - A file another name shares refuses, with `refuseSharedFiles` (the workspace copy's rule: a hard link reads a file
- *   outside the workspace through a name inside it).
+ *   outside the workspace through a name inside it), as a `CopyRefusedError` naming it, so the operator learns which
+ *   file stopped the copy.
  * - A folder this copy made, met again in the source, refuses (`invalid_destination`): the copy would be copying into
  *   itself. The callers also check that before they start.
- * - A socket, a pipe or a device refuses: nothing a copy can carry.
+ * - A socket, a pipe or a device refuses, named the same way: nothing a copy can carry.
  * - Modes are copied without the setuid, setgid and sticky bits, so a copy the gateway makes never hands an agent a
  *   file that runs with the gateway's user.
  *
- * A copy that fails once it has made its destination removes what it made (`removePinnedTree`, through the same
- * pinned folder); a cleanup that is itself refused is logged and left, and the copy's own failure is what the caller
- * gets.
+ * A copy that fails once it has made anything removes what it made (`removePinnedTree`, through the same pinned
+ * folder): its destination, then each folder it made on the way to it, deepest first, while that folder is still empty.
+ * A cleanup that is itself refused is logged and left, and the copy's own failure is what the caller gets.
  */
 
 import type { Stats } from "node:fs";
@@ -28,8 +29,33 @@ import { assertEntryName, type PinnedDirectory } from "./pinned-fs.js";
 import { type FolderIdentity, look, loggingTreeChange, TREE_CHANGED, type TreeFolder } from "./pinned-tree-folders.js";
 import { entryNames, holdPinnedFolder, openFolder, removePinnedTree, walkOf } from "./pinned-tree.js";
 
-/** The workspace layer's refusal for an entry a copy will not carry: a shared file, a socket, a pipe, a device. */
+/** The workspace layer's refusal for a copy of something that is not a folder, with `folderOnly`. */
 export const COPY_REFUSED = "invalid_workspace_path";
+/** A regular file another name shares (a hard link), with `refuseSharedFiles`. */
+export const COPY_SHARED_FILE = "workspace_copy_shared_file";
+/** A socket, a pipe or a device. */
+export const COPY_SPECIAL_FILE = "workspace_copy_special_file";
+
+export type CopyRefusal = typeof COPY_SHARED_FILE | typeof COPY_SPECIAL_FILE;
+
+/**
+ * An entry a copy will not carry. The message is the refusal's code, as everywhere in this layer; `entryPath` is where
+ * the entry is, from the folder the copied entry is in (`tree/child/hard.json`), never a host path.
+ */
+export class CopyRefusedError extends Error {
+  constructor(
+    readonly refusal: CopyRefusal,
+    readonly entryPath: string,
+  ) {
+    super(refusal);
+    this.name = "CopyRefusedError";
+  }
+
+  /** The same refusal with its path under `folder`: the caller's own path for the folder the copied entry is in. */
+  under(folder: string): CopyRefusedError {
+    return new CopyRefusedError(this.refusal, posix.join(folder, this.entryPath));
+  }
+}
 const INTO_ITSELF = "invalid_destination";
 
 /** Logged when a failed copy's cleanup is itself refused, and what the copy had made stays. */
@@ -50,10 +76,14 @@ export type CopyOptions = {
 
 type CopyContext = {
   options: CopyOptions;
+  /** The copied entry's name, which a refusal's path starts with. */
+  entry: string;
   /** The folders this copy made, by device and inode, to refuse a source folder that is one of them. */
   made: Set<string>;
   /** What the copy made at the top, once it has: its cleanup removes exactly that. */
   top?: { folder?: FolderIdentity };
+  /** The folders on the way this copy made, by their place in the destination's segments. */
+  madeOnTheWay: { index: number; identity: FolderIdentity }[];
 };
 
 /** One entry to copy: `name` in `from`, which `seen` describes, made as `as` in `into`. */
@@ -68,6 +98,9 @@ type Step = {
 };
 
 const identityKey = (identity: FolderIdentity) => `${identity.dev}:${identity.ino}`;
+
+const refusal = (code: CopyRefusal, step: Step, context: CopyContext) =>
+  new CopyRefusedError(code, posix.join(context.entry, step.relative));
 
 /**
  * Copies the first `size` bytes of `from`: the size its `fstat` gave when it was opened. A file an agent keeps
@@ -93,12 +126,12 @@ async function copyBytes(from: FileHandle, to: FileHandle, size: number): Promis
 async function copyFile(step: Step, context: CopyContext): Promise<void> {
   const shared = (stats: Stats) => context.options.refuseSharedFiles === true && stats.nlink > 1;
   if (shared(step.seen)) {
-    throw new Error(COPY_REFUSED);
+    throw refusal(COPY_SHARED_FILE, step, context);
   }
   const { handle, stats } = await step.from.openFile(step.name, step.seen);
   try {
     if (shared(stats)) {
-      throw new Error(COPY_REFUSED);
+      throw refusal(COPY_SHARED_FILE, step, context);
     }
     const out = await step.into.createFile(step.as, 0o600);
     context.top ??= {};
@@ -164,14 +197,21 @@ async function copyEntry(step: Step, context: CopyContext): Promise<void> {
   if (step.seen.isFile()) {
     return await copyFile(step, context);
   }
-  throw new Error(COPY_REFUSED);
+  throw refusal(COPY_SPECIAL_FILE, step, context);
 }
 
 /** The destination folder `name` on the way: held when it is there, made when it is not, refused when it is not a folder. */
-async function folderOnTheWay(into: TreeFolder, name: Buffer, depth: number): Promise<TreeFolder> {
+async function folderOnTheWay(
+  into: TreeFolder,
+  name: Buffer,
+  depth: number,
+  context: CopyContext,
+): Promise<TreeFolder> {
   const seen = await look(into, name);
   if (!seen) {
-    return await into.makeFolder(name, 0o777);
+    const made = await into.makeFolder(name, 0o777);
+    context.madeOnTheWay.push({ index: depth, identity: made.identity() });
+    return made;
   }
   const folder = seen.isDirectory() ? await openFolder(into, name, seen, depth) : null;
   if (!folder) {
@@ -183,7 +223,7 @@ async function folderOnTheWay(into: TreeFolder, name: Buffer, depth: number): Pr
 /**
  * Copies the entry `source.name` in the pinned folder `source.pin` to the path `destination.segments` names under the
  * pinned folder `destination.pin`, as its last segment (the folders before it are made when they are not there, and
- * stay). The destination must not exist: a name that does answers EEXIST and nothing is changed.
+ * stay once the copy lands). The destination must not exist: a name that does answers EEXIST and nothing is changed.
  */
 export async function copyPinnedTree(
   source: { pin: PinnedDirectory; name: string },
@@ -192,7 +232,7 @@ export async function copyPinnedTree(
 ): Promise<void> {
   const name = Buffer.from(assertEntryName(source.name));
   const targets = entryNames(destination.segments);
-  const context: CopyContext = { options, made: new Set() };
+  const context: CopyContext = { options, entry: source.name, made: new Set(), madeOnTheWay: [] };
   try {
     await loggingTreeChange("copy", walkOf(source.pin), async () => {
       const onTheWay: TreeFolder[] = [];
@@ -200,7 +240,7 @@ export async function copyPinnedTree(
         const from = await holdPinnedFolder(source.pin);
         let into = await holdPinnedFolder(destination.pin);
         for (const segment of targets.slice(0, -1)) {
-          into = await folderOnTheWay(into, segment, onTheWay.length);
+          into = await folderOnTheWay(into, segment, onTheWay.length, context);
           onTheWay.push(into);
         }
         const seen = await from.lstat(name);
@@ -217,17 +257,31 @@ export async function copyPinnedTree(
       }
     });
   } catch (error) {
+    await undoCopy(destination, context);
+    throw error;
+  }
+}
+
+/** Removes what a failed copy made: its destination, then the folders it made on the way, deepest first, while empty. */
+async function undoCopy(
+  destination: { pin: PinnedDirectory; segments: readonly string[] },
+  context: CopyContext,
+): Promise<void> {
+  try {
     if (context.top) {
-      await removePinnedTree(destination.pin, destination.segments, {
+      await removePinnedTree(destination.pin, destination.segments, { missingOk: true, expected: context.top.folder });
+    }
+    for (const made of context.madeOnTheWay.toReversed()) {
+      await removePinnedTree(destination.pin, destination.segments.slice(0, made.index + 1), {
         missingOk: true,
-        expected: context.top.folder,
-      }).catch((cleanupError: unknown) => {
-        log.warn(
-          `evt=${COPY_CLEANUP_LEFT_EVENT} reason=${failureCode(cleanupError)}; the copy's partial destination stays`,
-        );
+        expected: made.identity,
+        emptyOnly: true,
       });
     }
-    throw error;
+  } catch (cleanupError) {
+    log.warn(
+      `evt=${COPY_CLEANUP_LEFT_EVENT} reason=${failureCode(cleanupError)}; the copy's partial destination stays`,
+    );
   }
 }
 

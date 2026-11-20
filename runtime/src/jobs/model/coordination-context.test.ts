@@ -22,6 +22,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
+import { COPY_SHARED_FILE, COPY_SPECIAL_FILE, CopyRefusedError } from "../../workspaces/pinned-copy.js";
 import {
   backfillRunSessionKeys,
   buildCoordinatorContext,
@@ -102,6 +103,15 @@ describe("workspaceErrorMessage", () => {
     ["invalid_workspace_selector", "Invalid workspace selector. Provide a valid workspaceIndex or workspaceLabel."],
   ])("turns %s into a sentence", (code, sentence) => {
     expect(workspaceErrorMessage(new Error(code))).toBe(sentence);
+  });
+
+  it("names the file a refused copy stopped on, by its workspace path", () => {
+    expect(workspaceErrorMessage(new CopyRefusedError(COPY_SHARED_FILE, "t151/hard.txt"))).toBe(
+      "'t151/hard.txt' is a hard link (another name on the disk shares its file), and a copy never reads through one. Delete it or replace it with an ordinary file, then try again.",
+    );
+    expect(workspaceErrorMessage(new CopyRefusedError(COPY_SPECIAL_FILE, "t151/socket"))).toBe(
+      "'t151/socket' is a socket, a pipe or a device, which a copy cannot carry.",
+    );
   });
 
   it("names the provider it does not support", () => {

@@ -20,6 +20,8 @@ The list's type filters are routes: `/workspaces/manual`, `/workspaces/agent`, `
 
 An HTML file's tab redraws by itself when a picture, stylesheet or script it loads changes, so there is no need to ask for it to be reopened.
 
+Copying or moving a file or folder to another workspace refuses a hard link (a file that shares its contents with another name on the disk), because the copy would read that other file. The message names the file by its path, and nothing of the copy is left behind, a destination folder the copy made included. To go on, the operator deletes the hard link or replaces it with an ordinary file, then tries again.
+
 Markdown in a file tab shows embedded workspace pictures in both the preview and the visual editor. Use the picture's `workspace://` link or a path relative to the Markdown file.
 
 Talk to the operator about "your files" and "where your agent keeps its work", not workspace ids.

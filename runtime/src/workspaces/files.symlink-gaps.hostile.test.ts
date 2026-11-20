@@ -10,6 +10,7 @@ import {
   searchWorkspace,
   workspaceRelativeTarget,
 } from "./files.js";
+import { COPY_SHARED_FILE } from "./pinned-copy.js";
 import { openContainedFileSync, pinContainedDirectorySync, readUnsharedFile } from "./pinned-fs.js";
 import { buildZipFromDir, summarizeDirForZip } from "./zip-builder.js";
 
@@ -149,7 +150,10 @@ describe("a hard link to a file outside the workspace", () => {
 
   it("is not copied, and a refused copy leaves no partial folder behind", async () => {
     fs.mkdirSync(path.join(workspaceRoot, "dest"));
-    await expect(copyWorkspacePath(ref(), "docs", ref(), "dest")).rejects.toThrow("invalid_workspace_path");
+    await expect(copyWorkspacePath(ref(), "docs", ref(), "dest")).rejects.toMatchObject({
+      message: COPY_SHARED_FILE,
+      entryPath: "docs/linked.md",
+    });
     expect(fs.existsSync(path.join(workspaceRoot, "dest", "docs"))).toBe(false);
     expect(fs.readFileSync(path.join(outside, "secret.md"), "utf-8")).toBe("outside secret");
   });

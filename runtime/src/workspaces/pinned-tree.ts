@@ -15,6 +15,7 @@ import { realpathSync, type Stats } from "node:fs";
 import { assertEntryName, pinContainedDirectorySync, type PinnedDirectory } from "./pinned-fs.js";
 import { checkedRoot } from "./pinned-tree-checked.js";
 import {
+  errorCode,
   type FolderIdentity,
   look,
   loggingTreeChange,
@@ -106,6 +107,19 @@ async function removeEntry(holder: TreeFolder, name: Buffer, seen: Stats, depth:
   return names.length;
 }
 
+/** Removes the folder `name` from `holder` only when it is empty; anything else in its place refuses. */
+async function removeIfEmpty(holder: TreeFolder, name: Buffer): Promise<RemovedTree> {
+  try {
+    await holder.rmdir(name);
+    return { removed: true, entries: 0 };
+  } catch (error) {
+    if (errorCode(error) === "ENOTEMPTY" || errorCode(error) === "EEXIST") {
+      return NOT_THERE;
+    }
+    throw error;
+  }
+}
+
 /**
  * Removes the entry `segments` names under the pinned folder `parent`: a folder and everything in it, or a file or a
  * link as itself. The segments before the last are folders on the way, each opened as every folder inside is, so a
@@ -114,13 +128,15 @@ async function removeEntry(holder: TreeFolder, name: Buffer, seen: Stats, depth:
  * - `expected` refuses an entry that is not that folder now (the one the caller checked).
  * - `missingOk` answers `removed: false` for an entry, or a folder on the way, that is not there; without it a missing
  *   entry rejects with ENOENT, as `fs.rm` without `force` did.
+ * - `emptyOnly` removes a folder only while nothing is in it, and answers `removed: false` for one something has put a
+ *   name in: a failed copy's folders on the way, which another copy may have filled since.
  *
  * `entries` is how many names the folder itself held when it was removed (0 for anything else).
  */
 export async function removePinnedTree(
   parent: PinnedDirectory,
   segments: readonly string[],
-  options: { expected?: FolderIdentity; missingOk?: boolean } = {},
+  options: { expected?: FolderIdentity; missingOk?: boolean; emptyOnly?: boolean } = {},
 ): Promise<RemovedTree> {
   const names = entryNames(segments);
   return await loggingTreeChange("remove", walkOf(parent), async () => {
@@ -151,6 +167,9 @@ export async function removePinnedTree(
       }
       if (options.expected && (!seen.isDirectory() || !sameEntry(seen, options.expected))) {
         throw new Error(TREE_CHANGED);
+      }
+      if (options.emptyOnly) {
+        return await removeIfEmpty(holder, name);
       }
       return { removed: true, entries: await removeEntry(holder, name, seen, onTheWay.length) };
     } finally {
