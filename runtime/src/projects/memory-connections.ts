@@ -1,3 +1,4 @@
+import { memoryLinkId } from "../memory-space-registry/linkable.js";
 import {
   deleteGlobalLink,
   deleteProjectLink,
@@ -104,7 +105,7 @@ function globalConnectionFromLink(link: GlobalLink): GlobalMemoryConnection {
 }
 
 export function getProjectMemoryConnection(projectId: string, memoryId: string): ProjectMemoryConnection | null {
-  const link = getProjectLink(projectId, "memory", memoryId);
+  const link = getProjectLink(projectId, "memory", memoryLinkId(memoryId));
   return link ? projectConnectionFromLink(link) : null;
 }
 
@@ -113,7 +114,8 @@ export function listProjectMemoryConnections(projectId: string): ProjectMemoryCo
 }
 
 /** Every project the space is attached to directly, at its access. */
-export function listMemoryProjectConnections(memoryId: string): ProjectMemoryConnection[] {
+export function listMemoryProjectConnections(memoryIdValue: string): ProjectMemoryConnection[] {
+  const memoryId = memoryLinkId(memoryIdValue);
   return listProjectsForEntity("memory", memoryId).flatMap(
     (project) => getProjectMemoryConnection(project.id, memoryId) ?? [],
   );
@@ -124,18 +126,18 @@ export function setProjectMemoryConnection(input: SetProjectMemoryConnectionInpu
     setProjectLink({
       projectId: input.projectId,
       entityType: "memory",
-      entityId: input.memoryId,
+      entityId: memoryLinkId(input.memoryId),
       access: toResourceAccess(input.access),
     }),
   );
 }
 
 export function deleteProjectMemoryConnection(projectId: string, memoryId: string): boolean {
-  return deleteProjectLink(projectId, "memory", memoryId);
+  return deleteProjectLink(projectId, "memory", memoryLinkId(memoryId));
 }
 
 export function getGlobalMemoryConnection(memoryId: string): GlobalMemoryConnection | null {
-  const link = getGlobalLink("memory", memoryId);
+  const link = getGlobalLink("memory", memoryLinkId(memoryId));
   return link ? globalConnectionFromLink(link) : null;
 }
 
@@ -147,14 +149,14 @@ export function setGlobalMemoryConnection(input: SetGlobalMemoryConnectionInput)
   return globalConnectionFromLink(
     setGlobalLink({
       entityType: "memory",
-      entityId: input.memoryId,
+      entityId: memoryLinkId(input.memoryId),
       access: toResourceAccess(input.access),
     }),
   );
 }
 
 export function deleteGlobalMemoryConnection(memoryId: string): boolean {
-  return deleteGlobalLink("memory", memoryId);
+  return deleteGlobalLink("memory", memoryLinkId(memoryId));
 }
 
 export function resolveMemoryConnections(input: ResolveMemoryConnectionsInput): ResolvedMemoryConnection[] {

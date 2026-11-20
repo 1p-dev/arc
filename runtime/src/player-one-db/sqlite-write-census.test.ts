@@ -555,6 +555,21 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "slot",
     note: "copies of a Memory Space to a memory provider (memory_copies): one upsert through the slot when a copy starts, when its space at the provider is made, every 25 files and when it ends, and once after boot an update that clears the chat a cut-off copy was reported to. Operator-paced; nothing on a turn writes.",
   },
+  "player-one-db/memory-spaces-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for the one registry of memory spaces: creates memory_spaces and its two indexes (IF NOT EXISTS), and moves any memory still connected on a Fold source's config into it with its links in one BEGIN IMMEDIATE, from migratePlayerOneDb when 1p.db opens, before any handler or run exists. After the first open it finds nothing to move.",
+  },
+  "memory-space-registry/store.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "the one registry of memory spaces (memory_spaces): one statement when a Memory Space is registered or deleted, a memory is connected from an account, migrated on a card or disconnected, or the instance makes a space's Fold index. Operator- and agent-paced; search and the save route only read.",
+  },
+  "memory-space-registry/level.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "the registry brought level with the instance's own Memory Spaces: one BEGIN IMMEDIATE recording missing rows and rewriting links that still name a space by its slug, at boot, after a backup import, and for one space as it is registered. Idempotent; a level with nothing to do writes nothing but INSERT OR IGNORE.",
+  },
   "memory-providers/accounts/store.ts": {
     store: "1p.db",
     route: "slot",

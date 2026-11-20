@@ -48,7 +48,7 @@ const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
   await import("../../player-one-db/orchestration-store.js");
 const { createOrPromoteManualFoldSource, findFoldSourceByIdentity, listFoldSourceProjectLinks } =
   await import("../../context-sources/store.js");
-const { createProject } = await import("../../projects/store.js");
+const { createProject, listProjectsForEntity } = await import("../../projects/store.js");
 const { ensureContextSourceStoreReady } = await import("../../context-sources/service.js");
 const { getFoldSourcesService } = await import("../../knowledge/fold-sources/default-service.js");
 const { foldSourcesRefusal } = await import("../../knowledge/fold-sources/store-errors.js");
@@ -138,7 +138,9 @@ describe("connecting a fold space", () => {
       projectIds: [project.id],
       account: { id: account.id, place: "when-picked" },
     });
-    expect(listFoldSourceProjectLinks(memory.sourceId).map((link) => link.projectId)).toEqual([project.id]);
+    // Attached as a memory space, by its registry id: its index record has no project edge of its own.
+    expect(listFoldSourceProjectLinks(memory.sourceId)).toEqual([]);
+    expect(listProjectsForEntity("memory", memory.id).map((linked) => linked.id)).toEqual([project.id]);
   });
 });
 

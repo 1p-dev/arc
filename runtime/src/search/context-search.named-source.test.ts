@@ -97,10 +97,24 @@ const SOURCES = [
   foldSource("fold:own-notes", "own-notes"),
   foldSource("fold:own-journal", "own-journal"),
   // A memory connected from an account, kept under a source id of its own.
-  foldSource(DOCS_ID, "docs-vgeipx2t", {
-    memory: { account: "fold-community:docs", everyProject: true, access: "use" },
-  }),
+  foldSource(DOCS_ID, "docs-vgeipx2t"),
 ];
+
+// The one registry of memory spaces holds it, with that source as its index record.
+vi.mock("../memory-space-registry/registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../memory-space-registry/registry.js")>()),
+  listConnectedMemorySpaces: () => [
+    {
+      kind: "connected",
+      id: "registry-docs",
+      provider: "fold-community",
+      spaceId: "docs-vgeipx2t",
+      title: "docs",
+      account: "fold-community:docs",
+      indexSource: DOCS_ID,
+    },
+  ],
+}));
 
 function ownBinding(sourceId: string) {
   return { sourceId, primaryOwner: true, legacyOwnerOverlay: false, searchAccess: true };

@@ -1,6 +1,6 @@
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { listManualFoldSources, listProjectFoldSources, type FoldSource } from "../context-sources/store.js";
-import { listInstanceMemorySpaces } from "../memory-space-registry/registry.js";
+import { listMemorySpaces } from "../memory-space-registry/registry.js";
 import { parseProjectSkillEntityId } from "../projects/skills-store.js";
 import { snapshotProjectGraph, type ProjectGraphSnapshot } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
@@ -218,10 +218,12 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
  * it is connected again from its account on the target.
  */
 function portableMemoryIds(): (registryId: string) => string | null {
-  const spaces = listInstanceMemorySpaces();
-  const slugById = new Map(spaces.map((space) => [space.id, space.slug]));
-  const slugs = new Set(spaces.map((space) => space.slug));
-  return (registryId) => slugById.get(registryId) ?? (slugs.has(registryId) ? registryId : null);
+  const spaces = listMemorySpaces();
+  const slugById = new Map(
+    spaces.flatMap((space): Array<[string, string]> => (space.kind === "instance" ? [[space.id, space.slug]] : [])),
+  );
+  const connected = new Set(spaces.filter((space) => space.kind === "connected").map((space) => space.id));
+  return (registryId) => slugById.get(registryId) ?? (connected.has(registryId) ? null : registryId);
 }
 
 /**

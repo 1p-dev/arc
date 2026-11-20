@@ -1,17 +1,33 @@
 import { describe, expect, it } from "vitest";
 import type { ContextSource } from "../../context-sources/service.js";
-import { withoutUnpicked } from "./policy.js";
+import type { ConnectedMemorySpace } from "../../memory-space-registry/registry.js";
+import { withoutUnpicked as withoutUnpickedIn } from "./policy.js";
 
-function source(id: string, account?: string, extra: Record<string, unknown> = {}): ContextSource {
-  return {
-    id,
-    type: "fold",
-    name: id,
-    description: null,
-    config: account ? { slug: id, memory: { account, everyProject: false, access: "use", ...extra } } : { slug: id },
-    createdAt: "",
-    updatedAt: "",
-  };
+/** The memories connected from an account, as the one registry of memory spaces holds them, by their index record. */
+const connected: ConnectedMemorySpace[] = [];
+
+function source(id: string, account?: string, extra: Partial<ConnectedMemorySpace> = {}): ContextSource {
+  if (account) {
+    connected.push({
+      kind: "connected",
+      id: `registry-${id}`,
+      provider: "fold-cloud",
+      spaceId: id,
+      title: id,
+      account,
+      indexSource: id,
+      ...extra,
+    });
+  }
+  return { id, type: "fold", name: id, description: null, config: { slug: id }, createdAt: "", updatedAt: "" };
+}
+
+function withoutUnpicked(
+  sources: readonly ContextSource[],
+  named: readonly string[] | undefined,
+  readPlaces: () => ReadonlyMap<string, string>,
+) {
+  return withoutUnpickedIn(sources, named, readPlaces, connected);
 }
 
 const places = () =>

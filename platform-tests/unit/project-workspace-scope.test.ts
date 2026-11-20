@@ -15,7 +15,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeOrchestrationDb as closeDb, getOrchestrationDb as getDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/player-one-db/orchestration-store.js";
-import { isDirectProjectResourceLinkable, isSharedProjectMemoryId, isStandaloneProjectWorkspaceId, projectWorkspaceOwnershipById } from "../../runtime/src/projects/workspace-scope.js";
+import { isDirectProjectResourceLinkable, isStandaloneProjectWorkspaceId, projectWorkspaceOwnershipById } from "../../runtime/src/projects/workspace-scope.js";
 
 let directory: string;
 
@@ -42,10 +42,11 @@ function insertWorkspace(
     );
 }
 
+/** Registers a Space and answers its registry id, the id a Project link names it by. */
 function insertMemorySystem(
   slug: string,
   options: { workspacePath?: string; spaceKind?: "agent" | "shared"; ownerAgentId?: string | null } = {},
-): void {
+): string {
   getDb()
     .prepare(
       `INSERT INTO memory_systems
@@ -61,6 +62,8 @@ function insertMemorySystem(
       TIMESTAMP,
       TIMESTAMP,
     );
+  return (getDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = ?").get(slug) as { memory_id: string })
+    .memory_id;
 }
 
 beforeEach(() => {
@@ -113,32 +116,29 @@ describe("Workspace ownership classification", () => {
 
   it("refuses standalone status to a Workspace that carries a Memory Space, and names it", () => {
     insertWorkspace("ws-memory", { localPath: "/srv/shared" });
-    insertMemorySystem("space-a", { workspacePath: "/srv/shared" });
+    const spaceA = insertMemorySystem("space-a", { workspacePath: "/srv/shared" });
 
     expect(projectWorkspaceOwnershipById().get("ws-memory")).toEqual({
       standalone: false,
-      memorySpaceIds: ["space-a"],
+      memorySpaceIds: [spaceA],
     });
   });
 
   it("collects every Memory Space sharing one Workspace path", () => {
     insertWorkspace("ws-multi", { localPath: "/srv/multi" });
-    insertMemorySystem("space-one", { workspacePath: "/srv/multi" });
-    insertMemorySystem("space-two", { workspacePath: "/srv/multi" });
+    const one = insertMemorySystem("space-one", { workspacePath: "/srv/multi" });
+    const two = insertMemorySystem("space-two", { workspacePath: "/srv/multi" });
 
-    expect(projectWorkspaceOwnershipById().get("ws-multi")?.memorySpaceIds.sort()).toEqual([
-      "space-one",
-      "space-two",
-    ]);
+    expect(projectWorkspaceOwnershipById().get("ws-multi")?.memorySpaceIds.sort()).toEqual([one, two].sort());
   });
 
   it("matches Workspace and Memory-Space paths after resolution, not as raw strings", () => {
     insertWorkspace("ws-resolved", { localPath: "/srv/resolved" });
-    insertMemorySystem("space-dotted", { workspacePath: "/srv/nested/../resolved" });
+    const dotted = insertMemorySystem("space-dotted", { workspacePath: "/srv/nested/../resolved" });
 
     expect(projectWorkspaceOwnershipById().get("ws-resolved")).toEqual({
       standalone: false,
-      memorySpaceIds: ["space-dotted"],
+      memorySpaceIds: [dotted],
     });
   });
 
@@ -166,37 +166,40 @@ describe("Workspace ownership classification", () => {
   });
 });
 
-describe("Memory Space project-link eligibility", () => {
+describe("Memory Space project-link eligibility, by registry id", () => {
   it("allows a shared Space with no owner to carry its own Project link", () => {
-    insertMemorySystem("shared-space", { spaceKind: "shared", ownerAgentId: null });
+    const id = insertMemorySystem("shared-space", { spaceKind: "shared", ownerAgentId: null });
 
-    expect(isSharedProjectMemoryId("shared-space")).toBe(true);
+    expect(isDirectProjectResourceLinkable("memory", id)).toBe(true);
   });
 
   it("refuses an agent-owned Space", () => {
-    insertMemorySystem("agent-space", { spaceKind: "agent", ownerAgentId: "scout" });
+    const id = insertMemorySystem("agent-space", { spaceKind: "agent", ownerAgentId: "scout" });
 
-    expect(isSharedProjectMemoryId("agent-space")).toBe(false);
+    expect(isDirectProjectResourceLinkable("memory", id)).toBe(false);
   });
 
   it("refuses a Space that is marked shared but still names an owner", () => {
-    insertMemorySystem("half-owned", { spaceKind: "shared", ownerAgentId: "scout" });
+    const id = insertMemorySystem("half-owned", { spaceKind: "shared", ownerAgentId: "scout" });
 
-    expect(isSharedProjectMemoryId("half-owned")).toBe(false);
+    expect(isDirectProjectResourceLinkable("memory", id)).toBe(false);
   });
 
-  it("fails closed for a Space slug that does not exist", () => {
-    expect(isSharedProjectMemoryId("no-such-space")).toBe(false);
+  it("fails closed for a Space id that does not exist, and for a slug, which is no link's id", () => {
+    insertMemorySystem("shared-space", { spaceKind: "shared" });
+
+    expect(isDirectProjectResourceLinkable("memory", "no-such-space")).toBe(false);
+    expect(isDirectProjectResourceLinkable("memory", "shared-space")).toBe(false);
   });
 });
 
 describe("isDirectProjectResourceLinkable", () => {
   it("routes memory ids to the Memory-Space rule", () => {
-    insertMemorySystem("shared-space", { spaceKind: "shared" });
-    insertMemorySystem("agent-space", { spaceKind: "agent", ownerAgentId: "scout" });
+    const shared = insertMemorySystem("shared-space", { spaceKind: "shared" });
+    const agent = insertMemorySystem("agent-space", { spaceKind: "agent", ownerAgentId: "scout" });
 
-    expect(isDirectProjectResourceLinkable("memory", "shared-space")).toBe(true);
-    expect(isDirectProjectResourceLinkable("memory", "agent-space")).toBe(false);
+    expect(isDirectProjectResourceLinkable("memory", shared)).toBe(true);
+    expect(isDirectProjectResourceLinkable("memory", agent)).toBe(false);
   });
 
   it("routes workspace ids to the Workspace rule", () => {
@@ -211,7 +214,8 @@ describe("isDirectProjectResourceLinkable", () => {
     // Same id in both tables, opposite answers: proves the dispatch reads the
     // entity type rather than guessing from the id.
     insertWorkspace("twin", { agentId: "scout" });
-    insertMemorySystem("twin", { spaceKind: "shared" });
+    const twin = insertMemorySystem("twin", { spaceKind: "shared" });
+    getDb().prepare("UPDATE memory_systems SET memory_id = 'twin' WHERE memory_id = ?").run(twin);
 
     expect(isDirectProjectResourceLinkable("workspace", "twin")).toBe(false);
     expect(isDirectProjectResourceLinkable("memory", "twin")).toBe(true);

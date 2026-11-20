@@ -84,13 +84,20 @@ async function tree() {
   return { g1, acme, workspace };
 }
 
+/** The space's registry id, the id its links name it by. */
+function groupNotesId(): string {
+  return (getOrchestrationDb().prepare("SELECT memory_id FROM memory_systems WHERE slug = 'group-notes'").get() as {
+    memory_id: string;
+  }).memory_id;
+}
+
 function memoryAccess(agentId: string, projectId: string) {
   return resolveMemorySystemAccess({
     agentId,
     spaceKind: "shared",
     ownerAgentId: null,
     access: SHARED_ACCESS,
-    policy: memorySystemScopePolicy(resolveMemorySystemScopePolicies(projectId), "group-notes"),
+    policy: memorySystemScopePolicy(resolveMemorySystemScopePolicies(projectId), groupNotesId()),
   });
 }
 
@@ -102,7 +109,7 @@ function workspaceSearchable(agentId: string, projectId: string, workspaceId: st
 describe("principal clamps on inherited knowledge", () => {
   it("jailed and imported agents get nothing a grandchild inherits; a local agent gets all of it", async () => {
     const { g1, acme, workspace } = await tree();
-    expect(memorySystemScopePolicy(resolveMemorySystemScopePolicies(acme.id), "group-notes")).toMatchObject({
+    expect(memorySystemScopePolicy(resolveMemorySystemScopePolicies(acme.id), groupNotesId())).toMatchObject({
       projectLinked: true,
       projectWrite: true,
       inheritedFrom: { projectId: g1.id, projectName: "Northwind Holding", depth: 2 },

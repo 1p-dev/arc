@@ -1,4 +1,23 @@
 /**
+ * The id a memory link names a space by: its registry id. A link written in
+ * an older form names one of the instance's own spaces by its slug, which is
+ * read as that space's registry id, its `memory_id` (section 10, "Existing
+ * references keep working"); any other id is kept as it is. Exact match only.
+ */
+export function memoryLinkId(id: string): string {
+  let row: { memory_id: string } | undefined;
+  try {
+    row = getOrchestrationDb()
+      .prepare("SELECT memory_id FROM memory_systems WHERE slug = ? AND memory_id <> slug")
+      .get(...sqlParams(id)) as { memory_id: string } | undefined;
+  } catch {
+    // No instance registry to read: the id is taken as it is.
+    return id;
+  }
+  return row && !readStoredMemorySpace(id) ? row.memory_id : id;
+}
+
+/**
  * Whether a project link or an every-project link may name a memory space by
  * itself: a shared space of the instance's own, or a connected one. An agent's
  * primary space follows its owner and is never linked on its own (the rule
