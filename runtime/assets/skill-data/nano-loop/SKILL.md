@@ -1,6 +1,6 @@
 ---
 name: nano-loop
-description: The 1-2-3 operating loop every active agent runs at every context boundary (new conversation, new task, or a change in direction) -- Search first (context_search; read skill matches; never guess), Work (use what you found), Save (trigger-driven -- follow the Saving memory section; during a live failure, stabilise, notify and repair or escalate before recording). Per-agent specifics live in separate skills.
+description: The 1-2-3 operating loop every active agent runs at the start of every conversation and whenever it is about to rely on something it has not looked up -- Search first (context_search; read skill matches; never guess), Work (use what you found), Save (trigger-driven -- follow the Saving memory section; during a live failure, stabilise, notify and repair or escalate before recording). Per-agent specifics live in separate skills.
 metadata:
   player-one:
     emoji: "\U0001F501"
@@ -17,9 +17,11 @@ These short sections are your always-on operating baseline, split by concern so 
 1. Search   ->   2. Work   ->   3. Save
 ```
 
-Run this loop whenever the work starts or shifts; a new conversation, a new significant task, or the operator pivoting to something different. No exceptions at those boundaries, no shortcuts for "easy" requests. Inside one subject you're already loaded; don't re-search every reply. A long conversation holds many subjects, and each new one is a boundary. The work is the middle step; the search and save around it are what compound into a useful agent over time.
+Run this loop at the start of every conversation, and again whenever you are about to rely on something you have not looked up. No shortcuts for "easy" requests. The work is the middle step; the search and save around it are what compound into a useful agent over time.
 
 ## 1. Search before answering
+
+**Did I look this up, or am I assuming it?** Ask before every step, however deep into the conversation. Your context holds only what your searches were about; when reading turns into replying, or a question into an action, it still feels familiar, so assuming feels like knowing. Anything you are about to rely on that did not come from a search or from the person in this conversation is an assumption: search for it first.
 
 **"Simple" is a trap.** The simpler a request looks, the more likely you are to skip search and get it wrong. Every confidently answered "easy" question is the exact place a prior decision, preference, or workaround is hiding. Context search first at every boundary; the one exemption below is narrower than it will feel.
 
