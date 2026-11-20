@@ -46,8 +46,10 @@ type SpaceEntry = {
   id: string;
   kind: string;
   title: string;
+  /** The one name every output gives it; null when it has none here. */
   ref: string | null;
-  name: string;
+  /** One of the instance's own spaces' slug, which names it where it has no ref. */
+  slug?: string;
   description: string;
   providerName: string;
   status: "live" | "connect-again";
@@ -133,13 +135,22 @@ const memoryRead = defineMcpTool({
   },
 });
 
+/** How a space is named: its ref, or where it has none here, the slug or id `sources` takes. */
+function refLine(space: SpaceEntry): string {
+  if (space.ref) {
+    return `  ref: ${space.ref}`;
+  }
+  const name = space.slug ? `slug ${JSON.stringify(space.slug)}` : `id ${JSON.stringify(space.id)}`;
+  return `  ref: none here; name it by its ${name}`;
+}
+
 function spaceLines(space: SpaceEntry): string[] {
   const where = space.repository
     ? ` · repository ${space.repository.owner}/${space.repository.repo}${space.repository.branch ? `@${space.repository.branch}` : ""}`
     : "";
   return [
     `- ${space.title} (${space.kind}, ${space.providerName}${space.level ? `, ${space.level}` : ""}${where})`,
-    `  ref: ${space.ref ?? space.name}`,
+    refLine(space),
     `  ${space.description}`,
     `  access: ${space.access}. Save: ${space.save}`,
   ];

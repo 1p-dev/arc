@@ -131,6 +131,9 @@ export async function planSearch(
     // the project to be searched only when a call names them.
     skipped.push(`${policy.namedOnly.join(", ")} (searched only when named: add to \`sources\` to search)`);
   }
+  // The memory spaces no search can ask here, said rather than dropped, so a
+  // search over spaces with no index never reads as "matched nothing".
+  skipped.push(...(policy.unsearchable ?? []));
 
   const angles: SourceQuery[] = [
     {

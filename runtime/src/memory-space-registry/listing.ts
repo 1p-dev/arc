@@ -4,6 +4,11 @@
  * what the operator's key may do with it, the level its account holds, and
  * how to save to it. A connected space waiting to be connected again is
  * listed with its step, never as searchable.
+ *
+ * An entry names a space once, by its `ref` (Frank, 2026-11-20: every output
+ * shows the new ref, never an older form beside it): the card's `name`, which
+ * is the ref whenever there is one, is left out. With no ref here, the
+ * instance's own are named by `slug` and the rest by `id`.
  */
 
 import { readStoredMemoryAccount } from "../memory-providers/accounts/store.js";
@@ -15,7 +20,7 @@ import { displayTitle } from "./describe.js";
 import { listConnectAgainMemorySpaces, listMemorySpaces, type MemorySpace } from "./registry.js";
 import { connectedSpaceSaveSystem } from "./save-system.js";
 
-export type MemorySpaceEntry = MemorySpaceCard & {
+export type MemorySpaceEntry = Omit<MemorySpaceCard, "name"> & {
   status: "live" | "connect-again";
   /** What the operator's key may do with it here. */
   access: string;
@@ -38,9 +43,10 @@ function saveHow(space: MemorySpace, card: MemorySpaceCard): string {
 
 export function memorySpaceEntry(space: MemorySpace): MemorySpaceEntry {
   const card = memorySpaceCard(space);
+  const { name: _sameAsRef, ...shown } = card;
   const level =
     space.kind === "instance" ? "this instance's own" : space.held?.level ? SPACE_LEVEL_LABELS[space.held.level] : null;
-  return { ...card, status: "live", access: "search and read", level, save: saveHow(space, card) };
+  return { ...shown, status: "live", access: "search and read", level, save: saveHow(space, card) };
 }
 
 /** The spaces kept here that wait to be connected again, as entries that say so. */
@@ -63,7 +69,6 @@ function connectAgainEntries(): MemorySpaceEntry[] {
       providerName: provider.name,
       title,
       ref: null,
-      name: space.id,
       description: `${title}, kept here with its places but not connected yet.`,
       descriptionFrom: "built",
       ...(host ? { host } : {}),

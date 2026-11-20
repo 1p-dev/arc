@@ -30,7 +30,11 @@ import {
 } from "../../knowledge/memory-system-scaffold.js";
 import { getMemorySystem, type MemorySystemRow } from "../../knowledge/memory-systems.js";
 import { INSTANCE_SAVE_SYSTEM } from "../../memory-providers/fold-community/index.js";
-import { PUBLIC_NOTE, renderSingleSystemGuideForConversation } from "../../memory-providers/fold-community/save-how.js";
+import {
+  PUBLIC_NOTE,
+  renderSingleSystemGuideForConversation,
+  type GuideSpace,
+} from "../../memory-providers/fold-community/save-how.js";
 import {
   MemoryWorkspaceTargetError,
   resolveMemoryWorkspaceTarget,
@@ -70,14 +74,32 @@ function instanceSpaces(): MemorySystemRow[] {
   return listInstanceMemorySpaces().map((space) => space.system);
 }
 
-/** Each of the instance's own spaces as every output shows it (its ref and description), by slug. */
-function instanceCards(): Map<string, MemorySpaceCard> {
+/** One of the instance's own spaces as every output shows it (its ref and description), and whether search reaches it. */
+type InstanceView = { card: MemorySpaceCard; searchable: boolean };
+
+/** Each of the instance's own spaces' view, by slug; searchable by the mapping search reads (`space-sources.ts`). */
+function instanceViews(): Map<string, InstanceView> {
   try {
-    return new Map(listInstanceMemorySpaces().map((space) => [space.slug, memorySpaceCard(space)] as const));
+    const spaces = listInstanceMemorySpaces();
+    const { sourceOf } = memorySpaceSources(spaces, listSources());
+    return new Map(
+      spaces.map(
+        (space) => [space.slug, { card: memorySpaceCard(space), searchable: sourceOf.has(space.id) }] as const,
+      ),
+    );
   } catch {
     // Without the registry's view the route still names each space by its slug and summary.
     return new Map();
   }
+}
+
+/** What a space's guide says beyond its row: its ref, and whether it is searchable (read from its binding when the registry cannot say). */
+function guideSpaceOf(row: MemorySystemRow, views: ReadonlyMap<string, InstanceView>): GuideSpace {
+  const view = views.get(row.slug);
+  return {
+    ref: view?.card.ref ?? null,
+    searchable: view?.searchable ?? Boolean(row.fold_project || row.fold_project_id),
+  };
 }
 
 /**
@@ -217,7 +239,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
         const memories = await import("../../memory-providers/accounts/connected.js")
           .then(({ connectedSaveMemories }) => connectedSaveMemories(agentId, projectId))
           .catch(() => []);
-        const cards = instanceCards();
+        const views = instanceViews();
         const routeOf = (spaces: readonly MemorySystemRow[], withMemories = true) =>
           saveRoute(
             { agentId },
@@ -225,8 +247,8 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
               spaces,
               policies,
               systemOf: () => INSTANCE_SAVE_SYSTEM,
-              refOf: (row) => cards.get(row.slug)?.ref ?? null,
-              descriptionOf: (row) => cards.get(row.slug)?.description ?? spaceDescription(row),
+              refOf: (row) => views.get(row.slug)?.card.ref ?? null,
+              descriptionOf: (row) => views.get(row.slug)?.card.description ?? spaceDescription(row),
               memories: withMemories ? memories : [],
             },
           );
@@ -266,7 +288,13 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           console.log(
             `[memory-systems] save_memory agent=${agentId} guide_for=${row.slug} audience=${row.audience} write=true`,
           );
-          return renderSingleSystemGuideForConversation(row, target, writeScopeLabel(location.via), guideContext);
+          return renderSingleSystemGuideForConversation(
+            row,
+            target,
+            writeScopeLabel(location.via),
+            guideSpaceOf(row, views),
+            guideContext,
+          );
         }
 
         const spaces = instanceSpaces();
@@ -301,6 +329,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
               resolved[0].row,
               resolved[0].target,
               writeScopeLabel(only.via),
+              guideSpaceOf(resolved[0].row, views),
               guideContext,
             );
           }

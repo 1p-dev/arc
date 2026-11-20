@@ -389,6 +389,17 @@ describe("memory_search", () => {
     expect(searchedProjects).toContain(RESEARCH_PROJECT_ID);
   });
 
+  it("says how many spaces the fan-out left out and how to search them", async () => {
+    for (let index = 0; index < 10; index++) {
+      const id = `0b6f0c1e-5d52-4f7a-9d1c-${String(index).padStart(12, "0")}`;
+      seedSpace(`a${index}-garden`, { project: `garden-${index}`, projectId: id }, "Notes about the garden and its plants.");
+    }
+    const result = await run(harness(), "memory_search", { query: "pricing decisions for customers" });
+
+    expect(result.text).toContain("searched 8/12");
+    expect(result.text).toContain("name others in `sources` to search them");
+  });
+
   // Frank, 2026-11-20: a repository space is searched only when named unless a
   // project switches it, and the operator's door has no project to do so.
   it("searches a repository space only when a call names it, and lists it as waiting to be named", async () => {
@@ -445,6 +456,131 @@ describe("memory_search", () => {
     expect(result.structured?.hits).toEqual([]);
     expect(result.text).toContain(arcRef("ops"));
     expect(result.text).toMatch(/error|failed/i);
+  });
+});
+
+// Frank, 2026-11-20, from a live check on an instance with no Fold, where an
+// unnamed search over three spaces with no index answered `{"ok":true,"hits":[]}`
+// or "no candidates found": a search that names no space says which spaces it
+// did not search and why, each group with its step, never reading as "no hits".
+describe("memory_search with no space named says which spaces it did not search, and why", () => {
+  const NO_INDEX = "no search index here, so not searched: attach one on its Memories page (Connect search)";
+
+  function unbind(...slugs: string[]): void {
+    for (const slug of slugs) {
+      getDb().prepare("UPDATE memory_systems SET fold_project = NULL, fold_project_id = NULL WHERE slug = ?").run(slug);
+    }
+  }
+
+  it("names every space with no search index, with the step, when none has one (unranked)", async () => {
+    unbind("ops", "research");
+    const result = await run(harness(), "memory_search", { query: "restart order" });
+
+    expect(searchedProjects).toEqual([]);
+    expect(result.structured?.hits).toEqual([]);
+    expect(result.text).toContain(`${arcRef("ops")}, ${arcRef("research")} (${NO_INDEX}`);
+  });
+
+  it("names them in the ranked answer too", async () => {
+    unbind("ops", "research");
+    const result = await run(harness(), "memory_search", {
+      query: "restart order",
+      brief: "Checking the order to restart services in.",
+    });
+
+    expect(result.text).toContain("no candidates found");
+    expect(result.text).toContain(`Not searched: ${arcRef("ops")}, ${arcRef("research")} (${NO_INDEX}`);
+  });
+
+  it("names a space with no index beside the ones it searched", async () => {
+    unbind("ops");
+    const result = await run(harness(), "memory_search", { query: "pricing" });
+
+    expect(searchedProjects).toEqual([RESEARCH_PROJECT_ID]);
+    expect(result.text).toContain(`${arcRef("ops")} (${NO_INDEX}`);
+  });
+
+  it("shows the first few and counts the rest when many spaces have no index", async () => {
+    for (let index = 0; index < 6; index++) {
+      const projectId = `0b6f0c1e-5d52-4f7a-9d1c-0000000000${50 + index}`;
+      seedSpace(`b${index}-notes`, { project: `notes-${index}`, projectId });
+    }
+    getDb().prepare("UPDATE memory_systems SET fold_project = NULL, fold_project_id = NULL").run();
+    const result = await run(harness(), "memory_search", { query: "anything" });
+
+    expect(result.text).toContain(`and 5 more (${NO_INDEX}`);
+    expect(result.text).not.toContain(arcRef("research"));
+  });
+
+  it("names a connected space waiting to be connected again, with the step", async () => {
+    upsertSource({
+      id: "manual-fold:gone",
+      type: "fold",
+      name: "gone",
+      config: { slug: "gone", projectId: REPO_PROJECT_ID },
+    });
+    // Its account is not here: a full backup restored elsewhere, or an account removed.
+    saveConnectedMemorySpace({
+      provider: "fold-community",
+      spaceId: REPO_PROJECT_ID,
+      title: "Billing notes",
+      account: "fold-community:gone",
+      indexSource: "manual-fold:gone",
+    });
+    const result = await run(harness(), "memory_search", { query: "billing" });
+
+    expect(searchedProjects).not.toContain(REPO_PROJECT_ID);
+    expect(result.text).toContain(
+      '"Billing notes" (not connected here, so not searched: connect it again from its account on the Memories page)',
+    );
+  });
+
+  it("names a space on an account set to be searched only when picked, with the step", async () => {
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO memory_accounts (id, provider, name, url, place, confirmed_at, created_at, updated_at)
+         VALUES ('fold-community:1', 'fold-community', 'Our Fold', 'https://fold.example.com', 'when-picked', 1, 1, 1)`,
+      )
+      .run();
+    upsertSource({
+      id: "manual-fold:billing",
+      type: "fold",
+      name: "billing",
+      config: { slug: "billing", projectId: REPO_PROJECT_ID },
+    });
+    saveConnectedMemorySpace({
+      provider: "fold-community",
+      spaceId: REPO_PROJECT_ID,
+      title: "Billing",
+      account: "fold-community:1",
+      indexSource: "manual-fold:billing",
+    });
+    const result = await run(harness(), "memory_search", { query: "billing" });
+
+    expect(searchedProjects).not.toContain(REPO_PROJECT_ID);
+    expect(result.text).toContain(
+      `fold-community://fold.example.com/${REPO_PROJECT_ID} (only when you pick it: name it in \`sources\` to search it)`,
+    );
+  });
+
+  it("says it on the hits-only answer, which has no text", async () => {
+    unbind("ops");
+    const answer = await harness().call<Record<string, unknown>>("memory_systems.context_search", {
+      query: "pricing",
+      format: "hits",
+      reach: "instance",
+    });
+
+    expect(answer.text).toBeUndefined();
+    expect(String(answer.not_searched)).toContain(`${arcRef("ops")} (${NO_INDEX}`);
+  });
+
+  it("refuses nothing and adds nothing for a space the call named", async () => {
+    unbind("ops");
+    const result = await run(harness(), "memory_search", { query: "pricing", sources: [arcRef("research")] });
+
+    expect(searchedProjects).toEqual([RESEARCH_PROJECT_ID]);
+    expect(result.text).not.toContain("no search index here");
   });
 });
 
@@ -548,6 +684,17 @@ describe("memory_spaces", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  // Frank, 2026-11-20: every output shows the ref, never another name beside it.
+  it("names each space once, by its ref, with no `name` repeating it", async () => {
+    const listed = await run(harness(), "memory_spaces", {});
+    const one = await run(harness(), "memory_spaces", { ref: "ops" });
+
+    for (const space of [...(listed.structured?.spaces as Array<Record<string, unknown>>), one.structured?.space]) {
+      expect(space).not.toHaveProperty("name");
+    }
+    expect(one.structured?.space).toMatchObject({ ref: arcRef("ops"), slug: "ops" });
+  });
+
   it.each([
     ["its ref", () => arcRef("ops")],
     ["its slug", () => "ops"],
@@ -607,6 +754,8 @@ describe("memory_systems.context_search for its other callers", () => {
 
     expect(answer.text).toBeUndefined();
     expect((answer.hits as Hit[]).length).toBeGreaterThan(0);
+    // Every space it may search was searched: nothing to say.
+    expect(answer.not_searched).toBeUndefined();
   });
 
   it.each([
