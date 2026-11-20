@@ -109,7 +109,7 @@ COPY runtime/ ./
 COPY ops/deploy/templates/BOOTSTRAP.md /ops/deploy/templates/BOOTSTRAP.md
 
 # (The sandbox provisioning CLI needs no COPY of its own any more. Its home is
-# runtime/scripts, beside runtime-principal.sh, so `COPY runtime/ ./` above
+# runtime/scripts, so `COPY runtime/ ./` above
 # already puts it where scripts/copy-sandbox-cli.ts reads it from during
 # build:docker. While it lived outside the package this stage had to copy it in
 # at the right relative position, and forgetting that line failed inside the
@@ -189,7 +189,8 @@ RUN groupadd --system player-one-vault \
 # The GID is PINNED. The tool tree lives on the PVC and stores numeric GIDs, so a
 # system-allocated GID could land differently after an image change and orphan every
 # installed file. 1900 is clear of the sandbox (20000-20999), sandbox workspace group
-# (21000-21999) and runtime principal (22000-29999) ranges.
+# (21000-21999) and retired runtime principal (22000-29999) ranges, whose uids
+# still own files on older tenant volumes.
 RUN groupadd -g 1900 player-one-tools \
     && usermod --append --groups player-one-tools node
 
@@ -298,8 +299,7 @@ COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
 # ── Local agent runtime ─────────────────────────────────────────────
 # Supports per-agent Linux users with their own SSH keys and workspaces,
-# plus shared workspaces via Linux groups. Ordinary runtime principals reuse
-# the same local SSH and ACL boundary. See
+# plus shared workspaces via Linux groups. See
 # private-repo/1p/sandbox-agent-runtime/PLAN.md for the design, and
 # runtime/assets/skills/sandbox-admin/SKILL.md for the main-agent surface.
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -345,13 +345,11 @@ RUN install -d -m 0755 "$COREPACK_HOME" && \
     chmod -R a+rX "$COREPACK_HOME" && \
     rm /tmp/runtime-package.json
 
-# Root-owned principal provisioning helpers. The gateway invokes only these
-# exact paths through passwordless sudo; agent processes never receive either
-# grant.
+# Root-owned sandbox provisioning helper. The gateway invokes only this exact
+# path through passwordless sudo; agent processes never receive the grant.
 COPY runtime/scripts/sandbox-agent.sh /usr/local/bin/sandbox-agent
-COPY runtime/scripts/runtime-principal.sh /usr/local/bin/runtime-principal
-RUN chmod 0755 /usr/local/bin/sandbox-agent /usr/local/bin/runtime-principal \
-    && chown root:root /usr/local/bin/sandbox-agent /usr/local/bin/runtime-principal
+RUN chmod 0755 /usr/local/bin/sandbox-agent \
+    && chown root:root /usr/local/bin/sandbox-agent
 
 # Gateway-user elevation: the gateway runs as `node` (see start.sh) and shells
 # out to `sudo -n sandbox-agent ...` to provision jailed agents (create the
@@ -368,23 +366,15 @@ RUN printf 'node ALL=(root) NOPASSWD: /usr/local/bin/sandbox-agent\n' \
     && chown root:root /etc/sudoers.d/51-sandbox-gateway \
     && visudo -cf /etc/sudoers.d/51-sandbox-gateway
 
-# Ordinary runtime identity provisioning has a separate sudoers entry so the
-# exact capability is easy to audit and revoke independently. One stanza, no
-# Defaults: sudo-rs rejects closefrom_override and the gateway never passes -C.
-RUN printf 'node ALL=(root) NOPASSWD: /usr/local/bin/runtime-principal\n' \
-      > /etc/sudoers.d/52-runtime-principal-gateway \
-    && chmod 0440 /etc/sudoers.d/52-runtime-principal-gateway \
-    && chown root:root /etc/sudoers.d/52-runtime-principal-gateway \
-    && visudo -cf /etc/sudoers.d/52-runtime-principal-gateway
-
-# Fail the image build if a helper dependency or the base SSH policy is absent.
-# runtime-principal validates each per-user drop-in again before reloading sshd.
+# Fail the image build if a sandbox-agent dependency or the base SSH policy is
+# absent. sandbox-agent validates each per-user drop-in again before reloading
+# sshd.
 RUN for command_name in \
-      awk bash cmp cut dirname env find flock getent groupadd id install mktemp \
+      awk bash cmp cut dirname env find getent groupadd id install mktemp \
       pkill readlink rm ssh ssh-keygen ssh-keyscan sshd setfacl stat sudo useradd usermod; do \
       command -v "$command_name" >/dev/null || exit 1; \
     done \
-    && test -x /usr/local/bin/runtime-principal \
+    && test -x /usr/local/bin/sandbox-agent \
     && /usr/sbin/sshd -t
 
 # Fail the image build if a jail session cannot run what the runtime sends it.

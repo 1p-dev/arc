@@ -124,8 +124,8 @@ fi
 # one-time re-run across the fleet; delete the file to force it on one tenant.
 #
 # v2 (2026-07-04): the v1 blanket `chown -R node:node` predates sandbox agents.
-# Sandbox and ordinary runtime principals (uid >= 20000, SANDBOX_UID_MIN in
-# sandbox-agent.sh) legitimately own files they create in rw workspace shares.
+# Sandbox users (uid >= 20000, SANDBOX_UID_MIN in sandbox-agent.sh)
+# legitimately own files they create in rw workspace shares.
 # The dedicated player-one-vault uid must also remain separate if a future mount places
 # one of its files below these roots. Reclaim ONLY wrong-owned files: root and
 # stray sub-20000 uids, the debris of root `kubectl exec` sessions and
@@ -141,10 +141,9 @@ mkdir -p /home/node/.1p/workspaces
 chown node:node /home/node/.1p/workspaces
 
 PLAYER_ONE_VAULT_UID="$(id -u player-one-vault 2>/dev/null || true)"
-RUNTIME_PRINCIPAL_STATE="${PLAYER_ONE_STATE_DIR:-/data/state}/runtime-principals"
 # "Wrong-owned" is ONE policy, defined once and shared by every reclaim below:
-# not the gateway (uid 1000), not a sandbox or runtime principal (uid >= 20000,
-# SANDBOX_UID_MIN in sandbox-agent.sh), and not the vault broker. Used unquoted so
+# not the gateway (uid 1000), not a sandbox user (uid >= 20000, SANDBOX_UID_MIN
+# in sandbox-agent.sh), and not the vault broker. Used unquoted so
 # find sees separate arguments; every token is a literal or a numeric uid from
 # `id -u`, so there is nothing that can word-split badly.
 WRONG_OWNED_UIDS="! -uid 1000 ! -uid +19999"
@@ -155,9 +154,7 @@ fi
 reclaim_gateway_files() {
     # Never dereference a symlink while repairing its owner. Its target may be
     # broker-owned or outside these roots even when the link itself is stale.
-    find "$@" \
-        \( -path "$RUNTIME_PRINCIPAL_STATE" -o -path "$RUNTIME_PRINCIPAL_STATE/*" \) -prune -o \
-        $WRONG_OWNED_UIDS -exec chown -h node:node {} +
+    find "$@" $WRONG_OWNED_UIDS -exec chown -h node:node {} +
 }
 
 # A root `npm i -g` creates the package directory AND everything inside it, so
@@ -201,7 +198,7 @@ ownership_markers_present() {
 if ownership_markers_present; then
     log "Volume ownership already normalised (home and state markers present); skipping ownership sweep."
 else
-    log "Reclaiming wrong-owned files (/home/node/.1p, /data and state; preserving broker and principal uids)..."
+    log "Reclaiming wrong-owned files (/home/node/.1p, /data and state; preserving broker and sandbox uids)..."
     if reclaim_all_persistent_gateway_files; then
         ownership_stamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
         if printf 'ownership normalised %s\n' "$ownership_stamp" > "$HOME_OWNERSHIP_MARKER" \
@@ -311,11 +308,12 @@ chown node:node \
   "$GWS_STATE_DIR" "$SERVICE_CREDENTIALS_DIR"
 chmod 700 "$SERVICE_CREDENTIALS_DIR"
 
-# Ordinary agents run their gateway commands as their own Linux user (runtime
-# principals, uid 22000-29999), so a node-owned 0755 tool tree makes `npm i -g`,
-# `pip install` or a binary dropped in bin/ fail with EACCES for EVERY agent -- the
-# whole point of a persistent tool dir (#300). The player-one-tools group (Dockerfile, gid
-# 1900) is the narrow grant that fixes it.
+# Ordinary agents used to run their gateway commands as their own Linux user (the
+# runtime principals, uid 22000-29999, retired in 0.3.206), and a node-owned 0755
+# tool tree made `npm i -g`, `pip install` or a binary dropped in bin/ fail with
+# EACCES for every agent (#300). The player-one-tools group (Dockerfile, gid 1900)
+# was the narrow grant that fixed it; it stays as the tool tree's group, so any
+# member, node included, keeps write access to what another installed.
 #
 # setgid alone is NOT enough: it makes new content inherit the GROUP, but the MODE
 # still comes from the creator's umask (022 -> 0755), so the next agent could not
@@ -390,39 +388,24 @@ export FLOWDOWN_CLI_PATH="${FLOWDOWN_CLI_PATH:-/app/flowdown/runtime/cli/flowdow
 #    Volume mounts can reset mode; reapply here.
 chmod 700 /home/node
 
-# ── Start the local SSH identity transport ─────────────────────────
-# Both sandbox agents and ordinary runtime principals use this loopback-only
-# boundary. runtime-principal validates new Match User drop-ins and reloads this
-# daemon with SIGHUP. Keep the real sshd process under a separate restart loop;
-# a transport failure degrades isolated command and credential operations but
-# must not stop normal runtime traffic.
-RUNTIME_PRINCIPAL_HELPER=/usr/local/bin/runtime-principal
-
-verify_runtime_principal_packaging() {
-    if [ ! -x "$RUNTIME_PRINCIPAL_HELPER" ]; then
-        log "WARNING: $RUNTIME_PRINCIPAL_HELPER is missing or not executable; ordinary runtime isolation is unavailable."
-        return 1
-    fi
-    for runtime_command in flock getent groupadd ssh ssh-keygen ssh-keyscan sshd setfacl sudo useradd usermod; do
-        if ! command -v "$runtime_command" >/dev/null 2>&1; then
-            log "WARNING: runtime-principal dependency is missing: $runtime_command; ordinary runtime isolation is unavailable."
-            return 1
-        fi
-    done
-}
-
+# ── Start the local SSH transport ──────────────────────────────────
+# Sandboxed agents (oc-<id>, sandbox-agent.sh) are reached over this
+# loopback-only daemon; sandbox-agent validates their Match User drop-ins and
+# reloads it with SIGHUP. Keep the real sshd process under a separate restart
+# loop; a transport failure degrades sandboxed agents but must not stop normal
+# runtime traffic.
 supervise_local_ssh() (
     sshd_pid=""
     trap 'if [ -n "$sshd_pid" ]; then kill "$sshd_pid" 2>/dev/null; wait "$sshd_pid" 2>/dev/null; fi; exit 0' TERM INT
 
     while :; do
         if ! /usr/sbin/sshd -t; then
-            log "WARNING: local SSH configuration is invalid; isolated command and credential operations remain unavailable; retrying in 5 seconds."
+            log "WARNING: local SSH configuration is invalid; sandboxed agents remain unavailable; retrying in 5 seconds."
             sleep 5
             continue
         fi
 
-        log "Starting local SSH identity transport on 127.0.0.1:22..."
+        log "Starting local SSH transport on 127.0.0.1:22..."
         /usr/sbin/sshd -D -e &
         sshd_pid=$!
         wait "$sshd_pid"
@@ -433,7 +416,6 @@ supervise_local_ssh() (
     done
 )
 
-verify_runtime_principal_packaging || true
 if command -v sshd >/dev/null 2>&1; then
     mkdir -p /run/sshd
     supervise_local_ssh &
@@ -450,12 +432,12 @@ if command -v sshd >/dev/null 2>&1; then
         sleep 0.1
     done
     if [ "$ssh_ready" -eq 1 ]; then
-        log "Local SSH identity transport is ready on 127.0.0.1:22."
+        log "Local SSH transport is ready on 127.0.0.1:22."
     else
-        log "WARNING: local SSH transport is not ready yet; isolated operations remain unavailable while its supervisor retries."
+        log "WARNING: local SSH transport is not ready yet; sandboxed agents remain unavailable while its supervisor retries."
     fi
 else
-    log "WARNING: sshd is missing; isolated command and credential operations are unavailable."
+    log "WARNING: sshd is missing; sandboxed agents are unavailable."
 fi
 
 # ── Pre-flight setup (config, auth, templates -- runs as node) ──────
@@ -476,7 +458,7 @@ log "Pre-flight setup finished."
 # fresh PVC the boot-time sweep writes the marker before this point, and
 # pre-flight's node-owned files need no fix; if that sweep FAILED (no marker),
 # this still runs as the backup. Same uid rules as above: never steal
-# broker-owned files and runtime-principal files (uid >= 20000).
+# broker-owned files or sandbox users' files (uid >= 20000).
 if ! ownership_markers_present; then
     reclaim_gateway_files /home/node/.1p "$VAULT_STATE_DIR" || true
 fi

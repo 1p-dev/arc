@@ -77,7 +77,6 @@ run_suite() {
     echo "== PLAYER_ONE_VAULT_UID=${vault:-<unset>} =="
     build_fixture
     (
-        RUNTIME_PRINCIPAL_STATE="$WORK/runtime-principals"
         PLAYER_ONE_VAULT_UID="$vault"
         . "$WORK/under-test.sh"
         reclaim_npm_global_packages "$NM"
@@ -100,7 +99,6 @@ run_suite() {
     # Second pass must be a no-op: nothing left wrong-owned, nothing to change.
     before="$(find "$NM" -printf '%p:%U\n' | sort)"
     (
-        RUNTIME_PRINCIPAL_STATE="$WORK/runtime-principals"
         PLAYER_ONE_VAULT_UID="$vault"
         . "$WORK/under-test.sh"
         reclaim_npm_global_packages "$NM"
@@ -118,7 +116,6 @@ run_suite 1500
 echo
 echo "== missing directory is a clean no-op =="
 (
-    RUNTIME_PRINCIPAL_STATE="$WORK/runtime-principals"
     PLAYER_ONE_VAULT_UID=""
     . "$WORK/under-test.sh"
     reclaim_npm_global_packages "$WORK/does-not-exist"
@@ -169,7 +166,7 @@ else
         mkdir -p "$hm" && chown "$uu":"$uu" "$hm"
     done
 
-    # The provisioning assertion from runtime-principal.sh, verbatim in shape.
+    # The group invariant the retired runtime-principal helper asserted.
     observed="$(id -G "$PRINCIPAL_USER" | tr ' ' '\n' | sort -n | tr '\n' ' ')"
     expected="$(printf '%s\n%s\n' "$PRINCIPAL_UID" "$TOOLS_GID" | sort -n | tr '\n' ' ')"
     if [ "$observed" = "$expected" ]; then
