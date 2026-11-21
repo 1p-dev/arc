@@ -10,8 +10,8 @@ import { originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
-import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
+import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import {
   nextTeamChatWakeChain,
   normalizeTeamChatCausalChain,

@@ -7,8 +7,8 @@ import {
 } from "@earendil-works/pi-ai";
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
-import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import { __testing as turnChainTesting, teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
+import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "../pi-embedded-runner/run/attempt.js";
 import { installIncomingTeamChatRunInputRecord } from "../pi-embedded-runner/run/team-chat-run-input.js";
 import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";

@@ -3,12 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS, type TeamChatCausalChain } from "../../sessions/team-chat.js";
 import {
   __testing as turnChainTesting,
   advanceTeamChatTurnChain,
   holdTeamChatTurnChain,
 } from "../../sessions/team-chat-turn-chain.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS, type TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { __testing as resolutionTesting } from "../tools/sessions-resolution.js";
 import { __testing, createAgentChatRuntime } from "./runtime.js";
@@ -82,8 +82,8 @@ function sender(sessionKey: string, startChain?: TeamChatCausalChain) {
     },
   );
   const lastChain = () =>
-    (deliver.mock.calls.at(-1)?.[0] as { input?: { teamChat?: { record?: { chain?: TeamChatCausalChain } } } })
-      ?.input?.teamChat?.record?.chain;
+    (deliver.mock.calls.at(-1)?.[0] as { input?: { teamChat?: { record?: { chain?: TeamChatCausalChain } } } })?.input
+      ?.teamChat?.record?.chain;
   return { run, deliver, lastChain };
 }
 

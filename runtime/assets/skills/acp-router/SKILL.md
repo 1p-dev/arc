@@ -28,10 +28,10 @@ teammate({ action: "start", agentId: "claude", title: "<a few words>",
 
 ## Talking to it
 
-- **Its last message comes back to your chat** by itself when its turn ends, as a teammate's reply, so you need not poll. Read the whole chat with `oc_sessions_history` on its key.
-- **Follow-on work goes to the same session** (`coding-router` says when): `teammate` send to its key or label. A message sent while it works cuts that turn, and the cut turn's reply never comes back, so send one mid-turn only to change its course. Every send starts a turn and gets a reply, so do not send one only to thank it.
+- **It answers you itself,** with `manager_respond` or `teammate`, as any agent does; what it writes in its own chat stays there, so you need not poll, and a failure reaches you from Arc. Read the whole chat with `oc_sessions_history` on its key.
+- **Follow-on work goes to the same session** (`coding-router` says when): `teammate` send to its key or label. A message sent while it works cuts that turn, so send one mid-turn only to change its course. Every send starts a turn, so do not send one only to thank it.
 - **It takes your sends as its manager's:** its first instructions name you, and each send from you is tagged "From your manager"; a message from any other session reaches it as a teammate's.
-- **It reports or asks with `manager_respond`** on the Player One MCP; that arrives in your chat as `[agent "<its session key>" via MCP, not the operator]`. Answer with `teammate` send. It also has the agent tools its policy allows over that MCP, `teammate` and `journal` among them. Every harness has that MCP on this installation (Pi only on Arc's own provider, not on its own login). On a paired computer only Claude Code has it: Codex, Kimi Code, OpenCode and Pi there report only in their reply, and their first instructions say so.
+- **It reports or asks with `manager_respond`** on the Player One MCP; that arrives in your chat as `[agent "<its session key>" via MCP, not the operator]`. Answer with `teammate` send. It also has the agent tools its policy allows over that MCP, `teammate` and `journal` among them. Every harness has that MCP on this installation (Pi only on Arc's own provider, not on its own login). On a paired computer only Claude Code has it: Codex, Kimi Code, OpenCode and Pi there report only in their reply, which then comes back to your chat by itself, and their first instructions say so.
 
 ## Keys
 

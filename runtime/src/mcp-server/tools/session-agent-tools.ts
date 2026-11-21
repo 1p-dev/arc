@@ -13,8 +13,8 @@ import { type AgentToolDoorOutcome, invokeAgentDoorTool } from "../../gateway/ag
 import { type AgentToolDoorRefusal, openAgentToolDoor } from "../../gateway/agent-tool-door.js";
 import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
+import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { harnessSessionVaultTool } from "../harness-session/vault-tool.js";
 import type { McpSessionActor } from "../session-actor.js";
 import { type McpSessionToolDefinition, McpToolError, type McpToolErrorCode } from "../tool-definition.js";

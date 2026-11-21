@@ -1246,9 +1246,6 @@ describe("agentCommand ACP runtime routing", () => {
         }
       });
     });
-
-  });
-    });
   });
 
   it("tags the start's directive as its manager's and records it as the manager's words; a runtime stop and another session's message stay untagged", async () => {

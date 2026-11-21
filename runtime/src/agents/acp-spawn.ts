@@ -24,6 +24,7 @@ import { chooseSessionHarnessModel } from "../acp/control-plane/manager.runtime-
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
+import { harnessDefinition } from "../canon/harnesses/index.js";
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionEntry, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
@@ -44,6 +45,7 @@ import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 import { resolveHarnessAgentTarget } from "./agent-harness/start-target.js";
 import {
+  harnessSessionHasArcMcp,
   harnessSpawnRequesterRefusal,
   isAcpEnabledByPolicy,
   resolveAcpAgentPolicyError,
@@ -481,9 +483,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   const childIdem = crypto.randomUUID();
   let childRunId: string = childIdem;
   const streamLogPath = parentSessionKey ? resolveAcpSpawnStreamLogPath({ childSessionKey: sessionKey }) : undefined;
-  // The return of the harness's last message to its starter: an external
-  // harness cannot message back on its own. Registered before the dispatch so
-  // a fast end is not missed.
+  // What the runtime tells the starter of the first task: a failure or a
+  // timeout, and the last message only of a harness without Arc's MCP, which
+  // has no other way to answer. Registered before the dispatch so a fast end
+  // is not missed.
   const startParentRelay = (runId: string) =>
     parentSessionKey
       ? startAcpSpawnParentStreamRelay({
@@ -492,6 +495,12 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
           childSessionKey: sessionKey,
           agentId: targetAgentId,
           logPath: streamLogPath,
+          reportsItself: () =>
+            harnessSessionHasArcMcp({
+              sessionKey,
+              definition: harnessDefinition(acpAgentId),
+              onComputer: target.machine !== null,
+            }),
         })
       : undefined;
   const parentRelay = startParentRelay(childIdem);

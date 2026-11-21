@@ -33,7 +33,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
     vi.useRealTimers();
   });
 
-  it("tells the parent nothing while the run works, then how it ended, with its final message", () => {
+  it("tells the parent nothing while the run works, then how it ended, with its final message, for a harness without Arc's MCP", () => {
     const relay = startAcpSpawnParentStreamRelay({
       runId: "run-1",
       parentSessionKey: "agent:main:aa:parent-1",
@@ -72,6 +72,32 @@ describe("startAcpSpawnParentStreamRelay", () => {
       }),
     );
     relay.dispose();
+  });
+
+  // Frank, 21 Nov: "there should be no auto reply ofc, agents decide who they reply to". A harness that holds Arc's
+  // MCP reports with `manager_respond` or `teammate`; what the runtime has to say, a failure, still reaches the starter.
+  it("sends nothing of a completed first task when the harness answers for itself, and still tells a failure", () => {
+    const start = (runId: string) =>
+      startAcpSpawnParentStreamRelay({
+        runId,
+        parentSessionKey: "agent:main:aa:parent-1",
+        childSessionKey: "agent:claude:acp:child-1",
+        agentId: "claude",
+        reportsItself: () => true,
+        deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+      });
+    start("run-done");
+    start("run-failed");
+
+    emitAgentEvent({ runId: "run-done", stream: "assistant", data: { delta: "All done, branch pushed." } });
+    emitAgentEvent({
+      runId: "run-done",
+      stream: "lifecycle",
+      data: { phase: "end", startedAt: 1_000, endedAt: 2_000 },
+    });
+    emitAgentEvent({ runId: "run-failed", stream: "lifecycle", data: { phase: "error", error: "adapter exited" } });
+
+    expect(collectedTexts()).toEqual(["claude run failed: adapter exited"]);
   });
 
   it("ignores turns with other runIds in the same child session (human-driven turns stay out of the parent)", () => {

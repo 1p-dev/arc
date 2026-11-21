@@ -212,7 +212,12 @@ import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
 import { holdTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
-import { buildTeamChatInboundSystemContext, buildTeamChatModelText, type TeamChatRecord, type TeamChatReplyTool } from "../sessions/team-chat.js";
+import {
+  buildTeamChatInboundSystemContext,
+  buildTeamChatModelText,
+  type TeamChatRecord,
+  type TeamChatReplyTool,
+} from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
