@@ -16,6 +16,7 @@ import { createPlayerOneTools } from "../agents/player-one-tools.js";
 import { isToolReachableBySandboxAgent } from "../agents/sandbox/reachability.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "../agents/tool-policy-pipeline.js";
+import { normalizeToolName } from "../agents/tool-policy-shared.js";
 import { collectExplicitAllowlist, mergeAlsoAllowPolicy, resolveToolProfilePolicy } from "../agents/tool-policy.js";
 import { ToolInputError } from "../agents/tools/common.js";
 import { TOOLS_CODING } from "../agents/tools/policy/agent-tool-groups.js";
@@ -84,16 +85,17 @@ function unavailableToolMessage(toolName: string): string {
 }
 
 /**
- * Operator-written tool names from `gateway.tools.allow` / `.deny`, normalised
- * for comparison against real tool names. Non-strings are dropped rather than
- * coerced, so a malformed config entry cannot become the empty string and
- * match nothing (or, worse, everything).
+ * Operator-written tool names from `gateway.tools.allow` / `.deny`, in the one
+ * form tool names are compared in (`normalizeToolName`: trimmed, lower case,
+ * `oc_` dropped, a renamed tool's old name folded to its new one). Non-strings
+ * are dropped rather than coerced, so a malformed config entry cannot become
+ * the empty string and match nothing (or, worse, everything).
  */
 function normalizeConfiguredToolNames(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
   }
-  return value.flatMap((entry) => (typeof entry === "string" && entry.trim() ? [entry.trim().toLowerCase()] : []));
+  return value.flatMap((entry) => (typeof entry === "string" && entry.trim() ? [normalizeToolName(entry)] : []));
 }
 
 const VAULT_TOOL_NAME = "oc_vault";
@@ -527,10 +529,14 @@ export async function handleToolsInvokeHttpRequest(
   // that enforcement was still denying.
   const gatewayToolsCfg = cfg.gateway?.tools;
   const gatewayToolsAllow = new Set(normalizeConfiguredToolNames(gatewayToolsCfg?.allow));
-  const defaultGatewayDeny: string[] = DEFAULT_GATEWAY_HTTP_TOOL_DENY.filter((name) => !gatewayToolsAllow.has(name));
+  const defaultGatewayDeny: string[] = DEFAULT_GATEWAY_HTTP_TOOL_DENY.map(normalizeToolName).filter(
+    (name) => !gatewayToolsAllow.has(name),
+  );
   const gatewayDenyNames = defaultGatewayDeny.concat(normalizeConfiguredToolNames(gatewayToolsCfg?.deny));
   const gatewayDenySet = new Set(gatewayDenyNames);
-  const gatewayFiltered = subagentFiltered.filter((t) => !gatewayDenySet.has(t.name.trim().toLowerCase()));
+  // Compared in the policy's own form: core tools register as `oc_<name>` (`createPlayerOneTools`), so a raw name
+  // never matched `sessions_spawn` and the deny list let `oc_sessions_spawn` through.
+  const gatewayFiltered = subagentFiltered.filter((t) => !gatewayDenySet.has(normalizeToolName(t.name)));
 
   const tool = gatewayFiltered.find((t) => t.name === toolName);
   if (!tool) {
