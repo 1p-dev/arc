@@ -10,6 +10,10 @@
  * (`keepsStoredRecord`): a chosen row, a tool override and a harness row the
  * operator changed are its own.
  *
+ * A seeded agent first seeded gets the agents page's "Harnesses" tag
+ * (`tag.ts`), once: one coming back with its harness row is not tagged again,
+ * so a person who took the tag off keeps it off.
+ *
  * An agent of the id that is already registered and was never a harness agent
  * (somebody's own `claude`, made before this build) is left as it is, and said
  * once a boot: its id's harness chats keep resolving as harness chats either
@@ -25,6 +29,7 @@ import type { ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { defaultHarnessInstructions, seedHarnessHome } from "./home.js";
 import type { SeededHarnessAgent } from "./seeded.js";
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "./store.js";
+import { giveHarnessAgentTag, HARNESS_AGENT_TAG } from "./tag.js";
 
 type SeedLogger = { info: (msg: string) => void; warn: (msg: string) => void };
 
@@ -85,6 +90,13 @@ export async function settleSeededHarnessAgent(
   });
   for (const note of notes) {
     log.warn(`agent-harness: ${seed.agentId}: ${note}`);
+  }
+  if (!ownHarness) {
+    try {
+      giveHarnessAgentTag(seed.agentId);
+    } catch (error) {
+      log.warn(`agent-harness: ${seed.agentId} was not tagged ${HARNESS_AGENT_TAG}: ${formatErrorMessage(error)}`);
+    }
   }
 }
 
