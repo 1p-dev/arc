@@ -48,6 +48,11 @@ export type GatewayAgentHarness = {
    */
   home?: string;
   account: "arc" | "own";
+  /**
+   * What it may change (`agents/agent-harness/scope.ts`): nothing (read-only), its folder, or anything (install
+   * tools and change any file, with its harness's sandbox off). `reach` and `readOnly` are the same fact as stored.
+   */
+  mayChange: "nothing" | "folder" | "anything";
   reach: "folder" | "computer";
   readOnly: boolean;
   model: string | null;

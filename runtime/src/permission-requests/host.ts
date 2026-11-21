@@ -21,7 +21,9 @@
  * A share is the sharing
  * service's own act under the decision's authority
  * (`sharing/files/share-request-apply.ts`). A harness agent's own MCP server
- * goes to its own list (`agents/harness-mcp-own.ts`).
+ * goes to its own list (`agents/harness-mcp-own.ts`). A harness agent let
+ * change anything on its paired computer is written as the operator's own
+ * change to its settings (`agents/agent-harness/reach-request.ts`).
  */
 
 import { agentNameFrom } from "../agents/agent-name.js";
@@ -126,6 +128,15 @@ async function checkChange(target: PermissionRequestAgent, change: PermissionReq
     const { checkOwnMcpServer } = await import("../agents/harness-mcp-own.js");
     const checked = checkOwnMcpServer({ agentId: target.id, name: change.name, server: change.server });
     return checked.ok ? null : checked.reason;
+  }
+  if (change.kind === "harness-reach") {
+    // The agent as it is now: still on the computer the card names, still changing only its folder there, and still
+    // needing the operator for this (agents/agent-harness/reach-request.ts).
+    const [{ checkHarnessReachRequest }, { getAgentHarness }] = await Promise.all([
+      import("../agents/agent-harness/reach-request.js"),
+      import("../agents/agent-harness/store.js"),
+    ]);
+    return checkHarnessReachRequest(target.id, change, { getHarness: getAgentHarness });
   }
   if (change.kind === "trash-purge") {
     // The runtime's own reading of the scope, so the card names the project and counts the chats as the Trash
@@ -285,6 +296,15 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           // Into the agent's own list, checked again as it is now, with the card beside it; never mcp.servers.
           const { applyMcpServerRequest } = await import("../agents/harness-mcp-own.js");
           await applyMcpServerRequest({ agentId: record.targetId, requestId: record.id, change });
+          return;
+        }
+        case "harness-reach": {
+          // Checked again as the agent is now and written as the operator's own change; a stale card changes nothing.
+          const [{ applyHarnessReachRequest }, { defaultHarnessUpdateDeps }] = await Promise.all([
+            import("../agents/agent-harness/reach-request.js"),
+            import("../agents/agent-harness/update-deps.js"),
+          ]);
+          await applyHarnessReachRequest({ agentId: record.targetId, change }, defaultHarnessUpdateDeps());
           return;
         }
         default: {

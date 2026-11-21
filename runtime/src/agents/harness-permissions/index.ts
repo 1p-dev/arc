@@ -28,8 +28,10 @@
  *   chats a job may be bound to (`jobTargetRefusal`) and where a main job
  *   runs (`mainJobRunsIsolated`); cron keeps the stamps.
  * - `settings.ts`: what an agent may not widen of what the operator set (the
- *   machine, `computer` reach, read-only, a server that needs a secret), and
- *   which change ends an agent's open sessions (`harnessChangeTightens`).
+ *   machine, a server that needs a secret), who may set what a harness agent
+ *   may change and when that waits for the operator's card
+ *   (`harnessScopeVerdict`), and which change ends an agent's open sessions
+ *   (`harnessChangeTightens`).
  * - `computer.ts`: whether a session runs on its paired computer, with which
  *   reach, and what else holds a `folder` session to its folder
  *   (`harnessFolderReachSettings`).
@@ -56,8 +58,10 @@
  * - `agents/agent-harness/open-chat.ts`: `harnessChatOpenRefusal`.
  * - `agents/agent-harness/creation.ts`, `agents/agent-harness/creation-deps.ts`,
  *   `agents/agent-harness/update.ts`, `agents/agent-harness/rpc.ts`:
- *   `harnessCreatorRefusal`, `harnessSettingRefusal`, `mcpServerNeedsSecret`,
- *   and for a change `harnessChangeTightens`.
+ *   `harnessCreatorRefusal`, `harnessSettingRefusal`, `harnessScopeVerdict`,
+ *   `mcpServerNeedsSecret`, and for a change `harnessChangeTightens`.
+ * - `agents/agent-harness/reach-request.ts`: `harnessScopeVerdict`, as the
+ *   `harness-reach` card is raised and approved.
  * - `commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`: the switches,
  *   the allowed list, `harnessTurnOutsideRefusal` and
  *   `scheduledHarnessTurnRefusal`, where a harness's prompt is delivered.
@@ -148,6 +152,8 @@ export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js
 export {
   harnessChangeTightens,
   type HarnessPermissionRefusal,
+  type HarnessScopeVerdict,
+  harnessScopeVerdict,
   type HarnessSettingChange,
   harnessSettingRefusal,
 } from "./settings.js";

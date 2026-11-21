@@ -3,7 +3,14 @@
  * `agent.harness.get`, what the page shows and may offer, and
  * `agent.harness.set`, a change the operator makes there, through the one
  * check the agent tool uses too (`update.ts`). Both are the operator's own
- * calls: the page is the operator's.
+ * calls: the page is the operator's, so a change here never waits for a card.
+ *
+ * `agent.harness.set` takes `{ agentId, harness }`, where `harness` names the
+ * settings to change: `account`, `mayChange` (nothing, folder or anything),
+ * `machine`, `model`, `models`, `mcpServers`, and still the older `reach` and
+ * `readOnly`, which must agree with `mayChange` when both are given. It
+ * answers `{ agentId, harness, changed }`, `harness` as the roster gives it
+ * (`mayChange` beside `reach` and `readOnly`), or `{ error, message }`.
  */
 
 import { HARNESS_IDS } from "../../canon/harnesses/index.js";
@@ -14,6 +21,7 @@ import { mcpServerNeedsSecret } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessHasReadOnly } from "./creation.js";
 import { rosterHarnessOf } from "./execution-kind.js";
+import { HARNESS_CHANGE_SCOPES, type HarnessChangeScope } from "./scope.js";
 import { getAgentHarness } from "./store.js";
 import { defaultHarnessUpdateDeps } from "./update-deps.js";
 import { updateHarnessAgent } from "./update.js";
@@ -32,12 +40,15 @@ function readAgentId(params: unknown): string {
 }
 
 /**
- * What the page may offer for a harness agent's settings: `operatorOnly` marks
+ * What the page may offer for a harness agent's settings: `mayChange` the
+ * three choices of what it may change, narrowest first (`nothing` only where
+ * `readOnly` says the harness has a read-only setting), `operatorOnly` marks
  * a server an agent may not give, and `machines` are the computers paired
  * through Sidekick it may run on.
  */
 export function harnessSettingChoices(): {
   harnesses: string[];
+  mayChange: HarnessChangeScope[];
   readOnly: Record<string, boolean>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   machines: string[];
@@ -45,6 +56,7 @@ export function harnessSettingChoices(): {
   const servers = normalizeConfiguredMcpServers(loadConfig().mcp?.servers);
   return {
     harnesses: [...CREATABLE_HARNESSES],
+    mayChange: [...HARNESS_CHANGE_SCOPES],
     readOnly: Object.fromEntries(HARNESS_IDS.map((id) => [id, harnessHasReadOnly(id)])),
     mcpServers: Object.entries(servers)
       .map(([name, server]) => ({ name, operatorOnly: mcpServerNeedsSecret(server) }))

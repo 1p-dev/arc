@@ -101,6 +101,12 @@ import {
   type HarnessPoolRequestChange,
 } from "./permission-requests-harness-pool.js";
 import {
+  describeHarnessReachChangeAsked,
+  describeHarnessReachRequestOutcome,
+  type HarnessReachRequestChange,
+  normalizeHarnessReachRequestChange,
+} from "./permission-requests-harness-reach.js";
+import {
   describeMcpServerChangeAsked,
   describeMcpServerRequestOutcome,
   type McpServerRequestChange,
@@ -140,6 +146,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "trash-purge",
   "share",
   "mcp-server",
+  "harness-reach",
 ] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
@@ -337,7 +344,8 @@ export type PermissionRequestChange =
   | HarnessPoolRequestChange
   | TrashPurgeRequestChange
   | ShareRequestChange
-  | McpServerRequestChange;
+  | McpServerRequestChange
+  | HarnessReachRequestChange;
 
 /**
  * What an `account-place` card shows beside the question, as the last step of adding an account shows it: every kind
@@ -363,11 +371,18 @@ export type AccountPlaceTerms = {
 /** How long the operator's yes to a model pin stays good, in minutes (agents/model-pin-approval.ts). */
 export const MODEL_PIN_GRANT_MINUTES = 30;
 
-/** Which kinds are for a sandboxed agent, and which for one that runs on this computer. */
+/**
+ * Which kinds are for a sandboxed agent, and which for one that runs on this computer. A harness agent runs outside
+ * any jail, so `harness-reach` is for an agent that is not sandboxed.
+ */
 export function permissionRequestKindFitsTarget(kind: PermissionRequestKind, targetSandboxed: boolean): boolean {
   return targetSandboxed
     ? kind === "workspaces" || kind === "sandbox-admin"
-    : kind === "mode" || kind === "tools" || kind === "mcp-server" || permissionRequestKindIsInstanceWide(kind);
+    : kind === "mode" ||
+        kind === "tools" ||
+        kind === "mcp-server" ||
+        kind === "harness-reach" ||
+        permissionRequestKindIsInstanceWide(kind);
 }
 
 /**
@@ -774,6 +789,8 @@ export function normalizePermissionRequestChange(
       return normalizeShareRequestChange(raw);
     case "mcp-server":
       return normalizeMcpServerRequestChange(raw);
+    case "harness-reach":
+      return normalizeHarnessReachRequestChange(raw);
     default:
       return { ok: false, reason: 'kind must be "mode", "tools", "workspaces" or "sandbox-admin"' };
   }
@@ -853,6 +870,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describeShareChangeAsked(change);
     case "mcp-server":
       return describeMcpServerChangeAsked(change);
+    case "harness-reach":
+      return describeHarnessReachChangeAsked(change);
   }
 }
 
@@ -968,6 +987,9 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "mcp-server") {
     return describeMcpServerRequestOutcome(change, status);
+  }
+  if (change.kind === "harness-reach") {
+    return describeHarnessReachRequestOutcome(parties, change, status);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {

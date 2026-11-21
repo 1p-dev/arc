@@ -14,11 +14,14 @@
  * (`agents/harness-permissions/start.ts`, `harnessCreatorRefusal`, and
  * `settings.ts`): an agent creator's turn is from inside this installation,
  * its tools include coding harnesses, and it is not sandboxed. The operator,
- * through the page, makes one as any agent. A machine of its own, and
- * `computer` reach, are the operator's to set: a harness agent on a computer paired through Sidekick
- * reaches that computer, and a whole computer without the sandbox is the
- * operator's call per machine (decision 16), so an agent asking for either is
- * told who sets it.
+ * through the page, makes one as any agent. A machine of its own is the
+ * operator's to set: a harness agent on a computer paired through Sidekick
+ * reaches that computer, so an agent asking for one is told who sets it.
+ *
+ * WHAT IT MAY CHANGE (`mayChange`, `scope.ts`) starts at its folder unless the
+ * creator chooses otherwise, never read-only by default. An agent creator may
+ * choose anything, since the agent it makes runs on this installation, where
+ * the container is the limit (`harnessScopeVerdict`).
  */
 
 import { harnessDefinition, type HarnessId, harnessIdOf } from "../../canon/harnesses/index.js";
@@ -31,10 +34,12 @@ import {
   type HarnessCreatorDeps,
   harnessCreatorRefusal,
   type HarnessPermissionRefusal,
+  harnessScopeVerdict,
   harnessSettingRefusal,
   mcpServerNeedsSecret,
 } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
+import { type HarnessChangeScope, scopeAsked, scopeOf, settingsOf } from "./scope.js";
 import type { AgentHarnessRow } from "./store.js";
 
 /** Who is making the agent: the operator on the page, or an agent in its turn (`harness-permissions`). */
@@ -79,7 +84,20 @@ function isRefusal(value: unknown): value is HarnessCreationRefusal {
   return typeof value === "object" && value !== null && (value as { ok?: unknown }).ok === false;
 }
 
-const KNOWN_FIELDS = new Set(["name", "machine", "account", "reach", "readOnly", "model", "models", "mcpServers"]);
+const KNOWN_FIELDS = new Set([
+  "name",
+  "machine",
+  "account",
+  "mayChange",
+  "reach",
+  "readOnly",
+  "model",
+  "models",
+  "mcpServers",
+]);
+
+/** The block's fields that say what the agent may change: `mayChange`, or the two columns it is stored as. */
+const SCOPE_FIELDS = ["mayChange", "reach", "readOnly"] as const;
 
 /** Whether a harness has a read-only flag: its definition says so (decision 18). */
 export function harnessHasReadOnly(harness: HarnessId): boolean {
@@ -90,7 +108,11 @@ export type HarnessBlockContext = {
   creator: HarnessCreator;
   /** The one registry (`mcp.servers`), as `normalizeConfiguredMcpServers` reads it. */
   mcpServers: ConfigMcpServers;
-  /** The agent's row before a change (`update.ts`): an agent keeps what the operator set, and only widening is refused. */
+  /**
+   * The agent's row before a change (`update.ts`): an agent keeps what the operator set, and only widening is refused.
+   * The block then carries the row's other settings under the change, but never its `reach` and `readOnly`: what it
+   * may change is read from this row unless the change names it.
+   */
   current?: Omit<AgentHarnessRow, "agentId">;
   /** The definition's read-only flag, given for a test; the definitions' own by default. */
   readOnlySupported?: (harness: HarnessId) => boolean;
@@ -98,11 +120,15 @@ export type HarnessBlockContext = {
   readMachine?: (name: string) => MachineRecord | undefined;
 };
 
-/** The harness block, parsed, with nothing about who asks beyond the widening an agent may not make. Pure. */
+/**
+ * The harness block, parsed, with nothing about who asks beyond the widening an agent may not make. Pure.
+ * `scopeVerdict` is `ask` when what the agent may change widens only on the operator's yes (an agent widening its
+ * folder to anything on a paired computer): the caller raises the card and writes nothing (`update.ts`).
+ */
 export function parseHarnessBlock(
   raw: unknown,
   ctx: HarnessBlockContext,
-): { ok: true; row: Omit<AgentHarnessRow, "agentId"> } | HarnessCreationRefusal {
+): { ok: true; row: Omit<AgentHarnessRow, "agentId">; scopeVerdict: "allow" | "ask" } | HarnessCreationRefusal {
   const block = readBlock(raw);
   if (isRefusal(block)) {
     return block;
@@ -129,32 +155,11 @@ export function parseHarnessBlock(
       "harness.account is 'arc', Arc's own provider, or 'own', the harness's own login.",
     );
   }
-  const reach = block.reach ?? "folder";
-  if (reach !== "folder" && reach !== "computer") {
-    return refuse("invalid_harness", "harness.reach is 'folder' or 'computer'.");
+  const scoped = readScope(block, harness, machine, ctx);
+  if (isRefusal(scoped)) {
+    return scoped;
   }
-  const reachRefusal = harnessSettingRefusal(ctx.creator, { field: "reach", before: ctx.current?.reach, after: reach });
-  if (reachRefusal) {
-    return reachRefusal;
-  }
-  if (block.readOnly !== undefined && typeof block.readOnly !== "boolean") {
-    return refuse("invalid_harness", "harness.readOnly is true or false.");
-  }
-  const readOnly = block.readOnly === true;
-  if (readOnly && !(ctx.readOnlySupported ?? harnessHasReadOnly)(harness)) {
-    return refuse(
-      "harness_read_only_unsupported",
-      `${harnessDefinition(harness).displayName} has no read-only setting, so harness.readOnly cannot be set for it.`,
-    );
-  }
-  const readOnlyRefusal = harnessSettingRefusal(ctx.creator, {
-    field: "readOnly",
-    before: ctx.current?.readOnly,
-    after: readOnly,
-  });
-  if (readOnlyRefusal) {
-    return readOnlyRefusal;
-  }
+  const { reach, readOnly } = settingsOf(scoped.scope);
   const models = readNames(block.models, MAX_MODELS, MODEL_REF, "harness.models", "models written as provider/model");
   if (isRefusal(models)) {
     return models;
@@ -185,7 +190,37 @@ export function parseHarnessBlock(
   return {
     ok: true,
     row: { harness, machine, account, reach, readOnly, model, models, mcpServers },
+    scopeVerdict: scoped.verdict,
   };
+}
+
+/**
+ * What the agent may change, as the block asks it (`scope.ts`), and whether its editor may set it
+ * (`harnessScopeVerdict`). A move to another paired computer that names no scope takes anything back to its folder:
+ * the operator's yes to anything was for the machine it ran on.
+ */
+function readScope(
+  block: RawBlock,
+  harness: HarnessId,
+  machine: string | null,
+  ctx: HarnessBlockContext,
+): { scope: HarnessChangeScope; verdict: "allow" | "ask" } | HarnessCreationRefusal {
+  const current = ctx.current ?? { reach: "folder" as const, readOnly: false };
+  const asked = scopeAsked(block, current);
+  if (!asked.ok) {
+    return refuse("invalid_harness", asked.message);
+  }
+  const names = SCOPE_FIELDS.some((field) => block[field] !== undefined);
+  const moved = ctx.current !== undefined && machine !== null && machine !== ctx.current.machine;
+  const scope = moved && !names && asked.scope === "anything" ? "folder" : asked.scope;
+  if (scope === "nothing" && !(ctx.readOnlySupported ?? harnessHasReadOnly)(harness)) {
+    return refuse(
+      "harness_read_only_unsupported",
+      `${harnessDefinition(harness).displayName} has no read-only setting, so it cannot be set to change nothing.`,
+    );
+  }
+  const verdict = harnessScopeVerdict(ctx.creator, { machine, before: scopeOf(current), after: scope });
+  return verdict.verdict === "refuse" ? refuse(verdict.error, verdict.message) : { scope, verdict: verdict.verdict };
 }
 
 /** The longest machine name the block may give; the machines list's names are shorter. */
@@ -295,6 +330,13 @@ export async function planHarnessCreation(
   });
   if (!parsed.ok) {
     return parsed;
+  }
+  // An agent creator cannot name a machine, so nothing it makes waits for a card; one that would is refused.
+  if (parsed.scopeVerdict === "ask") {
+    return refuse(
+      "harness_reach_operator",
+      "Letting a harness agent change anything on a paired computer waits for the operator's yes. Make it with its folder, then ask with harness_agent_update.",
+    );
   }
   // A server that needs a secret is the operator's to give, at creation as on a change (review of arc/ha-int, M9).
   for (const name of parsed.row.mcpServers) {

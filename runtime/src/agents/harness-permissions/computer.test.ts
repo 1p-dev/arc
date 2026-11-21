@@ -27,14 +27,14 @@ describe("whether a harness agent's session can run on its paired computer", () 
     expect(check({ computer, facts: { ...LINUX, platform: "freebsd" } })).toEqual({ ok: true, reach: "computer" });
   });
 
-  it("refuses folder reach where the harness has no sandbox, and says the operator can give it computer reach", () => {
+  it("refuses folder reach where the harness has no sandbox, and says the operator can let it change anything", () => {
     for (const verdict of [
       check({ definition: OPENCODE_HARNESS }),
       check({ facts: { ...LINUX, platform: "freebsd" } }),
       check({ facts: { ...LINUX, platform: undefined } }),
     ]) {
       expect(verdict.ok).toBe(false);
-      expect(!verdict.ok && verdict.error).toContain("computer reach");
+      expect(!verdict.ok && verdict.error).toContain("let robin change anything");
       expect(!verdict.ok && verdict.error).toContain("robin");
     }
   });

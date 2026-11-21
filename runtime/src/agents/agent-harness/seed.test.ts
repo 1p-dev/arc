@@ -10,6 +10,7 @@ import { HARNESS_WITHOUT_TOOLS } from "../agent-profiles/layers.js";
 import { readAgentProfileRow, recordChosenAgentProfile, recordGuessedAgentProfile } from "../agent-profiles/store.js";
 import { systemAgentRefusal } from "../policy/system-agents.js";
 import { getAgentToolConfig, loadToolConfigCache, setAgentToolConfig } from "../tools/registry/agent-tool-config.js";
+import { scopeOf } from "./scope.js";
 import {
   checkRegisteredSeed,
   seededHarnessAgentEntry,
@@ -92,6 +93,8 @@ describe("the seeded harness agents", () => {
     expect(fs.readFileSync(path.join(playerOneWorkspaceDir("claude"), "AGENTS.md"), "utf8")).toContain("# Claude Code");
     expect(readAgentProfileRow("claude")).toEqual({ agentId: "claude", profile: "harness", provenance: "chosen" });
     expect(getAgentHarness("claude")).toEqual(defaultAgentHarnessRow("claude", "claude"));
+    // What it may change starts at its folder, never read-only (Frank's ruling, 21 Nov 2026).
+    expect(scopeOf(defaultAgentHarnessRow("claude", "claude"))).toBe("folder");
     expect(getAgentToolConfig("claude")).toMatchObject({ group: "worker" });
     expect(getAgentToolConfig("claude")?.deny).toEqual(expect.arrayContaining(["exec", "read", "web_fetch"]));
     expect(lines.filter((line) => line.startsWith("WARN"))).toEqual([]);
@@ -115,6 +118,7 @@ describe("the seeded harness agents", () => {
     await recordChosenAgentProfile({ agentId: "claude", profile: "harness" });
     await checkRegisteredSeed(CLAUDE, log);
     expect(getAgentHarness("claude")).toEqual(defaultAgentHarnessRow("claude", "claude"));
+    expect(getAgentHarness("claude")).toMatchObject({ reach: "folder", readOnly: false });
   });
 
   it("leave an ordinary agent of the id as it is, and say so", async () => {

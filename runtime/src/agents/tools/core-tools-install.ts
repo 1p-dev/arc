@@ -485,7 +485,13 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createAgentCreateTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
   api.registerTool((_ctx: any) => createAgentDeleteTool());
   api.registerTool((_ctx: any) => createAgentProfileUpdateTool());
-  api.registerTool((ctx) => createHarnessAgentUpdateTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
+  api.registerTool((ctx) =>
+    createHarnessAgentUpdateTool({
+      sessionKey: ctx.sessionKey,
+      runId: ctx.runId,
+      operatorDeviceTurn: ctx.operatorDeviceTurn,
+    }),
+  );
   api.registerTool((ctx: any) => createAgentForgeTool(ctx.sessionKey, { refreshSkillIndex, runId: ctx.runId }));
   api.registerTool((_ctx: any) => createForgePackOpenTool());
   // Avatar self-serve: the caller's agentId makes avatar_set default to

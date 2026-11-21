@@ -8,8 +8,9 @@ import { type HarnessCreationDeps, type HarnessCreator, planHarnessCreation } fr
  * Making a harness agent (round brief, milestone 3): the harness block, and
  * the gates a harness start has. A sandboxed or jailed creator, a turn that a
  * contact, a peer or a job started, and an agent without coding harnesses in
- * its tools make none; `computer` reach and a paired computer to run on are
- * the operator's.
+ * its tools make none; a paired computer to run on is the operator's. What it
+ * may change starts at its folder unless the creator chooses (Frank's ruling,
+ * 21 Nov 2026).
  */
 
 const AGENT: HarnessCreator = { kind: "agent", sessionKey: "agent:main:main", runId: "run-1" };
@@ -141,15 +142,47 @@ describe("the harness block", () => {
     expect(await plan(block)).toMatchObject({ ok: false, error });
   });
 
-  it("refuses computer reach from an agent, saying the operator sets it, and takes it from the operator", async () => {
-    expect(await plan({ name: "claude", reach: "computer" })).toMatchObject({
+  // An agent creator cannot name a machine, so what it makes runs here, where the container is the limit.
+  it("lets an agent creator choose what it may change, in either spelling, never read-only unless chosen", async () => {
+    for (const [block, row] of [
+      [{ name: "claude" }, { reach: "folder", readOnly: false }],
+      [
+        { name: "claude", mayChange: "anything" },
+        { reach: "computer", readOnly: false },
+      ],
+      [
+        { name: "claude", reach: "computer" },
+        { reach: "computer", readOnly: false },
+      ],
+      [
+        { name: "claude", mayChange: "nothing" },
+        { reach: "folder", readOnly: true },
+      ],
+      [
+        { name: "claude", mayChange: "folder" },
+        { reach: "folder", readOnly: false },
+      ],
+    ] as const) {
+      expect(await plan(block), JSON.stringify(block)).toMatchObject({ ok: true, plan: { row } });
+    }
+    expect(await plan({ name: "claude", machine: "runner-host", mayChange: "anything" })).toMatchObject({
       ok: false,
-      error: "harness_reach_operator",
-      message: expect.stringContaining("only the operator sets it"),
+      error: "harness_machine_operator",
     });
-    expect(await plan({ name: "claude", reach: "computer" }, OPERATOR)).toMatchObject({
+    expect(await plan({ name: "claude", machine: "runner-host", mayChange: "anything" }, OPERATOR)).toMatchObject({
       ok: true,
-      plan: { row: { reach: "computer" } },
+      plan: { row: { machine: "runner-host", reach: "computer" } },
+    });
+  });
+
+  it("refuses a mix that disagrees, and nothing for a harness with no read-only setting", async () => {
+    expect(await plan({ name: "claude", mayChange: "folder", readOnly: true })).toMatchObject({
+      ok: false,
+      error: "invalid_harness",
+    });
+    expect(await plan({ name: "codex", mayChange: "nothing" })).toMatchObject({
+      ok: false,
+      error: "harness_read_only_unsupported",
     });
   });
 
