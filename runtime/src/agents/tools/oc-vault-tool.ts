@@ -1,5 +1,6 @@
 import { askOperator } from "../../channels/operator/registry.js";
 import { resolveGatewayRuntimeIdentity } from "../../infra/exec-runtime.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   createVaultAgentContext,
   isVaultAgentSurfaceAllowed,
@@ -44,6 +45,7 @@ import {
 } from "../../vault/user-prompt-vault.js";
 import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
 import { type FlowWebhookWorkspaceLookup, resolveFlowWebhookRecipient } from "./oc-vault-tool.flow-webhook.js";
+import { answerHarnessVaultAction, harnessVaultDescription, harnessVaultParameters } from "./oc-vault-tool.harness.js";
 import {
   parseRef,
   parseUsePolicy,
@@ -77,11 +79,36 @@ type OcVaultDependencies = {
   lookupFlowWebhookWorkspace?: FlowWebhookWorkspaceLookup;
 };
 
+const log = createSubsystemLogger("vault");
+
 export function createOcVaultTool(context: VaultToolContext, dependencies: OcVaultDependencies = {}) {
   if (!isVaultAgentSurfaceAllowed(context)) {
     return null;
   }
+  const tool = createAgentVaultTool(context, dependencies);
+  const harness = context.harness;
+  if (!harness) {
+    return tool;
+  }
+  // A harness's own form (`oc-vault-tool.harness.ts`): search as itself, use as a file, nothing else.
+  return {
+    ...tool,
+    description: harnessVaultDescription(),
+    parameters: harnessVaultParameters(tool.parameters),
+    async execute(id: string, raw: Record<string, unknown>) {
+      const answer = await answerHarnessVaultAction(raw, { ...context, harness }).catch((error: unknown) => {
+        // The writer's own sentence names no value; the harness is told only that it failed.
+        log.warn(
+          `evt=harness_vault_request_failed session=${String(context.sessionKey)} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+        );
+        return errorResult("vault_unavailable", { message: "The key file could not be written; try again." });
+      });
+      return answer ?? (await tool.execute(id, raw));
+    },
+  };
+}
 
+function createAgentVaultTool(context: VaultToolContext, dependencies: OcVaultDependencies) {
   return {
     name: "oc_vault",
     label: "Secure Vault",
