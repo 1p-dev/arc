@@ -4,6 +4,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { isSamePath, isWithin, resolvePlayerOneWorkspaceBase } from "../canon/paths.js";
 import type { Workspace, WorkspaceRef } from "../orchestration/types.js";
+import { duplicateNames } from "./duplicate-name.js";
 import { copyPinnedTree, CopyRefusedError } from "./pinned-copy.js";
 import {
   hashDescriptor,
@@ -13,6 +14,7 @@ import {
   type PinnedDirectory,
   readDescriptorRange,
 } from "./pinned-fs.js";
+import { errorCode } from "./pinned-tree-folders.js";
 import { removePinnedTree } from "./pinned-tree.js";
 import { AGENT_PROTECTED_PATHS, STRUCTURAL_PROTECTED_PATHS } from "./protected-names.js";
 
@@ -2512,16 +2514,24 @@ export async function copyWorkspacePath(
   await assertWorkspacePathPhysicallyContained(destRef, destRelativePath, { allowMissing: true });
   const { abs: destDir, root: destRoot } = resolveWorkspacePath(destRef, destRelativePath);
   const expectedInto = expectedRealDirOf(destDir);
-  const destFile = path.join(destDir, path.basename(srcAbs));
+  const name = path.basename(srcAbs);
+  const destFile = path.join(destDir, name);
   if (!destFile.startsWith(destRoot)) {
     throw new Error("invalid_destination");
   }
-  try {
-    await fs.stat(destFile);
-    throw new Error("name_exists");
-  } catch (err) {
-    if (err instanceof Error && (err.message === "name_exists" || err.message === "invalid_destination")) {
-      throw err;
+  // Pasted into its own folder, a copy is a duplicate and takes the next free
+  // `name (copy)`, as a file manager names one; anywhere else a taken name
+  // refuses. The look at the source only picks the names' shape.
+  const besideItself = isSamePath(path.dirname(srcAbs), destDir);
+  const names = besideItself ? duplicateNames(name, (await fs.lstat(srcAbs)).isDirectory()) : [name];
+  if (!besideItself) {
+    try {
+      await fs.stat(destFile);
+      throw new Error("name_exists");
+    } catch (err) {
+      if (err instanceof Error && (err.message === "name_exists" || err.message === "invalid_destination")) {
+        throw err;
+      }
     }
   }
   // Both folders are pinned and proven inside their roots, and the copy reads
@@ -2531,20 +2541,20 @@ export async function copyWorkspacePath(
   try {
     const into = pinFolderForCreate(destRoot, destDir, expectedInto);
     try {
-      await copyIntoPinnedFolder(from, into, srcRelative);
+      const copiedAs = await copyIntoPinnedFolder(from, into, srcRelative, names);
+      return { path: toPosixSeparators(path.relative(destRoot, path.join(destDir, copiedAs))) };
     } finally {
       into.pin.close();
     }
   } finally {
     from.pin.close();
   }
-  const destRel = toPosixSeparators(path.relative(destRoot, destFile));
-  return { path: destRel };
 }
 
 /**
- * Copy the entry `from` holds into the folder `into` holds, under the same
- * name, through the held folders (`copyPinnedTree`): nothing is read or written
+ * Copy the entry `from` holds into the folder `into` holds, under the first of
+ * `names` not taken (a taken one answers EEXIST and is passed over; the last
+ * one's refusal stands), through the held folders (`copyPinnedTree`): nothing is read or written
  * through a link, and a regular file another name shares refuses, since a copy
  * reads the bytes and a hard link reads a file outside the workspace through a
  * name inside it. A refused copy removes what it had made; the destination did
@@ -2556,21 +2566,29 @@ async function copyIntoPinnedFolder(
   from: { pin: PinnedDirectory; name: string },
   into: { pin: PinnedDirectory; tail: string[]; realDir: string },
   sourcePath: string,
-): Promise<void> {
-  // A folder copied into itself would copy for ever. The walk refuses a folder
-  // it made when it meets it again; this answers before anything is made.
-  if (isWithin(path.join(from.pin.real, from.name), path.join(into.realDir, from.name), { realpath: false })) {
-    throw new Error("invalid_destination");
+  names: readonly string[] = [from.name],
+): Promise<string> {
+  for (const [index, name] of names.entries()) {
+    // A folder copied into itself would copy for ever. The walk refuses a folder
+    // it made when it meets it again; this answers before anything is made.
+    if (isWithin(path.join(from.pin.real, from.name), path.join(into.realDir, name), { realpath: false })) {
+      throw new Error("invalid_destination");
+    }
+    try {
+      await copyPinnedTree(
+        { pin: from.pin, name: from.name },
+        { pin: into.pin, segments: [...into.tail, name] },
+        { refuseSharedFiles: true },
+      );
+      return name;
+    } catch (error) {
+      if (errorCode(error) === "EEXIST" && index < names.length - 1) {
+        continue;
+      }
+      throw error instanceof CopyRefusedError ? error.under(path.posix.dirname(sourcePath)) : error;
+    }
   }
-  try {
-    await copyPinnedTree(
-      { pin: from.pin, name: from.name },
-      { pin: into.pin, segments: [...into.tail, from.name] },
-      { refuseSharedFiles: true },
-    );
-  } catch (error) {
-    throw error instanceof CopyRefusedError ? error.under(path.posix.dirname(sourcePath)) : error;
-  }
+  throw new Error("name_exists");
 }
 
 /**
