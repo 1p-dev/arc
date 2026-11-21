@@ -200,6 +200,8 @@ export async function createGatewayRuntimeState(params: {
         if (!deviceId) {
           return;
         }
+        // The apps that device's page opened end with its sign-in, and their sockets close (`app-connections.ts`).
+        getAppCredentialStore().revokeForDevice(deviceId);
         try {
           const rotated = await rotateDeviceToken({ deviceId, role: "operator" });
           if (!rotated.ok) {

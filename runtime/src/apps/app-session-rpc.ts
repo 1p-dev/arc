@@ -99,7 +99,8 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
           title: entry.manifest.title,
           ...(deviceId ? { mintedByDeviceId: deviceId } : {}),
         });
-        log.info({ evt: APP_SESSION_MINTED_EVT, app: appRefKey(ref), instance: record.instanceId });
+        // The app only: the instance id is the frame's address, a capability, and stays out of the log.
+        log.info({ evt: APP_SESSION_MINTED_EVT, app: appRefKey(ref) });
         respond(true, {
           ok: true,
           credential: record.credential, // secret-scan-ok -- the wire field, not a value
