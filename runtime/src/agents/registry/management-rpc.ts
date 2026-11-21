@@ -26,6 +26,7 @@ import { getPanelsService } from "../../panels/service.js";
 import { parseAgentIdFromKey } from "../../sessions/session-files.js";
 import { seedAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
 import type { HarnessCreator } from "../agent-harness/creation.js";
+import { registerHarnessAgentRpcs } from "../agent-harness/rpc.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import { systemAgentRefusal } from "../policy/system-agents.js";
@@ -109,6 +110,8 @@ export type AgentManagementHost = {
  * test runtimes) answers immediately, as the old missing-gate read did.
  */
 function registerAgentManagementRpcs(api: AgentManagementHost): void {
+  // A harness agent's settings on its page (agents/agent-harness/rpc.ts).
+  registerHarnessAgentRpcs(api);
   // A chat started from a page (the Forge gallery, the flow editor) shows what
   // it was started for as a tab beside the chat, opened as the person's own
   // (private-repo/1p/plans/panels/ ruling 27). A refusal is logged and the chat goes on.

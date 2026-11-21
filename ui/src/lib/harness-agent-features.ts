@@ -12,8 +12,9 @@ import type { AgentHarness } from "@/lib/harness-agents";
  * its strengths, its home (the Workspace tab), its projects and its memory.
  * REFUSED, with the sentence: Arc's skills, tools, effort, pins and compaction
  * (the harness has its own), the permission modes (its harness approves its own
- * requests for now), and core teams. LATER: voice, channels, jobs
- * and schedules, and changing the harness's settings from the page. In its
+ * requests for now), and core teams. LATER: voice, channels, jobs and
+ * schedules. Its harness settings change on its first tab (`HarnessAgentPanel`),
+ * all but the harness. In its
  * chats the composer keeps attachments and voice notes, which reach a harness
  * turn as files and text, and offers no Speak Back or call, which need Arc's
  * own voice (`agentSupportsSpokenReplies`).
@@ -68,4 +69,51 @@ export function harnessAgentSettingsRows(harness: AgentHarness): Array<{ label: 
     { label: "Models it may use", value: harness.models.length > 0 ? harness.models.join(", ") : "Any its harness offers" },
     { label: "MCP servers", value: harness.mcpServers.length > 0 ? `Arc's, ${harness.mcpServers.join(", ")}` : "Arc's" },
   ];
+}
+
+/** What the page's Harness settings may offer, as `agent.harness.get` says. */
+export type HarnessSettingChoices = {
+  harnesses: string[];
+  readOnly: Record<string, boolean>;
+  mcpServers: Array<{ name: string; operatorOnly: boolean }>;
+  /** The computers paired through Sidekick it may run on, by their names in the machines list. */
+  machines: string[];
+};
+
+/** The settings a person edits on the page: the harness block less the harness, which is fixed. */
+export type HarnessSettingsDraft = Pick<
+  AgentHarness,
+  "machine" | "account" | "reach" | "readOnly" | "model" | "models" | "mcpServers"
+>;
+
+export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraft {
+  return {
+    machine: harness.machine,
+    account: harness.account,
+    reach: harness.reach,
+    readOnly: harness.readOnly,
+    model: harness.model,
+    models: [...harness.models],
+    mcpServers: [...harness.mcpServers],
+  };
+}
+
+/** A list typed as text, one per comma or line, blanks dropped. */
+export function readModelList(text: string): string[] {
+  return [...new Set(text.split(/[\n,]/).map((item) => item.trim()).filter(Boolean))];
+}
+
+/** What `agent.harness.set` is sent: only the settings the draft changed, or null when it changed none. */
+export function harnessSettingsPatch(
+  before: AgentHarness,
+  draft: HarnessSettingsDraft,
+): Partial<HarnessSettingsDraft> | null {
+  const was = harnessSettingsDraft(before);
+  const patch: Partial<HarnessSettingsDraft> = {};
+  for (const key of Object.keys(was) as Array<keyof HarnessSettingsDraft>) {
+    if (JSON.stringify(was[key]) !== JSON.stringify(draft[key])) {
+      Object.assign(patch, { [key]: draft[key] });
+    }
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
 }

@@ -249,6 +249,9 @@ export const TOOLS_PROVISIONING = [
   // writes stay with site_admin(update_agent); tool policy stays with
   // agent.tools.set through the operator's Advanced > Tools surface.
   "agent_profile_update",
+  // A harness agent's settings (agents/agent-harness/update.ts): what its page
+  // changes, less what only the operator may widen.
+  "harness_agent_update",
   "agent_forge",
   "forge_pack_open",
   // avatar_browse / avatar_set moved to TOOLS_ANY_ACTIVE (2026-07-02): every

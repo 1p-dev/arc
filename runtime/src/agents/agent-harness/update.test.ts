@@ -1,0 +1,260 @@
+import { describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { MachineRecord } from "../../machines/types.js";
+import type { HarnessCreator } from "./creation.js";
+import { defaultAgentHarnessRow, type AgentHarnessRow } from "./store.js";
+import { type HarnessUpdateDeps, mcpServerNeedsSecret, planHarnessUpdate, updateHarnessAgent } from "./update.js";
+
+/**
+ * Changing a harness agent's settings (round brief, milestone 4): the operator
+ * changes them on the page; an agent through the gates a creation has, and
+ * never to widen what the operator set. The harness stays the one the agent
+ * was made on, and the computer it runs on is the operator's to set.
+ */
+
+const OPERATOR: HarnessCreator = { kind: "operator" };
+const AGENT: HarnessCreator = { kind: "agent", sessionKey: "agent:main:main", runId: "run-1" };
+const SERVERS = {
+  docs: { url: "https://docs.example.com/mcp" },
+  github: { command: "gh-mcp", env: { GITHUB_TOKEN: "vault:{item-1}" } },
+  linear: { url: "https://mcp.linear.example/sse", headers: { Authorization: "Bearer vault:{item-2}" } },
+};
+const MACHINES: Record<string, MachineRecord> = {
+  "runner-host": { name: "runner-host", kind: "sidekick", nodeId: "node-7", setup: [], notes: "" },
+  "lab-mac": { name: "lab-mac", kind: "sidekick", nodeId: "node-8", setup: [], notes: "" },
+  "web-01": {
+    name: "web-01",
+    kind: "ssh",
+    address: { host: "web-01.example.com", port: 22, user: "deploy", keyRef: "vault:{item-3}" },
+    setup: [],
+    notes: "",
+  },
+};
+
+function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessUpdateDeps> = {}) {
+  const cfg = { mcp: { servers: SERVERS } } as unknown as PlayerOneConfig;
+  const writes: AgentHarnessRow[] = [];
+  const announced: string[] = [];
+  const using: HarnessUpdateDeps = {
+    isTurnFromInside: () => true,
+    mayStartHarness: async () => true,
+    isSessionSandboxed: () => false,
+    config: () => cfg,
+    readMachine: (name) => MACHINES[name],
+    getHarness: (agentId) => rows[agentId],
+    setHarness: async (row) => {
+      writes.push(row);
+      rows[row.agentId] = row;
+    },
+    announce: (agentId) => announced.push(agentId),
+    ...overrides,
+  };
+  return { using, writes, announced };
+}
+
+function robin(overrides: Partial<AgentHarnessRow> = {}): Record<string, AgentHarnessRow> {
+  return { robin: { ...defaultAgentHarnessRow("robin", "claude"), ...overrides } };
+}
+
+async function change(patch: unknown, editor: HarnessCreator = OPERATOR, rows = robin(), extra = {}) {
+  const made = deps(rows, extra);
+  const result = await updateHarnessAgent({ agentId: "robin", patch, editor }, made.using);
+  return { result, ...made };
+}
+
+describe("the operator changing a harness agent's settings", () => {
+  it("changes what it names and keeps the rest, and the pages hear of it", async () => {
+    const { result, writes, announced } = await change({
+      account: "own",
+      readOnly: true,
+      model: "anthropic/claude-opus-4-7",
+      models: ["anthropic/claude-opus-4-7", "anthropic/claude-sonnet-5"],
+      mcpServers: ["github", "docs"],
+      reach: "computer",
+    });
+    expect(result).toMatchObject({
+      ok: true,
+      changed: ["account", "reach", "readOnly", "model", "models", "mcpServers"],
+      harness: { harness: "claude", machine: null, account: "own", reach: "computer", readOnly: true },
+    });
+    // The servers through the registry's selection, then the rest over them: the last write is the whole change.
+    expect(writes.at(-1)).toMatchObject({ account: "own", reach: "computer", mcpServers: ["github", "docs"] });
+    expect(announced).toEqual(["robin"]);
+  });
+
+  it("writes nothing for a change that changes nothing, and clears the model with null", async () => {
+    const same = await change({ account: "arc" });
+    expect(same.result).toMatchObject({ ok: true, changed: [] });
+    expect(same.writes).toEqual([]);
+    expect(same.announced).toEqual([]);
+    const cleared = await change({ model: null }, OPERATOR, robin({ model: "anthropic/claude-opus-4-7" }));
+    expect(cleared.result).toMatchObject({ ok: true, changed: ["model"], harness: { model: null } });
+  });
+
+  it("keeps the harness the agent was made on", async () => {
+    expect((await change({ name: "codex" })).result).toMatchObject({
+      ok: false,
+      error: "harness_fixed",
+      message: expect.stringContaining("To use another harness, make a new agent."),
+    });
+    expect((await change({ name: "claude", account: "own" })).result).toMatchObject({ ok: true });
+  });
+
+  it("moves it to a computer paired through Sidekick and back to this installation", async () => {
+    const moved = await change({ machine: "runner-host" });
+    expect(moved.result).toMatchObject({ ok: true, changed: ["machine"], harness: { machine: "runner-host" } });
+    const back = await change({ machine: null }, OPERATOR, robin({ machine: "runner-host" }));
+    expect(back.result).toMatchObject({ ok: true, changed: ["machine"], harness: { machine: null } });
+    expect((await change({ machine: "web-01" })).result).toMatchObject({ ok: false, error: "harness_machine_kind" });
+    expect((await change({ machine: "gone-box" })).result).toMatchObject({ ok: false, error: "unknown_machine" });
+  });
+
+  it("refuses read-only where the harness has no such setting", () => {
+    const plan = planHarnessUpdate(
+      robin().robin,
+      { readOnly: true },
+      {
+        editor: OPERATOR,
+        mcpServers: SERVERS,
+        readOnlySupported: () => false,
+      },
+    );
+    expect(plan).toMatchObject({ ok: false, error: "harness_read_only_unsupported" });
+  });
+
+  it.each([
+    ["no object", "readOnly"],
+    ["a field it does not take", { sandbox: "off" }],
+    ["an MCP server this installation lacks", { mcpServers: ["jira"] }],
+    ["a model outside its list", { model: "anthropic/opus", models: ["anthropic/sonnet"] }],
+  ])("refuses %s", async (_what, patch) => {
+    const { result, writes } = await change(patch);
+    expect(result.ok).toBe(false);
+    expect(writes).toEqual([]);
+  });
+
+  it("refuses, through the registry's own check, a server whose secret would reach its command line", async () => {
+    const leaky = { ...SERVERS, leaky: { command: "x", args: ["--token", "vault:{item-9}"] } };
+    const made = deps(robin(), { config: () => ({ mcp: { servers: leaky } }) as unknown as PlayerOneConfig });
+    const result = await updateHarnessAgent(
+      { agentId: "robin", patch: { mcpServers: ["leaky"] }, editor: OPERATOR },
+      made.using,
+    );
+    expect(result).toMatchObject({ ok: false, error: "refused_mcp_server" });
+    expect(made.writes).toEqual([]);
+  });
+
+  it("refuses an agent that runs on no harness", async () => {
+    const made = deps({});
+    expect(
+      await updateHarnessAgent({ agentId: "scout", patch: { readOnly: true }, editor: OPERATOR }, made.using),
+    ).toMatchObject({ ok: false, error: "not_a_harness_agent" });
+  });
+});
+
+describe("an agent changing a harness agent's settings", () => {
+  it("changes its model, models, account and plain MCP servers", async () => {
+    const { result } = await change(
+      {
+        model: "anthropic/claude-sonnet-5",
+        models: ["anthropic/claude-sonnet-5"],
+        account: "own",
+        mcpServers: ["docs"],
+      },
+      AGENT,
+    );
+    expect(result).toMatchObject({ ok: true, changed: ["account", "model", "models", "mcpServers"] });
+  });
+
+  // Hostile: the gates a harness start and a creation have.
+  it.each([
+    ["a sandboxed agent", { ...AGENT, sandboxed: true }, {}],
+    ["a jailed agent", AGENT, { isSessionSandboxed: () => true }],
+    ["a turn a contact, a peer or a job started", AGENT, { isTurnFromInside: () => false }],
+    ["an agent whose tools do not include coding harnesses", AGENT, { mayStartHarness: async () => false }],
+    ["an agent with no session to judge", { kind: "agent" } as HarnessCreator, {}],
+  ])("changes nothing for %s", async (_who, editor, extra) => {
+    const { result, writes } = await change({ model: "anthropic/claude-sonnet-5" }, editor, robin(), extra);
+    expect(result).toMatchObject({ ok: false, error: "harness_creator_forbidden" });
+    expect(writes).toEqual([]);
+  });
+
+  // Hostile: what only the operator may widen.
+  it("cannot give computer reach, but keeps the computer reach the operator gave when it changes something else", async () => {
+    expect((await change({ reach: "computer" }, AGENT)).result).toMatchObject({ error: "harness_reach_operator" });
+    const kept = await change({ model: "anthropic/claude-sonnet-5" }, AGENT, robin({ reach: "computer" }));
+    expect(kept.result).toMatchObject({ ok: true, harness: { reach: "computer" } });
+  });
+
+  it("can make an agent read-only, and cannot let a read-only agent write again", async () => {
+    expect((await change({ readOnly: true }, AGENT)).result).toMatchObject({ ok: true, changed: ["readOnly"] });
+    const reading = robin({ readOnly: true });
+    expect((await change({ readOnly: false }, AGENT, reading)).result).toMatchObject({
+      error: "harness_read_only_operator",
+    });
+    expect((await change({ account: "own" }, AGENT, reading)).result).toMatchObject({
+      ok: true,
+      harness: { readOnly: true },
+    });
+    expect((await change({ readOnly: false }, OPERATOR, robin({ readOnly: true }))).result).toMatchObject({ ok: true });
+  });
+
+  it("cannot give an MCP server that needs a secret, and can take one away or keep one the operator gave", async () => {
+    expect((await change({ mcpServers: ["github"] }, AGENT)).result).toMatchObject({
+      error: "harness_mcp_server_operator",
+      message: expect.stringContaining("'github'"),
+    });
+    expect((await change({ mcpServers: ["docs", "linear"] }, AGENT)).result).toMatchObject({
+      error: "harness_mcp_server_operator",
+    });
+    const given = robin({ mcpServers: ["github"] });
+    expect((await change({ mcpServers: ["github", "docs"] }, AGENT, given)).result).toMatchObject({ ok: true });
+    expect((await change({ mcpServers: [] }, AGENT, robin({ mcpServers: ["github"] }))).result).toMatchObject({
+      ok: true,
+      harness: { mcpServers: [] },
+    });
+  });
+
+  it("cannot choose the computer, nor move it off the operator's, and is told who can", async () => {
+    const refused = {
+      ok: false,
+      error: "harness_machine_operator",
+      message: expect.stringContaining("Only the operator"),
+    };
+    expect((await change({ machine: "runner-host" }, AGENT)).result).toMatchObject(refused);
+    const onBox = () => robin({ machine: "runner-host" });
+    expect((await change({ machine: "lab-mac" }, AGENT, onBox())).result).toMatchObject(refused);
+    expect((await change({ machine: null }, AGENT, onBox())).result).toMatchObject(refused);
+    expect((await change({ machine: "local" }, AGENT, onBox())).result).toMatchObject(refused);
+    // The computer the operator chose stays when the agent changes something else.
+    expect((await change({ model: "anthropic/claude-sonnet-5" }, AGENT, onBox())).result).toMatchObject({
+      ok: true,
+      harness: { machine: "runner-host" },
+    });
+  });
+});
+
+describe("which MCP servers need a secret", () => {
+  it("is any with an environment, headers, a vault reference or a signed connection, and any that is missing", () => {
+    expect(mcpServerNeedsSecret({ url: "https://docs.example.com/mcp" })).toBe(false);
+    expect(mcpServerNeedsSecret({ command: "local-mcp", args: ["--stdio"] })).toBe(false);
+    expect(mcpServerNeedsSecret({ command: "x", env: { TOKEN: "plain" } })).toBe(true);
+    expect(mcpServerNeedsSecret({ url: "https://x", headers: { Authorization: "Bearer y" } })).toBe(true);
+    expect(mcpServerNeedsSecret({ command: "x", args: ["--token", "vault:{item-3}"] })).toBe(true);
+    expect(mcpServerNeedsSecret({ url: "https://x", auth: "instance-signature" } as never)).toBe(true);
+    expect(mcpServerNeedsSecret(undefined)).toBe(true);
+  });
+});
+
+describe("the agent tool's door", () => {
+  it("answers as the tool does when the change is refused", async () => {
+    const announce = vi.fn();
+    const made = deps(robin(), { announce });
+    const result = await updateHarnessAgent(
+      { agentId: "robin", patch: { reach: "computer" }, editor: AGENT },
+      made.using,
+    );
+    expect(result.ok).toBe(false);
+    expect(announce).not.toHaveBeenCalled();
+  });
+});

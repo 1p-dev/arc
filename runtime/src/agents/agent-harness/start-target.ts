@@ -13,23 +13,39 @@
  * a link out of the home is refused, as a `..` is. A folder that does not
  * exist yet is made by the spawn, as any harness folder is
  * (`acp-spawn-cwd.ts`), and only under a parent that is proved inside.
+ *
+ * ON A PAIRED COMPUTER (the row names a `sidekick` machine, which only the
+ * operator sets): the target says which, and the client's transport selection
+ * (lane B) reaches it, checks what its Sidekick can do and the reach, and
+ * starts the session in the agent's home on that computer. The home stays this
+ * installation's, where its instructions are read; it is no folder on that
+ * computer. A start names no folder for it: links on that computer cannot be
+ * followed from here, and a starter's choice of its root would give a
+ * `folder` reach the whole computer, which is the operator's yes.
  */
 
 import fs from "node:fs";
 import path from "node:path";
 import { harnessDefinition, type HarnessId } from "../../canon/harnesses/index.js";
 import { isSamePath, isWithin, playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import { readMachine } from "../../machines/store.js";
+import type { MachineRecord } from "../../machines/types.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
 import { type AgentHarnessRow, getAgentHarness } from "./store.js";
+
+/** The computer paired through Sidekick a harness agent runs on. */
+export type HarnessAgentMachine = { name: string; nodeId: string };
 
 export type HarnessAgentTarget = {
   agentId: string;
   harness: HarnessId;
   row: AgentHarnessRow;
-  /** Its home: its workspace. */
+  /** Its home: its workspace on this installation, where its instructions are. */
   home: string;
-  /** Where this session starts: the home or a folder inside it. */
+  /** Where this session starts on this installation: the home or a folder inside it. Not a folder on `machine`. */
   cwd: string;
+  /** The paired computer it runs on, or null for this installation. */
+  machine: HarnessAgentMachine | null;
 };
 
 export type HarnessAgentTargetResolution =
@@ -62,16 +78,20 @@ export function resolveHarnessAgentTarget(params: {
   agentId: string;
   folder?: string;
   getHarness?: (agentId: string) => AgentHarnessRow | undefined;
+  readMachine?: (name: string) => MachineRecord | undefined;
 }): HarnessAgentTargetResolution {
   const row = (params.getHarness ?? getAgentHarness)(params.agentId);
   if (!row) {
     return { kind: "none" };
   }
-  const name = harnessDefinition(row.harness).displayName;
-  if (row.machine !== null) {
+  const machine = row.machine === null ? null : pairedComputerOf(row, params.readMachine ?? readMachine);
+  if (machine !== null && "refused" in machine) {
+    return { kind: "refused", error: machine.refused };
+  }
+  if (machine !== null && params.folder?.trim()) {
     return {
       kind: "refused",
-      error: `${params.agentId} runs ${name} on the machine ${row.machine}, and harness agents on other machines cannot be started yet. Nothing was started.`,
+      error: `${params.agentId} runs on ${machine.name}, a computer paired through Sidekick, and a session there starts in its home on that computer: leave the folder out. Nothing was started.`,
     };
   }
   const home = harnessAgentHome(params.agentId);
@@ -82,11 +102,26 @@ export function resolveHarnessAgentTarget(params: {
       error: `${params.agentId}'s home, ${home}, is not a folder of its own in the workspaces folder, so nothing is started in it.`,
     };
   }
-  const cwd = resolveFolderInHome(home, homeReal, params.folder);
+  const cwd = resolveFolderInHome(home, homeReal, machine === null ? params.folder : undefined);
   if (!cwd.ok) {
     return { kind: "refused", error: cwd.error };
   }
-  return { kind: "target", target: { agentId: row.agentId, harness: row.harness, row, home, cwd: cwd.path } };
+  return { kind: "target", target: { agentId: row.agentId, harness: row.harness, row, home, cwd: cwd.path, machine } };
+}
+
+/** The row's machine as the list holds it now, or why it cannot be started there. */
+function pairedComputerOf(
+  row: AgentHarnessRow,
+  read: (name: string) => MachineRecord | undefined,
+): HarnessAgentMachine | { refused: string } {
+  const name = row.machine ?? "";
+  const record = read(name);
+  if (record?.kind !== "sidekick") {
+    return {
+      refused: `${row.agentId} runs ${harnessDefinition(row.harness).displayName} on ${name}, which is no longer a computer paired through Sidekick in the machines list. The operator can choose another, or this installation, on the agent's page. Nothing was started.`,
+    };
+  }
+  return { name: record.name, nodeId: record.nodeId };
 }
 
 /**

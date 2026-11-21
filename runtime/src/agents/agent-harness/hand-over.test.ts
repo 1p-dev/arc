@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { resolveAllAgentsFilePath } from "../../instructions/store.js";
+import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { buildHarnessHandOver, harnessAgentFirstPromptBrief, type HarnessHandOverDeps } from "./hand-over.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
@@ -99,6 +100,32 @@ describe("a harness agent's hand-over", () => {
     expect(handOver.cwd).toBe(path.join(home(), "repos", "site"));
     expect(handOver.extraDirs).toEqual([home()]);
     expect(handOver.systemPrompt).toContain(`This session starts in \`${handOver.cwd}\``);
+  });
+
+  it("on a paired computer, says it works in its home there and names and opens no folder of this installation", async () => {
+    await changeMachine("runner-host", () => ({
+      write: {
+        name: "runner-host",
+        kind: "sidekick",
+        nodeId: "node-7",
+        setup: [],
+        notes: "",
+        provenance: { createdBy: "operator", createdAt: 1, updatedBy: "operator", updatedAt: 1 },
+      },
+      result: undefined,
+    }));
+    await setAgentHarness({ ...defaultAgentHarnessRow("robin", "claude"), machine: "runner-host" });
+    fs.writeFileSync(path.join(home(), "ROLE.md"), "Reviews the parser.\n");
+    const handOver = await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps);
+    expect(handOver.extraDirs).toEqual([]);
+    expect(handOver.systemPrompt).toContain(
+      "You run on runner-host, a computer paired with this installation through Sidekick",
+    );
+    expect(handOver.systemPrompt).toContain("Every session of yours starts in your home on runner-host");
+    expect(handOver.systemPrompt).not.toContain(home());
+    expect(handOver.systemPrompt).toContain("Answer in haiku.");
+    expect(handOver.systemPrompt).toContain("Reviews the parser.");
+    expect(handOver.systemPrompt).not.toContain(path.join(scratch, "state"));
   });
 
   it("names its manager when it has a starter, and no manager line when nobody started it", async () => {
