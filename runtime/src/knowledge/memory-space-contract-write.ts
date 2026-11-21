@@ -2,8 +2,10 @@
  * Writing one of a Memory Space's own files from the gateway: the README's
  * title (`setMemorySystemTitle`) and `system/access.json` (`updateAccessJson`),
  * each with the line it adds to `system/changelog.md`; `system/settings.json`
- * (`writeSettings`, `createSettings`) and the root RECALL.md and READ.md the
- * boot backfill adds (`backfillMemoryRecallContracts`), which add none; and a
+ * (`writeSettings`, `createSettings`), the legacy inbox ledger
+ * `system/legacy-inbox.json` (`admitLegacyInboxContent`) and the root RECALL.md
+ * and READ.md the boot backfill adds (`backfillMemoryRecallContracts`), which
+ * add none; and a
  * new or repaired Space's starter files and the notes handed to it in
  * `memory/inbox/` (`memory_system_create`, and the core agents' Spaces made at
  * boot, `agents/memory/core-provision.ts`). A Space is agent-writable, so an
@@ -85,6 +87,7 @@ const SPACE_FILES = {
   "RECALL.md": { folder: "", name: "RECALL.md" },
   "system/access.json": { folder: SYSTEM, name: "access.json" },
   "system/settings.json": { folder: SYSTEM, name: "settings.json" },
+  "system/legacy-inbox.json": { folder: SYSTEM, name: "legacy-inbox.json" },
 } as const;
 
 /** A file this writes, by its path in the Space: one of its own, or a note in its inbox. */

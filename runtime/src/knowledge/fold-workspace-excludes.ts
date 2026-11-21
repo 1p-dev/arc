@@ -47,6 +47,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { A2A_TRANSFER_INBOX_FOLDER } from "../a2a/files/transfer-inbox-folder.js";
+import { writeFileAtomic } from "../infra/atomic-write.js";
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { INBOUND_MEDIA_RELATIVE_DIR, WEB_CHAT_UPLOADS_DIR } from "../sessions/inbound-media-dir.js";
 import { SHARE_FOLDER, SHARE_INCOMING_FOLDER } from "../sharing/paths.js";
@@ -156,16 +157,20 @@ function readMarker(mainWorkspace: string): CaptureExcludeMarker | null {
   }
 }
 
-function writeMarker(mainWorkspace: string, lastResult: Record<string, unknown>): void {
-  const file = captureExcludeMarkerPath(mainWorkspace);
+/**
+ * Written to a new file renamed over the marker (`writeFileAtomic`), never
+ * through it: main's workspace is agent-writable, and a link planted at the
+ * marker's name would have had the boot write over wherever it pointed,
+ * 1p.json included.
+ */
+async function writeMarker(mainWorkspace: string, lastResult: Record<string, unknown>): Promise<void> {
+  const marker: CaptureExcludeMarker = {
+    captureExcludeVersion: FOLD_CAPTURE_EXCLUDE_VERSION,
+    updatedAt: new Date().toISOString(),
+    lastResult,
+  };
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const marker: CaptureExcludeMarker = {
-      captureExcludeVersion: FOLD_CAPTURE_EXCLUDE_VERSION,
-      updatedAt: new Date().toISOString(),
-      lastResult,
-    };
-    fs.writeFileSync(file, `${JSON.stringify(marker, null, 2)}\n`, "utf-8");
+    await writeFileAtomic(captureExcludeMarkerPath(mainWorkspace), `${JSON.stringify(marker, null, 2)}\n`);
   } catch {
     // An unwritable marker only means the next boot does the sweep again,
     // which is idempotent. It must never take the boot down.
@@ -246,7 +251,7 @@ export async function runFoldCaptureExcludeSweep(params: {
   }
 
   if (result.failed === 0) {
-    writeMarker(params.mainWorkspace, {
+    await writeMarker(params.mainWorkspace, {
       updated: result.updated,
       unchanged: result.unchanged,
       missing: result.missing,

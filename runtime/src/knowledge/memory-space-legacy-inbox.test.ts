@@ -215,6 +215,41 @@ describe("legacy inbox admission", () => {
     }
   });
 
+  // The ledger was written through a temp file of a predictable name
+  // (`<ledger>.<pid>.tmp`), so a link an agent planted there sent the write
+  // to wherever it pointed: 1p.json, which crash-loops the runtime.
+  it("writes its ledger through no link, a planted temp-file link included", () => {
+    const row = primaryRow();
+    const config = join(workspace, "1p.json");
+    writeFileSync(config, '{"live":"config"}\n');
+    const ledger = join(row.system_root, LEGACY_INBOX_LEDGER_PATH);
+    symlinkSync(config, `${ledger}.${process.pid}.tmp`);
+    write(join(workspace, "engram", "inbox", "note.md"), "one\n");
+
+    admitLegacyInboxContent(row, [row]);
+
+    expect(readFileSync(config, "utf8")).toBe('{"live":"config"}\n');
+    expect(JSON.parse(readFileSync(ledger, "utf8")).entries).toEqual([
+      expect.objectContaining({ name: "note.md", state: "admitted" }),
+    ]);
+  });
+
+  it("never writes its ledger through a link at the ledger's own name", () => {
+    const row = primaryRow();
+    const config = join(workspace, "1p.json");
+    writeFileSync(config, '{"live":"config"}\n');
+    symlinkSync(config, join(row.system_root, LEGACY_INBOX_LEDGER_PATH));
+    write(join(workspace, "engram", "inbox", "note.md"), "one\n");
+
+    try {
+      admitLegacyInboxContent(row, [row]);
+    } catch {
+      // Refused is as safe as replacing the link: what matters is where the write went.
+    }
+
+    expect(readFileSync(config, "utf8")).toBe('{"live":"config"}\n');
+  });
+
   it("changes nothing when there is nothing to admit", () => {
     const row = primaryRow();
 

@@ -39,10 +39,10 @@ import {
   renameSync,
   rmSync,
   utimesSync,
-  writeFileSync,
 } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { isSamePath, isWithin, relativeWithin } from "../canon/paths.js";
+import { writeSpaceFile } from "./memory-space-contract-write.js";
 import type { MemorySystemRow } from "./memory-systems.js";
 
 /** The Space's record of which legacy originals were admitted, target-relative. */
@@ -223,18 +223,17 @@ function readLedger(row: LegacyInboxRow): Ledger {
   }
 }
 
+/**
+ * Through no link (`writeSpaceFile`): the Space is agent-writable, and the old
+ * write, through a temp file of a name anyone could predict, followed a link
+ * planted there to wherever it pointed, 1p.json included.
+ */
 function writeLedger(row: LegacyInboxRow, ledger: Ledger): void {
-  const target = ledgerFile(row);
-  const systemDir = join(row.system_root, "system");
-  if (!existsSync(systemDir)) {
-    mkdirSync(systemDir);
-  }
-  if (!isRealDirectory(systemDir)) {
-    throw new Error("legacy_inbox_ledger_unsafe");
-  }
-  const temp = `${target}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify(ledger, null, 2)}\n`, "utf8");
-  renameSync(temp, target);
+  writeSpaceFile({
+    root: row.system_root,
+    file: LEGACY_INBOX_LEDGER_PATH,
+    text: `${JSON.stringify(ledger, null, 2)}\n`,
+  });
 }
 
 function ledgerKey(route: string, name: string, sha256: string): string {
