@@ -66,6 +66,11 @@ async function buildDefaultService(): Promise<FoldSourcesService> {
       return listProjects().map((project) => ({ id: project.id, name: project.name }));
     },
 
+    async projectChangeRefusal(agentId, projectId) {
+      const { harnessProjectChangeRefusal } = await import("../../agents/harness-permissions/index.js");
+      return harnessProjectChangeRefusal(agentId, projectId);
+    },
+
     async listAgentProjectIds(agentId) {
       const { listProjectsForEntity } = await import("../../projects/store.js");
       return listProjectsForEntity("agent", agentId).map((project) => project.id);

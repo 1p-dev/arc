@@ -91,6 +91,7 @@ describe("the key an agent's fold_sources call sends to a source's endpoint", ()
       resolveProject: async (value) => value,
       listProjects: async () => [{ id: PROJECT, name: "Testing" }],
       listAgentProjectIds: async () => [PROJECT],
+      projectChangeRefusal: async () => undefined,
       listManualSources: async () => ({ items: [], total: 0, projectIdsBySourceId: new Map() }),
       getManualSource: async (id) => sources.get(id) ?? null,
       findSourceByIdentity: async (endpointUrl, foldProjectId) =>
