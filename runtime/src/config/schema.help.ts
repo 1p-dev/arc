@@ -134,7 +134,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Optional CA bundle path for client verification or custom trust-chain requirements at the gateway edge. Use this when private PKI or custom certificate chains are part of deployment.",
   "gateway.apiKeys": "API keys Player One makes itself rather than the operator on the API keys page.",
   "gateway.apiKeys.seatKeys":
-    "Let agents have a key made for a seat they hold on a machine, so a coding harness there takes its inference from this installation's LLM endpoint without signing in on that machine (default: false). The key opens model calls only, lives in the vault, and stops working when its seat ends. Only the operator changes this; turning it off ends every seat key at once.",
+    "Accepted so older configs still load; nothing reads it since machine seat keys were removed.",
   "gateway.http":
     "Gateway HTTP API configuration grouping endpoint toggles and transport-facing API exposure controls. Keep only required endpoints enabled to reduce attack surface.",
   "gateway.http.endpoints":
@@ -1455,7 +1455,7 @@ export const FIELD_HELP: Record<string, string> = {
   "channels.telegram.threadBindings.spawnSubagentSessions":
     "Allow subagent spawns with thread=true to auto-bind Telegram current conversations when supported.",
   "channels.telegram.threadBindings.spawnAcpSessions":
-    "Allow ACP spawns with thread=true to auto-bind Telegram current conversations when supported.",
+    "Accepted so older configs still load; nothing reads it since `/acp spawn` and `sessions_spawn`'s ACP threads were removed.",
   "channels.whatsapp.dmPolicy":
     'Direct message access control ("pairing" recommended). "open" requires channels.whatsapp.allowFrom=["*"].',
   "channels.whatsapp.selfChatMode": "Same-phone setup (bot uses your personal WhatsApp number).",
@@ -1491,7 +1491,7 @@ export const FIELD_HELP: Record<string, string> = {
   "channels.discord.threadBindings.spawnSubagentSessions":
     "Allow subagent spawns with thread=true to auto-create and bind Discord threads (default: false; opt-in). Set true to enable thread-bound subagent spawns for this account/channel.",
   "channels.discord.threadBindings.spawnAcpSessions":
-    "Allow /acp spawn to auto-create and bind Discord threads for ACP sessions (default: false; opt-in). Set true to enable thread-bound ACP spawns for this account/channel.",
+    "Accepted so older configs still load; nothing reads it since `/acp spawn` and `sessions_spawn`'s ACP threads were removed.",
   "channels.discord.ui.components.accentColor":
     "Accent color for Discord component containers (hex). Set per account via channels.discord.accounts.<id>.ui.components.accentColor.",
   "channels.discord.voice.enabled":

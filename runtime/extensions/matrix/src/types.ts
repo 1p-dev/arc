@@ -51,6 +51,7 @@ export type MatrixThreadBindingsConfig = {
   idleHours?: number;
   maxAgeHours?: number;
   spawnSubagentSessions?: boolean;
+  /** Accepted so older configs still load; nothing reads it since `/acp spawn` and `sessions_spawn`'s ACP threads were removed. */
   spawnAcpSessions?: boolean;
 };
 

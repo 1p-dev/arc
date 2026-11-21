@@ -408,11 +408,11 @@ export type GatewayToolsConfig = {
  */
 export type GatewayApiKeysConfig = {
   /**
-   * Read by nothing. It was the operator's switch that let agents have keys
-   * made for their seats on machines, a route that is gone (harness agents
-   * plan, "Today's routes"). Old configs carry it, and the schema is strict,
-   * so it is still accepted: refusing it would fail an old config's
-   * validation and stop the runtime starting.
+   * Accepted so older configs still load; nothing reads it since machine seat
+   * keys were removed (lane G of the harness agents round, 21 November 2026).
+   * It was the operator's switch that let agents have keys made for their
+   * seats on machines. The schema is strict, so refusing it would fail an old
+   * config's validation and stop the runtime starting.
    */
   seatKeys?: boolean;
 };

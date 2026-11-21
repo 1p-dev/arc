@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateConfigObject } from "./config.js";
+import { FIELD_HELP } from "./schema.help.js";
+import { FIELD_LABELS } from "./schema.labels.js";
 
 describe("config schema regressions", () => {
   // #888 step 2: the operator's per-provider thinking replay switch, on its own,
@@ -207,5 +209,27 @@ describe("config schema regressions", () => {
     });
 
     expect(res.ok).toBe(true);
+  });
+
+  // Lane G of the harness agents round removed what read these (machine seat
+  // keys; `/acp spawn` and sessions_spawn's ACP threads). The schema is strict,
+  // so an old config carrying them must still load, and its help says so.
+  it("loads an old config with the fields nothing reads any more, and labels them unused", () => {
+    const res = validateConfigObject({
+      gateway: { apiKeys: { seatKeys: true } },
+      channels: {
+        discord: { threadBindings: { spawnAcpSessions: true } },
+        telegram: { threadBindings: { spawnAcpSessions: false } },
+      },
+    });
+    expect(res.ok).toBe(true);
+    for (const key of [
+      "gateway.apiKeys.seatKeys",
+      "channels.discord.threadBindings.spawnAcpSessions",
+      "channels.telegram.threadBindings.spawnAcpSessions",
+    ]) {
+      expect(FIELD_LABELS[key], key).toMatch(/\(unused\)$/);
+      expect(FIELD_HELP[key], key).toMatch(/^Accepted so older configs still load; nothing reads it/);
+    }
   });
 });

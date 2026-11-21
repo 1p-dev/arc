@@ -25,6 +25,7 @@ const matrixThreadBindingsSchema = z
     idleHours: z.number().nonnegative().optional(),
     maxAgeHours: z.number().nonnegative().optional(),
     spawnSubagentSessions: z.boolean().optional(),
+    // Read by nothing; accepted so older configs still load (`types.ts`).
     spawnAcpSessions: z.boolean().optional(),
   })
   .optional();

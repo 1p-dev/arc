@@ -11309,8 +11309,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["security", "auth", "network"],
     },
     "gateway.apiKeys.seatKeys": {
-      label: "Agents May Make Seat Keys",
-      help: "Let agents have a key made for a seat they hold on a machine, so a coding harness there takes its inference from this installation's LLM endpoint without signing in on that machine (default: false). The key opens model calls only, lives in the vault, and stops working when its seat ends. Only the operator changes this; turning it off ends every seat key at once.",
+      label: "Seat Keys (unused)",
+      help: "Accepted so older configs still load; nothing reads it since machine seat keys were removed.",
       tags: ["security", "auth", "network"],
     },
     "gateway.http.endpoints": {
@@ -14252,8 +14252,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["network", "storage", "channels"],
     },
     "channels.telegram.threadBindings.spawnAcpSessions": {
-      label: "Telegram Thread-Bound ACP Spawn",
-      help: "Allow ACP spawns with thread=true to auto-bind Telegram current conversations when supported.",
+      label: "Telegram Thread-Bound ACP Spawn (unused)",
+      help: "Accepted so older configs still load; nothing reads it since `/acp spawn` and `sessions_spawn`'s ACP threads were removed.",
       tags: ["network", "storage", "channels"],
     },
     "channels.whatsapp.dmPolicy": {
@@ -14432,8 +14432,8 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       tags: ["network", "storage", "channels"],
     },
     "channels.discord.threadBindings.spawnAcpSessions": {
-      label: "Discord Thread-Bound ACP Spawn",
-      help: "Allow /acp spawn to auto-create and bind Discord threads for ACP sessions (default: false; opt-in). Set true to enable thread-bound ACP spawns for this account/channel.",
+      label: "Discord Thread-Bound ACP Spawn (unused)",
+      help: "Accepted so older configs still load; nothing reads it since `/acp spawn` and `sessions_spawn`'s ACP threads were removed.",
       tags: ["network", "storage", "channels"],
     },
     "channels.discord.ui.components.accentColor": {
