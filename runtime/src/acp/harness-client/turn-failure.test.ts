@@ -79,13 +79,25 @@ describe("describeHarnessFailure", () => {
     );
   });
 
-  it("adds the adapter's last stderr line, with a credential it printed masked", () => {
+  // Security review of arc/ha-int 60122f12a3, L13: what the harness printed reached the person's error and the transcript.
+  it("never quotes the adapter's own output, which stays on the error for a person's diagnosis", () => {
     // A key's shape, built here so no key-shaped literal sits in the source.
     const printed = ["sk", "ant", "api03", "abcdefghijklmnopqrstuvwxyz0123456789"].join("-");
-    const error = rpc("the ACP connection closed", { stderr: `starting\nfatal: bad config ${printed}` });
+    const stderr = `starting\nfatal: bad config ${printed}\nprompt was: deploy to prod`;
+    const error = rpc("the ACP connection closed", { stderr });
     const message = describeHarnessFailure({ harness: "claude", command: "npx x", error });
-    expect(message).toContain("last harness output: fatal: bad config");
-    expect(message).not.toContain("abcdefghijklmnopqrstuvwxyz0123456789");
+    // The request's own message, and nothing the adapter printed.
+    expect(message).toBe(error.message);
+    expect(message).not.toContain("bad config");
+    expect(message).not.toContain("deploy to prod");
+    expect(error.stderr).toBe(stderr);
+  });
+
+  it("says a sign-in it lacks from its output without quoting the output", () => {
+    const error = rpc("the ACP connection closed", { stderr: "Error: Not logged in. Token abc-secret-xyz expired" });
+    const message = describeHarnessFailure({ harness: "claude", command: "npx x", error });
+    expect(message).toMatch(/^claude is not authenticated/u);
+    expect(message).not.toContain("abc-secret-xyz");
   });
 });
 

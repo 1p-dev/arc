@@ -40,6 +40,8 @@ type Fields = Record<string, unknown>;
 export type SessionListener = {
   /** The session is read-only: its approval prompts for edits, commands and mode switches are refused. */
   readOnly: boolean;
+  /** A session held to its folder on a paired computer: what it may change; its other prompts are refused. */
+  folders?: readonly string[];
   update(update: unknown): void;
   /** The connection ended under the session (its process exited or the link dropped). */
   lost(reason: string): void;
@@ -51,6 +53,14 @@ function permissionOptions(value: unknown): PermissionOptionView[] {
     return typeof fields.optionId === "string" && typeof fields.kind === "string"
       ? [{ optionId: fields.optionId, kind: fields.kind }]
       : [];
+  });
+}
+
+/** The paths a tool call names (ACP `toolCall.locations`); one that is no path reads as "", which no folder holds. */
+function toolLocations(value: unknown): string[] {
+  return (Array.isArray(value) ? value : []).map((location: unknown) => {
+    const fields = typeof location === "object" && location !== null ? (location as Fields) : {};
+    return typeof fields.path === "string" ? fields.path : "";
   });
 }
 
@@ -136,6 +146,8 @@ export class HarnessConnection {
       toolKind: typeof toolCall.kind === "string" ? toolCall.kind : undefined,
       // A prompt for a session nobody listens to any more is refused.
       readOnly: listener?.readOnly ?? true,
+      ...(listener?.folders ? { folders: listener.folders } : {}),
+      locations: toolLocations(toolCall.locations),
     });
     return {
       outcome:

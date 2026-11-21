@@ -16,6 +16,9 @@ import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
 import { splitShellArgs } from "../../utils/shell-argv.js";
 import type { AcpLaunch } from "./transport.js";
 
+/** The CLI overrides an adapter is known to read as unset when empty; Codex's `CODEX_PATH` is not yet known. */
+const EMPTY_READS_AS_UNSET: ReadonlySet<string> = new Set(["CLAUDE_CODE_EXECUTABLE"]);
+
 /** The variable every harness process carries, so a command can tell it runs under a harness Arc started. */
 const HARNESS_SHELL_ENV = { PLAYER_ONE_SHELL: "acp" } as const;
 
@@ -72,6 +75,13 @@ export function harnessAdapterLaunch(params: {
   const override = params.definition.acp.bundledCli?.overrideEnv;
   if (override) {
     delete env[override];
+    // On a computer Sidekick starts the adapter in that computer's own environment and adds these to it, so a
+    // variable deleted here would still be there: it is sent empty, which claude-agent-acp reads as unset
+    // (0.109.0, `claude-cli.js`: `if (process.env.CLAUDE_CODE_EXECUTABLE)`). Security review of `arc/ha-int`
+    // 60122f12a3, L12.
+    if (params.onComputer && EMPTY_READS_AS_UNSET.has(override)) {
+      env[override] = "";
+    }
   }
   return { command, args, cwd: params.cwd, env };
 }

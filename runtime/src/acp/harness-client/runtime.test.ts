@@ -177,16 +177,16 @@ describe("Arc's ACP client as the arc backend", () => {
     }
   });
 
-  it("names Arc's MCP as the bridge, its socket and the loopback address, with no credential in the list", async () => {
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
-    const sessionKey = "agent:claude:acp:mcp";
+  it("names Arc's MCP for Codex as the bridge, its socket and the loopback address, with no credential in the list", async () => {
+    runtime = makeRuntime({ codex: withFakeCommand(CODEX_HARNESS) });
+    const sessionKey = "agent:codex:acp:mcp";
     ensureHarnessSessionCredential({
       sessionKey,
       starterSessionKey: "agent:main:main",
-      agent: "claude",
+      agent: "codex",
       url: "http://127.0.0.1:18789/mcp",
     });
-    await ensureOpen({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
+    await ensureOpen({ sessionKey, agent: "codex", mode: "persistent", cwd: dir });
     const servers = logged("session/new")[0].params.mcpServers as Array<{
       name: string;
       args: string[];
@@ -196,6 +196,45 @@ describe("Arc's ACP client as the arc backend", () => {
     expect(servers[0]?.name).toBe("player-one");
     expect(servers[0]?.args.at(-1)).toBe("http://127.0.0.1:18789/mcp");
     expect(servers[0]?.env).toEqual([]);
+    expect(JSON.stringify(logged())).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/);
+  });
+
+  // Security review of arc/ha-int 60122f12a3, L11: the bridge's socket handed the credential to any process of the
+  // gateway's user that named its path, and the path was on the bridge's command line, which every such process reads.
+  it("serves Arc's MCP to Claude Code here inside its ACP connection, with no bridge, socket or credential listed", async () => {
+    const relayed: string[] = [];
+    runtime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "claude" ? withFakeCommand(CLAUDE_HARNESS) : undefined),
+      prepareOwnLogin: async () => {},
+      sharedProcessCwd: () => dir,
+      idleMs: 50,
+      relayMcp: async ({ sessionKey }) => {
+        relayed.push(sessionKey);
+        return { result: { tools: [{ name: "manager_respond" }] } };
+      },
+    });
+    const sessionKey = "agent:claude:acp:mcp";
+    ensureHarnessSessionCredential({
+      sessionKey,
+      starterSessionKey: "agent:main:main",
+      agent: "claude",
+      url: "http://127.0.0.1:18789/mcp",
+    });
+    const handle = await ensureOpen({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
+    const servers = logged("session/new")[0].params.mcpServers;
+    expect(servers).toEqual([{ type: "acp", name: "player-one", serverId: expect.stringMatching(/^player-one:/u) }]);
+    expect(JSON.stringify(servers)).not.toMatch(/\.sock|harness-mcp-bridge|127\.0\.0\.1/u);
+    const events = await turn(handle, "#mcp");
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "text_delta", text: 'mcp {"result":{"tools":[{"name":"manager_respond"}]}}' }),
+    );
+    expect(relayed).toEqual([sessionKey]);
+    // A request naming another server id reaches nothing.
+    const forged = (await turn(handle, "#mcp-forged")).find(
+      (event) => event.type === "text_delta" && event.text.startsWith("mcp "),
+    );
+    expect((forged as { text: string }).text).toContain("-33001");
+    expect(relayed).toEqual([sessionKey]);
     expect(JSON.stringify(logged())).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/);
   });
 

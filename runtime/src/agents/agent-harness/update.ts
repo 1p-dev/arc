@@ -116,11 +116,28 @@ export function planHarnessUpdate(
   return { ok: true, row, changed };
 }
 
+/**
+ * Whether a change takes something from the agent's open sessions: read-only turned on, computer reach dropped, its
+ * machine changed, a server taken away. Such a change ends them, so they reopen with it (the orchestrator's ruling on
+ * the security review of `arc/ha-int` 60122f12a3, M8); a session would otherwise keep running as it was until the
+ * gateway restarts.
+ */
+export function harnessChangeTightens(before: AgentHarnessRow, after: AgentHarnessRow): boolean {
+  return (
+    (!before.readOnly && after.readOnly) ||
+    (before.reach === "computer" && after.reach !== "computer") ||
+    before.machine !== after.machine ||
+    before.mcpServers.some((name) => !after.mcpServers.includes(name))
+  );
+}
+
 export type HarnessUpdateDeps = HarnessCreationDeps & {
   getHarness: (agentId: string) => AgentHarnessRow | undefined;
   setHarness: (row: AgentHarnessRow) => Promise<void>;
   /** Tells the pages the roster changed. */
   announce: (agentId: string) => void;
+  /** Ends the agent's open sessions, which reopen with the new settings at their next turn; answers how many. */
+  endSessions: (agentId: string, reason: string) => Promise<number>;
 };
 
 export type HarnessUpdateResult =
@@ -168,5 +185,8 @@ export async function updateHarnessAgent(
     await deps.setHarness(plan.row);
   }
   deps.announce(current.agentId);
+  if (harnessChangeTightens(current, plan.row)) {
+    await deps.endSessions(current.agentId, "settings-tightened").catch(() => 0);
+  }
   return { ok: true, agentId: current.agentId, harness: plan.row, changed: plan.changed };
 }
