@@ -13,7 +13,11 @@ import type { HarnessDefinition } from "./types.js";
  * over `/mcp`, 24 given to the model). With a stand-in model, a stdio server or an HTTP one that answers at once was
  * given to the model; an HTTP one that answers in 60 ms was not, from `session/new` or from Kimi's own `mcp.json`,
  * after a pause, or with its experimental tool select (`KIMI_CODE_EXPERIMENTAL_TOOL_SELECT`). Arc's route builds the
- * agent's tools per listing, slower than that.
+ * agent's tools per listing, slower than that. The window is narrow: a stdio server that waits 25 ms before each answer
+ * was left out too, and the bridge first listed at 62 ms and was left out until it stopped relaying
+ * `notifications/initialized` (its first `fetch` held its event loop); since then it lists at about 30 ms and Kimi's
+ * model was given the tools and called one, 4 runs of 4, with real Kimi Code against a stand-in model and an MCP server
+ * that answers in 300 ms. Through a live gateway it is not yet proven, so `mcp` stays unverified.
  *
  * Verified on host.example.com on 21 Nov 2026 (lane F, Kimi Code 2.7.2, which has Bash, Edit, Write and Agent under
  * `kimi acp`; 2.6.3 had no Bash). One `kimi-code` process serves every session, with its key and environment the
