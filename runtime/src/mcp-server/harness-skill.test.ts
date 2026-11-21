@@ -2,8 +2,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { harnessDefinition } from "../canon/harnesses/index.js";
 import {
   buildHarnessSkill,
+  HARNESS_SKILL_LOCATIONS,
   HARNESS_SKILL_NAME,
   harnessSkillPath,
   harnessSkillSha256,
@@ -107,6 +109,19 @@ describe("the version on connect", () => {
       for (const argument of Object.keys(tool.inputSchema)) {
         expect(argument, `${tool.name} takes ${argument}`).not.toMatch(/version|sha/i);
       }
+    }
+  });
+});
+
+describe("where a harness saves the skill", () => {
+  it("is read from each coding harness's own definition, so the two cannot drift", () => {
+    for (const id of ["claude", "codex"] as const) {
+      const { displayName, skills } = harnessDefinition(id);
+      expect(HARNESS_SKILL_LOCATIONS).toContainEqual({
+        harness: displayName,
+        user: `${skills?.user}/player-one/SKILL.md`,
+        project: `${skills?.project}/player-one/SKILL.md`,
+      });
     }
   });
 });
