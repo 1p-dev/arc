@@ -37,7 +37,7 @@ export const HARNESS_PEER_SOURCE_TOOL = "harness-peer";
 /** What started the turn, as its chat reads it first: a peer's message, or a runtime line. */
 export function harnessOwnTurnLead(params: {
   harnessName: string;
-  cause: HarnessOwnTurnCause | undefined;
+  cause?: HarnessOwnTurnCause;
   runId: string;
 }): { userText: string; inputProvenance: InputProvenance } | { systemEntry: InputSystemEntry } {
   const { cause, harnessName } = params;
@@ -104,7 +104,7 @@ export function recordHarnessOwnTurn(
   let ended = false;
 
   const write = async (cause: HarnessOwnTurnCause | undefined, interrupted: boolean) => {
-    const lead = harnessOwnTurnLead({ harnessName, cause, runId });
+    const lead = harnessOwnTurnLead({ harnessName, runId, ...(cause ? { cause } : {}) });
     const writer = createAcpTurnTranscriptWriter({
       runId,
       live: false,
