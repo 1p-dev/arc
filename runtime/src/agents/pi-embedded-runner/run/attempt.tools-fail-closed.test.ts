@@ -43,11 +43,13 @@ vi.mock("../../pi-agent-session.runtime.js", () => ({
   createHeadlessAgentSession: (...args: unknown[]) => sessionSeam.createHeadlessAgentSession(...args),
 }));
 
-// No chat here records an origin of its own (`sessions/session-origin.ts`):
-// a turn's origin is its message's.
+// No chat here records an origin or scheduled jobs of its own (`sessions/session-origin.ts`):
+// a turn's origin is its message's. The row is not read: a store that will not
+// read makes the turn's origin unreadable, and every turn here would fail closed.
 vi.mock("../../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../sessions/session-origin.js")>()),
   readSessionOrigin: () => undefined,
+  readSessionScheduledJobs: () => undefined,
 }));
 
 async function loadDependencies() {
