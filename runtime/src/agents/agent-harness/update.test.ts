@@ -247,6 +247,14 @@ describe("a change that tightens a harness agent's settings", () => {
     ["read-only turned on", robin(), { readOnly: true }],
     ["computer reach dropped", robin({ reach: "computer" }), { reach: "folder" }],
     ["its machine changed", robin({ machine: "runner-host" }), { machine: "lab-mac" }],
+    // The review of lane G, L6: a session holds the account and the models it opened with.
+    ["its account changed", robin(), { account: "own" }],
+    [
+      "a model it may use taken away",
+      robin({ models: ["anthropic/claude-opus-4-7", "anthropic/claude-sonnet-5"] }),
+      { models: ["anthropic/claude-sonnet-5"] },
+    ],
+    ["any model narrowed to a list", robin(), { models: ["anthropic/claude-sonnet-5"] }],
   ] as const)("ends its open sessions: %s", async (_what, rows, patch) => {
     const { result, ended } = await change(patch, OPERATOR, { ...rows });
     expect(result.ok).toBe(true);
@@ -259,6 +267,18 @@ describe("a change that tightens a harness agent's settings", () => {
     expect(ended).toEqual([]);
     const { ended: loosened } = await change({ readOnly: false }, OPERATOR, robin({ readOnly: true }));
     expect(loosened).toEqual([]);
+    const { ended: moreModels } = await change(
+      { models: ["anthropic/claude-sonnet-5", "anthropic/claude-opus-4-7"] },
+      OPERATOR,
+      robin({ models: ["anthropic/claude-sonnet-5"] }),
+    );
+    expect(moreModels).toEqual([]);
+    const { ended: anyModel } = await change(
+      { models: [] },
+      OPERATOR,
+      robin({ models: ["anthropic/claude-sonnet-5"] }),
+    );
+    expect(anyModel).toEqual([]);
   });
 });
 

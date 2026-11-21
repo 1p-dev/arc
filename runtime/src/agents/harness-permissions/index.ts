@@ -22,9 +22,10 @@
  * - `drive.ts`: who may give one work: nobody outside, at delivery; a
  *   teammate's message meets a start's guards.
  * - `scheduled.ts`: a scheduled job's turn gives one work only when the job's
- *   maker could start it.
+ *   maker could start it, and who that maker is (`scheduledJobMaker`).
  * - `settings.ts`: what an agent may not widen of what the operator set (the
- *   machine, `computer` reach, read-only, a server that needs a secret).
+ *   machine, `computer` reach, read-only, a server that needs a secret), and
+ *   which change ends an agent's open sessions (`harnessChangeTightens`).
  * - `computer.ts`: whether a session runs on its paired computer, and with
  *   which reach.
  * - `approvals.ts`: how the harness's own approval prompts are answered.
@@ -47,7 +48,8 @@
  * - `agents/agent-harness/open-chat.ts`: `harnessChatOpenRefusal`.
  * - `agents/agent-harness/creation.ts`, `agents/agent-harness/creation-deps.ts`,
  *   `agents/agent-harness/update.ts`, `agents/agent-harness/rpc.ts`:
- *   `harnessCreatorRefusal`, `harnessSettingRefusal`, `mcpServerNeedsSecret`.
+ *   `harnessCreatorRefusal`, `harnessSettingRefusal`, `mcpServerNeedsSecret`,
+ *   and for a change `harnessChangeTightens`.
  * - `commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`: the switches,
  *   the allowed list, `harnessTurnOutsideRefusal` and
  *   `scheduledHarnessTurnRefusal`, where a harness's prompt is delivered.
@@ -108,9 +110,20 @@ export {
   resolveAcpDispatchPolicyMessage,
   resolveAcpDispatchPolicyState,
 } from "./policy.js";
-export { type ScheduledHarnessTurn, scheduledHarnessTurnRefusal, type ScheduledMakerDeps } from "./scheduled.js";
+export {
+  type ScheduledHarnessTurn,
+  scheduledHarnessTurnRefusal,
+  type ScheduledJobMaker,
+  scheduledJobMaker,
+  type ScheduledMakerDeps,
+} from "./scheduled.js";
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
-export { type HarnessPermissionRefusal, type HarnessSettingChange, harnessSettingRefusal } from "./settings.js";
+export {
+  harnessChangeTightens,
+  type HarnessPermissionRefusal,
+  type HarnessSettingChange,
+  harnessSettingRefusal,
+} from "./settings.js";
 export {
   harnessChatOpenRefusal,
   type HarnessCreator,
