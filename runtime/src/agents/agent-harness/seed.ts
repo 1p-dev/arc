@@ -35,7 +35,7 @@ import type { ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { DEFAULT_HARNESS_INSTRUCTIONS, seedHarnessHome } from "./home.js";
 import { joinEveryProject } from "./projects.js";
 import type { SeededHarnessAgent } from "./seeded.js";
-import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "./store.js";
+import { type AgentHarnessRow, defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "./store.js";
 import { giveHarnessAgentTag, HARNESS_AGENT_TAG } from "./tag.js";
 
 type SeedLogger = { info: (msg: string) => void; warn: (msg: string) => void };
@@ -84,7 +84,11 @@ export async function settleSeededHarnessAgent(
   const ownRow = readOwnProfileRow(seed.agentId, log);
   const alreadyHarness = ownRow?.provenance === "chosen" && ownRow.profile === "harness";
   const ownHarness = readOwnHarness(seed.agentId, log);
-  if (!ownHarness) {
+  // Only a row known to be absent is a first seeding. One that could not be
+  // read may be there: nothing is written over it, and the home, the tag and
+  // the projects are left as they are (security review of lane H, L4).
+  const firstSeeding = ownHarness.state === "none";
+  if (firstSeeding) {
     try {
       const { written } = await seedHarnessHome({ home: workspace, instructions: DEFAULT_HARNESS_INSTRUCTIONS });
       if (written.length > 0) {
@@ -97,12 +101,12 @@ export async function settleSeededHarnessAgent(
   const { notes } = await settleNewAgentRecord(seed.agentId, {
     keepsStoredRecord: true,
     ...(alreadyHarness ? {} : { chosen: { profile: "harness", toolOverride: harnessToolPlan().override } }),
-    ...(ownHarness ? {} : { harness: defaultAgentHarnessRow(seed.agentId, seed.harness) }),
+    ...(firstSeeding ? { harness: defaultAgentHarnessRow(seed.agentId, seed.harness) } : {}),
   });
   for (const note of notes) {
     log.warn(`agent-harness: ${seed.agentId}: ${note}`);
   }
-  if (!ownHarness) {
+  if (firstSeeding) {
     try {
       giveHarnessAgentTag(seed.agentId);
     } catch (error) {
@@ -138,7 +142,8 @@ export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLog
     );
     return false;
   }
-  if (readOwnHarness(seed.agentId, log)) {
+  // A row that is there, or that could not be read and so may be, is not written over (review L4).
+  if (readOwnHarness(seed.agentId, log).state !== "none") {
     return true;
   }
   try {
@@ -160,11 +165,16 @@ function readOwnProfileRow(agentId: string, log: SeedLogger): ReturnType<typeof 
   }
 }
 
-function readOwnHarness(agentId: string, log: SeedLogger): ReturnType<typeof getAgentHarness> {
+/** Its harness row: there, known to be absent, or not readable now (logged), which is neither. */
+function readOwnHarness(
+  agentId: string,
+  log: SeedLogger,
+): { state: "row"; row: AgentHarnessRow } | { state: "none" } | { state: "unreadable" } {
   try {
-    return getAgentHarness(agentId);
+    const row = getAgentHarness(agentId);
+    return row ? { state: "row", row } : { state: "none" };
   } catch (error) {
     log.warn(`agent-harness: ${agentId}'s harness row could not be read: ${formatErrorMessage(error)}`);
-    return undefined;
+    return { state: "unreadable" };
   }
 }

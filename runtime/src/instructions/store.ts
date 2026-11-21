@@ -24,6 +24,7 @@ import { writeTextAtomic } from "../infra/json-files.js";
 import { KeyedAsyncQueue } from "../plugin-sdk/keyed-async-queue.js";
 import { resolveProjectContentRoot } from "../projects/skills-store.js";
 import { isPathInside } from "../security/scan-paths.js";
+import { readUnsharedFile } from "../workspaces/pinned-fs.js";
 import {
   INSTRUCTION_FILE_TOO_LARGE,
   INSTRUCTION_PROMPT_MAX_CHARS,
@@ -149,6 +150,17 @@ export function resolveHarnessAgentsFilePath(): string {
 }
 
 /**
+ * The practices file's text, read through one held handle that follows no link
+ * and refuses a file another name shares (`readUnsharedFile`), so a link swapped
+ * in after the name was checked is never followed; null when there is none or
+ * it is not a plain file (security review of lane H, L8).
+ */
+export async function readHarnessAgentsFile(): Promise<string | null> {
+  const bytes = await readUnsharedFile(resolveSiteRoot(), resolveHarnessAgentsFilePath());
+  return bytes ? bytes.toString("utf8") : null;
+}
+
+/**
  * Exact location of one Project's instruction file. Keyed by the immutable
  * project id: `resolveProjectContentRoot` validates the id, checks the project
  * is registered, and rejects containment or symlink escapes.
@@ -213,10 +225,18 @@ export function isAgentInstructionsPath(relativePath: string): boolean {
   return workspaceRootFileName(relativePath) === AGENT_INSTRUCTIONS_FILENAME;
 }
 
+/**
+ * Whether an instruction file has anything in it once HTML comments, whitespace
+ * and a bare title naming the file itself (`# AGENTS.md`, `# ROLE`, the line the
+ * seeded templates start with) are taken out. A heading that says more, such as
+ * `# Role: never approve your own PR`, is content and keeps the file (security
+ * review of lane H, L9: the title rule used to take any line starting with the
+ * file's name).
+ */
 export function hasMeaningfulInstructionContent(fileName: string, raw: string): boolean {
   const withoutComments = raw.replace(/<!--[\s\S]*?-->/g, "");
   const baseName = fileName.replace(/\.md$/i, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const withoutTitle = withoutComments.replace(new RegExp(`^#\\s+${baseName}\\b.*$`, "mi"), "");
+  const withoutTitle = withoutComments.replace(new RegExp(`^#\\s+${baseName}(?:\\.md)?[ \\t]*$`, "mi"), "");
   return withoutTitle.trim().length > 0;
 }
 

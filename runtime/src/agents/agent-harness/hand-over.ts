@@ -20,7 +20,6 @@
  * the agent's part alone (`harnessAgentFirstPromptBrief`).
  */
 
-import fs from "node:fs/promises";
 import path from "node:path";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { type HarnessId, harnessDefinition } from "../../canon/harnesses/index.js";
@@ -38,6 +37,7 @@ import { harnessSessionHasArcMcp } from "../harness-permissions/index.js";
 import { readPresentInstructionScopes } from "../prompt-config/instruction-files.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
 import { harnessSessionBrief } from "./hand-over-session.js";
+import { readHarnessHomeTextSync } from "./home-files.js";
 import { HARNESS_HOME_INSTRUCTIONS_FILE, HARNESS_HOME_ROLE_FILE } from "./home.js";
 import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-target.js";
 
@@ -222,6 +222,8 @@ async function readInstructions(target: HarnessAgentTarget, sessionKey: string):
     workspaceDir: target.home,
     includeAgentScope: true,
     includeHarnessScope: true,
+    // Its AGENTS.md through the held home: a link or hard link out of it is refused, never pasted in (review M3).
+    agentScopeReader: () => readHarnessHomeTextSync(target.home, HARNESS_HOME_INSTRUCTIONS_FILE),
   });
   const withPath = target.machine === null;
   return joinPromptFileBlocks(
@@ -243,16 +245,16 @@ async function readInstructions(target: HarnessAgentTarget, sessionKey: string):
   );
 }
 
-/** ROLE.md as the prompt carries it, or nothing when it is missing or holds nothing (the same check); its path only where the harness can reach it. */
-async function readRole(home: string, options: { withPath: boolean }): Promise<string | undefined> {
+/**
+ * ROLE.md as the prompt carries it, or nothing when it is missing or holds
+ * nothing (the same check); read through the held home, so a link or a hard
+ * link out of it is refused and never pasted in (review M3); its path only
+ * where the harness can reach it.
+ */
+function readRole(home: string, options: { withPath: boolean }): string | undefined {
   const filePath = path.join(home, HARNESS_HOME_ROLE_FILE);
-  let raw: string;
-  try {
-    raw = (await fs.readFile(filePath, "utf8")).trim();
-  } catch {
-    return undefined;
-  }
-  if (!hasMeaningfulInstructionContent(HARNESS_HOME_ROLE_FILE, raw)) {
+  const raw = readHarnessHomeTextSync(home, HARNESS_HOME_ROLE_FILE)?.trim();
+  if (!raw || !hasMeaningfulInstructionContent(HARNESS_HOME_ROLE_FILE, raw)) {
     return undefined;
   }
   const { content } = fitInstructionToPrompt(HARNESS_HOME_ROLE_FILE, raw);

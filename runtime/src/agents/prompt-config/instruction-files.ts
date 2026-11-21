@@ -30,6 +30,7 @@ import {
   HARNESS_AGENTS_FILENAME,
   PROJECT_AGENTS_FILENAME,
   hasMeaningfulInstructionContent,
+  readHarnessAgentsFile,
   resolveAllAgentsFilePath,
   resolveHarnessAgentsFilePath,
   resolveProjectAgentsFilePath,
@@ -84,7 +85,15 @@ export type InstructionScopeRender = {
   truncated: boolean;
   /** What the prompt left out of this file, when it was over the limit. */
   cut?: InstructionPromptCut | null;
+  /**
+   * How the file is read when not by its path: through a held handle that
+   * follows no link and refuses a shared inode. Null for no file.
+   */
+  read?: InstructionScopeReader;
 };
+
+/** A file's text read through a held handle, or null when there is none to read (or it may not be read). */
+export type InstructionScopeReader = () => Promise<string | null> | string | null;
 
 export type PersistentInstructionsResult = {
   text: string;
@@ -119,13 +128,22 @@ function fitForPrompt(scope: { fileName: string; filePath: string }, content: st
  */
 type ScopeRead = { exists: boolean; content: string | null };
 
-async function readScope(filePath: string, fileName: string): Promise<ScopeRead> {
+async function readScope(spec: {
+  filePath: string;
+  fileName: string;
+  read?: InstructionScopeReader;
+}): Promise<ScopeRead> {
   let raw: string;
   try {
-    raw = await fs.readFile(filePath, "utf-8");
+    const read = spec.read ? await spec.read() : await fs.readFile(spec.filePath, "utf-8");
+    if (read === null) {
+      return { exists: false, content: null };
+    }
+    raw = read;
   } catch {
     return { exists: false, content: null };
   }
+  const fileName = spec.fileName;
   const trimmed = raw.trim();
   const meaningful = trimmed.length > 0 && hasMeaningfulInstructionContent(fileName, trimmed);
   return { exists: true, content: meaningful ? trimmed : null };
@@ -172,7 +190,7 @@ export async function buildPersistentInstructionsSection(params: {
   // three reads are independent, so serialising them would add two avoidable
   // round-trips to the hot prompt-build path.
   const specs = resolveInstructionScopeSpecs(params);
-  const contents = await Promise.all(specs.map((spec) => readScope(spec.filePath, spec.fileName)));
+  const contents = await Promise.all(specs.map((spec) => readScope(spec)));
   const rendered = specs.map((spec, index) => renderScope(spec, contents[index] ?? { exists: false, content: null }));
 
   return {
@@ -195,9 +213,15 @@ export async function readPresentInstructionScopes(params: {
   includeAgentScope: boolean;
   /** The practices every harness agent is handed (`HARNESS-AGENTS.md`), after the site file: a harness agent's hand-over only. */
   includeHarnessScope?: boolean;
+  /**
+   * How the agent's own AGENTS.md is read instead of by its path: a harness
+   * agent's home is agent-writable, so its hand-over reads through the held
+   * home and never follows a link out of it (`agent-harness/home.ts`).
+   */
+  agentScopeReader?: InstructionScopeReader;
 }): Promise<PresentInstructionScope[]> {
   const specs = resolveInstructionScopeSpecs(params);
-  const contents = await Promise.all(specs.map((spec) => readScope(spec.filePath, spec.fileName)));
+  const contents = await Promise.all(specs.map((spec) => readScope(spec)));
   return specs.flatMap((spec, index) => {
     const content = contents[index]?.content;
     if (!content) {
@@ -237,6 +261,7 @@ function resolveInstructionScopeSpecs(params: {
   workspaceDir: string;
   includeAgentScope: boolean;
   includeHarnessScope?: boolean;
+  agentScopeReader?: InstructionScopeReader;
 }): InstructionScopeRender[] {
   const specs: InstructionScopeRender[] = [];
 
@@ -262,6 +287,8 @@ function resolveInstructionScopeSpecs(params: {
         filePath: resolveHarnessAgentsFilePath(),
         present: false,
         truncated: false,
+        // Through one held handle: a link swapped in after the name was checked is not followed (review L8).
+        read: readHarnessAgentsFile,
       });
     } catch (err) {
       console.warn(`[instructions] harness practices unavailable: ${(err as Error).message}`);
@@ -295,6 +322,7 @@ function resolveInstructionScopeSpecs(params: {
       filePath: nodePath.join(params.workspaceDir, AGENT_INSTRUCTIONS_FILENAME),
       present: false,
       truncated: false,
+      ...(params.agentScopeReader ? { read: params.agentScopeReader } : {}),
     });
   }
 

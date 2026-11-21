@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { __testing } from "../../workspaces/pinned-fs.js";
+import { pinHarnessHomeSync, removeHarnessHomeFileIfUnchangedSync, replaceHarnessHomeFileSync } from "./home-files.js";
 import { DEFAULT_HARNESS_INSTRUCTIONS, seedHarnessHome } from "./home.js";
 
 /**
@@ -90,5 +91,35 @@ describe("seeding a harness agent's home", () => {
     ["a traversal back out", () => `${playerOneWorkspaceDir("kit")}/../../robin`],
   ])("refuses a home %s", async (_what, home) => {
     await expect(seedHarnessHome({ home: home(), instructions: "# Robin\n" })).rejects.toThrow(/folder of its own/);
+  });
+});
+
+// Security review of lane H, L5 and L6.
+describe("changing a file in a held home", () => {
+  it("is not stopped by a file planted at a name a step once used, and leaves nothing beside it", async () => {
+    const home = playerOneWorkspaceDir("robin");
+    await seedHarnessHome({ home, instructions: "old\n" });
+    fs.writeFileSync(path.join(home, `.AGENTS.md.${process.pid}.tmp`), "planted");
+    const pinned = pinHarnessHomeSync(home);
+    try {
+      replaceHarnessHomeFileSync(pinned!, "AGENTS.md", "new\n");
+      fs.writeFileSync(path.join(home, "SENTRY.md"), "seeded\n");
+      expect(removeHarnessHomeFileIfUnchangedSync(pinned!, "SENTRY.md", "seeded\n")).toBe(true);
+      expect(removeHarnessHomeFileIfUnchangedSync(pinned!, "AGENTS.md", "something else\n")).toBe(false);
+    } finally {
+      pinned?.close();
+    }
+    expect(fs.readFileSync(path.join(home, "AGENTS.md"), "utf8")).toBe("new\n");
+    expect(fs.readdirSync(home).toSorted()).toEqual([`.AGENTS.md.${process.pid}.tmp`, "AGENTS.md"].toSorted());
+  });
+
+  it("refuses a home that is a link, even to another agent's folder in the workspaces folder", async () => {
+    const scout = playerOneWorkspaceDir("scout");
+    fs.mkdirSync(scout, { recursive: true });
+    fs.mkdirSync(path.dirname(scout), { recursive: true });
+    fs.symlinkSync(scout, playerOneWorkspaceDir("robin"));
+    expect(() => pinHarnessHomeSync(playerOneWorkspaceDir("robin"))).toThrow();
+    await expect(seedHarnessHome({ home: playerOneWorkspaceDir("robin"), instructions: "x\n" })).rejects.toThrow();
+    expect(fs.existsSync(path.join(scout, "AGENTS.md"))).toBe(false);
   });
 });

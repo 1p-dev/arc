@@ -225,3 +225,54 @@ describe("a blank instruction file in the hand-over", () => {
     expect(prompt).toContain("Reviews the parser.");
   });
 });
+
+// Security review of lane H, M3 and L8: the home is agent-writable, so its AGENTS.md or ROLE.md may be a link or a
+// hard link to a file the gateway can read and the harness cannot (the config, a key ring). The hand-over reads
+// both through the held home, and the practices file through one held handle, and pastes in nothing it reached
+// through a link.
+describe("an instruction file that is a link", () => {
+  it("never puts a file reached through a link or a hard link out of the home into the hand-over", async () => {
+    const config = path.join(scratch, "state", "1p.json");
+    const keyring = path.join(scratch, "state", "keyring.json");
+    fs.writeFileSync(config, "SECRET-FROM-STATE\n");
+    fs.writeFileSync(keyring, "KEYRING-FROM-STATE\n");
+    fs.rmSync(path.join(home(), "AGENTS.md"));
+    fs.symlinkSync(config, path.join(home(), "AGENTS.md"));
+    fs.linkSync(keyring, path.join(home(), "ROLE.md"));
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(prompt).not.toContain("SECRET-FROM-STATE");
+    expect(prompt).not.toContain("KEYRING-FROM-STATE");
+    expect(prompt).not.toContain("AGENTS.md — Agent instructions");
+    expect(prompt).not.toContain("ROLE.md — Your role");
+  });
+
+  it("never puts the practices file in when it is a link or a hard link", async () => {
+    const outside = path.join(scratch, "outside.md");
+    fs.writeFileSync(outside, "OUTSIDE-PRACTICES\n");
+    fs.symlinkSync(outside, path.join(scratch, "state", "HARNESS-AGENTS.md"));
+    const linked = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(linked).not.toContain("OUTSIDE-PRACTICES");
+    fs.rmSync(path.join(scratch, "state", "HARNESS-AGENTS.md"));
+    fs.linkSync(outside, path.join(scratch, "state", "HARNESS-AGENTS.md"));
+    const hard = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(hard).not.toContain("OUTSIDE-PRACTICES");
+  });
+
+  it("reads none of the home's files when the home itself is a link", async () => {
+    const elsewhere = path.join(path.dirname(home()), "scout");
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.writeFileSync(path.join(elsewhere, "AGENTS.md"), "SCOUT-INSTRUCTIONS\n");
+    fs.rmSync(home(), { recursive: true });
+    fs.symlinkSync(elsewhere, home());
+    const brief = await harnessAgentFirstPromptBrief({ sessionKey: KEY }, deps);
+    expect(brief ?? "").not.toContain("SCOUT-INSTRUCTIONS");
+  });
+});
+
+// Security review of lane H, L9: a heading that says something is an instruction, not a title to drop.
+it("keeps a ROLE.md whose only line is a heading that says something", async () => {
+  fs.writeFileSync(path.join(home(), "ROLE.md"), "# Role: never approve your own PR\n");
+  const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+  expect(prompt).toContain("ROLE.md — Your role");
+  expect(prompt).toContain("never approve your own PR");
+});

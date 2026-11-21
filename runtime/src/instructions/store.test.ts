@@ -200,6 +200,15 @@ describe("instruction file read and write", () => {
     expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "<!-- notes -->")).toBe(false);
     expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "# ALL-AGENTS")).toBe(false);
     expect(hasMeaningfulInstructionContent(ALL_AGENTS_FILENAME, "# ALL-AGENTS\n\nA rule.")).toBe(true);
+    expect(hasMeaningfulInstructionContent("AGENTS.md", "# AGENTS.md\n\n<!-- yours -->\n")).toBe(false);
+  });
+
+  // Security review of lane H, L9: a heading that says more than the file's name is an instruction.
+  it("keeps a file whose only line is a heading or text that says something", () => {
+    expect(hasMeaningfulInstructionContent("ROLE.md", "# Role: never approve your own PR")).toBe(true);
+    expect(hasMeaningfulInstructionContent("AGENTS.md", "# AGENTS: never push to main\n")).toBe(true);
+    expect(hasMeaningfulInstructionContent("AGENTS.md", "Never push to main.")).toBe(true);
+    expect(hasMeaningfulInstructionContent("ROLE.md", "  \n\t\n")).toBe(false);
   });
 });
 
