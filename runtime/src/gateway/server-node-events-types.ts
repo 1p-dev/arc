@@ -32,3 +32,13 @@ export type NodeEvent = {
   event: string;
   payloadJSON?: string | null;
 };
+
+/**
+ * What handling a node event came to, when the node is owed more than `ok`.
+ * Only a process stream event can be refused today: an output for a stream
+ * this gateway does not hold is answered with the contract's code in
+ * `details.code`, and the companion ends that stream on hearing it.
+ */
+export type NodeEventOutcome = {
+  refusal: { code: string; message: string };
+};

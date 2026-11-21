@@ -1,0 +1,175 @@
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import {
+  SIDEKICK_PROCESS_STREAM_END_REASONS,
+  SIDEKICK_PROCESS_STREAM_EXIT_EVENT,
+  SIDEKICK_PROCESS_STREAM_ID_PATTERN,
+  SIDEKICK_PROCESS_STREAM_MAX_CHUNK_BYTES,
+  SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT,
+} from "./sidekick-process-stream.js";
+
+/**
+ * The one place a Sidekick process stream is reachable from on the gateway.
+ *
+ * `process.stream.output` and `process.stream.exit` arrive as node events on
+ * the node's own connection; the transport that opened the stream registers
+ * its id here first, then asks the computer to open it, because the first
+ * output can beat the open's answer. This seam puts the events in order and
+ * hands them on: a seq already seen is dropped (the companion resends an event
+ * whose answer it lost), and a gap, which the companion never makes, ends the
+ * stream rather than handing on a stream with bytes missing.
+ *
+ * An event for an id nobody registered, or registered by another computer,
+ * answers `unknown`, and the node event handler tells the companion so, which
+ * ends that stream there. Nothing here logs what a stream carries.
+ *
+ * One event is held at a time. While the reader is behind, the answer to the
+ * newest event waits, and a resend of that same event (the companion's
+ * request timed out) waits with it rather than being answered at once, so an
+ * honest companion never sends the next one until there is room. A next event
+ * that arrives while one is held can only come from a companion that does not
+ * wait, and it ends the stream: the gateway's memory is not the companion's
+ * to grow.
+ *
+ * On `globalThis` for the reason `node-shell-runs.ts` is: the plugin loader can
+ * evaluate a module twice.
+ */
+const NODE_PROCESS_STREAMS_KEY = Symbol.for("player-one.nodeProcessStreams");
+
+export type NodeProcessStreamExit = {
+  exitCode: number | null;
+  signal: number | null;
+  reason: string;
+};
+
+export type NodeProcessStreamListener = {
+  /** The computer the stream was opened on; an event from any other is not this stream's. */
+  nodeId: string;
+  /**
+   * The next chunk, in order. A promise holds the node event's answer until it
+   * settles, which is how a reader that is behind slows the computer down.
+   */
+  onOutput: (stream: "stdout" | "stderr", data: Uint8Array) => void | Promise<void>;
+  /** The last event. */
+  onExit: (exit: NodeProcessStreamExit) => void;
+  /** The stream cannot go on: a gap in the series. The listener is released. */
+  onBroken: (why: string) => void;
+};
+
+type Entry = {
+  listener: NodeProcessStreamListener;
+  lastSeq: number;
+  /** The newest output's delivery while it is held, so a resend of it waits too. */
+  held?: Promise<void>;
+};
+
+const entries = resolveGlobalSingleton<Map<string, Entry>>(NODE_PROCESS_STREAMS_KEY, () => new Map<string, Entry>());
+
+/** Register a stream id before it is opened; returns the release. */
+export function registerNodeProcessStream(streamId: string, listener: NodeProcessStreamListener): () => void {
+  if (!SIDEKICK_PROCESS_STREAM_ID_PATTERN.test(streamId)) {
+    throw new Error("a process stream id is 1 to 64 letters, digits, - and _");
+  }
+  if (entries.has(streamId)) {
+    throw new Error("a process stream by that id is already registered");
+  }
+  const entry: Entry = { listener, lastSeq: 0 };
+  entries.set(streamId, entry);
+  return () => {
+    if (entries.get(streamId) === entry) {
+      entries.delete(streamId);
+    }
+  };
+}
+
+export type NodeProcessStreamDelivery = "delivered" | "unknown";
+
+const MAX_ENCODED_CHUNK = Math.ceil(SIDEKICK_PROCESS_STREAM_MAX_CHUNK_BYTES / 3) * 4 + 4;
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * One process stream event from `nodeId`. `unknown` says this gateway holds no
+ * such stream for that computer, and the companion ends it on hearing so.
+ */
+export async function deliverNodeProcessStreamEvent(
+  nodeId: string,
+  event: string,
+  payload: Record<string, unknown>,
+): Promise<NodeProcessStreamDelivery> {
+  const streamId = typeof payload.streamId === "string" ? payload.streamId : "";
+  const entry = entries.get(streamId);
+  if (!entry || entry.listener.nodeId !== nodeId) {
+    return "unknown";
+  }
+  const seq = payload.seq;
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1) {
+    return "unknown";
+  }
+  if (seq === entry.lastSeq && entry.held) {
+    // Sent again while it is held: answered when it is, not before.
+    await entry.held;
+    return "delivered";
+  }
+  if (seq <= entry.lastSeq) {
+    // Sent again after a drop lost its answer: it is here already.
+    return "delivered";
+  }
+  if (entry.held) {
+    entries.delete(streamId);
+    entry.listener.onBroken("an event arrived while the one before it was still held");
+    return "unknown";
+  }
+  if (seq !== entry.lastSeq + 1) {
+    entries.delete(streamId);
+    entry.listener.onBroken(`event ${seq} arrived after ${entry.lastSeq}`);
+    return "unknown";
+  }
+  if (event === SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT) {
+    const data = typeof payload.data === "string" ? payload.data : undefined;
+    if (data === undefined || data.length > MAX_ENCODED_CHUNK) {
+      entries.delete(streamId);
+      entry.listener.onBroken("an output event the contract does not allow");
+      return "unknown";
+    }
+    entry.lastSeq = seq;
+    const delivering = entry.listener.onOutput(
+      payload.stream === "stderr" ? "stderr" : "stdout",
+      Buffer.from(data, "base64"),
+    );
+    if (delivering) {
+      const held = delivering.finally(() => {
+        if (entry.held === held) {
+          entry.held = undefined;
+        }
+      });
+      entry.held = held;
+      await held;
+    }
+    return "delivered";
+  }
+  if (event === SIDEKICK_PROCESS_STREAM_EXIT_EVENT) {
+    entry.lastSeq = seq;
+    entries.delete(streamId);
+    entry.listener.onExit({
+      exitCode: finiteOrNull(payload.exitCode),
+      signal: finiteOrNull(payload.signal),
+      // Only a reason the contract names reaches a log or a caller.
+      reason: (SIDEKICK_PROCESS_STREAM_END_REASONS as readonly unknown[]).includes(payload.reason)
+        ? (payload.reason as string)
+        : "unknown",
+    });
+    return "delivered";
+  }
+  return "unknown";
+}
+
+/** How many streams are registered now, for a status line and tests. */
+export function nodeProcessStreamCount(): number {
+  return entries.size;
+}
+
+export function resetNodeProcessStreamsForTests(): void {
+  entries.clear();
+}

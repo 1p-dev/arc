@@ -120,16 +120,14 @@ describe("arc.waiting", () => {
     expect(asked).toEqual([]);
   });
 
-  it("refuses a caller that is not the operator's own connection", async () => {
-    const { deps, asked } = await liveDeps();
+  it("answers an agent's own call, as journal.query does", async () => {
+    const { deps } = await liveDeps();
     const answer = await call(
       createArcLiveHandlers(() => deps),
       WAITING,
       { sessionKey: KEYS.main },
       backendTool,
     );
-    expect(answer.ok).toBe(false);
-    expect(answer.error.details).toEqual({ reason: "operator_only" });
-    expect(asked).toEqual([]);
+    expect(answer.ok).toBe(true);
   });
 });

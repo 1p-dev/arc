@@ -1,3 +1,5 @@
+import { SIDEKICK_PROCESS_STREAM_VERBS } from "./sidekick-process-stream.js";
+
 /**
  * The Sidekick contract: the one place that says what a companion is, what it
  * may be sent, and what it may call.
@@ -21,6 +23,9 @@
  * `gateway/sidekick-contract.test.ts` holds all five against this file, on every
  * desktop platform, and names the gate in each failure so the message says which
  * one to fix.
+ *
+ * The process stream's wire (its events, codes and bounds) has a module of its
+ * own, `sidekick-process-stream.ts`; its four verbs are filed here with the rest.
  *
  * The companion side of the same contract is `core/crates/mode/src/lib.rs` in the
  * sidekick repository (`ADVERTISED_COMMANDS`, `ModeGate::required_mode`,
@@ -95,7 +100,7 @@ export const SIDEKICK_TOOL_CAP_PREFIX = "sidekick.tool:";
 export const SIDEKICK_VERBS_BY_TOOL = {
   screen: ["screen.displays", "screen.capture", "windows.list", "ui.snapshot", "ui.verify"],
   act: ["input.click", "input.type", "input.key", "input.scroll", "input.drag"],
-  shell: ["shell.run", "shell.close"],
+  shell: ["shell.run", "shell.close", ...SIDEKICK_PROCESS_STREAM_VERBS],
   files: ["fs.list", "fs.stat", "fs.read", "fs.write"],
 } as const satisfies Record<SidekickTool, readonly string[]>;
 
@@ -124,6 +129,16 @@ export const SIDEKICK_LOWEST_MODE_BY_TOOL = {
  * Files verbs are admitted.
  */
 export const SIDEKICK_VERBS_NEEDING_CONTROL = ["fs.write"] as const;
+
+/**
+ * The verbs of a tool that Full access alone admits: the process stream, which
+ * carries ACP to a coding harness on the computer (plan "Harness agents",
+ * 21 November 2026). Change things with every box ticked is still refused
+ * them, by `SIDEKICK_MODE_REFUSED` naming Full access, because a harness
+ * driving a process directly is only ever what the person chose Full access
+ * for.
+ */
+export const SIDEKICK_VERBS_NEEDING_FULL_ACCESS = SIDEKICK_PROCESS_STREAM_VERBS;
 
 /** Where each mode sits on the ladder; `SIDEKICK_MODES` is in ascending order. */
 export function sidekickModeRank(mode: SidekickMode): number {
@@ -168,6 +183,9 @@ export function sidekickLowestModeForVerb(verb: string): SidekickMode | undefine
   const tool = sidekickToolForVerb(verb);
   if (!tool) {
     return undefined;
+  }
+  if ((SIDEKICK_VERBS_NEEDING_FULL_ACCESS as readonly string[]).includes(verb)) {
+    return "full-access";
   }
   return (SIDEKICK_VERBS_NEEDING_CONTROL as readonly string[]).includes(verb)
     ? "control"

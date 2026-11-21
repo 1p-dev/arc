@@ -5,16 +5,15 @@
  * (`waiting.ts`). Paged journal reads are `journal.query`, and changes arrive
  * as `arc.changed` (`events.ts`).
  *
- * READ scope, and the operator's own connection only (`isOperatorCaller`): an
- * agent's tool, a plugin or a harness is refused `operator_only`, so these
- * widen nothing an agent sees. They write nothing. The tree is the chat
+ * READ scope, for any caller that holds it, an agent's tool and an app
+ * included: they combine what `session_team.tree` and `journal.query` already
+ * answer the same callers, so they widen nothing. They write nothing. The tree is the chat
  * catalogue's projection (`session_team.tree`), which grants no authority.
  * A chat the catalogue does not hold is an answer
  * `{ ok: false, code: "unknown_session" }`, as `journal.*` answers.
  */
 
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
-import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import { invalidRequest, readRequestParams, readSessionKeyParam } from "../gateway/server-methods/request-params.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { defaultArcLiveDeps, type ArcLiveDeps } from "./deps.js";
@@ -48,23 +47,13 @@ function readLimit(raw: unknown, fallback: number, max: number, method: string) 
     : { ok: false as const, message: `${method} limit must be a whole number from 1 to ${max}.` };
 }
 
-/** The checks every live arc method makes before it reads: the caller, the params, the session. */
-function operatorRead(
+/** The checks every live arc method makes before it reads: the params and the session. */
+function liveRead(
   run: (args: { sessionKey: string; params: Record<string, unknown>; respond: Respond }) => void,
   method: string,
   allowed: ReadonlySet<string>,
 ): Handler {
-  return ({ params: raw, respond, client }) => {
-    if (!isOperatorCaller(client)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, `${method} is read from the operator's own connection only`, {
-          details: { reason: "operator_only" },
-        }),
-      );
-      return;
-    }
+  return ({ params: raw, respond }) => {
     const params = readRequestParams(raw, allowed, method);
     if (!params.ok) {
       return invalidRequest(respond, params.message);
@@ -90,7 +79,7 @@ const unknownSession = (respond: Respond) =>
 
 export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDeps): GatewayRequestHandlers {
   return {
-    [ARC_LIVE_METHODS.tree]: operatorRead(
+    [ARC_LIVE_METHODS.tree]: liveRead(
       ({ sessionKey, params, respond }) => {
         const limit = readLimit(params.limit, ARC_TREE_DEFAULT_LIMIT, ARC_TREE_MAX_LIMIT, ARC_LIVE_METHODS.tree);
         if (!limit.ok) {
@@ -114,7 +103,7 @@ export function createArcLiveHandlers(deps: () => ArcLiveDeps = defaultArcLiveDe
       TREE_PARAMS,
     ),
 
-    [ARC_LIVE_METHODS.waiting]: operatorRead(
+    [ARC_LIVE_METHODS.waiting]: liveRead(
       ({ sessionKey, params, respond }) => {
         const limit = readLimit(
           params.limit,

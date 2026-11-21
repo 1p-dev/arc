@@ -18,6 +18,7 @@ import {
   resolveApnsAuthConfigFromEnv,
   resolveApnsRelayConfigFromEnv,
 } from "../../infra/push-apns.js";
+import { SIDEKICK_PROCESS_STREAM_VERBS } from "../../infra/sidekick-process-stream.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import { maxStamp, pairedLastSeenMs } from "../../shared/node-last-seen.js";
 import { buildCanvasScopedHostUrl, CANVAS_CAPABILITY_TTL_MS, mintCanvasCapabilityToken } from "../canvas-capability.js";
@@ -901,6 +902,23 @@ export const nodeHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "nodeId and command required"));
       return;
     }
+    // A process stream carries a harness's ACP and its keys. Only the
+    // gateway's own harness client drives one, in process
+    // (`gateway/sidekick-transport-deps.ts`): through this method anyone with
+    // operator write, or an agent's nodes tool, could write into a harness's
+    // input, kill it, renew an orphan or put a key, given a stream's id.
+    if ((SIDEKICK_PROCESS_STREAM_VERBS as readonly string[]).includes(command)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "node.invoke does not carry process streams; the gateway's harness client opens them itself",
+          { details: { command, code: "PROCESS_STREAM_INTERNAL" } },
+        ),
+      );
+      return;
+    }
     if (command === "system.execApprovals.get" || command === "system.execApprovals.set") {
       respond(
         false,
@@ -1136,10 +1154,20 @@ export const nodeHandlers: GatewayRequestHandlers = {
         updateNodeCaps: (id: string, update: (caps: string[]) => string[]) =>
           context.nodeRegistry.updateCaps(id, update),
       };
-      await handleNodeEvent(nodeContext, nodeId, {
+      const outcome = await handleNodeEvent(nodeContext, nodeId, {
         event: p.event,
         payloadJSON,
       });
+      if (outcome?.refusal) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, outcome.refusal.message, {
+            details: { code: outcome.refusal.code },
+          }),
+        );
+        return;
+      }
       respond(true, { ok: true }, undefined);
     });
   },
