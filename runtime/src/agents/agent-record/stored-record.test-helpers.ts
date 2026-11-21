@@ -13,6 +13,7 @@ import { createProject, ensureEntityLinked, listProjectsForEntity } from "../../
 import { listTeamMemberAgentIds } from "../../teams/store.js";
 import { teamAgentKey } from "../../teams/validate.js";
 import { createTeam } from "../../teams/write.js";
+import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../agent-harness/store.js";
 import { readAgentProfileRow, recordChosenAgentProfile } from "../agent-profiles/store.js";
 import { agentProfilePath } from "../agent-registry.js";
 import { persistPreloadSkills } from "../registry/preload-skills.js";
@@ -66,6 +67,7 @@ export async function seedStoredRecord(agentId: string): Promise<void> {
   await seedPluginStateRecord(agentId);
   seedExecApprovals(agentId);
   await recordChosenAgentProfile({ agentId, profile: "worker" });
+  await setAgentHarness(defaultAgentHarnessRow(agentId, "claude"));
   setAgentTags(agentId, ["research"]);
   getOrchestrationDb()
     .prepare("INSERT OR REPLACE INTO applied_updates (filename, type, agentId, appliedAt) VALUES (?, ?, ?, ?)")
@@ -113,6 +115,7 @@ export function storedRecordLeftovers(agentId: string): string[] {
     ["cache.ownerAgent", getAgentOwner(agentId) !== null],
     ["cache.agentTitle", getAgentTitle(agentId) !== null],
     ["profile_row", readAgentProfileRow(agentId) !== undefined],
+    ["harness_row", getAgentHarness(agentId) !== undefined],
     ["tags", getAgentTags(agentId).length > 0],
     ["applied_updates", count("applied_updates") > 0],
     ["workspace_rows", count("workspaces") > 0],

@@ -3,6 +3,7 @@ import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
 import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
+import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { isRegisteredAgentId } from "../../agents/agent-scope.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
 import type { ModelPinRefusal } from "../../agents/model-selection.js";
@@ -824,6 +825,22 @@ export const agentHandlers: GatewayRequestHandlers = {
         ),
       );
       return;
+    }
+    // A HARNESS AGENT'S NEW CHAT (agents/agent-harness/open-chat.ts), opened
+    // before the ACP session below is read; only a request with no provenance
+    // is a person's own words, and anything relayed is refused rather than
+    // start a harness.
+    if (requestedSessionKeyRaw) {
+      const harnessChat = await openHarnessAgentChat({
+        cfg,
+        sessionKey: requestedSessionKeyRaw,
+        readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
+        byPerson: request.inputProvenance === undefined,
+      });
+      if (harnessChat.kind === "refused") {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));
+        return;
+      }
     }
     const requestedAcpSession =
       requestedSessionKeyRaw && isAcpSessionKey(requestedSessionKeyRaw)

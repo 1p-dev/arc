@@ -27,6 +27,7 @@ import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../agent-harness/store.js";
 import { fillGuessedAgentProfiles } from "../agent-profiles/fill.js";
 import { invalidateAgentProfileFactsCache } from "../agent-profiles/guess.js";
 import { readAgentProfileRow, recordChosenAgentProfile, recordGuessedAgentProfile } from "../agent-profiles/store.js";
@@ -282,6 +283,41 @@ describe("a newly registered agent whose creator chose a profile", () => {
     const codingRowLost = await settleNewAgentRecord("scout", { chosen: { profile: "coding" } });
     expect(codingRowLost.notes).toHaveLength(1);
     expect(codingRowLost.notes[0]).toContain("nothing records it later");
+  });
+});
+
+// Plan `harness-agents`, part 2: the harness row is settled with the agent,
+// and a new agent of a reused id is no harness agent until it is made one.
+describe("a harness agent's row", () => {
+  it("is written with its chosen harness profile when the agent is made one", async () => {
+    const settled = await settleNewAgentRecord("scout", {
+      chosen: { profile: "harness", toolOverride: { group: "worker", deny: ["exec"] } },
+      harness: { ...defaultAgentHarnessRow("ignored", "codex"), model: "gpt-5.5" },
+    });
+    expect(settled).toEqual({ notes: [] });
+    expect(getAgentHarness("scout")).toMatchObject({ agentId: "scout", harness: "codex", model: "gpt-5.5" });
+    expect(readAgentProfileRow("scout")).toEqual({ agentId: "scout", profile: "harness", provenance: "chosen" });
+  });
+
+  it("an earlier agent of the id left is removed when a new ordinary agent is registered", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("scout", "claude"));
+    await settleNewAgentRecord("scout");
+    expect(getAgentHarness("scout")).toBeUndefined();
+  });
+
+  it("stays with a built-in agent the boot registers again", async () => {
+    await setAgentHarness({ ...defaultAgentHarnessRow("scout", "claude"), account: "own" });
+    await settleNewAgentRecord("scout", { keepsStoredRecord: true });
+    expect(getAgentHarness("scout")).toMatchObject({ harness: "claude", account: "own" });
+  });
+
+  it("that could not be written is said to the creator, with what to do", async () => {
+    getPlayerOneDb().exec("DROP TABLE agent_harness");
+    const settled = await settleNewAgentRecord("scout", {
+      chosen: { profile: "harness", toolOverride: { group: "worker", deny: ["exec"] } },
+      harness: defaultAgentHarnessRow("scout", "claude"),
+    });
+    expect(settled.notes).toEqual([expect.stringMatching(/harness \(claude\) could not be recorded.*make it again/)]);
   });
 });
 

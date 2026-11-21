@@ -1,6 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { playerOneWorkspaceDir } from "../../canon/paths.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
 import type { ArcTeamFields } from "../../sessions/arc-team.js";
 import type { SpawnAcpContext, SpawnAcpParams } from "../acp-spawn.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
 import { startHarnessTeammate, takeHarnessModel, type StartHarnessDeps } from "./start-harness.js";
 
 // The stores the pin writer's check reads, stood in for: the one rule's verdict, the switch and the operator's yes.
@@ -246,5 +252,93 @@ describe("the model a harness is started on", () => {
     // One yes is one start: the second asks again.
     const second = takeHarnessModel("anthropic/claude-opus-4-6");
     expect(second.ok ? "" : second.error).toContain("models(action=ask_pin");
+  });
+});
+
+// Plan `harness-agents`, decision 2: a harness agent is started by naming it,
+// its harness configured on the agent; every gate of a harness start holds.
+describe("teammate start naming a harness agent", () => {
+  const AGENT_START = { action: "start", agentId: "robin", title: "Parser rewrite", message: "Do the parser." };
+  let scratch = "";
+  let savedHome: string | undefined;
+
+  beforeEach(async () => {
+    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "harness-agent-start-"));
+    savedHome = process.env.PLAYER_ONE_HOME;
+    process.env.PLAYER_ONE_HOME = path.join(scratch, "home");
+    closePlayerOneDb();
+    await setAgentHarness(defaultAgentHarnessRow("robin", "codex"));
+  });
+
+  afterEach(() => {
+    closePlayerOneDb();
+    if (savedHome === undefined) {
+      delete process.env.PLAYER_ONE_HOME;
+    } else {
+      process.env.PLAYER_ONE_HOME = savedHome;
+    }
+    fs.rmSync(scratch, { recursive: true, force: true });
+  });
+
+  it("starts the agent by its id, on its own harness, in its home or a folder inside it", async () => {
+    const { deps, spawned } = setup();
+    const answer = await startHarnessTeammate(AGENT_START, TURN, deps);
+    expect(answer).toMatchObject({ status: "accepted", agentId: "robin", harness: "codex" });
+    expect(spawned[0]?.params).toMatchObject({ agentId: "robin", inTree: true });
+    expect(spawned[0]?.params.cwd).toBeUndefined();
+
+    await startHarnessTeammate({ ...AGENT_START, cwd: "repos/site" }, TURN, deps);
+    expect(spawned[1]?.params).toMatchObject({ agentId: "robin", cwd: "repos/site" });
+  });
+
+  it("refuses a harness beside the agent: the agent's harness is its own", async () => {
+    const { deps, spawned } = setup();
+    expect(await startHarnessTeammate({ ...AGENT_START, harness: "claude" }, TURN, deps)).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("configured on the agent"),
+    });
+    expect(spawned).toEqual([]);
+  });
+
+  it("refuses a folder out of the agent's home, and starts nothing", async () => {
+    const { deps, spawned } = setup();
+    for (const cwd of ["../kit", "/etc", path.join(path.dirname(playerOneWorkspaceDir("robin")), "kit")]) {
+      expect(await startHarnessTeammate({ ...AGENT_START, cwd }, TURN, deps)).toMatchObject({
+        status: "error",
+        error: expect.stringContaining("inside the agent's home"),
+      });
+    }
+    expect(spawned).toEqual([]);
+  });
+
+  // Hostile: a turn that a contact, a hook, a job or another instance started.
+  it("starts nothing from a turn that is not from inside this installation", async () => {
+    const { deps, spawned } = setup({ isTurnFromInside: () => false });
+    expect(await startHarnessTeammate(AGENT_START, TURN, deps)).toMatchObject({ status: "forbidden" });
+    expect(spawned).toEqual([]);
+  });
+
+  it("starts nothing for a session whose tools do not include coding harnesses", async () => {
+    const { deps, spawned } = setup({ mayStartHarness: async () => false });
+    expect(await startHarnessTeammate(AGENT_START, TURN, deps)).toMatchObject({ status: "forbidden" });
+    expect(spawned).toEqual([]);
+  });
+
+  it("keeps the refusals of what a harness cannot take", async () => {
+    const { deps, spawned } = setup();
+    expect(await startHarnessTeammate({ ...AGENT_START, skills: ["x"] }, TURN, deps)).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("skills does not go with a harness agent"),
+    });
+    expect(spawned).toEqual([]);
+  });
+
+  it("refuses an agent that runs on no harness", async () => {
+    const { deps, spawned } = setup();
+    expect(await startHarnessTeammate({ ...AGENT_START, agentId: "scout" }, TURN, deps)).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("runs on no coding harness"),
+    });
+    expect(spawned).toEqual([]);
   });
 });

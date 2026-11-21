@@ -22,6 +22,7 @@ import {
   CODING_PRACTICES,
   CODING_TOOL_KERNEL,
   COMMON_HINTS,
+  HARNESS_WITHOUT_TOOLS,
   LEAN_TOOL_KERNEL,
   NANO_BASELINE,
   NANO_CODING,
@@ -42,6 +43,7 @@ export const AGENT_PROFILE_IDS = [
   "public",
   "engram",
   "passthrough",
+  "harness",
 ] as const;
 
 export type AgentProfileId = (typeof AGENT_PROFILE_IDS)[number];
@@ -110,6 +112,14 @@ const EVERY_BLOCK: PromptBlocks = {
   operatorCard: true,
   channelSkills: true,
   instructionFiles: true,
+};
+
+const NO_BLOCK: PromptBlocks = {
+  cards: false,
+  toolsetsTable: false,
+  operatorCard: false,
+  channelSkills: false,
+  instructionFiles: false,
 };
 
 export const AGENT_PROFILES: Readonly<Record<AgentProfileId, AgentProfileDefinition>> = {
@@ -214,6 +224,29 @@ export const AGENT_PROFILES: Readonly<Record<AgentProfileId, AgentProfileDefinit
     hintedSkills: [],
     promptConfig: "reserved",
     blocks: EVERY_BLOCK,
+  },
+  /**
+   * An agent whose chats run on a coding harness (Claude Code, Codex; plan
+   * `harness-agents`, part 2). Its row of `agent_harness` names the harness.
+   * Arc builds no prompt for it: what it starts with is the hand-over in the
+   * harness's system prompt (`agent-harness/hand-over.ts`), so every block,
+   * skill and loaded tool here is off. Its tool group is the worker's less
+   * what the harness does itself and the web-interface tools; that policy is
+   * what its session MCP serves. Always a chosen row, never a guess: only the
+   * creation of a harness agent, or the seeding of `claude` and `codex`, gives
+   * it (`agent-harness/seed.ts`).
+   */
+  harness: {
+    toolGroup: "worker",
+    withoutTools: HARNESS_WITHOUT_TOOLS,
+    forceLoadedTools: [],
+    hintedTools: [],
+    forceLoadedSkills: [],
+    hintedSkills: [],
+    promptConfig: "reserved",
+    blocks: NO_BLOCK,
+    exact: true,
+    domain: "coding",
   },
 };
 

@@ -170,6 +170,39 @@ export const WEB_INTERFACE_TOOLS: string[] = [
 ];
 
 /**
+ * What a harness agent's coding harness does itself: files, the shell, the web
+ * and a browser. Its session MCP serves none of them (plan `harness-agents`,
+ * decision 12: "it leaves out what the harness does itself").
+ */
+export const HARNESS_OWN_TOOLS: string[] = [
+  "read",
+  "write",
+  "edit",
+  "apply_patch",
+  "exec",
+  "process",
+  "web_search",
+  "web_fetch",
+  "browser",
+];
+
+/**
+ * The worker group's tools a harness agent is not given: the web-interface
+ * tools, what its harness does itself, and the starts and settings that stay
+ * Arc's own (another runtime's spawn, schedules, the gateway's settings and the
+ * site's administration). The session MCP serves the agent's tools by its tool
+ * policy, so this list is what it never serves (round contract 7).
+ */
+export const HARNESS_WITHOUT_TOOLS: string[] = [
+  ...WEB_INTERFACE_TOOLS,
+  ...HARNESS_OWN_TOOLS,
+  "sessions_spawn",
+  "cron",
+  "gateway",
+  "site_admin",
+];
+
+/**
  * Load list for JAILED (sandboxed) agents. Deliberately separate from
  * TOOLS_DISCOVERY_KERNEL: a jailed agent has no `tools_load` and its hint rows
  * are suppressed, so nothing can be attached later. Its load list IS its whole

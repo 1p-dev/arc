@@ -51,6 +51,7 @@ import {
   resolveAcpSpawnStreamLogPath,
   startAcpSpawnParentStreamRelay,
 } from "./acp-spawn-parent-stream.js";
+import { resolveHarnessAgentTarget } from "./agent-harness/start-target.js";
 import { resolveAgentConfig, resolveDefaultAgentId } from "./agent-scope.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
@@ -83,6 +84,11 @@ export type SpawnAcpParams = {
   description?: string;
   agentId?: string;
   resumeSessionId?: string;
+  /**
+   * The folder it works in: an absolute path, or for a harness agent
+   * (`agent-harness/`) a folder inside its home, relative or absolute; left
+   * out, a harness agent starts in its home.
+   */
   cwd?: string;
   mode?: SpawnAcpMode;
   thread?: boolean;
@@ -562,7 +568,10 @@ function resolveAcpSpawnStreamPlan(params: {
 async function initializeAcpSpawnRuntime(params: {
   cfg: PlayerOneConfig;
   sessionKey: string;
+  /** The key's agent, whose store holds the chat. */
   targetAgentId: string;
+  /** The harness it runs on: the key's agent itself, or a harness agent's harness. */
+  acpAgentId: string;
   runtimeMode: AcpRuntimeSessionMode;
   resumeSessionId?: string;
   cwd?: string;
@@ -594,7 +603,7 @@ async function initializeAcpSpawnRuntime(params: {
   const initialized = await getAcpSessionManager().initializeSession({
     cfg: params.cfg,
     sessionKey: params.sessionKey,
-    agent: params.targetAgentId,
+    agent: params.acpAgentId,
     mode: params.runtimeMode,
     resumeSessionId: params.resumeSessionId,
     cwd: params.cwd,
@@ -859,7 +868,21 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     };
   }
   const targetAgentId = targetAgentResult.agentId;
-  const agentPolicyError = resolveAcpAgentPolicyError(cfg, targetAgentId);
+  // A harness agent's chat is keyed and stored by its own id, and runs on the
+  // harness its row names, in its home (round contract 3; plan
+  // `harness-agents`, decisions 2 and 4). Any other id is the harness itself.
+  const harnessAgent = resolveHarnessAgentTarget({ agentId: targetAgentId, folder: params.cwd });
+  if (harnessAgent.kind === "refused") {
+    return {
+      status: "error",
+      error: harnessAgent.error,
+    };
+  }
+  const acpAgentId = harnessAgent.kind === "target" ? harnessAgent.target.harness : targetAgentId;
+  const requestedCwd = harnessAgent.kind === "target" ? harnessAgent.target.cwd : params.cwd;
+  const requestedModel =
+    params.model ?? (harnessAgent.kind === "target" ? (harnessAgent.target.row.model ?? undefined) : undefined);
+  const agentPolicyError = resolveAcpAgentPolicyError(cfg, acpAgentId);
   if (agentPolicyError) {
     return {
       status: "forbidden",
@@ -874,10 +897,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   // whose "workspace does not exist" failure surfaced as a misleading
   // "ACP agent runtime isolation is unavailable" message.
   let spawnCwd: string | undefined;
-  if (typeof params.cwd === "string" && params.cwd.trim()) {
+  if (typeof requestedCwd === "string" && requestedCwd.trim()) {
     let validatedCwd: string;
     try {
-      validatedCwd = validateRuntimeCwdInput(params.cwd);
+      validatedCwd = validateRuntimeCwdInput(requestedCwd);
     } catch (err) {
       return {
         status: "error",
@@ -1005,10 +1028,11 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       cfg,
       sessionKey,
       targetAgentId,
+      acpAgentId,
       runtimeMode,
       resumeSessionId: params.resumeSessionId,
       cwd: spawnCwd,
-      model: params.model,
+      model: requestedModel,
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
     modelNotice = await spawnModelNotice(cfg, initializedSession.initialized);

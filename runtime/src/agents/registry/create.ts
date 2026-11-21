@@ -2,6 +2,7 @@ import { execFile as execFileCb } from "child_process";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { promisify } from "util";
+import { isHarnessId } from "../../canon/harnesses/index.js";
 import { playerOneStatePath, playerOneWorkspaceDir, resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { checkAgentCardEmoji } from "../../flowdown/runtime/agent-card-emoji.js";
@@ -371,12 +372,17 @@ export function createAgentCreateTool(
       // missing from the roster for a boot when its agent.json fails its
       // schema, and a creation under its id would then register a worker
       // there and clear what the operator stored for the built-in agent.
+      // A harness's own name is reserved too: it is the id of today's harness
+      // chats (`agent:<harness>:acp:<uuid>`) and of the seeded harness agents
+      // (`agent-harness/seeded.ts`), so an agent made under it would be handed
+      // those chats.
       const normalised = agentId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
       if (
         normalised === "default" ||
         normalised === DEFAULT_AGENT_ID ||
         normalised === ENGRAM_AGENT_ID ||
-        isCoreAgentId(normalised)
+        isCoreAgentId(normalised) ||
+        isHarnessId(normalised)
       ) {
         return {
           content: [

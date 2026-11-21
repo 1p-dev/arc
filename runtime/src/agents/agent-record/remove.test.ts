@@ -109,7 +109,9 @@ describe("the one removal of everything stored about an agent", () => {
     // THE CONTROL: every place the seed writes really names both agents.
     const seeded = storedRecordLeftovers("scout");
     expect(seeded).toEqual(expect.arrayContaining(ALL_FIVE_SECTIONS.map((key) => `plugin_state.${key}`)));
-    expect(seeded).toEqual(expect.arrayContaining(["profile_row", "tags", "applied_updates", "project_links"]));
+    expect(seeded).toEqual(
+      expect.arrayContaining(["profile_row", "harness_row", "tags", "applied_updates", "project_links"]),
+    );
     expect(seeded).toEqual(expect.arrayContaining(["contact_card", "exec_approvals", "team_memberships"]));
     const novaBefore = storedRecordLeftovers("nova");
 

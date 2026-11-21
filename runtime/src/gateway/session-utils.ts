@@ -1,4 +1,5 @@
 import { setImmediate as setImmediatePromise } from "node:timers/promises";
+import { readHarnessAgentIds, registeredExecutionKind } from "../agents/agent-harness/execution-kind.js";
 import { agentNameFrom } from "../agents/agent-name.js";
 import { isBootstrapAgentRegistration, listAgentIds, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../agents/context.js";
@@ -23,11 +24,7 @@ import {
 } from "../agents/subagent-registry.js";
 import type { SubagentRunRecord } from "../agents/subagent-registry.types.js";
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
-import {
-  type AgentExecutionKind,
-  DEFAULT_AGENT_EXECUTION_KIND,
-  resolveAgentExecutionKind,
-} from "../canon/agent-execution-kind.js";
+import { type AgentExecutionKind, DEFAULT_AGENT_EXECUTION_KIND } from "../canon/agent-execution-kind.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";
 import { sessionKeysMatchingFirstText } from "../chat-catalog/first-text-search.js";
 import { type PlayerOneConfig, loadConfig } from "../config/config.js";
@@ -428,16 +425,19 @@ export function listAgentsForGateway(cfg: PlayerOneConfig): {
   // (`agents/agent-name.ts`, `agents/agent-emoji.ts`, `agents/identity-avatar.ts`),
   // local or imported. The theme is still the registration's.
   const cards = readAgentCardNames();
+  // A harness agent is `acp` by its row of agent_harness, not by its entry.
+  const harnessAgents = readHarnessAgentIds();
   for (const entry of cfg.agents?.list ?? []) {
     if (!entry?.id) {
       continue;
     }
-    configuredById.set(normalizeAgentId(entry.id), {
+    const id = normalizeAgentId(entry.id);
+    configuredById.set(id, {
       theme: entry.identity?.theme?.trim() || undefined,
       // Undefined when the entry names a kind this build does not know. The
       // roster then shows no execution badge rather than the wrong one, and a
       // consumer deciding on dispatch has to ask the service, not the roster.
-      executionKind: resolveAgentExecutionKind(entry.runtime) ?? undefined,
+      executionKind: registeredExecutionKind(entry.runtime, harnessAgents.has(id)) ?? undefined,
     });
   }
   // The ONE id that exists with no entry behind it: an installation that has

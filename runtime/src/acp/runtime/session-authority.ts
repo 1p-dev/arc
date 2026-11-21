@@ -1,11 +1,25 @@
+import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
+
+const log = createSubsystemLogger("acp-session-authority");
 
 /**
  * ACP key shape is routing metadata, not authority. Generic runtime surfaces
  * may address an ACP chat only after the trusted ACP runtime has initialized
  * matching metadata on an existing session entry.
+ *
+ * Matching means one of two things (round contract 3, plan `harness-agents`):
+ * the key's agent is the harness itself (`agent:claude:acp:<uuid>` with
+ * `acp.agent` `claude`, the chats from before harness agents and those of the
+ * seeded `claude` and `codex`), or the key's agent is a harness agent whose
+ * `agent_harness` row names that harness (`agent:robin:acp:<uuid>` with
+ * `acp.agent` `claude`, when robin runs on Claude Code). Any other agent's key
+ * carrying a harness's metadata is refused, and so is every key while the row
+ * cannot be read.
  */
 export function isAuthorizedAcpSession(
   sessionKey: string | undefined | null,
@@ -23,5 +37,27 @@ export function isAuthorizedAcpSession(
   if (agentId === ENGRAM_AGENT_ID || agentId === PASSTHROUGH_AGENT_ID) {
     return false;
   }
-  return agentId === normalizeAgentId(metadataAgentId);
+  const harness = normalizeAgentId(metadataAgentId);
+  return agentId === harness || harnessOfAgent(agentId) === harness;
+}
+
+/** How long one read failure is not said again: this check runs on every ACP turn and lookup. */
+const READ_FAILURE_LOG_EVERY_MS = 10 * 60_000;
+let readFailureLogged: { reason: string; at: number } | undefined;
+
+/** The harness an agent's row names; undefined when it has none or the row cannot be read, which refuses. */
+function harnessOfAgent(agentId: string): string | undefined {
+  try {
+    return getAgentHarness(agentId)?.harness;
+  } catch (error) {
+    const reason = formatErrorMessage(error);
+    const now = Date.now();
+    if (readFailureLogged?.reason !== reason || now - readFailureLogged.at >= READ_FAILURE_LOG_EVERY_MS) {
+      readFailureLogged = { reason, at: now };
+      log.warn(
+        `agent harness rows could not be read, so harness agents' ACP chats are refused (agent ${agentId}): ${reason}`,
+      );
+    }
+    return undefined;
+  }
 }
