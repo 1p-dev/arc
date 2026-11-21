@@ -54,6 +54,7 @@ The platform's value is that everything lives in one place — your context, mem
 **The repository, before the coder starts.** Settle these once when you route the work, so the coder is not left asking:
 
 - **In sync:** the coder starts from the branch brought up to date with its remote, the way the repository's rules say (pull, rebase), so the work is not built on a stale tree and does not collide at the push.
+- **Pushed when finished,** if allowed, so remote agents can take part (`coding-best-practices`).
 - **One worktree per agent** when several agents or threads work on one repository at once, unless its rules say otherwise, so their edits never mix in one folder. A lone agent needs none.
 - **No `AGENTS.md`:** when the repository will be worked on again (a project, not a one-off fix in someone else's code), suggest one, once, in plain words (a short guide in the project that every helper reads first): the rules any agent there needs (how it builds and tests, where tests run, branch and commit rules), and as it grows a `dev-skills/` folder for how to work on it and runbooks for operating it. Write it only on a yes, and save the answer to memory with the repository's name, so nobody asks again.
 
