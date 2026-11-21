@@ -76,6 +76,15 @@ describe("SidekickTransport", () => {
     }
   });
 
+  it("refuses, before sending anything, a computer the node command policy keeps a stream verb from", async () => {
+    const { value, invoked } = deps(fullAccess);
+    value.allowed = (_node, command) =>
+      command === "process.stream.key.put" ? { ok: false, reason: "command not allowlisted" } : { ok: true };
+    const refused = new SidekickTransport("n", value).open(launch);
+    await expect(refused).rejects.toMatchObject({ code: "NOT_ALLOWED" });
+    expect(invoked).toEqual([]);
+  });
+
   it("opens a process stream on a computer in Full access that carries them", async () => {
     const { value, invoked } = deps(fullAccess);
     const opened = await new SidekickTransport("n", value).open(launch);

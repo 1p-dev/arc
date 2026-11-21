@@ -9,7 +9,11 @@ vi.mock("../logging/subsystem.js", () => {
   return { createSubsystemLogger: () => logger };
 });
 
-import { openNodeProcessStream, type NodeProcessStreamDeps } from "./node-process-stream-client.js";
+import {
+  openNodeProcessStream,
+  processStreamLogTag,
+  type NodeProcessStreamDeps,
+} from "./node-process-stream-client.js";
 import {
   deliverNodeProcessStreamEvent,
   nodeProcessStreamCount,
@@ -154,8 +158,8 @@ describe("openNodeProcessStream", () => {
     await vi.waitFor(() => expect(computer.input()).toBe("SECRET-PROMPT-BODY"));
     await stream.stop();
     const all = logged.lines.join("\n");
-    expect(all).toContain(stream.streamId);
-    for (const secret of [KEY, "--flag", "SECRET-PROMPT-BODY", "ready", "/home/sam/agent"]) {
+    expect(all).toContain(processStreamLogTag(stream.streamId));
+    for (const secret of [KEY, "--flag", "SECRET-PROMPT-BODY", "ready", "/home/sam/agent", stream.streamId]) {
       expect(all).not.toContain(secret);
     }
   });
@@ -268,7 +272,18 @@ describe("openNodeProcessStream", () => {
     const computer = fakeComputer();
     const stream = await openNodeProcessStream(computer.deps, NODE, launch);
     const sent = computer.calls.length;
-    for (const bad of ["../escape", "/etc/passwd", "a/b", ".hidden", "", "x".repeat(65)]) {
+    for (const bad of [
+      "../escape",
+      "/etc/passwd",
+      "a/b",
+      ".hidden",
+      "",
+      "x".repeat(65),
+      "Model.key",
+      "con",
+      "nul.key",
+      "trailing.",
+    ]) {
       await expect(stream.putKey(bad, Buffer.from("s")), bad).rejects.toMatchObject({
         code: "SIDEKICK_INVALID_PARAMS",
       });
@@ -278,6 +293,79 @@ describe("openNodeProcessStream", () => {
       code: "SIDEKICK_INVALID_PARAMS",
     });
     expect(computer.calls.slice(sent).filter((call) => call.command.startsWith("process.stream.key"))).toEqual([]);
+    await stream.stop();
+  });
+
+  it("never puts the stream's id in a log line, only a tag that cannot drive it", async () => {
+    const computer = fakeComputer();
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    await stream.stop();
+    const all = logged.lines.join("\n");
+    expect(all).not.toContain(stream.streamId);
+    expect(all).toContain(processStreamLogTag(stream.streamId));
+  });
+
+  it("ends the stream and tells the computer when one sends more than the gateway holds", async () => {
+    const computer = fakeComputer();
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    // Nobody reads stdout, and a computer that does not wait for its answers
+    // keeps sending: each held event is answered only when there is room.
+    const chunk = "x".repeat(60 * 1024);
+    for (let n = 0; n < 100 && stream.endReason() === undefined; n += 1) {
+      void computer.emit(chunk);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    await vi.waitFor(() => expect(stream.endReason()).toBe("broken"));
+    await vi.waitFor(() => expect(computer.calls.some((c) => c.command === "process.stream.kill")).toBe(true));
+  });
+
+  it("asks the computer to end the process when the reader cancels", async () => {
+    const computer = fakeComputer();
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    await stream.stdout.cancel();
+    expect(computer.calls.some((c) => c.command === "process.stream.kill")).toBe(true);
+    expect(stream.endReason()).toBe("killed");
+  });
+
+  it("asks the computer to end the process when the stream breaks on the gateway's side", async () => {
+    const computer = fakeComputer();
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    // A gap in the series breaks it here; the computer is told, not left running.
+    await deliverNodeProcessStreamEvent(NODE, SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT, {
+      streamId: stream.streamId,
+      seq: 99,
+      stream: "stdout",
+      data: "",
+    });
+    expect(stream.endReason()).toBe("broken");
+    await vi.waitFor(() => expect(computer.calls.some((c) => c.command === "process.stream.kill")).toBe(true));
+  });
+
+  it("refuses a call the node command policy denies, mid-stream too, and ends the stream", async () => {
+    const computer = fakeComputer();
+    let denied = "";
+    computer.deps.allowed = (_node, command) => (command === denied ? { ok: false, reason: "denied" } : { ok: true });
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    denied = "process.stream.write";
+    await stream.stdin
+      .getWriter()
+      .write(Buffer.from("anything"))
+      .catch(() => {});
+    await vi.waitFor(() => expect(stream.endReason()).toBe("refused"));
+    expect(computer.calls.filter((c) => c.command === "process.stream.write")).toEqual([]);
+  });
+
+  it("takes the launch's env values out of what it keeps of stderr", async () => {
+    const computer = fakeComputer();
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    await deliverNodeProcessStreamEvent(NODE, SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT, {
+      streamId: stream.streamId,
+      seq: 2,
+      stream: "stderr",
+      data: Buffer.from(`auth failed with key ${KEY}\n`).toString("base64"),
+    });
+    expect(stream.stderrTail()).toContain("auth failed with key");
+    expect(stream.stderrTail()).not.toContain(KEY);
     await stream.stop();
   });
 

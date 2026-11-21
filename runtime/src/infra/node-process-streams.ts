@@ -1,5 +1,6 @@
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
+  SIDEKICK_PROCESS_STREAM_END_REASONS,
   SIDEKICK_PROCESS_STREAM_EXIT_EVENT,
   SIDEKICK_PROCESS_STREAM_ID_PATTERN,
   SIDEKICK_PROCESS_STREAM_MAX_CHUNK_BYTES,
@@ -20,6 +21,14 @@ import {
  * An event for an id nobody registered, or registered by another computer,
  * answers `unknown`, and the node event handler tells the companion so, which
  * ends that stream there. Nothing here logs what a stream carries.
+ *
+ * One event is held at a time. While the reader is behind, the answer to the
+ * newest event waits, and a resend of that same event (the companion's
+ * request timed out) waits with it rather than being answered at once, so an
+ * honest companion never sends the next one until there is room. A next event
+ * that arrives while one is held can only come from a companion that does not
+ * wait, and it ends the stream: the gateway's memory is not the companion's
+ * to grow.
  *
  * On `globalThis` for the reason `node-shell-runs.ts` is: the plugin loader can
  * evaluate a module twice.
@@ -46,7 +55,12 @@ export type NodeProcessStreamListener = {
   onBroken: (why: string) => void;
 };
 
-type Entry = { listener: NodeProcessStreamListener; lastSeq: number };
+type Entry = {
+  listener: NodeProcessStreamListener;
+  lastSeq: number;
+  /** The newest output's delivery while it is held, so a resend of it waits too. */
+  held?: Promise<void>;
+};
 
 const entries = resolveGlobalSingleton<Map<string, Entry>>(NODE_PROCESS_STREAMS_KEY, () => new Map<string, Entry>());
 
@@ -93,9 +107,19 @@ export async function deliverNodeProcessStreamEvent(
   if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 1) {
     return "unknown";
   }
+  if (seq === entry.lastSeq && entry.held) {
+    // Sent again while it is held: answered when it is, not before.
+    await entry.held;
+    return "delivered";
+  }
   if (seq <= entry.lastSeq) {
     // Sent again after a drop lost its answer: it is here already.
     return "delivered";
+  }
+  if (entry.held) {
+    entries.delete(streamId);
+    entry.listener.onBroken("an event arrived while the one before it was still held");
+    return "unknown";
   }
   if (seq !== entry.lastSeq + 1) {
     entries.delete(streamId);
@@ -110,7 +134,19 @@ export async function deliverNodeProcessStreamEvent(
       return "unknown";
     }
     entry.lastSeq = seq;
-    await entry.listener.onOutput(payload.stream === "stderr" ? "stderr" : "stdout", Buffer.from(data, "base64"));
+    const delivering = entry.listener.onOutput(
+      payload.stream === "stderr" ? "stderr" : "stdout",
+      Buffer.from(data, "base64"),
+    );
+    if (delivering) {
+      const held = delivering.finally(() => {
+        if (entry.held === held) {
+          entry.held = undefined;
+        }
+      });
+      entry.held = held;
+      await held;
+    }
     return "delivered";
   }
   if (event === SIDEKICK_PROCESS_STREAM_EXIT_EVENT) {
@@ -119,7 +155,10 @@ export async function deliverNodeProcessStreamEvent(
     entry.listener.onExit({
       exitCode: finiteOrNull(payload.exitCode),
       signal: finiteOrNull(payload.signal),
-      reason: typeof payload.reason === "string" ? payload.reason.slice(0, 64) : "exited",
+      // Only a reason the contract names reaches a log or a caller.
+      reason: (SIDEKICK_PROCESS_STREAM_END_REASONS as readonly unknown[]).includes(payload.reason)
+        ? (payload.reason as string)
+        : "unknown",
     });
     return "delivered";
   }

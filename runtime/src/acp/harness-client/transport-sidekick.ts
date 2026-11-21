@@ -4,7 +4,10 @@ import {
   openNodeProcessStream,
 } from "../../infra/node-process-stream-client.js";
 import { readSidekickModeFromCaps } from "../../infra/sidekick-mode.js";
-import { sidekickNodeServesProcessStreams } from "../../infra/sidekick-process-stream.js";
+import {
+  SIDEKICK_PROCESS_STREAM_VERBS,
+  sidekickNodeServesProcessStreams,
+} from "../../infra/sidekick-process-stream.js";
 
 /**
  * The ACP client's transport to a harness on another computer: the harness's
@@ -41,7 +44,7 @@ export type SidekickTransportDeps = NodeProcessStreamDeps & {
 /** Why a harness was not started on that computer. Its code is stable; its message is for a person. */
 export class SidekickTransportRefusal extends Error {
   constructor(
-    readonly code: "NOT_CONNECTED" | "NO_PROCESS_STREAMS" | "NOT_FULL_ACCESS",
+    readonly code: "NOT_CONNECTED" | "NO_PROCESS_STREAMS" | "NOT_FULL_ACCESS" | "NOT_ALLOWED",
     message: string,
   ) {
     super(message);
@@ -81,6 +84,17 @@ export class SidekickTransport {
         "NOT_FULL_ACCESS",
         `Sidekick on ${name} is not in Full access, which a harness needs. Its owner chooses Full access there.`,
       );
+    }
+    // The operator's node command policy (`gateway.nodes.denyCommands`)
+    // applies to a stream as it does to any node command.
+    for (const verb of SIDEKICK_PROCESS_STREAM_VERBS) {
+      const verdict = this.deps.allowed?.(this.nodeId, verb);
+      if (verdict && !verdict.ok) {
+        throw new SidekickTransportRefusal(
+          "NOT_ALLOWED",
+          `This gateway's node command policy does not let ${verb} reach ${name} (${verdict.reason}).`,
+        );
+      }
     }
     const stream = await openNodeProcessStream(this.deps, this.nodeId, launch);
     return { stdin: stream.stdin, stdout: stream.stdout, stop: stream.stop, exited: stream.exited, stream };

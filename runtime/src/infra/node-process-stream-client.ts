@@ -1,9 +1,11 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { scrubExactValues } from "../vault/exact-scrub.js";
 import {
   isFinalStreamError,
   nodeProcessStreamCaller,
   NodeProcessStreamError,
+  type NodeProcessStreamAllowed,
   type NodeProcessStreamInvoke,
 } from "./node-process-stream-call.js";
 import { NodeProcessStreamInput } from "./node-process-stream-input.js";
@@ -46,6 +48,8 @@ export type NodeProcessStreamDeps = {
   invoke: NodeProcessStreamInvoke;
   /** Whether the computer is connected right now. */
   connected: (nodeId: string) => boolean;
+  /** The gateway's node command policy, read before every call. */
+  allowed?: NodeProcessStreamAllowed;
   reconnectWindowMs?: number;
   renewMs?: number;
 };
@@ -62,7 +66,12 @@ export type NodeProcessStream = {
   exited: Promise<number | null>;
   /** How it ended, once it has: the companion's reason, `refused`, `lost`, `broken` or `killed`. */
   endReason: () => string | undefined;
-  /** The last of what the process wrote to stderr, for a failure's diagnosis. Never logged. */
+  /**
+   * The last of what the process wrote to stderr, with the launch's env values
+   * taken out, for a failure's diagnosis by a person. Never logged, and never
+   * put in a transcript or a model's context: it is the harness's own words,
+   * and can hold anything it was given.
+   */
   stderrTail: () => string;
   /**
    * Hand the process a key as an owner-only file on the computer, and answer
@@ -80,7 +89,18 @@ const STOP_WAIT_MS = 15_000;
 const KILL_GRACE_MS = 2_000;
 const DEFAULT_RECONNECT_WINDOW_MS = 60_000;
 const OUTPUT_HIGH_WATER_BYTES = 1024 * 1024;
+/**
+ * The most output the gateway holds for a reader that is behind, whatever a
+ * computer sends. An honest one never gets near it (it waits for each answer);
+ * past it the stream ends rather than the gateway's memory growing.
+ */
+const OUTPUT_HARD_CAP_BYTES = 4 * 1024 * 1024;
 const STDERR_TAIL_BYTES = 8 * 1024;
+
+/** A stream as a log line names it: never its id, which is the handle that drives it. */
+export function processStreamLogTag(streamId: string): string {
+  return createHash("sha256").update(streamId).digest("hex").slice(0, 10);
+}
 
 export async function openNodeProcessStream(
   deps: NodeProcessStreamDeps,
@@ -88,6 +108,7 @@ export async function openNodeProcessStream(
   launch: NodeProcessLaunch,
 ): Promise<NodeProcessStream> {
   const streamId = randomUUID();
+  const tag = processStreamLogTag(streamId);
   let endReason: string | undefined;
   let stderr = Buffer.alloc(0);
   let resolveExited: (code: number | null) => void = () => {};
@@ -97,6 +118,7 @@ export async function openNodeProcessStream(
   const call = nodeProcessStreamCaller({
     invoke: deps.invoke,
     connected: deps.connected,
+    allowed: deps.allowed,
     nodeId,
     reconnectWindowMs: deps.reconnectWindowMs ?? DEFAULT_RECONNECT_WINDOW_MS,
     ended: () => endReason !== undefined,
@@ -114,18 +136,30 @@ export async function openNodeProcessStream(
         readable = controller;
       },
       pull: letReaderOn,
+      // The reader is done with it: so is the computer.
+      cancel: () => stop(),
     },
     { highWaterMark: OUTPUT_HIGH_WATER_BYTES, size: (chunk) => chunk.byteLength },
   );
 
   let input: NodeProcessStreamInput | undefined;
   let release = () => {};
-  const finish = (reason: string, code: number | null, failure?: Error) => {
+  let streamOpen = false;
+  /**
+   * End this side. `tellComputer` is for an end the computer did not report
+   * (a break, a lost connection, a refusal after the open): it is asked to
+   * end the process too, once, rather than leaving a harness running with
+   * nobody reading it.
+   */
+  const finish = (reason: string, code: number | null, failure?: Error, tellComputer = false) => {
     if (endReason !== undefined) {
       return;
     }
     endReason = reason;
     release();
+    if (tellComputer && streamOpen) {
+      void call(SIDEKICK_PROCESS_STREAM_KILL_VERB, { streamId, graceMs: 0 }, STOP_WAIT_MS);
+    }
     input?.end();
     try {
       if (failure) {
@@ -138,7 +172,7 @@ export async function openNodeProcessStream(
     }
     letReaderOn();
     resolveExited(code);
-    log.info(`process stream ended node=${nodeId} stream=${streamId} reason=${reason}`);
+    log.info(`process stream ended node=${nodeId} stream=${tag} reason=${reason}`);
   };
 
   release = registerNodeProcessStream(streamId, {
@@ -151,7 +185,11 @@ export async function openNodeProcessStream(
       if (endReason !== undefined || !readable) {
         return;
       }
-      // Enqueued before any wait, so a resend answered early cannot overtake it.
+      const queued = OUTPUT_HIGH_WATER_BYTES - (readable.desiredSize ?? OUTPUT_HIGH_WATER_BYTES);
+      if (queued + data.byteLength > OUTPUT_HARD_CAP_BYTES) {
+        finish("broken", null, new Error("the computer sent more output than the gateway holds"), true);
+        return;
+      }
       readable.enqueue(data);
       if ((readable.desiredSize ?? 1) > 0) {
         return;
@@ -161,7 +199,7 @@ export async function openNodeProcessStream(
       });
     },
     onExit: (exit: NodeProcessStreamExit) => finish(exit.reason, exit.reason === "exited" ? exit.exitCode : null),
-    onBroken: (why) => finish("broken", null, new Error(`the process stream broke: ${why}`)),
+    onBroken: (why) => finish("broken", null, new Error(`the process stream broke: ${why}`), true),
   });
 
   const opened = await call(
@@ -173,7 +211,8 @@ export async function openNodeProcessStream(
     finish("refused", null);
     throw opened.error;
   }
-  log.info(`process stream opened node=${nodeId} stream=${streamId}`);
+  streamOpen = true;
+  log.info(`process stream opened node=${nodeId} stream=${tag}`);
 
   const stop = async () => {
     if (endReason !== undefined) {
@@ -181,7 +220,7 @@ export async function openNodeProcessStream(
     }
     const asked = await call(SIDEKICK_PROCESS_STREAM_KILL_VERB, { streamId, graceMs: KILL_GRACE_MS }, STOP_WAIT_MS);
     if (!asked.ok && asked.error.code !== SIDEKICK_STREAM_UNKNOWN) {
-      log.warn(`process stream kill not confirmed node=${nodeId} stream=${streamId} code=${asked.error.code}`);
+      log.warn(`process stream kill not confirmed node=${nodeId} stream=${tag} code=${asked.error.code}`);
     }
     await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, STOP_WAIT_MS))]);
     finish("killed", null);
@@ -191,7 +230,8 @@ export async function openNodeProcessStream(
     streamId,
     call,
     renewMs: deps.renewMs ?? SIDEKICK_PROCESS_STREAM_RENEW_MS,
-    onFailed: (error: NodeProcessStreamError) => finish(isFinalStreamError(error) ? "refused" : "lost", null, error),
+    onFailed: (error: NodeProcessStreamError) =>
+      finish(isFinalStreamError(error) ? "refused" : "lost", null, error, true),
     onAbort: stop,
   });
   if (endReason !== undefined) {
@@ -240,7 +280,7 @@ export async function openNodeProcessStream(
     stop,
     exited,
     endReason: () => endReason,
-    stderrTail: () => stderr.toString("utf8"),
+    stderrTail: () => scrubExactValues(stderr.toString("utf8"), Object.values(launch.env)).text,
     putKey,
     removeKey,
   };

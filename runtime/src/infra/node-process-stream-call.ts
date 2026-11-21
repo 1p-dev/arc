@@ -36,6 +36,19 @@ export type NodeProcessStreamAnswer =
   | { ok: true; payload: Record<string, unknown> }
   | { ok: false; error: NodeProcessStreamError };
 
+/**
+ * Whether the gateway's node command policy lets this verb reach this
+ * computer: `gateway.nodes.allowCommands`, `denyCommands` and what the node
+ * declared, as `node.invoke` would have applied them.
+ */
+export type NodeProcessStreamAllowed = (
+  nodeId: string,
+  command: string,
+) => { ok: true } | { ok: false; reason: string };
+
+/** The policy said no: as final as the computer's own refusal. */
+export const NODE_COMMAND_NOT_ALLOWED = "NODE_COMMAND_NOT_ALLOWED";
+
 export type NodeProcessStreamCall = (
   command: string,
   params: Record<string, unknown>,
@@ -49,21 +62,31 @@ function payloadOf(res: Awaited<ReturnType<NodeProcessStreamInvoke>>): Record<st
   return raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
 }
 
-/** The computer said no; asking again changes nothing. */
+/** The computer, or the gateway's policy, said no; asking again changes nothing. */
 export function isFinalStreamError(error: NodeProcessStreamError): boolean {
-  return error.code.startsWith("SIDEKICK_");
+  return error.code.startsWith("SIDEKICK_") || error.code === NODE_COMMAND_NOT_ALLOWED;
 }
 
 /** A call function for one computer, bound to its reconnect window and to whether the stream has ended. */
 export function nodeProcessStreamCaller(params: {
   invoke: NodeProcessStreamInvoke;
   connected: (nodeId: string) => boolean;
+  allowed?: NodeProcessStreamAllowed;
   nodeId: string;
   reconnectWindowMs: number;
   ended: () => boolean;
 }): NodeProcessStreamCall {
-  const { invoke, connected, nodeId, reconnectWindowMs, ended } = params;
+  const { invoke, connected, allowed, nodeId, reconnectWindowMs, ended } = params;
   return async (command, callParams, timeoutMs) => {
+    // The policy is read on every call, so an operator's deny takes effect
+    // on a stream already open.
+    const verdict = allowed?.(nodeId, command);
+    if (verdict && !verdict.ok) {
+      return {
+        ok: false,
+        error: new NodeProcessStreamError(NODE_COMMAND_NOT_ALLOWED, `node command not allowed: ${verdict.reason}`),
+      };
+    }
     const giveUpAt = Date.now() + reconnectWindowMs;
     for (;;) {
       let error: NodeProcessStreamError;

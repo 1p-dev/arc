@@ -100,10 +100,17 @@ export const SIDEKICK_PROCESS_STREAM_MAX_CHUNK_BYTES = 64 * 1024;
 /** The most a key file may hold, and how many one stream may hold. */
 export const SIDEKICK_PROCESS_STREAM_MAX_KEY_BYTES = 64 * 1024;
 export const SIDEKICK_PROCESS_STREAM_MAX_KEYS = 16;
-/** A key file's name: never a path, never hidden. */
-export const SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN = /^(?!\.)[A-Za-z0-9._-]{1,64}$/;
-/** A stream id: what both sides accept, and safe in a log line. */
-export const SIDEKICK_PROCESS_STREAM_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/**
+ * A key file's name: lowercase, never a path, never hidden, never ending in a
+ * dot, never a Windows device name (the companion's `valid_key_name`).
+ */
+export const SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN =
+  /^(?!\.)(?!.*\.$)(?!(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$))[a-z0-9._-]{1,64}$/;
+/**
+ * A stream id: what both sides accept. Lowercase only, so a case-insensitive
+ * file system never takes two for one; `randomUUID` is lowercase.
+ */
+export const SIDEKICK_PROCESS_STREAM_ID_PATTERN = /^[a-z0-9_-]{1,64}$/;
 
 /** Does this computer's Sidekick carry process streams, from what it declared at connect? */
 export function sidekickNodeServesProcessStreams(node: {

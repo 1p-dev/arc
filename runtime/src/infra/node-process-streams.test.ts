@@ -122,4 +122,54 @@ describe("node process streams", () => {
     await pending;
     expect(answered).toBe(true);
   });
+
+  it("answers a resend of the held event only when it is, and ends a stream whose next event will not wait", async () => {
+    let letGo: () => void = () => {};
+    const seen = listener();
+    let calls = 0;
+    seen.entry.onOutput = () => {
+      calls += 1;
+      return new Promise<void>((resolve) => {
+        letGo = resolve;
+      });
+    };
+    registerNodeProcessStream("s1", seen.entry);
+    const first = deliverNodeProcessStreamEvent("node-a", OUT, chunk(1, "big"));
+    // The companion's request timed out and it sends the same event again:
+    // that answer waits too, so it does not move on.
+    let resendAnswered = false;
+    const resend = deliverNodeProcessStreamEvent("node-a", OUT, chunk(1, "big")).then((answer) => {
+      resendAnswered = true;
+      return answer;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(resendAnswered).toBe(false);
+    expect(calls).toBe(1);
+    letGo();
+    expect(await first).toBe("delivered");
+    expect(await resend).toBe("delivered");
+
+    // A companion that sends the next event while one is held is ending its
+    // own stream: the gateway's memory is not its to grow.
+    registerNodeProcessStream("s2", seen.entry);
+    void deliverNodeProcessStreamEvent("node-a", OUT, { ...chunk(1, "held"), streamId: "s2" });
+    expect(await deliverNodeProcessStreamEvent("node-a", OUT, { ...chunk(2, "pushed"), streamId: "s2" })).toBe(
+      "unknown",
+    );
+    expect(seen.broken).toHaveLength(1);
+    letGo();
+  });
+
+  it("passes on only an end reason the contract names", async () => {
+    const seen = listener();
+    registerNodeProcessStream("s1", seen.entry);
+    const forged = { streamId: "s1", seq: 1, exitCode: 0, reason: "exited\nlvl=error evt=forged" };
+    await deliverNodeProcessStreamEvent("node-a", EXIT, forged);
+    expect(seen.exits).toEqual([{ exitCode: 0, signal: null, reason: "unknown" }]);
+  });
+
+  it("takes only lowercase stream ids", () => {
+    expect(() => registerNodeProcessStream("Upper-Case", listener().entry)).toThrow();
+    expect(() => registerNodeProcessStream("lower-case-1", listener().entry)).not.toThrow();
+  });
 });
