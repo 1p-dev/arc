@@ -66,18 +66,25 @@ describe("the harness block", () => {
   });
 
   it("takes its settings: own login, read-only, its models and MCP servers from this installation", async () => {
+    // Claude Code, since read-only is refused for a harness with none (Codex has none since the canon's verified facts).
     const made = await plan({
-      name: "codex",
+      name: "claude",
       account: "own",
       readOnly: true,
-      model: "openai/gpt-5.5",
-      models: ["openai/gpt-5.5", "openai/gpt-5.5-mini"],
+      model: "anthropic/claude-sonnet-5-5",
+      models: ["anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5"],
       mcpServers: ["github"],
     });
     expect(made).toMatchObject({
       ok: true,
       plan: {
-        row: { harness: "codex", account: "own", readOnly: true, model: "openai/gpt-5.5", mcpServers: ["github"] },
+        row: {
+          harness: "claude",
+          account: "own",
+          readOnly: true,
+          model: "anthropic/claude-sonnet-5-5",
+          mcpServers: ["github"],
+        },
       },
     });
   });
