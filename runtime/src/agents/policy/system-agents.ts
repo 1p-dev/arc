@@ -1,3 +1,5 @@
+import { isSeededHarnessAgentId } from "../agent-harness/seeded.js";
+
 export const SYSTEM_AGENT_TAG = "System";
 export const PASSTHROUGH_AGENT_ID = "passthrough";
 export const ENGRAM_AGENT_ID = "engram";
@@ -31,12 +33,24 @@ export type SystemAgentAction = "delete" | "make_main";
  * `agent_delete` and `site_admin` `update_agent` (the one writer that can set
  * `default`) all read it, so no door answers differently from the others.
  * A system agent is one `isRequiredSystemAgentId` names, the list its reserved
- * System tag is repaired from on every boot.
+ * System tag is repaired from on every boot. The seeded harness agents,
+ * `claude` and `codex` (`agent-harness/seeded.ts`), are refused the same way:
+ * their ids are the harness chats people already have, which a delete would
+ * put in the bin, and the main agent's turns are never a harness's.
  */
 export function systemAgentRefusal(
   agentId: string,
   action: SystemAgentAction,
 ): { error: "protected_system_agent"; message: string } | null {
+  if (isSeededHarnessAgentId(agentId)) {
+    return {
+      error: "protected_system_agent",
+      message:
+        action === "delete"
+          ? `'${agentId}' is one of Arc's own harness agents: its harness chats are filed under it, so it cannot be deleted. Make another harness agent for different work.`
+          : `'${agentId}' runs on a coding harness, so it cannot be made the main agent.`,
+    };
+  }
   if (!isRequiredSystemAgentId(agentId)) {
     return null;
   }

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadConfig } from "../../config/config.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
 import { clearAgentProfileCache } from "../agent-registry.js";
 import { resolveAgentWorkspaceDir } from "../agent-scope.js";
 import { getDefaultConfig, PROMPT_CONFIG_FILENAME } from "../prompt-config/config.js";
@@ -251,6 +252,16 @@ describe("the boot's fill of agent_profiles", () => {
       scout: { profile: "coordinator", workerKind: null, provenance: "chosen" },
       main: { profile: "a-profile-a-later-image-added", workerKind: null, provenance: "chosen" },
     });
+  });
+
+  // Plan `harness-agents`: the harness profile is always chosen, never a guess.
+  it("gives a harness agent with no chosen row its chosen harness row, never the worker's guess", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("scout", "claude"));
+    plant("main", "main", null, "guessed");
+    const filled = await fillGuessedAgentProfiles();
+    expect(filled.changed).toBe(1);
+    expect(rows().scout).toEqual({ profile: "harness", workerKind: null, provenance: "chosen" });
+    expect((await fillGuessedAgentProfiles()).changed).toBe(0);
   });
 
   it("leaves a guessed row that gives a profile as it is, and names the agent while its facts say another", async () => {

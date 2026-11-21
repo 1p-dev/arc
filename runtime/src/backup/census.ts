@@ -782,6 +782,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "instance" },
     "Which profile each agent has and whether it was chosen or guessed; the target's boot refreshes the guessed rows.",
   ),
+  table(
+    "1p.db",
+    "agent_harness",
+    { owner: "instance" },
+    "Which coding harness each harness agent runs on, with its machine, account, reach, read-only flag, models and MCP server names. A machine or server that did not travel names nothing on the target, and the agent's chats fail to start until it is set again.",
+  ),
   // Teams before their members: the instance part dumps and restores tables
   // in this order, one transaction each, and a member row needs its team.
   table(

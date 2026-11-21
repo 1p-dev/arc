@@ -1,0 +1,50 @@
+import type { DatabaseSync } from "node:sqlite";
+
+/**
+ * Harness agents in 1p.db (private-repo/1p/plans/harness-agents/, part 2).
+ * Called once from `migratePlayerOneDb`, the one migration owner, after
+ * `ensureAgentProfilesSchema`; a sibling module for the reason that one is. A
+ * new table only, so a fresh database and a migrated one take the same path.
+ *
+ * One row per agent whose chats run on a coding harness (Claude Code, Codex
+ * and the others `canon/harnesses/` defines): which harness, on which machine
+ * (null for this instance), on which account (`arc`, Arc's own provider, or
+ * `own`, the harness's own login), how far it reaches (`folder`, its home and
+ * extra folders, or `computer`, sandbox off), whether it is read-only, its
+ * default model and the models it may use, and the names of the `mcp.servers`
+ * entries it is given. `agents/agent-harness/store.ts` is the only module that
+ * reads or writes it.
+ *
+ * Not in `agent.json`: that file's strict schema and the boot's key sweep
+ * would strip the block, and an older image would read the agent as an
+ * ordinary embedded one (plan, part 2).
+ *
+ * `harness` has no CHECK on purpose: a later image adds harnesses, and the
+ * store reads one this image does not know as no row. `account` and `reach`
+ * are closed, as `agent_profiles.provenance` is, since what may be done with
+ * the agent depends on them: a reach this image could not reason about must
+ * not be stored at all.
+ *
+ * `agent_id` is the agent's registered id as `agentProfileRowKey` spells it,
+ * not a foreign key, since registrations live in files. The row goes with its
+ * agent: `removeAgentRecord` (agents/agent-record/remove.ts) removes it, and
+ * the settling of a new agent of the id clears one an earlier agent left
+ * (agents/agent-record/settle.ts).
+ */
+export function ensureAgentHarnessSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS agent_harness (
+      agent_id         TEXT PRIMARY KEY,
+      harness          TEXT NOT NULL,
+      machine          TEXT,
+      account          TEXT NOT NULL CHECK (account IN ('arc', 'own')),
+      reach            TEXT NOT NULL CHECK (reach IN ('folder', 'computer')),
+      read_only        INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)),
+      model            TEXT,
+      models_json      TEXT NOT NULL DEFAULT '[]',
+      mcp_servers_json TEXT NOT NULL DEFAULT '[]',
+      created_at       TEXT NOT NULL,
+      updated_at       TEXT NOT NULL
+    )
+  `);
+}

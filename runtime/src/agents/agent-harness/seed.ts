@@ -1,0 +1,135 @@
+/**
+ * Seeding `claude` and `codex` (`seeded.ts`), from `ensureCoreAgents`, which
+ * registers them in its one write of the config with the core agents.
+ *
+ * A seeded agent is made as any harness agent is: its registration (with the
+ * harness profile's tool policy), its contact card named for its harness, its
+ * home with an `AGENTS.md`, a chosen `harness` profile row with the profile's
+ * tool override, and its `agent_harness` row. Coming back after its
+ * registration went missing for a boot, it keeps what is stored under its id
+ * (`keepsStoredRecord`): a chosen row, a tool override and a harness row the
+ * operator changed are its own.
+ *
+ * An agent of the id that is already registered and was never a harness agent
+ * (somebody's own `claude`, made before this build) is left as it is, and said
+ * once a boot: its id's harness chats keep resolving as harness chats either
+ * way (`acp/runtime/session-authority.ts`).
+ */
+
+import { harnessDefinition } from "../../canon/harnesses/index.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { planProfiledCreation, profiledToolPolicy } from "../agent-profiles/creation.js";
+import { readAgentProfileRow } from "../agent-profiles/store.js";
+import { settleNewAgentRecord } from "../agent-record/settle.js";
+import type { ResolvedToolConfig } from "../tools/policy/agent-groups.js";
+import { defaultHarnessInstructions, seedHarnessHome } from "./home.js";
+import type { SeededHarnessAgent } from "./seeded.js";
+import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "./store.js";
+
+type SeedLogger = { info: (msg: string) => void; warn: (msg: string) => void };
+
+/** The harness profile's tool override, and the registered policy it resolves to. */
+function harnessToolPlan(): {
+  override: ReturnType<typeof planProfiledCreation>["toolConfig"];
+  tools: ResolvedToolConfig;
+} {
+  const plan = planProfiledCreation({ profile: "harness", deny: [] });
+  return { override: plan.toolConfig, tools: profiledToolPolicy(plan) };
+}
+
+/** The registration `ensureCoreAgents` adds for a seeded agent it does not find. */
+export function seededHarnessAgentEntry(
+  seed: SeededHarnessAgent,
+  paths: { workspace: string; agentDir: string },
+): Record<string, unknown> {
+  return {
+    id: seed.agentId,
+    workspace: paths.workspace,
+    agentDir: paths.agentDir,
+    skills: [],
+    tools: harnessToolPlan().tools,
+  };
+}
+
+/** The name a seeded agent's card is made with: its harness's. */
+export function seededHarnessAgentName(seed: SeededHarnessAgent): string {
+  return harnessDefinition(seed.harness).displayName;
+}
+
+/**
+ * After the config write that registered `seed`: its home, profile row, tool
+ * override and harness row. Never throws; what failed is logged, and the next
+ * boot's pass over a registered seed writes a missing harness row.
+ */
+export async function settleSeededHarnessAgent(
+  seed: SeededHarnessAgent,
+  workspace: string,
+  log: SeedLogger,
+): Promise<void> {
+  const name = seededHarnessAgentName(seed);
+  try {
+    const { written } = await seedHarnessHome({ home: workspace, instructions: defaultHarnessInstructions(name) });
+    if (written.length > 0) {
+      log.info(`agent-harness: seeded ${seed.agentId}'s home with ${written.join(", ")}`);
+    }
+  } catch (error) {
+    log.warn(`agent-harness: ${seed.agentId}'s home could not be seeded: ${formatErrorMessage(error)}`);
+  }
+  const ownRow = readOwnProfileRow(seed.agentId, log);
+  const alreadyHarness = ownRow?.provenance === "chosen" && ownRow.profile === "harness";
+  const ownHarness = readOwnHarness(seed.agentId, log);
+  const { notes } = await settleNewAgentRecord(seed.agentId, {
+    keepsStoredRecord: true,
+    ...(alreadyHarness ? {} : { chosen: { profile: "harness", toolOverride: harnessToolPlan().override } }),
+    ...(ownHarness ? {} : { harness: defaultAgentHarnessRow(seed.agentId, seed.harness) }),
+  });
+  for (const note of notes) {
+    log.warn(`agent-harness: ${seed.agentId}: ${note}`);
+  }
+}
+
+/**
+ * Every boot, for a seed that was already registered: a seeded agent whose
+ * harness row went missing gets its default one back, and an agent of the id
+ * that is no harness agent is named in the log.
+ */
+export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLogger): Promise<void> {
+  const ownRow = readOwnProfileRow(seed.agentId, log);
+  if (ownRow === null) {
+    return;
+  }
+  if (!(ownRow?.provenance === "chosen" && ownRow.profile === "harness")) {
+    log.info(
+      `agent-harness: evt=seeded-harness-id-taken agent=${seed.agentId}: registered as an ordinary agent, so it is not made a harness agent`,
+    );
+    return;
+  }
+  if (readOwnHarness(seed.agentId, log)) {
+    return;
+  }
+  try {
+    await setAgentHarness(defaultAgentHarnessRow(seed.agentId, seed.harness));
+    log.info(`agent-harness: restored ${seed.agentId}'s missing harness row (${seed.harness})`);
+  } catch (error) {
+    log.warn(`agent-harness: ${seed.agentId}'s harness row could not be restored: ${formatErrorMessage(error)}`);
+  }
+}
+
+/** Its profile row, undefined when it has none, or null when the read failed (logged). */
+function readOwnProfileRow(agentId: string, log: SeedLogger): ReturnType<typeof readAgentProfileRow> | null {
+  try {
+    return readAgentProfileRow(agentId);
+  } catch (error) {
+    log.warn(`agent-harness: ${agentId}'s profile row could not be read: ${formatErrorMessage(error)}`);
+    return null;
+  }
+}
+
+function readOwnHarness(agentId: string, log: SeedLogger): ReturnType<typeof getAgentHarness> {
+  try {
+    return getAgentHarness(agentId);
+  } catch (error) {
+    log.warn(`agent-harness: ${agentId}'s harness row could not be read: ${formatErrorMessage(error)}`);
+    return undefined;
+  }
+}

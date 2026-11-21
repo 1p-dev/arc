@@ -38,6 +38,7 @@ import fs from "node:fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { removeAgentHarness } from "../agent-harness/store.js";
 import { deleteAgentProfileRow } from "../agent-profiles/store.js";
 import { updatePluginStateFile } from "./plugin-state-file.js";
 import { adoptPluginStateSections, AGENT_KEYED_SECTIONS, forgetAgentsInPluginState } from "./plugin-state-sections.js";
@@ -62,6 +63,8 @@ export const STORED_PLACES = [
   "legacy_context_defaults",
   /** Its row of agent_profiles (1p.db). */
   "profile_row",
+  /** Its row of agent_harness (1p.db), when it is a harness agent. */
+  "harness_row",
   /** Its memberships of teams (1p.db). */
   "team_memberships",
   /** Its tool override, owner, title, preload list and usage count (plugin-state.json). */
@@ -151,6 +154,10 @@ export async function removeAgentRecord(
   // agent of this id is, and it is not in the store that may be missing.
   await attempt("profile_row", () => {
     deleteAgentProfileRow(agentId);
+  });
+  // A new agent of the id is no harness agent until it is made one.
+  await attempt("harness_row", () => {
+    removeAgentHarness(agentId);
   });
   // A new agent of the id must not join its predecessor's teams, and a member
   // that reported to it reports to nobody rather than to a stranger. Through

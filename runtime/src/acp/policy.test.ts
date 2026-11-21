@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { closePlayerOneDb } from "../player-one-db/database.js";
 import {
+  acpPolicyHarnessOf,
   isAcpAgentAllowedByPolicy,
   isAcpDispatchEnabledByPolicy,
   isAcpEnabledByPolicy,
@@ -56,5 +59,35 @@ describe("acp policy", () => {
     expect(isAcpAgentAllowedByPolicy(cfg, "gemini")).toBe(false);
     expect(resolveAcpAgentPolicyError(cfg, "gemini")?.code).toBe("ACP_SESSION_INIT_FAILED");
     expect(resolveAcpAgentPolicyError(cfg, "codex")).toBeNull();
+  });
+});
+
+// Round contract 3: the list holds harness names, and a harness agent is
+// checked by the harness it runs on, never by its own id.
+describe("acp.allowedAgents for harness agents", () => {
+  afterEach(() => {
+    closePlayerOneDb();
+  });
+
+  it("allows a harness agent exactly when its harness is allowed", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("robin", "claude"));
+    await setAgentHarness(defaultAgentHarnessRow("quill", "codex"));
+    const cfg = { acp: { allowedAgents: ["claude"] } } satisfies PlayerOneConfig;
+    expect(isAcpAgentAllowedByPolicy(cfg, "robin")).toBe(true);
+    expect(isAcpAgentAllowedByPolicy(cfg, "quill")).toBe(false);
+    expect(resolveAcpAgentPolicyError(cfg, "quill")?.message).toContain('"codex"');
+  });
+
+  it("does not allow a harness agent by naming its id in the list", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("quill", "codex"));
+    const cfg = { acp: { allowedAgents: ["quill"] } } satisfies PlayerOneConfig;
+    expect(isAcpAgentAllowedByPolicy(cfg, "quill")).toBe(false);
+  });
+
+  it("reads a harness's own name as that harness, whatever agent row its id has", async () => {
+    // A row under a harness's own name names another harness: the name still means its own.
+    await setAgentHarness(defaultAgentHarnessRow("kimi", "claude"));
+    expect(acpPolicyHarnessOf("Kimi")).toBe("kimi");
+    expect(acpPolicyHarnessOf("robin-without-a-row")).toBe("robin-without-a-row");
   });
 });

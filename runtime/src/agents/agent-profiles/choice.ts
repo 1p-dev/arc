@@ -46,7 +46,8 @@ const TOOL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
 
 /** What the creator chose, for an agent outside a jail. A sandboxed agent keeps today's rules and has none. */
 export type CreationProfileChoice = {
-  profile: Exclude<CreatableProfileId, "public">;
+  /** `harness` comes only with a harness block (`agent-harness/`), never as a named profile. */
+  profile: Exclude<CreatableProfileId, "public"> | "harness";
   /** Tool names to take away, in the policy's spelling. */
   deny: string[];
 };
@@ -71,6 +72,12 @@ function parseProfileId(raw: unknown): { ok: true; profile: CreatableProfileId }
   }
   if (isCreatableProfileId(raw)) {
     return { ok: true, profile: raw };
+  }
+  if (raw === "harness") {
+    return refuse(
+      "profile_comes_with_harness",
+      "An agent that runs on a coding harness is made with the harness block, which gives it the harness profile; it is not named as a profile.",
+    );
   }
   if (OPERATOR_CREATED_PROFILE_IDS.includes(raw)) {
     return refuse(

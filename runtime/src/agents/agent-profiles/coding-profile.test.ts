@@ -174,8 +174,8 @@ describe("the coding profile, as declared", () => {
     expect(coding.promptConfig).toBe("active");
   });
 
-  it("is the one exact profile, and no agent's id reaches its lists", () => {
-    expect(AGENT_PROFILE_IDS.filter((id) => AGENT_PROFILES[id].exact)).toEqual(["coding"]);
+  it("is an exact profile, beside only the harness profile, and no agent's id reaches its lists", () => {
+    expect(AGENT_PROFILE_IDS.filter((id) => AGENT_PROFILES[id].exact)).toEqual(["coding", "harness"]);
     // An agent that happens to be called coding is an ordinary agent, and the
     // prefix every ordinary role shares is not cut down to the coding seven.
     expect(Object.keys(ROLE_FORCE_DEFAULTS)).not.toContain("coding");
