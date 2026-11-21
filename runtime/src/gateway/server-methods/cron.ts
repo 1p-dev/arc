@@ -1,7 +1,7 @@
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { jobTargetRefusal, makerStampAfterEdit, patchReshapesJob } from "../../agents/harness-permissions/index.js";
 import { loadConfig } from "../../config/config.js";
 import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
-import { makerStampAfterEdit, patchReshapesJob, sessionInputTargetRefusal } from "../../cron/maker-stamp.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
 import { readCronRunLogEntriesPage, readCronRunLogEntriesPageAll, resolveCronRunLogPath } from "../../cron/run-log.js";
 import { applyJobPatch, CronJobParamError } from "../../cron/service/jobs.js";
@@ -320,7 +320,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       return;
     }
     // The session that made it is the runtime's own tools' to state, from the
-    // session calling them (`cron/maker-stamp.ts`); no other connection may name one.
+    // session calling them (`agents/harness-permissions/job-maker.ts`); no other connection may name one.
     if (jobCreate.makerSessionKey !== undefined && !clientMayVouchForCronCreatedBy(client)) {
       respond(
         false,
@@ -355,8 +355,8 @@ export const cronHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    // A timer's callback goes only into the chat that sets it (the review of lane G, H1).
-    const addTargetRefusal = sessionInputTargetRefusal({
+    // A job is bound only to the chat that makes it, a timer's callback included (the review of lane G, H1 and N1).
+    const addTargetRefusal = jobTargetRefusal({
       job: jobCreate,
       operatorCaller: isOperatorCaller(client),
       makerSessionKey: jobCreate.makerSessionKey,
@@ -503,8 +503,9 @@ export const cronHandlers: GatewayRequestHandlers = {
       }
     }
     // Who reshaped it: the session the runtime's own tool names, never any other connection's word
-    // (`cron/maker-stamp.ts`). An edit that reshapes the job is checked as the job it makes: a timer stays aimed at
-    // the chat of whoever now made it, and a job that changes kind takes no origin but the operator's own edit's.
+    // (`agents/harness-permissions/job-maker.ts`). An edit that reshapes the job is checked as the job it makes: it
+    // stays bound only to the chat of whoever now made it, and a job that changes kind takes no origin but the
+    // operator's own edit's. An edit that reshapes nothing keeps the maker (the review of lane G, N4, accepted).
     const operatorCaller = isOperatorCaller(client);
     if (p.makerSessionKey !== undefined && !clientMayVouchForCronCreatedBy(client)) {
       respond(
@@ -528,7 +529,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       }
       const merged = current ? mergeJobPatchForPreflight(current, patch) : undefined;
       const targetRefusal = merged
-        ? sessionInputTargetRefusal({ job: merged, operatorCaller, makerSessionKey: merged.makerSessionKey })
+        ? jobTargetRefusal({ job: merged, operatorCaller, makerSessionKey: merged.makerSessionKey })
         : undefined;
       if (targetRefusal) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, targetRefusal));

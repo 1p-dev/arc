@@ -80,7 +80,7 @@ describe("applyJobPatch", () => {
     expect(operators.payload).toMatchObject({ kind: "systemEvent", origin: "operator" });
   });
 
-  it("sets and clears the maker stamp only as the patch states it (`cron/maker-stamp.ts`)", () => {
+  it("sets and clears the maker stamp only as the patch states it (`agents/harness-permissions/job-maker.ts`)", () => {
     const job = createIsolatedAgentTurnJob("job-maker", undefined, { makerSessionKey: "agent:main:main" });
     applyJobPatch(job, { name: "renamed" });
     expect(job.makerSessionKey).toBe("agent:main:main");
