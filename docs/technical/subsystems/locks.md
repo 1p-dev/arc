@@ -33,7 +33,7 @@ A unique index allows one live claim per session on a resource, so a session tha
 - `decide.ts`, the pool's rules as pure functions over one resource's held and waiting rows.
 - `store.ts`, the table. Every change is `changeResource(resource, decide)`: it reads the resource's rows under `BEGIN IMMEDIATE` inside the 1p.db write slot (`runPlayerOneDbWrite`), hands them to the pure decision and writes what it returns, so two claims at once cannot each pass a check the other breaks.
 - `service.ts`, the operations every caller uses: `claimLock`, `releaseLock`, `breakLock` and `lockStatus`.
-- `sweeper.ts`, the time-outs and the wakes; `notice.ts`, the text of each wake; `board.ts`, the holders-and-queue view the tool and the gateway answer with; `service-state.ts`, the clock, the delivery and the ids, so tests hand in their own; `claim-ended.ts`, the listeners told when a claim ends.
+- `sweeper.ts`, the time-outs and the wakes; `notice.ts`, the text of each wake; `board.ts`, the holders-and-queue view the tool and the gateway answer with; `service-state.ts`, the clock, the delivery and the ids, so tests hand in their own.
 
 ## The rules
 
@@ -97,11 +97,7 @@ A malformed resource or reason is an `INVALID_REQUEST` frame. There is no page f
 
 ## When a claim ends
 
-`changeResource` hands every row its change ended to `emitLockClaimsEnded` once the transaction has committed, whatever ended it. A module that must know registers with `onLockClaimEnded`; a listener runs after the commit and outside the write slot, so it cannot hold up or undo the change, and one that throws is logged (`evt=lock-claim-ended-listener-failed`) and never fails the lock call. The listener set is a global singleton, so a second copy of the module in a bundle shares it. The one listener today is the seat keys' (`runtime/src/seat-keys/boot.ts`), which ends a seat's key the moment its claim ends ([Seat keys](../runtime/auth.md#seat-keys)).
-
-A halt (`runtime/src/agents/session-branch-halt.ts`) takes each halted session out of every queue it waits in, as its own release of a wait does: no notice to it, and the queue behind it is served (`leaveLockQueues`). A queued claim counts as pending work, so an idle session waiting on a lock is halted rather than left: on roll 52 a harness that queued and ended its turn was killed between turns, the kill found nothing pending, and the grant started it again. Its held claims stay until released or timed out.
-
-A chat moved to the Trash gives up all its locks (`runtime/src/trash/chat-trash-locks.ts`, after `trash.move` commits): the moved chats first leave every queue they wait in, then release what they hold, as their own releases would, so the queue behind is served and no chat moved to the Trash with them is granted a lock and woken. On roll 55 a trashed harness held its lock to its time-out, and the time-out's notice then tried three times to run a turn in the trashed chat. A restore gives nothing back. A position's last holder gives up its locks the same way when a replacement takes the position over (`releaseLocksOfSessions` in `locks/service.ts`, the one implementation both use; `runtime/src/agents/team-chat/position-takeover.ts`), since the replacement cannot know how far the work under them got, and the start's result names them. The `lock` tool's board marks the caller's own claims `yours: true`, since a coding harness does not know its own session key.
+A claim's end tells no module outside the pool. There was a claim-ended hook (`claim-ended.ts`, `onLockClaimEnded`, fired by `changeResource` after its commit) whose one listener ended a machine seat's key the moment its claim ended; it went with machine seat keys (lane G of the harness agents round, 21 November 2026, [Machines](machines.md#a-harness-on-another-machine)).
 
 ## Machine seats
 

@@ -46,7 +46,7 @@ After the key is accepted, a request carrying any header beginning `x-player-one
 
 Key creation and revocation are on Admin > API keys (`/admin/api-keys`), under Security, and are deliberately operator-only: no agent tool issues or revokes an ordinary key, so the assistant can take you to the page (`page.navigate`) but cannot make one for you. The lifecycle, the scopes and how the three kinds of caller differ are on [Auth, devices and API keys](../runtime/auth.md).
 
-The one exception is a seat key. Once the operator turns on **Let agents make seat keys** on that page (`gateway.apiKeys.seatKeys`, off until then), an agent holding a seat on a machine can have a `completions` key made for that seat alone, so a coding harness there calls this endpoint with no sign-in of its own. It authenticates exactly as above, and it is refused on every request once its seat is no longer held, its holder is halted, the switch is off, or a day has passed since it was made. [Auth, devices and API keys](../runtime/auth.md#seat-keys) has the rules.
+The one key Arc makes itself is a harness session's seat key: a coding harness Arc runs gets a `completions` key of its own for its session, made by the gateway, which authenticates exactly as above, lasts the session and is not listed on that page. No agent can have a key made: the machine seat keys an older build let agents make for a seat on a machine are gone, and one still stored is refused. [Auth, devices and API keys](../runtime/auth.md#seat-keys) has the rules.
 
 ## The model list
 
@@ -310,7 +310,7 @@ The credential is chosen the way a chat turn's is, because it is chosen by the s
 
 A limit met on an account by a model call rests it: a usage-limit refusal that names its window marks the account cooling until the stated reset, with the runtime's own cooldown (`usageStats[profileId].usageCooldownUntil`, the mark chat failover writes). How a provider words that refusal is the provider plugin's own reading (`readAccountLimit`; Anthropic's reads the `anthropic-ratelimit-unified-*` headers on a subscription's 429, in `extensions/anthropic/account-limit.ts`), so the endpoint knows no provider's wire. A limit on one model's window (a weekly Opus window) rests nothing, since the account serves the others. The next request, from any caller, skips a resting account instead of paying a 429 on it first. A genuine rate limit with no window counts toward the runtime's burst rule only when a coding harness met it; a refused token count rests nothing.
 
-A coding harness is the caller that gets more, by its key. A harness's per-session key (a seat key, and the key a local harness session is issued) names its session, and the session names its harness, place and project, resolved per request (`gateway/harness-pool/caller.ts`); nothing the harness sends is read. The harness's pool is its own list of accounts (`gateway/harness-pool/list.ts`), with the runtime's own cooldown: the plan accounts of its family by themselves, anything else only once added on Admin, Harnesses or with the `harness_pools` tool, a key that bills only with the operator's yes, in the list's order, a cooling account after the rest. The endpoint offers a harness's key no account outside that list, the environment's included. A seat's key that is not a harness session's has the accounts routing offers for chat, in the operator's order. Within it:
+A coding harness is the caller that gets more, by its key. A harness's per-session key (its session's seat key) names its session, and the session names its harness, place and project, resolved per request (`gateway/harness-pool/caller.ts`); nothing the harness sends is read. The harness's pool is its own list of accounts (`gateway/harness-pool/list.ts`), with the runtime's own cooldown: the plan accounts of its family by themselves, anything else only once added on Admin, Harnesses or with the `harness_pools` tool, a key that bills only with the operator's yes, in the list's order, a cooling account after the rest. The endpoint offers a harness's key no account outside that list, the environment's included. Within it:
 
 - a key keeps the account it is on while that account is usable, so one session stays on one account (and its prompt cache) until a limit;
 - at a limit the option on the routing rule for scope `harness:<name>` decides: `fallover` (the default) walks on to the next account, `wait` stays on the account and answers the limit with that account's reset;
@@ -428,7 +428,7 @@ Every call through the endpoint writes one row to the usage store, whatever its 
 | Recorded | Detail |
 |---|---|
 | Timestamp, model, duration | Duration is measured from the start of handling to the reply |
-| Source and subject | `proxy-call`, against the id of the key that authorised it. For a seat key, that id's row in `seat_keys` names the claim, session, agent, team and task it was made for |
+| Source and subject | `proxy-call`, against the id of the key that authorised it. For a seat key, that id's row in `seat_keys` names the seat (`harness:<name>` for a harness session's key), session, agent, division and task |
 | Outcome | `ok`, `error` or `aborted` |
 | Streaming | Whether the caller asked for a stream |
 | Tokens | Input, output, cache read and cache write, kept separately |
