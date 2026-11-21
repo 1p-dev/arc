@@ -271,7 +271,7 @@ describe("Arc's MCP for Kimi Code", () => {
     const opened = logged("session/new");
     expect(opened).toHaveLength(2);
     for (const [index, key] of (["a", "b"] as const).entries()) {
-      const entry = opened[index] as Logged;
+      const entry = opened[index];
       const servers = entry.params.mcpServers as Array<{
         name: string;
         command: string;
@@ -283,10 +283,10 @@ describe("Arc's MCP for Kimi Code", () => {
       expect(servers[0]?.env).toEqual([]);
       expect(servers[0]?.args.at(-1)).toBe(MCP_URL);
       // The socket answers this session's own credential and its own catalogue, and nothing of the other's.
-      const answer = await readSocket(servers[0]?.args[1] as string);
+      const answer = await readSocket(servers[0]?.args[1] ?? "");
       const [first, second] = answer.split("\n");
       expect(first).toBe(credentials[key]);
-      expect(JSON.parse(second as string).tools).toEqual([{ name: `tools-of-${credentials[key].slice(-6)}` }]);
+      expect(JSON.parse(second).tools).toEqual([{ name: `tools-of-${credentials[key].slice(-6)}` }]);
       expect(answer).not.toContain(credentials[key === "a" ? "b" : "a"]);
       expect(procText(entry.pid, "environ")).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/u);
       expect(procText(entry.pid, "cmdline")).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/u);
@@ -329,7 +329,7 @@ describe("OpenCode's own loopback server", () => {
     expect(passwords.every((password) => password.length >= 32)).toBe(true);
     expect(new Set(passwords).size).toBe(2);
     for (const [index, entry] of opened.entries()) {
-      const password = passwords[index] as string; // secret-scan-ok: read from the test process
+      const password = passwords[index]; // secret-scan-ok: read from the test process
       expect(procText(entry.pid, "cmdline")).not.toContain(password);
       expect(JSON.stringify(logged())).not.toContain(password);
       expect(records.join("\n")).not.toContain(password);
