@@ -486,6 +486,25 @@ describe("runReplyAgent deferred webchat steering", () => {
       clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
     }
   }, 15_000);
+
+  it("never lets an Arc app's message steer a run in flight, which may be the owner's", async () => {
+    const handle = createActiveHandle({ provider: "webchat", accountId: "primary", to: "webchat:main" });
+    setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    runQueuedFollowupImmediately();
+    // The run a person's message steers, from an app: queued behind it as a turn of its own, never steered in.
+    const fromApp = createDeferredRun({ SenderIsApp: true });
+    try {
+      await fromApp.run();
+      expect(fromApp.onAccepted).not.toHaveBeenCalled();
+      expect(__testingPendingSteers.size()).toBe(0);
+      expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+      // The follow-up is the app's own run, never lent the owner's authority.
+      const queued = vi.mocked(enqueueFollowupRun).mock.calls[0]?.[1] as FollowupRun | undefined;
+      expect(queued?.run.senderIsOwner).not.toBe(true);
+    } finally {
+      clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    }
+  }, 15_000);
 });
 
 describe("runReplyAgent authProfileId fallback scoping", () => {

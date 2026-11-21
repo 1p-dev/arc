@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   transcriptPath: "",
   storePath: "",
   contexts: [] as MsgContext[],
+  replyOptions: [] as Array<Record<string, unknown> | undefined>,
 }));
 
 vi.mock("../../chat-catalog/store.js", async (importOriginal) => ({
@@ -44,6 +45,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
   dispatchInboundMessage: vi.fn(
     async (params: {
       ctx: MsgContext;
+      replyOptions?: Record<string, unknown>;
       dispatcher: {
         sendFinalReply: (p: { text: string }) => boolean;
         markComplete: () => void;
@@ -51,6 +53,7 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
       };
     }) => {
       state.contexts.push(params.ctx);
+      state.replyOptions.push(params.replyOptions);
       params.dispatcher.sendFinalReply({ text: "ok" });
       params.dispatcher.markComplete();
       await params.dispatcher.waitForIdle();
@@ -134,6 +137,7 @@ describe("chat.send from an Arc app's connection", () => {
 
   beforeEach(() => {
     state.contexts.length = 0;
+    state.replyOptions.length = 0;
     setPlayerOneDbPathForTests(":memory:");
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-chat-app-sender-"));
     state.transcriptPath = path.join(dir, "session.jsonl");
@@ -158,6 +162,9 @@ describe("chat.send from an Arc app's connection", () => {
     const auth = resolveCommandAuthorization({ ctx, cfg: WILDCARD_OWNERS, commandAuthorized: true });
     expect(auth.senderIsOwner).toBe(false);
     expect(auth.isAuthorizedSender).toBe(false);
+    // Nor does it join a running turn, which may be the owner's: no steer hooks, so it waits as a follow-up turn on
+    // this context, which the runner never steers either (`SenderIsApp`, agent-runner.misc.runreplyagent.test.ts).
+    expect(state.replyOptions.at(-1)?.midTurnSteer).toBeUndefined();
   });
 
   it("is the control: the person's own page, on the same chat and the same owner list, is the owner", async () => {
@@ -165,6 +172,7 @@ describe("chat.send from an Arc app's connection", () => {
     expect(ctx.SenderIsApp).toBeUndefined();
     expect(ctx.SessionOwnerAuthority).toBe(true);
     expect(ctx.CommandAuthorized).toBe(true);
+    expect(state.replyOptions.at(-1)?.midTurnSteer).toBeDefined();
     expect(resolveCommandAuthorization({ ctx, cfg: WILDCARD_OWNERS, commandAuthorized: true }).senderIsOwner).toBe(
       true,
     );

@@ -276,9 +276,15 @@ export async function runReplyAgent(params: {
   // persist and the run's own image handling still run.
   //
   // A message from a sender the ingress could not verify never steers a run
-  // in flight: the run may be acting with the owner's authority.
+  // in flight: the run may be acting with the owner's authority. Nor does an
+  // Arc app's (`SenderIsApp`): it acts as the person, never inside their turn,
+  // so it waits as a follow-up turn of its own, on its own non-owner context.
   const steerEligible =
-    shouldSteer && isStreaming && !opts?.images?.length && sessionCtx.SenderIdentityUnverified !== true;
+    shouldSteer &&
+    isStreaming &&
+    !opts?.images?.length &&
+    sessionCtx.SenderIdentityUnverified !== true &&
+    sessionCtx.SenderIsApp !== true;
   if (steerEligible) {
     // Pure steer consumes the message mid-run; steer-backlog also enqueues a
     // followup below, so drain/lost tracking (which would double-requeue)
