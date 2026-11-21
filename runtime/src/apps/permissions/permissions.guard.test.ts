@@ -54,7 +54,7 @@ const APP_CHECK = /\binternal\??\.app\b|\bisAppClient\(|\bappConnectionOf\(|\bfr
 /** The `runtime/src`-relative paths `index.ts`'s header names. */
 function listedDoors(): Set<string> {
   const header = fs.readFileSync(INDEX, "utf8").split("*/")[0] ?? "";
-  return new Set([...header.matchAll(/`([a-z0-9-]+(?:\/[a-z0-9.-]+)+\.ts)`/g)].map((match) => match[1] as string));
+  return new Set([...header.matchAll(/`([a-z0-9-]+(?:\/[a-z0-9.-]+)+\.ts)`/g)].map((match) => match[1]));
 }
 
 describe("apps/permissions is one entry with private parts", () => {
@@ -62,7 +62,7 @@ describe("apps/permissions is one entry with private parts", () => {
     const offenders: string[] = [];
     for (const file of outside) {
       for (const match of fs.readFileSync(file, "utf8").matchAll(SPECIFIER)) {
-        const specifier = match[1] as string;
+        const specifier = match[1];
         if (!specifier.startsWith(".")) {
           continue;
         }
