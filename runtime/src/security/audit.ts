@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import path from "node:path";
 import { resolveSandboxConfigForAgent } from "../agents/sandbox.js";
+import { normalizeToolName } from "../agents/tool-policy-shared.js";
 import { redactCdpUrl } from "../browser/cdp.helpers.js";
 import { resolveBrowserConfig, resolveProfile } from "../browser/config.js";
 import { resolveBrowserControlAuth } from "../browser/control-auth.js";
@@ -429,9 +430,11 @@ function collectGatewayConfigFindings(
   // If operators opt-in to re-enabling these tools over HTTP, warn loudly so the choice is explicit.
   const gatewayToolsAllowRaw = Array.isArray(cfg.gateway?.tools?.allow) ? cfg.gateway?.tools?.allow : [];
   const gatewayToolsAllow = new Set(
-    gatewayToolsAllowRaw.map((v) => (typeof v === "string" ? v.trim().toLowerCase() : "")).filter(Boolean),
+    gatewayToolsAllowRaw.map((v) => (typeof v === "string" && v.trim() ? normalizeToolName(v) : "")).filter(Boolean),
   );
-  const reenabledOverHttp = DEFAULT_GATEWAY_HTTP_TOOL_DENY.filter((name) => gatewayToolsAllow.has(name));
+  const reenabledOverHttp = DEFAULT_GATEWAY_HTTP_TOOL_DENY.filter((name) =>
+    gatewayToolsAllow.has(normalizeToolName(name)),
+  );
   if (reenabledOverHttp.length > 0) {
     const extraRisk = bind !== "loopback" || tailscaleMode === "funnel";
     findings.push({

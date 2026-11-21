@@ -139,14 +139,15 @@ describe("deny-list consumers", () => {
     // disagreed about what it said: enforcement compared exact strings while
     // the audit lowercased and trimmed first, so an entry of "Cron" made the
     // audit report a re-enabled dangerous tool that enforcement was still
-    // denying. Enforcement now normalises too (and the same fix made a
-    // mixed-case DENY entry actually deny, which is the half that cost
-    // something). They must keep moving together.
+    // denying. Both now read every name through the policy's one normaliser,
+    // `normalizeToolName` (trim, lower case, `oc_` dropped, renames folded),
+    // which is also what made `oc_sessions_spawn` meet its deny entry (#158).
+    // They must keep moving together.
     const enforcement = readSource("gateway/tools-invoke-http.ts");
     const audit = readSource("security/audit.ts");
     expect({
-      enforcementNormalises: /toLowerCase/.test(enforcement),
-      auditNormalises: /toLowerCase/.test(audit),
+      enforcementNormalises: /normalizeToolName\(/.test(enforcement),
+      auditNormalises: /normalizeToolName\(/.test(audit),
     }).toEqual({ enforcementNormalises: true, auditNormalises: true });
   });
 });
