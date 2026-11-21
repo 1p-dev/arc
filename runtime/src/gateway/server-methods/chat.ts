@@ -2047,67 +2047,64 @@ export const chatHandlers: GatewayRequestHandlers = {
           runId: clientRunId,
           abortSignal: abortController.signal,
           images: parsedImages.length > 0 ? parsedImages : undefined,
-          // An Arc app's text never joins a running turn, which may be the owner's: without the steer hooks, and with
-          // the runner's own rule (`SenderIsApp`), it waits as a follow-up turn of its own on the app's context.
-          ...(fromApp
-            ? {}
-            : {
-                midTurnSteer: {
-                  sessionKey,
-                  origin: {
-                    provider: originatingChannel,
-                    accountId,
-                    to: originatingTo,
-                    threadId: messageThreadId,
-                  },
-                  onAccepted: () => {
-                    steerAccepted = true;
-                    // The message joined the running turn and starts no run: its entry mark is not the next run's.
-                    dropGatewayEntry(sessionKey);
-                    traceChat("chat.steer.accepted", {
-                      sessionKey,
-                      requestedSessionKey: rawSessionKey,
-                      clientId: clientRunId,
-                      runId: clientRunId,
-                    });
-                  },
-                  onRejected: (reason) => {
-                    traceChat("chat.steer.rejected", {
-                      sessionKey,
-                      requestedSessionKey: rawSessionKey,
-                      clientId: clientRunId,
-                      runId: clientRunId,
-                      reason,
-                      fallback: "followup",
-                    });
-                    broadcastSteerState("queued", reason);
-                  },
-                  // Pi owns the single transcript record at the drain seam. Its
-                  // custom_message carries model-only content plus a clean displayText
-                  // projection, so no second SessionManager writes into the live chain.
-                  onDrained: broadcastSteered,
-                  // Run ended before the seam. "ended" (natural end): the message was
-                  // requeued as a followup turn; its durable row acknowledges delivery.
-                  // "aborted" (user Stop): the message was NOT requeued -- tell the
-                  // client to revert the row to queued and pause, so the user can
-                  // resume it deliberately.
-                  onLost: (reason) => {
-                    if (reason === "aborted") {
-                      dropPress();
-                    }
-                    const state = reason === "aborted" ? "paused" : "steered";
-                    traceChat("chat.steer.lost", {
-                      sessionKey,
-                      requestedSessionKey: rawSessionKey,
-                      clientId: clientRunId,
-                      runId: clientRunId,
-                      reason,
-                      state,
-                    });
-                    broadcastSteerState(state);
-                  },
-                },
-              }),
+          // An Arc app gets the hooks too: they keep this dispatch open until a queued follow-up finishes, so the
+          // message is written once and Remove still reaches it. What stops an app's text joining a running turn,
+          // which may be the owner's, is the runner's rule (`SenderIsApp`, agent-runner.ts), not their absence.
+          midTurnSteer: {
+            sessionKey,
+            origin: {
+              provider: originatingChannel,
+              accountId,
+              to: originatingTo,
+              threadId: messageThreadId,
+            },
+            onAccepted: () => {
+              steerAccepted = true;
+              // The message joined the running turn and starts no run: its entry mark is not the next run's.
+              dropGatewayEntry(sessionKey);
+              traceChat("chat.steer.accepted", {
+                sessionKey,
+                requestedSessionKey: rawSessionKey,
+                clientId: clientRunId,
+                runId: clientRunId,
+              });
+            },
+            onRejected: (reason) => {
+              traceChat("chat.steer.rejected", {
+                sessionKey,
+                requestedSessionKey: rawSessionKey,
+                clientId: clientRunId,
+                runId: clientRunId,
+                reason,
+                fallback: "followup",
+              });
+              broadcastSteerState("queued", reason);
+            },
+            // Pi owns the single transcript record at the drain seam. Its
+            // custom_message carries model-only content plus a clean displayText
+            // projection, so no second SessionManager writes into the live chain.
+            onDrained: broadcastSteered,
+            // Run ended before the seam. "ended" (natural end): the message was
+            // requeued as a followup turn; its durable row acknowledges delivery.
+            // "aborted" (user Stop): the message was NOT requeued -- tell the
+            // client to revert the row to queued and pause, so the user can
+            // resume it deliberately.
+            onLost: (reason) => {
+              if (reason === "aborted") {
+                dropPress();
+              }
+              const state = reason === "aborted" ? "paused" : "steered";
+              traceChat("chat.steer.lost", {
+                sessionKey,
+                requestedSessionKey: rawSessionKey,
+                clientId: clientRunId,
+                runId: clientRunId,
+                reason,
+                state,
+              });
+              broadcastSteerState(state);
+            },
+          },
           onAgentRunStart: (runId) => {
             agentRunStarted = true;
             const connId = typeof client?.connId === "string" ? client.connId : undefined;

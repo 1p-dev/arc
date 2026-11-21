@@ -487,17 +487,26 @@ describe("runReplyAgent deferred webchat steering", () => {
     }
   }, 15_000);
 
-  it("never lets an Arc app's message steer a run in flight, which may be the owner's", async () => {
+  it("never lets an Arc app's message steer a run in flight, and writes it once, through chat.send's own dispatch", async () => {
     const handle = createActiveHandle({ provider: "webchat", accountId: "primary", to: "webchat:main" });
     setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
     runQueuedFollowupImmediately();
-    // The run a person's message steers, from an app: queued behind it as a turn of its own, never steered in.
+    // The run a person's message steers, from an app with chat.send's steer hooks: queued behind it as a turn of its
+    // own, never steered in.
     const fromApp = createDeferredRun({ SenderIsApp: true });
     try {
       await fromApp.run();
+      expect(handle.steerCustom).not.toHaveBeenCalled();
       expect(fromApp.onAccepted).not.toHaveBeenCalled();
       expect(__testingPendingSteers.size()).toBe(0);
       expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+      // One user row: the hooks keep chat.send's dispatch open as a deferred follow-up whose run starts chat.send's
+      // own run id, so chat.send never writes a sibling copy (it does when no run starts) and the follow-up's run
+      // writes the message once. Remove still reaches the queued message by that run id.
+      expect(vi.mocked(enqueueFollowupRun).mock.calls[0]?.[5]).toBe(true);
+      expect(fromApp.onAgentRunStart).toHaveBeenCalledWith("client-run-deferred");
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledTimes(1);
+      expect(runEmbeddedPiAgentMock).toHaveBeenCalledWith(expect.objectContaining({ runId: "client-run-deferred" }));
       // The follow-up is the app's own run, never lent the owner's authority.
       const queued = vi.mocked(enqueueFollowupRun).mock.calls[0]?.[1] as FollowupRun | undefined;
       expect(queued?.run.senderIsOwner).not.toBe(true);

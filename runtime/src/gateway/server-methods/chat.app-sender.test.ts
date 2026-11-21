@@ -162,9 +162,9 @@ describe("chat.send from an Arc app's connection", () => {
     const auth = resolveCommandAuthorization({ ctx, cfg: WILDCARD_OWNERS, commandAuthorized: true });
     expect(auth.senderIsOwner).toBe(false);
     expect(auth.isAuthorizedSender).toBe(false);
-    // Nor does it join a running turn, which may be the owner's: no steer hooks, so it waits as a follow-up turn on
-    // this context, which the runner never steers either (`SenderIsApp`, agent-runner.misc.runreplyagent.test.ts).
-    expect(state.replyOptions.at(-1)?.midTurnSteer).toBeUndefined();
+    // It keeps the steer hooks, which hold this dispatch open through a queued follow-up (one user row, Remove still
+    // works); the runner never steers an app's text (`SenderIsApp`, agent-runner.misc.runreplyagent.test.ts).
+    expect(state.replyOptions.at(-1)?.midTurnSteer).toBeDefined();
   });
 
   it("is the control: the person's own page, on the same chat and the same owner list, is the owner", async () => {
