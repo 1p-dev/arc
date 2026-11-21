@@ -36,6 +36,7 @@ One flat list, two levels deep at most. This is the work you do with the platfor
 | **Memories** | `/manage/memories` | Saved long-term memories, grouped by Memory Space. Each Space has a Fold tab at `/manage/memories/<slug>/fold` for health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls. |
 | **Files** | `/workspaces` | The menu row reads **Files**; the space it lists is still a workspace, and the page opens with a short note explaining that. List of all workspaces (default + agent + named). Create, delete, pin, connect cloud storage, and follow a Fold summary to the global Fold page. |
 | **Contacts** | `/manage/contacts` | Contacts directory. |
+| **Apps** | `/apps` | Every Arc app in one list: Open, and an On the menu switch for Arc's own apps. |
 
 ## The Admin menu
 

@@ -92,6 +92,7 @@ describe("sidebar presentation navigation", () => {
       "/manage/memories",
       "/workspaces",
       "/manage/contacts",
+      "/apps",
     ]);
   });
 

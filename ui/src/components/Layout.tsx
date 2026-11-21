@@ -82,6 +82,7 @@ const pageInfo: Record<string, { title: string; subtitle?: string }> = {
   "/manage/flows/providers": { title: "Flows", subtitle: "Flow management" },
   "/admin/alerts": { title: "Alerts", subtitle: "Reply channels and routing" },
   "/manage/contacts": { title: "Contacts", subtitle: "Lists, contacts, and how to reach them" },
+  "/apps": { title: "Apps", subtitle: "Small web apps from Arc and your projects" },
   "/manage/teams": { title: "Teams", subtitle: "Groups of agents, each with a role" },
   "/manage/active-agents/by-project": { title: "Active Agents", subtitle: "Live conversations by project" },
   "/admin/webhooks": { title: "Webhooks", subtitle: "Inbound HTTP endpoints across one-shot, flow triggers, and consumers" },

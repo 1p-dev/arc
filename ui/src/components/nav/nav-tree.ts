@@ -21,6 +21,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   LayoutDashboard,
+  LayoutGrid,
   MessageCircle,
   MessageSquare,
   Mic,
@@ -155,6 +156,7 @@ export const MAIN_NAV: NavNode[] = [
       { key: "memories", to: "/manage/memories", label: "Memories", icon: Brain },
       { key: "workspaces", to: "/workspaces", label: "Files", icon: HardDrive },
       { key: "contacts", to: "/manage/contacts", label: "Contacts", icon: Contact },
+      { key: "apps", to: "/apps", label: "Apps", icon: LayoutGrid },
     ],
   },
 ];

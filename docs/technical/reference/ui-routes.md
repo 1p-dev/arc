@@ -30,12 +30,13 @@ Generated from commit `28ac56937` by `scripts/docs/generate-ui-routes.py`, which
 
 ## Main menu routes
 
-13 rows. Sorted by route.
+14 rows. Sorted by route.
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
 | `/` | New chat | `concreteProject` | A fresh chat with the main assistant. |
 | `/agents` | Manage > Agents | none | The agent gallery, with a tab per tag. |
+| `/apps` | Manage > Apps | none | Every Arc app, one row each: Arc's own and those of the project on screen (every project's in All projects), with where each comes from, Open for Arc's own apps, an On the menu switch, and a note on a project's app that it needs approval before it can open. |
 | `/automations` | Dashboard > Active | none | Jobs, flows and scheduled tasks in one feed. |
 | `/cron` | Dashboard > Scheduled | none | Scheduled jobs and timers grouped by state, with each job's recent runs and the latest runs across jobs. |
 | `/dashboard` | Dashboard | none | Landing page: active work, recent agents and quick actions. |
@@ -163,7 +164,7 @@ The Admin menu, its compact rail with each section's quick menu, the Admin Overv
 | `/agents/:name/*` | An agent card in the gallery. | One agent. Tabs are `info` (the bare route, labelled with the agent's name), `workspace`, `skills`, `settings`, `projects` and `advanced`; Info, Skills, Settings and Advanced take a second segment: Info `role` (the bare tab), `instructions` or `strengths`; Skills `select` (the bare tab) or `import`; Settings `permissions` (the bare tab, except for the reserved Engram agent, whose Settings tab is Models alone), `models`, `voice` or `memory`; Advanced `tools` (the bare tab), `prompt` or `dangerous`. A deep link opens the tab and section it names; older links (`/advanced/permissions`, `/advanced/models`, `/advanced/voice`, `/advanced/memory`, `/skills/strengths`, `/info/agents`) are rewritten to their new place. |
 | `/agents/all` | **All agents** in the agent gallery's **...** menu. | `ALL-AGENTS.md`, the instructions loaded for every agent on the site. |
 | `/agents/tag/:tag` | A tag tab on the agent gallery. | The agent gallery filtered to one tag. |
-| `/apps/arc/:name` | Its own row in the main menu, after Manage, once the operator places the app as a Page. | One of Arc's own apps in a sandboxed frame under its title (`ui/src/pages/AppPage.tsx`). The page's query goes on to the app: `?chat=<sessionKey>` tells the live arc (`arc-live`) which arc to show. |
+| `/apps/arc/:name` | Open on a row of Manage > Apps, and its own row in the main menu, after Manage, once the operator places the app as a Page (the switch on that row). | One of Arc's own apps in a sandboxed frame under its title (`ui/src/pages/AppPage.tsx`). The page's query goes on to the app: `?chat=<sessionKey>` tells the live arc (`arc-live`) which arc to show. |
 | `/automations/:view` | A feed tab on the Active page. | One feed of the Active page: `overview`, `active`, `completed` or `failed`. |
 | `/chat/*` | The composer, the sidebar chat list, and any link an agent writes. | One chat. A single segment is an agent id and opens a blank chat with that agent, even when the selected project does not hold it; three or more segments starting with `agent` are a saved session. |
 | `/connect-device` | The Sidekick companion opens it in the default browser during sign-in, and the Sidekick browser extension in an ordinary tab of that browser. It renders outside the app shell, behind the normal login. | Sidekick's consent step: approve connecting the named computer or browser to this installation, then hand back a one-time code. The extension's return is this same page with the code in its query ("Sidekick is signing in") until the extension closes the tab; a session the instance no longer holds is signed in again on the page itself. |
