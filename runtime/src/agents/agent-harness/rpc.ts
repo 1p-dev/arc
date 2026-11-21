@@ -1,0 +1,80 @@
+/**
+ * The agent page's harness settings (round brief, milestone 4):
+ * `agent.harness.get`, what the page shows and may offer, and
+ * `agent.harness.set`, a change the operator makes there, through the one
+ * check the agent tool uses too (`update.ts`). Both are the operator's own
+ * calls: the page is the operator's.
+ */
+
+import { HARNESS_IDS } from "../../canon/harnesses/index.js";
+import { loadConfig } from "../../config/config.js";
+import { normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
+import { CREATABLE_HARNESSES } from "./creatable.js";
+import { harnessHasReadOnly } from "./creation.js";
+import { rosterHarnessOf } from "./execution-kind.js";
+import { getAgentHarness } from "./store.js";
+import { defaultHarnessUpdateDeps } from "./update-deps.js";
+import { mcpServerNeedsSecret, updateHarnessAgent } from "./update.js";
+
+type Respond = (ok: boolean, payload?: unknown) => void;
+type Host = {
+  registerGatewayMethod: (
+    name: string,
+    handler: (call: { params?: unknown; respond: Respond }) => Promise<void> | void,
+  ) => void;
+};
+
+function readAgentId(params: unknown): string {
+  const agentId = (params as { agentId?: unknown } | undefined)?.agentId;
+  return typeof agentId === "string" ? agentId.trim() : "";
+}
+
+/** What the page may offer for a harness agent's settings; `operatorOnly` marks a server an agent may not give. */
+export function harnessSettingChoices(): {
+  harnesses: string[];
+  readOnly: Record<string, boolean>;
+  mcpServers: Array<{ name: string; operatorOnly: boolean }>;
+} {
+  const servers = normalizeConfiguredMcpServers(loadConfig().mcp?.servers);
+  return {
+    harnesses: [...CREATABLE_HARNESSES],
+    readOnly: Object.fromEntries(HARNESS_IDS.map((id) => [id, harnessHasReadOnly(id)])),
+    mcpServers: Object.entries(servers)
+      .map(([name, server]) => ({ name, operatorOnly: mcpServerNeedsSecret(server) }))
+      .toSorted((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+export function registerHarnessAgentRpcs(api: Host): void {
+  // A harness agent's settings, and what its page may offer.
+  api.registerGatewayMethod("agent.harness.get", ({ params, respond }) => {
+    const agentId = readAgentId(params);
+    const row = agentId ? getAgentHarness(agentId) : undefined;
+    if (!row) {
+      respond(false, {
+        error: "not_a_harness_agent",
+        message: `${agentId || "That agent"} runs on no coding harness.`,
+      });
+      return;
+    }
+    respond(true, { agentId: row.agentId, harness: rosterHarnessOf(row), choices: harnessSettingChoices() });
+  });
+
+  // Change a harness agent's settings, by the check the agent tool uses too.
+  api.registerGatewayMethod("agent.harness.set", async ({ params, respond }) => {
+    const agentId = readAgentId(params);
+    if (!agentId) {
+      respond(false, { error: "invalid_params", message: "agentId is required." });
+      return;
+    }
+    const result = await updateHarnessAgent(
+      { agentId, patch: (params as { harness?: unknown }).harness, editor: { kind: "operator" } },
+      defaultHarnessUpdateDeps(),
+    );
+    if (!result.ok) {
+      respond(false, { error: result.error, message: result.message });
+      return;
+    }
+    respond(true, { agentId: result.agentId, harness: rosterHarnessOf(result.harness), changed: result.changed });
+  });
+}

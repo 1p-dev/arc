@@ -230,7 +230,13 @@ export async function startHarnessTeammate(
     record: recordHarnessKeyStart,
   };
   if (args.keys !== undefined) {
-    keys = await keyDeps.resolve({ keys: args.keys, harness, starterKey, config: cfg });
+    // A harness agent is its own Vault recipient, by its id (lane D); a bare harness by its name.
+    keys = await keyDeps.resolve({
+      keys: args.keys,
+      harness: subject.kind === "agent" ? subject.agentId : harness,
+      starterKey,
+      config: cfg,
+    });
     if (!keys.ok) {
       return refuse(keys.error);
     }

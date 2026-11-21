@@ -291,6 +291,14 @@ describe("teammate start naming a harness agent", () => {
     expect(spawned[1]?.params).toMatchObject({ agentId: "robin", cwd: "repos/site" });
   });
 
+  // Lane D: a harness agent is its own Vault recipient, by its id.
+  it("resolves the keys it is started with for the agent itself, not its harness", async () => {
+    const resolve = vi.fn(async () => ({ ok: true as const, keys: [] }));
+    const { deps } = setup({ harnessKeys: { resolve, write: async () => true } });
+    await startHarnessTeammate({ ...AGENT_START, keys: ["vault:{item-1}"] }, TURN, deps);
+    expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ harness: "robin" }));
+  });
+
   it("refuses a harness beside the agent: the agent's harness is its own", async () => {
     const { deps, spawned } = setup();
     expect(await startHarnessTeammate({ ...AGENT_START, harness: "claude" }, TURN, deps)).toMatchObject({

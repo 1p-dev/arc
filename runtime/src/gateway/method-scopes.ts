@@ -712,6 +712,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "agent.createFromTemplate",
     "agent.delete",
     "agent.forge.commit",
+    // A harness agent's settings on its page (agents/agent-harness/rpc.ts),
+    // registered beside the family: the operator's reads and writes.
+    "agent.harness.get",
+    "agent.harness.set",
     "agent.profile.update",
     "agent.sandbox.list",
     "agent.templates.get",
