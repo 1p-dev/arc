@@ -657,6 +657,11 @@ export async function tryServeMountedSite(
       rejectHardlinks: false,
     });
     try {
+      // `root` was proven inside the workspace before the open, which resolves it again by name: a folder on the way
+      // swapped for a link since is followed there, so the file's own real path must still be inside it (#154).
+      if (!isPathInside(root, opened.realPath)) {
+        throw new Error("outside the mount");
+      }
       if (namesSecretBearingFile(path.relative(root, opened.realPath))) {
         throw new Error("secret-bearing file");
       }

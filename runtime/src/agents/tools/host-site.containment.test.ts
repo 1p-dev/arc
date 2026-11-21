@@ -20,6 +20,21 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const workspaceGet = vi.hoisted(() => vi.fn());
+/** Run once just before the file open, after the mount's folder was checked: the window #154 names. */
+const beforeOpen = vi.hoisted(() => ({ run: undefined as undefined | (() => Promise<void>) }));
+
+vi.mock("../../infra/fs-safe.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../infra/fs-safe.js")>();
+  return {
+    ...actual,
+    openFileWithinRoot: async (params: Parameters<typeof actual.openFileWithinRoot>[0]) => {
+      const run = beforeOpen.run;
+      beforeOpen.run = undefined;
+      await run?.();
+      return actual.openFileWithinRoot(params);
+    },
+  };
+});
 const requireWorkspaceBasePathAccess = vi.hoisted(() => vi.fn());
 
 vi.mock("../../workspaces/manager.js", () => ({
@@ -108,6 +123,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  beforeOpen.run = undefined;
   __resetHostSiteStateForTests();
   await fs.rm(root, { recursive: true, force: true });
 });
@@ -178,6 +194,23 @@ describe("serving a mount", () => {
       expect(res.body).not.toContain("outside the workspace");
     }
   });
+
+  it.runIf(process.platform !== "win32")(
+    "does not follow the mount's folder swapped for a link out between its check and the file's open (#154)",
+    async () => {
+      await fs.writeFile(path.join(outsideDir, "index.html"), "outside the workspace", "utf-8");
+      await registerMount("site");
+      beforeOpen.run = async () => {
+        await fs.rename(path.join(workspaceDir, "site"), path.join(workspaceDir, "site.orig"));
+        await fs.symlink(outsideDir, path.join(workspaceDir, "site"));
+      };
+
+      const res = await get("/index.html");
+
+      expect(res.status).toBe(404);
+      expect(res.body).not.toContain("outside the workspace");
+    },
+  );
 
   it("refuses an encoded climb out of the mount", async () => {
     await registerMount("site");
