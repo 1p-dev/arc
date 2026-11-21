@@ -148,6 +148,23 @@ describe("apps.session.mint and apps.session.renew", () => {
     expect(sessions.size()).toBe(1);
   });
 
+  it("needs the minting page's device: a connection with no device can neither mint nor renew, so renew always checks it", async () => {
+    const { call, sessions } = setup();
+    const deviceless = connection({ deviceId: "" });
+    const mint = await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" }, deviceless);
+    expect(mint.ok).toBe(false);
+    expect(mint.error?.details).toEqual({ reason: "operator_only" });
+    expect(sessions.size()).toBe(0);
+    // A credential with no minting device (made straight in the store) is renewed by nobody, deviceless or not.
+    const orphan = sessions.mint({ ref: LIVE, title: "Arc live" });
+    for (const who of [deviceless, connection()]) {
+      expect((await call(APPS_SESSION_RENEW_METHOD, { credential: orphan.credential }, who)).payload).toMatchObject({ // secret-scan-ok -- the wire field, not a value
+        ok: false,
+        code: "ended",
+      });
+    }
+  });
+
   it("renews a live credential the same device minted, by a whole lifetime", async () => {
     const { call, advance } = setup();
     const minted = (await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" })).payload as {

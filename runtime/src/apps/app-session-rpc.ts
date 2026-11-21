@@ -10,9 +10,10 @@
  * - `apps.session.renew { credential }` answers `{ ok: true, expiresAt }` for a live credential this device minted,
  *   and `{ ok: false, code: "ended" }` otherwise; an app that has gone since ends its credential here.
  *
- * Both are WRITE, and both are the operator's own connection only (`isOperatorCaller`): an agent's tool, the runtime's
- * backend client and an app's own connection are refused (`operator_only`), and the app fence refuses them on an app
- * connection before this (`gateway/app-client-fence.ts`). Malformed parameters are a request error; a refusal about
+ * Both are WRITE, and both are the operator's own connection only (`isOperatorCaller`), from a paired device: an
+ * agent's tool, the runtime's backend client, an app's own connection and a connection with no device are refused
+ * (`operator_only`), and the app fence refuses them on an app connection before this (`gateway/app-client-fence.ts`).
+ * So every credential names the device that minted it, and only that device renews it. Malformed parameters are a request error; a refusal about
  * the app is an answer, as the other `apps.*` methods give it.
  */
 
@@ -72,7 +73,9 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
 
   return {
     [APPS_SESSION_MINT_METHOD]: async ({ params, respond, client }) => {
-      if (!isOperatorCaller(client) || isAppClient(client)) {
+      // The operator's page is always a paired device, so a credential always names the device that may renew it.
+      const deviceId = client?.connect?.device?.id;
+      if (!isOperatorCaller(client) || isAppClient(client) || !deviceId) {
         return operatorOnly(respond, APPS_SESSION_MINT_METHOD);
       }
       const ref = readAppRef(params);
@@ -103,12 +106,7 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
           respond(true, entry);
           return;
         }
-        const deviceId = client?.connect?.device?.id;
-        const record = sessions().mint({
-          ref,
-          title: entry.manifest.title,
-          ...(deviceId ? { mintedByDeviceId: deviceId } : {}),
-        });
+        const record = sessions().mint({ ref, title: entry.manifest.title, mintedByDeviceId: deviceId });
         // The app only: the instance id is the frame's address, a capability, and stays out of the log.
         log.info({ evt: APP_SESSION_MINTED_EVT, app: appRefKey(ref) });
         respond(true, {
@@ -134,8 +132,10 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
       try {
         const store = sessions();
         const record = store.get(credential);
-        // Another device's credential answers as an ended one: only the page that minted it keeps it alive.
-        if (!record || (record.mintedByDeviceId !== undefined && record.mintedByDeviceId !== client?.connect?.device?.id)) {
+        // Another device's credential, or one asked for by a connection with no device, answers as an ended one: only
+        // the page that minted it keeps it alive.
+        const deviceId = client?.connect?.device?.id;
+        if (!record || !deviceId || record.mintedByDeviceId !== deviceId) {
           respond(true, ENDED);
           return;
         }
