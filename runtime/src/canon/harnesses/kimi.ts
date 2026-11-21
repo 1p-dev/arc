@@ -17,7 +17,9 @@ import type { HarnessDefinition } from "./types.js";
  * was left out too, and the bridge first listed at 62 ms and was left out until it stopped relaying
  * `notifications/initialized` (its first `fetch` held its event loop); since then it lists at about 30 ms and Kimi's
  * model was given the tools and called one, 4 runs of 4, with real Kimi Code against a stand-in model and an MCP server
- * that answers in 300 ms. Through a live gateway it is not yet proven, so `mcp` stays unverified.
+ * that answers in 300 ms. Through the live gateway on host.example.com (d297a77f0a, 21 Nov 2026) its model was given 131 tools,
+ * its own 24 and Arc's 107, and called `mcp__player-one__context_search`, which the gateway answered. Kimi Code serves
+ * no loopback port of its own (none open during that session).
  *
  * Verified on host.example.com on 21 Nov 2026 (lane F, Kimi Code 2.7.2, which has Bash, Edit, Write and Agent under
  * `kimi acp`; 2.6.3 had no Bash). One `kimi-code` process serves every session, with its key and environment the
@@ -52,5 +54,5 @@ export const KIMI_HARNESS = {
     computer: { via: "acp-mode", mode: "yolo" },
   },
   mcp: { arcMcp: "stdio-bridge", transports: ["http", "sse"], overAcp: false, quirks: [] },
-  unverified: ["reach.computer", "mcp", "skills"],
+  unverified: ["reach.computer", "skills"],
 } as const satisfies HarnessDefinition;
