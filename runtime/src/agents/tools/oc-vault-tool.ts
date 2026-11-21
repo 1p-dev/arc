@@ -85,31 +85,8 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
   if (!isVaultAgentSurfaceAllowed(context)) {
     return null;
   }
-  const tool = createAgentVaultTool(context, dependencies);
-  const harness = context.harness;
-  if (!harness) {
-    return tool;
-  }
-  // A harness's own form (`oc-vault-tool.harness.ts`): search as itself, use as a file, nothing else.
-  return {
-    ...tool,
-    description: harnessVaultDescription(),
-    parameters: harnessVaultParameters(tool.parameters),
-    async execute(id: string, raw: Record<string, unknown>) {
-      const answer = await answerHarnessVaultAction(raw, { ...context, harness }).catch((error: unknown) => {
-        // The writer's own sentence names no value; the harness is told only that it failed.
-        log.warn(
-          `evt=harness_vault_request_failed session=${String(context.sessionKey)} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
-        );
-        return errorResult("vault_unavailable", { message: "The key file could not be written; try again." });
-      });
-      return answer ?? (await tool.execute(id, raw));
-    },
-  };
-}
 
-function createAgentVaultTool(context: VaultToolContext, dependencies: OcVaultDependencies) {
-  return {
+  const tool = {
     name: "oc_vault",
     label: "Secure Vault",
     description:
@@ -255,19 +232,19 @@ function createAgentVaultTool(context: VaultToolContext, dependencies: OcVaultDe
           type: "string",
           enum: ["use", "read", "owner", "block", "file"],
           description:
-            "use permits player-one-vault commands, read exposes secure-note text, owner permits local sharing, block explicitly denies all item access, and file (with principalType harness only) lets a coding harness read the key from a file that stays for as long as the harness's session lasts; the asker never gets the key.",
+            "use permits player-one-vault commands, read exposes secure-note text, owner permits local sharing, block explicitly denies all item access, and file (with principalType harness only) lets a harness agent read the key from a file that stays for as long as its session lasts; the asker never gets the key.",
         },
         principalType: {
           type: "string",
           enum: ["agent", "project", "harness", "integration"],
           description:
-            "Recipient. Omit for the requesting agent itself. harness is a coding harness such as claude or codex, never an agent: name it in principalId and give it access file. integration is a signed flow webhook in your own workspace, access_request with access use only: the operator's approval grants it.",
+            "Recipient. Omit for the requesting agent itself. harness is a harness agent, one whose chats run on a coding harness (claude, codex or one of the operator's own): name its agent id in principalId and give it access file; it reads the key as a file and gets nothing else. integration is a signed flow webhook in your own workspace, access_request with access use only: the operator's approval grants it.",
         },
         principalId: {
           type: "string",
           maxLength: 300,
           description:
-            "The recipient agent; for a harness its id such as claude or codex; for an integration the flow webhook's vaultPrincipalId as flow_triggers_list shows it (flow-webhook:<workspaceId>:<flowName>:<trigger>).",
+            "The recipient agent; for a harness the harness agent's id, such as claude or codex; for an integration the flow webhook's vaultPrincipalId as flow_triggers_list shows it (flow-webhook:<workspaceId>:<flowName>:<trigger>).",
         },
         projectId: {
           type: "string",
@@ -676,7 +653,7 @@ function createAgentVaultTool(context: VaultToolContext, dependencies: OcVaultDe
                   ? {
                       reason: "recipient_harness_not_found",
                       message:
-                        "Name the coding harness as principalId, by its id, such as claude or codex. It must be one the operator allows.",
+                        "Name the harness agent as principalId, by its agent id, such as claude, codex or one of the operator's own harness agents. Its harness must be one the operator allows.",
                     }
                   : {
                       reason: "recipient_agent_not_found",
@@ -910,6 +887,31 @@ function createAgentVaultTool(context: VaultToolContext, dependencies: OcVaultDe
           },
         );
       }
+    },
+  };
+  return context.harness ? harnessVaultForm(tool, context, context.harness) : tool;
+}
+
+/** A harness's own form of the tool (`oc-vault-tool.harness.ts`): search as itself, use as a file, nothing else. */
+function harnessVaultForm<
+  T extends {
+    parameters: { properties: Record<string, unknown> };
+    execute: (id: string, raw: Record<string, unknown>) => Promise<unknown>;
+  },
+>(tool: T, context: VaultToolContext, harness: NonNullable<VaultToolContext["harness"]>) {
+  return {
+    ...tool,
+    description: harnessVaultDescription(),
+    parameters: harnessVaultParameters(tool.parameters),
+    async execute(id: string, raw: Record<string, unknown>) {
+      const answer = await answerHarnessVaultAction(raw, { ...context, harness }).catch((error: unknown) => {
+        // The writer's own sentence names no value; the harness is told only that it failed.
+        log.warn(
+          `evt=harness_vault_request_failed session=${String(context.sessionKey)} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+        );
+        return errorResult("vault_unavailable", { message: "The key file could not be written; try again." });
+      });
+      return answer ?? (await tool.execute(id, raw));
     },
   };
 }

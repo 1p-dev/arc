@@ -91,7 +91,7 @@ const PRINCIPAL_TYPE_LABELS: Record<VaultActorRef["principalType"], string> = {
   project: "Project",
   "trusted-agents": "Trusted agents",
   integration: "Integration",
-  harness: "Coding harness",
+  harness: "Harness agent",
 };
 
 /** Resolve a Vault actor without replacing its authoritative type and ID. */

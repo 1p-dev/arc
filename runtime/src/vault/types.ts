@@ -430,6 +430,8 @@ export const VAULT_READ_AUDIT_ACTIONS: ReadonlySet<string> = new Set([
   "binding_available",
   // A harness turn was handed a key file: one row per key per turn, with the working folder.
   "harness_key_file",
+  // A harness agent's own MCP server was handed a value at its session's start.
+  "harness_mcp_value",
   // Metadata and listings.
   "item_get",
   "item_list",

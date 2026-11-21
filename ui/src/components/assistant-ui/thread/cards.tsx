@@ -1125,7 +1125,7 @@ function VaultApprovalNoticeCard({ system }: { system: SystemNoticeMeta }) {
     [
       "Access for",
       isFile
-        ? `${harnessName} (coding harness)`
+        ? `${harnessName} (harness agent)`
         : flowWebhook
           ? (
               <>

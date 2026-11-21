@@ -28,7 +28,7 @@ export const HARNESS_VAULT_ACTIONS = ["search", "request"] as const;
 
 const HARNESS_VAULT_DESCRIPTION =
   "Find a key you may use (search, by name words or a pattern such as *deploy*) and get it as a file (request, with the item's ref and a short purpose). " +
-  "The file is owner-only, stays for the rest of your session and goes when it ends or the key is withdrawn; the answer gives its path, never the key. " +
+  "The file is owner-only, stays for the rest of your session and goes when it ends or the key is withdrawn; the answer gives its path, never the key. If you find it gone, request it again. " +
   "Give the path to the command that needs the key. Never print, copy or send what is inside it, to anyone. " +
   "For a key you cannot find or are not granted, ask whoever started you.";
 

@@ -113,7 +113,7 @@ export function vaultParty(actor: VaultActorRef, directory: VaultPrincipalDirect
     case "integration":
       return { name: vaultIntegrationName(actor.principalId, names), scope: scopeLine(undefined, projectName), exactId, project };
     case "harness":
-      return { name: acpHarnessDisplayName(actor.principalId), scope: scopeLine("Coding harness", projectName), exactId, project };
+      return { name: acpHarnessDisplayName(actor.principalId), scope: scopeLine("Harness agent", projectName), exactId, project };
     case "agent": {
       const agent = directory.agents.find((candidate) => candidate.id === actor.principalId);
       return {

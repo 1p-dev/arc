@@ -10,20 +10,23 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
  * (`tools/session-agent-tools.ts`), when its policy allows `oc_vault`: the
  * harness as its own recipient (`agents/tools/oc-vault-tool.harness.ts`).
  *
- * THE RECIPIENT is the harness the session runs (`entry.acp.agent`: `claude`,
- * `codex`), the principal its grants are written to today, read from the
- * session's own row and never from anything the request carries. A session
- * with no ACP row gets no Vault tool at all.
+ * THE RECIPIENT is the harness agent whose session it is (the session key's
+ * agent: the seeded `claude` and `codex`, whose ids are their harnesses' and
+ * so hold every grant made to those harnesses before harness agents, or one of
+ * the operator's own), read from the key the credential was bound to and never
+ * from anything the request carries (harness agents plan, contract 8). A
+ * session with no ACP row gets no Vault tool at all, and neither does one whose
+ * agent is no harness agent (`resolveVaultHarnessId`, asked by the tool).
  */
 export function harnessSessionVaultTool(cfg: PlayerOneConfig, sessionKey: string): AnyAgentTool | null {
   const meta = readAcpSessionEntry({ sessionKey, cfg })?.entry?.acp;
-  const recipientId = meta?.agent?.trim();
-  if (!recipientId) {
+  if (!meta?.agent?.trim()) {
     return null;
   }
+  const recipientId = resolveAgentIdFromSessionKey(sessionKey);
   const workdir = resolveAcpSessionCwd(meta);
   const tool = createOcVaultTool({
-    agentId: resolveAgentIdFromSessionKey(sessionKey),
+    agentId: recipientId,
     sessionKey,
     config: cfg,
     harness: { recipientId, ...(workdir ? { workdir } : {}) },

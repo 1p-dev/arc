@@ -4,6 +4,7 @@ import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { requireGatewayRuntimeIdentity } from "../infra/exec-runtime.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getSessionProjectId } from "../projects/store.js";
+import { parseAgentSessionKey } from "../routing/session-key.js";
 import { readHarnessKeys } from "../sessions/harness-keys-store.js";
 import { createVaultHarnessContext } from "./access.js";
 import { getVaultBrokerControl } from "./broker-control.js";
@@ -15,6 +16,13 @@ import {
   rememberHarnessKeyFile,
   type LiveHarnessKeyFile,
 } from "./harness-key-file-registry.js";
+import {
+  anyRemoteHarnessKeyFile,
+  ensureRemoteHarnessKeyFiles,
+  hasHarnessKeyFileSink,
+  releaseRemoteHarnessKeyFiles,
+  revalidateRemoteHarnessKeyFiles,
+} from "./harness-key-files-remote.js";
 import type { HarnessKeyRef } from "./harness-key-refs.js";
 import { parseVaultMaterialDirName } from "./material-dirs.js";
 import { getVaultService } from "./runtime.js";
@@ -104,9 +112,21 @@ function inOrder<T>(sessionKey: string, work: () => Promise<T>): Promise<T> {
   return next;
 }
 
+/**
+ * The recipient of a session's key files: the harness agent whose session it
+ * is, by the session key's own agent (harness agents plan, contract 8). The
+ * seeded `claude` and `codex` carry their harnesses' names, so for them it is
+ * the harness the caller names, as before; for an agent of the operator's own
+ * it is that agent, never its harness, so a grant to one harness agent never
+ * writes a file for another on the same harness.
+ */
+function recipientOf(sessionKey: string, harness: string): string {
+  return (parseAgentSessionKey(sessionKey)?.agentId ?? harness).trim().toLowerCase();
+}
+
 function contextOf(sessionKey: string, harness: string, runtimeIdentity: string | undefined, deps: Deps) {
   return createVaultHarnessContext({
-    harnessId: harness.trim().toLowerCase(),
+    harnessId: recipientOf(sessionKey, harness),
     sessionKey,
     projectId: (deps.projectOf ?? getSessionProjectId)(sessionKey),
     runtimeIdentity,
@@ -266,6 +286,21 @@ export async function ensureHarnessKeyFiles(
       }
     };
     const noFile = (key: HarnessKeyRef) => withoutFile.push({ key, revokedBy: revokedBy(key.itemId) });
+    // A harness on a paired computer: its stream writes the files there (`harness-key-files-remote.ts`).
+    if (hasHarnessKeyFileSink(input.sessionKey)) {
+      const remote = await ensureRemoteHarnessKeyFiles({ sessionKey: input.sessionKey, keys, context, service }).catch(
+        (error: unknown) => {
+          throw new Error(
+            `A key file for this session could not be prepared (${error instanceof Error ? error.message : "unknown error"}), so the turn was not started.`,
+            { cause: error },
+          );
+        },
+      );
+      remote.withoutFile.forEach(noFile);
+      scheduleRevalidation(deps);
+      const notice = keyFileNotice(withoutFile);
+      return { environment: remote.environment, ...(notice ? { notice } : {}) };
+    }
     for (const key of keys) {
       const live = liveHarnessKeyFiles(input.sessionKey)?.get(key.env);
       if (!(await service.harnessHoldsUse(context, key.itemId))) {
@@ -313,11 +348,12 @@ export async function ensureHarnessKeyFiles(
  * that arrives while the first turn starts does not leave them behind.
  */
 export async function releaseHarnessKeyFiles(sessionKey: string, why = "released"): Promise<void> {
-  if (!liveHarnessKeyFiles(sessionKey) && !chains.has(slotOf(sessionKey))) {
+  if (!liveHarnessKeyFiles(sessionKey) && !chains.has(slotOf(sessionKey)) && !hasHarnessKeyFileSink(sessionKey)) {
     return;
   }
   await inOrder(sessionKey, async () => {
     await Promise.all([...(liveHarnessKeyFiles(sessionKey)?.values() ?? [])].map((file) => stopFile(file, why)));
+    await releaseRemoteHarnessKeyFiles(sessionKey, why);
   });
 }
 
@@ -333,10 +369,17 @@ const failedChecks = new WeakMap<LiveHarnessKeyFile, number>();
  */
 export async function revalidateHarnessKeyFiles(deps: Deps = {}): Promise<void> {
   const files = everyLiveHarnessKeyFile();
-  if (files.length === 0) {
+  if (files.length === 0 && !anyRemoteHarnessKeyFile()) {
     return;
   }
   const service = await (deps.getService ?? getVaultService)();
+  await revalidateRemoteHarnessKeyFiles(service, (sessionKey, recipient) =>
+    contextOf(sessionKey, recipient, undefined, deps),
+  ).catch((error: unknown) => {
+    log.warn(
+      `evt=harness_key_file_revalidate_failed remote=1 error=${error instanceof Error ? error.message : String(error)}`,
+    );
+  });
   await Promise.all(
     files.map((file) =>
       inOrder(file.sessionKey, async () => {
@@ -389,7 +432,7 @@ function scheduleRevalidation(deps: Deps): void {
     return;
   }
   timer = setInterval(() => {
-    if (everyLiveHarnessKeyFile().length === 0) {
+    if (everyLiveHarnessKeyFile().length === 0 && !anyRemoteHarnessKeyFile()) {
       clearInterval(timer);
       timer = undefined;
       return;

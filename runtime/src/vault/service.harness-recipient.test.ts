@@ -177,6 +177,30 @@ describe("a harness recipient in the Vault service", () => {
     );
   });
 
+  it("hands a harness agent's MCP server a value only for an item it holds use on, as itself", async () => {
+    const item = await newItem();
+    for (const existing of store.listGrants(item.id)) {
+      await service.revokeGrant(operatorContext(), existing.id);
+    }
+    // Not yet granted: refused, and refused to an agent context whatever it holds.
+    await expect(service.resolveForHarnessMcp(harnessContext(), item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await service.grantItem(operatorContext(), { itemId: item.id, ...harnessTarget, actions: ["discover", "use"] });
+
+    const value = await service.resolveForHarnessMcp(harnessContext(), item.id);
+    expect(value.toString("utf8")).toBe("harness-file-secret");
+    // Another harness agent on the same harness, and an agent of the same name, get nothing.
+    await expect(service.resolveForHarnessMcp(harnessContext({ harnessId: "robin" }), item.id)).rejects.toBeInstanceOf(
+      VaultAccessDeniedError,
+    );
+    await expect(service.resolveForHarnessMcp(mainContext(), item.id)).rejects.toBeInstanceOf(VaultAccessDeniedError);
+    // One audit row per value handed over, a read kept as reads are.
+    const rows = store.listAudit(1000).filter((row) => row.action === "harness_mcp_value" && row.itemId === item.id);
+    expect(rows.map((row) => row.outcome)).toContain("allowed");
+    expect(isVaultReadAudit("harness_mcp_value", "allowed")).toBe(true);
+  });
+
   it("leaves a request for a harness to Main or to an agent that may share the item", async () => {
     const item = await newItem();
     await expect(
@@ -393,6 +417,20 @@ describe("a harness id as a grant names it", () => {
     const limited = { ...config, acp: { allowedAgents: ["codex"] } };
     expect(resolveVaultHarnessId(limited, "claude")).toBeUndefined();
     expect(resolveVaultHarnessId(limited, "codex")).toBe("codex");
+  });
+
+  it("is a harness agent of the operator's own by its agent id, allowed when its harness is", () => {
+    // As its `agent_harness` row says: robin runs on Claude Code; main is an ordinary agent.
+    const harnessOf = (agentId: string) => ({ robin: "claude" })[agentId] ?? agentId;
+    expect(resolveVaultHarnessId(config, "Robin", harnessOf)).toBe("robin");
+    expect(resolveVaultHarnessId({ ...config, acp: { allowedAgents: ["claude"] } }, "robin", harnessOf)).toBe("robin");
+    expect(resolveVaultHarnessId({ ...config, acp: { allowedAgents: ["codex"] } }, "robin", harnessOf)).toBeUndefined();
+  });
+
+  it("is never an ordinary agent, so a harness grant cannot reach one", () => {
+    const harnessOf = (agentId: string) => agentId;
+    expect(resolveVaultHarnessId(config, "main", harnessOf)).toBeUndefined();
+    expect(resolveVaultHarnessId(config, "aider", harnessOf)).toBeUndefined();
   });
 
   it("is checked again when the operator approves", () => {

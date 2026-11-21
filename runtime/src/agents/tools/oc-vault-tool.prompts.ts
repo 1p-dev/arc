@@ -160,7 +160,7 @@ const HARNESS_FILE_READERS_TEXT =
 function harnessFileOf(input: HarnessFileTextInput): string {
   const project = input.projectId ? ` in ${projectDisplayName(input.projectId)}` : "";
   const harness = compactDisplayText(input.harnessId, "coding");
-  return `a file for the coding harness ${harness}${project}: ${itemDisplayName(input.item, input.itemId)}`;
+  return `a file for the harness agent ${harness}${project}: ${itemDisplayName(input.item, input.itemId)}`;
 }
 
 /** A flow webhook as the operator reads it: whose webhook, not its principal string. */
@@ -189,7 +189,7 @@ export function accessRequestQuestion(input: {
     input.target.principalType === "project"
       ? `everyone${project}`
       : input.target.principalType === "harness"
-        ? `the ${input.target.principalId ?? "coding"} harness${project}`
+        ? `the harness agent ${agentDisplayName(input.context, input.target.principalId ?? "an agent")}${project}`
         : input.target.principalType === "integration"
           ? `${flowWebhookDisplayName(input.target.principalId)}${project}`
           : `${agentDisplayName(input.context, input.target.principalId ?? "an agent")}${project}`;

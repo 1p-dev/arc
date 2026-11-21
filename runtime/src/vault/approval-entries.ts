@@ -63,10 +63,10 @@ export type VaultApprovalEntryData = {
    */
   canBill?: true;
   /**
-   * Set when the recipient is a coding harness: what is asked is a file the
-   * harness reads for as long as its session lasts, not commands an agent runs. The card
-   * says "a file for <harness> in project <P>" and that the harness, and what
-   * it runs, can read it. The harness is `recipientLabel`'s id.
+   * Set when the recipient is a harness agent: what is asked is a file it
+   * reads for as long as its session lasts, not commands an agent runs. The card
+   * says "a file for <agent> in project <P>" and that it, and what it runs, can
+   * read it. The harness agent is `recipientLabel`'s id.
    */
   delivery?: "file";
   /**
@@ -231,7 +231,7 @@ function fileEntryText(data: VaultApprovalEntryData, item: string): string {
   return [
     `A Vault file was approved for ${data.recipientLabel}.`,
     item,
-    "The grant is live and it is the harness's, not yours: you never receive the key. Name this item in the keys of the teammate start that starts the harness, and it reads the key from a file whose path its first prompt names. Requesting access to this item again would be a no-op.",
+    "The grant is live and it is the harness agent's, not yours: you never receive the key. Name this item in the keys of the teammate start that starts it, and it reads the key from a file whose path its first prompt names; a session of it already running gets the file itself (oc_vault request). Requesting access to this item again would be a no-op.",
   ].join("\n");
 }
 
