@@ -146,6 +146,8 @@ export function appendAssistantTranscriptMessage(params: {
   timestamp?: number;
   /** The canonical session key, so the live push does not have to find it. */
   broadcastSessionKey?: string;
+  /** The model that wrote the reply, when one did: a coding harness's, on the `chat.send` path. */
+  model?: { provider: string; model: string };
 }): TranscriptAppendResult {
   const transcriptPath = resolveTranscriptPath({
     sessionId: params.sessionId,
@@ -187,6 +189,7 @@ export function appendAssistantTranscriptMessage(params: {
     system: params.system,
     remoteLiveVoice: params.remoteLiveVoice,
     broadcastSessionKey: params.broadcastSessionKey,
+    ...(params.model ? { model: params.model } : {}),
     ...(params.timestamp === undefined ? {} : { now: params.timestamp }),
   });
 }

@@ -356,6 +356,27 @@ export class AcpSessionManager {
   }
 
   /**
+   * The models the session's harness offers and the one it runs now, by Arc's names, as its open handle reports them:
+   * the model the client set, or the one the harness said. Undefined when this process holds no handle for it or the
+   * read fails. It takes no turn's place and starts nothing, so a turn may ask it while it runs (the reply's model).
+   */
+  async reportedSessionModels(sessionKey: string): Promise<{ available: string[]; current?: string } | undefined> {
+    const cached = this.runtimeCache.peek(normalizeActorKey(sessionKey));
+    if (!cached?.runtime.getStatus) {
+      return undefined;
+    }
+    try {
+      const status = await cached.runtime.getStatus({ handle: cached.handle });
+      return {
+        available: status.availableModels ?? [],
+        ...(status.currentModel ? { current: status.currentModel } : {}),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
    * Record that the session waits for an account to reset (`acp/harness-wait.ts`),
    * beside the state its cut turn left. False when the session has no ACP
    * record. The next turn to start drops it, or a cancel.

@@ -718,6 +718,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // A harness agent's settings on its page (agents/agent-harness/rpc.ts),
     // registered beside the family: the operator's read. Its write is admin.
     "agent.harness.get",
+    // A harness chat's models for the composer's picker (agents/harness-chat-model/chat-models.ts): the operator's
+    // read beside agent.harness.get, at its scope.
+    "agent.harness.models",
     "agent.profile.update",
     "agent.sandbox.list",
     "agent.templates.get",

@@ -61,6 +61,8 @@ export function buildGatewayInjectedAssistantMessage(params: {
   remoteLiveVoice?: Record<string, unknown>;
   /** The scheduled task whose answer this is: its mark, under `SCHEDULED_TASK_POST_FIELD`. */
   scheduledTask?: Record<string, unknown>;
+  /** The model that did write it, when one did: a coding harness's reply on the `chat.send` path. */
+  model?: { provider: string; model: string };
   now?: number;
 }): AppendMessageArg & Record<string, unknown> {
   const now = params.now ?? Date.now();
@@ -89,8 +91,8 @@ export function buildGatewayInjectedAssistantMessage(params: {
     usage,
     // Make these explicit so downstream tooling never treats this as model output.
     api: "openai-responses",
-    provider: "player-one",
-    model: "gateway-injected",
+    provider: params.model?.provider ?? "player-one",
+    model: params.model?.model ?? "gateway-injected",
     ...(params.idempotencyKey ? { idempotencyKey: params.idempotencyKey } : {}),
     ...(params.abortMeta
       ? {
@@ -119,6 +121,8 @@ export function appendInjectedAssistantMessageToTranscript(params: {
   remoteLiveVoice?: Record<string, unknown>;
   /** The scheduled task whose answer this is: its mark, under `SCHEDULED_TASK_POST_FIELD`. */
   scheduledTask?: Record<string, unknown>;
+  /** The model that did write it, when one did (`buildGatewayInjectedAssistantMessage`). */
+  model?: { provider: string; model: string };
   /**
    * The session this transcript belongs to, named on the live push only.
    *

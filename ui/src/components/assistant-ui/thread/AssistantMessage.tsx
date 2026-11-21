@@ -6,6 +6,7 @@
 import { Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Clock } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
+import { replyFooterModel } from "@/lib/reply-model";
 import { cn } from "@/lib/utils";
 import { chatDebug } from "@/lib/chat-debug";
 import { MessagePrimitive, useMessage } from "@assistant-ui/react";
@@ -567,8 +568,9 @@ export const AssistantMessage = memo(function AssistantMessage() {
         .join("\n")
         .trim()
     : "";
-  const msgModel = typeof customMeta?.model === "string" ? customMeta.model : undefined;
   const msgProvider = typeof customMeta?.provider === "string" ? customMeta.provider : undefined;
+  // A placeholder the runtime wrote in a model's place names no model (lib/reply-model.ts).
+  const msgModel = replyFooterModel(msgProvider, typeof customMeta?.model === "string" ? customMeta.model : undefined);
   const msgUsage = customMeta?.usage as AssistantMessageUsage | undefined;
   const msgUsageAccounting = customMeta?.usageAccounting as
     | AssistantMessageUsageAccounting

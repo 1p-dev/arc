@@ -10,6 +10,8 @@ import { useSurface } from "@/hooks/use-surface";
 import { getSidebarChatControlsHandoff } from "@/lib/sidebar-navigation";
 import type { ModelChoice } from "@/monitors/hooks";
 import type { AccountKind } from "@/lib/accountKind";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
+import type { HarnessChatModels } from "@/lib/harness-chat-models";
 import { cn } from "@/lib/utils";
 import { ModelPickerPanel } from "./ModelPickerPanel";
 import { NARROW_ROOM_HIDDEN, NARROW_ROOM_SR_ONLY, TOUCH_REACH, WARN_TEXT } from "./pickerStyles";
@@ -31,15 +33,25 @@ import { NARROW_ROOM_HIDDEN, NARROW_ROOM_SR_ONLY, TOUCH_REACH, WARN_TEXT } from 
  *
  * `currentSessionTokens`: when known, models whose window cannot hold the
  * thread read "Compaction needed" and a click offers to compact instead.
+ *
+ * `harness`: a chat with a coding harness (lib/harness-chat-models.ts). The
+ * picker offers the models it may use and marks the one its session runs,
+ * with no effort control and no routing or Auto choice; `onOpen` re-reads
+ * the list as it opens.
  */
 function ModelEffortPickerImpl({
   currentSessionTokens,
   onCompactRequest,
+  harness,
+  onOpen,
 }: {
   currentSessionTokens?: number;
   onCompactRequest?: () => void;
+  harness?: HarnessChatModels | null;
+  onOpen?: () => void;
 }) {
-  const state = useModelEffortState();
+  const state = useModelEffortState(harness);
+  const harnessName = harness ? acpHarnessDisplayName(harness.harness) : null;
   const { mobile, sidekickPanel } = useSurface();
   const stacked = mobile || sidekickPanel;
   const [open, setOpen] = useState(false);
@@ -70,9 +82,13 @@ function ModelEffortPickerImpl({
   const tooltip = (children: ReactElement) => (
     <ComposerActionTooltip
       icon={<Cpu className="h-4 w-4" />}
-      title="Model and effort"
+      title={harnessName ? "Model" : "Model and effort"}
       description={
-        state.fallback
+        harnessName
+          ? state.pendingApply
+            ? "Your change applies from the next turn."
+            : `Choose which model ${harnessName} runs this chat on.`
+          : state.fallback
           ? `${state.fallback.selectedLabel} isn't answering: runs are on ${state.fallback.activeLabel}${state.fallback.reason ? ` (${state.fallback.reason})` : ""}.`
           : state.pendingApply
             ? "Your change applies from the next turn."
@@ -90,6 +106,7 @@ function ModelEffortPickerImpl({
     <ModelPickerPanel
       layout={stacked ? "stacked" : "columns"}
       state={state}
+      harness={harness ?? undefined}
       currentSessionTokens={currentSessionTokens}
       onCompactRequest={onCompactRequest}
       onClose={() => setOpen(false)}
@@ -122,7 +139,13 @@ function ModelEffortPickerImpl({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          if (next) onOpen?.();
+          setOpen(next);
+        }}
+      >
         {tooltip(<DialogTrigger asChild>{trigger}</DialogTrigger>)}
         <DialogContent
           ref={contentRef}

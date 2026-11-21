@@ -25,9 +25,12 @@ const KIND_ICON: Record<Kind, LucideIcon> = { model: Cpu, routing: RouteIcon, au
  *    the chat's own choice, saying what Auto chose.
  *
  * The bar sits clear of a phone's home indicator (the safe-area inset).
+ * `segments` false leaves the choice out (a harness chat, whose choice is
+ * always a model): the line and Use alone.
  */
 export function ModelUseBar({
   draft,
+  segments = true,
   offerAuto,
   autoUnavailable,
   description,
@@ -37,6 +40,7 @@ export function ModelUseBar({
   onUse,
 }: {
   draft: PickerChoice;
+  segments?: boolean;
   /** A new chat whose decision model can answer. */
   offerAuto: boolean;
   /** Why Auto is shown but cannot be chosen now (no chat model is used automatically), in one short line. */
@@ -65,21 +69,25 @@ export function ModelUseBar({
           the line under both. A phone stacks them (segments, the line, then a
           full-width Use a finger can reach). */}
       <div className="grid grid-cols-1 gap-x-3 gap-y-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-y-2">
-        <div className="min-w-0 sm:col-start-1 sm:row-start-1">
-          <SegmentedFilter
-            fill
-            value={draft.kind}
-            options={options}
-            label="Who chooses the model for this chat"
-            describedBy={describedBy}
-            onChange={onChoose}
-            itemClassName="px-2"
-          />
-        </div>
+        {segments && (
+          <div className="min-w-0 sm:col-start-1 sm:row-start-1">
+            <SegmentedFilter
+              fill
+              value={draft.kind}
+              options={options}
+              label="Who chooses the model for this chat"
+              describedBy={describedBy}
+              onChange={onChoose}
+              itemClassName="px-2"
+            />
+          </div>
+        )}
         <p
           id={describedBy}
           className={cn(
-            "flex min-h-[2.25rem] items-center gap-2 rounded-[9px] px-2.5 py-1.5 text-[13px] leading-[1.35] text-foreground sm:col-span-2 sm:row-start-2 sm:min-h-0",
+            "flex min-h-[2.25rem] items-center gap-2 rounded-[9px] px-2.5 py-1.5 text-[13px] leading-[1.35] text-foreground sm:min-h-0",
+            // With no segments the line takes their place, level with Use.
+            segments ? "sm:col-span-2 sm:row-start-2" : "sm:col-start-1 sm:row-start-1",
             CHIP_TONE,
           )}
         >

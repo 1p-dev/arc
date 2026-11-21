@@ -18,6 +18,8 @@ import { clampEffortToSpec, effortName } from "@/lib/effort";
 import { nearestAvailabilityDeadline } from "@/lib/modelAvailability";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import { splitModelRef } from "@/monitors/hooks";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
+import { harnessPickerRefs, type HarnessChatModels } from "@/lib/harness-chat-models";
 import { cn } from "@/lib/utils";
 import { EffortControl } from "./EffortControl";
 import { ModelRow } from "./ModelRow";
@@ -31,6 +33,7 @@ import {
 import { ProviderLogo } from "./ProviderLogo";
 import {
   buildPickerFamilies,
+  harnessPickerRows,
   modelMatchesQuery,
   modelRowFacts,
   providerQueryRank,
@@ -128,6 +131,7 @@ function focusTabStop(container: HTMLElement | null): boolean {
 export function ModelPickerPanel({
   layout,
   state,
+  harness,
   currentSessionTokens,
   onCompactRequest,
   onClose,
@@ -138,6 +142,8 @@ export function ModelPickerPanel({
 }: {
   layout: "columns" | "stacked";
   state: ModelEffortState;
+  /** A chat with a coding harness: its models alone, the one its session runs marked, no effort, routing or Auto. */
+  harness?: HarnessChatModels;
   currentSessionTokens?: number;
   onCompactRequest?: () => void;
   onClose: () => void;
@@ -147,7 +153,17 @@ export function ModelPickerPanel({
   modelsRef: RefObject<HTMLDivElement>;
 }) {
   const stacked = layout === "stacked";
-  const { models, providers, loading, error } = useConnectedModels();
+  const connected = useConnectedModels();
+  const { providers, loading, error } = connected;
+  const harnessName = harness ? acpHarnessDisplayName(harness.harness) : null;
+  // A harness chat lists its own models, from every catalogue row: a harness reaches them through its own account.
+  const models = useMemo(
+    () =>
+      harness
+        ? harnessPickerRows(harnessPickerRefs(harness, state.effectiveModel), connected.allModels ?? connected.models)
+        : connected.models,
+    [connected.allModels, connected.models, harness, state.effectiveModel],
+  );
   const revision = useModelCatalogRevision();
   const providerOrder = useOperatorProviderOrder(revision);
   const providerRows = useMemo(() => collapseProviderRows(providers), [providers]);
@@ -162,8 +178,9 @@ export function ModelPickerPanel({
         providerOrder,
         isSubscriptionProvider: (provider) => isSubscriptionServed(providerRow(providerRows, provider)),
         accountKindOf,
+        everyModel: harness !== undefined,
       }),
-    [accountKindOf, models, providerOrder, providerRows],
+    [accountKindOf, harness, models, providerOrder, providerRows],
   );
 
   const [query, setQuery] = useState("");
@@ -230,7 +247,7 @@ export function ModelPickerPanel({
   const { purposes } = useModelPurposes();
   const decisionReady = decisionModelReadiness(purposes?.purposes?.judgement) === "ready";
   // Follow routing already means Auto when the route is an Auto pick.
-  const offerAuto = state.canStartOnAuto && !routeIsAutoPick && (decisionReady || state.autoModel);
+  const offerAuto = !harness && state.canStartOnAuto && !routeIsAutoPick && (decisionReady || state.autoModel);
   // Auto chooses only among models used automatically; with none it does not start, so it cannot be chosen (the
   // runtime's answer, runtime agents/auto-model/available.ts). A chat already on Auto keeps the choice it made.
   const autoUnavailable =
@@ -240,7 +257,9 @@ export function ModelPickerPanel({
 
   // What a click highlights and Use applies. It opens on the chat's own
   // choice and goes back to it whenever that moves (a Use, or the server).
-  const current = currentChoice(state);
+  // A harness chat's choice is always a model: the one its session runs, or its pick.
+  const current: PickerChoice =
+    harness && state.effectiveModel ? { kind: "model", ref: state.effectiveModel } : currentChoice(state);
   const currentKey = choiceKey(current);
   // Auto chose this chat's model: its pin is Auto's, so Auto shows as the chat's choice even once the chat has
   // started, when it can no longer be chosen afresh.
@@ -301,7 +320,9 @@ export function ModelPickerPanel({
       ].join("")
     : "";
   const barDescription: ReactNode =
-    routingEdit && routingEditWords && routingLabel ? (
+    harnessName && draft.kind !== "model" ? (
+      `${harnessName} uses its own default model.`
+    ) : routingEdit && routingEditWords && routingLabel ? (
       <>
         Use to follow your routing: <b className="font-semibold">{routingLabel}</b>
         {routingEditWords}.
@@ -353,6 +374,7 @@ export function ModelPickerPanel({
       currentRow,
       currentSessionTokens,
       now,
+      ...(harness ? { harness: true } : {}),
     });
 
   const rowsFor = (list: { family: PickerFamily; model: ModelChoice }[], showProvider: boolean) => {
@@ -433,7 +455,13 @@ export function ModelPickerPanel({
   } else {
     modelsBody = (
       <p className={cn("px-2 py-2 text-muted-foreground", TEXT_11)}>
-        {loading ? "Loading models…" : error ? "The models could not be loaded." : "No connected models."}
+        {loading
+          ? "Loading models…"
+          : error
+            ? "The models could not be loaded."
+            : harnessName
+              ? `No models to choose from for ${harnessName} in this chat.`
+              : "No connected models."}
       </p>
     );
   }
@@ -626,7 +654,7 @@ export function ModelPickerPanel({
       />
     );
 
-  const addProvider = !q ? (
+  const addProvider = !q && !harness ? (
     <Link
       to="/admin/accounts"
       onClick={onClose}
@@ -668,6 +696,7 @@ export function ModelPickerPanel({
     <ModelUseBar
       draft={draft}
       offerAuto={offerAuto || autoChose !== null}
+      segments={!harness}
       autoUnavailable={autoChose ? undefined : autoUnavailable}
       description={barDescription}
       canUse={!draftIsCurrent}
@@ -677,7 +706,9 @@ export function ModelPickerPanel({
     />
   );
 
-  const effortArea = (state.autoModel && !drafting) || !effort ? null : <div className="shrink-0">{effort}</div>;
+  // A harness keeps its own effort (lib/harness-agent-features.ts).
+  const effortArea =
+    harness || (state.autoModel && !drafting) || !effort ? null : <div className="shrink-0">{effort}</div>;
 
   const lists = stacked ? (
     // The providers a row of 34px pills over the list (the mock under

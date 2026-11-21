@@ -27,6 +27,7 @@ import {
   acpHarnessAgentLike,
   acpHarnessDisplayName,
   acpHarnessIdFromSessionKey,
+  harnessChatAddressee,
   harnessSubagentOfChat,
   isAcpSessionEnded,
 } from "@/lib/acp-harness";
@@ -95,9 +96,9 @@ function AcpEndedNotice({ sessionKey }: { sessionKey: string }) {
   );
 }
 
-/** Static composer badge for ACP coding-harness chats: the harness product
- *  mark + name instead of the embedded-agent picker (you cannot switch a
- *  running harness session to another agent). Static local mapping, no RPCs. */
+/** Static composer badge for a harness chat of no harness agent: the harness
+ *  product mark + name instead of the agent picker. A harness agent's chat
+ *  shows the agent's own chip (`harnessChatAddressee`). No RPCs. */
 function AcpHarnessBadge({ sessionKey }: { sessionKey: string }) {
   const agentLike = acpHarnessAgentLike(sessionKey);
   if (!agentLike) return null;
@@ -1178,6 +1179,8 @@ export default function Dashboard() {
   // the whole roster, never the project-scoped selection: that can hold another
   // agent, and its scope is stored per browser (#747).
   const chatAgent = resolveChatAgent(allAgents, effectiveAgentId, selected);
+  // A harness agent's chat shows the agent's own chip and name; a chat of no harness agent, its harness's mark.
+  const harnessAddressee = harnessChatAddressee(renderSessionKey, chatAgent);
   const composerControls = composerControlsForAgent(chatAgent);
   const composerDraftId = chatComposerDraftId({
     // Use the route, not a possibly stale activeSession, as the identity
@@ -1432,7 +1435,7 @@ export default function Dashboard() {
             ) : null
           }
           composerExtra={
-            acpChatSession && renderSessionKey ? (
+            harnessAddressee?.badge && renderSessionKey ? (
               <AcpHarnessBadge sessionKey={renderSessionKey} />
             ) : (
               <AgentSelector agents={agents} selectedIndex={pickerIndex} chatAgent={chatAgent} onSelect={handleAgentSelect} usage={usage} />
@@ -1441,10 +1444,7 @@ export default function Dashboard() {
           placeholder={composerPlaceholder({
             forge: Boolean(isForgeSession),
             flowEdit: Boolean(flowEditTarget),
-            acpHarnessName:
-              acpChatSession && renderSessionKey
-                ? acpHarnessDisplayName(acpHarnessIdFromSessionKey(renderSessionKey))
-                : null,
+            harnessChatName: harnessAddressee?.name ?? null,
             agent: chatAgent,
           })}
         />
