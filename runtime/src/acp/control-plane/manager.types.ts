@@ -180,6 +180,11 @@ export type AcpSessionManagerDeps = {
     sessionKey: string;
     cwd: string | undefined;
   }) => Promise<HarnessSessionStart>;
+  /**
+   * The account a harness agent's row names for the session's agent (`arc` or `own`), none for a harness started by
+   * name (`manager.hand-over.ts`). Absent, the real one, loaded on a harness session's first route.
+   */
+  harnessAgentAccount?: (sessionKey: string) => Promise<"arc" | "own" | undefined>;
 };
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {

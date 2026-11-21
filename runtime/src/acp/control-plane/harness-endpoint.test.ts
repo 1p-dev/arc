@@ -27,18 +27,19 @@ const SERVED = {
 
 function deps(
   over: {
-    plan?: boolean | Error;
+    plan?: boolean | "no-model" | Error;
     wasRouted?: boolean;
     ensured?: boolean;
     models?: typeof SERVED | { served: [] };
   } = {},
 ) {
   return {
-    hasRoutingAccount: vi.fn(async () => {
+    routingAccount: vi.fn(async (): Promise<"routes" | "no-model" | "no-account"> => {
       if (over.plan instanceof Error) {
         throw over.plan;
       }
-      return over.plan ?? true;
+      const plan = over.plan ?? true;
+      return plan === true ? "routes" : plan === false ? "no-account" : plan;
     }),
     wasRouted: vi.fn(async () => over.wasRouted ?? false),
     servedModels: vi.fn(async (): Promise<{ main?: string; served: typeof SERVED.served }> => over.models ?? SERVED),
@@ -70,7 +71,7 @@ describe("whether a harness session goes through Arc's endpoint", () => {
     });
 
     expect(routed).toBe(true);
-    expect(d.hasRoutingAccount).toHaveBeenCalledWith({ harness: "claude", cfg });
+    expect(d.routingAccount).toHaveBeenCalledWith({ harness: "claude", cfg });
     expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude", models: SERVED });
   });
 
@@ -103,7 +104,7 @@ describe("whether a harness session goes through Arc's endpoint", () => {
         starting: { resumesOwnSession: true },
       }),
     ).toBe(false);
-    expect(d.hasRoutingAccount).not.toHaveBeenCalled();
+    expect(d.routingAccount).not.toHaveBeenCalled();
   });
 
   it("keeps a session that started routed on the endpoint at every later start and turn, whatever the accounts say", async () => {
@@ -112,7 +113,7 @@ describe("whether a harness session goes through Arc's endpoint", () => {
     expect(await routeHarnessSession({ cfg, sessionKey: SESSION, agent: "claude", runtime: routing, deps: d })).toBe(
       true,
     );
-    expect(d.hasRoutingAccount).not.toHaveBeenCalled();
+    expect(d.routingAccount).not.toHaveBeenCalled();
     expect(d.ensureKey).toHaveBeenCalledWith({ sessionKey: SESSION, harness: "claude", models: SERVED });
   });
 
@@ -205,7 +206,7 @@ describe("whether a harness session goes through Arc's endpoint", () => {
           starting: START,
         }),
       ).toBe(false);
-      expect(d.hasRoutingAccount).not.toHaveBeenCalled();
+      expect(d.routingAccount).not.toHaveBeenCalled();
       expect(d.endKey).toHaveBeenCalledWith(SESSION, "released");
     }
   });
@@ -256,6 +257,97 @@ describe("whether a harness session goes through Arc's endpoint", () => {
       }),
     ).toBe(true);
     expect(failing.endKey).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A harness agent on Arc's account never falls back to its harness's own login (host.example.com, 21 Nov: a Pi agent made on
+ * Arc's account with no model was started on Pi's own login and told "pi is not authenticated", the wrong fix). Its
+ * session fails instead, saying why, and leaves no key and no route behind.
+ */
+describe("a session of a harness agent on Arc's account", () => {
+  const PI_SESSION = "agent:pip:acp:33333333-3333-4333-8333-333333333333";
+  const arcStart = (d: HarnessEndpointDeps, over: { pinnedModel?: string; starting?: typeof START } = {}) =>
+    routeHarnessSession({
+      cfg,
+      sessionKey: PI_SESSION,
+      agent: "pi",
+      runtime: routing,
+      deps: d,
+      starting: over.starting ?? START,
+      account: "arc",
+      ...(over.pinnedModel ? { pinnedModel: over.pinnedModel } : {}),
+    });
+
+  it("goes through Arc when it can, on the model pinned on it", async () => {
+    const d = deps();
+    expect(await arcStart(d, { pinnedModel: "anthropic/claude-opus-5-5" })).toBe(true);
+    expect(d.routingAccount).toHaveBeenCalledWith({ harness: "pi", cfg, pinned: "anthropic/claude-opus-5-5" });
+  });
+
+  it("with no model and none of its harness's own, fails saying to choose one in the agent's settings", async () => {
+    const d = deps({ plan: "no-model" });
+    const failure = arcStart(d);
+    await expect(failure).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED" });
+    const message = String(((await failure.catch((error: unknown) => error)) as Error).message);
+    expect(message).toContain("Arc's account");
+    expect(message).toContain("Choose a model in the agent's settings.");
+    expect(message).toContain("Pi");
+    expect(message).not.toMatch(/not authenticated|harness_setup/u);
+    expect(d.ensureKey).not.toHaveBeenCalled();
+    expect(d.endKey).toHaveBeenCalledWith(PI_SESSION, "released");
+    expect(harnessSessionGoesThroughEndpoint(PI_SESSION)).toBe(false);
+  });
+
+  it("with no account in its list for its model, fails naming the list and the model", async () => {
+    const failure = arcStart(deps({ plan: false }), { pinnedModel: "openai/gpt-5.5" });
+    await expect(failure).rejects.toThrow(/account list \(Admin, Harnesses\) can serve openai\/gpt-5\.5/u);
+  });
+
+  it("fails on a model Arc's endpoint does not serve, and on a start that resumes its own login's session", async () => {
+    await expect(arcStart(deps({ models: { served: [] } }), { pinnedModel: "anthropic/old" })).rejects.toThrow(
+      /does not serve anthropic\/old/u,
+    );
+    await expect(arcStart(deps(), { starting: { resumesOwnSession: true } })).rejects.toThrow(
+      /resumes a session of its own login/u,
+    );
+  });
+
+  it("fails at a later turn of a session that never went through Arc, rather than run it on its own login", async () => {
+    const d = deps({ wasRouted: false });
+    await expect(
+      routeHarnessSession({ cfg, sessionKey: PI_SESSION, agent: "pi", runtime: routing, deps: d, account: "arc" }),
+    ).rejects.toThrow(/started on its own login.*Start a new chat\./u);
+  });
+
+  it("fails when its backend cannot point it at Arc's endpoint", async () => {
+    await expect(
+      routeHarnessSession({
+        cfg,
+        sessionKey: PI_SESSION,
+        agent: "pi",
+        runtime: runtime(() => false),
+        deps: deps(),
+        starting: START,
+        account: "arc",
+      }),
+    ).rejects.toThrow(/cannot point it at Arc's endpoint/u);
+  });
+
+  it("is the old rule for an agent on its own login, and for a harness started by name: its own login, no failure", async () => {
+    for (const account of ["own", undefined] as const) {
+      expect(
+        await routeHarnessSession({
+          cfg,
+          sessionKey: PI_SESSION,
+          agent: "pi",
+          runtime: routing,
+          deps: deps({ plan: "no-model" }),
+          starting: START,
+          ...(account ? { account } : {}),
+        }),
+      ).toBe(false);
+    }
   });
 });
 

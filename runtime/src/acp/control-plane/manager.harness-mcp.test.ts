@@ -694,7 +694,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     steps = [];
   });
 
-  async function routedManager(opts: { planAccount?: boolean; routes?: boolean } = {}) {
+  async function routedManager(opts: { planAccount?: boolean; routes?: boolean; account?: "arc" | "own" } = {}) {
     const { runtime } = createRuntime();
     const ensureSession = runtime.ensureSession.bind(runtime);
     runtime.ensureSession = vi.fn(async (input: AcpRuntimeEnsureInput) => {
@@ -709,7 +709,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     }
     const { DEFAULT_DEPS } = await import("./manager.types.js");
     const harnessEndpoint = {
-      hasRoutingAccount: vi.fn(async () => opts.planAccount !== false),
+      routingAccount: vi.fn(async () => (opts.planAccount !== false ? ("routes" as const) : ("no-account" as const))),
       // A session that started routed stays so: here, whenever its start found a plan account.
       wasRouted: vi.fn(async () => opts.planAccount !== false),
       servedModels: vi.fn(async () => SERVED_MODELS),
@@ -721,7 +721,12 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
         steps.push(`end:${reason}`);
       }),
     };
-    return { manager: new AcpSessionManager({ ...DEFAULT_DEPS, harnessEndpoint }), harnessEndpoint, runtime };
+    const harnessAgentAccount = vi.fn(async () => opts.account);
+    return {
+      manager: new AcpSessionManager({ ...DEFAULT_DEPS, harnessEndpoint, harnessAgentAccount }),
+      harnessEndpoint,
+      runtime,
+    };
   }
 
   const settle = async () => {
@@ -783,6 +788,31 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     await settle();
 
     expect(steps).toEqual(["key", "runtime-ensure", "end:released"]);
+  });
+
+  // host.example.com, 21 Nov: a Pi agent on Arc's account that could not go through Arc started on Pi's own login, and its
+  // failure said to sign Pi in.
+  it("fails the start of a harness agent on Arc's account that cannot go through Arc, before its harness starts", async () => {
+    const { manager } = await routedManager({ planAccount: false, account: "arc" });
+    const sessionKey = "agent:robin:acp:66666666-6666-4666-8666-666666666666";
+    await expect(manager.initializeSession({ cfg, sessionKey, agent: "claude", mode: "persistent" })).rejects.toThrow(
+      /Arc's account.*not started on Claude Code's own login/u,
+    );
+    await settle();
+
+    expect(steps).not.toContain("runtime-ensure");
+    expect(steps).not.toContain("key");
+    expect(steps).toContain("end:released");
+    // Nothing of the session is left: not its Player One MCP credential either.
+    expect(readHarnessSessionMcpAccess(sessionKey)).toBeUndefined();
+  });
+
+  it("starts a harness agent on its own login there as before, when it is not on Arc's account", async () => {
+    const { manager } = await routedManager({ planAccount: false, account: "own" });
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+
+    expect(steps).toContain("runtime-ensure");
+    expect(steps).not.toContain("key");
   });
 
   it("ends with a one-shot session's turn, which is its whole session", async () => {

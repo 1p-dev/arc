@@ -33,6 +33,11 @@ function deps(overrides: Partial<HarnessCreationDeps> = {}): HarnessCreationDeps
     isSessionSandboxed: () => false,
     config: () => cfg,
     readMachine: (name) => MACHINES[name],
+    // Claude Code, Codex and Kimi Code bring their family's model; OpenCode and Pi are made on what their list serves.
+    arcDefaultModel: async ({ harness }) =>
+      ["claude", "codex", "kimi"].includes(harness)
+        ? { own: true }
+        : { own: false, model: "anthropic/claude-opus-5-5" },
     ...overrides,
   };
 }
@@ -117,6 +122,63 @@ describe("the harness block", () => {
   // Lane F verified them through Arc's provider (decision 23); the orchestrator made them creatable on 21 Nov.
   it.each(["kimi", "opencode", "pi"])("makes a harness agent on %s", async (name) => {
     expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, account: "arc" } } });
+  });
+
+  // host.example.com, 21 Nov: a Pi agent made on Arc's account with no model was started on Pi's own login, and told to sign
+  // Pi in. A harness with no family and no rule has no model to go through Arc on without one.
+  describe("a harness that brings no model of its own, on Arc's account", () => {
+    it.each(["opencode", "pi"])("is made on %s with the first model its account list can serve", async (name) => {
+      const made = await plan({ name });
+      expect(made).toMatchObject({ ok: true, plan: { row: { harness: name, model: "anthropic/claude-opus-5-5" } } });
+    });
+
+    it("is made on the first of the models named for it that its list serves", async () => {
+      const arcDefaultModel = vi.fn(async () => ({ own: false as const, model: "openai/gpt-5.5" }));
+      const made = await plan(
+        { name: "pi", models: ["moonshot/kimi-k2", "openai/gpt-5.5"] },
+        AGENT,
+        deps({ arcDefaultModel }),
+      );
+      expect(arcDefaultModel).toHaveBeenCalledWith({ harness: "pi", among: ["moonshot/kimi-k2", "openai/gpt-5.5"] });
+      expect(made).toMatchObject({ ok: true, plan: { row: { model: "openai/gpt-5.5" } } });
+    });
+
+    it.each([
+      ["its list can serve none", async () => ({ own: false as const })],
+      [
+        "its list cannot be read",
+        async (): Promise<{ own: false }> => {
+          throw new Error("auth store busy");
+        },
+      ],
+    ])("is refused when %s, saying to give it a model in the agent's settings", async (_why, arcDefaultModel) => {
+      const made = await plan({ name: "pi" }, OPERATOR, deps({ arcDefaultModel }));
+      expect(made).toMatchObject({ ok: false, error: "harness_model_needed" });
+      if (!made.ok) {
+        expect(made.message).toContain("harness.model");
+        expect(made.message).toContain("agent's settings");
+        expect(made.message).toContain("Pi's account list");
+        expect(made.message).not.toContain("auth store busy");
+      }
+    });
+
+    it("is refused when no reader of its list is given, rather than made with no model", async () => {
+      const made = await plan({ name: "pi" }, OPERATOR, deps({ arcDefaultModel: undefined }));
+      expect(made).toMatchObject({ ok: false, error: "harness_model_needed" });
+    });
+
+    it("keeps the model it is given, and needs none on its own login", async () => {
+      const arcDefaultModel = vi.fn(async () => ({ own: false as const }));
+      expect(await plan({ name: "pi", model: "openai/gpt-5.5" }, AGENT, deps({ arcDefaultModel }))).toMatchObject({
+        ok: true,
+        plan: { row: { model: "openai/gpt-5.5" } },
+      });
+      expect(await plan({ name: "pi", account: "own" }, AGENT, deps({ arcDefaultModel }))).toMatchObject({
+        ok: true,
+        plan: { row: { model: null, account: "own" } },
+      });
+      expect(arcDefaultModel).not.toHaveBeenCalled();
+    });
   });
 
   it.each([

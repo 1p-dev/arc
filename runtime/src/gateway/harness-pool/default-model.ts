@@ -1,0 +1,84 @@
+/**
+ * The model a harness agent on Arc's account is made with when it is given none and its harness brings none of its
+ * own (no family and no routing rule: OpenCode, Pi). Such a harness has no provider to route to without a model, so a
+ * session of it could not go through Arc (`plan-account.ts` answers `no-model`), and a session on Arc's account never
+ * falls back to the harness's own login (`acp/control-plane/harness-endpoint.ts`). host.example.com, 21 Nov: a Pi agent made
+ * so was started on Pi's own login and told to sign Pi in.
+ *
+ * The model is the first its account list can serve: the list's accounts in the order they are tried, each that is in
+ * its pool now (not parked, not signed out) and usable for the harness (a plan account, or a key with the operator's
+ * yes), and of each account's provider the model Arc's endpoint serves, the provider's flagship when it is served, else
+ * the first served. With models named for the agent, the first of those that an account in the list serves.
+ */
+
+import type { HarnessArcDefaultModel } from "../../agents/agent-harness/creation.js";
+import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
+import { normalizeProviderId } from "../../agents/provider-id.js";
+import { recommendedModelForProvider } from "../../catalog/curated-models.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { readHarnessPoolList } from "./list-store.js";
+import type { HarnessListedAccount } from "./list.js";
+import { harnessSessionProvider } from "./served-models.js";
+import { readPoolStanding } from "./standing.js";
+
+/** Throws when the accounts or the endpoint's models cannot be read; the caller decides what that means. */
+export async function harnessArcDefaultModel(params: {
+  harness: string;
+  cfg?: PlayerOneConfig;
+  /** The models named for the agent, in its order; empty: any its list can serve. */
+  among?: readonly string[];
+  store?: AuthProfileStore;
+  now?: number;
+  readProviders?: (harness: string, cfg: PlayerOneConfig | undefined) => string[];
+  readList?: (harness: string, store: AuthProfileStore, cfg: PlayerOneConfig | undefined) => HarnessListedAccount[];
+  listServed?: (cfg?: PlayerOneConfig) => Promise<Array<{ model: { provider: string; id: string } }>>;
+}): Promise<HarnessArcDefaultModel> {
+  if (harnessSessionProvider(params.harness, params.cfg, undefined, params.readProviders) !== undefined) {
+    return { own: true };
+  }
+  const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+  const now = params.now ?? Date.now();
+  const list = (
+    params.readList ?? ((harness, s, cfg) => readHarnessPoolList({ harness, store: s, ...(cfg ? { cfg } : {}) }))
+  )(params.harness, store, params.cfg);
+  // The providers of the list's accounts that can serve the harness now, in the list's order.
+  const providers: string[] = [];
+  for (const account of list) {
+    const provider = normalizeProviderId(account.provider);
+    if (account.needsOk || !provider || providers.includes(provider)) {
+      continue;
+    }
+    const standing = readPoolStanding({ store, provider, cfg: params.cfg, now, listed: [account.profileId] });
+    if (standing.accounts.length > 0) {
+      providers.push(provider);
+    }
+  }
+  if (providers.length === 0) {
+    return { own: false };
+  }
+  const served = new Map<string, string[]>();
+  for (const entry of await (params.listServed ?? requireProtocolProxyModelSource())(params.cfg)) {
+    const provider = normalizeProviderId(entry.model.provider);
+    served.set(provider, [...(served.get(provider) ?? []), entry.model.id]);
+  }
+  const among = (params.among ?? []).filter((ref) => ref.includes("/"));
+  if (among.length > 0) {
+    const model = among.find((ref) => {
+      const provider = normalizeProviderId(ref.slice(0, ref.indexOf("/")));
+      return providers.includes(provider) && (served.get(provider) ?? []).includes(ref.slice(ref.indexOf("/") + 1));
+    });
+    return model ? { own: false, model } : { own: false };
+  }
+  for (const provider of providers) {
+    const ids = served.get(provider) ?? [];
+    const flagship = recommendedModelForProvider(provider);
+    const id = flagship && ids.includes(flagship) ? flagship : ids[0];
+    if (id) {
+      return { own: false, model: `${provider}/${id}` };
+    }
+  }
+  return { own: false };
+}
