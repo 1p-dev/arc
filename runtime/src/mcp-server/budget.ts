@@ -49,6 +49,8 @@ export const MCP_BUDGET = {
     teammate: 20,
     operator_notify: 10,
     oc_vault: 20,
+    // A harness agent's own MCP servers: an add may raise a card for the operator.
+    mcp_servers: 10,
   } as Readonly<Record<string, number>>,
 
   /**

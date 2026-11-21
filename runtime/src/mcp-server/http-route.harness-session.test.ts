@@ -154,7 +154,7 @@ async function initialize(token: string, headers: Record<string, string> = {}): 
 }
 
 describe("a harness session's credential on /mcp", () => {
-  it("sees manager_respond, journal, lock, teammate_send and context_search and nothing else, and is told what they are for", async () => {
+  it("sees manager_respond, journal, lock, teammate_send, context_search and mcp_servers and nothing else, and is told what they are for", async () => {
     const client = await connect(sessionToken());
     const { tools } = await client.listTools();
 
@@ -164,6 +164,14 @@ describe("a harness session's credential on /mcp", () => {
       "lock",
       "teammate_send",
       "context_search",
+      "mcp_servers",
+    ]);
+    // Its own MCP servers: what to do, a name, a server and a reason, and never an agent to act for.
+    expect(Object.keys(tools[5]?.inputSchema.properties ?? {}).toSorted()).toEqual([
+      "action",
+      "name",
+      "reason",
+      "server",
     ]);
     // The search's arguments are the agent tool's own, without the defaults actions, public chats or attach.
     const searchProperties = (tools[4]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;

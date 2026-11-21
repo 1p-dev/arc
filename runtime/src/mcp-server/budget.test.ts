@@ -26,6 +26,7 @@ describe("the /mcp budget", () => {
         teammate: 20,
         operator_notify: 10,
         oc_vault: 20,
+        mcp_servers: 10,
       },
       managerRespondPerStarter: 20,
       chatsListRows: 50,

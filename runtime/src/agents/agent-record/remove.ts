@@ -40,6 +40,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { removeAgentHarness } from "../agent-harness/store.js";
 import { deleteAgentProfileRow } from "../agent-profiles/store.js";
+import { removeAllAgentOwnMcpServers } from "../harness-mcp-own-store.js";
 import { updatePluginStateFile } from "./plugin-state-file.js";
 import { adoptPluginStateSections, AGENT_KEYED_SECTIONS, forgetAgentsInPluginState } from "./plugin-state-sections.js";
 
@@ -65,6 +66,8 @@ export const STORED_PLACES = [
   "profile_row",
   /** Its row of agent_harness (1p.db), when it is a harness agent. */
   "harness_row",
+  /** Its own MCP servers (1p.db `agent_mcp_servers`), when it is a harness agent that added any. */
+  "own_mcp_servers",
   /** Its memberships of teams (1p.db). */
   "team_memberships",
   /** Its tool override, owner, title, preload list and usage count (plugin-state.json). */
@@ -158,6 +161,10 @@ export async function removeAgentRecord(
   // A new agent of the id is no harness agent until it is made one.
   await attempt("harness_row", () => {
     removeAgentHarness(agentId);
+  });
+  // A new agent of the id is given none of them.
+  await attempt("own_mcp_servers", () => {
+    removeAllAgentOwnMcpServers(agentId);
   });
   // A new agent of the id must not join its predecessor's teams, and a member
   // that reported to it reports to nobody rather than to a stranger. Through

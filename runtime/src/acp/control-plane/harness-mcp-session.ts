@@ -1,5 +1,8 @@
+import { harnessAgentHome } from "../../agents/agent-harness/start-target.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
+import { listAgentOwnMcpServers, OPERATOR_APPROVAL_PREFIX } from "../../agents/harness-mcp-own-store.js";
 import { harnessDefinition } from "../../canon/harnesses/index.js";
+import { checkAgentMcpServer } from "../../config/agent-mcp-server-check.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -10,8 +13,9 @@ import { buildHarnessSessionMcpServers, type HarnessSessionMcpServers } from "./
 /**
  * The MCP servers one session of a harness agent starts with, for the ACP
  * client's `session/new` (and load and resume, which take the list again):
- * the agent's own selection from its `agent_harness` row, through its
- * harness's MCP step (`harness-mcp-servers.ts`), with `vault:{id}` values
+ * the agent's selection from the registry (its `agent_harness` row), then the
+ * servers it added for itself (`agents/harness-mcp-own-store.ts`), through
+ * its harness's MCP step (`harness-mcp-servers.ts`), with `vault:{id}` values
  * filled as the agent itself. Arc's own MCP is the client's to add.
  *
  * Asked for every session: a session whose key's agent is no harness agent
@@ -28,7 +32,12 @@ const NONE: HarnessSessionMcpServers = { servers: [], notices: [] };
 export async function harnessAgentSessionMcpServers(params: {
   cfg: PlayerOneConfig;
   sessionKey: string;
+  /** The agent's own servers (`agents/harness-mcp-own-store.ts`); a test hands in its own. */
+  listOwn?: typeof listAgentOwnMcpServers;
+  /** The agent's home, which a path in its own server must stay inside; a test hands in its own. */
+  homeOf?: (agentId: string) => string;
 }): Promise<HarnessSessionMcpServers> {
+  const listOwn = params.listOwn ?? listAgentOwnMcpServers;
   const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
   let row: ReturnType<typeof getAgentHarness>;
   try {
@@ -39,15 +48,50 @@ export async function harnessAgentSessionMcpServers(params: {
     );
     return NONE;
   }
-  if (!row || row.mcpServers.length === 0) {
+  if (!row) {
     return NONE;
   }
+  // Its own servers after the registry's it is given.
+  let own: ReturnType<typeof listAgentOwnMcpServers> = [];
+  try {
+    own = listOwn(row.agentId);
+  } catch (error) {
+    // Its registry servers still go; the ones of its own wait for a store that reads.
+    log.warn(
+      `evt=harness-mcp-own-servers-unread session=${params.sessionKey} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+    );
+  }
+  if (row.mcpServers.length === 0 && own.length === 0) {
+    return NONE;
+  }
+  const registry = normalizeConfiguredMcpServers(params.cfg.mcp?.servers);
+  // Each checked again as this image's rule reads it, with its home: a row an older image wrote, or one whose name
+  // the registry has since taken, is left out with a notice. A registry server is the operator's, given only to whom
+  // they select it for, so an own server is never swapped for the registry's under its name.
+  const home = (params.homeOf ?? harnessAgentHome)(row.agentId);
+  const registryNames = new Set(Object.keys(registry));
+  const kept: Array<{ name: string; entry: Record<string, unknown> }> = [];
+  const ownNotices: string[] = [];
+  for (const server of own) {
+    const checked = checkAgentMcpServer({ name: server.name, server: server.entry, home, registryNames });
+    if (!checked.ok) {
+      ownNotices.push(`Your own MCP server ${server.name} was left out: ${checked.reason}.`);
+    } else if (checked.vaultItems.length > 0 && !server.approval.startsWith(OPERATOR_APPROVAL_PREFIX)) {
+      // A key reaches an own server only through the operator's yes, whatever wrote the row.
+      ownNotices.push(
+        `Your own MCP server ${server.name} was left out: it holds a Vault key the operator has not said yes to.`,
+      );
+    } else {
+      kept.push({ name: checked.name, entry: checked.entry });
+    }
+  }
   const result = await buildHarnessSessionMcpServers({
-    registry: normalizeConfiguredMcpServers(params.cfg.mcp?.servers),
-    names: row.mcpServers,
+    registry: { ...registry, ...Object.fromEntries(kept.map((server) => [server.name, server.entry])) },
+    names: [...row.mcpServers, ...kept.map((server) => server.name)],
     quirks: harnessDefinition(row.harness).mcp.quirks,
     fillRef: harnessMcpSecretFiller(params.sessionKey),
   });
+  result.notices.push(...ownNotices);
   log.info(
     `evt=harness-mcp-servers session=${params.sessionKey} agent=${row.agentId} given=${result.servers.length} left_out=${result.notices.length}`,
   );

@@ -788,6 +788,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "instance" },
     "Which coding harness each harness agent runs on, with its machine, account, reach, read-only flag, models and MCP server names. A machine or server that did not travel names nothing on the target, and the agent's chats fail to start until it is set again.",
   ),
+  table(
+    "1p.db",
+    "agent_mcp_servers",
+    { owner: "instance" },
+    "The MCP servers a harness agent added for itself, given to its sessions only. A Vault key one names travels as a reference; a key that did not travel leaves that server out of the agent's sessions on the target, with a notice.",
+  ),
   // Teams before their members: the instance part dumps and restores tables
   // in this order, one transaction each, and a member row needs its team.
   table(

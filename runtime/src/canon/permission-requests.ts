@@ -101,6 +101,12 @@ import {
   type HarnessPoolRequestChange,
 } from "./permission-requests-harness-pool.js";
 import {
+  describeMcpServerChangeAsked,
+  describeMcpServerRequestOutcome,
+  type McpServerRequestChange,
+  normalizeMcpServerRequestChange,
+} from "./permission-requests-mcp-server.js";
+import {
   describeMemoryChangeAsked,
   describeMemoryRequestOutcome,
   normalizeMemoryRequestChange,
@@ -133,6 +139,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "harness-pool",
   "trash-purge",
   "share",
+  "mcp-server",
 ] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
@@ -329,7 +336,8 @@ export type PermissionRequestChange =
   | MemoryRequestChange
   | HarnessPoolRequestChange
   | TrashPurgeRequestChange
-  | ShareRequestChange;
+  | ShareRequestChange
+  | McpServerRequestChange;
 
 /**
  * What an `account-place` card shows beside the question, as the last step of adding an account shows it: every kind
@@ -359,7 +367,15 @@ export const MODEL_PIN_GRANT_MINUTES = 30;
 export function permissionRequestKindFitsTarget(kind: PermissionRequestKind, targetSandboxed: boolean): boolean {
   return targetSandboxed
     ? kind === "workspaces" || kind === "sandbox-admin"
-    : kind === "mode" || kind === "tools" || permissionRequestKindIsInstanceWide(kind);
+    : kind === "mode" || kind === "tools" || kind === "mcp-server" || permissionRequestKindIsInstanceWide(kind);
+}
+
+/**
+ * A kind an agent asks for itself only: its own MCP servers (decision 13), which no agent adds to another's list.
+ * The registry refuses one that names another agent as its target.
+ */
+export function permissionRequestKindIsSelfOnly(kind: PermissionRequestKind): boolean {
+  return kind === "mcp-server";
 }
 
 /** A kind about the instance rather than an agent: it has no target, and the asking agent stands in for one. */
@@ -756,6 +772,8 @@ export function normalizePermissionRequestChange(
       return normalizeTrashPurgeRequestChange(raw);
     case "share":
       return normalizeShareRequestChange(raw);
+    case "mcp-server":
+      return normalizeMcpServerRequestChange(raw);
     default:
       return { ok: false, reason: 'kind must be "mode", "tools", "workspaces" or "sandbox-admin"' };
   }
@@ -833,6 +851,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describeTrashPurgeChangeAsked(change);
     case "share":
       return describeShareChangeAsked(change);
+    case "mcp-server":
+      return describeMcpServerChangeAsked(change);
   }
 }
 
@@ -945,6 +965,9 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "trash-purge") {
     return describeTrashPurgeRequestOutcome(change, status, outcomeData);
+  }
+  if (change.kind === "mcp-server") {
+    return describeMcpServerRequestOutcome(change, status);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {

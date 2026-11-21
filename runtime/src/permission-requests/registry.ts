@@ -26,6 +26,7 @@ import {
   normalizePermissionRequestChange,
   permissionRequestKindFitsTarget,
   permissionRequestKindIsInstanceWide,
+  permissionRequestKindIsSelfOnly,
   type PermissionRequestChange,
   type PermissionRequestParties,
   type PermissionRequestStatus,
@@ -235,6 +236,9 @@ export async function raisePermissionRequest(
   // A request about the instance (a model default) is nobody's: the asking agent stands in as its target.
   if (permissionRequestKindIsInstanceWide(change.kind) && targetId !== requester.id) {
     return { ok: false, reason: "a model default is the instance's, not an agent's, so the request names no agent" };
+  }
+  if (permissionRequestKindIsSelfOnly(change.kind) && targetId !== requester.id) {
+    return { ok: false, reason: "an agent adds MCP servers only for itself, never to another agent's list" };
   }
   if (targetId === PROTECTED_AGENT_ID) {
     return { ok: false, reason: "Engram's tools and permissions are fixed" };

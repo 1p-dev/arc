@@ -510,6 +510,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "schema step for harness agents: creates agent_harness (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
+  "player-one-db/agent-mcp-servers-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for a harness agent's own MCP servers: creates agent_mcp_servers (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
   "player-one-db/teams-schema.ts": {
     store: "1p.db",
     route: "sync",
@@ -636,6 +641,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "1p.db",
     route: "slot",
     note: "which harness each harness agent runs on (agent_harness): one upsert through the slot when a harness agent is made, or when a seeded one's missing row is put back at boot. A deleted agent's DELETE is synchronous. Operator- and agent-paced; nothing on a turn writes.",
+  },
+  "agents/harness-mcp-own-store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "a harness agent's own MCP servers (agent_mcp_servers): one upsert or one DELETE through the slot when the agent's mcp_servers tool adds or removes one, or when the operator approves its card. A deleted agent's DELETE is synchronous, as its harness row's is. Agent- and operator-paced; nothing on a turn's path writes.",
   },
   "agents/sandbox/suggestions/record.ts": {
     store: "1p.db",

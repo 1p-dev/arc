@@ -64,6 +64,28 @@ function stringsIn(value: unknown): string[] {
   return [];
 }
 
+/**
+ * The Vault items an entry names, each once, in the order named: read from
+ * each scalar `env` (local) or `headers` (remote) value, exactly as a session
+ * fills them (`acp/control-plane/harness-mcp-servers.ts`), so a card counts no
+ * item the session would not fill and misses none it would. Never from the
+ * entry's JSON, whose quoting can join a stray `vault:{` to a brace that is
+ * no part of the value.
+ */
+export function mcpServerVaultItems(server: Record<string, unknown>): string[] {
+  const kind = mcpServerKind(server);
+  const values = kind ? ownField(server, kind === "local" ? "env" : "headers") : undefined;
+  if (!values || typeof values !== "object" || Array.isArray(values)) {
+    return [];
+  }
+  const items = Object.values(values).flatMap((value) =>
+    typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+      ? findVaultReferenceTokens(String(value)).map((ref) => ref.itemId)
+      : [],
+  );
+  return [...new Set(items)];
+}
+
 function holdsVaultRef(value: unknown): boolean {
   return stringsIn(value).some((text) => findVaultReferenceTokens(text).length > 0);
 }

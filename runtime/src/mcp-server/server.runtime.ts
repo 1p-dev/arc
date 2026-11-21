@@ -15,6 +15,7 @@ import type { McpConnection, McpSessionToolDefinition } from "./tool-definition.
 import { runMcpSessionTool, runMcpTool } from "./tool-runner.js";
 import { MCP_TOOLS } from "./tools/index.js";
 import { buildSessionAgentTools } from "./tools/session-agent-tools.js";
+import { SESSION_MCP_SERVERS_TOOL } from "./tools/session-mcp-servers.js";
 import { MCP_SESSION_TOOLS } from "./tools/session-tools.js";
 
 /**
@@ -93,13 +94,18 @@ function buildKeyServer(key: ApiKeyRecord, origin: string | null): McpServer {
   return server;
 }
 
-const SESSION_TOOL_NAMES: ReadonlySet<string> = new Set(MCP_SESSION_TOOLS.map((tool) => tool.name));
+/** The session tools a harness session's credential has beside the five every session tool caller has: its own MCP servers. */
+const HARNESS_SESSION_ONLY_TOOLS: readonly McpSessionToolDefinition[] = [SESSION_MCP_SERVERS_TOOL];
+
+const SESSION_TOOL_NAMES: ReadonlySet<string> = new Set(
+  [...MCP_SESSION_TOOLS, ...HARNESS_SESSION_ONLY_TOOLS].map((tool) => tool.name),
+);
 
 /** A harness session's server: its session tools, and its agent's own when the request needs them. */
 function buildHarnessSessionServer(actor: McpSessionActor, body: unknown): McpServer {
   const needsAgentTools = listsTools(body) || calledToolNames(body).some((name) => !SESSION_TOOL_NAMES.has(name));
   const agentTools = needsAgentTools ? buildSessionAgentTools(actor, SESSION_TOOL_NAMES) : [];
-  return buildSessionToolsServer(actor, harnessSessionInstructions(), agentTools);
+  return buildSessionToolsServer(actor, harnessSessionInstructions(), [...HARNESS_SESSION_ONLY_TOOLS, ...agentTools]);
 }
 
 /** The session tools, and any agent tools served beside them, for a harness session's credential or a machine seat's key. */
