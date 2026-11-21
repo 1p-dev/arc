@@ -37,8 +37,9 @@
       h2 { margin: 24px 0 8px; font-size: 16px; font-weight: 600; }
       .muted, .meta { color: var(--muted); }
       .meta { font-size: 12px; }
-      #choose { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
-      select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; max-width: 100%; }
+      #choose { display: flex; align-items: center; gap: 8px; margin-top: 12px; min-width: 0; }
+      #choose label { flex: none; }
+      select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
       ul { list-style: none; margin: 0; padding: 0; }
       #waiting > li, #tree > li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
       #tree ul { margin: 6px 0 0 14px; padding-left: 12px; border-left: 1px solid var(--line); }
