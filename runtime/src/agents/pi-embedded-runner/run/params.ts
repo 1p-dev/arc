@@ -249,11 +249,12 @@ export type RunEmbeddedPiAgentParams = {
    */
   messageOrigin?: MessageOrigin;
   /**
-   * The scheduled job whose run this is, by id, set by the scheduler's run and
-   * never by a hook's: the turn carries it, and so does every message it sends
-   * (`sessions/turn-scheduled-jobs.ts`).
+   * The scheduled jobs whose run this is, by id: the job itself, then the jobs
+   * the turn that made it descends from (`parentJobs`). Set by the scheduler's
+   * run and never by a hook's: the turn carries them, and so does every message
+   * it sends (`sessions/turn-scheduled-jobs.ts`).
    */
-  scheduledJob?: string;
+  scheduledJobs?: string[];
   teamChat?: TeamChatRunContext;
   streamParams?: AgentStreamParams;
   ownerNumbers?: string[];

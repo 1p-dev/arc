@@ -285,6 +285,13 @@ export type SessionEntry = {
    */
   messageOrigin?: MessageOrigin;
   /**
+   * The scheduled jobs the turn that started this helper chat descends from,
+   * by id (`sessions/turn-scheduled-jobs.ts`); written beside `messageOrigin`
+   * and immutable once set. Every later turn of the chat carries them
+   * (`sessions/session-origin.ts`).
+   */
+  scheduledJobs?: string[];
+  /**
    * Written by an older build on a helper chat started by a turn that could
    * not reach the operator's paired devices, with that turn's reason. No
    * longer written; read as an outside origin (`sessions/session-origin.ts`).

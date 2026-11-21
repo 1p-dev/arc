@@ -391,6 +391,7 @@ export async function restorePortable(state: CronServiceState, input: CronJob, o
     // and so is the session that made it (`agents/harness-permissions/job-maker.ts`): a restored job has none.
     delete createFields.writtenBy;
     delete createFields.makerSessionKey;
+    delete createFields.parentJobs;
     const normalizedInput = normalizeCronCreateDeliveryInput(createFields as CronJobCreate);
     const job = createJob(state, normalizedInput);
     job.id = id;

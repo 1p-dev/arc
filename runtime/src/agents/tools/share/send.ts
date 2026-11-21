@@ -104,8 +104,8 @@ export async function shareSend(ctx: ShareToolContext, sessionKey: string, args:
     text: args.text.trim(),
     recipients: result.recipients,
     memberOf: (participantId) => getShareRosterMember(share.localId, participantId),
-    // The sending turn's origin (`agents/turn-origin.ts`).
-    origin: (ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? ctx.runId)).origin,
+    // The sending turn, its origin and the scheduled jobs it descends from (`agents/turn-origin.ts`).
+    turn: ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? ctx.runId),
   });
   return shareDoneWithCards(result, cards);
 }

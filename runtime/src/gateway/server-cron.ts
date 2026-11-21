@@ -1,4 +1,5 @@
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../agents/agent-scope.js";
+import { mainJobRunsIsolated } from "../agents/harness-permissions/index.js";
 import { jailedAgentTimerDropReason } from "../agents/sandbox/jailed-timers.js";
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import { installBackupAdapters, type ScheduledTaskAdapter } from "../backup/scheduled-task-adapter.js";
@@ -278,8 +279,9 @@ export function buildGatewayCronService(params: {
         // Cron jobs execute on the owner's behalf. Preserve that authority when
         // a main-target job crosses the legacy system-event/Sentry boundary.
         runAuthority: "owner",
-        // The origin of the turn that set the job: the heartbeat it wakes carries it.
+        // The origin of the turn that set the job: the heartbeat it wakes carries it, and the jobs it descends from.
         ...(opts?.origin ? { origin: opts.origin } : {}),
+        ...(opts?.scheduledJobs?.length ? { scheduledJobs: opts.scheduledJobs } : {}),
       });
     },
     requestSentryNow: (opts) => {
@@ -351,6 +353,14 @@ export function buildGatewayCronService(params: {
         }
         throw error;
       }
+    },
+    // A main job runs on its own unless the operator made it or the chat it wakes is its maker's own (G4).
+    mainJobRunsIsolated: (job) => {
+      const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);
+      return mainJobRunsIsolated({
+        job,
+        wokenSessionKey: resolveCronSessionKey({ runtimeConfig, agentId, requestedSessionKey: job.sessionKey }),
+      });
     },
     runIsolatedAgentJob: async ({ job, message, abortSignal }) => {
       const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);

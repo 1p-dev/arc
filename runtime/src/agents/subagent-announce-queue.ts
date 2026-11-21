@@ -1,6 +1,7 @@
 import { type QueueDropPolicy, type QueueMode } from "../auto-reply/reply/queue.js";
 import { defaultRuntime } from "../runtime.js";
 import { type MessageOrigin, moreOutsideOrigin } from "../sessions/message-origin.js";
+import { mergeScheduledJobs } from "../sessions/turn-scheduled-jobs.js";
 import { type DeliveryContext, deliveryContextKey, normalizeDeliveryContext } from "../utils/delivery-context.js";
 import {
   applyQueueRuntimeSettings,
@@ -32,6 +33,8 @@ export type AnnounceQueueItem = {
   sourceTool?: string;
   /** The origin the announce carries; null when it has none, absent on an item an older build queued. */
   sourceOrigin?: MessageOrigin | null;
+  /** The scheduled jobs the announce carries beside its origin (`sessions/turn-scheduled-jobs.ts`); absent for none. */
+  sourceScheduledJobs?: string[];
 };
 
 /**
@@ -179,8 +182,9 @@ function scheduleAnnounceDrain(key: string) {
             ...last,
             prompt,
             internalEvents: internalEvents.length > 0 ? internalEvents : last.internalEvents,
-            // One message carrying every report: the most outside of their origins.
+            // One message carrying every report: the most outside of their origins, and all their jobs.
             sourceOrigin: mostOutsideSourceOrigin(items),
+            sourceScheduledJobs: mergeScheduledJobs(...items.map((item) => item.sourceScheduledJobs)),
           });
           queue.items.splice(0, items.length);
           if (summary) {

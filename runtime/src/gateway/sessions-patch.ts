@@ -53,6 +53,7 @@ import { stampEntryLineage } from "../sessions/session-lineage-stamp.js";
 import { leadKeyOf, type SessionLineage } from "../sessions/session-lineage.js";
 import { diffSessionSettings, type SessionSettingsDelta } from "../sessions/settings-change.js";
 import { spawnChatDescription } from "../sessions/spawn-chat-identity.js";
+import { normalizeScheduledJobs } from "../sessions/turn-scheduled-jobs.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ErrorCodes, type ErrorShape, errorShape, type SessionsPatchParams } from "./protocol/index.js";
 import { sessionExistsRefusal } from "./session-create-only.js";
@@ -307,6 +308,22 @@ export async function applySessionsPatchToStore(params: {
         return invalid("messageOrigin cannot be changed once set");
       }
       next.messageOrigin = raw;
+    }
+  }
+
+  // The scheduled jobs the turn that started a helper chat descends from (`sessions/turn-scheduled-jobs.ts`): set with
+  // its parentage, never cleared or changed, and carried by every later turn of it (the review of lane G, G1).
+  if ("scheduledJobs" in patch && patch.scheduledJobs !== undefined) {
+    if (!supportsSpawnLineage(storeKey)) {
+      return invalid("scheduledJobs is only supported for subagent:* or acp:* sessions");
+    }
+    const jobs = normalizeScheduledJobs(patch.scheduledJobs);
+    const existingJobs = normalizeScheduledJobs(existing?.scheduledJobs);
+    if (existingJobs && JSON.stringify(existingJobs) !== JSON.stringify(jobs)) {
+      return invalid("scheduledJobs cannot be changed once set");
+    }
+    if (jobs) {
+      next.scheduledJobs = jobs;
     }
   }
 

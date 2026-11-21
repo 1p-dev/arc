@@ -1,7 +1,6 @@
-import { narrowStatedOrigin, originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
-import { noticeOriginForSession } from "../../sessions/session-origin.js";
+import { narrowStatedOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
 import type { OperatorDeviceTurn } from "../tools/policy/operator-devices.js";
-import { readRunTurnOrigin } from "../turn-origin.js";
+import { noticeTurnForSession, readRunTurnOrigin } from "../turn-origin.js";
 
 /**
  * Where a sending turn came from: every message it sends carries it, and a
@@ -18,9 +17,7 @@ export function resolveSenderTurnOrigin(options: {
   operatorDeviceTurn?: OperatorDeviceTurn;
 }): TurnOrigin {
   const senderRunId = options.operatorDeviceTurn?.runId ?? options.runId;
-  const held: TurnOrigin = senderRunId
-    ? readRunTurnOrigin(senderRunId)
-    : { ...originStamp(noticeOriginForSession(options.agentSessionKey)), passedOn: true };
+  const held: TurnOrigin = senderRunId ? readRunTurnOrigin(senderRunId) : noticeTurnForSession(options.agentSessionKey);
   const stated = options.operatorDeviceTurn?.origin;
   if (!stated) {
     return held;

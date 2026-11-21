@@ -94,6 +94,30 @@ describe("timer tool", () => {
     );
   });
 
+  // The review of lane G (eddd3a0a5b), G2: a timer a scheduled turn sets is that turn's work too.
+  it("stamps the jobs the turn setting it descends from as parentJobs", async () => {
+    const callGatewayTool = vi.fn(async (method: string) =>
+      method === "cron.add" ? { id: "timer-3", state: { nextRunAtMs: NOW + 60_000 } } : {},
+    );
+    const tool = createTimerTool(
+      {
+        agentSessionKey: SESSION_KEY,
+        config: CONFIG,
+        operatorDeviceTurn: {
+          sessionKey: SESSION_KEY,
+          origin: { origin: "operator", passedOn: false, scheduledJobs: ["job-w"] },
+        },
+      },
+      { callGatewayTool: callGatewayTool as never, nowMs: () => NOW },
+    );
+    await tool.execute("timer-call", { system_message: "Check again.", ui_message: "Checking", delay_seconds: 60 });
+    expect(callGatewayTool).toHaveBeenCalledWith(
+      "cron.add",
+      expect.anything(),
+      expect.objectContaining({ makerSessionKey: SESSION_KEY, parentJobs: ["job-w"] }),
+    );
+  });
+
   it("records the channel route it was set from, so the callback answers there too", async () => {
     const callGatewayTool = vi.fn(async (method: string) =>
       method === "cron.add" ? { id: "timer-2", state: { nextRunAtMs: NOW + 60_000 } } : {},

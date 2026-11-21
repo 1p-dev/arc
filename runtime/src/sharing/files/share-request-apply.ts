@@ -23,7 +23,7 @@
 import { randomUUID } from "node:crypto";
 import { resolveA2aExpectedOrigin } from "../../a2a/http/request-url.js";
 import { joinChatShare } from "../../a2a/invites/share-arm.js";
-import { reportOriginFor } from "../../agents/turn-origin.js";
+import { reportTurnFor } from "../../agents/turn-origin.js";
 import {
   SHARE_TOOL_NAME,
   type ShareDocumentPick,
@@ -32,7 +32,7 @@ import {
 import { readPanels } from "../../panels/store.js";
 import type { PermissionRequestApplied, PermissionRequestRecord } from "../../permission-requests/registry.js";
 import { shareAskLinkDigest, takeShareAskLink } from "../../permission-requests/share-ask-links.js";
-import { originStamp } from "../../sessions/message-origin.js";
+import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { postShareVerb } from "../client.js";
 import { fileTabSource } from "../documents.js";
 import { deriveShareLink, parseShareLink } from "../link.js";
@@ -135,7 +135,7 @@ async function joinChat(
         kind: "inter_session",
         sourceSessionKey: sessionKey,
         sourceTool: SHARE_TOOL_NAME,
-        ...originStamp(reportOriginFor({ sessionKey })),
+        ...turnProvenanceStamp(reportTurnFor({ sessionKey })),
       },
     }),
   );

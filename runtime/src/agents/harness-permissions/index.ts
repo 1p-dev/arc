@@ -23,9 +23,10 @@
  *   teammate's message meets a start's guards.
  * - `scheduled.ts`: a scheduled job's turn gives one work only when the job's
  *   maker could start it, and who that maker is (`scheduledJobMaker`).
- * - `job-maker.ts`: what an edit does to a job's maker stamp
- *   (`makerStampAfterEdit`, `patchReshapesJob`) and which chats a job may be
- *   bound to (`jobTargetRefusal`); cron keeps the stamp.
+ * - `job-maker.ts`: what an edit does to a job's maker stamp and lineage
+ *   (`makerStampAfterEdit`, `parentJobsAfterEdit`, `patchReshapesJob`), which
+ *   chats a job may be bound to (`jobTargetRefusal`) and where a main job
+ *   runs (`mainJobRunsIsolated`); cron keeps the stamps.
  * - `settings.ts`: what an agent may not widen of what the operator set (the
  *   machine, `computer` reach, read-only, a server that needs a secret), and
  *   which change ends an agent's open sessions (`harnessChangeTightens`).
@@ -81,8 +82,9 @@
  *   `acp/control-plane/harness-mcp-session.ts`: an agent's own servers.
  * - `vault/access.ts`: `harnessRecipientOf`, as `resolveVaultHarnessId`.
  * - `gateway/server-methods/cron.ts`, `agents/tools/cron-tool.ts`:
- *   `jobTargetRefusal`, `makerStampAfterEdit`, `patchReshapesJob`, as a job
- *   is made or edited.
+ *   `jobTargetRefusal`, `makerStampAfterEdit`, `parentJobsAfterEdit`,
+ *   `patchReshapesJob`, as a job is made or edited.
+ * - `gateway/server-cron.ts`: `mainJobRunsIsolated`, as a main job fires.
  *
  * Enforced by the service that owns the data, and so not here (AGENTS.md: a
  * permission is enforced in the service that owns the data): the Vault's grant
@@ -128,7 +130,13 @@ export {
   resolveAcpDispatchPolicyMessage,
   resolveAcpDispatchPolicyState,
 } from "./policy.js";
-export { jobTargetRefusal, makerStampAfterEdit, patchReshapesJob } from "./job-maker.js";
+export {
+  jobTargetRefusal,
+  mainJobRunsIsolated,
+  makerStampAfterEdit,
+  parentJobsAfterEdit,
+  patchReshapesJob,
+} from "./job-maker.js";
 export {
   type ScheduledHarnessTurn,
   scheduledHarnessTurnRefusal,

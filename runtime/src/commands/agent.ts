@@ -1716,6 +1716,8 @@ async function agentCommandInternalAdmitted(
               agentId: acpAgent,
               teamChat: opts.teamChat,
               origin: opts.inputProvenance?.origin,
+              // And the jobs the turn descends from: the answer goes back carrying them (G3).
+              scheduledJobs: turnOrigin.scheduledJobs,
             });
           } catch (relayError) {
             // The sender loses the reply, never the turn.

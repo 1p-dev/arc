@@ -5,7 +5,7 @@ import { isKnownRole } from "../agents/routing/roles.js";
 import { spawnSubagentDirect } from "../agents/subagent-spawn.js";
 import { createAgentChatRuntime } from "../agents/team-chat/runtime.js";
 import type { OperatorDeviceTurn } from "../agents/tools/policy/operator-devices.js";
-import { reportOriginFor } from "../agents/turn-origin.js";
+import { reportTurnFor } from "../agents/turn-origin.js";
 import { primeConfiguredBindingRegistry } from "../channels/plugins/binding-registry.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveGatewayStartupPluginIds } from "../plugins/channel-plugin-ids.js";
@@ -15,7 +15,7 @@ import { getPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-
 import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
-import { moreOutsideOrigin, narrowStatedOrigin, originStamp } from "../sessions/message-origin.js";
+import { narrowStatedOrigin, turnProvenanceStamp } from "../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { toSubagentWaitResult } from "./agent-wait-result.js";
 import type { ApiKeyCaller } from "./api-key-caller.js";
@@ -254,8 +254,8 @@ function narrowPluginStatedTurn(turn: OperatorDeviceTurn, requesterSessionKey: s
   if (!turn.origin || turn.runId?.trim()) {
     return turn;
   }
-  const held = { ...originStamp(reportOriginFor({ sessionKey: requesterSessionKey })), passedOn: true };
-  return { ...turn, origin: narrowStatedOrigin(turn.origin, held) };
+  // The requester's report, with the scheduled jobs it descends from, which the narrowed turn keeps.
+  return { ...turn, origin: narrowStatedOrigin(turn.origin, reportTurnFor({ sessionKey: requesterSessionKey })) };
 }
 
 /** A message a plugin starts a run with: an origin it states is narrowed by the target session's report origin. */
@@ -263,8 +263,14 @@ function narrowPluginStatedProvenance(provenance: InputProvenance, sessionKey: s
   if (provenance.origin === undefined) {
     return provenance;
   }
-  const { origin: stated, ...rest } = provenance;
-  return { ...rest, ...originStamp(moreOutsideOrigin(stated, reportOriginFor({ sessionKey }))) };
+  const { origin: stated, scheduledJobs: named, ...rest } = provenance;
+  // Narrowed by the target session's report, whose scheduled jobs it carries beside any it names.
+  return {
+    ...rest,
+    ...turnProvenanceStamp(
+      narrowStatedOrigin({ origin: stated, passedOn: true, scheduledJobs: named }, reportTurnFor({ sessionKey })),
+    ),
+  };
 }
 
 // ── Internal gateway dispatch for plugin runtime ────────────────────

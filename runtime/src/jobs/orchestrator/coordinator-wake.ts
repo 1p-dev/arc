@@ -35,11 +35,10 @@
 
 import { randomUUID } from "node:crypto";
 import { markAutoBumpPending } from "../../agents/announce-suppression/auto-bump.js";
-import { reportOriginFor } from "../../agents/turn-origin.js";
+import { noticeTurnForSession, reportTurnFor } from "../../agents/turn-origin.js";
 import { type TaggedLogger } from "../../logging/tagged-log.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import { originStamp } from "../../sessions/message-origin.js";
-import { noticeOriginForSession } from "../../sessions/session-origin.js";
+import { turnProvenanceStamp } from "../../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { listRuns } from "../store/runs.js";
 import { listTasks } from "../store/tasks.js";
@@ -243,9 +242,8 @@ export function wakeCoordinatorForTaskEvent(input: {
   }
   // The report's origin, read now, while the worker's run that reported is
   // still running: the more outside of that run's and the worker's own.
-  const workerReportOrigin = workerSessionKey
-    ? { origin: reportOriginFor({ sessionKey: workerSessionKey }) }
-    : undefined;
+  // With the scheduled jobs the two descend from, paired so the wake never carries the one without the other.
+  const workerReportOrigin = workerSessionKey ? reportTurnFor({ sessionKey: workerSessionKey }) : undefined;
 
   setImmediate(async () => {
     let target: { coordinatorSessionKey: string; attempt: string } | null = null;
@@ -296,9 +294,7 @@ export function wakeCoordinatorForTaskEvent(input: {
             sourceTool: "task_event",
             // The worker's report's origin, else (no worker named) the
             // coordinator's own, the job's work it continues.
-            ...originStamp(
-              workerReportOrigin ? workerReportOrigin.origin : noticeOriginForSession(coordinatorSessionKey),
-            ),
+            ...turnProvenanceStamp(workerReportOrigin ?? noticeTurnForSession(coordinatorSessionKey)),
           },
           teamChat: {
             record: {

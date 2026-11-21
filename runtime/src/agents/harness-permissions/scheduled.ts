@@ -58,7 +58,11 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import { isInsideOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
 import type { SystemEntryType } from "../../sessions/system-entry.js";
-import { mergeScheduledJobs } from "../../sessions/turn-scheduled-jobs.js";
+import {
+  mergeScheduledJobs,
+  normalizeScheduledJobs,
+  scheduledJobsOverflowed,
+} from "../../sessions/turn-scheduled-jobs.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { sessionMayStartHarness } from "./start.js";
 
@@ -102,14 +106,21 @@ const text = (value: unknown): string | undefined =>
 /** The jobs a turn carries, and the maker stamps its timers' entries carry, by job. */
 function scheduledJobsOf(turn: ScheduledHarnessTurn): { jobs: string[]; timerStamps: Map<string, string | undefined> } {
   const timerStamps = new Map<string, string | undefined>();
+  const timerParents: Array<string[] | undefined> = [];
   for (const entry of turn.systemEntries ?? []) {
     const timerId = entry.type === TIMER_CALLBACK ? text(entry.data?.timerId) : undefined;
     if (timerId) {
       timerStamps.set(timerId, text(entry.data?.makerSessionKey));
+      timerParents.push(normalizeScheduledJobs(entry.data?.parentJobs));
     }
   }
   const jobs =
-    mergeScheduledJobs(turn.origin.scheduledJobs, turn.inputProvenance?.scheduledJobs, [...timerStamps.keys()]) ?? [];
+    mergeScheduledJobs(
+      turn.origin.scheduledJobs,
+      turn.inputProvenance?.scheduledJobs,
+      [...timerStamps.keys()],
+      ...timerParents,
+    ) ?? [];
   return { jobs, timerStamps };
 }
 
@@ -134,6 +145,7 @@ const WHY = {
   "no-maker": "This job records no maker",
   gone: "The job this came from could not be found to say who made it",
   unnamed: "This turn was woken by scheduled jobs it does not name, so their makers are unknown",
+  "too-many": "This turn carries more scheduled jobs than can be judged",
   outside: "This job's turn is not from inside this installation",
   sandboxed: "The session that made this job is sandboxed, and a harness runs outside the sandbox",
   tools: "The tools of the agent that made this job do not include coding harnesses",
@@ -156,6 +168,10 @@ export async function scheduledHarnessTurnRefusal(
   deps: ScheduledMakerDeps = defaultScheduledMakerDeps,
 ): Promise<string | undefined> {
   const { jobs, timerStamps } = scheduledJobsOf(turn);
+  // More jobs than can be judged: some were never kept, so the turn is refused, never judged on a cut list (L1).
+  if (scheduledJobsOverflowed(jobs)) {
+    return refuse("too-many", turn, undefined);
+  }
   if (jobs.length === 0) {
     return (await namesNoJob(turn)) ? refuse("unnamed", turn, undefined) : undefined;
   }

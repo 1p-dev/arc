@@ -417,6 +417,8 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         key: sessionKey,
         spawnedBy: requesterInternalKey,
         messageOrigin: originToRecord(spawningTurnOrigin),
+        // And the scheduled jobs it descends from: every later turn of the harness session carries them (G1).
+        ...scheduledJobsStamp(spawningTurnOrigin.scheduledJobs),
         // The team this chat belongs to, stamped at creation so the
         // helper-chat surfaces read a whole team with one indexed query
         // instead of walking the spawn chain (mirrors subagent-spawn).

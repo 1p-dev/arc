@@ -384,6 +384,26 @@ describe("spawnAcpDirect", () => {
     expect(lineagePatch()?.messageOrigin).toBeUndefined();
   });
 
+  // The review of lane G (eddd3a0a5b), G1: every later turn of a harness session a scheduled turn started carries the
+  // jobs that turn descends from, so they are recorded on its row beside its origin.
+  it("records on a coding-harness session the scheduled jobs the starting turn descends from", async () => {
+    const lineagePatch = () =>
+      gatewayRequests().find(
+        (request) => request.method === "sessions.patch" && typeof request.params?.spawnedBy === "string",
+      )?.params;
+    const result = await spawnAcpDirect(
+      createSpawnRequest({ task: "Build it" }),
+      createRequesterContext({
+        operatorDeviceTurn: {
+          sessionKey: STARTER,
+          origin: { origin: "operator", passedOn: false, scheduledJobs: ["job-worker"] },
+        },
+      }),
+    );
+    expect(result.status).toBe("accepted");
+    expect(lineagePatch()).toMatchObject({ messageOrigin: "operator", scheduledJobs: ["job-worker"] });
+  });
+
   it("sends the first task as the starting session's, with the starting turn's origin, never as a person's", async () => {
     const result = await spawnAcpDirect(
       createSpawnRequest({ task: "Build it" }),

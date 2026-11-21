@@ -7,6 +7,7 @@ import {
 } from "../../../config/compaction-settings.js";
 import { TEAM_CHAT_DISPLAY_MODES } from "../../../infra/team-chat-display.js";
 import { MESSAGE_ORIGINS } from "../../../sessions/message-origin.js";
+import { MAX_KEPT_TURN_SCHEDULED_JOBS } from "../../../sessions/turn-scheduled-jobs.js";
 import { SESSIONS_LIST_MAX_KEYS } from "../../sessions-list-paging.js";
 import { NonEmptyString, SessionLabelString } from "./primitives.js";
 
@@ -262,6 +263,11 @@ export const SessionsPatchParamsSchema = Type.Object(
      * (`sessions/message-origin.ts`). Set with its parentage; immutable.
      */
     messageOrigin: Type.Optional(Type.Union([Type.String({ enum: [...MESSAGE_ORIGINS] }), Type.Null()])),
+    /**
+     * The scheduled jobs the turn that started a helper chat descends from
+     * (`sessions/turn-scheduled-jobs.ts`). Set with its parentage; immutable.
+     */
+    scheduledJobs: Type.Optional(Type.Array(NonEmptyString, { maxItems: MAX_KEPT_TURN_SCHEDULED_JOBS })),
     spawnDepth: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
     rootSessionKey: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     subagentRole: Type.Optional(Type.Union([Type.Literal("orchestrator"), Type.Literal("leaf"), Type.Null()])),

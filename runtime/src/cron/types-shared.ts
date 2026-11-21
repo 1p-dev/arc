@@ -28,6 +28,14 @@ export type CronJobBase<TSchedule, TSessionTarget, TWakeMode, TPayload, TDeliver
    */
   makerSessionKey?: string;
   /**
+   * The scheduled jobs the turn that made this job descends from, by id: the
+   * runtime's stamp from that turn, never taken from params, never cut
+   * (`cron/scheduled-lineage.ts`). Its runs, callbacks and wakes carry them
+   * after its own id, so a job a scheduled turn makes is judged by that turn's
+   * jobs too (the review of lane G, eddd3a0a5b, G2).
+   */
+  parentJobs?: string[];
+  /**
    * The operator wrote this job's words: set by the gateway when the operator's
    * own connection makes the job or saves its message, cleared by anyone
    * else's edit, never taken from params (`cron/written-by.ts`).

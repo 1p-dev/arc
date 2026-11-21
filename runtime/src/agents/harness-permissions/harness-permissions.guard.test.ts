@@ -22,6 +22,10 @@ import { describe, expect, it } from "vitest";
  *   folder-reach settings), a retired name of one, or the folder-reach settings' own literals written outside it.
  *   Comments are left out, so a comment may still say why.
  *
+ * - a message stamped with the origin alone: `originStamp(` is called only in `sessions/message-origin.ts`, so every
+ *   hop stamps through `turnProvenanceStamp` or a paired reader and carries the scheduled jobs a harness's door judges
+ *   with the origin (the review of lane G, eddd3a0a5b, G1 to G3).
+ *
  * Every path the header names must exist, so the list cannot go stale.
  */
 
@@ -84,13 +88,15 @@ const ACP_ALLOWED_DESTRUCTURED = /\{[^}]*\ballowedAgents\b[^}]*\}\s*=\s*[^;\n]*\
 /** The mark read by hand from an allowlist (`.has("oc_sessions_spawn")`), not through `sessionMayStartHarness`. */
 const MARK_LITERAL_READ = /\.(has|includes)\(\s*["']oc_sessions_spawn["']\s*\)/;
 /**
- * Rules whose one definition is in the folder (the maker and what keeps its stamp honest, where a job may be bound,
- * tightening, Arc's MCP reach, folder-reach settings).
+ * Rules whose one definition is in the folder (the maker and what keeps its stamp honest, a job's lineage on an edit,
+ * where a job may be bound and where a main job runs, tightening, Arc's MCP reach, folder-reach settings).
  */
 const RULES_DEFINED_HERE = [
   "scheduledJobMaker",
   "jobTargetRefusal",
   "makerStampAfterEdit",
+  "parentJobsAfterEdit",
+  "mainJobRunsIsolated",
   "patchReshapesJob",
   "harnessChangeTightens",
   "harnessArcMcpReaches",
@@ -102,6 +108,8 @@ const RULES_DEFINED_HERE = [
 const RETIRED_NAMES = ["cronJobCreatingSession", "sessionInputTargetRefusal"];
 /** The folder-reach hardening's own settings, written only by `computer.ts`'s `harnessFolderReachSettings`. */
 const SETTING_LITERALS = ["allowUnsandboxedCommands", "disableAllHooks"];
+/** The one module that may build an origin-only stamp; every hop uses the paired `turnProvenanceStamp`. */
+const ORIGIN_MODULE = "sessions/message-origin.ts";
 /** The tool groups that define the coding-harness mark and spread it into the role groups. */
 const TOOL_GROUPS = new Set(["agents/tools/policy/agent-tool-groups.ts", "agents/tools/policy/agent-groups-access.ts"]);
 
@@ -169,5 +177,15 @@ describe("agents/harness-permissions is one entry with private parts", () => {
         ];
       });
     expect(definedOutside).toEqual([]);
+  });
+
+  // The review of lane G (eddd3a0a5b), G1 to G3: every hop that dropped a turn's scheduled jobs copied its origin
+  // alone. The origin and the jobs travel as one stamp, and only the origin's own module builds an origin-only one.
+  it("stamps no message with its origin alone outside the origin's own module", () => {
+    const originOnly = sourceFiles(SRC)
+      .filter((file) => !isTest(file) && rel(file) !== ORIGIN_MODULE)
+      .filter((file) => /\boriginStamp\s*\(/.test(codeOf(fs.readFileSync(file, "utf8"))))
+      .map(rel);
+    expect(originOnly).toEqual([]);
   });
 });

@@ -29,12 +29,20 @@ describe("runCronIsolatedAgentTurn: the job a run carries", () => {
     mockSuccessfulModelFallback();
     const job = makeIsolatedAgentTurnJob({ id: "job-bound", sessionTarget: "session:agent:main:main" });
     await runCronIsolatedAgentTurn(makeIsolatedAgentTurnParams({ job, sessionKey: "agent:main:main" }));
-    expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]).toMatchObject({ scheduledJob: "job-bound" });
+    expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]).toMatchObject({ scheduledJobs: ["job-bound"] });
+  });
+
+  // The review of lane G (eddd3a0a5b), G2: a job a scheduled turn made carries that turn's jobs after its own.
+  it("hands the run the jobs the job descends from, after the job itself", async () => {
+    mockSuccessfulModelFallback();
+    const job = makeIsolatedAgentTurnJob({ id: "job-made", parentJobs: ["job-w"] });
+    await runCronIsolatedAgentTurn(makeIsolatedAgentTurnParams({ job }));
+    expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]).toMatchObject({ scheduledJobs: ["job-made", "job-w"] });
   });
 
   it("hands a webhook's run none", async () => {
     mockSuccessfulModelFallback();
     await runCronIsolatedAgentTurn(makeIsolatedAgentTurnParams({ messageOrigin: "hook" }));
-    expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]).not.toHaveProperty("scheduledJob");
+    expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]).not.toHaveProperty("scheduledJobs");
   });
 });

@@ -600,6 +600,49 @@ describe("cron tool", () => {
     expect((call.params as { patch?: Record<string, unknown> }).patch).not.toHaveProperty("makerSessionKey");
   });
 
+  // The review of lane G (eddd3a0a5b), G2: a job a scheduled turn makes is that turn's work too, so its runs carry the
+  // jobs the turn descends from. The lineage is the runtime's to stamp, never the model's.
+  describe("the jobs the turn making a job descends from", () => {
+    const scheduledTurn = {
+      agentSessionKey: "agent:worker:main",
+      operatorDeviceTurn: {
+        sessionKey: "agent:worker:main",
+        origin: { origin: "operator" as const, passedOn: false, scheduledJobs: ["job-w"] },
+      },
+    };
+
+    it("stamps them as parentJobs on add, over ones the model put in the job", async () => {
+      const tool = createCronTool(scheduledTurn);
+      await tool.execute("call-lineage", {
+        action: "add",
+        job: { ...buildReminderAgentTurnJob(), parentJobs: ["job-the-model-named"] },
+      });
+      expect((readGatewayCall(0).params as { parentJobs?: unknown }).parentJobs).toEqual(["job-w"]);
+    });
+
+    it("drops parentJobs the model named when its turn descends from no job", async () => {
+      const tool = createCronTool({ agentSessionKey: "agent:worker:main" });
+      await tool.execute("call-no-lineage", {
+        action: "add",
+        job: { ...buildReminderAgentTurnJob(), parentJobs: ["job-the-model-named"] },
+      });
+      expect(readGatewayCall(0).params).not.toHaveProperty("parentJobs");
+    });
+
+    it("sends them on cron.update beside the editor's session, never ones the model gave", async () => {
+      const tool = createCronTool(scheduledTurn);
+      await tool.execute("call-lineage-update", {
+        action: "update",
+        jobId: "job-1",
+        parentJobs: ["job-the-model-named"],
+        patch: { payload: { kind: "agentTurn", message: "other words" } },
+      });
+      const call = readGatewayCall(0);
+      expect(call.params).toMatchObject({ id: "job-1", parentJobs: ["job-w"], makerSessionKey: "agent:worker:main" });
+      expect((call.params as { patch?: Record<string, unknown> }).patch).not.toHaveProperty("parentJobs");
+    });
+  });
+
   it("sends no makerSessionKey when no session calls it", async () => {
     callGatewayMock.mockResolvedValueOnce({ ok: true });
 

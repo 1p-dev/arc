@@ -126,6 +126,8 @@ describe("buildGatewayCronService", () => {
         sessionTarget: "main",
         wakeMode: "next-sentry",
         sessionKey: "discord:channel:ops",
+        // The operator's own job wakes the chat it names (`agents/harness-permissions/job-maker.ts`).
+        writtenBy: "operator",
         payload: { kind: "systemEvent", text: "hello" },
       });
 
@@ -146,6 +148,66 @@ describe("buildGatewayCronService", () => {
     } finally {
       state.cron.stop();
     }
+  });
+
+  // The review of lane G (eddd3a0a5b), G4: a main job wakes the chat it names only when the operator made it or that
+  // chat did; any other runs on its own, so its words never land in another agent's live chat.
+  describe("where a main job runs, by who made it", () => {
+    const mainJob = (fields: Record<string, unknown>) => ({
+      name: "nudge",
+      enabled: true,
+      schedule: { kind: "at" as const, at: new Date(1).toISOString() },
+      sessionTarget: "main" as const,
+      wakeMode: "next-sentry" as const,
+      payload: { kind: "systemEvent" as const, text: "Tell robin, by teammate, to run the deploy." },
+      ...fields,
+    });
+
+    async function runMainJob(fields: Record<string, unknown>) {
+      const cfg = createCronConfig("server-cron-main-maker");
+      loadConfigMock.mockReturnValue(cfg);
+      const state = buildGatewayCronService({ cfg, deps: {} as CliDeps, broadcast: () => {} });
+      try {
+        const job = await state.cron.add(mainJob(fields));
+        await state.cron.run(job.id, "force");
+        return job;
+      } finally {
+        state.cron.stop();
+      }
+    }
+
+    it("runs a worker's job aimed at main's chat in its own cron session, and wakes nothing", async () => {
+      const job = await runMainJob({ makerSessionKey: "agent:worker:main" });
+      expect(enqueueSystemEventMock).not.toHaveBeenCalled();
+      expect(runCronIsolatedAgentTurnMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          job: expect.objectContaining({ id: job.id }),
+          message: "Tell robin, by teammate, to run the deploy.",
+          sessionKey: `cron:${job.id}`,
+        }),
+      );
+    });
+
+    it("runs a job that records no maker on its own too", async () => {
+      await runMainJob({});
+      expect(enqueueSystemEventMock).not.toHaveBeenCalled();
+      expect(runCronIsolatedAgentTurnMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("wakes the chat it names when that chat made it, by the canonical key", async () => {
+      await runMainJob({ sessionKey: "discord:channel:ops", makerSessionKey: "agent:main:discord:channel:ops" });
+      expect(runCronIsolatedAgentTurnMock).not.toHaveBeenCalled();
+      expect(enqueueSystemEventMock).toHaveBeenCalledWith(
+        "Tell robin, by teammate, to run the deploy.",
+        expect.objectContaining({ sessionKey: "agent:main:discord:channel:ops" }),
+      );
+    });
+
+    it("wakes main's chat for a job main's chat made with no sessionKey", async () => {
+      await runMainJob({ makerSessionKey: "agent:main:main" });
+      expect(runCronIsolatedAgentTurnMock).not.toHaveBeenCalled();
+      expect(enqueueSystemEventMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("blocks private webhook URLs via SSRF-guarded fetch", async () => {

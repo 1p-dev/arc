@@ -585,6 +585,45 @@ describe("subagent announce formatting", () => {
     expect(msg).not.toContain("✅ Subagent");
   });
 
+  // The review of lane G (eddd3a0a5b), G3: the announce back stamped the reporting run's origin alone, so a parent's
+  // turn a scheduled job's helper woke lost the job a coding harness's door judges.
+  it("carries the scheduled jobs of the run it reports on beside its origin", async () => {
+    const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("./turn-origin.js");
+    resetRunTurnOriginsForTest();
+    holdRunTurnOrigin(
+      "run-direct-jobs",
+      { origin: "operator", passedOn: true, scheduledJobs: ["job-w"] },
+      "agent:main:subagent:test",
+    );
+    sessionStore = {
+      "agent:main:subagent:test": { sessionId: "child-session-jobs" },
+      "agent:main:main": { sessionId: "requester-session-jobs" },
+    };
+    chatHistoryMock.mockResolvedValueOnce({
+      messages: [{ role: "assistant", content: [{ type: "text", text: "final answer: 3" }] }],
+    });
+    readLatestAssistantReplyMock.mockResolvedValue("");
+
+    const didAnnounce = await runSubagentAnnounceFlow({
+      childSessionKey: "agent:main:subagent:test",
+      childRunId: "run-direct-jobs",
+      requesterSessionKey: "agent:main:main",
+      requesterDisplayKey: "main",
+      requesterOrigin: { channel: "discord", to: "channel:12345", accountId: "acct-1" },
+      ...defaultOutcomeAnnounce,
+      expectsCompletionMessage: true,
+    });
+
+    expect(didAnnounce).toBe(true);
+    const call = agentSpy.mock.calls[0]?.[0] as { params?: Record<string, unknown> };
+    expect(call?.params?.inputProvenance).toMatchObject({
+      sourceTool: "subagent_announce",
+      origin: "operator",
+      scheduledJobs: ["job-w"],
+    });
+    resetRunTurnOriginsForTest();
+  });
+
   it("keeps direct completion announce delivery immediate even when sibling counters are non-zero", async () => {
     sessionStore = {
       "agent:main:subagent:test": {

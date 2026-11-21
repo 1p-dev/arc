@@ -14,24 +14,18 @@ import { getGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { getTurnBudgetSnapshot } from "../process/turn-budget.js";
 import { inheritSessionProjectId } from "../projects/store.js";
 import { isValidAgentId, isCronSessionKey, normalizeAgentId, parseAgentSessionKey } from "../routing/session-key.js";
+import { type InputProvenance, runtimeNoticeInputProvenance } from "../sessions/input-provenance.js";
 import {
-  type InputProvenance,
-  runtimeNoticeInputProvenance,
-  stampInputProvenanceOrigin,
-} from "../sessions/input-provenance.js";
-import {
-  type MessageOrigin,
-  moreOutsideOrigin,
   narrowStatedOrigin,
-  originStamp,
   originToRecord,
   type TurnOrigin,
+  turnProvenanceStamp,
 } from "../sessions/message-origin.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { emitSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
-import { noticeOriginForSession } from "../sessions/session-origin.js";
 import { spawnChatDescription, spawnChatTitle, writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
+import { mergeScheduledJobs, scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { resolveAgentProjectScope } from "./agent-project-scope.js";
 import { isRegisteredAgentId, resolveAgentConfig } from "./agent-scope.js";
@@ -64,7 +58,7 @@ import {
   resolveInternalSessionKey,
   resolveMainSessionAlias,
 } from "./tools/sessions-helpers.js";
-import { readRunTurnOrigin } from "./turn-origin.js";
+import { noticeTurnForSession, readRunTurnOrigin } from "./turn-origin.js";
 
 const log = createSubsystemLogger("agents/subagent-spawn");
 
@@ -431,13 +425,21 @@ async function ensureThreadBindingForSubagentSpawn(params: {
   }
 }
 
-/** A helper's first task carries the spawning turn's origin; one its provenance already states is narrowed by it. */
-function firstTaskProvenance(provenance: InputProvenance, spawning: MessageOrigin | undefined): InputProvenance {
-  if (provenance.origin === undefined) {
-    return stampInputProvenanceOrigin(provenance, spawning);
-  }
-  const { origin: stated, ...rest } = provenance;
-  return { ...rest, ...originStamp(moreOutsideOrigin(stated, spawning)) };
+/**
+ * A helper's first task carries the spawning turn's origin and the scheduled
+ * jobs it descends from; an origin its provenance already states is narrowed
+ * by it, and jobs it already names are kept beside the turn's.
+ */
+function firstTaskProvenance(provenance: InputProvenance, spawning: TurnOrigin): InputProvenance {
+  const { origin: stated, scheduledJobs: named, ...rest } = provenance;
+  return {
+    ...rest,
+    ...turnProvenanceStamp(
+      stated === undefined
+        ? { ...spawning, scheduledJobs: mergeScheduledJobs(named, spawning.scheduledJobs) }
+        : narrowStatedOrigin({ origin: stated, passedOn: true, scheduledJobs: named }, spawning),
+    ),
+  };
 }
 
 export async function spawnSubagentDirect(
@@ -545,7 +547,7 @@ export async function spawnSubagentDirect(
   const spawningRunId = ctx.operatorDeviceTurn?.runId ?? ctx.compactionTurn?.runId ?? undefined;
   const heldSpawningOrigin: TurnOrigin = spawningRunId
     ? readRunTurnOrigin(spawningRunId)
-    : { ...originStamp(noticeOriginForSession(requesterInternalKey)), passedOn: true };
+    : noticeTurnForSession(requesterInternalKey);
   const statedSpawningOrigin = ctx.operatorDeviceTurn?.origin;
   const spawningTurnOrigin: TurnOrigin = !statedSpawningOrigin
     ? heldSpawningOrigin
@@ -1031,6 +1033,8 @@ export async function spawnSubagentDirect(
     // Where the turn that starts it came from, for good: every later turn of
     // the helper is judged by it when it is outside.
     messageOrigin: originToRecord(spawningTurnOrigin),
+    // And the scheduled jobs it descends from, for good: every later turn of the helper carries them (G1).
+    ...scheduledJobsStamp(spawningTurnOrigin.scheduledJobs),
     // The team this chat belongs to, stamped at creation so the helper-chat
     // surfaces read a whole team with one indexed query instead of walking the
     // spawn chain. The lead's own row usually carries a root already, in which
@@ -1129,7 +1133,7 @@ export async function spawnSubagentDirect(
         // An origin the caller's provenance states is narrowed by it, never widened.
         inputProvenance: firstTaskProvenance(
           params.inputProvenance ?? runtimeNoticeInputProvenance(SUBAGENT_SPAWN_SOURCE_TOOL, requesterInternalKey),
-          spawningTurnOrigin.origin,
+          spawningTurnOrigin,
         ),
         teamChat: params.teamChat,
         ...publicSpawnedMetadata,

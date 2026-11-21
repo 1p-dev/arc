@@ -9,6 +9,7 @@ import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { type CronOwnerIncident, type CronOwnerNoticeDecision, stepCronOwnerIncident } from "../owner-notice.js";
 import { isWallClockSchedule } from "../schedule.js";
+import { scheduledJobsOfRun } from "../scheduled-lineage.js";
 import { FIRST_SWEEP_DELAY_MS, SWEEP_CADENCE_MS, sweepCronRunSessions } from "../session-reaper.js";
 import type {
   CronDeliveryStatus,
@@ -1411,6 +1412,8 @@ export async function executeJobCore(
         // The session that made it, by the runtime's stamp: the callback's turn may drive a coding harness only on
         // its maker's standing, and the job may be gone by then (`agents/harness-permissions/scheduled.ts`).
         ...(job.makerSessionKey ? { makerSessionKey: job.makerSessionKey } : {}),
+        // And the jobs the turn that set it descends from, which the callback's turn carries too.
+        ...(job.parentJobs?.length ? { parentJobs: [...job.parentJobs] } : {}),
         uiMessage: job.payload.uiMessage,
         occurrence,
         repeatCount: job.payload.maxRuns,
@@ -1426,7 +1429,10 @@ export async function executeJobCore(
         }
       : { status: "ok", summary: job.payload.uiMessage };
   }
-  if (job.sessionTarget === "main") {
+  // A main job anyone but the operator made runs on its own unless the chat it wakes is its maker's own, so its words
+  // never land in another agent's live chat (`agents/harness-permissions/job-maker.ts`; the review of lane G, G4).
+  const isolatedMain = job.sessionTarget === "main" && state.deps.mainJobRunsIsolated?.(job) === true;
+  if (job.sessionTarget === "main" && !isolatedMain) {
     const text = resolveJobPayloadTextForMain(job);
     if (!text) {
       const kind = job.payload.kind;
@@ -1446,8 +1452,9 @@ export async function executeJobCore(
       agentId: job.agentId,
       sessionKey: targetMainSessionKey,
       contextKey: `cron:${job.id}`,
-      // The heartbeat this wakes carries the origin of the turn that set the job.
+      // The heartbeat this wakes carries the origin of the turn that set the job, and the jobs it descends from.
       ...(job.payload.kind === "systemEvent" && job.payload.origin ? { origin: job.payload.origin } : {}),
+      ...scheduledJobsOfRun(job),
     });
     if (job.wakeMode === "now" && state.deps.runSentryOnce) {
       const reason = `cron:${job.id}`;
@@ -1509,8 +1516,15 @@ export async function executeJobCore(
     }
   }
 
-  if (job.payload.kind !== "agentTurn") {
-    return { status: "skipped", error: "isolated job requires payload.kind=agentTurn" };
+  const isolatedMessage = isolatedMain
+    ? resolveJobPayloadTextForMain(job)
+    : job.payload.kind === "agentTurn"
+      ? job.payload.message
+      : undefined;
+  if (!isolatedMessage) {
+    return isolatedMain
+      ? { status: "skipped", error: "main job requires non-empty systemEvent text" }
+      : { status: "skipped", error: "isolated job requires payload.kind=agentTurn" };
   }
   if (abortSignal?.aborted) {
     return resolveAbortError();
@@ -1518,7 +1532,7 @@ export async function executeJobCore(
 
   const res = await state.deps.runIsolatedAgentJob({
     job,
-    message: job.payload.message,
+    message: isolatedMessage,
     abortSignal,
   });
 

@@ -5,6 +5,7 @@ import { withCronResultsDestination } from "../../cron/results-destination.js";
 import type { CronDelivery, CronJobCreate, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
+import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { userSpeakerLabel } from "../../sessions/message-speaker.js";
 import { extractCronJobIdFromSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { isSystemEntryKeptInMemory, isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
@@ -172,6 +173,11 @@ type CronToolOptions = {
   /** The turn using the tool: a callback it sets carries this turn's origin (`agents/turn-origin.ts`). */
   operatorDeviceTurn?: OperatorDeviceTurn;
 };
+
+/** The turn using the tool: the one its caller states, else the one its run holds (`agents/turn-origin.ts`). */
+function settingTurnOf(opts: CronToolOptions | undefined): TurnOrigin {
+  return opts?.operatorDeviceTurn?.origin ?? readRunTurnOrigin(opts?.operatorDeviceTurn?.runId ?? undefined);
+}
 
 type GatewayToolCaller = typeof callGatewayTool;
 
@@ -622,10 +628,15 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           // replaced by that one, or dropped when the turn has none.
           if (isRecord(job) && isRecord(job.payload)) {
             const { origin: _named, ...payload } = job.payload;
-            const settingOrigin = (
-              opts?.operatorDeviceTurn?.origin ?? readRunTurnOrigin(opts?.operatorDeviceTurn?.runId ?? undefined)
-            ).origin;
+            const settingTurn = settingTurnOf(opts);
+            const settingOrigin = settingTurn.origin;
             job.payload = settingOrigin ? { ...payload, origin: settingOrigin } : payload;
+            // And the jobs that turn descends from: a job a scheduled turn makes is that turn's work too, and its
+            // runs carry them (`cron/scheduled-lineage.ts`). Never the model's: what the job named is dropped.
+            delete (job as { parentJobs?: unknown }).parentJobs;
+            if (settingTurn.scheduledJobs?.length) {
+              (job as { parentJobs?: string[] }).parentJobs = [...settingTurn.scheduledJobs];
+            }
           }
           // A job's model outlasts one call, so it is a pin: an agent may put a
           // model the operator keeps out of automatic use on a job only with
@@ -715,10 +726,13 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           const editorSessionKey = opts?.agentSessionKey
             ? resolveInternalSessionKey({ key: opts.agentSessionKey, alias: updateAlias, mainKey: updateMainKey })
             : undefined;
+          // And the jobs its turn descends from, which a job it reshapes takes on (`cron/scheduled-lineage.ts`).
+          const editorJobs = settingTurnOf(opts).scheduledJobs;
           const updated = await callGateway("cron.update", gatewayOpts, {
             id,
             patch,
             ...(editorSessionKey ? { makerSessionKey: editorSessionKey } : {}),
+            ...(editorJobs?.length ? { parentJobs: [...editorJobs] } : {}),
           });
           spendAgentNotRoutableRefGrant(
             isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,
