@@ -155,7 +155,7 @@ Before any write, find the section you are touching and `skills_load skill="<chi
 | `audio`, `talk`, `broadcast`, `tts` | `config-audio-talk` | Transcription command, Talk-mode voice, TTS providers (elevenlabs/openai/edge/microsoft), broadcast fan-out |
 | `browser`, `nodeHost.browserProxy`, `media` | `config-browser` | Browser launch/CDP, profiles, SSRF policy, snapshot defaults, media preserveFilenames/ttl |
 | `logging`, `diagnostics`, `cli` | `config-logging-diag` | Log levels, console style, redaction, OTel export, cacheTrace, CLI banner |
-| `memory`, `mcp`, `acp` | `config-memory-mcp-acp` | The memory plugin's citations mode, MCP server defs, ACP dispatch + stream + backend |
+| `memory`, `mcp`, `acp` | `config-memory-mcp-acp` | The memory plugin's citations mode, MCP server defs, ACP dispatch + stream + backend; connecting a server (a CLI first, local or remote, keys, harness agents): `mcp-connect` |
 | `auth` | `config-auth` | Auth profiles, failover order, billing cooldowns |
 | `env`, `ui`, `web`, `canvasHost`, `discovery`, `cron`, `update`, `wizard`, `meta` | `config-misc` | All other sections: small surfaces or system-managed |
 
