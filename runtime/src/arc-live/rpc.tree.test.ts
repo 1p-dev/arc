@@ -112,19 +112,15 @@ describe("arc.tree", () => {
     expect(asked).toEqual([]);
   });
 
-  it("refuses a caller that is not the operator's own connection, and reads nothing", async () => {
-    const { deps, asked } = await liveDeps();
-    for (const client of [backendTool, null]) {
-      const answer = await call(
-        createArcLiveHandlers(() => deps),
-        TREE,
-        { sessionKey: KEYS.main },
-        client,
-      );
-      expect(answer.ok).toBe(false);
-      expect(answer.error.details).toEqual({ reason: "operator_only" });
-    }
-    expect(asked).toEqual([]);
+  it("answers an agent's own call, as session_team.tree and journal.query do", async () => {
+    const { deps } = await liveDeps();
+    const answer = await call(
+      createArcLiveHandlers(() => deps),
+      TREE,
+      { sessionKey: KEYS.main },
+      backendTool,
+    );
+    expect(answer.ok).toBe(true);
   });
 
   it("answers UNAVAILABLE when the journal cannot be read", async () => {
