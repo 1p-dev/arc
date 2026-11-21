@@ -63,12 +63,13 @@ afterAll(async () => {
 
 const TOKEN = "t".repeat(43);
 
-/** The eight bytes every PNG starts with. */
-function isPng(bytes: Buffer | undefined): boolean {
+/** `RIFF`, a size, then `WEBP`: what every kept picture starts with. */
+function isWebp(bytes: Buffer | undefined): boolean {
   return Boolean(
     bytes &&
-    bytes.length > 8 &&
-    bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+    bytes.length > 12 &&
+    bytes.toString("latin1", 0, 4) === "RIFF" &&
+    bytes.toString("latin1", 8, 12) === "WEBP",
   );
 }
 
@@ -94,9 +95,9 @@ describe("fetching a share profile", () => {
     // RE-ENCODED, not the bytes the peer sent. A signature says what a file
     // claims to start as and nothing about the rest of it, so what is kept is
     // the output of the same transform every avatar in this product goes
-    // through -- always PNG, always within the 250px bound.
-    expect(result.profile.picture?.type.contentType).toBe("image/png");
-    expect(isPng(result.profile.picture?.bytes)).toBe(true);
+    // through -- always WebP, and within the peer bound (`avatar-sizes.ts`).
+    expect(result.profile.picture?.type.contentType).toBe("image/webp");
+    expect(isWebp(result.profile.picture?.bytes)).toBe(true);
     expect(result.profile.picture?.bytes).not.toEqual(ONE_PIXEL_PNG);
   });
 
@@ -225,7 +226,7 @@ describe("what re-encoding the picture closes", () => {
     const result = await fetchProfile();
     const kept = result.ok ? result.profile.picture?.bytes : undefined;
     expect(kept, "the picture was dropped entirely rather than cleaned").toBeTruthy();
-    expect(isPng(kept)).toBe(true);
+    expect(isWebp(kept)).toBe(true);
     // The payload is gone: what is kept is a one-pixel image, not 200 KB of it.
     expect(kept!.length).toBeLessThan(polyglot.length / 10);
     expect(kept!.includes(Buffer.alloc(1024, 0x41))).toBe(false);
@@ -250,6 +251,27 @@ describe("what re-encoding the picture closes", () => {
     expect(result.ok && result.profile.picture, "a picture that will not decode was stored").toBeUndefined();
     // And the card survives: a face is worth dropping, a name is not.
     expect(result.ok && result.profile.card.displayName).toBe("Rae");
+  });
+});
+
+describe("how big a peer's picture is kept", () => {
+  it("is never bigger than the peer size, however big the peer sent it", async () => {
+    // A picture of this installation's own agents is kept at 1024 px; one a
+    // stranger sends is held to what a peer sends (250), so a peer cannot make
+    // this instance keep, and serve from its own origin, a bigger one.
+    const sharp = (await import("sharp")).default;
+    const big = await sharp({ create: { width: 2000, height: 1000, channels: 3, background: "#4f46e5" } })
+      .png()
+      .toBuffer();
+    cardAnswer = json({ v: 1, displayName: "Rae", picture: true });
+    pictureAnswer = image(big);
+    const result = await fetchProfile();
+    const kept = result.ok ? result.profile.picture?.bytes : undefined;
+    expect(kept, "the picture was dropped").toBeTruthy();
+    const meta = await sharp(kept).metadata();
+    expect(meta.format).toBe("webp");
+    expect(meta.width).toBe(250);
+    expect(meta.height).toBe(125);
   });
 });
 

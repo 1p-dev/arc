@@ -60,9 +60,10 @@ const PENDING_AVATAR_KEY_PREFIX = "pending-";
  * decoder a stranger's bytes reach.
  *
  * DO NOT REDUCE THIS TO ONE ENTRY, although a reader will be tempted. Since the
- * import re-encodes through `compressMaster`, everything WRITTEN here is now a
- * PNG -- but the list has two other jobs. It is what `findA2aSharedAvatar`
- * reads with, so a `.jpg` or `.webp` left by a build before the re-encode
+ * import re-encodes through `encodeAvatarWebp` (`picture-encode.ts`), everything
+ * WRITTEN here is now a WebP -- but the list has two other jobs. It is what
+ * `findA2aSharedAvatar` reads with, so a `.png` (what every build before the
+ * full-size pictures wrote) or a `.jpg` left by a build before the re-encode
  * landed still resolves instead of silently becoming a missing face; and it is
  * the allowlist the PUBLISHING side checks a served content type against
  * (`http/share-route.ts`), which is what stops an operator's SVG avatar

@@ -29,7 +29,10 @@ import type { ZipPartWriter } from "./zip-stream.js";
 
 useAgentCardStoreForTests();
 
-const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** `RIFF`, a size, then `WEBP`: what every picture the store keeps starts with now (`agents/avatar-sizes.ts`). */
+function isWebp(bytes: Buffer | null | undefined): boolean {
+  return Boolean(bytes) && bytes!.toString("latin1", 0, 4) === "RIFF" && bytes!.toString("latin1", 8, 12) === "WEBP";
+}
 
 let scratch: string;
 let staging: string;
@@ -125,7 +128,7 @@ describe("an agent's card in its pack", () => {
       emoji: "✍️",
       pictureSource: "operator",
     });
-    expect(fs.readFileSync(path.join(staging, "agents", "writer", "card-picture.png")).equals(stored!)).toBe(true);
+    expect(fs.readFileSync(path.join(staging, "agents", "writer", "card-picture.webp")).equals(stored!)).toBe(true);
 
     moveToTarget();
     await applyAgentCardFromPack(ctx(), { sourceId: "writer", targetId: "writer", registration: { id: "writer" } });
@@ -133,7 +136,7 @@ describe("an agent's card in its pack", () => {
     const card = cardOf("writer");
     expect(card).toMatchObject({ displayName: "Wren", emoji: "✍️", kind: "team", avatarSource: "operator" });
     expect(card?.avatarRef).toContain(contactAvatarKey(card!.id));
-    expect(storedBytes("writer")?.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
+    expect(isWebp(storedBytes("writer"))).toBe(true);
   });
 
   it("lands under the agent's id here, and keeps a built-in picture following its asset", async () => {
@@ -274,7 +277,7 @@ describe("an agent's card in its pack", () => {
     });
     // The next exchange or card refresh may replace it, as for any peer face.
     expect(cardOf("peer-mai")).toMatchObject({ kind: "external", avatarSource: "peer" });
-    expect(storedBytes("peer-mai")?.subarray(0, 8)).toEqual(PNG_SIGNATURE);
+    expect(isWebp(storedBytes("peer-mai"))).toBe(true);
   });
 });
 
@@ -288,7 +291,7 @@ describe("a pack an older build wrote, with no card", () => {
       registration: { id: "writer", name: "Wren", identity: { name: "Older", emoji: "✍️", avatar: "face.webp" } },
     });
     expect(cardOf("writer")).toMatchObject({ displayName: "Wren", emoji: "✍️", avatarSource: "operator" });
-    expect(storedBytes("writer")?.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
+    expect(isWebp(storedBytes("writer"))).toBe(true);
 
     await applyAgentCardFromPack(ctx(), {
       sourceId: "coder",
@@ -375,7 +378,7 @@ describe("a hostile pack", () => {
       expect(storedBytes(agentId), agentId).toBeNull();
     }
     const poly = storedBytes("poly");
-    expect(poly?.subarray(0, 8).equals(PNG_SIGNATURE)).toBe(true);
+    expect(isWebp(poly)).toBe(true);
     expect(poly?.includes(Buffer.from("<script>"))).toBe(false);
   });
 

@@ -309,7 +309,6 @@ describe("the operator's picture of a contact", () => {
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
     "base64",
   );
-  const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const dataUrl = (bytes: Buffer, type = "image/webp") => `data:${type};base64,${bytes.toString("base64")}`;
   const PEER_FACE = "/__avatars__/shared/peer-0123456789abcdef0123456789abcdef01234567?v=1";
 
@@ -343,7 +342,8 @@ describe("the operator's picture of a contact", () => {
     expect(stored?.filePath.startsWith(stateDir)).toBe(true);
     // The re-encode, not the bytes the browser sent.
     const bytes = fs.readFileSync(stored?.filePath ?? "");
-    expect(bytes.subarray(0, 8)).toEqual(PNG_SIGNATURE);
+    expect(bytes.toString("latin1", 0, 4)).toBe("RIFF");
+    expect(bytes.toString("latin1", 8, 12)).toBe("WEBP");
     expect(bytes).not.toEqual(ONE_PIXEL_PNG);
 
     const contact = getContact("contact_01ABC");

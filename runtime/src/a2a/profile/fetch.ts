@@ -43,6 +43,7 @@
  * has to offer "ask for access" over an honest neutral card.
  */
 
+import { PEER_PICTURE_MAX_EDGE } from "../../agents/avatar-sizes.js";
 import type { LookupFn } from "../../infra/net/ssrf.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { A2A_JSON_ANSWER, A2aWrongAnswerError, refuseA2aWrongAnswer } from "../answer-media-type.js";
@@ -273,6 +274,8 @@ export async function fetchA2aPicture(params: {
     return picture;
   }
   // The sniff and the re-encode are `picture-encode.ts`'s, shared with the
-  // operator's own upload of a contact's picture.
-  return await encodeA2aSharedPicture(picture.bytes);
+  // operator's own upload of a contact's picture. A peer's picture stays the
+  // size a peer sends: bounded at the peer size, never the full size one of
+  // this installation's own agents is kept at (`agents/avatar-sizes.ts`).
+  return await encodeA2aSharedPicture(picture.bytes, PEER_PICTURE_MAX_EDGE);
 }
