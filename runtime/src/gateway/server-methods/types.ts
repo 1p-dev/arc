@@ -1,4 +1,5 @@
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
+import type { AppConnectionMark } from "../../apps/app-credential.js";
 import type { createDefaultDeps } from "../../cli/deps.js";
 import type { HealthSummary } from "../../commands/health.js";
 import type { CronService } from "../../cron/service.js";
@@ -73,6 +74,11 @@ export type GatewayClient = {
     apiKeyCaller?: ApiKeyCaller;
     /** In-process only. Opaque coordinator authority for an Engram run. */
     engramAdmission?: object;
+    /**
+     * Server-issued only. The connection authenticated with an Arc app's credential (`apps/app-credential.ts`): the
+     * app it is, and the credential every call checks is still live (`gateway/app-client-fence.ts`).
+     */
+    app?: AppConnectionMark;
   };
 };
 

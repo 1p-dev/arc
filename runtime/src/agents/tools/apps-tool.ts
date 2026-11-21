@@ -12,7 +12,8 @@
  *   engram/inbox/2026-11-20-apps-registry.md): it writes apps and carries nothing of the web interface, so removing
  *   an app and the operator's placements are not its to touch. Without this, a coding worker the operator's turn
  *   passed work to would pass the turn check above, and remove needs only the same `manage` as add.
- * - There is no grant action: what an app may call is the operator's consent, never an agent's.
+ * - There is no grant or open action: an app reaches the gateway as the person who opens it, and only the operator's
+ *   page opens one (`apps.session.mint`, the stated boundary of `apps/app-session-rpc.ts`).
  * - An action that throws is a fault, caught here as `rpc.ts` catches it for the gateway: its error can name host or
  *   `/proc/self/fd` paths, so the agent gets `apps_failed` with a fixed sentence and a safe code, and the apps log gets
  *   the one line.

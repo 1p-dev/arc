@@ -561,17 +561,22 @@ export function resolveCommandAuthorization(params: {
       scopes: isInternalMessageChannel(ctx.Provider) ? ctx.GatewayClientScopes : undefined,
       senderIsOwner: senderIsOwnerByIdentity || ownerAllowAll,
       trustedRunAuthority: senderIsOwnerByTrustedRunAuthority,
+      // An Arc app's message is never the owner's, a wildcard owner list included (`gateway/app-client.ts`).
+      fromApp: ctx.SenderIsApp === true,
     },
   });
   const senderIsOwner = ownerAuthority.isOwner;
   const requireOwner = enforceOwner || ownerAllowlistConfigured;
-  const isOwnerForCommands = !requireOwner
-    ? true
-    : ownerAllowAll
-      ? true
-      : ownerAllowlistConfigured
-        ? senderIsOwner
-        : allowAll || ownerCandidatesForCommands.length === 0 || Boolean(matchedCommandOwner);
+  const isOwnerForCommands =
+    ctx.SenderIsApp === true
+      ? false
+      : !requireOwner
+        ? true
+        : ownerAllowAll
+          ? true
+          : ownerAllowlistConfigured
+            ? senderIsOwner
+            : allowAll || ownerCandidatesForCommands.length === 0 || Boolean(matchedCommandOwner);
 
   // If commands.allowFrom is configured, use it for command authorization
   // Otherwise, fall back to existing behavior (channel allowFrom + owner checks)
@@ -587,6 +592,10 @@ export function resolveCommandAuthorization(params: {
   } else {
     // Fall back to existing behavior
     isAuthorizedSender = commandAuthorized && isOwnerForCommands;
+  }
+  // An Arc app is never a command's sender, a wildcard `commands.allowFrom` included.
+  if (ctx.SenderIsApp === true) {
+    isAuthorizedSender = false;
   }
 
   return {

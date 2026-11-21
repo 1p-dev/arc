@@ -1,0 +1,129 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { createRoutesFromChildren, matchRoutes, MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ResponseFrame } from "@/gateway/types";
+
+/**
+ * `/apps/arc/<name>`: one of Arc's own apps as a page. Opening it reads the app and mints its session on the page's
+ * own connection, then frames the instance with the page's query passed on; leaving the page closes the app.
+ */
+
+const ID = "7".repeat(32);
+const CREDENTIAL = "appcred_" + "b".repeat(32);
+const SESSION = { credential: CREDENTIAL, instanceId: ID, src: `/__files__/app_${ID}/`, expiresAt: Date.now() + 15 * 60_000 };
+
+const gw = vi.hoisted(() => ({
+  answers: {} as Record<string, unknown>,
+  request: vi.fn(),
+  on: vi.fn(() => () => {}),
+  socketUrl: "wss://arc.example.com/ws",
+}));
+const sockets = vi.hoisted(() => ({ opened: [] as Array<{ url: string; credential: string }>, close: vi.fn() }));
+
+vi.mock("@/gateway/hooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/gateway/hooks")>()),
+  useGateway: () => gw,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+vi.mock("@/site-assist/SiteAssistContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/site-assist/SiteAssistContext")>()),
+  useAssistDefinition: () => {},
+}));
+vi.mock("@/components/apps/app-socket", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/apps/app-socket")>()),
+  openAppSocket: ({ url, credential }: { url: string; credential: string }) => {
+    sockets.opened.push({ url, credential });
+    return { status: "connecting", request: vi.fn(), close: sockets.close };
+  },
+}));
+
+import AppPage from "@/pages/AppPage";
+
+const res = (payload: unknown): ResponseFrame => ({ type: "res", id: "1", ok: true, payload });
+const manifest = (places: string[]) => res({ ok: true, app: { ok: true, manifest: { title: "Live arc", description: "An arc as it runs.", places } } });
+
+function openAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/apps/arc/:name" element={<AppPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  sockets.opened.length = 0;
+  sockets.close.mockClear();
+  gw.answers = { "apps.get": manifest(["page"]), "apps.session.mint": res(SESSION) };
+  gw.request.mockReset();
+  gw.request.mockImplementation(async (method: string) => gw.answers[method] ?? res({ ok: true }));
+});
+
+describe("the app page", () => {
+  it("reads the app, mints its session on the page's own connection and frames the instance with the page's query", async () => {
+    const view = openAt("/apps/arc/arc-live?chat=agent:main:main");
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(frame.tagName).toBe("IFRAME");
+    expect(frame.getAttribute("src")).toBe(`/__files__/app_${ID}/?chat=agent%3Amain%3Amain`);
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts allow-downloads");
+    expect(screen.getByRole("heading", { name: "Live arc" })).toBeInTheDocument();
+    expect(gw.request.mock.calls).toEqual([
+      ["apps.get", { ref: { source: "arc", name: "arc-live" } }],
+      ["apps.session.mint", { source: "arc", name: "arc-live" }],
+    ]);
+    expect(sockets.opened).toEqual([{ url: "wss://arc.example.com/ws", credential: CREDENTIAL }]);
+    view.unmount();
+    expect(sockets.close).toHaveBeenCalled();
+  });
+
+  it("opens nothing for a name that is not an app's", async () => {
+    for (const path of ["/apps/arc/..%2Fadmin", "/apps/arc/Arc-Live", "/apps/arc/%2e%2e", "/apps/arc/a%2Fb"]) {
+      const view = openAt(path);
+      expect(await screen.findByRole("alert"), path).toHaveTextContent("There is no app with that name.");
+      view.unmount();
+    }
+    expect(gw.request).not.toHaveBeenCalled();
+    expect(sockets.opened).toEqual([]);
+  });
+
+  it("does not open an app that is not made to be a page", async () => {
+    gw.answers["apps.get"] = manifest(["panel"]);
+    openAt("/apps/arc/arc-live");
+    expect(await screen.findByRole("alert")).toHaveTextContent("not made to open as a page");
+    expect(gw.request.mock.calls.map((call) => call[0])).toEqual(["apps.get"]);
+  });
+
+  it("says the runtime's own sentence when it will not mint, and frames nothing", async () => {
+    gw.answers["apps.session.mint"] = res({ ok: false, code: "not_found", message: "There is no such app." });
+    openAt("/apps/arc/arc-live");
+    expect(await screen.findByRole("alert")).toHaveTextContent("There is no such app.");
+    expect(document.querySelector("iframe")).toBeNull();
+  });
+
+  it("frames nothing when the runtime names a frame address that is not the instance's own", async () => {
+    gw.answers["apps.session.mint"] = res({ ...SESSION, src: "https://evil.example.com/" });
+    openAt("/apps/arc/arc-live");
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(sockets.opened).toEqual([]);
+  });
+});
+
+describe("the route table", () => {
+  it(
+    "routes /apps/arc/<name> to the app page",
+    async () => {
+      // App.tsx starts the current URL's page chunk as it loads: a path only the catch-all matches keeps that small.
+      window.history.replaceState(null, "", "/__app-page-test__");
+      const { appRoutes } = (await import("@/App")) as { appRoutes: ReactElement<{ children: ReactNode }> };
+      expect(isValidElement(appRoutes)).toBe(true);
+      const routes = createRoutesFromChildren(appRoutes.props.children);
+      const matched = matchRoutes(routes, "/apps/arc/arc-live") ?? [];
+      expect(matched.map((match) => match.route.path)).toContain("/apps/arc/:name");
+      expect(matched.at(-1)?.params.name).toBe("arc-live");
+    },
+    60_000,
+  );
+});

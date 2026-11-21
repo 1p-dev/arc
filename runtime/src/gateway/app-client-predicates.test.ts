@@ -1,0 +1,96 @@
+import { describe, expect, it, vi } from "vitest";
+import { connectionCarriesOwnerAuthority, resolveSessionOwnerAuthority } from "../agents/session-owner-authority.js";
+import { isOperatorChatConnection } from "../ui-cards/index.js";
+import { personDrivenConnection } from "./person-driven-connection.js";
+import { isAgentConfigWriter, isOperatorCaller } from "./server-methods/agent-config-writer.js";
+import { memoryAccountsHandlers } from "./server-methods/memory-accounts.js";
+import type { GatewayClient } from "./server-methods/types.js";
+
+/**
+ * The operator-only judgements every consent action already asks, each answering for an Arc app's own connection.
+ * The app client here claims the Control UI's own id and the `ui` mode on purpose: the runtime writes `player-one-app`
+ * and `app` over whatever a frame said, and these must hold on the server-side mark alone, whatever the client claims.
+ */
+
+const APP_MARK = { source: "arc" as const, name: "arc-live", credential: `appcred_${"a".repeat(32)}` };
+
+function client(opts: { app?: boolean; id?: string; mode?: string; scopes?: string[] } = {}): GatewayClient {
+  return {
+    connect: {
+      minProtocol: 1,
+      maxProtocol: 1,
+      role: "operator",
+      scopes: opts.scopes ?? ["operator.read", "operator.write"],
+      client: { id: opts.id ?? "player-one-control-ui", mode: opts.mode ?? "ui", version: "1", platform: "web" },
+    },
+    ...(opts.app ? { internal: { app: APP_MARK } } : {}),
+  } as GatewayClient;
+}
+
+async function call(method: string, params: Record<string, unknown>, who: GatewayClient) {
+  let result: { ok: boolean; payload?: unknown } | undefined;
+  await memoryAccountsHandlers[method]?.({
+    params,
+    client: who,
+    respond: (ok: boolean, payload?: unknown) => {
+      result = { ok, payload };
+    },
+    req: { type: "req", id: "1", method },
+    context: { logGateway: { warn: vi.fn(), info: vi.fn() } },
+  } as never);
+  return result!;
+}
+
+describe("an Arc app's connection in the operator-only judgements", () => {
+  it("is never the operator's own caller, though it claims the Control UI", () => {
+    expect(isOperatorCaller(client())).toBe(true);
+    expect(isOperatorCaller(client({ app: true }))).toBe(false);
+  });
+
+  it("writes config only as an agent may: exec approvals, signed requests and the seat-key switch refuse it", () => {
+    expect(isAgentConfigWriter(client())).toBe(false);
+    expect(isAgentConfigWriter(client({ app: true }))).toBe(true);
+  });
+
+  it("never answers a card, saves a card's values or takes a Vault capture ticket", () => {
+    expect(isOperatorChatConnection(client())).toBe(true);
+    expect(isOperatorChatConnection(client({ app: true }))).toBe(false);
+  });
+
+  it("is never a person's own page: no share, join, share answer, peer pairing or signed request", () => {
+    expect(personDrivenConnection(client())).toBe(true);
+    expect(personDrivenConnection(client({ app: true }))).toBe(false);
+    expect(personDrivenConnection(client({ app: true, mode: "webchat" }))).toBe(false);
+  });
+
+  it("never sends the owner's message: not by its connection, not by the session's stamp, even holding admin", () => {
+    const connection = { scopes: ["operator.admin", "operator.write"], fromApp: true };
+    expect(connectionCarriesOwnerAuthority(connection)).toBe(false);
+    expect(resolveSessionOwnerAuthority({ sessionOwnerAuthority: true, connection })).toEqual({
+      isOwner: false,
+      source: "none",
+    });
+    // The same turn from the person's own page is the owner's, by the stamp.
+    expect(
+      resolveSessionOwnerAuthority({ sessionOwnerAuthority: true, connection: { scopes: ["operator.write"] } }),
+    ).toEqual({ isOwner: true, source: "session-stamp" });
+  });
+
+  it("cannot make a memory account automatic, confirm one, or start a copy to Fold", async () => {
+    const app = client({ app: true });
+    for (const params of [
+      { id: "acct-1", place: "automatic" },
+      { id: "acct-1", place: "when-picked", confirm: true },
+      { id: "acct-1", place: "automatic", confirm: true },
+    ]) {
+      expect(await call("memory_accounts.set_place", params, app), JSON.stringify(params)).toMatchObject({
+        ok: false,
+        payload: { error: "operator_only" },
+      });
+    }
+    expect(await call("memory_accounts.copy_start", { space: "s", account: "a" }, app)).toMatchObject({
+      ok: false,
+      payload: { error: "operator_only" },
+    });
+  });
+});

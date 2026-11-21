@@ -7,7 +7,6 @@ const good = {
   title: "Pulse",
   description: "What the arc is doing now.",
   places: ["page", "tile"],
-  methods: ["journal.query"],
 };
 
 function problems(raw: unknown, folder = "pulse"): string[] {
@@ -16,15 +15,14 @@ function problems(raw: unknown, folder = "pulse"): string[] {
 }
 
 describe("app.json manifest", () => {
-  it("reads a good manifest, and an app that only shows things may list no methods", () => {
+  it("reads a good manifest", () => {
     expect(parseAppManifest(good, "pulse")).toEqual({ ok: true, manifest: good });
-    expect(parseAppManifest({ ...good, methods: [] }, "pulse").ok).toBe(true);
     expect(parseAppManifest({ ...good, version: "1.2.0", icon: ICONS[0] }, "pulse").ok).toBe(true);
   });
 
   it("refuses an unknown key with the nearest field as a hint, so a typo never passes silently", () => {
-    const found = problems({ ...good, method: ["journal.query"] });
-    expect(found.join("\n")).toContain('/method: is not a manifest field (did you mean "methods"?)');
+    const found = problems({ ...good, place: ["page"] });
+    expect(found.join("\n")).toContain('/place: is not a manifest field (did you mean "places"?)');
   });
 
   it("refuses a name that differs from its folder, or is not a slug", () => {
@@ -45,10 +43,11 @@ describe("app.json manifest", () => {
     expect(parseAppManifest({ ...good, places: ["page", "panel", "tile", "window"] }, "pulse").ok).toBe(true);
   });
 
-  it("refuses a method off the allow-list, naming the nearest one; an admin method never passes", () => {
-    expect(problems({ ...good, methods: ["journal.qeury"] }).join("\n")).toContain('did you mean "journal.query"');
-    for (const method of ["sessions.steer", "chat.send", "config.set", "ui.prefs.set"]) {
-      expect(problems({ ...good, methods: [method] }).join("\n")).toContain("is not a method an app may call");
+  it("has no methods field: an app reaches the gateway as the person, and an old manifest is told to drop it", () => {
+    for (const methods of [[], ["journal.query"], "x"]) {
+      expect(problems({ ...good, methods })).toEqual([
+        "/methods: is no longer a manifest field: an app reaches every method the person who opens it can, through its own credential; remove this field",
+      ]);
     }
   });
 

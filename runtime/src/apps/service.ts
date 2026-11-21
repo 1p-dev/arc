@@ -1,13 +1,14 @@
 /**
  * The one way Arc apps and their placements are read and changed, shared by the gateway methods (`rpc.ts`) and the
  * agent's `apps` tool. Every write that changes something emits `apps.changed`, and one that changes nothing emits
- * nothing; removing an app also takes it out of every place. A confirmed remove's outcome is logged here, once, for
+ * nothing; removing an app also takes it out of every place and ends its open sessions. A confirmed remove's outcome is logged here, once, for
  * both callers (`apps-log.ts`). Who may call each action is the caller's check (method scopes, the tool's turn,
  * profile and workspace checks).
  */
 
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
 import { APP_REMOVE_REFUSED_EVT, APP_REMOVED_EVT, appsLog, type AppsLog } from "./apps-log.js";
 import type { AppWriteFailure } from "./app-files.js";
 import { emitAppsChanged } from "./events.js";
@@ -56,9 +57,10 @@ export type AppsService = {
 };
 
 export function createAppsService(
-  deps: { roots?: AppRoots; db?: () => DatabaseSync; log?: AppsLog } = {},
+  deps: { roots?: AppRoots; db?: () => DatabaseSync; log?: AppsLog; sessions?: () => AppCredentialStore } = {},
 ): AppsService {
   const roots = deps.roots ?? DEFAULT_APP_ROOTS;
+  const sessions = deps.sessions ?? getAppCredentialStore;
   const db = deps.db ?? (() => getPlayerOneDb());
   const log = deps.log ?? appsLog();
 
@@ -122,6 +124,8 @@ export function createAppsService(
         return result;
       }
       if (result.removed) {
+        // An open copy of the app ends with its folder: its credential goes, and that closes its sockets.
+        sessions().revokeForApp(params.ref);
         updateAppPlacements((current) => ({ ok: true, placements: unplaceApp(current, { ref: params.ref }) }), db());
         emitAppsChanged();
       }

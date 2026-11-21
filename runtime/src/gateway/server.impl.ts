@@ -20,6 +20,7 @@ import { deliverSystemSessionInput } from "../agents/session-input/system-delive
 import { sessionWakeIds } from "../agents/session-wakes.js";
 import { registerSkillsChangeListener } from "../agents/skills/refresh.js";
 import { initSubagentRegistry } from "../agents/subagent-registry.js";
+import { getAppCredentialStore } from "../apps/app-credential.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
@@ -2438,6 +2439,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       if (!deviceId) {
         return;
       }
+      // An app the device opened ends with it: its credential goes, and that closes the app's own sockets
+      // (`app-connections.ts`), which carry no device of their own.
+      getAppCredentialStore().revokeForDevice(deviceId);
       for (const gatewayClient of clients) {
         if (gatewayClient.connect.device?.id === deviceId) {
           try {

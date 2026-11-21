@@ -14,7 +14,6 @@ export function manifestFor(name: string, extra: Record<string, unknown> = {}): 
     title: `App ${name}`,
     description: `The ${name} app.`,
     places: ["page", "panel", "tile"],
-    methods: ["journal.query"],
     ...extra,
   };
 }

@@ -1,4 +1,5 @@
 import type { WebSocket } from "ws";
+import type { AppConnectionMark } from "../../apps/app-credential.js";
 import type { LocalRuntimeGatewayCapabilityMetadata } from "../local-runtime-capability.js";
 import type { ConnectParams } from "../protocol/index.js";
 
@@ -18,5 +19,7 @@ export type GatewayWsClient = {
     allowCronCreatedBy?: boolean;
     allowMessageOrigin?: boolean;
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
+    /** An Arc app's own connection (`apps/app-credential.ts`). */
+    app?: AppConnectionMark;
   };
 };

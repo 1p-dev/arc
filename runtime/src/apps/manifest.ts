@@ -4,12 +4,14 @@
  *
  * Checked by hand, as bundled recipes are (`ui-cards/recipes/index.ts`), because the answer is a list of readable
  * problems with a nearest-key hint rather than a schema error. Unknown keys are refused: agents write these files,
- * and a typo like `method` must not pass silently. A newer field ships in the same deploy as the parser that reads it.
+ * and a typo like `place` must not pass silently. A newer field ships in the same deploy as the parser that reads it.
+ *
+ * There is no `methods` field: an app reaches the gateway as the person who opens it, through its own credential, with
+ * no list of methods (decision 1 of 21 Nov 2026). A manifest that still names one is told so, once, by name.
  */
 
 import { ICONS } from "../canon/a2ui-chat-catalogue.mjs";
 import { boundedLevenshteinDistance } from "../utils/bounded-levenshtein.js";
-import { appMethodNames, isAppMethod } from "./app-methods.js";
 import { APP_PLACES, type AppManifest, type AppPlace } from "./types.js";
 
 /** The same slug as a recipe name (`RECIPE_NAME_PATTERN`): it is a folder name and a URL segment. */
@@ -23,8 +25,12 @@ export const APP_ENTRY_FILE = "index.html";
 /** The most bytes of an `app.json` the registry reads. */
 export const APP_MANIFEST_MAX_BYTES = 16 * 1024;
 
-const KEYS = ["name", "title", "description", "places", "methods", "version", "icon"] as const;
-const REQUIRED = ["name", "title", "description", "places", "methods"] as const;
+const KEYS = ["name", "title", "description", "places", "version", "icon"] as const;
+const REQUIRED = ["name", "title", "description", "places"] as const;
+/** Fields an earlier draft of the manifest had, each with why it went, so an agent's old app.json says what to do. */
+const RETIRED_KEYS: Readonly<Record<string, string>> = {
+  methods: "an app reaches every method the person who opens it can, through its own credential; remove this field",
+};
 
 export type AppManifestParse = { ok: true; manifest: AppManifest } | { ok: false; problems: string[] };
 
@@ -77,26 +83,6 @@ function placesProblems(value: unknown): string[] {
   return problems;
 }
 
-function methodsProblems(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return ["/methods: must be a list (empty for an app that only shows things)"];
-  }
-  const problems: string[] = [];
-  const seen = new Set<string>();
-  for (const method of value) {
-    if (!isAppMethod(method)) {
-      const text = typeof method === "string" ? method : JSON.stringify(method);
-      problems.push(
-        `/methods: "${text}" is not a method an app may call${typeof method === "string" ? hint(method, appMethodNames()) : ""}; the list is ${appMethodNames().join(", ")}`,
-      );
-    } else if (seen.has(method)) {
-      problems.push(`/methods: "${method}" is listed twice`);
-    }
-    seen.add(String(method));
-  }
-  return problems;
-}
-
 function fieldProblems(raw: Record<string, unknown>, folderName: string): string[] {
   const problems: string[] = [];
   if (!isAppName(raw.name)) {
@@ -110,7 +96,7 @@ function fieldProblems(raw: Record<string, unknown>, folderName: string): string
   if (!oneLine(raw.description, APP_DESCRIPTION_MAX_CHARS)) {
     problems.push(`/description: must be one line of at most ${APP_DESCRIPTION_MAX_CHARS} characters`);
   }
-  problems.push(...placesProblems(raw.places), ...methodsProblems(raw.methods));
+  problems.push(...placesProblems(raw.places));
   if (raw.version !== undefined && !oneLine(raw.version, APP_VERSION_MAX_CHARS)) {
     problems.push(`/version: must be one line of at most ${APP_VERSION_MAX_CHARS} characters`);
   }
@@ -131,7 +117,10 @@ export function parseAppManifest(raw: unknown, folderName: string): AppManifestP
   }
   const problems: string[] = [];
   for (const key of Object.keys(raw)) {
-    if (!(KEYS as readonly string[]).includes(key)) {
+    const retired = Object.hasOwn(RETIRED_KEYS, key) ? RETIRED_KEYS[key] : undefined;
+    if (retired) {
+      problems.push(`/${key}: is no longer a manifest field: ${retired}`);
+    } else if (!(KEYS as readonly string[]).includes(key)) {
       problems.push(`/${key}: is not a manifest field${hint(key, KEYS)}; the fields are ${KEYS.join(", ")}`);
     }
   }
@@ -150,7 +139,6 @@ export function parseAppManifest(raw: unknown, folderName: string): AppManifestP
     title: (raw.title as string).trim(),
     description: (raw.description as string).trim(),
     places: [...(raw.places as AppPlace[])],
-    methods: [...(raw.methods as string[])],
     ...(raw.version !== undefined ? { version: raw.version as string } : {}),
     ...(raw.icon !== undefined ? { icon: raw.icon as string } : {}),
   };

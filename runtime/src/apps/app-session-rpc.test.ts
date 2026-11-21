@@ -1,0 +1,211 @@
+import { describe, expect, it, vi } from "vitest";
+import { resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../gateway/method-scopes.js";
+import type { GatewayClient } from "../gateway/server-methods/types.js";
+import { APP_CREDENTIAL_TTL_MS, createAppCredentialStore } from "./app-credential.js";
+import {
+  APPS_SESSION_METHODS,
+  APPS_SESSION_MINT_METHOD,
+  APPS_SESSION_RENEW_METHOD,
+  createAppSessionHandlers,
+} from "./app-session-rpc.js";
+import { PROJECT_A } from "./apps.test-helpers.js";
+import type { AppEntry, AppRef } from "./types.js";
+
+const LIVE: AppRef = { source: "arc", name: "arc-live" };
+
+const goodEntry = (ref: AppRef): AppEntry => ({
+  ref,
+  key: `arc/${ref.name}`,
+  ok: true,
+  trust: "arc",
+  manifest: { name: ref.name, title: "Arc live", description: "The arc, live.", places: ["page"] },
+});
+
+function connection(overrides: Partial<GatewayClient> & { id?: string; mode?: string; displayName?: string; deviceId?: string } = {}): GatewayClient {
+  const { id = "player-one-control-ui", mode = "ui", displayName, deviceId = "device-1", ...rest } = overrides;
+  return {
+    connect: {
+      minProtocol: 1,
+      maxProtocol: 1,
+      role: "operator",
+      scopes: ["operator.admin"],
+      client: { id, mode, version: "1", platform: "web", ...(displayName ? { displayName } : {}) },
+      ...(deviceId ? { device: { id: deviceId, publicKey: "k", signature: "s", signedAt: 1, nonce: "n" } } : {}),
+    },
+    ...rest,
+  } as GatewayClient;
+}
+
+function setup(apps: Record<string, AppEntry | null> = { "arc-live": goodEntry(LIVE) }) {
+  let at = 10_000;
+  const sessions = createAppCredentialStore({ now: () => at, startSweep: () => () => undefined });
+  const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+  const getApp = vi.fn(async (ref: AppRef) => apps[ref.name] ?? null);
+  const handlers = createAppSessionHandlers({ sessions: () => sessions, getApp, log });
+  async function call(method: string, params: unknown, client: GatewayClient | null = connection()) {
+    let result: { ok: boolean; payload?: unknown; error?: { message?: string; details?: unknown } } | undefined;
+    await handlers[method]?.({
+      params,
+      client,
+      respond: (ok: boolean, payload?: unknown, error?: { message?: string; details?: unknown }) => {
+        result = { ok, payload, error };
+      },
+    } as never);
+    return result!;
+  }
+  return { sessions, call, apps, getApp, log, advance: (ms: number) => (at += ms) };
+}
+
+describe("apps.session.mint and apps.session.renew", () => {
+  it("are the two methods, both WRITE", () => {
+    const { sessions } = setup();
+    expect(Object.keys(createAppSessionHandlers({ sessions: () => sessions, getApp: async () => null })).toSorted()).toEqual(
+      [...APPS_SESSION_METHODS].toSorted(),
+    );
+    for (const method of APPS_SESSION_METHODS) {
+      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(WRITE_SCOPE);
+    }
+  });
+
+  it("mints a credential for an app the registry holds, with its instance and frame address", async () => {
+    const { call, sessions } = setup();
+    const result = await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" });
+    expect(result.ok).toBe(true);
+    const payload = result.payload as { ok: true; credential: string; instanceId: string; src: string; expiresAt: number };
+    expect(payload).toMatchObject({ ok: true, src: `/__files__/${payload.instanceId}/`, expiresAt: 10_000 + APP_CREDENTIAL_TTL_MS });
+    expect(sessions.get(payload.credential)).toMatchObject({
+      ref: LIVE,
+      title: "Arc live",
+      instanceId: payload.instanceId,
+      mintedByDeviceId: "device-1",
+    });
+  });
+
+  it("opens only Arc's own apps until a project's app can be approved once, and asks the registry nothing", async () => {
+    const { call, sessions, getApp } = setup();
+    // A well-formed project id: readProjectId takes the UUID shape only, so "p1" or "proj-a" never reach the rule.
+    const ref = { source: "project", projectId: PROJECT_A, name: "arc-live" };
+    expect((await call(APPS_SESSION_MINT_METHOD, ref)).payload).toMatchObject({ ok: false, code: "not_approved" });
+    expect(getApp).not.toHaveBeenCalled();
+    expect(sessions.size()).toBe(0);
+  });
+
+  it("answers an app it does not hold, or one that does not read, without minting", async () => {
+    const { call, sessions } = setup({
+      "arc-live": goodEntry(LIVE),
+      broken: { ref: { source: "arc", name: "broken" }, key: "arc/broken", ok: false, problems: ["/title: is required"] },
+    });
+    expect((await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "nope" })).payload).toMatchObject({
+      ok: false,
+      code: "not_found",
+    });
+    expect((await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "broken" })).payload).toMatchObject({
+      ok: false,
+      code: "invalid_app",
+    });
+    expect(sessions.size()).toBe(0);
+  });
+
+  it("refuses malformed refs before asking the registry: traversal, separators, a project app with no project", async () => {
+    const { call, getApp } = setup();
+    for (const params of [
+      { source: "arc", name: "../secret" },
+      { source: "arc", name: "%2e%2e" },
+      { source: "arc", name: "arc-live/x" },
+      { source: "arc", name: "Arc-Live" },
+      { source: "project", name: "arc-live" },
+      { source: "elsewhere", name: "arc-live" },
+      null,
+    ]) {
+      const result = await call(APPS_SESSION_MINT_METHOD, params);
+      expect(result.ok, JSON.stringify(params)).toBe(false);
+    }
+    expect(getApp).not.toHaveBeenCalled();
+  });
+
+  it("is the operator's own page only: an agent's tool, the backend client, an app's own connection and no connection are refused", async () => {
+    const { call, sessions } = setup();
+    const minted = sessions.mint({ ref: LIVE, title: "Arc live", mintedByDeviceId: "device-1" });
+    const callers: Array<[string, GatewayClient | null]> = [
+      ["agent tool", connection({ id: "gateway-client", mode: "backend", displayName: "agent" })],
+      ["backend client", connection({ id: "gateway-client", mode: "backend" })],
+      [
+        "app",
+        connection({
+          internal: { app: { source: "arc", name: "arc-live", credential: minted.credential } }, // secret-scan-ok -- the wire field, not a value
+        }),
+      ],
+      ["no connection", null],
+    ];
+    for (const [who, client] of callers) {
+      for (const [method, params] of [
+        [APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" }],
+        [APPS_SESSION_RENEW_METHOD, { credential: minted.credential }], // secret-scan-ok -- the wire field, not a value
+      ] as const) {
+        const result = await call(method, params, client);
+        expect(result.ok, `${who} ${method}`).toBe(false);
+        expect(result.error?.details, `${who} ${method}`).toEqual({ reason: "operator_only" });
+      }
+    }
+    expect(sessions.size()).toBe(1);
+  });
+
+  it("needs the minting page's device: a connection with no device can neither mint nor renew, so renew always checks it", async () => {
+    const { call, sessions } = setup();
+    const deviceless = connection({ deviceId: "" });
+    const mint = await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" }, deviceless);
+    expect(mint.ok).toBe(false);
+    expect(mint.error?.details).toEqual({ reason: "operator_only" });
+    expect(sessions.size()).toBe(0);
+    // A credential with no minting device (made straight in the store) is renewed by nobody, deviceless or not.
+    const orphan = sessions.mint({ ref: LIVE, title: "Arc live" });
+    for (const who of [deviceless, connection()]) {
+      expect((await call(APPS_SESSION_RENEW_METHOD, { credential: orphan.credential }, who)).payload).toMatchObject({ // secret-scan-ok -- the wire field, not a value
+        ok: false,
+        code: "ended",
+      });
+    }
+  });
+
+  it("renews a live credential the same device minted, by a whole lifetime", async () => {
+    const { call, advance } = setup();
+    const minted = (await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" })).payload as {
+      credential: string;
+    };
+    advance(APP_CREDENTIAL_TTL_MS - 5);
+    const renewed = await call(APPS_SESSION_RENEW_METHOD, { credential: minted.credential }); // secret-scan-ok -- the wire field, not a value
+    expect(renewed.payload).toEqual({ ok: true, expiresAt: 10_000 + APP_CREDENTIAL_TTL_MS - 5 + APP_CREDENTIAL_TTL_MS });
+  });
+
+  it("does not renew an expired credential, another device's, or one whose app has gone, which ends it", async () => {
+    const { call, sessions, advance, apps } = setup();
+    const mint = async () =>
+      ((await call(APPS_SESSION_MINT_METHOD, { source: "arc", name: "arc-live" })).payload as { credential: string })
+        .credential;
+
+    const expired = await mint();
+    advance(APP_CREDENTIAL_TTL_MS);
+    expect((await call(APPS_SESSION_RENEW_METHOD, { credential: expired })).payload).toMatchObject({
+      ok: false,
+      code: "ended",
+    });
+
+    const theirs = await mint();
+    const other = await call(APPS_SESSION_RENEW_METHOD, { credential: theirs }, connection({ deviceId: "device-2" }));
+    expect(other.payload).toMatchObject({ ok: false, code: "ended" });
+    expect(sessions.isLive(theirs)).toBe(true);
+
+    apps["arc-live"] = null;
+    expect((await call(APPS_SESSION_RENEW_METHOD, { credential: theirs })).payload).toMatchObject({
+      ok: false,
+      code: "ended",
+    });
+    expect(sessions.isLive(theirs)).toBe(false);
+
+    expect((await call(APPS_SESSION_RENEW_METHOD, { credential: "appcred_nope" })).payload).toMatchObject({ // secret-scan-ok -- the wire field, not a value
+      ok: false,
+      code: "ended",
+    });
+    expect((await call(APPS_SESSION_RENEW_METHOD, {})).ok).toBe(false);
+  });
+});

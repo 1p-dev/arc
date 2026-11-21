@@ -143,6 +143,16 @@ export class GatewayClient {
   }
 
   /**
+   * The gateway's WebSocket address this page connects to, from memory. An
+   * Arc app's own connection opens on the same address with its own
+   * credential (components/apps/app-socket.ts), so it never reads the stored
+   * config to find it. Empty until `connect()`.
+   */
+  get socketUrl(): string {
+    return this.config?.url ?? "";
+  }
+
+  /**
    * HTTP base URL derived from the WebSocket URL — origin only.
    *
    * Player One auth returns the WS URL with a path (e.g. `wss://host/ws`) because

@@ -29,6 +29,9 @@ export const ConnectErrorDetailCodes = {
   // PAIRING_REQUIRED so the client forces a fresh login (new device identity)
   // instead of silently retrying / re-pairing.
   DEVICE_REVOKED: "DEVICE_REVOKED",
+  // An Arc app's credential that is unknown, ended or sent with anything else (`apps/app-credential.ts`). The page
+  // mints a new one; nothing retries with it.
+  APP_CREDENTIAL_INVALID: "APP_CREDENTIAL_INVALID",
 } as const;
 
 export type ConnectErrorDetailCode = (typeof ConnectErrorDetailCodes)[keyof typeof ConnectErrorDetailCodes];
