@@ -134,6 +134,12 @@ describe("a harness chat's model change", () => {
     const { outcome, readModels } = await patch(SMALL_REF, ordinary);
     expect(outcome).toEqual({ kind: "not-harness" });
     expect(readModels).not.toHaveBeenCalled();
-    expect((await patch(SMALL_REF, harnessChat(), undefined as never)).outcome).toEqual({ kind: "not-harness" });
+    // A session with ACP metadata whose agent runs on no harness the runtime knows.
+    const existing = harnessChat();
+    const next = structuredClone(existing);
+    expect(
+      await applyHarnessChatModelPatch({ cfg, sessionKey: KEY, existing, next, model: SMALL_REF }, async () => undefined),
+    ).toEqual({ kind: "not-harness" });
+    expect(next).toEqual(existing);
   });
 });
