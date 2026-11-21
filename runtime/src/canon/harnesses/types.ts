@@ -186,9 +186,11 @@ export type HarnessDefinition = {
     /**
      * Which tool calls are the harness's own subagents: the `_meta` field that names a call's tool, and the names
      * (Claude Code's Agent and Task, `claudeCode.toolName`). Its chat shows each as a step with its brief and its
-     * report, not as a line of thinking, which their ACP kind (`think`) would otherwise make it.
+     * report, not as a line of thinking, which their ACP kind (`think`) would otherwise make it. `stripTags` names the
+     * tags whose blocks the harness wraps around a report for its own model, which the step's result leaves out
+     * (Claude Code's `<tools-used-before-summary>`).
      */
-    subagentTools?: { metaField: string; names: readonly string[] };
+    subagentTools?: { metaField: string; names: readonly string[]; stripTags?: readonly string[] };
     /**
      * Its subagents as ACP sessions of their own, when Arc declares the `subagents` client capability: the shape its
      * adapter sends them in (`rfd`: `subagent_update` naming the child's session and its state, the ACP subagents
