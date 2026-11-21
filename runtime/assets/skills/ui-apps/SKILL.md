@@ -1,7 +1,7 @@
 ---
 name: ui-apps
-description: "Write, check, copy, remove and place Arc apps with the apps tool: a small web app (a folder with index.html and app.json) that the operator places as a Page on the menu, a Side panel beside a chat, a tile on the Dashboard or a Window on its own URL. Covers the app.json manifest and its fields, the apps/ folder in the project's default workspace, relative paths only, which runtime methods an app may ask for, and why an app does not show up. Not hosting's managed apps or a hosted site (host_site)."
-tags: [arc app, app.json, manifest, dashboard tile, side panel, menu page, mini app, widget]
+description: "Arc apps and their page (/apps/arc/<name>): small web apps (a folder with index.html and app.json) placed as a Page on the menu, a Side panel, a Dashboard tile or a Window. Load when the operator asks what an app page shows, how an app reaches Arc, why an app is not on the menu, or to write, copy, remove or place an app with the apps tool."
+tags: [arc app, app.json, manifest, app page, live arc, arc-live, player one sdk, PlayerOne.connect, open the app again, dashboard tile, side panel, menu page, mini app, widget]
 tier: deferred
 metadata:
   player-one:
@@ -13,14 +13,36 @@ metadata:
 
 An Arc app is a folder holding an `index.html` and an `app.json`. The operator places it in up to four places: a **Page** on the menu, a **Side panel** offered in the tabs' add menu beside a chat, a **Dashboard** tile, and a **Window**, the app on its own URL in a separate browser window. They are not hosting's managed apps or hosted sites (`host_site`).
 
-Use the `apps` tool; never write `apps.placements` in ui.prefs by hand. If the tool is not attached, load it with `tools_load`.
+Use the `apps` tool; never write `apps.placements` in ui.prefs by hand.
 
-## Where apps live
+## The app page
 
-- **Arc's own** ship with Arc and are read only. Copy one (`copy`) to change it.
-- **This project's** live in `apps/<name>/` in the project's default workspace. A project with no default workspace has no apps.
+Each of Arc's own apps placed as a Page has a row on the menu under its title, opening `/apps/arc/<name>`: the app's title and description over the app itself. Today only Arc's own apps open there; a project's app can be written, copied and placed, and has no page to open on yet.
 
-The tool always works on the chat's own project; it takes no project argument.
+- The page passes its query on to the app, so `/apps/arc/arc-live?chat=<a chat's key>` opens the live arc on that chat's arc.
+- The app holds a short-lived session of its own while the page is open and closes when the page is left. If its session ends (Arc restarted, the app was removed) the page says so with **Open the app again**, which starts a new one.
+- An app that tries to leave its page or to reconnect a second time is closed, and the page says why with the same button.
+
+**Only the operator opens an app** (a stated boundary): opening one gives it Arc as the operator, so it happens because they opened the page, never for an agent. Send them the link instead.
+
+## Arc's own apps
+
+- **Live arc** (`arc-live`): one arc as it runs, its chats as a tree with each one's role, division, state, status line and latest journal note, and what waits in it for an answer. It shows the arc the page was opened with (`?chat=`, any chat in the arc), otherwise the arc that wrote to its journal last, with a choice of the others that wrote recently. It updates as the arc changes.
+
+## How an app reaches Arc
+
+An app runs in a sandboxed frame: no storage, no cookies, no network of its own, and no way to read the page around it. It reaches Arc through the Player One SDK, which Arc puts into every app's page:
+
+```js
+const gw = await PlayerOne.connect();
+const res = await gw.request("arc.tree", { sessionKey });   // { ok, payload, error }
+const off = gw.on("arc.changed", (change) => { /* read again */ });
+gw.onStatus((status) => { /* "connecting", "connected" or "disconnected" */ });
+```
+
+- The app acts as the operator, with read and write access and nothing beyond it: no admin, approvals or pairing. What it may call is decided by Arc for every call, so an app lists no methods.
+- Read only after the status says `connected`, and read again each time it does, since what changed while it was down was missed.
+- Write the page with `textContent`, never `innerHTML`: what agents wrote reaches the app as text.
 
 ## app.json
 
@@ -30,7 +52,6 @@ The tool always works on the chat's own project; it takes no project argument.
   "title": "Standup",
   "description": "Today's journal, one line per agent.",
   "places": ["page", "tile"],
-  "methods": ["journal.query"],
   "version": "1.0.0",
   "icon": "calendar"
 }
@@ -39,23 +60,19 @@ The tool always works on the chat's own project; it takes no project argument.
 - `name`: a lowercase slug (a-z, 0-9, dashes, at most 40), the same as the folder's name.
 - `title`: at most 80 characters. `description`: one line, at most 280.
 - `places`: one or more of `page`, `panel`, `tile`, `window`. The app can only be placed where this lists.
-- `methods`: what the app asks to call. Empty for an app that only shows things.
 - `version` (optional) and `icon` (optional, an icon name from the chat card catalogue, never a file).
 - Any other key is refused, with the nearest field named. Fix every listed problem in one pass.
 
-## Methods an app may ask for
+## Where apps live
 
-| Method | Access | What it does |
-|---|---|---|
-| `session_team.tree` | read | The team tree under a chat |
-| `journal.query` | read | The arc journal, a page at a time |
-| `sessions.send` | change | Send a message into a chat |
+- **Arc's own** ship with Arc and are read only. Copy one (`copy`) to change it.
+- **This project's** live in `apps/<name>/` in the project's default workspace. A project with no default workspace has no apps.
 
-Nothing else can be listed. Arc's own apps are trusted and never ask. A project's app, a copy of one of Arc's included, starts with no access: listing a method grants nothing, and the operator decides once per app. No agent can grant access.
+The tool always works on the chat's own project; it takes no project argument.
 
 ## Writing an app
 
-- Every `href`, `src` and `fetch` is relative (`js/app.js`, never `/js/app.js` or a full URL to this instance).
+- Every `href` and `src` is relative (`js/app.js`, never `/js/app.js` or a full URL to this instance). Load scripts with `defer`, so they run after the SDK.
 - At most 30 files and 1 MB in all. No `.env`, `.git` or other secret-bearing files.
 - `add` refuses a name already taken: pick another, or `remove` the old one first.
 - After `add`, call `get` and read `problems` if it does not read.
@@ -71,6 +88,13 @@ Nothing else can be listed. Arc's own apps are trusted and never ask. A project'
 - `unplace`: from one `place`, or every place when none is given.
 - `placements`: where apps are placed now, each with its title and `missing` when the app has gone.
 
-Placement is the operator's layout: place an app only when they asked for it.
+Placement is the operator's layout: place an app only when they asked for it. A placed app's menu row appears at once.
 
 A coding agent may only `list`, `get`, `add` and `copy`. To remove or place an app, tell whoever gave you the task.
+
+## Related places
+
+- Live arc: `/apps/arc/arc-live`
+- Dashboard: `/dashboard`
+
+For any other page, the `web-ui-pages` skill is the authority; never guess a route. The `page.navigate` panel command takes the operator there.

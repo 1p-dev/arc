@@ -37,6 +37,7 @@ import { afterNextPaint, beginSidebarChatNavigation, beginSidebarPageNavigation,
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 import { OPEN_MENU_KEY, isNewChatPath, sidebarMenuStateForPath, sidebarNavItemsForPresentation } from "./nav-items";
+import { useAppPageNavNodes } from "@/components/apps/useAppPageNavNodes";
 import { SidebarRecentChats } from "./recent-chats/SidebarRecentChats";
 import { usePromptCaptureEnabled } from "@/hooks/usePromptCaptureEnabled";
 import { usePanelsOpen } from "@/lib/panels-open-store";
@@ -396,7 +397,9 @@ export default function Sidebar({
   }, [hidden, finishSidebarReveal]);
 
   // "New chat" renders as the pinned row above the scroller instead of inside
-  // the nav, so it is dropped from the tree.
+  // the nav, so it is dropped from the tree. The apps the operator placed as
+  // Pages follow the tree's own rows, one row each.
+  const appPageNodes = useAppPageNavNodes();
   const navTree = useMemo(
     () => filterNavTree(visibleNavItems, {
       projects: projectsEnabled,
@@ -404,8 +407,8 @@ export default function Sidebar({
       advanced: devMode,
       development: showDevelopmentMenu,
       promptCapture: promptCaptureEnabled,
-    }).filter((node) => node.to !== "/"),
-    [concreteProjectAvailable, devMode, projectsEnabled, promptCaptureEnabled, showDevelopmentMenu, visibleNavItems],
+    }).filter((node) => node.to !== "/").concat(appPageNodes),
+    [appPageNodes, concreteProjectAvailable, devMode, projectsEnabled, promptCaptureEnabled, showDevelopmentMenu, visibleNavItems],
   );
 
   const navBadgeCounts = useMemo(

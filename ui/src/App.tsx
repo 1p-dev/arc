@@ -71,6 +71,7 @@ const Jobs = lazyWithRetry(() => import("./pages/Jobs"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const SearchPage = lazyWithRetry(() => import("./pages/Search"));
 const Trash = lazyWithRetry(() => import("./pages/Trash"));
+const AppPage = lazyWithRetry(() => import("./pages/AppPage"));
 const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
 const AdminSectionHub = lazyWithRetry(() => import("./pages/admin/AdminSectionHub"));
 const AdminSite = lazyWithRetry(() => import("./pages/admin/AdminSite"));
@@ -210,6 +211,8 @@ export const appRoutes = (
       <Route path="/test-voice" element={<TestVoice />} />
       <Route path="/search" element={<SearchPage />} />
       <Route path="/trash" element={<Trash />} />
+      {/* One of Arc's own apps, placed as a page (components/apps/). */}
+      <Route path="/apps/arc/:name" element={<AppPage />} />
       <Route path="/workspaces" element={<WorkspaceSelector />} />
       {/* Type filters are routes. Listed explicitly, not as a
           pattern: react-router v6 has no regex params, and these
