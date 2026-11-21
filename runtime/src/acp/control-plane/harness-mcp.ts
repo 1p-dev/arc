@@ -179,9 +179,12 @@ export function withKeyFileNotice(text: string, notice: string | undefined): str
 }
 
 /**
- * A session's first task, led by who its manager is when it has one, by the
- * keys it reads as files when it was started with any and, when it is
- * connected, by the line that tells it how to report.
+ * A session's first task, led by its hand-over when it is a harness agent's
+ * (its own instructions, home and role: `agents/agent-harness/hand-over.ts`,
+ * the interim route until the ACP client puts it in the system prompt), then
+ * by who its manager is when it has one, by the keys it reads as files when it
+ * was started with any and, when it is connected, by the line that tells it
+ * how to report.
  *
  * A harness in an arc (`arcSkillPath`, given when its tree is an arc's and it
  * is connected, since `arc-harness` speaks of the tools the connection
@@ -192,12 +195,15 @@ export function withKeyFileNotice(text: string, notice: string | undefined): str
 export function withHarnessFirstPromptBrief(
   task: string,
   params: {
+    /** The harness agent's hand-over, first of all; absent for a session whose agent is no harness agent. */
+    handOver?: string;
     managerName: string | undefined;
     connected: boolean;
     keys?: readonly HarnessKeyRef[];
     arcSkillPath?: string;
   },
 ): string {
+  const handOver = params.handOver?.trim() || undefined;
   const keys = params.keys && params.keys.length > 0 ? harnessKeysBrief(params.keys) : undefined;
   const lead = params.arcSkillPath
     ? [
@@ -210,6 +216,6 @@ export function withHarnessFirstPromptBrief(
         keys,
         params.connected ? MANAGER_RESPOND_BRIEF : undefined,
       ];
-  const lines = lead.filter((line): line is string => Boolean(line));
+  const lines = [handOver, ...lead].filter((line): line is string => Boolean(line));
   return lines.length > 0 ? `${lines.join("\n")}\n\n${task}` : task;
 }
