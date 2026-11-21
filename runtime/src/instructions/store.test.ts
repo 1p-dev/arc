@@ -11,6 +11,7 @@ import {
   INSTRUCTION_FILE_MAX_BYTES,
   PROJECT_AGENTS_FILENAME,
   hasMeaningfulInstructionContent,
+  readInstructionFileHeldByPath,
   readInstructionFile,
   resolveAllAgentsFilePath,
   resolveProjectAgentsFilePath,
@@ -263,5 +264,31 @@ describe("project deletion", () => {
 
     expect(() => deleteProject(project.id)).toThrow("project_skill_content_remaining");
     expect(fs.existsSync(path.join(contentRoot, "notes.md"))).toBe(true);
+  });
+});
+
+// Security review of lane H, L8: the hand-over reads an instruction file through one handle that follows no link.
+describe("reading an instruction file held", () => {
+  it("reads a plain file, refuses a link or a hard link swapped in, and does not read one over the cap", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "instruction-held-"));
+    try {
+      const file = path.join(dir, "ALL-AGENTS.md");
+      const outside = path.join(dir, "outside.md");
+      fs.writeFileSync(outside, "OUTSIDE\n");
+      fs.writeFileSync(file, "A rule.\n");
+      await expect(readInstructionFileHeldByPath(file, 1024)).resolves.toEqual({ kind: "text", text: "A rule.\n" });
+      await expect(readInstructionFileHeldByPath(file, 4)).resolves.toEqual({ kind: "too_large", bytes: 8 });
+      fs.rmSync(file);
+      fs.symlinkSync(outside, file);
+      await expect(readInstructionFileHeldByPath(file, 1024)).resolves.toEqual({ kind: "none" });
+      fs.rmSync(file);
+      fs.linkSync(outside, file);
+      await expect(readInstructionFileHeldByPath(file, 1024)).resolves.toEqual({ kind: "none" });
+      await expect(readInstructionFileHeldByPath(path.join(dir, "missing.md"), 1024)).resolves.toEqual({
+        kind: "none",
+      });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

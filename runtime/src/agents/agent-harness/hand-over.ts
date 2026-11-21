@@ -20,13 +20,10 @@
  * the agent's part alone (`harnessAgentFirstPromptBrief`).
  */
 
-import path from "node:path";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { type HarnessId, harnessDefinition } from "../../canon/harnesses/index.js";
 import { relativeWithin } from "../../canon/paths.js";
 import { formatErrorMessage } from "../../infra/errors.js";
-import { describeInstructionPromptCutForAgent, fitInstructionToPrompt } from "../../instructions/prompt-limit.js";
-import { hasMeaningfulInstructionContent } from "../../instructions/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readMachine } from "../../machines/store.js";
 import { LOCAL_MACHINE_NAME } from "../../machines/types.js";
@@ -34,10 +31,9 @@ import { prependHostRules } from "../../plugins/operator-extensions/first-prompt
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { harnessSessionHasArcMcp } from "../harness-permissions/index.js";
-import { readPresentInstructionScopes } from "../prompt-config/instruction-files.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
+import { readHarnessInstructionFiles, readHarnessRole } from "./hand-over-files.js";
 import { harnessSessionBrief } from "./hand-over-session.js";
-import { readHarnessHomeTextSync } from "./home-files.js";
 import { HARNESS_HOME_INSTRUCTIONS_FILE, HARNESS_HOME_ROLE_FILE } from "./home.js";
 import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-target.js";
 
@@ -181,8 +177,8 @@ async function buildHarnessAgentBrief(
           `Clone a repository or make a worktree inside your home on ${target.machine.name} to work on it.`,
         ];
   const [instructions, role] = await Promise.all([
-    readInstructions(target, sessionKey),
-    readRole(target.home, { withPath: target.machine === null }),
+    readHarnessInstructionFiles(target, sessionKey),
+    readHarnessRole(target),
   ]);
   const notes = deps.machineNotes(target.row.machine ?? LOCAL_MACHINE_NAME)?.trim();
   return joinPromptFileBlocks([
@@ -202,62 +198,4 @@ async function buildHarnessAgentBrief(
     ...(role ? [role] : []),
     ...(notes ? [`## This machine\n\n${notes}`] : []),
   ]);
-}
-
-/**
- * The site, harness-practices (`HARNESS-AGENTS.md`, the one file the operator
- * edits for every harness agent: `practices.ts`), project and agent
- * instruction files that have something in them.
- * One that is missing, empty, or holds only whitespace or comments leaves no
- * section, no heading and no path (Frank, 21 Nov 2026: "make sure they're
- * checked for being blank (or just comments) and ignored if so"), by the one
- * check every instruction file is read with (`hasMeaningfulInstructionContent`,
- * through `readPresentInstructionScopes`). On a paired computer their text
- * alone: their paths are not on that computer, so a harness there can neither
- * read nor write them (lane B).
- */
-async function readInstructions(target: HarnessAgentTarget, sessionKey: string): Promise<string> {
-  const present = await readPresentInstructionScopes({
-    sessionKey,
-    workspaceDir: target.home,
-    includeAgentScope: true,
-    includeHarnessScope: true,
-    // Its AGENTS.md through the held home: a link or hard link out of it is refused, never pasted in (review M3).
-    agentScopeReader: () => readHarnessHomeTextSync(target.home, HARNESS_HOME_INSTRUCTIONS_FILE),
-  });
-  const withPath = target.machine === null;
-  return joinPromptFileBlocks(
-    present.map((file) =>
-      [
-        `## ${file.heading}`,
-        "",
-        ...(withPath
-          ? [
-              file.scopeNote,
-              `File: \`${file.filePath}\``,
-              ...(file.cut ? [describeInstructionPromptCutForAgent(file.fileName, file.cut)] : []),
-              "",
-            ]
-          : []),
-        file.content,
-      ].join("\n"),
-    ),
-  );
-}
-
-/**
- * ROLE.md as the prompt carries it, or nothing when it is missing or holds
- * nothing (the same check); read through the held home, so a link or a hard
- * link out of it is refused and never pasted in (review M3); its path only
- * where the harness can reach it.
- */
-function readRole(home: string, options: { withPath: boolean }): string | undefined {
-  const filePath = path.join(home, HARNESS_HOME_ROLE_FILE);
-  const raw = readHarnessHomeTextSync(home, HARNESS_HOME_ROLE_FILE)?.trim();
-  if (!raw || !hasMeaningfulInstructionContent(HARNESS_HOME_ROLE_FILE, raw)) {
-    return undefined;
-  }
-  const { content } = fitInstructionToPrompt(HARNESS_HOME_ROLE_FILE, raw);
-  const where = options.withPath ? `File: \`${filePath}\`\n\n` : "";
-  return `## ${HARNESS_HOME_ROLE_FILE} — Your role\n\n${where}${content}`;
 }

@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import fsSync from "node:fs";
 import path from "node:path";
 import { isSamePath, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import type { HeldInstructionRead } from "../../instructions/store.js";
 import { openContainedFileSync, pinContainedDirectorySync, type PinnedDirectory } from "../../workspaces/pinned-fs.js";
 
 /** A home is a folder of its own directly in the workspaces folder; anything else is refused. */
@@ -76,22 +77,35 @@ export function readHarnessHomeFileSync(pinned: PinnedDirectory, name: string): 
 }
 
 /**
- * A home file's text for the hand-over, or null when the home or the file is
- * missing, the home is a link, or the file is a link or a hard link: refused,
- * never followed.
+ * A home file for the hand-over, through one handle: none when the home or the
+ * file is missing, the home is a link, or the file is a link or a hard link
+ * (refused, never followed), and not read at all when it is over `maxBytes`.
  */
-export function readHarnessHomeTextSync(home: string, name: string): string | null {
+export function readHarnessHomeHeldSync(home: string, name: string, maxBytes: number): HeldInstructionRead {
   let pinned: PinnedDirectory | undefined;
   try {
     pinned = pinHarnessHomeSync(home);
   } catch {
-    return null;
+    return { kind: "none" };
   }
   if (!pinned) {
-    return null;
+    return { kind: "none" };
   }
   try {
-    return readHarnessHomeFileSync(pinned, name)?.toString("utf8") ?? null;
+    let held: ReturnType<typeof openContainedFileSync>;
+    try {
+      held = openContainedFileSync(pinned.real, pinned.entry(name), { noFollow: true, rejectHardlinks: true });
+    } catch {
+      return { kind: "none" };
+    }
+    try {
+      if (held.stat.size > maxBytes) {
+        return { kind: "too_large", bytes: held.stat.size };
+      }
+      return { kind: "text", text: fsSync.readFileSync(held.fd).toString("utf8") };
+    } finally {
+      fsSync.closeSync(held.fd);
+    }
   } finally {
     pinned.close();
   }
