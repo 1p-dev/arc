@@ -18,7 +18,7 @@ export const OPENCODE_HARNESS = {
   displayName: "OpenCode",
   setupSkill: "opencode-setup",
   install: { npmPackage: "opencode-ai", binary: "opencode", binaryPaths: ["/usr/local/bin/opencode"] },
-  acp: { command: "npx -y opencode-ai acp", processModel: "process-per-session", verifiedWith: "OpenCode 1.19.6" },
+  acp: { command: "npx -y opencode-ai acp", process: "per-session", verifiedWith: "OpenCode 1.19.6" },
   home: ".config/opencode",
   login: { kind: "native-login" },
   endpoint: {
@@ -29,14 +29,8 @@ export const OPENCODE_HARNESS = {
   },
   models: { control: { kind: "bare" } },
   settings: { contentEnv: "OPENCODE_CONFIG_CONTENT" },
-  systemPrompt: {
-    ways: [
-      { via: "cwd-file", file: "AGENTS.md" },
-      { via: "settings-agent", path: "agent.<name>.prompt" },
-    ],
-    scope: "session",
-    fixedAtFirstStart: false,
-  },
+  systemPrompt: { via: "first-prompt" },
+  instructionFile: "AGENTS.md",
   reach: {
     readOnly: { via: "acp-mode", mode: "plan" },
     computer: { via: "acp-mode", mode: "build" },

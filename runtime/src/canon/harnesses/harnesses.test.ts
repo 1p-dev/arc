@@ -85,15 +85,16 @@ describe("one definition per harness", () => {
     // Lane F's verification (21 Nov 2026): only Claude Code's adapter takes a key per session; the others read theirs,
     // and their instructions, from the process, so a pool that shares one of their processes shares its key.
     for (const id of HARNESS_IDS) {
-      const { acp, systemPrompt } = HARNESSES[id];
+      const { acp, settings, systemPrompt } = HARNESSES[id];
       if (acp.sessionEnv) {
-        expect(acp.processModel).toBe("shared-adapter");
+        expect(acp.process).toBe("shared");
       }
-      if (systemPrompt.scope === "process") {
-        expect(acp.processModel).toBe("process-per-session");
+      if (systemPrompt.via === "config") {
+        expect(settings.configEnv).toBeTruthy();
+        expect(acp.process).toBe("per-session");
       }
     }
-    expect(HARNESS_IDS.filter((id) => HARNESSES[id].acp.processModel === "shared-adapter")).toEqual(["claude"]);
+    expect(HARNESS_IDS.filter((id) => HARNESSES[id].acp.process === "shared")).toEqual(["claude"]);
   });
 
   it("carries Arc's MCP over ACP only for a harness that takes it, and connects it only where servers are taken", () => {

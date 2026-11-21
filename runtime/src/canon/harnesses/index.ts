@@ -31,10 +31,9 @@ export type {
   HarnessModelControlNaming,
   HarnessModelSlots,
   HarnessAcpQuirk,
-  HarnessProcessModel,
+  HarnessProcess,
   HarnessReach,
   HarnessSettingDelivery,
-  HarnessSystemPrompt,
 } from "./types.js";
 
 const DEFINITIONS = {

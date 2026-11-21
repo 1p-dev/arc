@@ -1,24 +1,25 @@
 import type { HarnessDefinition } from "./types.js";
 
-const ADAPTER = { package: "@agentclientprotocol/claude-agent-acp", version: "^0.60.0" } as const;
+const ADAPTER = { package: "@agentclientprotocol/claude-agent-acp", version: "0.109.0" } as const;
 
 /**
  * Claude Code. Its ACP adapter (`@agentclientprotocol/claude-agent-acp`) serves many sessions from one process and
  * takes a folder, MCP servers, extra folders and settings per session; each session still runs its own Claude Code.
- * The range is acpx 0.12.1's own (`ACP_ADAPTER_PACKAGE_RANGES.claude`), the adapter every proxied session runs.
+ * Arc pins the adapter lane F verified, exactly (acpx keeps its own older range until Arc's client replaces it).
  *
  * Behind Arc's endpoint it speaks Anthropic Messages to the strict surface and reads the base URL and a bearer token
  * from its environment; it knows models by the Claude CLI's names (`opus`, `sonnet`, `haiku`), the catalogue's
  * `harnessNames["claude-cli"]`, while Arc's model control names them by `harnessNames.claude`. Its own model, and the
  * aliases it picks by itself for background work and subagents, are each read from a variable of their own.
  *
- * Verified on host.example.com on 21 Nov 2026 (lane F, claude-agent-acp 0.109.0 with its bundled Claude Code 2.1.328; the
- * pin below is acpx's older range). One adapter serves many sessions, each with its own Claude Code process, its own
+ * Verified on host.example.com on 21 Nov 2026 (lane F, claude-agent-acp 0.109.0 with its bundled Claude Code 2.1.328). One
+ * adapter serves many sessions, each with its own Claude Code process, its own
  * environment and key (`_meta.claudeCode.options.env`, applied again at a load), folder and MCP list. The hand-over
- * goes into `_meta.systemPrompt` as `{ append }` (or the spec's `systemPrompt` with `mode: "append"`), which keeps
- * Claude Code's own prompt; it is fixed at the session's first start. `plan` only asks before a write, so read-only
+ * goes into the spec's `systemPrompt` with `mode: "append"` (advertised as `sessionCapabilities.systemPrompt`; the
+ * adapter's `_meta.systemPrompt` `{ append }` reaches it too), which keeps Claude Code's own prompt; it is fixed at
+ * the session's first start. `plan` only asks before a write, so read-only
  * removes the writing tools (`disallowedTools`); `bypassPermissions` asks for nothing. Its initial mode `auto` denies
- * tools behind a custom base URL, so a session's mode is always set. It takes an MCP server over ACP. `folder` reach is
+ * tools behind a custom base URL, so every session is set to `default`. It takes an MCP server over ACP. `folder` reach is
  * its own sandbox, whose network goes only through a proxy, TCP only (not yet seen through the adapter). Its
  * subprocess env scrub blanks a `${VAR}` in an MCP header whose name looks like a credential.
  */
@@ -31,8 +32,8 @@ export const CLAUDE_HARNESS = {
   acp: {
     command: `npx -y ${ADAPTER.package}@${ADAPTER.version}`,
     adapter: ADAPTER,
-    unusableModes: ["auto"],
-    processModel: "shared-adapter",
+    defaultMode: "default",
+    process: "shared",
     sessionEnv: { via: "acp-meta", field: "claudeCode.options.env" },
     bundledCli: { version: "2.1.328", overrideEnv: "CLAUDE_CODE_EXECUTABLE" },
     verifiedWith: "claude-agent-acp 0.109.0, Claude Code 2.1.328",
@@ -57,14 +58,9 @@ export const CLAUDE_HARNESS = {
   },
   models: { control: { kind: "catalogue-name", key: "claude" } },
   settings: { homeEnv: "CLAUDE_CONFIG_DIR" },
-  systemPrompt: {
-    ways: [
-      { via: "acp-meta", field: "systemPrompt.append" },
-      { via: "acp", field: "systemPrompt", value: { mode: "append" } },
-    ],
-    scope: "session",
-    fixedAtFirstStart: true,
-  },
+  systemPrompt: { via: "acp", field: "systemPrompt" },
+  systemPromptFirstStartOnly: true,
+  instructionFile: "CLAUDE.md",
   extraFolders: { via: "acp", field: "additionalDirectories" },
   reach: {
     readOnly: {

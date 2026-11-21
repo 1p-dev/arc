@@ -61,39 +61,19 @@ export type HarnessModelSlots = {
  * How a setting reaches the harness.
  * - `acp-mode`: a session mode (`session/set_mode`).
  * - `acp-meta`: a field of `session/new`'s `_meta` its adapter reads (a dotted path), with the value to set there.
- * - `acp`: a field of `session/new` itself (`additionalDirectories`, `systemPrompt`), with the value to set there.
+ * - `acp`: a field of `session/new` itself (`additionalDirectories`, `systemPrompt`).
+ * - `config`: a value of the harness's own config, which reaches its adapter process through `settings.configEnv`, so
+ *   every session of that process shares it.
  * - `claude-settings`: Claude Code settings handed to the adapter for the session (a dotted path).
- * - `process-env`: a variable of the adapter process, so every session of that process shares it (Codex's
- *   `CODEX_CONFIG`, a JSON object whose `key` holds the value).
- * - `cwd-file`: a file the harness reads from the session's working folder (`AGENTS.md`).
- * - `settings-agent`: an agent in its settings whose prompt (`path`) replaces its base prompt, chosen as the session's
- *   mode (OpenCode's `agent.<name>.prompt`).
- * - `adapter-command`: a flag on the harness command its adapter runs, through the variable that names that command.
  * - `first-prompt`: no field is known; it goes at the head of the first prompt, as today's brief does.
  */
 export type HarnessSettingDelivery =
   | { via: "acp-mode"; mode: string }
   | { via: "acp-meta"; field: string; value?: string | boolean | readonly string[] }
-  | { via: "acp"; field: string; value?: Readonly<Record<string, string>> }
+  | { via: "acp"; field: string }
+  | { via: "config"; key: string; value?: string | boolean }
   | { via: "claude-settings"; path: string; value: string | boolean }
-  | { via: "process-env"; env: string; key: string }
-  | { via: "cwd-file"; file: string }
-  | { via: "settings-agent"; path: string }
-  | { via: "adapter-command"; env: string; flag: string }
   | { via: "first-prompt" };
-
-/**
- * How the hand-over reaches a harness (decision 6), from the verification of 21 Nov 2026 on host.example.com.
- * - `ways`: the ways it takes one, the one to use first.
- * - `scope`: whether the first way reaches one session or every session of its process.
- * - `fixedAtFirstStart`: a new prompt sent at `session/load` or `session/resume` is ignored and the first start's is
- *   kept (Claude Code keeps it in its transcript, Codex in its thread), so a resume refreshes it only as a message.
- */
-export type HarnessSystemPrompt = {
-  ways: readonly HarnessSettingDelivery[];
-  scope: "session" | "process";
-  fixedAtFirstStart: boolean;
-};
 
 /**
  * A harness's reach and access flags (decisions 16, 18 and 20): read-only, `folder` (writes in its home and extra
@@ -120,13 +100,13 @@ export type HarnessReach = {
 export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name" | "ignores-session-mcp-servers";
 
 /**
- * How a harness's ACP adapter holds sessions.
- * - `shared-adapter`: one adapter process serves many sessions, each with its own key, environment and instructions
+ * How a harness's ACP adapter holds sessions (lane F, 21 Nov 2026).
+ * - `shared`: one adapter process serves many sessions, each with its own key, environment and instructions
  *   (Claude Code; each session still runs its own Claude Code process under it).
- * - `process-per-session`: its key, environment and instructions are the process's, so a session that must not share
- *   them needs an adapter process of its own (Codex, OpenCode, Kimi Code, Pi).
+ * - `per-session`: its key, environment and instructions are the process's, so a session that must not share them
+ *   needs an adapter process of its own (Codex, OpenCode, Kimi Code, Pi).
  */
-export type HarnessProcessModel = "shared-adapter" | "process-per-session";
+export type HarnessProcess = "shared" | "per-session";
 
 /**
  * - `closes-other-sessions`: starting or loading a session closes every other session's harness process, which a
@@ -161,11 +141,14 @@ export type HarnessDefinition = {
     defaultEffort?: string;
     /** The session mode Arc sets on Linux when nothing else named one. */
     linuxDefaultMode?: string;
-    /** Modes a session must never be left in (Claude Code's initial `auto` denies tools behind a custom base URL). */
-    unusableModes?: readonly string[];
-    processModel: HarnessProcessModel;
-    /** How one session gets an environment (and so a key) of its own, where its adapter allows it. */
-    sessionEnv?: HarnessSettingDelivery;
+    /**
+     * The mode Arc sets on every session it opens or loads when nothing else names one, on every platform (Claude
+     * Code's initial `auto` refuses tools behind Arc's endpoint; `default` with approve-all asks once per tool).
+     */
+    defaultMode?: string;
+    process: HarnessProcess;
+    /** How one session gets an environment (and so a key) of its own; absent means the process's, `per-session`. */
+    sessionEnv?: { via: "acp-meta"; field: string };
     /**
      * The harness CLI its adapter runs: its own bundled copy, not the one on PATH, unless the variable named here
      * points it at another. A version pin names the adapter, or sets that variable.
@@ -208,10 +191,20 @@ export type HarnessDefinition = {
     slots?: HarnessModelSlots;
   };
   models: { control: HarnessModelControlNaming };
-  /** The variable that moves its home, or the one that carries its settings inline. */
-  settings: { homeEnv?: string; contentEnv?: string };
+  /**
+   * The variable that moves its home, the one that carries its settings inline, and the one its adapter reads config
+   * overrides from as JSON (Codex's `CODEX_CONFIG`, which carries `developer_instructions` for its process).
+   */
+  settings: { homeEnv?: string; contentEnv?: string; configEnv?: string };
   /** How the hand-over reaches it (decision 6). */
-  systemPrompt: HarnessSystemPrompt;
+  systemPrompt: HarnessSettingDelivery;
+  /**
+   * A new system prompt sent at `session/load` or `session/resume` is ignored and the first start's kept (Claude Code
+   * keeps it in its transcript, Codex in its thread), so a resume refreshes the hand-over only as a message.
+   */
+  systemPromptFirstStartOnly?: boolean;
+  /** The file it reads from the session's working folder as instructions of its own accord. */
+  instructionFile?: string;
   /** How it is given folders beyond its working folder (its home, decision 6). */
   extraFolders?: HarnessSettingDelivery;
   reach: HarnessReach;

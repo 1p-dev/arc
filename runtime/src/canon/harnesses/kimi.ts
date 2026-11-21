@@ -18,7 +18,7 @@ export const KIMI_HARNESS = {
   logo: "/provider-logos/kimi.svg",
   setupSkill: "kimi-setup",
   install: { npmPackage: "@moonshot-ai/kimi-code", binary: "kimi", binaryPaths: ["/usr/local/bin/kimi"] },
-  acp: { command: "kimi acp", processModel: "process-per-session", verifiedWith: "Kimi Code 2.7.2" },
+  acp: { command: "kimi acp", process: "per-session", verifiedWith: "Kimi Code 2.7.2" },
   home: ".kimi-code",
   login: { kind: "native-login" },
   provider: "kimi",
@@ -30,7 +30,8 @@ export const KIMI_HARNESS = {
   },
   models: { control: { kind: "bare" } },
   settings: { homeEnv: "KIMI_CODE_HOME" },
-  systemPrompt: { ways: [{ via: "cwd-file", file: "AGENTS.md" }], scope: "session", fixedAtFirstStart: false },
+  systemPrompt: { via: "first-prompt" },
+  instructionFile: "AGENTS.md",
   extraFolders: { via: "acp", field: "additionalDirectories" },
   reach: {
     readOnly: { via: "acp-mode", mode: "plan" },
