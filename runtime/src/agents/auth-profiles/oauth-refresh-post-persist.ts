@@ -1,10 +1,6 @@
+import { canonicalLoginHarnessOf } from "../../canon/harnesses/index.js";
 import { log } from "./constants.js";
 import type { AuthProfileStore } from "./types.js";
-
-const HARNESS_FOR_PROVIDER: Partial<Record<string, "claude" | "codex">> = {
-  anthropic: "claude",
-  "openai-codex": "codex",
-};
 
 /** Run provider projections only after an authoritative refresh CAS is durable. */
 export async function applyOAuthRefreshPostPersistSideEffects(params: {
@@ -12,14 +8,11 @@ export async function applyOAuthRefreshPostPersistSideEffects(params: {
   profileId: string;
   store: AuthProfileStore;
 }): Promise<void> {
-  const harness = HARNESS_FOR_PROVIDER[params.provider];
+  const harness = canonicalLoginHarnessOf(params.provider);
   if (harness) {
     try {
       const { provisionCliFromCanonical } = await import("../claude-cli-provision.js");
-      await provisionCliFromCanonical(harness, {
-        store: params.store,
-        onlyIfProfileId: params.profileId,
-      });
+      await provisionCliFromCanonical(harness, { store: params.store, onlyIfProfileId: params.profileId });
     } catch (error) {
       log.warn(`${harness} CLI reprojection failed after OAuth refresh`, { error });
     }

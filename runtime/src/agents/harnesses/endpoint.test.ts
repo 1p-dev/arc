@@ -63,7 +63,7 @@ describe("a routed Claude Code's models", () => {
   });
 
   it("runs the session's model for an alias the endpoint serves no row for, never Claude Code's own id", () => {
-    const onlyOpus = { ...ACCESS, models: { main: "claude-opus-5-5", served: [MODELS.served[0]!] } };
+    const onlyOpus = { ...ACCESS, models: { main: "claude-opus-5-5", served: [MODELS.served[0]] } };
     expect(harnessEndpointSpawn("claude", onlyOpus)?.environment).toMatchObject({
       ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-opus-5-5",
       ANTHROPIC_DEFAULT_HAIKU_MODEL: "claude-opus-5-5",
@@ -71,8 +71,8 @@ describe("a routed Claude Code's models", () => {
   });
 
   it("reads the catalogue's own harness-name keys", () => {
-    expect(HARNESS_NAME_KEYS).toContain(CLAUDE_HARNESS.endpoint.models.arc);
-    expect(HARNESS_NAME_KEYS).toContain(CLAUDE_HARNESS.endpoint.models.harness);
+    expect(HARNESS_NAME_KEYS).toContain(CLAUDE_HARNESS.models.control.key);
+    expect(HARNESS_NAME_KEYS).toContain(CLAUDE_HARNESS.endpoint.models.key);
   });
 
   it("leaves a session on its own login, and another harness, exactly as they are", () => {

@@ -276,7 +276,7 @@ describe("the MCP page, before it holds a key", () => {
 
   it("starts on Claude Code, with the prompt that has the agent do it all", () => {
     renderPage(mcpTabPath("harnesses"));
-    expect(DEFAULT_HARNESS).toBe("claude-code");
+    expect(DEFAULT_HARNESS).toBe("claude");
     expect(HARNESSES.map((harness) => harness.label)).toEqual(["Claude Code", "Codex", "Cursor", "VS Code", "Other"]);
     expect(within(screen.getByRole("tablist", { name: "Harness" })).getAllByRole("tab").map((tab) => tab.textContent)).toEqual(
       ["Claude Code", "Codex", "Cursor", "VS Code", "Other"],
@@ -285,7 +285,7 @@ describe("the MCP page, before it holds a key", () => {
     expect(screen.getByRole("tab", { name: "Let the agent do it" }).getAttribute("aria-selected")).toBe("true");
 
     const prompt = codeIn("Claude Code agent prompt");
-    expect(prompt).toBe(harnessAgentPrompt("claude-code", window.location.origin, null));
+    expect(prompt).toBe(harnessAgentPrompt("claude", window.location.origin, null));
     // The add-server command, the origin and setup, in the one prompt.
     expect(prompt).toContain(
       `claude mcp add --transport http player-one ${window.location.origin}/mcp --header "Authorization: Bearer ${HARNESS_KEY_PLACEHOLDER}" --scope user`,
@@ -544,7 +544,7 @@ describe("the prompts", () => {
   it("has each harness add the server the way its own documentation says", () => {
     const origin = "https://player-one.example.test/";
     const add = (harness: (typeof HARNESSES)[number]["id"]) => harnessAgentPrompt(harness, origin, "ek_x");
-    expect(add("claude-code")).toContain(
+    expect(add("claude")).toContain(
       'claude mcp add --transport http player-one https://player-one.example.test/mcp --header "Authorization: Bearer ek_x" --scope user',
     );
     expect(add("codex")).toContain(
@@ -562,7 +562,7 @@ describe("the prompts", () => {
       expect(prompt).not.toContain(HARNESS_KEY_PLACEHOLDER);
       expect(prompt).toContain("not this project's files");
     }
-    expect(add("claude-code")).toContain("where it says for Claude Code.");
+    expect(add("claude")).toContain("where it says for Claude Code.");
     expect(add("other")).toContain("where it says for your harness.");
   });
 

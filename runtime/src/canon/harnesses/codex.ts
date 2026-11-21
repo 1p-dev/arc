@@ -26,11 +26,15 @@ const ADAPTER = { package: "@agentclientprotocol/codex-acp", version: CODEX_ACP_
  * the endpoint lists. Arc's model control sends bare ids with any old `[effort]` suffix taken off, and effort is a
  * config option of its own, `high` unless the session or its route names one.
  *
- * Its own inner sandbox (bubblewrap) cannot run inside a tenant's container, so on Linux a session defaults to the
- * adapter's no-inner-sandbox mode, `agent-full-access`. Read-only and `folder` reach are its `sandbox_mode` values
- * `read-only` and `workspace-write`; `workspace-write` has network off unless its config turns it on (decision 20).
- * The hand-over is its `developer_instructions` (followed in the instruction test of 21 Nov 2026, where a pointer to
- * the agent's files was ignored). Under an approval policy of never it runs an MCP tool only when approved by name.
+ * Verified on host.example.com on 21 Nov 2026 (lane F, codex-acp 1.13.1 with its bundled Codex 0.156.1). One app-server holds
+ * every session of an adapter, so its key, environment and instructions are the process's: the hand-over is
+ * `developer_instructions` in the process's `CODEX_CONFIG`, fixed at a session's first start, and codex-acp ignores
+ * every per-session field for it. Its modes are `read-only`, `agent` (workspace-write) and `agent-full-access`. Its own
+ * sandbox (bubblewrap) cannot start in a tenant's container, so only `agent-full-access` runs commands there, with
+ * network on; codex-acp turns network off in the other two whatever the config says, and its `read-only` only asks
+ * before a write, so it has no read-only flag. Extra folders become writable roots. Under an approval policy of never
+ * it runs an MCP tool only when approved by name, and it takes no MCP server over ACP. Approve-all must answer
+ * `allow_once`: its `allow_always` writes a rule into the home every session shares.
  */
 export const CODEX_HARNESS = {
   id: "codex",
@@ -44,21 +48,27 @@ export const CODEX_HARNESS = {
     effortOptionId: CODEX_ACP_EFFORT_CONFIG_ID,
     defaultEffort: "high",
     linuxDefaultMode: "agent-full-access",
+    processModel: "process-per-session",
+    bundledCli: { version: "0.156.1", overrideEnv: "CODEX_PATH" },
+    verifiedWith: "codex-acp 1.13.1, Codex 0.156.1",
   },
-  login: { kind: "canonical-oauth", home: "~/.codex", stateFolder: "codex" },
+  home: ".codex",
+  login: { kind: "canonical-oauth", stateFolder: "codex", credentialFile: "auth.json" },
   provider: "openai-codex",
   endpoint: { surface: "openai", wire: "responses", settingsProvider: "p1", models: { kind: "served-id" } },
-  models: { control: "bare-without-effort" },
-  settings: { homeEnv: "CODEX_HOME", defaultHome: "~/.codex" },
-  systemPrompt: { via: "config", key: "developer_instructions" },
-  extraFolders: { via: "config", key: "sandbox_workspace_write.writable_roots" },
-  reach: {
-    readOnly: { via: "config", key: "sandbox_mode", value: "read-only" },
-    folder: { via: "config", key: "sandbox_mode", value: "workspace-write" },
-    computer: { via: "acp-mode", mode: "agent-full-access" },
-    network: { via: "config", key: "sandbox_workspace_write.network_access", value: true },
+  models: { control: { kind: "bare-without-effort" } },
+  settings: { homeEnv: "CODEX_HOME" },
+  systemPrompt: {
+    ways: [{ via: "process-env", env: "CODEX_CONFIG", key: "developer_instructions" }],
+    scope: "process",
+    fixedAtFirstStart: true,
   },
-  mcp: { arcMcp: true, quirks: ["approves-tools-by-name"] },
+  extraFolders: { via: "acp", field: "additionalDirectories" },
+  reach: {
+    folder: { via: "acp-mode", mode: "agent" },
+    computer: { via: "acp-mode", mode: "agent-full-access" },
+  },
+  mcp: { arcMcp: true, transports: ["http"], overAcp: false, quirks: ["approves-tools-by-name"] },
   skills: { user: "~/.agents/skills", project: ".agents/skills" },
-  unverified: ["systemPrompt", "extraFolders", "reach.readOnly", "reach.folder", "reach.network"],
+  unverified: ["reach.folder"],
 } as const satisfies HarnessDefinition;

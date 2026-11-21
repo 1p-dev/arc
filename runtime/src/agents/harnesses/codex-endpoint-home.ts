@@ -1,7 +1,7 @@
 import path from "node:path";
+import { CODEX_HARNESS, HARNESS_ENDPOINT_KEY_ENV } from "../../canon/harnesses/index.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { CODEX_MODEL_CATALOG_FILE, readCodexBundledCatalogue, renderCodexModelCatalog } from "./codex-model-catalog.js";
-import { CODEX_HARNESS, HARNESS_ENDPOINT_KEY_ENV } from "../../canon/harnesses/index.js";
 import { harnessEndpointHome, installEndpointHome } from "./endpoint-home.js";
 
 /**

@@ -393,9 +393,11 @@ export const PRICE_FIELDS = [
 ] as const;
 
 /**
- * The coding harnesses whose CLI names a model in its own vocabulary
- * (`harnessNames`): `claude` is the acpx Claude adapter, `claude-cli` the
- * Claude CLI backend.
+ * The coding harnesses' vocabularies for a model (`harnessNames`): `claude` is
+ * what Arc's model control sends Claude Code's adapter, `claude-cli` what Claude
+ * Code lists behind a gateway. The harness definitions name these keys
+ * (`canon/harnesses/claude.ts`), and `canon/harnesses/harnesses.test.ts` pins
+ * the copy, since this module imports nothing but Node built-ins.
  */
 export const HARNESS_NAME_KEYS = ["claude", "claude-cli"] as const;
 export type HarnessNameKey = (typeof HARNESS_NAME_KEYS)[number];
