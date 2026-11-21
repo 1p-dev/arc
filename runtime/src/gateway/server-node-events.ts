@@ -11,6 +11,7 @@ import { loadConfig } from "../config/config.js";
 import { CURRENT_PLAYER_ONE_SESSION_VERSION, updateSessionStoreKeys } from "../config/sessions.js";
 import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
+import { deliverNodeProcessStreamEvent } from "../infra/node-process-streams.js";
 import { deliverNodeShellExit, deliverNodeShellOutput } from "../infra/node-shell-runs.js";
 import { deliverOutboundPayloads } from "../infra/outbound/deliver.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
@@ -33,11 +34,16 @@ import {
   type SidekickMode,
   type SidekickSurfaceTool,
 } from "../infra/sidekick-mode.js";
+import {
+  SIDEKICK_PROCESS_STREAM_EXIT_EVENT,
+  SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT,
+  SIDEKICK_STREAM_UNKNOWN,
+} from "../infra/sidekick-process-stream.js";
 import { normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { parseMessageWithAttachments } from "./chat-attachments.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./server-methods/attachment-normalize.js";
-import type { NodeEvent, NodeEventContext } from "./server-node-events-types.js";
+import type { NodeEvent, NodeEventContext, NodeEventOutcome } from "./server-node-events-types.js";
 import {
   loadSessionEntry,
   migrateAndPruneGatewaySessionStoreKey,
@@ -307,7 +313,11 @@ async function sendReceiptAck(params: {
   });
 }
 
-export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt: NodeEvent) => {
+export const handleNodeEvent = async (
+  ctx: NodeEventContext,
+  nodeId: string,
+  evt: NodeEvent,
+): Promise<NodeEventOutcome | undefined> => {
   // An installed Sidekick from before the rename sends its events under the old namespace (ruling 45).
   switch (normalizeLegacyNodeEvent(evt.event)) {
     case "voice.transcript": {
@@ -690,6 +700,19 @@ export const handleNodeEvent = async (ctx: NodeEventContext, nodeId: string, evt
         return;
       }
       deliverCdpRelayEventForNode(nodeId, frame);
+      return;
+    }
+    case SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT:
+    case SIDEKICK_PROCESS_STREAM_EXIT_EVENT: {
+      // A process stream's bytes (ACP to a harness on that computer), in the
+      // order the companion numbered them. The transport that opened the
+      // stream registered its id first; anything else is not this gateway's,
+      // and saying so ends the stream on the computer.
+      const obj = parsePayloadObject(evt.payloadJSON);
+      const delivered = obj ? await deliverNodeProcessStreamEvent(nodeId, evt.event, obj) : "unknown";
+      if (delivered === "unknown") {
+        return { refusal: { code: SIDEKICK_STREAM_UNKNOWN, message: "no process stream by that id is open here" } };
+      }
       return;
     }
     case "shell.output":
