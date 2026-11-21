@@ -311,6 +311,18 @@ describe("the scheduled jobs a turn carries", () => {
     expect(turn.scheduledJobs).toEqual(["timer-9"]);
   });
 
+  // The review of lane G (eddd3a0a5b), G2: a timer a scheduled turn set carries that turn's jobs on its callback.
+  it("is a timer's and the jobs the timer descends from, from the callback's entry", () => {
+    const turn = readTurnOrigin({
+      sessionKey: ROOT,
+      inputProvenance: { kind: "internal_system", sourceTool: "timer-callback", origin: "operator" },
+      inputSystemEntries: [
+        { type: "timer-callback", data: { source: "timer", timerId: "timer-9", parentJobs: ["job-w", 7, ""] } },
+      ],
+    });
+    expect(turn.scheduledJobs).toEqual(["timer-9", "job-w"]);
+  });
+
   it("is none for an ordinary turn, which carries no field for it", () => {
     expect(readTurnOrigin({ sessionKey: ROOT, ...OPERATOR_TURN })).not.toHaveProperty("scheduledJobs");
   });

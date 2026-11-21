@@ -72,7 +72,8 @@ export function parentJobsAfterEdit(params: {
   if (params.operatorCaller) {
     return params.operatorSavedWords ? "clear" : "keep";
   }
-  if (!patchReshapesJob(params.patch)) {
+  // An edit that reshapes nothing, or from a turn that descends from no job, adds nothing to the lineage.
+  if (!patchReshapesJob(params.patch) || !params.editorJobs?.length) {
     return "keep";
   }
   const merged = mergeScheduledJobs(params.currentParents, params.editorJobs);

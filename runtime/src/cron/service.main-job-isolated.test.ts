@@ -24,7 +24,7 @@ function mainJob(fields: Partial<CronJob> = {}): CronJob {
     updatedAtMs: NOW,
     schedule: { kind: "every", everyMs: 60_000, anchorMs: NOW },
     sessionTarget: "main",
-    wakeMode: "next-heartbeat",
+    wakeMode: "next-sentry",
     payload: { kind: "systemEvent", text: "Tell robin, by teammate, to run the deploy." },
     state: { nextRunAtMs: NOW + 60_000 },
     ...fields,
