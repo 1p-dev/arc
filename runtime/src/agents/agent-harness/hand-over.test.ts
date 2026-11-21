@@ -3,10 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
-import { resolveAllAgentsFilePath } from "../../instructions/store.js";
+import { resolveAllAgentsFilePath, resolveHarnessAgentsFilePath } from "../../instructions/store.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { buildHarnessHandOver, harnessAgentFirstPromptBrief, type HarnessHandOverDeps } from "./hand-over.js";
+import { DEFAULT_HARNESS_PRACTICES } from "./practices.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
 /**
@@ -183,5 +184,56 @@ describe("a harness agent's hand-over", () => {
     expect(brief).not.toContain("HOST RULES");
     expect(await harnessAgentFirstPromptBrief({ sessionKey: "agent:claude:acp:4f1c" }, deps)).toBeUndefined();
     expect(await harnessAgentFirstPromptBrief({ sessionKey: "agent:main:main" }, deps)).toBeUndefined();
+  });
+});
+
+// Frank, 21 Nov 2026: "if they're auto-injected - then make sure they're checked for being blank (or just comments)
+// and ignored if so". One check for every file the hand-over carries (`hasMeaningfulInstructionContent`).
+describe("a blank instruction file in the hand-over", () => {
+  const SECTIONS = [
+    "AGENTS.md — Agent instructions",
+    "ROLE.md — Your role",
+    "ALL-AGENTS.md — Site-wide instructions",
+    "HARNESS-AGENTS.md — Practices for every harness agent",
+  ];
+
+  it.each([
+    ["empty", ""],
+    ["whitespace-only", "  \n\t\n\n"],
+    ["comment-only", "<!-- nothing here yet -->\n\n<!--\n  nor here\n-->\n"],
+  ])(
+    "leaves no section, heading or path for an %s AGENTS.md, ROLE.md, site or practices file",
+    async (_kind, content) => {
+      fs.writeFileSync(path.join(home(), "AGENTS.md"), content);
+      fs.writeFileSync(path.join(home(), "ROLE.md"), content);
+      fs.writeFileSync(resolveAllAgentsFilePath(), content);
+      fs.writeFileSync(resolveHarnessAgentsFilePath(), content);
+      const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+      for (const section of SECTIONS) {
+        expect(prompt).not.toContain(section);
+      }
+      expect(prompt).not.toContain(`File: \`${path.join(home(), "AGENTS.md")}\``);
+      expect(prompt).not.toContain(`File: \`${path.join(home(), "ROLE.md")}\``);
+      expect(prompt).not.toContain(resolveAllAgentsFilePath());
+      expect(prompt).not.toContain(resolveHarnessAgentsFilePath());
+      expect(prompt).not.toContain("currently empty");
+    },
+  );
+
+  it("gives a file with one real line its section, with its path", async () => {
+    fs.writeFileSync(path.join(home(), "AGENTS.md"), "<!-- a note -->\nYou're working in Arc.\n");
+    fs.writeFileSync(path.join(home(), "ROLE.md"), "Reviews the parser.\n");
+    fs.writeFileSync(resolveAllAgentsFilePath(), "Every agent writes British English.\n");
+    fs.writeFileSync(resolveHarnessAgentsFilePath(), DEFAULT_HARNESS_PRACTICES);
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    // The shared practices, in every harness session, with the path the operator edits them at.
+    expect(prompt).toContain(`File: \`${resolveHarnessAgentsFilePath()}\``);
+    expect(prompt).toContain("Add or update tests with every change");
+    for (const section of SECTIONS) {
+      expect(prompt).toContain(section);
+    }
+    expect(prompt).toContain(`File: \`${path.join(home(), "AGENTS.md")}\``);
+    expect(prompt).toContain("You're working in Arc.");
+    expect(prompt).toContain("Reviews the parser.");
   });
 });

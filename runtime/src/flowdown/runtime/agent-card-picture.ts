@@ -153,14 +153,17 @@ export type BuiltinAgentPictureOutcome = "unchanged" | "kept_operator" | "set" |
  * card records an older encoding than the current one (`AGENT_PICTURE_ENCODING`:
  * the 250 px palette PNG), and never over a picture the operator chose. An
  * unchanged asset made the current way costs one hash and one card read, and no
- * re-encode.
+ * re-encode. `digest` names what the picture was made from when that is not
+ * `asset` itself (a seeded harness agent's, drawn from its harness's mark and
+ * tint: `agents/agent-harness/picture.ts`).
  */
 export async function syncBuiltinAgentCardPicture(params: {
   agentId: string;
   asset: Buffer;
+  digest?: string;
 }): Promise<BuiltinAgentPictureOutcome> {
   const card = cardFor(params.agentId);
-  const digest = agentPictureDigest(params.asset);
+  const digest = params.digest ?? agentPictureDigest(params.asset);
   if (
     agentCardPictureDigestOf(card.metadata) === digest &&
     agentCardPictureEncodingOf(card.metadata) >= AGENT_PICTURE_ENCODING

@@ -12,16 +12,16 @@
  * guess is gone.
  *
  * WHAT IT DOES. Every agent with a row of `agent_harness` (1p.db) whose card
- * has no picture, and whose harness has a mark, gets that mark as its
- * picture, as the platform's choice with the mark's digest: the one a boot of
- * a seeded agent then finds unchanged. `prepare` reads and re-encodes the
- * marks (`readHarnessLogoPicture`, the reader creation uses); `run` files them
+ * has no picture, and whose harness has a mark, gets a picture drawn from that
+ * mark, as the platform's choice with its digest: the one a boot of a seeded
+ * agent then finds unchanged. `prepare` draws and re-encodes the
+ * pictures (`composeHarnessPicture`, as creation does); `run` files them
  * (`fileEncodedAgentCardPictureSync`, which never replaces a picture the
  * operator chose). One line says how many (`evt=harness_agent_pictures`), and
  * one per agent left without (`evt=harness_agent_picture_skipped`).
  *
  * WHAT IT DOES NOT. Touch a card that has a picture, whoever chose it. Give a
- * picture to an agent whose harness has no mark (OpenCode, Pi): it keeps the
+ * picture to an agent whose harness has no SVG mark (Gemini CLI, OpenCode, Pi): it keeps the
  * face it has. Run again: a picture removed afterwards stays removed, unless
  * the agent is a seeded one, which follows its logo as a core agent follows
  * its asset.
@@ -29,7 +29,7 @@
 
 import type { A2aSharedAvatarType } from "../a2a/profile/avatar-store.js";
 import { encodeA2aSharedPicture } from "../a2a/profile/picture-encode.js";
-import { readHarnessLogoPicture } from "../agents/agent-harness/picture.js";
+import { composeHarnessPicture } from "../agents/agent-harness/picture.js";
 import { listAgentHarnesses } from "../agents/agent-harness/store.js";
 import { resolveAvatarAssetsDir } from "../canon/avatar-assets.js";
 import type { HarnessId } from "../canon/harnesses/index.js";
@@ -86,7 +86,7 @@ export function createHarnessAgentPicturesMigration(deps: { avatarAssetsDir?: ()
           log.warn(
             `evt=${HARNESS_AGENT_PICTURE_SKIPPED_EVENT} agent=${agentId} harness=${harness}: its harness's mark gave no picture (${reason})`,
           );
-        const logo = await readHarnessLogoPicture(harness, assetsDir);
+        const logo = await composeHarnessPicture(harness, assetsDir);
         if (!logo.ok) {
           if (logo.reason !== "no_mark") {
             skipped(logo.reason);

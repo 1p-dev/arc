@@ -32,7 +32,7 @@ import { planProfiledCreation, profiledToolPolicy } from "../agent-profiles/crea
 import { readAgentProfileRow } from "../agent-profiles/store.js";
 import { settleNewAgentRecord } from "../agent-record/settle.js";
 import type { ResolvedToolConfig } from "../tools/policy/agent-groups.js";
-import { defaultHarnessInstructions, seedHarnessHome } from "./home.js";
+import { DEFAULT_HARNESS_INSTRUCTIONS, seedHarnessHome } from "./home.js";
 import { joinEveryProject } from "./projects.js";
 import type { SeededHarnessAgent } from "./seeded.js";
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "./store.js";
@@ -71,25 +71,29 @@ export function seededHarnessAgentName(seed: SeededHarnessAgent): string {
 /**
  * After the config write that registered `seed`: its home, profile row, tool
  * override and harness row. Never throws; what failed is logged, and the next
- * boot's pass over a registered seed writes a missing harness row.
+ * boot's pass over a registered seed writes a missing harness row. The home
+ * is seeded only when the agent is first seeded: one coming back with its
+ * harness row keeps its home as it is, so an AGENTS.md somebody removed is
+ * not written again.
  */
 export async function settleSeededHarnessAgent(
   seed: SeededHarnessAgent,
   workspace: string,
   log: SeedLogger,
 ): Promise<void> {
-  const name = seededHarnessAgentName(seed);
-  try {
-    const { written } = await seedHarnessHome({ home: workspace, instructions: defaultHarnessInstructions(name) });
-    if (written.length > 0) {
-      log.info(`agent-harness: seeded ${seed.agentId}'s home with ${written.join(", ")}`);
-    }
-  } catch (error) {
-    log.warn(`agent-harness: ${seed.agentId}'s home could not be seeded: ${formatErrorMessage(error)}`);
-  }
   const ownRow = readOwnProfileRow(seed.agentId, log);
   const alreadyHarness = ownRow?.provenance === "chosen" && ownRow.profile === "harness";
   const ownHarness = readOwnHarness(seed.agentId, log);
+  if (!ownHarness) {
+    try {
+      const { written } = await seedHarnessHome({ home: workspace, instructions: DEFAULT_HARNESS_INSTRUCTIONS });
+      if (written.length > 0) {
+        log.info(`agent-harness: seeded ${seed.agentId}'s home with ${written.join(", ")}`);
+      }
+    } catch (error) {
+      log.warn(`agent-harness: ${seed.agentId}'s home could not be seeded: ${formatErrorMessage(error)}`);
+    }
+  }
   const { notes } = await settleNewAgentRecord(seed.agentId, {
     keepsStoredRecord: true,
     ...(alreadyHarness ? {} : { chosen: { profile: "harness", toolOverride: harnessToolPlan().override } }),

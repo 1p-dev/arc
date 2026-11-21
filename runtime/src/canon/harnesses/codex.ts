@@ -39,7 +39,8 @@ const ADAPTER = { package: "@agentclientprotocol/codex-acp", version: CODEX_ACP_
 export const CODEX_HARNESS = {
   id: "codex",
   displayName: "Codex",
-  logo: "/chatgpt-logo.png",
+  logo: "/harness-logos/codex.svg",
+  avatarTint: "#ECEDEE",
   setupSkill: "codex-setup",
   install: { npmPackage: "@openai/codex", binary: "codex", binaryPaths: ["/usr/local/bin/codex"] },
   acp: {

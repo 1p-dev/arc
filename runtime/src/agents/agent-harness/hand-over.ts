@@ -26,7 +26,8 @@ import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { type HarnessId, harnessDefinition } from "../../canon/harnesses/index.js";
 import { relativeWithin } from "../../canon/paths.js";
 import { formatErrorMessage } from "../../infra/errors.js";
-import { fitInstructionToPrompt } from "../../instructions/prompt-limit.js";
+import { describeInstructionPromptCutForAgent, fitInstructionToPrompt } from "../../instructions/prompt-limit.js";
+import { hasMeaningfulInstructionContent } from "../../instructions/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readMachine } from "../../machines/store.js";
 import { LOCAL_MACHINE_NAME } from "../../machines/types.js";
@@ -35,13 +36,10 @@ import { getOperatorExtensions } from "../../plugins/operator-extensions/state.j
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { resolveAgentName } from "../agent-name.js";
 import { harnessSessionHasArcMcp } from "../harness-permissions/index.js";
-import {
-  buildPersistentInstructionsSection,
-  readPresentInstructionScopes,
-} from "../prompt-config/instruction-files.js";
+import { readPresentInstructionScopes } from "../prompt-config/instruction-files.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
 import { harnessSessionBrief } from "./hand-over-session.js";
-import { HARNESS_HOME_ROLE_FILE } from "./home.js";
+import { HARNESS_HOME_INSTRUCTIONS_FILE, HARNESS_HOME_ROLE_FILE } from "./home.js";
 import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-target.js";
 
 const log = createSubsystemLogger("agent-harness");
@@ -180,6 +178,7 @@ async function buildHarnessAgentBrief(
     target.machine === null
       ? [
           `Your home is \`${target.home}\`: every session of yours starts there, and it holds your own instructions below and the work you keep. ${where}`,
+          `Your standing instructions are the ${HARNESS_HOME_INSTRUCTIONS_FILE} and ${HARNESS_HOME_ROLE_FILE} in your home, read at the start of every session; edit them to change what you are told each time.`,
           "Clone a repository or make a worktree inside your home to work on it.",
         ]
       : [
@@ -218,21 +217,45 @@ async function buildHarnessAgentBrief(
 }
 
 /**
- * The site, project and agent instruction files. On a paired computer their
- * text alone, as a surface without this installation's files has it: their
- * paths are not on that computer, so a harness there can neither read nor
- * write them (lane B).
+ * The site, harness-practices (`HARNESS-AGENTS.md`, the one file the operator
+ * edits for every harness agent: `practices.ts`), project and agent
+ * instruction files that have something in them.
+ * One that is missing, empty, or holds only whitespace or comments leaves no
+ * section, no heading and no path (Frank, 21 Nov 2026: "make sure they're
+ * checked for being blank (or just comments) and ignored if so"), by the one
+ * check every instruction file is read with (`hasMeaningfulInstructionContent`,
+ * through `readPresentInstructionScopes`). On a paired computer their text
+ * alone: their paths are not on that computer, so a harness there can neither
+ * read nor write them (lane B).
  */
 async function readInstructions(target: HarnessAgentTarget, sessionKey: string): Promise<string> {
-  const scope = { sessionKey, workspaceDir: target.home, includeAgentScope: true };
-  if (target.machine === null) {
-    return (await buildPersistentInstructionsSection(scope)).text;
-  }
-  const present = await readPresentInstructionScopes(scope);
-  return joinPromptFileBlocks(present.map((file) => `## ${file.heading}\n\n${file.content}`));
+  const present = await readPresentInstructionScopes({
+    sessionKey,
+    workspaceDir: target.home,
+    includeAgentScope: true,
+    includeHarnessScope: true,
+  });
+  const withPath = target.machine === null;
+  return joinPromptFileBlocks(
+    present.map((file) =>
+      [
+        `## ${file.heading}`,
+        "",
+        ...(withPath
+          ? [
+              file.scopeNote,
+              `File: \`${file.filePath}\``,
+              ...(file.cut ? [describeInstructionPromptCutForAgent(file.fileName, file.cut)] : []),
+              "",
+            ]
+          : []),
+        file.content,
+      ].join("\n"),
+    ),
+  );
 }
 
-/** ROLE.md as the prompt carries it, or nothing when it is missing or empty; its path only where the harness can reach it. */
+/** ROLE.md as the prompt carries it, or nothing when it is missing or holds nothing (the same check); its path only where the harness can reach it. */
 async function readRole(home: string, options: { withPath: boolean }): Promise<string | undefined> {
   const filePath = path.join(home, HARNESS_HOME_ROLE_FILE);
   let raw: string;
@@ -241,7 +264,7 @@ async function readRole(home: string, options: { withPath: boolean }): Promise<s
   } catch {
     return undefined;
   }
-  if (!raw) {
+  if (!hasMeaningfulInstructionContent(HARNESS_HOME_ROLE_FILE, raw)) {
     return undefined;
   }
   const { content } = fitInstructionToPrompt(HARNESS_HOME_ROLE_FILE, raw);

@@ -14,8 +14,8 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { defaultHarnessCreationDeps } from "../agent-harness/creation-deps.js";
 import { type HarnessCreator, planHarnessCreation } from "../agent-harness/creation.js";
-import { defaultHarnessInstructions, seedHarnessHome } from "../agent-harness/home.js";
-import { readHarnessLogoPicture } from "../agent-harness/picture.js";
+import { DEFAULT_HARNESS_INSTRUCTIONS, seedHarnessHome } from "../agent-harness/home.js";
+import { composeHarnessPicture } from "../agent-harness/picture.js";
 import { giveHarnessAgentTag, HARNESS_AGENT_TAG } from "../agent-harness/tag.js";
 import {
   planCreationProfile,
@@ -157,15 +157,15 @@ const DOMAIN_EMOJI: Record<string, string> = {
 };
 
 /**
- * The new agent's first picture: for a harness agent its harness's logo
- * (`agent-harness/picture.ts`), otherwise its domain's bundled asset, on its
+ * The new agent's first picture: for a harness agent one drawn from its
+ * harness's logo (`agent-harness/picture.ts`), otherwise its domain's bundled asset, on its
  * contact card (`flowdown/runtime/agent-card-picture.ts`), as the platform's
  * choice a Forge pack or the operator may replace. A harness with no logo
  * gives the domain's; a failure leaves the generated face.
  */
 async function setFirstPicture(agentId: string, domain: string, harness?: HarnessId): Promise<void> {
   try {
-    const logo = harness ? await readHarnessLogoPicture(harness) : undefined;
+    const logo = harness ? await composeHarnessPicture(harness) : undefined;
     if (logo?.ok) {
       await setAgentCardPicture({
         agentId,
@@ -652,7 +652,7 @@ export function createAgentCreateTool(
         const roleText = plan ? profileRoleText(plan.profile) : undefined;
         const result = harnessPlan
           ? {
-              filesWritten: (await seedHarnessHome({ home: workspace, instructions: defaultHarnessInstructions(name) }))
+              filesWritten: (await seedHarnessHome({ home: workspace, instructions: DEFAULT_HARNESS_INSTRUCTIONS }))
                 .written,
             }
           : await bootstrapAgentWorkspace({
