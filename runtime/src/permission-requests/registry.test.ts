@@ -188,6 +188,42 @@ describe("raising a request", () => {
     expect(over.ok).toBe(false);
     expect(over.ok ? "" : over.reason).toContain("waiting");
   });
+
+  // Harness agents plan, decision 13: an agent's own MCP server is for itself and no other agent's list.
+  const ownServer = {
+    kind: "mcp-server",
+    name: "gh",
+    serverKind: "local",
+    server: { command: "npx", args: ["gh-mcp"], env: { GH_API: "vault:{11111111-2222-4333-8444-555555555555}" } },
+  };
+
+  it("refuses an MCP server of its own for another agent, and asks nothing", async () => {
+    const raised = await raisePermissionRequest({
+      requesterId: "main",
+      targetId: "helper",
+      change: ownServer,
+      reason: "r",
+      sessionKey: "s",
+    });
+
+    expect(raised.ok ? "" : raised.reason).toBe(
+      "an agent adds MCP servers only for itself, never to another agent's list",
+    );
+    expect(host.appendPassive).not.toHaveBeenCalled();
+    expect(listPermissionRequests()).toEqual([]);
+  });
+
+  it("puts an MCP server of its own to the operator when the agent asks for itself", async () => {
+    const raised = await raisePermissionRequest({
+      requesterId: "helper",
+      change: ownServer,
+      reason: "r",
+      sessionKey: "s",
+    });
+
+    expect(raised.ok && raised.record.targetId).toBe("helper");
+    expect(raised.ok && raised.record.question).toContain("to its own servers only");
+  });
 });
 
 describe("answering a request", () => {

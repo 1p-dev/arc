@@ -16,6 +16,7 @@ import { createTeam } from "../../teams/write.js";
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../agent-harness/store.js";
 import { readAgentProfileRow, recordChosenAgentProfile } from "../agent-profiles/store.js";
 import { agentProfilePath } from "../agent-registry.js";
+import { listAgentOwnMcpServers, putAgentOwnMcpServer } from "../harness-mcp-own-store.js";
 import { persistPreloadSkills } from "../registry/preload-skills.js";
 import { getAgentTitle, setAgentTitle } from "../registry/title.js";
 import { getAgentOwner, setAgentOwner } from "../sandbox/ownership.js";
@@ -68,6 +69,12 @@ export async function seedStoredRecord(agentId: string): Promise<void> {
   seedExecApprovals(agentId);
   await recordChosenAgentProfile({ agentId, profile: "worker" });
   await setAgentHarness(defaultAgentHarnessRow(agentId, "claude"));
+  await putAgentOwnMcpServer({
+    agentId,
+    name: "notes",
+    entry: { command: "npx", args: ["notes-mcp"] },
+    approval: "none",
+  });
   setAgentTags(agentId, ["research"]);
   getOrchestrationDb()
     .prepare("INSERT OR REPLACE INTO applied_updates (filename, type, agentId, appliedAt) VALUES (?, ?, ?, ?)")
@@ -116,6 +123,7 @@ export function storedRecordLeftovers(agentId: string): string[] {
     ["cache.agentTitle", getAgentTitle(agentId) !== null],
     ["profile_row", readAgentProfileRow(agentId) !== undefined],
     ["harness_row", getAgentHarness(agentId) !== undefined],
+    ["own_mcp_servers", listAgentOwnMcpServers(agentId).length > 0],
     ["tags", getAgentTags(agentId).length > 0],
     ["applied_updates", count("applied_updates") > 0],
     ["workspace_rows", count("workspaces") > 0],

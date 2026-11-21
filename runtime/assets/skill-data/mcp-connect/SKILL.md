@@ -1,7 +1,7 @@
 ---
 name: mcp-connect
 parent: config-safety
-description: "Connecting an MCP server to Arc, for Arc's own agents or for a harness agent (Claude Code, Codex): when a CLI is the better choice, local versus remote, where a key goes, what each harness can take, and who adds a server. One skill for every harness. Triggers: connect an MCP server, add an MCP server, give an agent an MCP server, MCP for Claude Code, MCP for Codex, mcp.servers, vault in an MCP server."
+description: "Connecting an MCP server to Arc, for Arc's own agents or for a harness agent (Claude Code, Codex): when a CLI is the better choice, local versus remote, where a key goes, what each harness can take, who adds a server, and how a harness agent adds one for itself (mcp_servers). One skill for every harness. Triggers: connect an MCP server, add an MCP server, add an MCP server for myself, give an agent an MCP server, MCP for Claude Code, MCP for Codex, mcp.servers, mcp_servers, vault in an MCP server."
 tier: deferred
 tags: [mcp, mcp-servers, registry, harness-agent, claude-code, codex, vault, secrets, cli, local, remote]
 metadata: { "player-one": { "emoji": "🔌" } }
@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Connecting an MCP server
 
-Arc has one MCP registry, `mcp.servers` in the config ([config-memory-mcp-acp](../config-memory-mcp-acp/SKILL.md) holds its shape). Arc's own agents load its servers' tools on demand. A harness agent is given only the servers its profile names, in each of its sessions, beside Arc's own MCP, which it always has.
+Arc has one MCP registry, `mcp.servers` in the config ([config-memory-mcp-acp](../config-memory-mcp-acp/SKILL.md) holds its shape). Arc's own agents load its servers' tools on demand. A harness agent is given only the servers its profile names, in each of its sessions, beside Arc's own MCP, which it always has, and the servers it added for itself.
 
 ## First, is a CLI better?
 
@@ -39,9 +39,22 @@ A server a harness agent cannot be given (one that needs a working folder, or si
 
 ## Who does what
 
-- Adding or changing a registry entry is a config write ([config-safety](../../skills/config-safety/SKILL.md)), so it is for an agent with `site_admin`, or the operator. A harness agent has no config access: it asks whoever started it, or tells the operator what it needs.
+- Adding or changing a registry entry is a config write ([config-safety](../../skills/config-safety/SKILL.md)), so it is for an agent with `site_admin`, or the operator. A harness agent has no config access: it adds a server for itself (below), or for a registry entry asks whoever started it, or tells the operator what it needs.
 - A server that needs a key is added only with the operator's yes, since its key goes to every session given it.
 - Which servers a harness agent is given is part of its profile: set when it is made (`harness.mcpServers`), and changed on its page or with the same tool. The names must be registry entries. Its next session takes the change.
+
+## A harness agent's own servers
+
+A harness agent adds a server for itself with `mcp_servers` on Arc's MCP in its session: `list`, `add` with a `name` and a `server` entry, `remove` with a `name`. Its own servers go to its own sessions, from the next one, and never to another agent or the registry.
+
+- **No key: added at once.** A server that names no `vault:{id}` is added as soon as the rules below pass.
+- **A key: the operator says yes first.** Give a `reason`, one sentence: a card goes to the operator in your chat, and the server is added only on their yes. Saying yes grants no key: the session fills it only while the Vault grants that key to you, so ask for the key with the Vault tool if you have not got it.
+- **Never a key as a literal.** A value that looks like a key, or a literal under a name that reads as one (in `env`, a header or the URL's query), is refused. Put the key in the Vault and write `vault:{id}`.
+- **What may run.** A local server starts with `npx`, `uvx` or `bunx`, with no launcher option that runs a command line (`-c`, `--call`, `--shell`) and no variable that changes what runs (`PATH`, `NODE_OPTIONS`, `LD_*`). A remote one is `https`. No working folder.
+- **Where it may look.** A path names a place inside your home, never `~`, never a way out (`..`, encoded or not), and never a file that carries secrets (`.env`, `.ssh`, `.git`, `.npmrc`).
+- **Its name** is not a registry server's or `player-one`. At most 16 servers, each entry small.
+
+Anything else (another command, a path outside your home, a working folder) is a registry entry: ask the operator. Each session checks your servers again, and one the rules no longer take, or whose name the registry has since taken, is left out with a line saying why.
 
 ## Check
 
@@ -49,3 +62,4 @@ A server a harness agent cannot be given (one that needs a working folder, or si
 - [ ] Local for a program on the harness's own machine, remote otherwise
 - [ ] Every key is a `vault:{id}` in an `env` or `headers` value, granted to the agent that uses it
 - [ ] Claude Code: no key in a local server's credential-named variable
+- [ ] A harness agent's own server: added with `mcp_servers`, a `reason` given when it holds a key

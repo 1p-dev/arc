@@ -19,6 +19,7 @@ import {
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { ensureAgentHarnessSchema } from "./agent-harness-schema.js";
+import { ensureAgentMcpServersSchema } from "./agent-mcp-servers-schema.js";
 import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
 import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureMachinesSchema } from "./machines-schema.js";
@@ -239,7 +240,14 @@ export const MEMORY_SPACES_SCHEMA_VERSION = MACHINES_PAIRED_COMPUTERS_SCHEMA_VER
  * of memory spaces, never a literal.
  */
 const AGENT_HARNESS_SCHEMA_VERSION = MEMORY_SPACES_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = AGENT_HARNESS_SCHEMA_VERSION;
+/**
+ * A harness agent's own MCP servers (harness agents plan, decision 13): the
+ * `agent_mcp_servers` table, owned by `ensureAgentMcpServersSchema` in
+ * `agent-mcp-servers-schema.ts`. A new table only. Chained after the harness
+ * agents' table, never a literal.
+ */
+const AGENT_MCP_SERVERS_SCHEMA_VERSION = AGENT_HARNESS_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = AGENT_MCP_SERVERS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2659,6 +2667,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectParentsSchema(db);
   ensureAgentProfilesSchema(db);
   ensureAgentHarnessSchema(db);
+  ensureAgentMcpServersSchema(db);
   ensureTeamsSchema(db);
   ensureLocksSchema(db);
   ensureMachinesSchema(db);

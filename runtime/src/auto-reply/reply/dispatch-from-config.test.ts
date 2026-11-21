@@ -200,6 +200,14 @@ vi.mock("../../tts/tts-config.js", () => ({
 
 const noAbortResult = { handled: false, aborted: false } as const;
 const emptyConfig = {} as PlayerOneConfig;
+/**
+ * The operator, in a thread bound to the harness session: the session's own
+ * owner authority, as the one owner-authority resolver reads it. Only a turn
+ * from inside drives a coding harness (`acp/control-plane/harness-turn-origin.ts`,
+ * `harnessTurnOutsideRefusal`), so a case about how an ACP turn runs states
+ * whose turn it is; the refusal for anyone else is pinned below.
+ */
+const OPERATOR_IN_HARNESS_THREAD = { SessionOwnerAuthority: true } as const;
 let dispatchReplyFromConfig: typeof import("./dispatch-from-config.js").dispatchReplyFromConfig;
 let resetInboundDedupe: typeof import("./inbound-dedupe.js").resetInboundDedupe;
 let acpManagerTesting: typeof import("../../acp/control-plane/manager.js").__testing;
@@ -1119,6 +1127,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       SessionKey: "agent:codex-acp:session-1",
@@ -1204,6 +1213,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       SessionKey: "agent:codex-acp:session-1",
@@ -1281,6 +1291,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       SessionKey: "agent:codex-acp:session-1",
@@ -1363,6 +1374,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       AccountId: "default",
@@ -1523,6 +1535,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       SessionKey: "agent:codex-acp:session-1",
@@ -1691,6 +1704,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       SessionKey: "agent:codex-acp:session-1",
@@ -1739,6 +1753,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       SessionKey: "agent:codex-acp:session-1",
@@ -1787,6 +1802,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       OriginatingChannel: "telegram",
@@ -1797,6 +1813,8 @@ describe("dispatchReplyFromConfig", () => {
 
     await dispatchReplyFromConfig({ ctx, cfg, dispatcher });
 
+    // The harness ran the turn, so what reached telegram is its output, not a refusal.
+    expect(runtime.runTurn).toHaveBeenCalledTimes(1);
     expect(mocks.routeReply).toHaveBeenCalled();
     expect(mocks.routeReply).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1839,6 +1857,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       SessionKey: "agent:codex-acp:oneshot-1",
@@ -1958,6 +1977,7 @@ describe("dispatchReplyFromConfig", () => {
     } as PlayerOneConfig;
     const dispatcher = createDispatcher();
     const ctx = buildTestCtx({
+      ...OPERATOR_IN_HARNESS_THREAD,
       Provider: "discord",
       Surface: "discord",
       SessionKey: "agent:codex-acp:session-1",
@@ -1973,6 +1993,53 @@ describe("dispatchReplyFromConfig", () => {
       | undefined;
     expect(finalPayload?.text).toContain("ACP error (ACP_BACKEND_MISSING)");
     expect(finalPayload?.text).toContain("Install and enable the acpx runtime plugin");
+  });
+
+  it.each([
+    ["a channel sender whose authority nothing states", {}],
+    [
+      "somebody outside in the operator's own harness thread",
+      { ...OPERATOR_IN_HARNESS_THREAD, SenderIsExternalUser: true },
+    ],
+  ])("gives a coding harness no turn from %s: it is told why, and the harness never sees it", async (_label, who) => {
+    setNoAbort();
+    const runtime = createAcpRuntime([{ type: "text_delta", text: "should not run" }, { type: "done" }]);
+    acpMocks.readAcpSessionEntry.mockReturnValue({
+      sessionKey: "agent:codex-acp:session-1",
+      storeSessionKey: "agent:codex-acp:session-1",
+      cfg: {},
+      storePath: "/tmp/mock-sessions.json",
+      entry: {},
+      acp: {
+        backend: "acpx",
+        agent: "codex",
+        runtimeSessionName: "runtime:1",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: Date.now(),
+      },
+    });
+    acpMocks.requireAcpRuntimeBackend.mockReturnValue({ id: "acpx", runtime });
+    const cfg = { acp: { enabled: true, dispatch: { enabled: true } } } as PlayerOneConfig;
+    const dispatcher = createDispatcher();
+    const ctx = buildTestCtx({
+      ...who,
+      Provider: "discord",
+      Surface: "discord",
+      SessionKey: "agent:codex-acp:session-1",
+      BodyForAgent: "push the branch",
+    });
+    const replyResolver = vi.fn(async () => ({ text: "fallback" }) as ReplyPayload);
+
+    await dispatchReplyFromConfig({ ctx, cfg, dispatcher, replyResolver });
+
+    expect(runtime.ensureSession).not.toHaveBeenCalled();
+    expect(runtime.runTurn).not.toHaveBeenCalled();
+    expect(replyResolver).not.toHaveBeenCalled();
+    const finalPayload = (dispatcher.sendFinalReply as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as
+      | ReplyPayload
+      | undefined;
+    expect(finalPayload?.text).toContain("the harness was not given it");
   });
 
   it("deduplicates inbound messages by MessageSid and origin", async () => {

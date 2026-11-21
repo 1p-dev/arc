@@ -20,7 +20,8 @@
  * after the scope is read again (agents/tools/sessions/trash-purge.ts).
  * A share is the sharing
  * service's own act under the decision's authority
- * (`sharing/files/share-request-apply.ts`).
+ * (`sharing/files/share-request-apply.ts`). A harness agent's own MCP server
+ * goes to its own list (`agents/harness-mcp-own.ts`).
  */
 
 import { agentNameFrom } from "../agents/agent-name.js";
@@ -76,7 +77,7 @@ function setAgentMode(agentId: string, mode: string): void {
   saveExecApprovals({ ...file, agents });
 }
 
-async function checkChange(_target: PermissionRequestAgent, change: PermissionRequestChange): Promise<string | null> {
+async function checkChange(target: PermissionRequestAgent, change: PermissionRequestChange): Promise<string | null> {
   if (change.kind === "tools") {
     const unknown = [...change.allow, ...change.deny].find((tool) => !isKnownToolName(tool));
     if (unknown) {
@@ -118,6 +119,13 @@ async function checkChange(_target: PermissionRequestAgent, change: PermissionRe
       return off;
     }
     return readAgentsMayAskOutsideRouting() ? null : outsideRoutingClosed();
+  }
+  if (change.kind === "mcp-server") {
+    // The whole check, with the agent's home and the registry, so the card never carries a server the apply would
+    // refuse (agents/harness-mcp-own.ts). The registry has already held it to the asking agent itself.
+    const { checkOwnMcpServer } = await import("../agents/harness-mcp-own.js");
+    const checked = checkOwnMcpServer({ agentId: target.id, name: change.name, server: change.server });
+    return checked.ok ? null : checked.reason;
   }
   if (change.kind === "trash-purge") {
     // The runtime's own reading of the scope, so the card names the project and counts the chats as the Trash
@@ -273,6 +281,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
         case "share":
           // The sharing service applies it under this decision's authority (D7, D8).
           return await applyShareRequest(record, change);
+        case "mcp-server": {
+          // Into the agent's own list, checked again as it is now, with the card beside it; never mcp.servers.
+          const { applyMcpServerRequest } = await import("../agents/harness-mcp-own.js");
+          await applyMcpServerRequest({ agentId: record.targetId, requestId: record.id, change });
+          return;
+        }
         default: {
           // Every kind the canon knows has its apply here; a new kind without one fails to compile.
           const unhandled: never = change;

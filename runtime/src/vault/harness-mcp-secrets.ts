@@ -6,7 +6,7 @@ import { getVaultService } from "./runtime.js";
 
 /**
  * The values a harness agent's own MCP servers are given when its session
- * starts (`acp/control-plane/harness-mcp-servers.ts`, `fillSecret`): each
+ * starts (`acp/control-plane/harness-mcp-servers.ts`, `fillRef`): each
  * `vault:{id}` the registry entry names, resolved as the harness agent
  * itself (`harness` principal, the session key's agent) in its session's
  * project, so it gets exactly the keys it was granted and no other agent's.
