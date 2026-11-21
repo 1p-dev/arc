@@ -151,7 +151,7 @@ describe("a coding-harness session reporting to its starter (manager_respond)", 
     const name = screen.getByText("Claude Code · 145");
     expect(name).toBeInTheDocument();
     expect(screen.queryByText(SESSION_KEY)).toBeNull();
-    const logo = document.querySelector<HTMLImageElement>("img[src$='claude-logo.png']");
+    const logo = document.querySelector<HTMLImageElement>("img[src$='harness-logos/claude.svg']");
     expect(logo).not.toBeNull();
   });
 
@@ -166,7 +166,7 @@ describe("a coding-harness session reporting to its starter (manager_respond)", 
     renderRow(fromSpeaker(sessionAuthor(CODEX_KEY)), []);
 
     expect(screen.getByText("Codex · b2e")).toBeInTheDocument();
-    expect(document.querySelector("img[src$='chatgpt-logo.png']")).not.toBeNull();
+    expect(document.querySelector("img[src$='harness-logos/codex.svg']")).not.toBeNull();
   });
 
   it("tells two sessions of one harness apart by their tags", () => {

@@ -3,9 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { findA2aSharedAvatar } from "../a2a/profile/avatar-store.js";
-import { harnessLogoAsset } from "../agents/agent-harness/picture.js";
+import { readHarnessPictureSource } from "../agents/agent-harness/picture.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
-import { resolveAvatarAssetsDir } from "../canon/avatar-assets.js";
 import type { HarnessId } from "../canon/harnesses/index.js";
 import {
   agentCardPictureDigestOf,
@@ -57,8 +56,9 @@ function card(agentId: string) {
   return getContact(readAgentCardName(agentId)?.contactId ?? "");
 }
 
-function markDigest(harness: HarnessId): string {
-  return agentPictureDigest(fs.readFileSync(path.join(resolveAvatarAssetsDir(), harnessLogoAsset(harness) ?? "")));
+async function markDigest(harness: HarnessId): Promise<string> {
+  const source = await readHarnessPictureSource(harness);
+  return source.ok ? source.digest : "";
 }
 
 beforeEach(() => {
@@ -106,7 +106,7 @@ describe("the one-time harness agent pictures", () => {
     ] as const) {
       const held = card(agentId);
       expect(held?.avatarSource, agentId).toBe("platform");
-      expect(agentCardPictureDigestOf(held?.metadata), agentId).toBe(markDigest(harness));
+      expect(agentCardPictureDigestOf(held?.metadata), agentId).toBe(await markDigest(harness));
       expect(findA2aSharedAvatar(contactAvatarKey(held?.id ?? "")), agentId).toBeTruthy();
     }
     // Pi has no mark: it keeps the face it has. Scout is no harness agent.

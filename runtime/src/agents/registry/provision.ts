@@ -25,7 +25,7 @@ import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
-import { harnessLogoAsset } from "../agent-harness/picture.js";
+import { syncHarnessAgentPicture } from "../agent-harness/picture.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import {
   checkRegisteredSeed,
@@ -187,18 +187,24 @@ async function syncAgentPictureFromAsset(
 }
 
 /**
- * A seeded harness agent's picture is its harness's logo (`agent-harness/picture.ts`),
- * kept the way a core agent's built-in picture is: on every boot, by digest,
- * never over the operator's.
+ * A seeded harness agent's picture is drawn from its harness's logo
+ * (`agent-harness/picture.ts`), kept the way a core agent's built-in picture
+ * is: on every boot, by digest, never over the operator's.
  */
 async function syncSeededHarnessAgentPicture(
   seed: SeededHarnessAgent,
   log: ProvisionLogger,
   avatarAssetsDir: string,
 ): Promise<void> {
-  const asset = harnessLogoAsset(seed.harness);
-  if (asset) {
-    await syncAgentPictureFromAsset(seed.agentId, asset, log, avatarAssetsDir);
+  try {
+    const outcome = await syncHarnessAgentPicture(seed.agentId, seed.harness, avatarAssetsDir);
+    if (outcome === "set") {
+      log.info(`agent-provision: '${seed.agentId}' picture set from its harness's logo`);
+    } else if (outcome === "refused" || outcome === "unreadable") {
+      log.warn(`agent-provision: '${seed.agentId}' picture could not be drawn from its harness's logo (${outcome})`);
+    }
+  } catch (err) {
+    log.warn(`agent-provision: failed to set '${seed.agentId}' picture: ${textFromUnknown(err)}`);
   }
 }
 

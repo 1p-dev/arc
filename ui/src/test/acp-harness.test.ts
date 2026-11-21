@@ -42,8 +42,8 @@ describe("acp harness identity mapping", () => {
   });
 
   it("maps harnesses with bundled brand marks and leaves the rest without", () => {
-    expect(acpHarnessAvatarUrl("claude")).toBe("/claude-logo.png");
-    expect(acpHarnessAvatarUrl("codex")).toBe("/chatgpt-logo.png");
+    expect(acpHarnessAvatarUrl("claude")).toBe("/harness-logos/claude.svg");
+    expect(acpHarnessAvatarUrl("codex")).toBe("/harness-logos/codex.svg");
     expect(acpHarnessAvatarUrl("gemini")).toBe("/google-logo.png");
     expect(acpHarnessAvatarUrl("kimi")).toBe("/provider-logos/kimi.svg");
     expect(acpHarnessAvatarUrl("opencode")).toBeUndefined();
@@ -58,8 +58,8 @@ describe("acp harness identity mapping", () => {
 
 describe("avatar fallback harness mapping", () => {
   it("uses the bundled brand mark for harness ids", () => {
-    expect(getAgentAvatarFallback({ id: "claude" })).toBe("/claude-logo.png");
-    expect(getAgentAvatarFallback({ id: "codex" })).toBe("/chatgpt-logo.png");
+    expect(getAgentAvatarFallback({ id: "claude" })).toBe("/harness-logos/claude.svg");
+    expect(getAgentAvatarFallback({ id: "codex" })).toBe("/harness-logos/codex.svg");
     expect(getAgentAvatarFallback({ id: "kimi" })).toBe("/provider-logos/kimi.svg");
   });
 

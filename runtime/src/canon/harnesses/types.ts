@@ -142,6 +142,13 @@ export type HarnessDefinition = {
   displayName: string;
   /** The UI's bundled mark for it (a path under the UI's public folder); none for a harness the UI has none for. */
   logo?: string;
+  /**
+   * The colour a harness agent's picture is composed on: its mark centred on
+   * it with room around (`agents/agent-harness/picture.ts`). A six-digit hex
+   * colour. Only a harness whose mark is an SVG has one, since only an SVG
+   * draws sharply at a picture's size.
+   */
+  avatarTint?: `#${string}`;
   /** The platform skill that sets it up (`runtime/assets/skills/<setupSkill>/SKILL.md`). */
   setupSkill: string;
   install: {

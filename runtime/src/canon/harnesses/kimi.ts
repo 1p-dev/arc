@@ -30,6 +30,7 @@ export const KIMI_HARNESS = {
   id: "kimi",
   displayName: "Kimi Code",
   logo: "/provider-logos/kimi.svg",
+  avatarTint: "#E7E9F0",
   setupSkill: "kimi-setup",
   install: { npmPackage: "@moonshot-ai/kimi-code", binary: "kimi", binaryPaths: ["/usr/local/bin/kimi"] },
   acp: { command: "kimi acp", process: "per-session", verifiedWith: "Kimi Code 2.7.2" },

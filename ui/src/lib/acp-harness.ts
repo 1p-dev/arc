@@ -10,8 +10,8 @@ import { harnessOfAgent } from "@/lib/harness-agents";
  * fall back to the raw id -- nothing is invented.
  */
 const ACP_HARNESS_INFO: Record<string, { displayName: string; avatarUrl?: string }> = {
-  claude: { displayName: "Claude Code", avatarUrl: "/claude-logo.png" },
-  codex: { displayName: "Codex", avatarUrl: "/chatgpt-logo.png" },
+  claude: { displayName: "Claude Code", avatarUrl: "/harness-logos/claude.svg" },
+  codex: { displayName: "Codex", avatarUrl: "/harness-logos/codex.svg" },
   gemini: { displayName: "Gemini CLI", avatarUrl: "/google-logo.png" },
   kimi: { displayName: "Kimi Code", avatarUrl: "/provider-logos/kimi.svg" },
   opencode: { displayName: "OpenCode" },

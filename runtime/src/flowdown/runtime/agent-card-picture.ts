@@ -137,14 +137,17 @@ export type BuiltinAgentPictureOutcome = "unchanged" | "kept_operator" | "set" |
  * A core agent's picture follows its shipped asset (`agents/registry/provision.ts`):
  * replaced only when the asset's digest is not the one the card records, and
  * never over a picture the operator chose. An unchanged asset costs one hash
- * and one card read, and no re-encode.
+ * and one card read, and no re-encode. `digest` names what the picture was
+ * made from when that is not `asset` itself (a seeded harness agent's, drawn
+ * from its harness's mark and tint: `agents/agent-harness/picture.ts`).
  */
 export async function syncBuiltinAgentCardPicture(params: {
   agentId: string;
   asset: Buffer;
+  digest?: string;
 }): Promise<BuiltinAgentPictureOutcome> {
   const card = cardFor(params.agentId);
-  const digest = agentPictureDigest(params.asset);
+  const digest = params.digest ?? agentPictureDigest(params.asset);
   if (agentCardPictureDigestOf(card.metadata) === digest) {
     return "unchanged";
   }

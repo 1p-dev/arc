@@ -122,14 +122,12 @@ import {
 import { clearConfigSnapshotCache } from "../../runtime/src/config/io.js";
 import {
   agentCardPictureDigestOf,
-  agentPictureDigest,
   readAgentCardName,
 } from "../../runtime/src/flowdown/runtime/agent-card-names.js";
 import { ensureAgentCard } from "../../runtime/src/flowdown/runtime/agent-card.js";
 import { getContact } from "../../runtime/src/flowdown/runtime/contacts.js";
-import { resolveAvatarAssetsDir } from "../../runtime/src/canon/avatar-assets.js";
 import { DEFAULT_HARNESS_INSTRUCTIONS } from "../../runtime/src/agents/agent-harness/home.js";
-import { harnessLogoAsset } from "../../runtime/src/agents/agent-harness/picture.js";
+import { readHarnessPictureSource } from "../../runtime/src/agents/agent-harness/picture.js";
 import { composeAgentsIntoConfig, SKIP_WRITE } from "../../runtime/src/config/mutate.js";
 import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
 import {
@@ -1108,18 +1106,19 @@ describe("an agent made with a harness block", () => {
     await createAs(operator, { agentId: "robin", name: "Robin", harness: { name: "claude" } });
     await createAs(operator, { agentId: "kite", name: "Kite", harness: { name: "kimi", account: "own" } });
     await createAs(operator, { agentId: "pip", name: "Pip", harness: { name: "pi", account: "own" } });
-    const assets = resolveAvatarAssetsDir();
-    const digestOf = (file: string) => agentPictureDigest(fs.readFileSync(path.join(assets, file)));
     const card = (agentId: string) => getContact(readAgentCardName(agentId)?.contactId ?? "");
+    const digests: string[] = [];
 
     for (const [agentId, harness] of [["robin", "claude"], ["kite", "kimi"]] as const) {
+      const source = await readHarnessPictureSource(harness);
+      digests.push(source.ok ? source.digest : "");
       expect(readAgentCardName(agentId)?.avatarRef, `${agentId} has no picture`).toMatch(/^\/__avatars__\/shared\//);
       expect(card(agentId)?.avatarSource).toBe("platform");
-      expect(agentCardPictureDigestOf(card(agentId)?.metadata)).toBe(digestOf(harnessLogoAsset(harness) ?? ""));
+      expect(agentCardPictureDigestOf(card(agentId)?.metadata)).toBe(digests.at(-1));
     }
     // Pi has no logo: its agent starts with the face any new agent gets.
     expect(readAgentCardName("pip")?.avatarRef).toMatch(/^\/__avatars__\/shared\//);
-    expect(agentCardPictureDigestOf(card("pip")?.metadata)).not.toBe(digestOf(harnessLogoAsset("claude") ?? ""));
+    expect(digests).not.toContain(agentCardPictureDigestOf(card("pip")?.metadata));
   });
 
   // Hostile: an agent creator with no session and no turn to judge is refused.

@@ -16,10 +16,9 @@ import { findA2aSharedAvatar } from "../../runtime/src/a2a/profile/avatar-store.
 import { resolveAvatarAssetsDir } from "../../runtime/src/canon/avatar-assets.js";
 import {
   agentCardPictureDigestOf,
-  agentPictureDigest,
   readAgentCardName,
 } from "../../runtime/src/flowdown/runtime/agent-card-names.js";
-import { harnessLogoAsset } from "../../runtime/src/agents/agent-harness/picture.js";
+import { readHarnessPictureSource } from "../../runtime/src/agents/agent-harness/picture.js";
 import { SEEDED_HARNESS_AGENTS } from "../../runtime/src/agents/agent-harness/seeded.js";
 import { setContactAvatarByOperator } from "../../runtime/src/flowdown/runtime/contact-avatar.js";
 import { contactAvatarKey } from "../../runtime/src/flowdown/runtime/contact-avatar-key.js";
@@ -437,11 +436,11 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
   it("gives the seeded harness agents their harness's logo, keeps it the way a core agent's is, and never over the operator's", async () => {
     await ensureCoreAgents(makeLogger());
     for (const seed of SEEDED_HARNESS_AGENTS) {
-      const logo = fs.readFileSync(path.join(resolveAvatarAssetsDir(), harnessLogoAsset(seed.harness) ?? ""));
+      const source = await readHarnessPictureSource(seed.harness);
       const held = getContact(readAgentCardName(seed.agentId)?.contactId ?? "");
       expect(cardPicture(seed.agentId), `${seed.agentId} has no card picture`).toBeTruthy();
       expect(held?.avatarSource).toBe("platform");
-      expect(agentCardPictureDigestOf(held?.metadata)).toBe(agentPictureDigest(logo));
+      expect(agentCardPictureDigestOf(held?.metadata)).toBe(source.ok ? source.digest : "");
     }
 
     // A seeded agent from before this build, with no picture, gets one on the next boot.
@@ -452,7 +451,7 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     const again = makeLogger();
     await ensureCoreAgents(again);
     expect(cardPicture("codex"), "codex was not given its picture back").toBeTruthy();
-    expect(again.lines.some((l) => l.includes("'codex' picture set from its built-in asset"))).toBe(true);
+    expect(again.lines.some((l) => l.includes("'codex' picture set from its harness's logo"))).toBe(true);
     expect(cardPicture("claude")?.modifiedMs).toBe(claude?.modifiedMs);
 
     // The operator chooses another for Claude Code; the boot keeps it.
