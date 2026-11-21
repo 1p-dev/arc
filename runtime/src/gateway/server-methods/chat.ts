@@ -122,6 +122,7 @@ import { injectTimestamp, timestampOptsFromConfig } from "./agent-timestamp.js";
 import { setGatewayDedupeEntry } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import { sendHarnessChatMessage } from "./chat-send-harness.js";
+import { chatSendReplyText } from "./chat-send-reply-text.js";
 import { sanitizeChatSendMessageInput } from "./chat-send-sanitize.js";
 import {
   appendAssistantTranscriptMessage,
@@ -2180,13 +2181,12 @@ export const chatHandlers: GatewayRequestHandlers = {
                 sessionKey: rawSessionKey,
               });
             } else {
-              const combinedReply = deliveredReplies
-                .filter((entry) => entry.kind === "final")
-                .map((entry) => entry.payload)
-                .map((part) => part.text?.trim() ?? "")
-                .filter(Boolean)
-                .join("\n\n")
-                .trim();
+              // An ACP harness's turn answers in blocks (`dispatch-acp.ts`), which nothing else writes into the
+              // transcript on this path, so its reply is those blocks and any final (an error) after them. A
+              // command's reply is its final alone; an agent run writes its own.
+              const combinedReply = chatSendReplyText(deliveredReplies, {
+                acpTurn: Boolean(loadSessionEntry(sessionKey).entry?.acp ?? entry?.acp),
+              });
               let message: Record<string, unknown> | undefined;
               if (combinedReply) {
                 const { storePath: latestStorePath, entry: latestEntry } = loadSessionEntry(sessionKey);
