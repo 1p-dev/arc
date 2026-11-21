@@ -134,6 +134,22 @@ function walkFiles(dir: string, limit = 500): string[] {
   return out;
 }
 
+/**
+ * What sits under `runtime/assets/` but is deliberately left out of the image, and why. Everything else there is
+ * bundled content the runtime reads from `/app/assets` (`resolvePlayerOneBundledContentDir`), so it must survive both
+ * dockerignores. Arc's own apps (`apps/`) and the cards' recipes (`ui-cards/`) were left out of every image until
+ * 21 Nov 2026 because nothing made a new folder choose: the census below does.
+ */
+const NOT_SHIPPED: Readonly<Record<string, string>> = {
+  "chrome-extension": "the Sidekick browser extension's build inputs, packaged on their own",
+  "dmg-background.png": "the macOS installer's background (scripts/create-dmg.sh)",
+  "dmg-background-small.png": "the macOS installer's background (scripts/create-dmg.sh)",
+  "avatar-placeholder.svg": "the contributors map's placeholder (scripts/clawtributors-map.json)",
+};
+
+/** Made by the build, not kept in the tree: the image gets the build's own copy (`build-skills-index.mjs`). */
+const GENERATED: ReadonlySet<string> = new Set(["skills-index.json"]);
+
 describe("the dockerignores keep every build-consumed assets tree", () => {
   const rootRules = parseDockerignore(path.join(repoRoot, ".dockerignore"));
   const runtimeRules = parseDockerignore(path.join(runtimePackageRoot, ".dockerignore"));
@@ -154,6 +170,32 @@ describe("the dockerignores keep every build-consumed assets tree", () => {
     expect(isIgnored(rootRules, "runtime/src/gateway/server-methods.ts").ignored).toBe(false);
     // node_modules always loses.
     expect(isIgnored(rootRules, "runtime/assets/jobs/node_modules/x.js").ignored).toBe(true);
+  });
+
+  it("ships every runtime/assets entry in both build contexts unless it is named as not shipped, with its reason", () => {
+    const entries = fs
+      .readdirSync(path.join(runtimePackageRoot, "assets"))
+      .filter((name) => name !== "node_modules" && !GENERATED.has(name));
+    const gone = Object.keys(NOT_SHIPPED).filter((name) => !entries.includes(name));
+    expect(gone, "a NOT_SHIPPED entry no longer exists").toEqual([]);
+    for (const name of entries.filter((entry) => !(entry in NOT_SHIPPED))) {
+      const full = path.join(runtimePackageRoot, "assets", name);
+      const files = fs.statSync(full).isDirectory() ? walkFiles(full) : [full];
+      for (const file of files) {
+        const fromRepo = path.relative(repoRoot, file).split(path.sep).join("/");
+        const fromRuntime = path.relative(runtimePackageRoot, file).split(path.sep).join("/");
+        const root = isIgnored(rootRules, fromRepo);
+        expect(
+          root.ignored,
+          `${fromRepo} is left out of the image by .dockerignore rule '${root.rule}'; re-include it, or name it in NOT_SHIPPED`,
+        ).toBe(false);
+        const sub = isIgnored(runtimeRules, fromRuntime);
+        expect(
+          sub.ignored,
+          `${fromRuntime} is left out by runtime/.dockerignore rule '${sub.rule}'; re-include it, or name it in NOT_SHIPPED`,
+        ).toBe(false);
+      }
+    }
   });
 
   it("keeps every real file of every consumed assets dir in both build contexts", () => {
