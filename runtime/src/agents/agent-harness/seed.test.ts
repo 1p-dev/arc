@@ -6,6 +6,13 @@ import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { clearConfigCache, clearConfigSnapshotCache } from "../../config/io.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import {
+  createProject,
+  DEFAULT_PROJECT_ID,
+  deleteProjectLink,
+  getProjectLink,
+  projectMembershipSet,
+} from "../../projects/store.js";
 import { HARNESS_WITHOUT_TOOLS } from "../agent-profiles/layers.js";
 import { readAgentProfileRow, recordChosenAgentProfile, recordGuessedAgentProfile } from "../agent-profiles/store.js";
 import { systemAgentRefusal } from "../policy/system-agents.js";
@@ -95,6 +102,20 @@ describe("the seeded harness agents", () => {
     expect(getAgentToolConfig("claude")).toMatchObject({ group: "worker" });
     expect(getAgentToolConfig("claude")?.deny).toEqual(expect.arrayContaining(["exec", "read", "web_fetch"]));
     expect(lines.filter((line) => line.startsWith("WARN"))).toEqual([]);
+  });
+
+  // Frank, 21 Nov 2026: they join every project the way General does, once.
+  it("join every project there is when first seeded, and not again when they come back", async () => {
+    const testing = createProject({ name: "Testing" });
+    expect(projectMembershipSet(testing.id, "agent").has("codex")).toBe(false);
+    await settleSeededHarnessAgent(CODEX, playerOneWorkspaceDir("codex"), log);
+    expect(getProjectLink(testing.id, "agent", "codex")?.access).toBe("use");
+    expect(projectMembershipSet(DEFAULT_PROJECT_ID, "agent").has("codex")).toBe(true);
+
+    // The project removes it; the agent's registration goes missing for a boot and it comes back.
+    expect(deleteProjectLink(testing.id, "agent", "codex")).toBe(true);
+    await settleSeededHarnessAgent(CODEX, playerOneWorkspaceDir("codex"), log);
+    expect(projectMembershipSet(testing.id, "agent").has("codex")).toBe(false);
   });
 
   it("coming back keep the operator's harness row, tool override and instructions", async () => {

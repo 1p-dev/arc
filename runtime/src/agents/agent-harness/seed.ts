@@ -11,8 +11,9 @@
  * operator changed are its own.
  *
  * A seeded agent first seeded gets the agents page's "Harnesses" tag
- * (`tag.ts`), once: one coming back with its harness row is not tagged again,
- * so a person who took the tag off keeps it off.
+ * (`tag.ts`) and joins every project (`projects.ts`), once: one coming back
+ * with its harness row is not tagged or joined again, so a person who took the
+ * tag off, or a project that removed it, keeps it that way.
  *
  * Its picture is its harness's logo (`picture.ts`), kept on every boot by
  * `ensureCoreAgents` the way a core agent's follows its built-in asset: set
@@ -32,6 +33,7 @@ import { readAgentProfileRow } from "../agent-profiles/store.js";
 import { settleNewAgentRecord } from "../agent-record/settle.js";
 import type { ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { defaultHarnessInstructions, seedHarnessHome } from "./home.js";
+import { joinEveryProject } from "./projects.js";
 import type { SeededHarnessAgent } from "./seeded.js";
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "./store.js";
 import { giveHarnessAgentTag, HARNESS_AGENT_TAG } from "./tag.js";
@@ -101,6 +103,14 @@ export async function settleSeededHarnessAgent(
       giveHarnessAgentTag(seed.agentId);
     } catch (error) {
       log.warn(`agent-harness: ${seed.agentId} was not tagged ${HARNESS_AGENT_TAG}: ${formatErrorMessage(error)}`);
+    }
+    try {
+      const joined = joinEveryProject(seed.agentId);
+      if (joined > 0) {
+        log.info(`agent-harness: ${seed.agentId} joined ${joined} project(s), as General is in every project`);
+      }
+    } catch (error) {
+      log.warn(`agent-harness: ${seed.agentId} did not join every project: ${formatErrorMessage(error)}`);
     }
   }
 }
