@@ -29,7 +29,7 @@ Each harness has one definition in the canon, `runtime/src/canon/harnesses/<id>.
 | OpenCode | `native-login` | Through Arc's endpoint on the accounts and model the operator gives it; otherwise its own native login, for whichever provider the user gives it |
 | Pi | `native-login` | The same as OpenCode |
 
-Each has a managed setup profile in `runtime/src/agents/tools/acpx-setup.ts`, which names the npm package to install and the account to connect. A credential is never copied between harnesses, and for an isolated-home login `oc_acp_test` is the only authoritative check of its state.
+`oc_acpx_setup` (`runtime/src/agents/tools/acpx-setup.ts`) reads each harness's definition for the npm package to install, the binary to look for and the account to connect, and reports its `authKind` in the canon's words (`canonical-oauth`, `native-login`, `vault-binding`). A credential is never copied between harnesses, and for a native login `oc_acp_test` is the only authoritative check of its state.
 
 ## Setting one up
 
@@ -40,7 +40,7 @@ Setup is on demand and agent-first: nothing is installed or enabled until someon
 3. The first enable is a restart-required change, which the runtime schedules itself and defers while runs are in flight, up to five minutes. `backendRegistered` in the result says whether a spawn can be served right now; until it is true, spawns fail with "ACP runtime backend is not configured". A manual restart is on Admin > Runtime (`/admin/gateway`).
 4. `oc_acp_test({ agent })` runs one bounded, read-only turn with the same principal, credential and model resolution as a real session.
 
-Two steps stay with the person: connecting the account on Admin > Accounts (`/admin/accounts`) or adding the API key a vault binding points at, and completing a native login for an isolated-home harness. The setup skills ask permission before wiring any account into a coding harness, even one already connected for models.
+Two steps stay with the person: connecting the account on Admin > Accounts (`/admin/accounts`) or adding the API key a vault binding points at, and completing a native login for a native-login harness. The setup skills ask permission before wiring any account into a coding harness, even one already connected for models.
 
 ## A session, from spawn to close
 

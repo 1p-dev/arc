@@ -18,7 +18,7 @@ export function claudeCodeModelEnvironment(models: HarnessEndpointModels | undef
     out[slots.main] = models.main;
   }
   for (const [alias, variable] of Object.entries(slots.aliases)) {
-    const served = models?.served.find((model) => model.names[naming.harness] === alias)?.id ?? models?.main;
+    const served = models?.served.find((model) => model.names[naming.key] === alias)?.id ?? models?.main;
     if (served) {
       out[variable] = served;
     }

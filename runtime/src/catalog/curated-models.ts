@@ -108,6 +108,7 @@
 
 import { normalizeProviderId } from "../agents/provider-id.js";
 import type { BillingFacts } from "../canon/account-kind.js";
+import { harnessDefinitionOf } from "../canon/harnesses/index.js";
 import {
   type BedrockReasoning,
   type CapabilityGrade,
@@ -127,6 +128,7 @@ import {
   type EffortSpec,
   type GlobalGradeName,
   type GradeEvidence,
+  HARNESS_NAME_KEYS,
   type HarnessNameKey,
   type JudgementApi,
   type JudgementLimits,
@@ -1431,25 +1433,21 @@ export function curatedImageGenerationChain(): string[] {
 }
 
 // ── Coding-harness model namespaces ──────────────────────────────────────────
-// The acpx coding harnesses each expose their models in their OWN CLI namespace,
+// The coding harnesses each expose their models in their OWN CLI namespace,
 // which may differ from the catalogue ids. The Model Router + curated rows
 // still CHOOSE the model (recommendation lives only in the rows); this layer
-// only TRANSLATES that choice into the id the harness CLI actually accepts. It is
-// the single source for that mapping; keep it out of the acpx runtime.
+// only TRANSLATES that choice into the id the harness CLI actually accepts, the
+// way each harness's definition says (`models.control`, canon/harnesses/):
 //
-//   harness  | namespace                          | translation
-//   ---------|------------------------------------|--------------------------------------
-//   codex    | catalogue-aligned ids              | pass the bare advertised id; effort
-//            |                                    | is a separate config option.
-//   claude   | the adapter's own tier names       | the row's `harnessNames.claude`: the
-//            | (catalogue data, never code)       | row the ref names, or the row that
-//            |                                    | superseded it; else the bare id.
-//   gemini / | the harness's own ids              | pass the bare catalogue id through
-//   future   |                                    | (best-effort).
+//   catalogue-name       the row's `harnessNames[key]`: the row the ref names, or
+//                        the row that superseded it; else the bare id (Claude Code).
+//   bare-without-effort  the bare advertised id, effort a separate config option
+//                        (Codex).
+//   bare                 the bare catalogue id, best-effort (every other harness,
+//                        and a name no definition holds).
 //
 // Translation is idempotent (re-translating an already-harness-native id is a no-op),
 // so it is safe to apply at every model-set chokepoint.
-export const CODING_HARNESSES = ["claude", "codex", "gemini"] as const;
 
 /**
  * Translate a model reference (a catalogue `<provider>/<id>` ref, or a bare/native id)
@@ -1461,19 +1459,24 @@ export const CODING_HARNESSES = ["claude", "codex", "gemini"] as const;
 export function harnessModelIdFor(harness: string, modelRef: string): string {
   const ref = modelRef.trim();
   const bare = ref.includes("/") ? ref.slice(ref.lastIndexOf("/") + 1) : ref;
-  if (harness === "codex") {
+  const control = harnessDefinitionOf(harness)?.models.control;
+  if (control?.kind === "bare-without-effort") {
     // ACPX 0.12+ exposes Codex models as bare advertised IDs and exposes reasoning
     // effort as a separate session config option. Strip legacy effort suffixes so an
     // old persisted route remains compatible after the adapter upgrade.
     return bare.replace(/\[[^\]]+\]\s*$/, "");
   }
-  if (harness === "claude") {
-    if (isCuratedHarnessName(harness, bare)) {
+  if (control?.kind === "catalogue-name" && isHarnessNameKey(control.key)) {
+    if (isCuratedHarnessName(control.key, bare)) {
       return bare; // already one of the adapter's own names
     }
-    return resolveCuratedHarnessName(harness, ref)?.name ?? bare;
+    return resolveCuratedHarnessName(control.key, ref)?.name ?? bare;
   }
   return bare;
+}
+
+function isHarnessNameKey(key: string): key is HarnessNameKey {
+  return (HARNESS_NAME_KEYS as readonly string[]).includes(key);
 }
 
 // ── Names: other ids, aliases, default purposes and harness names ──────────

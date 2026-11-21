@@ -42,6 +42,11 @@ describe("isRuntimeLocationEnvVarName", () => {
     "HOMEBREW_PREFIX",
     "NVM_DIR",
     "CODEX_HOME",
+    // Every coding harness's settings variable, from its definition.
+    "CLAUDE_CONFIG_DIR",
+    "KIMI_CODE_HOME",
+    "OPENCODE_CONFIG_CONTENT",
+    "PI_CODING_AGENT_DIR",
     "RCLONE_CONFIG",
     " XDG_CONFIG_HOME ",
     // Debug captures, their files, and the temp roots.

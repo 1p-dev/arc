@@ -48,7 +48,12 @@ export function mcpEndpointUrl(origin: string): string {
   return `${origin.replace(/\/+$/, "")}/mcp`;
 }
 
-export type HarnessId = "claude-code" | "codex" | "cursor" | "vscode" | "other";
+/**
+ * The harnesses the page offers: a coding harness Arc also runs goes by the runtime's routing name for it (`claude`,
+ * `codex`) and its name there, pinned by `runtime/src/canon/harnesses/harnesses.ui-parity.test.ts`; the others are MCP
+ * clients Arc does not run.
+ */
+export type HarnessId = "claude" | "codex" | "cursor" | "vscode" | "other";
 
 /** A command or a piece of config, with where it goes. */
 export type HarnessSnippet = {
@@ -102,7 +107,7 @@ function mcpRemoteCommand(url: string, authorization: string): string {
 /** The harnesses the page offers, in its order: Claude Code first, and the default. */
 const HARNESS_SPECS: readonly HarnessSpec[] = [
   {
-    id: "claude-code",
+    id: "claude",
     label: "Claude Code",
     addYourself: (url, authorization) =>
       [
@@ -204,7 +209,7 @@ export const HARNESSES: ReadonlyArray<{ id: HarnessId; label: string; called: st
 );
 
 /** The harness the page starts on. */
-export const DEFAULT_HARNESS: HarnessId = "claude-code";
+export const DEFAULT_HARNESS: HarnessId = "claude";
 
 function spec(harness: HarnessId): HarnessSpec {
   return HARNESS_SPECS.find((entry) => entry.id === harness) ?? HARNESS_SPECS[0];

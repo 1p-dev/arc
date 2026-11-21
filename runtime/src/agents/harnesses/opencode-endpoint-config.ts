@@ -1,5 +1,5 @@
-import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { HARNESS_ENDPOINT_KEY_ENV, OPENCODE_HARNESS } from "../../canon/harnesses/index.js";
+import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { qualifiedEndpointModels } from "./endpoint-models.js";
 
 /**

@@ -30,18 +30,44 @@ export type {
   HarnessMcpQuirk,
   HarnessModelControlNaming,
   HarnessModelSlots,
+  HarnessAcpQuirk,
+  HarnessProcess,
   HarnessReach,
   HarnessSettingDelivery,
 } from "./types.js";
 
-export const HARNESSES: Readonly<Record<HarnessId, HarnessDefinition>> = {
+const DEFINITIONS = {
   claude: CLAUDE_HARNESS,
   codex: CODEX_HARNESS,
   kimi: KIMI_HARNESS,
   opencode: OPENCODE_HARNESS,
   pi: PI_HARNESS,
   gemini: GEMINI_HARNESS,
-};
+} as const satisfies Record<HarnessId, HarnessDefinition>;
+
+export const HARNESSES: Readonly<Record<HarnessId, HarnessDefinition>> = DEFINITIONS;
+
+/** The harnesses whose login is Arc's canonical OAuth account, as a type read from their definitions (`claude`, `codex`). */
+export type CanonicalLoginHarnessId = {
+  [K in HarnessId]: (typeof DEFINITIONS)[K]["login"]["kind"] extends "canonical-oauth" ? K : never;
+}[HarnessId];
+
+/** True for a harness whose login is Arc's canonical OAuth account, projected into its home. */
+export function isCanonicalLoginHarness(id: HarnessId): id is CanonicalLoginHarnessId {
+  return HARNESSES[id].login.kind === "canonical-oauth";
+}
+
+/**
+ * The harnesses whose sessions can go through Arc's endpoint (those with an `endpoint`), in the canon's order: the
+ * ones Admin > Harnesses always has a tab for, each with its own account pool.
+ */
+export const ENDPOINT_HARNESS_IDS: readonly HarnessId[] = HARNESS_IDS.filter((id) => HARNESSES[id].endpoint);
+
+/** Harnesses as a tool's words list them: `claude (Claude Code), codex (Codex) or pi (Pi)`, or by id alone. */
+export function harnessRoster(ids: readonly HarnessId[], form: "names" | "ids" = "names"): string {
+  const words = ids.map((id) => (form === "names" ? `${id} (${HARNESSES[id].displayName})` : id));
+  return new Intl.ListFormat("en-GB", { type: "disjunction" }).format(words);
+}
 
 /**
  * The variable every harness routed through Arc's endpoint reads the session's endpoint key from, named by its
@@ -77,6 +103,11 @@ export function harnessDefinitionOf(value: string | undefined): HarnessDefinitio
  */
 export function harnessAllowsVaultBinding(value: string | undefined): boolean {
   return harnessDefinitionOf(value)?.login.kind !== "canonical-oauth";
+}
+
+/** The harness whose login is Arc's canonical OAuth account of `provider` (`anthropic` is Claude Code's), if any. */
+export function canonicalLoginHarnessOf(provider: string): CanonicalLoginHarnessId | undefined {
+  return HARNESS_IDS.filter(isCanonicalLoginHarness).find((id) => HARNESSES[id].provider === provider);
 }
 
 /** A harness's name as the pages say it; the name itself for one Arc does not define. */

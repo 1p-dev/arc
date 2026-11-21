@@ -310,11 +310,11 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     await createInDialog();
 
     expect(screen.getByRole("tab", { name: "Claude Code" }).getAttribute("aria-selected")).toBe("true");
-    expect(await copied("Claude Code agent prompt")).toBe(harnessAgentPrompt("claude-code", window.location.origin, TOKEN));
+    expect(await copied("Claude Code agent prompt")).toBe(harnessAgentPrompt("claude", window.location.origin, TOKEN));
     // The prompt copies on a click anywhere on it, here as on the MCP page.
     mocks.writeText.mockClear();
     fireEvent.click(screen.getByRole("button", { name: "Click to copy Claude Code agent prompt" }));
-    await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(harnessAgentPrompt("claude-code", window.location.origin, TOKEN)));
+    await waitFor(() => expect(mocks.writeText).toHaveBeenCalledWith(harnessAgentPrompt("claude", window.location.origin, TOKEN)));
 
     const lines = harnessConnectLines(window.location.origin, TOKEN);
     expect(lines.map((line) => line.harness)).toEqual([

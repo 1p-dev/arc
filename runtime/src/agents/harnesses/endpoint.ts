@@ -32,21 +32,33 @@ type HarnessEndpoint = NonNullable<HarnessDefinition["endpoint"]>;
 /** The harness a session's agent names, when it goes through the endpoint: the surface it speaks and its settings. */
 function routedHarness(
   agent: string | undefined,
-): { endpoint: HarnessEndpoint; settings: NonNullable<HarnessBehaviour["endpoint"]> } | undefined {
+):
+  | { endpoint: HarnessEndpoint; names?: EndpointModelNaming; settings: NonNullable<HarnessBehaviour["endpoint"]> }
+  | undefined {
   const id = harnessIdOf(agent);
   const endpoint = id ? HARNESSES[id].endpoint : undefined;
   const settings = id ? harnessBehaviour(id).endpoint : undefined;
-  return endpoint && settings ? { endpoint, settings } : undefined;
+  if (!id || !endpoint || !settings) {
+    return undefined;
+  }
+  const names = modelNamingOf(endpoint, HARNESSES[id].models.control);
+  return { endpoint, settings, ...(names ? { names } : {}) };
 }
 
 /**
  * How Arc names a served model and how the harness does, for a harness that knows models behind the endpoint by other
  * names than the ones Arc's model control sends; undefined for one whose names do not change.
  */
-function modelNamingOf(endpoint: HarnessEndpoint): EndpointModelNaming | undefined {
+function modelNamingOf(
+  endpoint: HarnessEndpoint,
+  control: HarnessDefinition["models"]["control"],
+): EndpointModelNaming | undefined {
   const naming = endpoint.models;
   if (naming.kind === "catalogue-names") {
-    return { arc: (model) => model.names[naming.arc], harness: (model) => model.names[naming.harness] };
+    return {
+      arc: (model) => (control.kind === "catalogue-name" ? model.names[control.key] : model.id),
+      harness: (model) => model.names[naming.key],
+    };
   }
   if (naming.kind === "qualified") {
     return qualifiedModelNaming(naming.prefixed && endpoint.settingsProvider ? `${endpoint.settingsProvider}/` : "");
@@ -106,7 +118,7 @@ export function harnessEndpointModelValue(
   value: string,
 ): string {
   const routed = routedHarness(agent);
-  const names = routed ? modelNamingOf(routed.endpoint) : undefined;
+  const names = routed?.names;
   const served = access?.models?.served;
   if (!names || !served) {
     return value;
@@ -128,7 +140,7 @@ export function harnessEndpointArcModelName(
   listed: string,
 ): string {
   const routed = routedHarness(agent);
-  const names = routed ? modelNamingOf(routed.endpoint) : undefined;
+  const names = routed?.names;
   const served = access?.models?.served;
   if (!names || !served) {
     return listed;

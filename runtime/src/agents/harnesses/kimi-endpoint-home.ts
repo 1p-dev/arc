@@ -1,8 +1,8 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { HARNESS_ENDPOINT_KEY_ENV, KIMI_HARNESS } from "../../canon/harnesses/index.js";
+import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { harnessEndpointHome, installEndpointHome, providerFolder } from "./endpoint-home.js";
 import { qualifiedEndpointModels } from "./endpoint-models.js";
 
@@ -89,7 +89,7 @@ export const OLD_KIMI_PROXY_PROVIDERS: readonly string[] = ["player-one-proxy", 
  * before 4.0.38 wrote; it can go once no instance has one left.
  */
 export async function retireOldKimiProxyConfig(homeDir: string = os.homedir()): Promise<boolean> {
-  const file = path.join(homeDir, ".kimi-code", "config.toml");
+  const file = path.join(homeDir, KIMI_HARNESS.home, "config.toml");
   try {
     if (!(await fs.lstat(file)).isFile()) {
       return false;

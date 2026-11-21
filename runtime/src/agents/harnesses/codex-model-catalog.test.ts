@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { CODEX_ACP_VERSION } from "../../canon/harnesses/index.js";
 import { CODEX_BASE_INSTRUCTIONS, CODEX_BASE_INSTRUCTIONS_VERSION } from "./codex-base-instructions.js";
 import { installCodexEndpointHome } from "./codex-endpoint-home.js";
 import {
@@ -13,7 +14,6 @@ import {
   renderCodexModelCatalog,
   resetCodexBundledCatalogueForTests,
 } from "./codex-model-catalog.js";
-import { CODEX_ACP_VERSION } from "../../canon/harnesses/index.js";
 
 // A routed Codex knows a model only from its catalogue: one newer than its release ran on fallback metadata, and the
 // warning ("Model metadata for `gpt-6.2-sol` not found. Defaulting to fallback metadata") reached the operator at the
@@ -90,15 +90,13 @@ describe("the model catalogue a routed Codex is given", () => {
       priority: 0,
       base_instructions: CODEX_BASE_INSTRUCTIONS,
     });
-    expect((sol?.supported_reasoning_levels as { effort: string }[]).map((level) => level.effort)).toEqual(
+    expect((sol?.supported_reasoning_levels as { effort: string }[] | undefined)?.map((level) => level.effort)).toEqual(
       LADDER.levels,
     );
     // Off is Codex's `none`, `adaptive` is no Codex effort, and a row with no window gets Codex's own fallback.
-    expect((astra?.supported_reasoning_levels as { effort: string }[]).map((level) => level.effort)).toEqual([
-      "none",
-      "low",
-      "high",
-    ]);
+    expect(
+      (astra?.supported_reasoning_levels as { effort: string }[] | undefined)?.map((level) => level.effort),
+    ).toEqual(["none", "low", "high"]);
     expect(astra).not.toHaveProperty("default_reasoning_level");
     expect(astra).toMatchObject({ context_window: 272_000, max_context_window: 272_000 });
     expect(astra).not.toHaveProperty("auto_compact_token_limit");

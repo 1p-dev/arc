@@ -20,7 +20,9 @@ describe.each(HARNESS_IDS.map((id) => [id, HARNESSES[id]] as const))("%s's setup
   });
 
   it("names no other package in any global npm install", () => {
-    const installs = [...text.matchAll(/npm (?:i|install) -g((?: --[a-z-]+)*) ([^\s`'&)]+)/gu)].map((match) => match[2]);
+    const installs = [...text.matchAll(/npm (?:i|install) -g((?: --[a-z-]+)*) ([^\s`'&)]+)/gu)].map(
+      (match) => match[2],
+    );
     expect(installs.length).toBeGreaterThan(0);
     expect(installs.filter((name) => name !== npmPackage)).toEqual([]);
   });

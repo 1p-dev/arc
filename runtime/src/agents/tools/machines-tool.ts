@@ -1,4 +1,5 @@
 import { Type } from "@sinclair/typebox";
+import { ENDPOINT_HARNESS_IDS } from "../../canon/harnesses/index.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { getAgentRunContext } from "../../infra/agent-events.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -171,8 +172,7 @@ const MachinesInput = Type.Object(
     harness: Type.Optional(
       Type.String({
         maxLength: MACHINE_LIMITS.setupNameChars,
-        description:
-          "list: only machines with this harness installed. seat_key: the coding harness the key is for (claude, codex, kimi, opencode, pi), so its own account list on Admin > Harnesses serves it; required for a paired computer.",
+        description: `list: only machines with this harness installed. seat_key: the coding harness the key is for (${ENDPOINT_HARNESS_IDS.join(", ")}), so its own account list on Admin > Harnesses serves it; required for a paired computer.`,
       }),
     ),
   },
