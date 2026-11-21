@@ -5,12 +5,14 @@
  * The manager revokes a credential when it closes the session's runtime
  * (`credential.ts`), so this is the backstop for the ways a session can stop
  * standing without passing there: its row deleted, its ACP state cleared or
- * given to another harness, its starter changed, ACP switched off, or its
- * harness taken off the allowed list. A "no" revokes the credential, so later
- * calls are refused as ended.
+ * given to another harness, its starter changed (or given one it was minted
+ * without), its agent no longer running on that harness (its `agent_harness`
+ * row changed or gone, read through `acpPolicyHarnessOf`), ACP switched off,
+ * or its harness taken off the allowed list. A "no" revokes the credential, so
+ * later calls are refused as ended.
  */
 
-import { isAcpAgentAllowedByPolicy, isAcpEnabledByPolicy } from "../../acp/policy.js";
+import { acpPolicyHarnessOf, isAcpAgentAllowedByPolicy, isAcpEnabledByPolicy } from "../../acp/policy.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
@@ -52,6 +54,8 @@ export function readHarnessSessionStanding(
   deps: {
     readEntry?: (sessionKey: string) => SessionEntry | undefined;
     loadConfig?: () => PlayerOneConfig;
+    /** The harness an agent runs on, from its own record (`acpPolicyHarnessOf`). */
+    harnessOf?: (agentId: string) => string;
   } = {},
 ): HarnessSessionStanding {
   const readEntry = deps.readEntry ?? ((sessionKey: string) => readAcpSessionEntry({ sessionKey })?.entry);
@@ -62,8 +66,13 @@ export function readHarnessSessionStanding(
   if (harnessSessionStarter(entry) !== principal.starterSessionKey) {
     return { ok: false, reason: "starter_changed" };
   }
-  if (entry.acp.agent?.trim().toLowerCase() !== principal.agent.trim().toLowerCase()) {
+  const harness = principal.agent.trim().toLowerCase();
+  if (entry.acp.agent?.trim().toLowerCase() !== harness) {
     return { ok: false, reason: "session_gone" };
+  }
+  // The agent it acts as still runs on this harness, by its own record.
+  if ((deps.harnessOf ?? acpPolicyHarnessOf)(principal.agentId).trim().toLowerCase() !== harness) {
+    return { ok: false, reason: "harness_off" };
   }
   const cfg = (deps.loadConfig ?? loadConfig)();
   if (!isAcpEnabledByPolicy(cfg) || !isAcpAgentAllowedByPolicy(cfg, principal.agent)) {

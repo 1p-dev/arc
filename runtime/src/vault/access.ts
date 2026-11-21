@@ -1,7 +1,9 @@
+import { acpPolicyHarnessOf } from "../acp/policy.js";
 import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
 import { resolveActiveProjectId } from "../agents/skills/resolution.js";
+import { isHarnessId } from "../canon/harnesses/index.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
-import { resolveProjectIdByIdOrName } from "../projects/store.js";
+import { getSessionProjectId, resolveProjectIdByIdOrName } from "../projects/store.js";
 import { isValidAgentId } from "../routing/session-key.js";
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import type { VaultAccessRequest, VaultAuthorizationContext } from "./types.js";
@@ -42,7 +44,20 @@ export interface VaultToolContext {
   /** Set only by the authenticated operator UI transport. */
   operatorUi?: unknown;
   config?: AgentConfig;
+  /**
+   * Set only by a coding harness's session MCP (`mcp-server/tools/session-agent-tools.ts`):
+   * the Vault is used by the harness as its own recipient (`harness` principal),
+   * in its session (`sessionKey`), never by the agent the session names.
+   */
+  harness?: VaultHarnessToolContext;
 }
+
+export type VaultHarnessToolContext = {
+  /** The harness agent as a grant names it (`claude`, `codex`, or one of the operator's own). */
+  recipientId: string;
+  /** The folder its session works in, for the audit row of a key file. */
+  workdir?: string;
+};
 
 function nonEmptyString(value: unknown): string | undefined {
   if (typeof value !== "string") {
@@ -87,23 +102,37 @@ export function resolveVaultProjectId(
 }
 
 /**
- * A coding harness as a grant names it: the lower-case id its session keys
- * carry (`agent:claude:acp:...`). Undefined when the text is not a safe id, or
- * when the operator limited the harnesses (`acp.allowedAgents`) and this is not
- * one of them. It is not checked against the agents an operator configured:
- * a harness is never an agent, and an agent named `claude` is a different
- * recipient with its own grants.
+ * A harness agent as a grant names it: the lower-case agent id its session
+ * keys carry (`agent:claude:acp:...`, `agent:robin:acp:...`), a recipient as
+ * itself (harness agents plan, decision 14 and contract 8). The seeded
+ * `claude` and `codex` have their harness's own name, so a grant made to the
+ * `claude` harness before harness agents is the seeded agent's.
+ *
+ * Undefined when the text is not a safe id, when it is neither a harness's
+ * name nor an agent whose record runs on one (`acpPolicyHarnessOf`), or when
+ * the operator limited the harnesses (`acp.allowedAgents`, which names
+ * harnesses) and its harness is not one of them. An ordinary agent is never a
+ * harness recipient, so a `harness` grant can never reach one, and its own
+ * `agent` grants never reach its harness sessions.
  */
-export function resolveVaultHarnessId(config: AgentConfig | undefined, value: string): string | undefined {
+export function resolveVaultHarnessId(
+  config: AgentConfig | undefined,
+  value: string,
+  harnessOf: (agentId: string) => string = acpPolicyHarnessOf,
+): string | undefined {
   const normalized = nonEmptyString(value);
   if (!normalized || !isValidAgentId(normalized)) {
     return undefined;
   }
   const id = normalized.toLowerCase();
+  const harness = harnessOf(id);
+  if (!isHarnessId(harness)) {
+    return undefined;
+  }
   const allowed = (config?.acp?.allowedAgents ?? [])
     .map((entry) => nonEmptyString(entry)?.toLowerCase())
     .filter((entry): entry is string => Boolean(entry));
-  return allowed.length === 0 || allowed.includes(id) ? id : undefined;
+  return allowed.length === 0 || allowed.includes(harness) ? id : undefined;
 }
 
 /** Resolve an exact configured agent ID or one unambiguous exact display name. */
@@ -205,6 +234,12 @@ export function resolveDefaultAgentId(config?: AgentConfig): string {
 }
 
 export function isVaultAgentSurfaceAllowed(context: VaultToolContext): boolean {
+  if (context.harness) {
+    // A harness's surface is its own: a session to hold its files, and a harness the operator allows.
+    return Boolean(
+      nonEmptyString(context.sessionKey) && resolveVaultHarnessId(context.config, context.harness.recipientId),
+    );
+  }
   const agentId = nonEmptyString(context.agentId);
   if (!agentId || agentId === PASSTHROUGH_AGENT_ID) {
     return false;
@@ -246,6 +281,22 @@ export function createVaultAgentContext(
   if (!isVaultAgentSurfaceAllowed(context)) {
     throw new Error("vault_surface_unavailable");
   }
+  const harnessId = context.harness ? resolveVaultHarnessId(context.config, context.harness.recipientId) : undefined;
+  const harnessSessionKey = nonEmptyString(context.sessionKey);
+  if (harnessId && harnessSessionKey) {
+    // The harness, as itself, in its session's project: the context its key files are delivered under.
+    return createVaultHarnessContext({
+      harnessId,
+      sessionKey: harnessSessionKey,
+      projectId: getSessionProjectId(harnessSessionKey),
+      runtimeIdentity: input.runtimeIdentity,
+      consumer: input.consumer,
+      purpose: input.purpose,
+    });
+  }
+  if (context.harness) {
+    throw new Error("vault_surface_unavailable");
+  }
   const agentId = nonEmptyString(context.agentId);
   if (!agentId) {
     throw new Error("vault_surface_unavailable");
@@ -273,11 +324,13 @@ export function createVaultAgentContext(
 }
 
 /**
- * The context a coding harness's key files are delivered under. Only the
- * gateway's delivery of them builds one (`harness-key-files.ts`): no tool or
- * command surface ever presents a harness, so a grant to one cannot be reached
- * by an agent's own commands, and a `vault:` reference in an agent's command
- * never resolves through it.
+ * The context a coding harness's key files are delivered under. The gateway's
+ * delivery of them builds one (`harness-key-files.ts`), and so does the
+ * harness's own `oc_vault` on its session MCP (`createVaultAgentContext` with
+ * `context.harness`), which only that MCP sets: no agent's tool or command
+ * surface presents a harness, so a grant to one cannot be reached by an agent's
+ * own commands, and a `vault:` reference in an agent's command never resolves
+ * through it.
  */
 export function createVaultHarnessContext(input: {
   harnessId: string;

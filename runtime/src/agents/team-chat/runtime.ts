@@ -6,9 +6,8 @@ import { inheritSessionProjectId } from "../../projects/store.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { findArcTeamLeadInTree, readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { parseArcStart } from "../../sessions/arc-team.js";
-import { narrowStatedOrigin, originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
+import { originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { isEmptyHandOver, readSessionHandOver, type SessionHandOver } from "../../sessions/session-hand-over.js";
-import { noticeOriginForSession } from "../../sessions/session-origin.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
 import { spawnChatDescription, spawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
@@ -25,7 +24,6 @@ import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { resolveNamedEffortChoice } from "../session-model-authority.js";
 import { jsonResult, textResult } from "../tools/common.js";
 import { compactionSettingsTurnRefusal, readCompactionSettingsParam } from "../tools/compaction-settings-param.js";
-import { readRunTurnOrigin } from "../turn-origin.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { claimLabelFromHolder } from "./label-claim.js";
 import { planLabelTakeover, positionAgentBelow } from "./label-takeover.js";
@@ -221,22 +219,9 @@ export function createAgentChatRuntime(
       return jsonResult({ status: "error", error: `Unsupported action: ${action}` });
     }
     const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
-    // Where the sending turn came from (`sessions/message-origin.ts`): every
-    // message it sends carries it, and a session it starts keeps it for good,
-    // so a local agent it reaches is judged as that turn is. A send made
-    // outside a known turn (a job tool's, through the plugin runtime) carries
-    // the sending session's own origin, as a runtime notice does.
-    // An origin the caller states is narrowed by the one its run holds.
-    const senderRunId = options.operatorDeviceTurn?.runId ?? options.runId;
-    const heldSenderOrigin: TurnOrigin = senderRunId
-      ? readRunTurnOrigin(senderRunId)
-      : { ...originStamp(noticeOriginForSession(options.agentSessionKey)), passedOn: true };
-    const statedSenderOrigin = options.operatorDeviceTurn?.origin;
-    const senderOrigin: TurnOrigin = !statedSenderOrigin
-      ? heldSenderOrigin
-      : senderRunId
-        ? narrowStatedOrigin(statedSenderOrigin, heldSenderOrigin)
-        : statedSenderOrigin;
+    // Where the sending turn came from (`sessions/message-origin.ts`), read
+    // once with the context (`team-chat/harness-target.ts`).
+    const senderOrigin: TurnOrigin = context.senderOrigin;
     if ((action === "start" || action === "send") && teamChatHopLimitReached(parentChain)) {
       return jsonResult({
         status: "error",

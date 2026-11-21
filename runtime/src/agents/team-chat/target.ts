@@ -8,6 +8,7 @@ import {
   normalizeAgentId,
   resolveAgentIdFromSessionKey,
 } from "../../routing/session-key.js";
+import type { TurnOrigin } from "../../sessions/message-origin.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { isRegisteredAgentId } from "../agent-scope.js";
@@ -26,6 +27,7 @@ import {
   resolveSessionToolContext,
   resolveVisibleSessionReference,
 } from "../tools/sessions-helpers.js";
+import { harnessTargetRefusal, resolveSenderTurnOrigin } from "./harness-target.js";
 
 export type AgentChatTarget = {
   kind: "pair" | "explicit";
@@ -47,6 +49,10 @@ export type AgentChatToolContext = {
   loadSessionEntry: typeof loadSessionEntry;
   /** A limit on whom the sender may message, asked of the session a send resolves to. */
   reach?: AgentChatReach;
+  /** Whether the sending session runs sandboxed, as its caller states it (the sandbox status is read too). */
+  requesterSandboxed: boolean;
+  /** Where the sending turn came from (`resolveSenderTurnOrigin`), read once for the send. */
+  senderOrigin: TurnOrigin;
 };
 
 /**
@@ -63,6 +69,8 @@ type GatewayCaller = typeof callGateway;
 export function resolveAgentChatToolContext(opts?: {
   agentSessionKey?: string;
   sandboxed?: boolean;
+  runId?: string;
+  operatorDeviceTurn?: OperatorDeviceTurn;
   config?: PlayerOneConfig;
   loadConfig?: () => PlayerOneConfig;
   loadSessionEntry?: typeof loadSessionEntry;
@@ -92,6 +100,12 @@ export function resolveAgentChatToolContext(opts?: {
     mainSessionKey: sessionContext.mainSessionKey,
     loadSessionEntry: opts?.loadSessionEntry ?? loadSessionEntry,
     ...(opts?.reach ? { reach: opts.reach } : {}),
+    requesterSandboxed: opts?.sandboxed === true,
+    senderOrigin: resolveSenderTurnOrigin({
+      agentSessionKey: opts?.agentSessionKey,
+      runId: opts?.runId,
+      operatorDeviceTurn: opts?.operatorDeviceTurn,
+    }),
   };
 }
 
@@ -174,6 +188,19 @@ export async function checkAgentChatTargetAccess(params: {
         ? "ACP session is unavailable."
         : describeUnreachableTarget(params.context.cfg, targetAgentId),
     };
+  }
+  // A coding harness meets the guards its start meets (`harness-target.ts`).
+  const harnessRefusal = harnessTargetRefusal({
+    cfg: params.context.cfg,
+    targetSessionKey: params.targetSessionKey,
+    sender: {
+      sessionKey: params.context.requesterSessionKey,
+      sandboxed: params.context.requesterSandboxed,
+      origin: params.context.senderOrigin,
+    },
+  });
+  if (harnessRefusal) {
+    return { ok: false, status: "forbidden", error: harnessRefusal };
   }
   const sandbox = resolveSandboxRuntimeStatus({
     cfg: params.context.cfg,

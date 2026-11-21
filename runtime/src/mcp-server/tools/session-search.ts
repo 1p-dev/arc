@@ -4,13 +4,14 @@ import { mcpErrorOf, sessionSearchShape } from "./search-shape.js";
 
 /**
  * `context_search` for a coding harness: the agent tool itself, run as the
- * starter's agent (`actor.agentId`) in the starter's session, so its project
- * scope is the starter's (Frank, D-4c33c7141a18: the harness "can search what
- * its agent can search"; the key is general, with no list of sources drawn up
- * per start). The search is the one `search/harness-search.ts` runs for both
- * MCP doors; this one's reach is the agent's.
+ * harness agent (`actor.agentId`) in its own session (`actor.sessionKey`), so
+ * its project scope is that session's (harness agents plan, part 5; Frank,
+ * D-4c33c7141a18: the harness "can search what its agent can search"). A seat
+ * acts as its holder, in the holder's session. The search is the one
+ * `search/harness-search.ts` runs for both MCP doors; this one's reach is the
+ * agent's.
  *
- * WHAT IT REACHES. What the starter's agent can search, and no further: its
+ * WHAT IT REACHES. What its agent can search, and no further: its
  * own memory space, the project's connected sources and code indexes such as
  * `fold:1p`, under the agent source policy the agent tool applies;
  * `sources` narrows within that and never widens it. It never uses the
@@ -40,7 +41,7 @@ export const SESSION_CONTEXT_SEARCH_TOOL: McpSessionToolDefinition = {
     const { actor } = ctx;
     actor.requireStanding(STANDING_REFUSAL);
     const result = await runHarnessSearch(
-      { kind: "session", agentId: actor.agentId, sessionKey: actor.starterSessionKey },
+      { kind: "session", agentId: actor.agentId, sessionKey: actor.sessionKey },
       args,
     ).catch(mcpErrorOf);
     return { text: result.text };

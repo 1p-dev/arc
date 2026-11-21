@@ -6,7 +6,9 @@
  *
  * A session is connected when its backend connects that harness to Player
  * One's MCP (`AcpRuntime.connectsPlayerOneMcp`, which the acpx plugin answers
- * per harness) and the session has a starter to report to. The manager calls
+ * per harness), with a starter or without: a chat the operator opens with a
+ * harness agent has none, and its credential acts as the agent all the same
+ * (harness agents plan, part 5). The manager calls
  * `connectHarnessSessionMcp` before every start or resume of the session's
  * runtime and before every turn, and `disconnectHarnessSessionMcp` whenever
  * it lets the runtime go. So a credential lives exactly as long as the
@@ -40,6 +42,15 @@ export const MANAGER_RESPOND_BRIEF =
   "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter. Before each new step, search with `context_search` on the same MCP.";
 
 /**
+ * What a connected harness session nobody started is told in place of
+ * `MANAGER_RESPOND_BRIEF`: a chat the operator opened with a harness agent has
+ * no manager to report to (harness agents plan, part 5), so it answers in its
+ * reply, and searches as any harness does.
+ */
+export const NO_MANAGER_MCP_BRIEF =
+  "Nobody started this chat, so you have no manager to report to: answer in your reply. Before each new step, search with `context_search` on the Player One MCP, and message another agent with `teammate` there.";
+
+/**
  * The loopback address a harness on this machine reaches the MCP at, or
  * undefined when it cannot: a gateway serving TLS has a certificate the
  * harness's client would not trust on 127.0.0.1.
@@ -52,9 +63,9 @@ export function playerOneMcpLoopbackUrl(cfg: PlayerOneConfig): string | undefine
 }
 
 /**
- * Makes sure a session that should be connected holds a credential for its
- * starter, and that one that should not holds none. Answers whether it is
- * connected.
+ * Makes sure a session that should be connected holds a credential for itself
+ * and its agent, bound to its starter when it has one, and that one that
+ * should not holds none. Answers whether it is connected.
  */
 export function connectHarnessSessionMcp(params: {
   cfg: PlayerOneConfig;
@@ -65,13 +76,13 @@ export function connectHarnessSessionMcp(params: {
 }): boolean {
   const starterSessionKey = harnessSessionStarter(params.entry);
   const url = playerOneMcpLoopbackUrl(params.cfg);
-  if (!starterSessionKey || !url || params.runtime.connectsPlayerOneMcp?.({ agent: params.agent }) !== true) {
+  if (!url || params.runtime.connectsPlayerOneMcp?.({ agent: params.agent }) !== true) {
     disconnectHarnessSessionMcp(params.sessionKey);
     return false;
   }
   const { credentialId, minted } = ensureHarnessSessionCredential({
     sessionKey: params.sessionKey,
-    starterSessionKey,
+    ...(starterSessionKey ? { starterSessionKey } : {}),
     agent: params.agent,
     url,
   });
@@ -179,9 +190,12 @@ export function withKeyFileNotice(text: string, notice: string | undefined): str
 }
 
 /**
- * A session's first task, led by who its manager is when it has one, by the
- * keys it reads as files when it was started with any and, when it is
- * connected, by the line that tells it how to report.
+ * A session's first task, led by its hand-over when it is a harness agent's
+ * (its own instructions, home and role: `agents/agent-harness/hand-over.ts`,
+ * the interim route until the ACP client puts it in the system prompt), then
+ * by who its manager is when it has one, by the keys it reads as files when it
+ * was started with any and, when it is connected, by the line that tells it
+ * how to report.
  *
  * A harness in an arc (`arcSkillPath`, given when its tree is an arc's and it
  * is connected, since `arc-harness` speaks of the tools the connection
@@ -192,12 +206,15 @@ export function withKeyFileNotice(text: string, notice: string | undefined): str
 export function withHarnessFirstPromptBrief(
   task: string,
   params: {
+    /** The harness agent's hand-over, first of all; absent for a session whose agent is no harness agent. */
+    handOver?: string;
     managerName: string | undefined;
     connected: boolean;
     keys?: readonly HarnessKeyRef[];
     arcSkillPath?: string;
   },
 ): string {
+  const handOver = params.handOver?.trim() || undefined;
   const keys = params.keys && params.keys.length > 0 ? harnessKeysBrief(params.keys) : undefined;
   const lead = params.arcSkillPath
     ? [
@@ -205,11 +222,10 @@ export function withHarnessFirstPromptBrief(
         keys,
         arcHarnessBrief(params.arcSkillPath),
       ]
-    : [
-        params.managerName ? harnessManagerBrief(params.managerName) : undefined,
-        keys,
-        params.connected ? MANAGER_RESPOND_BRIEF : undefined,
-      ];
-  const lines = lead.filter((line): line is string => Boolean(line));
+    : params.managerName
+      ? [harnessManagerBrief(params.managerName), keys, params.connected ? MANAGER_RESPOND_BRIEF : undefined]
+      : // No manager: a chat opened with the agent directly. A turn is still its whole run.
+        [HARNESS_TURN_ENDS_BRIEF, keys, params.connected ? NO_MANAGER_MCP_BRIEF : undefined];
+  const lines = [handOver, ...lead].filter((line): line is string => Boolean(line));
   return lines.length > 0 ? `${lines.join("\n")}\n\n${task}` : task;
 }

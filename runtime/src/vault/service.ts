@@ -1956,6 +1956,47 @@ export class VaultService {
     return value;
   }
 
+  /**
+   * A value a harness agent's own MCP server is given at its session's start
+   * (`acp/control-plane/harness-mcp-servers.ts`): the harness agent is the
+   * recipient, as itself (`harness` principal), and it must hold `use` on the
+   * item. The gateway hands the value to that session's `session/new` and
+   * nowhere else; it is never in a result, a log or the harness's own config.
+   */
+  async resolveForHarnessMcp(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
+    if (context.principalType !== "harness") {
+      this.#deny(context, "harness_mcp_value", undefined, "harness_required");
+    }
+    const item = await this.#itemOrDeny(itemId, context, "harness_mcp_value");
+    if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
+      this.#deny(context, "harness_mcp_value", item.id, "policy_denied");
+    }
+    const value = await this.#store.getMaterial(item.id);
+    this.#audit(context, "harness_mcp_value", "allowed", item.id);
+    return value;
+  }
+
+  /**
+   * A key a harness on a paired computer reads as a file: the same check, and
+   * the value handed to that session's Sidekick stream, which writes it
+   * owner-only on the computer (`harness-key-files-remote.ts`). On this
+   * machine the Vault's own launcher writes the file and the gateway never
+   * holds the value (`harness-key-files.ts`). Each action is written out
+   * literally, so the audit trim's census reads it (`audit-retention.test.ts`).
+   */
+  async resolveForRemoteHarnessKeyFile(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
+    if (context.principalType !== "harness") {
+      this.#deny(context, "harness_key_file", undefined, "harness_required");
+    }
+    const item = await this.#itemOrDeny(itemId, context, "harness_key_file");
+    if (!authorizeVaultAction(this.#store.listGrants(item.id), "use", context)) {
+      this.#deny(context, "harness_key_file", item.id, "policy_denied");
+    }
+    const value = await this.#store.getMaterial(item.id);
+    this.#audit(context, "harness_key_file", "allowed", item.id, "remote");
+    return value;
+  }
+
   /** Resolve a migration binding by its stable source ID without granting metadata access. */
   async resolveImportedForIntegration(
     context: VaultAuthorizationContext,

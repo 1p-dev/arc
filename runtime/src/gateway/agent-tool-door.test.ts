@@ -1,0 +1,173 @@
+/**
+ * The agent tool door (`agent-tool-door.ts`) as a harness's session MCP opens
+ * it: a list with no one tool named, a fixed deny list no allow lifts, the
+ * per-agent allowlist as a ceiling, and the owner-only tools dropped for a
+ * caller that is not the owner. `/tools/invoke` sets none of these and keeps
+ * its own suite (`tools-invoke-http.test.ts`), which this extraction left
+ * unchanged.
+ */
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../config/config.js";
+
+const built = vi.hoisted(() => ({
+  contexts: [] as Array<Record<string, unknown>>,
+  harness: "agent:claude:acp:11111111-1111-4111-8111-111111111111",
+}));
+
+// The harness session's own row: an ACP session of the `claude` harness.
+vi.mock("./session-utils.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./session-utils.js")>()),
+  loadSessionEntry: (sessionKey: string) => ({
+    cfg: {},
+    storePath: "",
+    store: {},
+    canonicalKey: sessionKey,
+    entry: sessionKey === built.harness ? { sessionId: "s-harness", acp: { agent: "claude" } } : undefined,
+  }),
+}));
+
+vi.mock("../logger.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../logger.js")>()),
+  logWarn: () => {},
+}));
+
+vi.mock("../plugins/tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/tools.js")>()),
+  getPluginToolMeta: () => undefined,
+}));
+
+// The standalone set, cut to the names these cases are about.
+vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/player-one-tools.js")>();
+  const tool = (name: string, extra: Record<string, unknown> = {}) => ({
+    name,
+    label: name,
+    description: name,
+    parameters: { type: "object", properties: {} },
+    execute: async () => ({ content: [{ type: "text", text: name }] }),
+    ...extra,
+  });
+  return {
+    ...actual,
+    createPlayerOneTools: (ctx: Record<string, unknown>) => {
+      built.contexts.push(ctx);
+      return [
+        tool("teammate"),
+        tool("agents_list"),
+        tool("web_fetch"),
+        tool("sessions_spawn"),
+        tool("cron"),
+        tool("connections", { ownerOnly: true }),
+        tool("oc_vault"),
+        tool("oc_vault_manage"),
+      ];
+    },
+  };
+});
+
+const { openAgentToolDoor } = await import("./agent-tool-door.js");
+
+const HARNESS = built.harness;
+
+function names(door: ReturnType<typeof openAgentToolDoor>): string[] {
+  return door.ok ? door.tools.map((tool) => tool.name).toSorted() : [`refused:${door.error.type}`];
+}
+
+beforeEach(() => {
+  built.contexts = [];
+});
+
+describe("the agent tool door, as a harness's session MCP opens it", () => {
+  it("never serves a name on its own deny list, though gateway.tools.allow lifts it and the agent's policy allows it", () => {
+    const cfg = {
+      agents: { list: [{ id: "claude", tools: { allow: ["*"] } }] },
+      gateway: { tools: { allow: ["sessions_spawn", "cron"] } },
+    } as unknown as PlayerOneConfig;
+
+    const lifted = openAgentToolDoor({ cfg, sessionKey: HARNESS });
+    expect(names(lifted)).toContain("sessions_spawn");
+
+    const door = openAgentToolDoor({ cfg, sessionKey: HARNESS, deny: ["sessions_spawn", "cron", "web_fetch"] });
+    expect(names(door)).not.toContain("sessions_spawn");
+    expect(names(door)).not.toContain("cron");
+    expect(names(door)).not.toContain("web_fetch");
+  });
+
+  it("matches the deny list by name in any case and spacing", () => {
+    const cfg = { agents: { list: [{ id: "claude", tools: { allow: ["*"] } }] } } as unknown as PlayerOneConfig;
+    const door = openAgentToolDoor({ cfg, sessionKey: HARNESS, deny: [" Web_Fetch "] });
+    expect(names(door)).not.toContain("web_fetch");
+  });
+
+  it("serves nothing to an agent with no policy entry once the allowlist is its ceiling", () => {
+    const cfg = { agents: { list: [{ id: "main" }] } } as unknown as PlayerOneConfig;
+
+    expect(names(openAgentToolDoor({ cfg, sessionKey: HARNESS, clampToAgentAllowlist: true }))).toEqual([]);
+  });
+
+  it("serves only what the agent's own allowlist names, with the runtime floor", () => {
+    const cfg = {
+      agents: { list: [{ id: "claude", tools: { allow: ["agents_list"] } }] },
+    } as unknown as PlayerOneConfig;
+
+    const door = openAgentToolDoor({ cfg, sessionKey: HARNESS, clampToAgentAllowlist: true });
+    expect(names(door)).toContain("agents_list");
+    expect(names(door)).not.toContain("web_fetch");
+    expect(names(door)).not.toContain("oc_vault");
+  });
+
+  it("lists no Vault administration, as a named call is refused it", () => {
+    const cfg = { agents: { list: [{ id: "claude", tools: { allow: ["*"] } }] } } as unknown as PlayerOneConfig;
+
+    expect(names(openAgentToolDoor({ cfg, sessionKey: HARNESS }))).not.toContain("oc_vault_manage");
+    const named = openAgentToolDoor({ cfg, sessionKey: HARNESS, toolName: "oc_vault_manage" });
+    expect(named.ok ? "" : named.error.type).toBe("vault_boundary");
+    // Refused before the tool set is built: a named boundary costs nothing.
+    expect(built.contexts).toHaveLength(1);
+  });
+
+  it("drops the owner-only tools for a caller it knows is not the owner, and keeps them for one that states no turn", () => {
+    const cfg = { agents: { list: [{ id: "claude", tools: { allow: ["*"] } }] } } as unknown as PlayerOneConfig;
+
+    expect(names(openAgentToolDoor({ cfg, sessionKey: HARNESS }))).toContain("connections");
+    const notOwner = openAgentToolDoor({ cfg, sessionKey: HARNESS, turn: { senderIsOwner: false } });
+    expect(names(notOwner)).not.toContain("connections");
+  });
+
+  it("builds the tools for the turn it was given: its run, its origin, its sandbox and its exchange", () => {
+    const cfg = { agents: { list: [{ id: "claude", tools: { allow: ["*"] } }] } } as unknown as PlayerOneConfig;
+    const operatorDeviceTurn = {
+      sessionKey: HARNESS,
+      runId: "run-1",
+      origin: { origin: "operator" as const, passedOn: false },
+    };
+
+    openAgentToolDoor({
+      cfg,
+      sessionKey: HARNESS,
+      turn: {
+        runId: "run-1",
+        operatorDeviceTurn,
+        sandboxed: false,
+        senderIsOwner: false,
+        teamChatChain: { id: "chain-1", hop: 2 },
+      },
+    });
+
+    expect(built.contexts[0]).toMatchObject({
+      agentSessionKey: HARNESS,
+      runId: "run-1",
+      operatorDeviceTurn,
+      sandboxed: false,
+      senderIsOwner: false,
+      teamChatChain: { id: "chain-1", hop: 2 },
+    });
+  });
+
+  it("refuses a session key shaped as an agent's that does not parse, rather than open it as main", () => {
+    const cfg = { agents: { list: [{ id: "main", tools: { allow: ["*"] } }] } } as unknown as PlayerOneConfig;
+
+    expect(names(openAgentToolDoor({ cfg, sessionKey: "agent:sbx" }))).toEqual(["refused:sandbox_boundary"]);
+  });
+});

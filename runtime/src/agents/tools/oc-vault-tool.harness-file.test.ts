@@ -118,7 +118,7 @@ describe("oc_vault access_request for a coding harness", () => {
       },
     });
     const question = (notifications[0] as { question: string }).question;
-    expect(question).toContain("the claude harness");
+    expect(question).toContain("the harness agent claude");
     expect(question).toContain("a file of");
     expect(question).toContain("anything it runs can read");
     expect(JSON.stringify(answer)).not.toContain("tool-test-secret");
@@ -137,7 +137,7 @@ describe("oc_vault access_request for a coding harness", () => {
 
     const asks = String(answer.asks);
     expect(answer.status).toBe("pending_operator_approval");
-    expect(asks).toMatch(/^This request asks for a file for the coding harness claude in .+: “Deploy token”\. /u);
+    expect(asks).toMatch(/^This request asks for a file for the harness agent claude in .+: “Deploy token”\. /u);
     expect(asks).toContain(
       "The harness can read the file, and so can anything it runs, for as long as the harness's session lasts. " +
         "The request gives you nothing: its actions, discover and use, are how the Vault gives the harness its file, and the grant is the harness's alone.",
@@ -217,7 +217,7 @@ describe("oc_vault access_request for a coding harness", () => {
     // Live on mai (2026-11-17): a share to a harness listed only discover and use, and said nothing about a file.
     // It now says it in the words a request for one has, ahead of the grant's actions.
     const shares = String(shared.shares);
-    expect(shares.startsWith("You shared a file for the coding harness claude in ")).toBe(true);
+    expect(shares.startsWith("You shared a file for the harness agent claude in ")).toBe(true);
     expect(shares).toContain(`: “Vault item ${owned.id.slice(0, 8)}”. `);
     expect(shares).toContain(
       "The harness can read the file, and so can anything it runs, for as long as the harness's session lasts. " +

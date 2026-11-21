@@ -247,7 +247,7 @@ describe("a request for a file for a coding harness", () => {
     const found = row(fileRequest.id);
     expect(found).toHaveTextContent("Asks for a file for Claude Code in project Voice line · the release publishes with it");
     expect(found).toHaveTextContent(NOTE);
-    expect(found).toHaveTextContent("Coding harness");
+    expect(found).toHaveTextContent("Harness agent");
     expect(found).not.toHaveTextContent("Asks to find, use");
   });
 

@@ -7,7 +7,6 @@ import { loadConfig } from "../../config/config.js";
 import type { SessionParticipant } from "../../config/sessions/types.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { findChannelContactRef, touchContactLastSeen } from "../../flowdown/runtime/contacts.js";
-import type { HarnessSessionPrincipal } from "../../mcp-server/harness-session/credential.js";
 import {
   buildHarnessSessionRemoteAuthor,
   buildMcpHarnessRemoteAuthor,
@@ -239,7 +238,7 @@ export async function sendHarnessSessionReport(
      * Who speaks, from what authenticated the request (`mcp-server/session-actor.ts`): a harness session's own key,
      * or a seat key's speaker key (`mcp:seat:ak_...`), never the starter's. The starter is where it goes.
      */
-    speaker: Pick<HarnessSessionPrincipal, "starterSessionKey"> & { speakerKey: string };
+    speaker: { starterSessionKey: string; speakerKey: string };
     displayName: string;
     message: string;
     idempotencyKey: string;
