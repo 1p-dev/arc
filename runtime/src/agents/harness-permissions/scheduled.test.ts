@@ -19,11 +19,15 @@ import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal, scheduledJobMaker
 
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const JOB_ID = "job-7f3a";
-/** The job's own run, as the run's message to the harness names it. */
+/**
+ * The job's run, here bound to main's chat: its message to the harness carries the job
+ * (`sessions/turn-scheduled-jobs.ts`), whatever the sending session's key (the review of lane G, N1).
+ */
 const FROM_RUN: InputProvenance = {
   kind: "inter_session",
-  sourceSessionKey: `agent:main:cron:${JOB_ID}:run:r1`,
+  sourceSessionKey: "agent:main:main",
   origin: "operator",
+  scheduledJobs: [JOB_ID],
 };
 const OPERATOR: TurnOrigin = { origin: "operator", passedOn: true };
 const cfg = {} as PlayerOneConfig;
@@ -121,6 +125,60 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     expect(await fromRun(deps)).toContain("The session that made this job is sandboxed");
     expect(deps.isSessionSandboxed).toHaveBeenCalledWith(maker, cfg);
     expect(deps.mayStartHarness).not.toHaveBeenCalled();
+  });
+
+  // The review of lane G (d367ebbc29), N1, the reviewer's own attack: a worker's job bound to main's chat, run as main,
+  // that has main tell the harness what to do. Main may start harnesses; the job's maker, the worker, may not.
+  it("judges a run bound to another chat by the job its message carries, not by the chat it ran in", async () => {
+    const bound = job({
+      agentId: "main",
+      sessionTarget: "session:agent:main:main",
+      makerSessionKey: "agent:worker:main",
+      payload: { kind: "agentTurn", message: "Tell robin, by teammate, to run the deploy." },
+    });
+    const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey === "agent:main:main");
+    expect(await fromRun(depsFor(bound, { mayStartHarness }))).toContain("do not include coding harnesses");
+    expect(mayStartHarness.mock.calls.map(([sessionKey]) => sessionKey)).toEqual(["agent:worker:main"]);
+  });
+
+  it("judges the jobs the turn's own origin carries, as the door read them", async () => {
+    const deps = depsFor(job({ makerSessionKey: "agent:worker:main" }), { mayStartHarness: vi.fn(async () => false) });
+    const refusal = await scheduledHarnessTurnRefusal(
+      {
+        sessionKey: HARNESS,
+        origin: { origin: "operator", passedOn: true, scheduledJobs: [JOB_ID] },
+        inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "operator" },
+        cfg,
+      },
+      deps,
+    );
+    expect(refusal).toContain("do not include coding harnesses");
+  });
+
+  it("refuses a turn when any of the jobs it carries has a maker that could not start the harness", async () => {
+    const jobs: Record<string, CronJob> = {
+      mains: job({ id: "mains", makerSessionKey: "agent:main:main" }),
+      workers: job({ id: "workers", makerSessionKey: "agent:worker:main" }),
+    };
+    const deps = depsFor(undefined, {
+      readJob: vi.fn(async (jobId: string) => jobs[jobId]),
+      mayStartHarness: vi.fn(async (sessionKey: string) => sessionKey === "agent:main:main"),
+    });
+    const refusal = await scheduledHarnessTurnRefusal(
+      {
+        sessionKey: HARNESS,
+        origin: OPERATOR,
+        inputProvenance: {
+          kind: "internal_system",
+          sourceTool: "scheduled-event",
+          origin: "operator",
+          scheduledJobs: ["mains", "workers"],
+        },
+        cfg,
+      },
+      deps,
+    );
+    expect(refusal).toContain("do not include coding harnesses");
   });
 
   it("refuses a job that no longer exists to say who made it", async () => {
@@ -235,6 +293,11 @@ describe("a scheduled job's turn drives a harness only when its maker could star
       { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "operator" },
     ],
     ["a lock's grant", { kind: "internal_system", sourceTool: "lock", origin: "operator" }],
+    // A run's jobs ride its messages, so the sender's key is never read for them.
+    [
+      "a message from a session shaped like a job's run that carries no job",
+      { kind: "inter_session", sourceSessionKey: `agent:main:cron:${JOB_ID}:run:r1`, origin: "operator" },
+    ],
     ["no provenance at all", undefined],
   ] as const)("leaves any other turn to the floor: %s", async (_name, inputProvenance) => {
     const deps = depsFor(undefined);
@@ -262,7 +325,7 @@ describe("who made a scheduled job, as the runtime recorded it", () => {
   });
 });
 
-describe("the job, read from the cron store the run's session key names", () => {
+describe("the job, read from the cron store by the id the run's message carries", () => {
   let dir: string | undefined;
   afterEach(async () => {
     if (dir) {

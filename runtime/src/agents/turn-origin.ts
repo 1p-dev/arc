@@ -13,6 +13,7 @@ import {
   readSessionLastTurnOrigin,
   readSessionOrigin,
 } from "../sessions/session-origin.js";
+import { mergeScheduledJobs, scheduledJobOfEventContext, scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isDeliverableMessageChannel, normalizeMessageChannel } from "../utils/message-channel.js";
 import { readSessionLastTurn } from "./pi-embedded-runner/run/session-last-turn.js";
@@ -38,6 +39,8 @@ export type TurnOriginRun = {
   telephonyTurn?: boolean;
   messageChannel?: string;
   messageProvider?: string;
+  /** The scheduled job whose run this is, by id: set by the scheduler's run, never by a hook's (`cron/isolated-agent/run.ts`). */
+  scheduledJob?: string;
 };
 
 /** The channel is an external messaging channel: not the dashboard and not internal. */
@@ -113,7 +116,29 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
           lastTurnOrigin,
           entry,
         }).origin);
-  return { ...turn, ...(messageOrigin ? { messageOrigin } : {}) };
+  // The scheduled jobs it descends from: its own run's, a timer's whose callback it is, and those the message it takes
+  // was sent on behalf of (`sessions/turn-scheduled-jobs.ts`).
+  const scheduledJobs = mergeScheduledJobs(
+    run.scheduledJob ? [run.scheduledJob] : undefined,
+    provenance?.scheduledJobs,
+    timerJobsOf(run),
+  );
+  return { ...turn, ...scheduledJobsStamp(scheduledJobs), ...(messageOrigin ? { messageOrigin } : {}) };
+}
+
+/** The timers whose callbacks start this turn, by their ids (`cron/service/timer.ts` puts each in its entry's data). */
+function timerJobsOf(run: TurnOriginRun): string[] | undefined {
+  const ids: string[] = [];
+  for (const entry of [run.inputSystemEntry, ...(run.inputSystemEntries ?? [])]) {
+    if (typeof entry !== "object" || entry === null || (entry as { type?: unknown }).type !== "timer-callback") {
+      continue;
+    }
+    const timerId = (entry as { data?: { timerId?: unknown } }).data?.timerId;
+    if (typeof timerId === "string") {
+      ids.push(timerId);
+    }
+  }
+  return ids;
 }
 
 /** The provenance tool a heartbeat a scheduled job woke carries (`infra/sentry-runner.ts`). */
@@ -124,12 +149,21 @@ export const SCHEDULED_EVENT_SOURCE_TOOL = "scheduled-event";
  * runtime's own entry, marked as scheduled, carrying the most outside of the
  * events' origins, and none when any event has none (so it is outside).
  */
-export function scheduledEventProvenance(events: readonly { origin?: MessageOrigin }[]): InputProvenance {
+export function scheduledEventProvenance(
+  events: readonly { origin?: MessageOrigin; contextKey?: string }[],
+): InputProvenance {
   let origin: MessageOrigin | undefined = events[0]?.origin;
   for (const event of events) {
     origin = event.origin === undefined || origin === undefined ? undefined : moreOutsideOrigin(origin, event.origin);
   }
-  return { kind: "internal_system", sourceTool: SCHEDULED_EVENT_SOURCE_TOOL, ...(origin ? { origin } : {}) };
+  // The jobs whose events these are, so the turn they start carries them.
+  const jobs = events.flatMap((event) => scheduledJobOfEventContext(event.contextKey) ?? []);
+  return {
+    kind: "internal_system",
+    sourceTool: SCHEDULED_EVENT_SOURCE_TOOL,
+    ...(origin ? { origin } : {}),
+    ...scheduledJobsStamp(jobs),
+  };
 }
 
 /** A timer's callback, or a heartbeat a scheduled job woke: an entry an earlier turn scheduled to fire later. */
