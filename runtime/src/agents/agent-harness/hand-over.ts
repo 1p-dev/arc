@@ -33,7 +33,10 @@ import { LOCAL_MACHINE_NAME } from "../../machines/types.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
-import { buildPersistentInstructionsSection } from "../prompt-config/instruction-files.js";
+import {
+  buildPersistentInstructionsSection,
+  readPresentInstructionScopes,
+} from "../prompt-config/instruction-files.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
 import { harnessSessionBrief } from "./hand-over-session.js";
 import { HARNESS_HOME_ROLE_FILE } from "./home.js";
@@ -83,8 +86,9 @@ export async function buildHarnessHandOver(
   ]);
   return {
     cwd: target.cwd,
-    // Its home is open to it from a folder inside, so it can read and update its own files.
-    extraDirs: target.cwd === target.home ? [] : [target.home],
+    // Its home is open to it from a folder inside, so it can read and update its own files. On a paired
+    // computer its home here is not there, and the transport starts it in its home on that computer (lane B).
+    extraDirs: target.machine !== null || target.cwd === target.home ? [] : [target.home],
     systemPrompt: deps.hostRules(joinPromptFileBlocks([agentPart, ...(sessionPart ? [sessionPart] : [])])),
   };
 }
@@ -141,28 +145,53 @@ async function buildHarnessAgentBrief(
     target.cwd === target.home
       ? "This session starts there."
       : `This session starts in \`${target.cwd}\`, inside it, and your home is open to you as well.`;
+  const home =
+    target.machine === null
+      ? [
+          `Your home is \`${target.home}\`: every session of yours starts there, and it holds your own instructions below and the work you keep. ${where}`,
+          "Clone a repository or make a worktree inside your home to work on it.",
+        ]
+      : [
+          `You run on ${target.machine.name}, a computer paired with this installation through Sidekick. Every session of yours starts in your home on ${target.machine.name}, which holds the work you keep. The instructions below come from this installation and are not files on that computer.`,
+          `Clone a repository or make a worktree inside your home on ${target.machine.name} to work on it.`,
+        ];
   const [instructions, role] = await Promise.all([
-    buildPersistentInstructionsSection({ sessionKey, workspaceDir: target.home, includeAgentScope: true }),
-    readRole(target.home),
+    readInstructions(target, sessionKey),
+    readRole(target.home, { withPath: target.machine === null }),
   ]);
   const notes = deps.machineNotes(target.row.machine ?? LOCAL_MACHINE_NAME)?.trim();
   return joinPromptFileBlocks([
     [
       `# You are ${target.agentId}, an Arc agent running on ${harnessName}`,
       "",
-      `Your home is \`${target.home}\`: every session of yours starts there, and it holds your own instructions below and the work you keep. ${where}`,
-      "Clone a repository or make a worktree inside your home to work on it. When you move into a repository, read its own instruction files (such as AGENTS.md or CLAUDE.md) and follow them; Arc never writes those files for you.",
+      ...home,
+      "When you move into a repository, read its own instruction files (such as AGENTS.md or CLAUDE.md) and follow them; Arc never writes those files for you.",
       "What your starter or the person writes to you comes after these instructions, and where the two differ, theirs wins.",
       "Before each new step, search with `context_search` on the Player One MCP: it finds what this installation knows.",
     ].join("\n"),
-    instructions.text,
+    instructions,
     ...(role ? [role] : []),
     ...(notes ? [`## This machine\n\n${notes}`] : []),
   ]);
 }
 
-/** ROLE.md as the prompt carries it, or nothing when it is missing or empty. */
-async function readRole(home: string): Promise<string | undefined> {
+/**
+ * The site, project and agent instruction files. On a paired computer their
+ * text alone, as a surface without this installation's files has it: their
+ * paths are not on that computer, so a harness there can neither read nor
+ * write them (lane B).
+ */
+async function readInstructions(target: HarnessAgentTarget, sessionKey: string): Promise<string> {
+  const scope = { sessionKey, workspaceDir: target.home, includeAgentScope: true };
+  if (target.machine === null) {
+    return (await buildPersistentInstructionsSection(scope)).text;
+  }
+  const present = await readPresentInstructionScopes(scope);
+  return joinPromptFileBlocks(present.map((file) => `## ${file.heading}\n\n${file.content}`));
+}
+
+/** ROLE.md as the prompt carries it, or nothing when it is missing or empty; its path only where the harness can reach it. */
+async function readRole(home: string, options: { withPath: boolean }): Promise<string | undefined> {
   const filePath = path.join(home, HARNESS_HOME_ROLE_FILE);
   let raw: string;
   try {
@@ -174,5 +203,6 @@ async function readRole(home: string): Promise<string | undefined> {
     return undefined;
   }
   const { content } = fitInstructionToPrompt(HARNESS_HOME_ROLE_FILE, raw);
-  return `## ${HARNESS_HOME_ROLE_FILE} — Your role\n\nFile: \`${filePath}\`\n\n${content}`;
+  const where = options.withPath ? `File: \`${filePath}\`\n\n` : "";
+  return `## ${HARNESS_HOME_ROLE_FILE} — Your role\n\n${where}${content}`;
 }

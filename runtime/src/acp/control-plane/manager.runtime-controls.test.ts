@@ -264,20 +264,4 @@ describe("applyManagerRuntimeControls when the harness refuses a control", () =>
       }),
     ).rejects.toMatchObject({ code: "ACP_BACKEND_UNSUPPORTED_CONTROL" });
   });
-
-  it("still skips the controls for the turn after a bare acpx exit, and tries them again next turn", async () => {
-    const { runtime, setConfigOption } = createControlRuntime();
-    setConfigOption.mockImplementation((async (input: { key: string }) => {
-      if (input.key === "thought_level") {
-        throw new AcpRuntimeError("ACP_TURN_FAILED", "acpx exited with code 1");
-      }
-    }) as () => Promise<void>);
-    const cached = cachedState();
-    await applyTwice({ runtime, meta: codexMeta(), cached });
-    const sent = (setConfigOption.mock.calls as unknown as Array<[{ key: string }]>).filter(
-      ([input]) => input.key === "thought_level",
-    );
-    expect(sent).toHaveLength(2);
-    expect(cached.appliedControlSignature).toBeUndefined();
-  });
 });

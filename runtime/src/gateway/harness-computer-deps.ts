@@ -1,0 +1,30 @@
+/**
+ * How Arc's ACP client reaches a harness agent's paired computer (`acp/harness-client/computer-session.ts`), from the
+ * gateway's node registry: the Sidekick transport in process, with the node command policy (lane E's
+ * `sidekickTransportDeps`), what the registry knows of the computer now, and the public address its harness calls its
+ * models at.
+ */
+
+import type { HarnessComputerDeps } from "../acp/harness-client/computer-session.js";
+import { publicHarnessEndpoints } from "../acp/harness-client/session-facts.js";
+import { SidekickTransport } from "../acp/harness-client/transport-sidekick.js";
+import type { NodeRegistry } from "./node-registry.js";
+import { sidekickTransportDeps } from "./sidekick-transport-deps.js";
+
+export function harnessComputerDeps(registry: Pick<NodeRegistry, "invoke" | "get">): HarnessComputerDeps {
+  const transportDeps = sidekickTransportDeps(registry);
+  return {
+    transport: (nodeId) => new SidekickTransport(nodeId, transportDeps),
+    facts: (nodeId) => {
+      const node = registry.get(nodeId);
+      return node
+        ? {
+            connected: true,
+            ...(node.platform ? { platform: node.platform } : {}),
+            ...((node.label ?? node.displayName) ? { displayName: node.label ?? node.displayName } : {}),
+          }
+        : { connected: false };
+    },
+    publicEndpoints: () => publicHarnessEndpoints(),
+  };
+}

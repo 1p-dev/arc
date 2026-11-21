@@ -22,17 +22,17 @@
  * and the processes that carry its tag. Never a sibling's.
  */
 
-import { createHash } from "node:crypto";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
-import type { AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
+import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
+import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
-import { type AcpStdioMcpServer, deliverHarnessSession, harnessNeedsOwnProcess } from "./delivery.js";
-import { harnessAdapterLaunch } from "./launch.js";
-import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, readHarnessSessionFacts } from "./session-facts.js";
+import { type AcpStdioMcpServer, harnessNeedsOwnProcess } from "./delivery.js";
+import { HARNESS_SESSION_TAG_ENV, harnessSessionTag } from "./session-facts.js";
+import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
 import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnswer } from "./session-state.js";
-import type { AcpLaunch } from "./transport.js";
+import type { AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
 import { describeHarnessFailure } from "./turn-failure.js";
 
 const log = createSubsystemLogger("harness-client");
@@ -48,11 +48,18 @@ export type HarnessSessionPlan = {
   readOnly: boolean;
   /** The MCP servers the session's agent selected (lane D), sent again at every reopen. */
   mcpServers: readonly AcpRuntimeMcpServer[];
+  /** The paired computer it runs on (`computer-session.ts`); absent on this instance. `cwd` is unused then. */
+  computer?: AcpRuntimeComputer;
 };
 
 export type LiveSessionDeps = {
   /** A connection: the shared one for `poolKey` (opened when there is none), or, without a key, one of its own. */
-  connect(params: { definition: HarnessDefinition; poolKey?: string; launch: AcpLaunch }): Promise<HarnessConnection>;
+  connect(params: {
+    definition: HarnessDefinition;
+    poolKey?: string;
+    launch: AcpLaunch;
+    transport?: AcpTransport;
+  }): Promise<HarnessConnection>;
   /** The session left the connection (closed, or moved to another). */
   release(connection: HarnessConnection, poolKey: string | undefined): void;
   /** Arc's own MCP for the session, when it has a credential (`mcp-credential-socket.ts`). */
@@ -60,6 +67,8 @@ export type LiveSessionDeps = {
   prepareOwnLogin(definition: HarnessDefinition): Promise<void>;
   /** Where a shared adapter process runs; a session's own runs in the session's folder. */
   sharedProcessCwd(): string;
+  /** How a paired computer is reached; none where the gateway reaches none (a test, a minimal gateway). */
+  computer?: HarnessComputerDeps;
 };
 
 /** A turn's sink: what the session hears while a turn runs. */
@@ -72,10 +81,6 @@ type Opened = {
   unlisten: () => void;
 };
 
-function hash(value: unknown): string {
-  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
-}
-
 export class HarnessLiveSession {
   private opened: Opened | undefined;
   private state: HarnessSessionState = { configOptions: [] };
@@ -85,13 +90,29 @@ export class HarnessLiveSession {
   private prompted = false;
   /** The mode and options set on it, set again after any reopen. */
   private readonly applied = { mode: undefined as string | undefined, options: new Map<string, string>() };
+  /** What a session on a paired computer needs beyond one here. */
+  private readonly computerSide: HarnessComputerSide | undefined;
+  /** A connection opened for a key written before the session opened, which its open then takes. */
+  private pending: { connection: HarnessConnection; poolKey: string | undefined } | undefined;
+  /** The key files a turn was last told of, for a harness on a computer that cannot take them in its environment. */
+  private toldKeyFiles = "";
 
   private constructor(
     readonly plan: HarnessSessionPlan,
     private readonly deps: LiveSessionDeps,
     /** The adapter's ACP session id; empty until it opened. */
     private sessionId: string,
-  ) {}
+  ) {
+    if (plan.computer) {
+      if (!deps.computer) {
+        throw new AcpRuntimeError(
+          "ACP_SESSION_INIT_FAILED",
+          `This gateway reaches no paired computer, so ${plan.definition.displayName} cannot start on ${plan.computer.name}.`,
+        );
+      }
+      this.computerSide = new HarnessComputerSide(plan.computer, plan, deps.computer, () => this.openForKeys());
+    }
+  }
 
   /**
    * The session: the stored one opened again at once when `resumeSessionId` is given (a failure throws, for the
@@ -122,6 +143,11 @@ export class HarnessLiveSession {
 
   get acpSessionId(): string {
     return this.sessionId;
+  }
+
+  /** Where it works: its folder here, or the agent's folder on its computer once it has opened there. */
+  get workingFolder(): string {
+    return this.computerSide ? (this.computerSide.folder ?? "") : this.plan.cwd;
   }
 
   get connection(): HarnessConnection | undefined {
@@ -218,6 +244,15 @@ export class HarnessLiveSession {
 
   /** Closes the session for good: its ACP session, and its own adapter process when it has one. */
   async close(): Promise<void> {
+    await this.computerSide?.release("closed");
+    const pending = this.pending;
+    this.pending = undefined;
+    if (pending) {
+      this.deps.release(pending.connection, pending.poolKey);
+      if (!pending.poolKey) {
+        await pending.connection.stop().catch(() => {});
+      }
+    }
     const opened = this.opened;
     if (!opened) {
       return;
@@ -251,7 +286,63 @@ export class HarnessLiveSession {
     if (this.opened === opened) {
       this.opened = undefined;
     }
+    this.computerSide?.detach();
     this.deps.release(opened.connection, opened.poolKey);
+  }
+
+  /**
+   * The key verbs of the stream the session runs on, for a key the manager writes before the session has opened (a
+   * turn's keys come before its prompt): its connection is opened now and kept for the open, so the session opens
+   * once, with the key's path in its environment.
+   */
+  private async openForKeys(): Promise<AcpChannelKeyFiles | null> {
+    const live = this.opened?.connection ?? this.pending?.connection;
+    if (live?.alive) {
+      return live.keyFiles ?? null;
+    }
+    const prepared = await this.prepare();
+    const connection = await this.connectFor(prepared);
+    this.pending = { connection, poolKey: prepared.poolKey };
+    this.computerSide?.attach(connection);
+    return connection.keyFiles ?? null;
+  }
+
+  /** The connection a session opens on: one opened for its keys a moment ago, or a new one. */
+  private async connectFor(prepared: { poolKey: string | undefined; launch: AcpLaunch }): Promise<HarnessConnection> {
+    const pending = this.pending;
+    this.pending = undefined;
+    if (pending?.connection.alive && pending.poolKey === prepared.poolKey) {
+      return pending.connection;
+    }
+    if (pending) {
+      this.deps.release(pending.connection, pending.poolKey);
+    }
+    return await this.deps.connect({
+      definition: this.plan.definition,
+      poolKey: prepared.poolKey,
+      launch: prepared.launch,
+      ...(this.computerSide ? { transport: this.computerSide.transport } : {}),
+    });
+  }
+
+  /**
+   * A line for the head of the next prompt, for a harness on a paired computer whose process has its own environment
+   * (it cannot take a key file's path after it started): the key files it has there now, when they changed.
+   */
+  takeKeyFileNotice(): string | undefined {
+    if (!this.computerSide || !harnessNeedsOwnProcess(this.plan.definition)) {
+      return undefined;
+    }
+    const files = Object.entries(this.computerSide.keyFileEnvironment()).toSorted(([a], [b]) => a.localeCompare(b));
+    const told = JSON.stringify(files);
+    if (told === this.toldKeyFiles) {
+      return undefined;
+    }
+    this.toldKeyFiles = told;
+    if (files.length === 0) {
+      return undefined;
+    }
+    return `Arc: your key files on this computer: ${files.map(([name, file]) => `${name} is ${file}`).join("; ")}. Read a key from its file; never print it.`;
   }
 
   private async reopen(why: string): Promise<void> {
@@ -287,60 +378,8 @@ export class HarnessLiveSession {
   }
 
   /** The session's launch, pool key and `session/new` fields as its facts read now. */
-  private async prepare(): Promise<{
-    launch: AcpLaunch;
-    poolKey: string | undefined;
-    deliverFor: (support: { additionalDirectories: boolean; systemPrompt: boolean }) => Record<string, unknown>;
-    readOnlyMode?: string;
-    install?: () => Promise<void>;
-    routed: boolean;
-    signature: string;
-  }> {
-    const { plan } = this;
-    const read = readHarnessSessionFacts({
-      sessionKey: plan.sessionKey,
-      definition: plan.definition,
-      cwd: plan.cwd,
-      additionalDirectories: plan.additionalDirectories,
-      ...(plan.systemPrompt ? { systemPrompt: plan.systemPrompt } : {}),
-      readOnly: plan.readOnly,
-      mcpServers: [...(await this.deps.arcMcpServers(plan)), ...plan.mcpServers],
-    });
-    const deliver = (support: { additionalDirectories: boolean; systemPrompt: boolean }) => {
-      const result = deliverHarnessSession({ definition: plan.definition, facts: read.facts, support });
-      if (!result.ok) {
-        throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", result.error);
-      }
-      return result.delivery;
-    };
-    // The process's own variables do not depend on what the adapter supports.
-    const first = deliver({ additionalDirectories: false, systemPrompt: false });
-    const ownProcess = harnessNeedsOwnProcess(plan.definition);
-    const homeEnv = plan.definition.settings.homeEnv;
-    const poolKey = ownProcess
-      ? undefined
-      : [
-          plan.definition.id,
-          read.routed ? "endpoint" : "own",
-          (homeEnv && read.facts.env[homeEnv]) || "default",
-          "local",
-          "instance",
-        ].join("|");
-    const launch = harnessAdapterLaunch({
-      definition: plan.definition,
-      cwd: ownProcess ? plan.cwd : this.deps.sharedProcessCwd(),
-      ...(ownProcess ? { sessionEnv: first.processEnv } : {}),
-    });
-    return {
-      launch,
-      poolKey,
-      deliverFor: (support) => deliver(support).params,
-      ...(first.readOnlyMode ? { readOnlyMode: first.readOnlyMode } : {}),
-      ...(read.installEndpointSettings ? { install: read.installEndpointSettings } : {}),
-      routed: read.routed,
-      // The whole of what it would open with, secrets included, as a hash only: never logged, never kept as text.
-      signature: hash({ launch: ownProcess ? launch : undefined, poolKey, params: first.params }),
-    };
+  private async prepare(): Promise<PreparedHarnessOpen> {
+    return await prepareHarnessOpen({ plan: this.plan, deps: this.deps, computerSide: this.computerSide });
   }
 
   private async openOnConnection(params: { resume: boolean; freshOnFailure: boolean }): Promise<void> {
@@ -350,7 +389,8 @@ export class HarnessLiveSession {
       await this.deps.prepareOwnLogin(definition);
     }
     await prepared.install?.();
-    const connection = await this.deps.connect({ definition, poolKey: prepared.poolKey, launch: prepared.launch });
+    const connection = await this.connectFor(prepared);
+    this.computerSide?.attach(connection);
     const sessionParams = prepared.deliverFor({
       additionalDirectories: connection.hasSessionCapability("additionalDirectories"),
       systemPrompt: connection.hasSessionCapability("systemPrompt"),
@@ -373,6 +413,7 @@ export class HarnessLiveSession {
       }
     } catch (error) {
       unlisten();
+      this.computerSide?.detach();
       this.deps.release(connection, prepared.poolKey);
       if (!prepared.poolKey) {
         await connection.stop().catch(() => {});
@@ -396,7 +437,11 @@ export class HarnessLiveSession {
     this.state = sessionStateFromAnswer(answer);
     this.lostReason = undefined;
     this.opened = { connection, poolKey: prepared.poolKey, signature: prepared.signature, unlisten };
-    await this.applyModes({ fresh: !params.resume, readOnlyMode: prepared.readOnlyMode });
+    await this.applyModes({
+      fresh: !params.resume,
+      readOnlyMode: prepared.readOnlyMode,
+      ...(prepared.reachMode ? { reachMode: prepared.reachMode } : {}),
+    });
   }
 
   private listener(): SessionListener {
@@ -408,6 +453,7 @@ export class HarnessLiveSession {
       },
       lost: (reason) => {
         this.lostReason = reason;
+        this.computerSide?.detach();
         this.sink?.lost(reason);
       },
     };
@@ -417,12 +463,15 @@ export class HarnessLiveSession {
    * The modes and options it runs under: read-only's mode, which must hold; the definition's default on a new session
    * when nothing else names one; and, after a reopen, whatever was set on it before.
    */
-  private async applyModes(params: { fresh: boolean; readOnlyMode?: string }): Promise<void> {
+  private async applyModes(params: { fresh: boolean; readOnlyMode?: string; reachMode?: string }): Promise<void> {
     const { definition } = this.plan;
     if (params.readOnlyMode) {
       await this.request("session/set_mode", { modeId: params.readOnlyMode });
     } else if (this.applied.mode) {
       await this.request("session/set_mode", { modeId: this.applied.mode });
+    } else if (params.reachMode) {
+      // A computer's `computer` reach: Claude Code asks for nothing (`bypassPermissions`), as the operator chose.
+      await this.request("session/set_mode", { modeId: params.reachMode });
     } else if (params.fresh && definition.acp.defaultMode) {
       await this.request("session/set_mode", { modeId: definition.acp.defaultMode }).catch((error: unknown) => {
         log.warn(

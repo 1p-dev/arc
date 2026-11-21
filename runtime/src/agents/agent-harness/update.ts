@@ -7,13 +7,13 @@
  * models it may use, and its MCP servers. The harness itself stays as it was
  * made: it is part of who the agent is, and its chats are accepted on its
  * row's harness (round contract 3), so to use another harness the operator
- * makes a new agent (the orchestrator, 21 Nov). The machine cannot be set yet,
- * since a harness agent on another machine cannot be started.
+ * makes a new agent (the orchestrator, 21 Nov). The machine is the operator's:
+ * this installation, or a computer paired through Sidekick.
  *
  * WHO MAY: the operator, as on creation; an agent through the gates a
  * creation has (`harnessCreatorRefusal`), and never to widen what the operator
- * set: no `computer` reach, no turning read-only off, and no MCP server that
- * needs a secret, which is the operator's yes (decision 13). A field it does
+ * set: no `computer` reach, no turning read-only off, no other machine, and
+ * no MCP server that needs a secret, which is the operator's yes (decision 13). A field it does
  * not name keeps its value, whatever it is. The servers are checked and
  * written through the one registry's selection (`agents/harness-mcp-selection.ts`,
  * lane D), as every choice of them is.
@@ -66,6 +66,7 @@ export function planHarnessUpdate(
     editor: HarnessCreator;
     mcpServers: ConfigMcpServers;
     readOnlySupported?: Parameters<typeof parseHarnessBlock>[1]["readOnlySupported"];
+    readMachine?: Parameters<typeof parseHarnessBlock>[1]["readMachine"];
   },
 ): { ok: true; row: AgentHarnessRow; changed: string[] } | HarnessCreationRefusal {
   if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
@@ -91,6 +92,7 @@ export function planHarnessUpdate(
       mcpServers: ctx.mcpServers,
       current: before,
       ...(ctx.readOnlySupported ? { readOnlySupported: ctx.readOnlySupported } : {}),
+      ...(ctx.readMachine ? { readMachine: ctx.readMachine } : {}),
     },
   );
   if (!parsed.ok) {
@@ -142,6 +144,7 @@ export async function updateHarnessAgent(
   const plan = planHarnessUpdate(current, params.patch, {
     editor: params.editor,
     mcpServers: normalizeConfiguredMcpServers(cfg.mcp?.servers),
+    readMachine: deps.readMachine,
   });
   if (!plan.ok) {
     return plan;

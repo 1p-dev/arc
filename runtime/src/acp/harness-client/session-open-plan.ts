@@ -1,0 +1,120 @@
+/**
+ * What a harness session opens with, as its facts read now (`HarnessLiveSession`): the adapter's launch, the pool key
+ * of a shared adapter, the `session/new` fields for what the adapter supports, the modes it is put in, and a hash of
+ * the whole, which tells the session when its facts changed since it opened. For a session on a paired computer it
+ * also holds what that computer cannot do (`computer-session.ts`).
+ */
+
+import { createHash } from "node:crypto";
+import { AcpRuntimeError } from "../runtime/errors.js";
+import type { ComputerPlace, HarnessComputerSide } from "./computer-session.js";
+import { deliverHarnessSession, harnessNeedsOwnProcess } from "./delivery.js";
+import { harnessAdapterLaunch } from "./launch.js";
+import type { HarnessSessionPlan, LiveSessionDeps } from "./live-session.js";
+import { readHarnessSessionFacts } from "./session-facts.js";
+import type { AcpLaunch } from "./transport.js";
+
+function hash(value: unknown): string {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+
+export type PreparedHarnessOpen = {
+  launch: AcpLaunch;
+  poolKey: string | undefined;
+  deliverFor: (support: { additionalDirectories: boolean; systemPrompt: boolean }) => Record<string, unknown>;
+  readOnlyMode?: string;
+  reachMode?: string;
+  install?: () => Promise<void>;
+  routed: boolean;
+  signature: string;
+};
+
+export async function prepareHarnessOpen(params: {
+  plan: HarnessSessionPlan;
+  deps: LiveSessionDeps;
+  computerSide: HarnessComputerSide | undefined;
+}): Promise<PreparedHarnessOpen> {
+  const { plan, deps, computerSide } = params;
+  const place: ComputerPlace | undefined = await computerSide?.place();
+  const ownProcess = harnessNeedsOwnProcess(plan.definition);
+  const read = readHarnessSessionFacts({
+    sessionKey: plan.sessionKey,
+    definition: plan.definition,
+    cwd: place?.cwd ?? plan.cwd,
+    // On a computer the folder is the agent's own there, and nothing of this installation's is open to it.
+    additionalDirectories: place ? [] : plan.additionalDirectories,
+    ...(plan.systemPrompt ? { systemPrompt: plan.systemPrompt } : {}),
+    readOnly: plan.readOnly,
+    mcpServers: [...(computerSide ? computerSide.mcpServers() : await deps.arcMcpServers(plan)), ...plan.mcpServers],
+    ...(computerSide
+      ? {
+          remote: {
+            endpoints: deps.computer?.publicEndpoints(),
+            // A process of its own took its environment when it started: its key files are told in words.
+            keyFiles: ownProcess ? {} : computerSide.keyFileEnvironment(),
+          },
+        }
+      : {}),
+  });
+  if (computerSide) {
+    refuseOnComputer(plan, deps, read);
+  }
+  const facts = place ? { ...read.facts, reach: place.reach } : read.facts;
+  const deliver = (support: { additionalDirectories: boolean; systemPrompt: boolean }) => {
+    const result = deliverHarnessSession({ definition: plan.definition, facts, support });
+    if (!result.ok) {
+      throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", result.error);
+    }
+    return result.delivery;
+  };
+  // The process's own variables do not depend on what the adapter supports.
+  const first = deliver({ additionalDirectories: false, systemPrompt: false });
+  const homeEnv = plan.definition.settings.homeEnv;
+  const poolKey = ownProcess
+    ? undefined
+    : [
+        plan.definition.id,
+        read.routed ? "endpoint" : "own",
+        (homeEnv && read.facts.env[homeEnv]) || "default",
+        computerSide && place ? computerSide.poolKeyPart(place.reach) : "local|instance",
+      ].join("|");
+  const launch = harnessAdapterLaunch({
+    definition: plan.definition,
+    cwd: place ? (ownProcess ? place.cwd : place.processCwd) : ownProcess ? plan.cwd : deps.sharedProcessCwd(),
+    ...(ownProcess ? { sessionEnv: first.processEnv } : {}),
+    ...(place ? { onComputer: true } : {}),
+  });
+  return {
+    launch,
+    poolKey,
+    deliverFor: (support) => deliver(support).params,
+    ...(first.readOnlyMode ? { readOnlyMode: first.readOnlyMode } : {}),
+    ...(first.reachMode ? { reachMode: first.reachMode } : {}),
+    ...(read.installEndpointSettings ? { install: read.installEndpointSettings } : {}),
+    routed: read.routed,
+    // The whole of what it would open with, secrets included, as a hash only: never logged, never kept as text.
+    signature: hash({ launch: ownProcess ? launch : undefined, poolKey, params: first.params }),
+  };
+}
+
+/** What a session on a paired computer cannot do there, refused before anything starts. */
+function refuseOnComputer(
+  plan: HarnessSessionPlan,
+  deps: LiveSessionDeps,
+  read: ReturnType<typeof readHarnessSessionFacts>,
+): void {
+  const { definition } = plan;
+  const where = plan.computer?.name ?? "that computer";
+  if (read.installEndpointSettings) {
+    throw new AcpRuntimeError(
+      "ACP_SESSION_INIT_FAILED",
+      `${definition.displayName} reads Arc's endpoint from a settings home Arc writes on this installation, which it cannot write on ${where}, so it was not started there. Run it on this installation, or with its own sign-in there.`,
+    );
+  }
+  if (read.routed && !deps.computer?.publicEndpoints()) {
+    throw new AcpRuntimeError(
+      "ACP_SESSION_INIT_FAILED",
+      `${definition.displayName} on ${where} calls its models at this installation's public address, and this installation has none set, so it was not started there.`,
+    );
+  }
+}

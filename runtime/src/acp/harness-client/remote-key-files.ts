@@ -1,0 +1,85 @@
+/**
+ * A harness session's key files on the paired computer it runs on (plan `harness-agents`, decision 14; lane D's
+ * `registerHarnessKeyFileSink`, lane E's stream `putKey` and `removeKey`).
+ *
+ * The sink is registered when the session is ensured, before anything opens, so the Vault never writes a key of a
+ * session on a computer as a file on this installation. It forwards to the stream the session's adapter runs on,
+ * opening the session first when it has none yet, and keeps each key's path there, which is the environment the
+ * session's next start or resume names (`session-facts.ts`): the Vault's own registry holds only this installation's
+ * files.
+ *
+ * Names on the computer are lowercase, as a stream takes them, and carry the session's tag, since a shared adapter's
+ * stream holds every one of its sessions' keys in one folder: two sessions' `P1_KEY_FILE_GH` must not be one file.
+ * Every harness of that account can read them all, as on this installation (plan "Known limits").
+ */
+
+import { registerHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
+import type { AcpChannelKeyFiles } from "./transport.js";
+
+/** At most 64 characters, as a stream's key name is. */
+function remoteKeyName(tag: string, env: string): string {
+  return `${tag.slice(0, 12)}.${env.toLowerCase().replace(/[^a-z0-9_-]/gu, "_")}`.slice(0, 64);
+}
+
+export type RemoteKeyFileSink = {
+  /** The variable each key file is named by, and its path on the computer. */
+  environment(): Record<string, string>;
+  /** The stream to write through now: the session's adapter's (`null` once it has gone). */
+  use(keyFiles: AcpChannelKeyFiles | null): void;
+  /** Lets the sink go: the session closed. */
+  release(): void;
+};
+
+/**
+ * Registers the session's sink. `open` opens the session when a key is written before it has (the manager writes a
+ * turn's keys before the turn opens it), and answers the stream it opened on.
+ */
+export function registerRemoteKeyFileSink(params: {
+  sessionKey: string;
+  recipient: string;
+  tag: string;
+  open: () => Promise<AcpChannelKeyFiles | null>;
+}): RemoteKeyFileSink {
+  let current: AcpChannelKeyFiles | null = null;
+  /** The last stream it wrote through, so a stream that replaced it, after a gap or not, is told apart. */
+  let last: AcpChannelKeyFiles | null = null;
+  const paths = new Map<string, string>();
+  const channel = async (): Promise<AcpChannelKeyFiles> => {
+    const keyFiles = current ?? (await params.open());
+    if (!keyFiles) {
+      throw new Error("the computer this session runs on takes no key files");
+    }
+    return keyFiles;
+  };
+  const sink = {
+    putKey: async (name: string, data: Uint8Array): Promise<string> => {
+      const path = await (await channel()).putKey(remoteKeyName(params.tag, name), data);
+      paths.set(name, path);
+      return path;
+    },
+    removeKey: async (name: string): Promise<boolean> => {
+      paths.delete(name);
+      return current ? await current.removeKey(remoteKeyName(params.tag, name)) : false;
+    },
+  };
+  let unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });
+  return {
+    environment: () => Object.fromEntries(paths),
+    use: (keyFiles) => {
+      if (keyFiles && last && keyFiles !== last) {
+        // A new stream holds none of the old one's files: registering again tells the Vault, which writes them anew.
+        paths.clear();
+        unregister();
+        unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });
+      }
+      current = keyFiles;
+      last = keyFiles ?? last;
+    },
+    release: () => {
+      paths.clear();
+      current = null;
+      last = null;
+      unregister();
+    },
+  };
+}

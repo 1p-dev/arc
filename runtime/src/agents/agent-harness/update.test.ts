@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { MachineRecord } from "../../machines/types.js";
 import type { HarnessCreator } from "./creation.js";
 import { defaultAgentHarnessRow, type AgentHarnessRow } from "./store.js";
 import { type HarnessUpdateDeps, mcpServerNeedsSecret, planHarnessUpdate, updateHarnessAgent } from "./update.js";
@@ -8,7 +9,7 @@ import { type HarnessUpdateDeps, mcpServerNeedsSecret, planHarnessUpdate, update
  * Changing a harness agent's settings (round brief, milestone 4): the operator
  * changes them on the page; an agent through the gates a creation has, and
  * never to widen what the operator set. The harness stays the one the agent
- * was made on, and its machine cannot be set yet.
+ * was made on, and the computer it runs on is the operator's to set.
  */
 
 const OPERATOR: HarnessCreator = { kind: "operator" };
@@ -17,6 +18,17 @@ const SERVERS = {
   docs: { url: "https://docs.example.com/mcp" },
   github: { command: "gh-mcp", env: { GITHUB_TOKEN: "vault:{item-1}" } },
   linear: { url: "https://mcp.linear.example/sse", headers: { Authorization: "Bearer vault:{item-2}" } },
+};
+const MACHINES: Record<string, MachineRecord> = {
+  "runner-host": { name: "runner-host", kind: "sidekick", nodeId: "node-7", setup: [], notes: "" },
+  "lab-mac": { name: "lab-mac", kind: "sidekick", nodeId: "node-8", setup: [], notes: "" },
+  "web-01": {
+    name: "web-01",
+    kind: "ssh",
+    address: { host: "web-01.example.com", port: 22, user: "deploy", keyRef: "vault:{item-3}" },
+    setup: [],
+    notes: "",
+  },
 };
 
 function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessUpdateDeps> = {}) {
@@ -28,6 +40,7 @@ function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessU
     mayStartHarness: async () => true,
     isSessionSandboxed: () => false,
     config: () => cfg,
+    readMachine: (name) => MACHINES[name],
     getHarness: (agentId) => rows[agentId],
     setHarness: async (row) => {
       writes.push(row);
@@ -78,18 +91,22 @@ describe("the operator changing a harness agent's settings", () => {
     expect(cleared.result).toMatchObject({ ok: true, changed: ["model"], harness: { model: null } });
   });
 
-  it("keeps the harness the agent was made on, and sets no machine yet", async () => {
+  it("keeps the harness the agent was made on", async () => {
     expect((await change({ name: "codex" })).result).toMatchObject({
       ok: false,
       error: "harness_fixed",
       message: expect.stringContaining("To use another harness, make a new agent."),
     });
     expect((await change({ name: "claude", account: "own" })).result).toMatchObject({ ok: true });
-    expect((await change({ machine: "runner-host" })).result).toMatchObject({
-      ok: false,
-      error: "harness_machine_later",
-      message: expect.stringContaining("operator's to set"),
-    });
+  });
+
+  it("moves it to a computer paired through Sidekick and back to this installation", async () => {
+    const moved = await change({ machine: "runner-host" });
+    expect(moved.result).toMatchObject({ ok: true, changed: ["machine"], harness: { machine: "runner-host" } });
+    const back = await change({ machine: null }, OPERATOR, robin({ machine: "runner-host" }));
+    expect(back.result).toMatchObject({ ok: true, changed: ["machine"], harness: { machine: null } });
+    expect((await change({ machine: "web-01" })).result).toMatchObject({ ok: false, error: "harness_machine_kind" });
+    expect((await change({ machine: "gone-box" })).result).toMatchObject({ ok: false, error: "unknown_machine" });
   });
 
   it("refuses read-only where the harness has no such setting", () => {
@@ -198,10 +215,21 @@ describe("an agent changing a harness agent's settings", () => {
     });
   });
 
-  it("cannot set a machine, and is told who can", async () => {
-    expect((await change({ machine: "runner-host" }, AGENT)).result).toMatchObject({
-      error: "harness_machine_later",
-      message: expect.stringContaining("operator's to set"),
+  it("cannot choose the computer, nor move it off the operator's, and is told who can", async () => {
+    const refused = {
+      ok: false,
+      error: "harness_machine_operator",
+      message: expect.stringContaining("Only the operator"),
+    };
+    expect((await change({ machine: "runner-host" }, AGENT)).result).toMatchObject(refused);
+    const onBox = () => robin({ machine: "runner-host" });
+    expect((await change({ machine: "lab-mac" }, AGENT, onBox())).result).toMatchObject(refused);
+    expect((await change({ machine: null }, AGENT, onBox())).result).toMatchObject(refused);
+    expect((await change({ machine: "local" }, AGENT, onBox())).result).toMatchObject(refused);
+    // The computer the operator chose stays when the agent changes something else.
+    expect((await change({ model: "anthropic/claude-sonnet-5" }, AGENT, onBox())).result).toMatchObject({
+      ok: true,
+      harness: { machine: "runner-host" },
     });
   });
 });

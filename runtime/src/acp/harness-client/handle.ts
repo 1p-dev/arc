@@ -8,7 +8,7 @@
  * session afresh.
  */
 
-import type { AcpRuntimeSessionMode } from "../runtime/types.js";
+import type { AcpRuntimeComputer, AcpRuntimeSessionMode } from "../runtime/types.js";
 
 export const ARC_RUNTIME_HANDLE_PREFIX = "arc:v1:";
 /** The prefix of handles the acpx backend wrote; read, never written. */
@@ -25,7 +25,20 @@ export type HarnessHandleState = {
   backendSessionId?: string;
   /** The harness's own session id, where the adapter states one apart from the ACP id. */
   agentSessionId?: string;
+  /** The paired computer it runs on; its `cwd` is then the agent's folder there, or empty before it first opened. */
+  computer?: AcpRuntimeComputer;
 };
+
+function computerField(value: unknown): AcpRuntimeComputer | undefined {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return undefined;
+  }
+  const record = value as Record<string, unknown>;
+  const name = stringField(record, "name");
+  const nodeId = stringField(record, "nodeId");
+  const reach = record.reach;
+  return name && nodeId && (reach === "folder" || reach === "computer") ? { name, nodeId, reach } : undefined;
+}
 
 export function encodeHarnessHandle(state: HarnessHandleState): string {
   return `${ARC_RUNTIME_HANDLE_PREFIX}${Buffer.from(JSON.stringify(state), "utf8").toString("base64url")}`;
@@ -55,9 +68,10 @@ export function decodeHarnessHandle(runtimeSessionName: string): HarnessHandleSt
   const record = parsed as Record<string, unknown>;
   const name = stringField(record, "name");
   const agent = stringField(record, "agent");
-  const cwd = stringField(record, "cwd");
+  const cwd = stringField(record, "cwd") ?? "";
   const mode = record.mode;
-  if (!name || !agent || !cwd || (mode !== "persistent" && mode !== "oneshot")) {
+  const computer = computerField(record.computer);
+  if (!name || !agent || (!cwd && !computer) || (mode !== "persistent" && mode !== "oneshot")) {
     return undefined;
   }
   const backendSessionId = stringField(record, "backendSessionId");
@@ -69,5 +83,6 @@ export function decodeHarnessHandle(runtimeSessionName: string): HarnessHandleSt
     mode,
     ...(backendSessionId ? { backendSessionId } : {}),
     ...(agentSessionId ? { agentSessionId } : {}),
+    ...(computer ? { computer } : {}),
   };
 }

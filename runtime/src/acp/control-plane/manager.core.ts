@@ -88,7 +88,6 @@ import {
   canonicalizeAcpSessionKey,
   createUnsupportedControlError,
   hasLegacyAcpIdentityProjection,
-  isRecoverableAcpxExitMessage,
   normalizeAcpErrorCode,
   normalizeActorKey,
   requireReadySessionMeta,
@@ -1120,7 +1119,7 @@ export class AcpSessionManager {
     const turnStartedAt = Date.now();
     const actorKey = normalizeActorKey(sessionKey);
     let loginSwitchResends = 0;
-    for (let attempt = 0; attempt < 2 + loginSwitchResends; attempt += 1) {
+    for (let attempt = 0; attempt < 1 + loginSwitchResends; attempt += 1) {
       const attemptStartedAt = Date.now();
       const resolution = this.resolveSession({
         cfg: input.cfg,
@@ -1143,7 +1142,6 @@ export class AcpSessionManager {
       let activeTurnStarted = false;
       let sawTurnOutput = false;
       let sawRuntimeEvent = false;
-      let retryFreshHandle = false;
       let skipPostTurnCleanup = false;
       try {
         const ensured = await this.ensureRuntimeHandle({
@@ -1421,18 +1419,6 @@ export class AcpSessionManager {
         if (loginFailover?.kind === "stop") {
           acpError = new AcpRuntimeError("ACP_TURN_FAILED", loginFailover.message);
         }
-        // A turn cut on purpose (a stop, a newer message, its chat gone) is never sent again.
-        retryFreshHandle =
-          !cancelState.cancelled &&
-          this.shouldRetryTurnWithFreshHandle({
-            attempt,
-            sessionKey,
-            error: acpError,
-            sawTurnOutput,
-          });
-        if (retryFreshHandle) {
-          continue;
-        }
         // A turn that failed, timed out included, ended its harness: the backend
         // ends whatever the turn left running, and the key files go with it.
         // The next turn writes them again, as after a stop.
@@ -1464,7 +1450,7 @@ export class AcpSessionManager {
         if (activeTurn && this.activeTurnBySession.get(actorKey) === activeTurn) {
           this.activeTurnBySession.delete(actorKey);
         }
-        if (!retryFreshHandle && !skipPostTurnCleanup && runtime && handle && meta && meta.mode !== "oneshot") {
+        if (!skipPostTurnCleanup && runtime && handle && meta && meta.mode !== "oneshot") {
           // Bookkeeping after the turn holds the session's queue, so a status
           // call that never answers must not keep the next message waiting.
           const reconciling = this.reconcileRuntimeSessionIdentifiers({
@@ -1483,7 +1469,7 @@ export class AcpSessionManager {
             void reconciling.catch(() => undefined);
           }
         }
-        if (!retryFreshHandle && !skipPostTurnCleanup && runtime && handle && meta && meta.mode === "oneshot") {
+        if (!skipPostTurnCleanup && runtime && handle && meta && meta.mode === "oneshot") {
           try {
             await runtime.close({
               handle,
@@ -1498,9 +1484,6 @@ export class AcpSessionManager {
             this.endHarnessEndpointKey(sessionKey);
           }
         }
-      }
-      if (retryFreshHandle) {
-        continue;
       }
     }
   }
@@ -1813,9 +1796,7 @@ export class AcpSessionManager {
         });
         if (
           input.allowBackendUnavailable &&
-          (acpError.code === "ACP_BACKEND_MISSING" ||
-            acpError.code === "ACP_BACKEND_UNAVAILABLE" ||
-            this.isRecoverableAcpxExitError(acpError.message))
+          (acpError.code === "ACP_BACKEND_MISSING" || acpError.code === "ACP_BACKEND_UNAVAILABLE")
         ) {
           // Treat unavailable backends as terminal for this cached handle so it
           // cannot continue counting against maxConcurrentSessions.
@@ -2203,29 +2184,6 @@ export class AcpSessionManager {
   private recordErrorCode(code: string): void {
     const normalized = normalizeAcpErrorCode(code);
     this.errorCountsByCode.set(normalized, (this.errorCountsByCode.get(normalized) ?? 0) + 1);
-  }
-
-  private shouldRetryTurnWithFreshHandle(params: {
-    attempt: number;
-    sessionKey: string;
-    error: AcpRuntimeError;
-    sawTurnOutput: boolean;
-  }): boolean {
-    if (params.attempt > 0 || params.sawTurnOutput) {
-      return false;
-    }
-    if (!this.isRecoverableAcpxExitError(params.error.message)) {
-      return false;
-    }
-    this.clearCachedRuntimeState(params.sessionKey);
-    logVerbose(
-      `acp-manager: retrying ${params.sessionKey} with a fresh runtime handle after early turn failure: ${params.error.message}`,
-    );
-    return true;
-  }
-
-  private isRecoverableAcpxExitError(message: string): boolean {
-    return isRecoverableAcpxExitMessage(message);
   }
 
   private async evictIdleRuntimeHandles(params: { cfg: PlayerOneConfig }): Promise<void> {

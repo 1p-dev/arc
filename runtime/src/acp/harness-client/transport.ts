@@ -1,7 +1,7 @@
 /**
  * How Arc's ACP client reaches a harness's adapter: a byte stream each way and a way to end it (round contract 5).
- * `LocalProcessTransport` (`transport-local.ts`) spawns the adapter on this instance; the Sidekick transport carries
- * the same streams to a process on a paired machine. The client speaks ACP over whichever it is given and never
+ * `LocalProcessTransport` (`transport-local.ts`) spawns the adapter on this instance; `SidekickTransport`
+ * (`transport-sidekick.ts`) carries the same streams to a process on a computer paired through Sidekick. The client speaks ACP over whichever it is given and never
  * knows which.
  */
 
@@ -36,6 +36,17 @@ export type AcpChannel = {
    * transport cannot see the processes; the client then closes the session over ACP alone.
    */
   stopTagged?: (tag: { name: string; value: string }) => Promise<number>;
+  /**
+   * Hands the process a key as an owner-only file on its machine and answers the path there, or takes one away: a
+   * Sidekick stream's key verbs (lane E's `putKey`, `removeKey`; the names are lowercase). Absent on this instance,
+   * where the Vault's own launcher writes a session's key files.
+   */
+  keyFiles?: AcpChannelKeyFiles;
+};
+
+export type AcpChannelKeyFiles = {
+  putKey(name: string, data: Uint8Array): Promise<string>;
+  removeKey(name: string): Promise<boolean>;
 };
 
 export interface AcpTransport {

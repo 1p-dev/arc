@@ -47,17 +47,21 @@ export function harnessAdapterCommand(definition: HarnessDefinition): { command:
 /**
  * The adapter's launch. The base environment keeps only the non-sensitive variables an agent child may have
  * (`buildAgentRuntimeBaseEnv`, no credential by name), then the definition's compatibility flags, then the session's
- * own variables when the process is the session's.
+ * own variables when the process is the session's. On a paired computer (`onComputer`) there is no base: Sidekick
+ * starts the process in its own environment there and adds these, and nothing of this installation's goes with it.
  */
 export function harnessAdapterLaunch(params: {
   definition: HarnessDefinition;
   cwd: string;
   sessionEnv?: Readonly<Record<string, string>>;
   sourceEnv?: Record<string, string | undefined>;
+  onComputer?: boolean;
 }): AcpLaunch {
   const { command, args } = harnessAdapterCommand(params.definition);
   const env: Record<string, string> = {
-    ...buildAgentRuntimeBaseEnv({ sourceEnv: params.sourceEnv ?? process.env, installationProfile: "vault-native" }),
+    ...(params.onComputer
+      ? {}
+      : buildAgentRuntimeBaseEnv({ sourceEnv: params.sourceEnv ?? process.env, installationProfile: "vault-native" })),
     ...HARNESS_SHELL_ENV,
     ...params.definition.spawnEnv,
     ...params.sessionEnv,

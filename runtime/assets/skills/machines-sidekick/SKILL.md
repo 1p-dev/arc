@@ -18,6 +18,8 @@ A computer the operator paired through Sidekick (their PC, Mac or Linux server) 
 
 `sidekick-use` is the manual for working on a paired computer (the shell, output paging, Linux servers); this skill is the harness on top of it.
 
+A harness agent whose machine is a paired computer (the operator sets it on the agent's page) runs there by itself when you message it: Arc starts it in its own folder there, with its sandbox or, with `computer` reach, without, and its Player One tools travel inside the connection. Start one with `teammate` as any harness agent; this skill is for a harness you install and run there yourself.
+
 ## 1. Choose the computer
 
 `machines list` shows each paired computer in the list (`kind: "sidekick"`) with `computer`: whether it is `connected`, its `access` and `runsCommands`, its `memoryGb` and `cpu`, and its platform. Paired computers not in the list yet are under `pairedComputersNotListed`; add the one you mean with `machines({ action: "add", kind: "sidekick", name: "<a short slug>", node: "<the name on its Sidekick line>" })`.

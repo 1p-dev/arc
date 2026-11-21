@@ -4,21 +4,30 @@
  * after turn, and, for a harness whose adapter holds many sessions (`acp.process: "shared"`), session after session.
  *
  * The connection routes what the adapter sends to the session it names: each `session/update` to that session's
- * listener, and each approval prompt to that session's permission rule (`permissions.ts`). It serves no files and no
- * terminals (the client capabilities say so): a harness uses its own tools, as it does under every other client.
+ * listener, each approval prompt to that session's permission rule (`permissions.ts`), and each `mcp/message` to the
+ * MCP server a session serves over it by its server id (`mcp-over-acp.ts`), an id only this connection knows. It
+ * serves no files and no terminals (the client capabilities say so): a harness uses its own tools, as it does under
+ * every other client.
  *
  * What the adapter sends is read leniently, as plain objects (`rpc-peer.ts` says why): an adapter on a newer ACP SDK
  * sends fields and update kinds this SDK has no schema for, and a strict parse would refuse an approval prompt
  * (failing the harness's tool call) or drop a turn's text.
  */
 
-import { ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
+import { ndJsonStream, PROTOCOL_VERSION, RequestError } from "@agentclientprotocol/sdk";
 import { withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { VERSION } from "../../version.js";
+import {
+  MCP_BINDING_ERROR,
+  MCP_OVER_ACP_METHOD,
+  type McpEnvelope,
+  type McpOutcome,
+  readMcpEnvelope,
+} from "./mcp-over-acp.js";
 import { decideHarnessPermission, type PermissionOptionView } from "./permissions.js";
 import { AcpRpcPeer, methodNotFound } from "./rpc-peer.js";
-import type { AcpChannel, AcpLaunch, AcpTransport } from "./transport.js";
+import type { AcpChannel, AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
 
 const log = createSubsystemLogger("harness-client");
 
@@ -59,8 +68,12 @@ export class HarnessRequestError extends Error {
   }
 }
 
+/** An MCP server a session serves over the connection: its answer to one `mcp/message`. */
+export type McpOverAcpServer = (envelope: McpEnvelope) => Promise<McpOutcome>;
+
 export class HarnessConnection {
   private readonly listeners = new Map<string, SessionListener>();
+  private readonly mcpServers = new Map<string, McpOverAcpServer>();
   private ended: string | undefined;
   private peer!: AcpRpcPeer;
   /** The adapter's `initialize` answer: its capabilities, its auth methods and its own name and version. */
@@ -93,10 +106,13 @@ export class HarnessConnection {
         }
       },
       request: (method, params) => {
-        if (method !== "session/request_permission") {
-          throw methodNotFound(method);
+        if (method === "session/request_permission") {
+          return this.answerPermission(params);
         }
-        return this.answerPermission(params);
+        if (method === MCP_OVER_ACP_METHOD) {
+          return this.answerMcp(params);
+        }
+        throw methodNotFound(method);
       },
     });
     void this.channel.exited.then((code) => this.end(`the adapter exited (code ${code ?? "none"})`));
@@ -127,6 +143,30 @@ export class HarnessConnection {
           ? { outcome: "selected", optionId: decision.optionId }
           : { outcome: "cancelled" },
     };
+  }
+
+  private async answerMcp(params: Fields): Promise<McpOutcome> {
+    const envelope = readMcpEnvelope(params);
+    const server = this.mcpServers.get(envelope.serverId);
+    if (!server) {
+      throw new RequestError(MCP_BINDING_ERROR.serverUnavailable, "MCP server registration unavailable");
+    }
+    return await server(envelope);
+  }
+
+  /** Serves `server` as `serverId` over this connection; the returned function stops serving it. */
+  serveMcp(serverId: string, server: McpOverAcpServer): () => void {
+    this.mcpServers.set(serverId, server);
+    return () => {
+      if (this.mcpServers.get(serverId) === server) {
+        this.mcpServers.delete(serverId);
+      }
+    };
+  }
+
+  /** The key-file verbs of the stream the adapter runs on, on a paired computer; none on this instance. */
+  get keyFiles(): AcpChannelKeyFiles | undefined {
+    return this.channel.keyFiles;
   }
 
   /** The adapter's `agentCapabilities`, as it stated them. */
@@ -206,6 +246,7 @@ export class HarnessConnection {
       listener.lost(reason);
     }
     this.listeners.clear();
+    this.mcpServers.clear();
   }
 
   /** The failure in words, with the adapter's stderr tail when it ended, for the caller to classify. */

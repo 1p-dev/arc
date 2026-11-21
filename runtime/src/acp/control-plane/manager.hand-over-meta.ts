@@ -16,6 +16,8 @@ export type HarnessSessionStart = {
   readOnly: boolean;
   /** The hand-over and its hash; absent for a session whose agent is no harness agent. */
   handOver?: { text: string; hash: string };
+  /** The paired computer a harness agent runs on (lane C's `target.machine`) and its reach; none: this installation. */
+  computer?: AcpRuntimeEnsureInput["computer"];
 };
 
 export function handOverHash(text: string): string {
@@ -72,10 +74,15 @@ export function harnessEnsureInputs(params: {
   start: HarnessSessionStart;
   cwd: string | undefined;
   delivered: boolean;
-}): Pick<AcpRuntimeEnsureInput, "cwd" | "additionalDirectories" | "systemPrompt" | "readOnly" | "mcpServers"> {
-  const cwd = params.cwd ?? params.start.cwd;
+}): Pick<
+  AcpRuntimeEnsureInput,
+  "cwd" | "additionalDirectories" | "systemPrompt" | "readOnly" | "mcpServers" | "computer"
+> {
+  // A session on a paired computer takes no folder of this installation: the client finds the agent's own there.
+  const cwd = params.start.computer ? undefined : (params.cwd ?? params.start.cwd);
   return {
     ...(cwd ? { cwd } : {}),
+    ...(params.start.computer ? { computer: params.start.computer } : {}),
     ...(params.start.additionalDirectories.length > 0
       ? { additionalDirectories: params.start.additionalDirectories }
       : {}),

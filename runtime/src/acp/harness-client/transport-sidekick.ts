@@ -8,6 +8,7 @@ import {
   SIDEKICK_PROCESS_STREAM_VERBS,
   sidekickNodeServesProcessStreams,
 } from "../../infra/sidekick-process-stream.js";
+import type { AcpChannel, AcpLaunch, AcpTransport } from "./transport.js";
 
 /**
  * The ACP client's transport to a harness on another computer: the harness's
@@ -17,18 +18,10 @@ import {
  * Model traffic goes from that computer to the instance's public address;
  * Arc's own tools travel inside the ACP connection (decision 11).
  *
- * Contract 5 of the harness agents round names the interface,
- * `runtime/src/acp/harness-client/transport.ts`. Until lane B's file lands it
- * is declared here by shape, and this class is written to it; on that rebase
- * the two types below become an import and `implements AcpTransport`.
+ * Contract 5 of the harness agents round names the interface it implements
+ * (`transport.ts`); the client chooses it for a harness agent whose machine is
+ * a paired computer (`machine-target.ts`).
  */
-export type AcpTransportLaunch = { command: string; args: string[]; env: Record<string, string>; cwd: string };
-export type AcpTransportProcess = {
-  stdin: WritableStream<Uint8Array>;
-  stdout: ReadableStream<Uint8Array>;
-  stop(): Promise<void>;
-  exited: Promise<number | null>;
-};
 
 /** What the transport needs to know about the computer, as the node registry has it now. */
 export type SidekickTransportNode = {
@@ -51,7 +44,7 @@ export class SidekickTransportRefusal extends Error {
   }
 }
 
-export class SidekickTransport {
+export class SidekickTransport implements AcpTransport {
   constructor(
     private readonly nodeId: string,
     private readonly deps: SidekickTransportDeps,
@@ -63,7 +56,7 @@ export class SidekickTransport {
    * process streams, or when it is not in Full access; the computer's own gate
    * refuses again if its access drops in between.
    */
-  async open(launch: AcpTransportLaunch): Promise<AcpTransportProcess & { stream: NodeProcessStream }> {
+  async open(launch: AcpLaunch): Promise<AcpChannel & { stream: NodeProcessStream }> {
     const node = this.deps.node(this.nodeId);
     const name = node?.displayName?.trim() || "the computer";
     if (!node || !this.deps.connected(this.nodeId)) {
@@ -97,6 +90,14 @@ export class SidekickTransport {
       }
     }
     const stream = await openNodeProcessStream(this.deps, this.nodeId, launch);
-    return { stdin: stream.stdin, stdout: stream.stdout, stop: stream.stop, exited: stream.exited, stream };
+    return {
+      stdin: stream.stdin,
+      stdout: stream.stdout,
+      stop: stream.stop,
+      exited: stream.exited,
+      stderrTail: stream.stderrTail,
+      keyFiles: { putKey: stream.putKey, removeKey: stream.removeKey },
+      stream,
+    };
   }
 }

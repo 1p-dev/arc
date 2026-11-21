@@ -3,11 +3,16 @@
  * starts: its endpoint route and key (`seat-keys/harness-session-registry.ts`, the manager decides it), the paths of
  * its key files (`vault/harness-key-file-registry.ts`), and the tag its processes carry. What differs between two reads
  * is what makes the client reopen the session with the new ones (`HarnessLiveSession`).
+ *
+ * A session on a paired computer (`remote`) calls its models at this installation's public address, with the same
+ * key, and its key files are the paths its stream wrote on that computer (`remote-key-files.ts`).
  */
 
 import { createHash } from "node:crypto";
 import { harnessEndpointSpawn } from "../../agents/harnesses/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
+import { PROTOCOL_PROXY_ENDPOINTS } from "../../gateway/protocol-proxy-endpoints.js";
 import {
   harnessSessionGoesThroughEndpoint,
   readHarnessSessionEndpointAccess,
@@ -30,6 +35,13 @@ export function harnessSessionTag(sessionKey: string): string {
   return createHash("sha256").update(sessionKey).digest("hex").slice(0, 24);
 }
 
+/** Every endpoint surface at this installation's public address, or none when it has no public address. */
+export function publicHarnessEndpoints(base: string | null = getPublicBaseUrl()): Record<string, string> | undefined {
+  return base
+    ? Object.fromEntries(PROTOCOL_PROXY_ENDPOINTS.map((endpoint) => [endpoint.id, `${base}${endpoint.basePath}`]))
+    : undefined;
+}
+
 export type HarnessSessionRead = {
   facts: HarnessSessionFacts;
   /** The session calls its models through Arc's endpoint, whether or not it holds a key now. */
@@ -46,10 +58,17 @@ export function readHarnessSessionFacts(params: {
   systemPrompt?: string;
   readOnly: boolean;
   mcpServers: readonly AcpRuntimeMcpServer[];
+  /** A session on a paired computer: the public endpoints it calls, and its key files' paths there. */
+  remote?: { endpoints: Record<string, string> | undefined; keyFiles: Record<string, string> };
 }): HarnessSessionRead {
-  const endpoint = harnessEndpointSpawn(params.definition.id, readHarnessSessionEndpointAccess(params.sessionKey));
-  const keyFiles = Object.entries(readHarnessKeyFileEnvironment(params.sessionKey)).filter(([name]) =>
-    KEY_FILE_ENV.test(name),
+  const access = readHarnessSessionEndpointAccess(params.sessionKey);
+  const endpoint = harnessEndpointSpawn(
+    params.definition.id,
+    // On a computer every surface is at the public address, or there is none to call (no address: no endpoint).
+    access && params.remote ? { ...access, endpoints: params.remote.endpoints ?? {} } : access,
+  );
+  const keyFiles = Object.entries(params.remote?.keyFiles ?? readHarnessKeyFileEnvironment(params.sessionKey)).filter(
+    ([name]) => KEY_FILE_ENV.test(name),
   );
   const env: Record<string, string> = {
     ...endpoint?.environment,
