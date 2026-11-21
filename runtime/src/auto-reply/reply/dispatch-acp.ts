@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import { harnessTurnOutsideRefusal, withHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import type { AcpTurnAttachment } from "../../acp/control-plane/manager.types.js";
 import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../../acp/policy.js";
@@ -7,6 +8,7 @@ import { toAcpRuntimeError } from "../../acp/runtime/errors.js";
 import { resolveAcpThreadSessionDetailLines } from "../../acp/runtime/session-identifiers.js";
 import { isSessionIdentityPending, resolveSessionIdentityFromMeta } from "../../acp/runtime/session-identity.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import { readTurnOrigin } from "../../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
 import { logVerbose } from "../../globals.js";
@@ -18,6 +20,7 @@ import { normalizeAttachmentPath, normalizeAttachments } from "../../media-under
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { TtsSummarySession } from "../../tts/tts-core.js";
 import { maybeApplyTtsToPayload, resolveTtsConfig } from "../../tts/tts.js";
+import { resolveCommandAuthorization } from "../command-auth.js";
 import { isCommandEnabled, maybeResolveTextAlias, shouldHandleTextCommands } from "../commands-registry.js";
 import type { FinalizedMsgContext } from "../templating.js";
 import { createAcpReplyProjector } from "./acp-projector.js";
@@ -246,6 +249,26 @@ export async function tryDispatchAcpReply(params: {
     if (agentPolicyError) {
       throw agentPolicyError;
     }
+    // Where this turn came from, read as the embedded reply path reads it
+    // (the one owner-authority resolver, then `readTurnOrigin`): refused when
+    // it is from outside, and held while it runs for the tools the harness's
+    // session MCP serves (`acp/control-plane/harness-turn-origin.ts`).
+    const authorization = resolveCommandAuthorization({
+      ctx: params.ctx,
+      cfg: params.cfg,
+      commandAuthorized: params.ctx.CommandAuthorized,
+    });
+    const turnOrigin = readTurnOrigin({
+      sessionKey,
+      inputProvenance: params.ctx.InputProvenance,
+      senderIsOwner: authorization.senderIsOwner,
+      ownerAuthoritySource: authorization.ownerAuthoritySource,
+      messageChannel: params.ctx.OriginatingChannel ?? params.ctx.Surface ?? params.ctx.Provider,
+    });
+    const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin);
+    if (outsideRefusal) {
+      throw new Error(outsideRefusal);
+    }
     if (!params.ctx.MediaUnderstanding?.length) {
       try {
         await applyMediaUnderstanding({
@@ -277,16 +300,21 @@ export async function tryDispatchAcpReply(params: {
       );
     }
 
-    await acpManager.runTurn({
-      cfg: params.cfg,
-      sessionKey,
-      text: promptText,
-      attachments: attachments.length > 0 ? attachments : undefined,
-      mode: "prompt",
-      requestId: resolveAcpRequestId(params.ctx),
-      ...(params.abortSignal ? { signal: params.abortSignal } : {}),
-      onEvent: async (event) => await projector.onEvent(event),
-    });
+    await acpManager.runTurn(
+      withHarnessTurnOrigin(
+        {
+          cfg: params.cfg,
+          sessionKey,
+          text: promptText,
+          attachments: attachments.length > 0 ? attachments : undefined,
+          mode: "prompt",
+          requestId: resolveAcpRequestId(params.ctx),
+          ...(params.abortSignal ? { signal: params.abortSignal } : {}),
+          onEvent: async (event) => await projector.onEvent(event),
+        },
+        turnOrigin,
+      ),
+    );
 
     await projector.flush(true);
     const ttsMode = resolveTtsConfig(params.cfg).mode ?? "final";
