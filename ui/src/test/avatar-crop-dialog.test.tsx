@@ -93,7 +93,7 @@ describe("AvatarCropDialog image output modes", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onConfirmBlob).toHaveBeenCalledTimes(1));
-    expect(canvases[0]).toMatchObject({ width: 512, height: 122 });
+    expect(canvases[0]).toMatchObject({ width: 1024, height: 245 });
     expect(canvases[0].drawImage).toHaveBeenCalledWith(
       expect.anything(),
       0,
@@ -102,8 +102,8 @@ describe("AvatarCropDialog image output modes", () => {
       365,
       0,
       0,
-      512,
-      122,
+      1024,
+      245,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Crop square" }));
@@ -112,6 +112,6 @@ describe("AvatarCropDialog image output modes", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onConfirmBlob).toHaveBeenCalledTimes(2));
-    expect(canvases[1]).toMatchObject({ width: 512, height: 512 });
+    expect(canvases[1]).toMatchObject({ width: 1024, height: 1024 });
   });
 });

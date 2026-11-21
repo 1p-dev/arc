@@ -6,8 +6,13 @@ import { PEER_PICTURE_MAX_EDGE } from "./avatar-sizes.js";
 
 const AGENT_AVATAR_CACHE_LIMIT = 256;
 
-/** Read-only and non-blocking: a named pipe opens at once instead of waiting for a writer. */
-export const AVATAR_OPEN_FLAGS = fsConstants.O_RDONLY | fsConstants.O_NONBLOCK;
+/**
+ * Read-only, non-blocking and never through a link: a named pipe opens at once
+ * instead of waiting for a writer, and a link at the picture's path is refused
+ * (`ELOOP`) rather than followed to a file elsewhere. Every avatar this loads
+ * is a plain file this runtime wrote.
+ */
+export const AVATAR_OPEN_FLAGS = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | fsConstants.O_NONBLOCK;
 
 export type AgentAvatarHttpImage = {
   data: Buffer;

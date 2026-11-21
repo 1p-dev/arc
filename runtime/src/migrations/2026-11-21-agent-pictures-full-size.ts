@@ -10,35 +10,50 @@
  * the old file, and only the core agents follow their asset on boot
  * (`syncBuiltinAgentCardPicture`).
  *
- * WHAT IT DOES. Every agent card whose picture is the platform's (`avatarSource`
- * `platform`), with a recorded digest and an encoding older than the current
- * one, is made again from the shipped file that digest names: a core or domain
- * asset, a harness's mark, a spare-pool face, a catalogue pack's avatar
+ * WHAT IT DOES. Every agent card with a recorded digest and an encoding older
+ * than the current one, whose picture the platform chose OR the operator chose,
+ * is made again from the shipped file that digest names: a core or domain
+ * asset, a spare-pool face, a catalogue pack's avatar
  * (`agents/bundled-picture-sources.ts`). `prepare` finds and re-encodes them;
- * `run` files them (`fileEncodedAgentCardPictureSync`, which never replaces a
- * picture the operator chose and records the new encoding). One line says how
+ * `run` files them (`remakeEncodedAgentCardPictureSync`). One line says how
  * many (`evt=agent_pictures_full_size`).
  *
- * WHAT IT DOES NOT. Touch a picture the operator chose, whoever's bytes it
- * is. Touch a picture whose digest names no shipped file (an upload, a pack
- * the operator installed): the original was never kept, so it stays at 250 px
- * until it is uploaded again. Touch a card whose picture changed between
- * `prepare` and `run`. Run again: the runner marks it, and a card made the new
- * way is not a candidate.
+ * WHOSE CHOICE IT KEEPS. The picture is the same one at a new size, so whoever
+ * filed it still did: the source stays, and nothing about the card but the file
+ * and how it was encoded changes. That is why a spare-pool face an agent took
+ * through `avatar_set` (filed as the operator's: "whoever names one here is
+ * choosing it") is made again too, which a "never touch an operator's picture"
+ * rule would have left at 250 px. An operator's picture is made again ONLY when
+ * the card's digest names a shipped file AND the file the card keeps still looks
+ * like it (`agents/picture-likeness.ts`): the digest can be stale, because the
+ * operator's own upload on the Contacts page changes the picture and leaves the
+ * digest of the one before it, and a digest alone would replace that upload with
+ * the shipped face.
+ *
+ * WHAT IT DOES NOT. Touch a picture whose digest names no shipped file (an
+ * upload, a pack the operator installed, a harness agent's drawn picture, which
+ * a seeded agent redraws on every boot): the original was never kept, so it
+ * stays at 250 px until it is uploaded again. Touch an imported agent's picture
+ * (its peer's). Touch a card whose picture changed between `prepare` and `run`.
+ * Run again: the runner marks it, and a card made the new way is not a
+ * candidate.
  */
 
-import type { A2aSharedAvatarType } from "../a2a/profile/avatar-store.js";
+import fs from "node:fs/promises";
+import { type A2aSharedAvatarType, findA2aSharedAvatar } from "../a2a/profile/avatar-store.js";
 import { encodeA2aSharedPicture } from "../a2a/profile/picture-encode.js";
-import { AGENT_PICTURE_ENCODING } from "../agents/avatar-sizes.js";
-import { normaliseAvatarImage } from "../agents/avatar-upload.js";
+import { AGENT_PICTURE_ENCODING, AGENT_PICTURE_MAX_EDGE } from "../agents/avatar-sizes.js";
 import { type BundledPictureLocations, readBundledPictureSources } from "../agents/bundled-picture-sources.js";
+import { isSamePicture } from "../agents/picture-likeness.js";
 import {
   agentCardPictureDigestOf,
   agentCardPictureEncodingOf,
   readAgentCardNames,
 } from "../flowdown/runtime/agent-card-names.js";
-import { fileEncodedAgentCardPictureSync } from "../flowdown/runtime/agent-card-picture.js";
+import { remakeEncodedAgentCardPictureSync } from "../flowdown/runtime/agent-card-picture.js";
+import { contactAvatarKey } from "../flowdown/runtime/contact-avatar-key.js";
 import { getContact } from "../flowdown/runtime/contacts.js";
+import type { ContactAvatarSource } from "../flowdown/runtime/types.js";
 import type { PlayerOneMigration, PlayerOneMigrationContext } from "./types.js";
 
 export const AGENT_PICTURES_FULL_SIZE_ID = "2026-11-21-agent-pictures-full-size";
@@ -49,42 +64,49 @@ export const AGENT_PICTURES_FULL_SIZE_EVENT = "agent_pictures_full_size";
 /** The stable name of the line for one picture that could not be. */
 export const AGENT_PICTURE_FULL_SIZE_SKIPPED_EVENT = "agent_picture_full_size_skipped";
 
-type Candidate = { agentId: string; contactId: string; digest: string };
+/** Who chose a picture the migration may make again. An imported agent's is its peer's, and is not. */
+type OwnSource = Extract<ContactAvatarSource, "platform" | "operator">;
+
+type Candidate = { agentId: string; contactId: string; digest: string; source: OwnSource };
 
 /** One picture, made again by `prepare`. */
 type PreparedPicture = Candidate & { picture: { bytes: Buffer; type: A2aSharedAvatarType } };
 
 type AgentPicturesFullSizePrepared = { pictures: PreparedPicture[] };
 
-/** The card's platform picture and the digest it was made from, or undefined when it is not one. */
-function platformPictureOf(contactId: string): { digest: string; encoding: number } | undefined {
+/** The card's own picture (the platform's or the operator's), the digest it was made from and how it was encoded. */
+function ownPictureOf(contactId: string): { digest: string; encoding: number; source: OwnSource } | undefined {
   const held = getContact(contactId);
   const digest = agentCardPictureDigestOf(held?.metadata);
-  return held?.avatarRef && held.avatarSource === "platform" && digest
-    ? { digest, encoding: agentCardPictureEncodingOf(held.metadata) }
+  const source = held?.avatarSource;
+  return held?.avatarRef && digest && (source === "platform" || source === "operator")
+    ? { digest, encoding: agentCardPictureEncodingOf(held.metadata), source }
     : undefined;
 }
 
-/** The agents whose platform picture was made the old way. */
+/** The agents whose own picture was made the old way. */
 function oldEncodedPictures(): Candidate[] {
   const found: Candidate[] = [];
   for (const [agentId, card] of readAgentCardNames()) {
-    const held = platformPictureOf(card.contactId);
+    const held = ownPictureOf(card.contactId);
     if (held && held.encoding < AGENT_PICTURE_ENCODING) {
-      found.push({ agentId, contactId: card.contactId, digest: held.digest });
+      found.push({ agentId, contactId: card.contactId, digest: held.digest, source: held.source });
     }
   }
   return found;
 }
 
-/** A shipped file, re-encoded: a bitmap as it is, an SVG (a harness's mark) drawn as one first. */
-async function encodeShipped(bytes: Buffer) {
-  const direct = await encodeA2aSharedPicture(bytes);
-  if (direct.ok || direct.reason !== "not_an_image") {
-    return direct;
+/** Whether the file the card keeps is still the shipped picture, not something the operator put there since. */
+async function cardStillWearsPicture(contactId: string, shipped: Buffer): Promise<boolean> {
+  const kept = findA2aSharedAvatar(contactAvatarKey(contactId));
+  if (!kept) {
+    return false;
   }
-  const drawn = await normaliseAvatarImage(bytes);
-  return drawn.ok ? await encodeA2aSharedPicture(drawn.webp) : direct;
+  try {
+    return await isSamePicture(await fs.readFile(kept.filePath), shipped);
+  } catch {
+    return false;
+  }
 }
 
 function readPrepared(context: PlayerOneMigrationContext): AgentPicturesFullSizePrepared | undefined {
@@ -92,10 +114,15 @@ function readPrepared(context: PlayerOneMigrationContext): AgentPicturesFullSize
   return value && typeof value === "object" && Array.isArray(value.pictures) ? value : undefined;
 }
 
-/** Whether the card still holds the picture `prepare` read and has not been made again. */
+/** Whether the card still holds the picture `prepare` read, filed as it was, and has not been made again. */
 function stillOwed(face: PreparedPicture): boolean {
-  const held = platformPictureOf(face.contactId);
-  return held !== undefined && held.digest === face.digest && held.encoding < AGENT_PICTURE_ENCODING;
+  const held = ownPictureOf(face.contactId);
+  return (
+    held !== undefined &&
+    held.digest === face.digest &&
+    held.source === face.source &&
+    held.encoding < AGENT_PICTURE_ENCODING
+  );
 }
 
 export function createAgentPicturesFullSizeMigration(
@@ -112,17 +139,27 @@ export function createAgentPicturesFullSizeMigration(
         deps.locations?.(),
       );
       const pictures: PreparedPicture[] = [];
+      const skipped = (agentId: string, why: string) =>
+        log.warn(`evt=${AGENT_PICTURE_FULL_SIZE_SKIPPED_EVENT} agent=${agentId}: ${why}, so it stays as it is`);
       for (const candidate of candidates) {
         const source = sources.get(candidate.digest);
-        const encoded = source ? await encodeShipped(source) : undefined;
-        if (encoded?.ok) {
+        if (!source) {
+          skipped(candidate.agentId, "no shipped file made it");
+          continue;
+        }
+        // The operator's own choice is made again only while it is still the shipped picture.
+        if (candidate.source === "operator" && !(await cardStillWearsPicture(candidate.contactId, source))) {
+          skipped(
+            candidate.agentId,
+            "its picture is the operator's own and no longer the shipped one its digest names",
+          );
+          continue;
+        }
+        const encoded = await encodeA2aSharedPicture(source, AGENT_PICTURE_MAX_EDGE);
+        if (encoded.ok) {
           pictures.push({ ...candidate, picture: encoded.picture });
         } else {
-          log.warn(
-            `evt=${AGENT_PICTURE_FULL_SIZE_SKIPPED_EVENT} agent=${candidate.agentId}: ${
-              source ? `the shipped file would not re-encode (${encoded?.reason})` : "no shipped file made it"
-            }, so it stays as it is`,
-          );
+          skipped(candidate.agentId, `the shipped file would not re-encode (${encoded.reason})`);
         }
       }
       return { pictures };
@@ -134,19 +171,20 @@ export function createAgentPicturesFullSizeMigration(
         throw new Error("not prepared: the shipped pictures were not read on this boot");
       }
       let sharpened = 0;
+      let operators = 0;
       for (const face of prepared.pictures) {
         // A picture changed since `prepare` is somebody's choice or a newer one.
         if (!stillOwed(face)) {
           continue;
         }
-        const filed = fileEncodedAgentCardPictureSync({
+        const remade = remakeEncodedAgentCardPictureSync({
           contactId: face.contactId,
           picture: face.picture,
-          source: "platform",
-          digest: face.digest,
+          source: face.source,
         });
-        if (filed) {
+        if (remade) {
           sharpened += 1;
+          operators += face.source === "operator" ? 1 : 0;
         } else {
           context.log.warn(
             `evt=${AGENT_PICTURE_FULL_SIZE_SKIPPED_EVENT} agent=${face.agentId}: its picture could not be filed on its card`,
@@ -154,7 +192,7 @@ export function createAgentPicturesFullSizeMigration(
         }
       }
       context.log.info(
-        `evt=${AGENT_PICTURES_FULL_SIZE_EVENT} sharpened=${sharpened} candidates=${prepared.pictures.length}: each platform picture with a shipped source is kept at full size`,
+        `evt=${AGENT_PICTURES_FULL_SIZE_EVENT} sharpened=${sharpened} operator=${operators} candidates=${prepared.pictures.length}: each of an agent's own pictures with a shipped source is kept at full size`,
       );
     },
     verify: (context) => {

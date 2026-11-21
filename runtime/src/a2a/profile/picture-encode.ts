@@ -12,7 +12,7 @@
  * guard and the share-card reader only to reach two functions.
  */
 
-import { AGENT_PICTURE_MAX_EDGE } from "../../agents/avatar-sizes.js";
+import { PEER_PICTURE_MAX_EDGE } from "../../agents/avatar-sizes.js";
 import { encodeAvatarWebp } from "../../branding/transcode.js";
 import { A2A_SHARED_AVATAR_TYPES, type A2aSharedAvatarType } from "./avatar-store.js";
 
@@ -53,15 +53,18 @@ export type A2aPictureEncodeResult =
 /**
  * Sniff, then re-encode: the bytes the shared store may keep, or why not.
  *
- * `maxEdge` is the bound the re-encode resizes to, `AGENT_PICTURE_MAX_EDGE`
- * unless the caller says otherwise: a picture we fetch from a peer passes
- * `PEER_PICTURE_MAX_EDGE`, so a stranger cannot make us keep a bigger one than
- * a peer sends (`avatar-sizes.ts` says why there are two). A picture is never
- * enlarged.
+ * `maxEdge` is the bound the re-encode resizes to, and it DEFAULTS TO THE PEER
+ * SIZE: what leaves this installation or is served without sign-in stays at
+ * `PEER_PICTURE_MAX_EDGE`, so a caller that forgets the argument cannot make a
+ * stranger's bytes, a contact's picture or the operator's own photo (which is
+ * named to every peer and share member) grow. Only an agent's own picture, kept
+ * for this installation's pages, asks for `AGENT_PICTURE_MAX_EDGE`
+ * (`flowdown/runtime/agent-card-picture.ts`; `avatar-sizes.ts` says why there
+ * are two). A picture is never enlarged.
  */
 export async function encodeA2aSharedPicture(
   bytes: Buffer,
-  maxEdge: number = AGENT_PICTURE_MAX_EDGE,
+  maxEdge: number = PEER_PICTURE_MAX_EDGE,
 ): Promise<A2aPictureEncodeResult> {
   if (!sniffA2aPictureType(bytes)) {
     return { ok: false, reason: "not_an_image" };

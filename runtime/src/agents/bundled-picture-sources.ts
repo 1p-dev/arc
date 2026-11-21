@@ -10,21 +10,25 @@
  * does. A picture whose digest matches no shipped file (an upload, a pack the
  * operator installed) cannot be, and is left as it is.
  *
- * WHAT IS SHIPPED, in four places: the core and domain assets beside the pool
- * (`assets/avatars/`), the harnesses' marks (`assets/avatars/harnesses/`), the
- * spare-avatar pool (`assets/avatars/pool/`), and the bundled catalogue's pack
- * avatars (`assets/templates/packs/<id>/avatar.*`). The `legacy/` folder holds
- * archived originals nothing reads, so it is not looked in.
+ * WHAT IS SHIPPED, in three places: the core and domain assets beside the pool
+ * (`assets/avatars/`), the spare-avatar pool (`assets/avatars/pool/`), and the
+ * bundled catalogue's pack avatars (`assets/templates/packs/<id>/avatar.*`).
+ * The `legacy/` folder holds archived originals nothing reads, so it is not
+ * looked in. The harnesses' marks (`assets/avatars/harnesses/`) are not here: a
+ * harness agent's picture is drawn from its mark and tint
+ * (`agents/agent-harness/picture-draw.ts`) and records the digest of those, not
+ * of the mark's file, so no card's digest ever names one; a seeded harness
+ * agent's picture follows its drawing on every boot instead.
  *
  * Every directory comes from the canon's resolvers, never a path of ours.
  */
 
+import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveAvatarAssetsDir, resolveAvatarPoolDir } from "../canon/avatar-assets.js";
 import { resolvePlayerOneBundledTemplatesDir } from "../canon/bundled-templates.js";
 import { agentPictureDigest } from "../flowdown/runtime/agent-card-names.js";
-import { HARNESS_LOGO_ASSET_DIR } from "./agent-harness/picture.js";
 
 /** Where a build's pictures are, as the canon resolves them. */
 export type BundledPictureLocations = { assetsDir: string; poolDir: string; templatesDir: string };
@@ -40,7 +44,36 @@ export function bundledPictureLocations(): BundledPictureLocations {
 /** No shipped picture is anywhere near this: a file past it is not one. */
 const SOURCE_MAX_BYTES = 8 * 1024 * 1024;
 
-const PICTURE_FILE = /\.(webp|png|jpe?g|svg)$/i;
+/**
+ * Read-only, never through a link, and without blocking: a link swapped in for
+ * a file after the folder was listed, or a named pipe, is refused or opens at
+ * once instead of reading a file elsewhere or holding the boot.
+ */
+const SOURCE_OPEN_FLAGS = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | fsConstants.O_NONBLOCK;
+
+/**
+ * The bytes of one shipped file, or null when it is not a plain file of a
+ * sensible size. Opens ONCE and checks and reads through that handle, so what
+ * was checked is what is read: a path checked and then read by path can be
+ * swapped between the two.
+ */
+export async function readShippedPictureFile(file: string): Promise<Buffer | null> {
+  let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
+  try {
+    handle = await fs.open(file, SOURCE_OPEN_FLAGS);
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > SOURCE_MAX_BYTES) {
+      return null;
+    }
+    return await handle.readFile();
+  } catch {
+    return null;
+  } finally {
+    await handle?.close();
+  }
+}
+
+const PICTURE_FILE = /\.(webp|png|jpe?g)$/i;
 const PACK_AVATAR_FILE = /^avatar\.(webp|png|jpe?g)$/i;
 
 async function filesIn(dir: string, accept: RegExp): Promise<string[]> {
@@ -74,7 +107,6 @@ async function packAvatarFiles(templatesDir: string): Promise<string[]> {
 async function shippedPictureFiles(where: BundledPictureLocations): Promise<string[]> {
   return [
     ...(await filesIn(where.assetsDir, PICTURE_FILE)),
-    ...(await filesIn(path.join(where.assetsDir, HARNESS_LOGO_ASSET_DIR), PICTURE_FILE)),
     ...(await filesIn(where.poolDir, PICTURE_FILE)),
     ...(await packAvatarFiles(where.templatesDir)),
   ];
@@ -94,17 +126,12 @@ export async function readBundledPictureSources(
     return found;
   }
   for (const file of await shippedPictureFiles(where)) {
-    try {
-      if ((await fs.stat(file)).size > SOURCE_MAX_BYTES) {
-        continue;
-      }
-      const bytes = await fs.readFile(file);
+    const bytes = await readShippedPictureFile(file);
+    if (bytes) {
       const digest = agentPictureDigest(bytes);
       if (wanted.has(digest) && !found.has(digest)) {
         found.set(digest, bytes);
       }
-    } catch {
-      // A file that cannot be read is no source.
     }
     if (found.size === wanted.size) {
       break;
