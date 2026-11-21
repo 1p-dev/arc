@@ -120,6 +120,8 @@ export const KNOWN_UI_ROUTE_PREFIXES = [
   "/activity",
   "/admin",
   "/agents",
+  // An Arc app placed as a page: /apps/arc/:name (the app itself is framed from /__files__/app_<instance>/).
+  "/apps",
   "/automations",
   "/chat",
   "/connect-device",

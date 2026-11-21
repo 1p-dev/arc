@@ -318,6 +318,12 @@ describe("isKnownUiRoutePath", () => {
     }
   });
 
+  it("knows an Arc app's page, /apps/arc/:name, so a reload there gets the app shell", () => {
+    expect(isKnownUiRoutePath("/apps/arc/arc-live")).toBe(true);
+    expect(isKnownUiRoutePath("/apps")).toBe(true);
+    expect(isKnownUiRoutePath("/appsx")).toBe(false);
+  });
+
   it("compares the first segment only, so a deeper miss under a real route is still a page", () => {
     // The documented limit: the app renders NotFound for these, with 200.
     expect(isKnownUiRoutePath("/admin/no-such-page")).toBe(true);
