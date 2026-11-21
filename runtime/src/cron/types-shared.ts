@@ -20,6 +20,14 @@ export type CronJobBase<TSchedule, TSessionTarget, TWakeMode, TPayload, TDeliver
   sessionKey?: string;
   createdBy?: CronJobCreatedBy;
   /**
+   * The session that made this job: stamped by the runtime from the session
+   * calling the `cron` or `timer` tool, never taken from params, never patched
+   * (`cron/maker.ts`). `sessionKey` names where the job runs and a model may
+   * name it, so it never names the maker. Absent for a job made before the
+   * stamp, or by a connection with no session (the dashboard, the CLI).
+   */
+  makerSessionKey?: string;
+  /**
    * The operator wrote this job's words: set by the gateway when the operator's
    * own connection makes the job or saves its message, cleared by anyone
    * else's edit, never taken from params (`cron/written-by.ts`).

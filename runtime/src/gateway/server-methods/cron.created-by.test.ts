@@ -341,3 +341,34 @@ describe("cron.add and the origin a callback carries", () => {
     expect(addMock).not.toHaveBeenCalled();
   });
 });
+
+// The session that made a job is what a harness rule reads as its maker (`cron/maker.ts`), so only the runtime's
+// own tools state it, from the session calling them; a `sessionKey` on the wire never stands in for it.
+describe("cron.add and the session that made the job", () => {
+  it("keeps the maker the runtime's own connection states, beside the sessionKey the job runs in", async () => {
+    const respond = await callAdd(addParams({ makerSessionKey: "agent:helper:main" }), runtimeBackendClient());
+
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(storedCreate()).toMatchObject({ sessionKey: DASHBOARD_SESSION_KEY, makerSessionKey: "agent:helper:main" });
+  });
+
+  it("refuses a maker from any other connection, and creates nothing", async () => {
+    for (const client of [chatUiClient(), backendClient()]) {
+      addMock.mockClear();
+      const respond = await callAdd(addParams({ makerSessionKey: "agent:main:main" }), client);
+
+      expect(respond.mock.calls[0]?.[0]).toBe(false);
+      expect(String((respond.mock.calls[0]?.[2] as { message?: string })?.message)).toContain(
+        "makerSessionKey is stamped by the runtime",
+      );
+      expect(addMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("stamps no maker for the dashboard's own scheduler, whose job is the operator's by writtenBy", async () => {
+    const respond = await callAdd(addParams(), chatUiClient());
+
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(storedCreate()).not.toHaveProperty("makerSessionKey");
+  });
+});

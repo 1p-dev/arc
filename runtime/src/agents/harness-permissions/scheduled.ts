@@ -10,9 +10,9 @@
  *
  * A SCHEDULED JOB'S TURN, as those doors see it:
  *
- * - a timer's callback (`timer-callback`), which fires into the chat its job
- *   names (`cron/service/timer.ts`), so the session the job records as its
- *   maker is this harness;
+ * - a timer's callback (`timer-callback`), whose entry carries its job's id and
+ *   maker stamp (`cron/service/timer.ts`), since a timer that has fired its
+ *   last is gone from the store by the time its turn starts;
  * - a message from the job's own run (`inter_session` from
  *   `agent:<id>:cron:<jobId>...`), whose job is read from the cron store;
  * - a heartbeat scheduled jobs woke (`scheduled-event`), which names none of
@@ -21,26 +21,30 @@
  * ITS MAKER, as the job records it, in this order:
  *
  * - the operator, when they wrote it (`writtenBy`, `cron/written-by.ts`);
- * - else the session that made it (`cronJobCreatingSession`, the session its
- *   origin is read from too), which could start the harness when the start
+ * - else the session that made it, by the runtime's stamp alone
+ *   (`cron/maker.ts`, `cronJobCreatingSession`), never the `sessionKey` a model
+ *   may name or a timer's target. It could start the harness when the start
  *   rule says so (`start.ts`: not sandboxed or jailed, coding harnesses among
  *   its agent's tools, a spawning session) and the job's turn is from inside;
- * - else its recorded creator, when that is the operator (the dashboard, or a
- *   channel's owner: `cron/origin-migration.ts`, `originOfCronCreator`);
+ * - else, for a job stored before the stamp, its recorded creator when that is
+ *   the operator (the dashboard, or a channel's owner:
+ *   `cron/origin-migration.ts`, `originOfCronCreator`);
  * - else nobody, and the turn is refused, as it is when the job is gone.
  *
- * A timer a harness set for itself is the one job whose maker is the harness
- * it drives. A harness's tools never start a harness, so by the start rule no
- * timer would ever reach one; its timer carries on the turn that set it, which
- * met these rules to drive it, so it passes on that turn's standing (the
- * origin the callback carries) when that is the operator's.
+ * A timer a harness set for itself (its stamp is the harness's own session) is
+ * the one job whose maker is the harness it drives. A harness's tools never
+ * start a harness, so by the start rule no such timer would reach one; it
+ * carries on the turn that set it, which met these rules to drive it, so it
+ * passes on that turn's standing (the origin the callback carries) when that
+ * is the operator's (kept by the orchestrator, 21 Nov 2026).
  *
  * What it cannot see: a message the run passes on through another session (a
  * helper it started) names that session, not the job, and meets the floor only.
  */
 
 import type { PlayerOneConfig } from "../../config/config.js";
-import { cronJobCreatingSession, originOfCronCreator } from "../../cron/origin-migration.js";
+import { cronJobCreatingSession } from "../../cron/maker.js";
+import { originOfCronCreator } from "../../cron/origin-migration.js";
 import type { CronJob } from "../../cron/types.js";
 import { CRON_JOB_WRITTEN_BY_OPERATOR } from "../../cron/written-by.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -63,7 +67,7 @@ export type ScheduledHarnessTurn = {
   /** The turn's origin, as the door read it for the floor. */
   origin: TurnOrigin;
   inputProvenance?: InputProvenance;
-  systemEntries?: readonly { type: string }[];
+  systemEntries?: readonly { type: string; data?: Readonly<Record<string, unknown>> }[];
   cfg: PlayerOneConfig;
 };
 
@@ -75,16 +79,20 @@ export type ScheduledMakerDeps = {
   creatorIsOperator: (job: CronJob, cfg: PlayerOneConfig) => Promise<boolean>;
 };
 
-type ScheduledTurn = { kind: "timer" } | { kind: "run"; jobId: string } | { kind: "unnamed" };
+type ScheduledTurn =
+  | { kind: "timer"; jobId?: string; maker?: string }
+  | { kind: "run"; jobId: string }
+  | { kind: "unnamed" };
+
+const text = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value.trim() : undefined;
 
 /** Which scheduled job's turn this is, or undefined for any other turn. */
 async function scheduledTurnOf(turn: ScheduledHarnessTurn): Promise<ScheduledTurn | undefined> {
   const provenance = turn.inputProvenance;
-  if (
-    (provenance?.kind === "internal_system" && provenance.sourceTool === TIMER_CALLBACK) ||
-    turn.systemEntries?.some((entry) => entry.type === TIMER_CALLBACK)
-  ) {
-    return { kind: "timer" };
+  const timerEntry = turn.systemEntries?.find((entry) => entry.type === TIMER_CALLBACK);
+  if (timerEntry || (provenance?.kind === "internal_system" && provenance.sourceTool === TIMER_CALLBACK)) {
+    return { kind: "timer", jobId: text(timerEntry?.data?.timerId), maker: text(timerEntry?.data?.makerSessionKey) };
   }
   if (provenance?.kind === "inter_session") {
     const jobId = extractCronJobIdFromSessionKey(provenance.sourceSessionKey);
@@ -115,6 +123,8 @@ function refuse(why: keyof typeof WHY, turn: ScheduledHarnessTurn, jobId: string
   return `${RULE} ${WHY[why]}, so the harness was not given it.`;
 }
 
+const sameSession = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 /**
  * The refusal for a scheduled job's turn whose maker could not start this
  * harness, or undefined when it may drive it, or when the turn is no
@@ -131,27 +141,43 @@ export async function scheduledHarnessTurnRefusal(
   if (scheduled.kind === "unnamed") {
     return refuse("unnamed", turn, undefined);
   }
-  if (scheduled.kind === "timer") {
-    return isInsideOrigin(turn.origin.origin) ? undefined : refuse("outside", turn, undefined);
+  const timer = scheduled.kind === "timer";
+  if (timer && scheduled.maker) {
+    return await makerRefusal(turn, deps, { jobId: scheduled.jobId, maker: scheduled.maker, timer });
   }
-  const job = await deps.readJob(scheduled.jobId, turn.cfg);
+  const job = scheduled.jobId ? await deps.readJob(scheduled.jobId, turn.cfg) : undefined;
   if (!job) {
     return refuse("gone", turn, scheduled.jobId);
   }
-  if (job.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR) {
+  return await makerRefusal(turn, deps, { jobId: job.id, job, maker: cronJobCreatingSession(job), timer });
+}
+
+/** The verdict on a job's maker: the operator who wrote it, the session its stamp names, or its creator. */
+async function makerRefusal(
+  turn: ScheduledHarnessTurn,
+  deps: ScheduledMakerDeps,
+  facts: { jobId?: string; job?: CronJob; maker?: string; timer: boolean },
+): Promise<string | undefined> {
+  if (facts.job?.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR) {
     return undefined;
   }
   if (!isInsideOrigin(turn.origin.origin)) {
-    return refuse("outside", turn, job.id);
+    return refuse("outside", turn, facts.jobId);
   }
-  const maker = cronJobCreatingSession(job);
-  if (maker) {
-    if (await deps.isSessionSandboxed(maker, turn.cfg)) {
-      return refuse("sandboxed", turn, job.id);
+  if (facts.maker) {
+    // A timer the harness set for itself carries on the turn that set it (above).
+    if (facts.timer && sameSession(facts.maker, turn.sessionKey)) {
+      return undefined;
     }
-    return (await deps.mayStartHarness(maker, turn.cfg)) ? undefined : refuse("tools", turn, job.id);
+    if (await deps.isSessionSandboxed(facts.maker, turn.cfg)) {
+      return refuse("sandboxed", turn, facts.jobId);
+    }
+    return (await deps.mayStartHarness(facts.maker, turn.cfg)) ? undefined : refuse("tools", turn, facts.jobId);
   }
-  return (await deps.creatorIsOperator(job, turn.cfg)) ? undefined : refuse("no-maker", turn, job.id);
+  // No stamp: a job stored before it, which only the operator's own creator may stand for.
+  return facts.job && (await deps.creatorIsOperator(facts.job, turn.cfg))
+    ? undefined
+    : refuse("no-maker", turn, facts.jobId);
 }
 
 /** The job by id from the cron store; none when it is gone or the store will not read. */

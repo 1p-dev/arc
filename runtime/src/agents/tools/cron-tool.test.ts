@@ -475,6 +475,47 @@ describe("cron tool", () => {
     expect(params?.createdBy).toBeUndefined();
   });
 
+  // The session that made a job is the runtime's to stamp (`cron/maker.ts`): a harness rule reads it as the maker.
+  it("stamps the calling session as makerSessionKey, over one the model put in the job", async () => {
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool({ agentSessionKey: "agent:helper:main" });
+    await tool.execute("call-maker", {
+      action: "add",
+      job: { ...buildReminderAgentTurnJob(), makerSessionKey: "agent:main:main" },
+    });
+
+    const params = readGatewayCall(0).params as { makerSessionKey?: unknown } | undefined;
+    expect(params?.makerSessionKey).toBe("agent:helper:main");
+  });
+
+  // Hostile: a sessionKey the model names says where the job runs, and never lends its maker's standing.
+  it("keeps a sessionKey the model names as where the job runs, and still stamps its own session as the maker", async () => {
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool({ agentSessionKey: "agent:helper:main" });
+    await tool.execute("call-named-session", {
+      action: "add",
+      job: { ...buildReminderAgentTurnJob(), sessionKey: "agent:main:main" },
+    });
+
+    const params = readGatewayCall(0).params as { sessionKey?: unknown; makerSessionKey?: unknown } | undefined;
+    expect(params).toMatchObject({ sessionKey: "agent:main:main", makerSessionKey: "agent:helper:main" });
+  });
+
+  it("sends no makerSessionKey when no session calls it", async () => {
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+
+    const tool = createCronTool({});
+    await tool.execute("call-no-session", {
+      action: "add",
+      job: { ...buildReminderAgentTurnJob(), makerSessionKey: "agent:main:main" },
+    });
+
+    const params = readGatewayCall(0).params as { makerSessionKey?: unknown } | undefined;
+    expect(params?.makerSessionKey).toBeUndefined();
+  });
+
   it("preserves explicit job.sessionKey on add", async () => {
     callGatewayMock.mockResolvedValueOnce({ ok: true });
 

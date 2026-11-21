@@ -139,4 +139,25 @@ describe("cron createdBy", () => {
     expect(restored[0]?.id).toBe(portable.id);
     expect(restored[0]?.writtenBy).toBeUndefined();
   });
+
+  // The session that made a job is what a harness rule reads as its maker (`cron/maker.ts`).
+  it("keeps the session that made a job on disk, lets no patch change it, and a backup restore leaves it behind", async () => {
+    const { storePath } = await makeStorePath();
+    const portable = await withService(storePath, async (cron) => {
+      const made = await cron.add({ ...addInput("made"), makerSessionKey: "agent:helper:main" });
+      await cron.update(made.id, { makerSessionKey: "agent:main:main", sessionKey: "agent:main:main" });
+      return (await cron.list({ includeDisabled: true }))[0] as CronJob;
+    });
+    const [stored] = await readStoredJobs(storePath);
+    // The patch moved where it runs, and not who made it.
+    expect(stored).toMatchObject({ sessionKey: "agent:main:main", makerSessionKey: "agent:helper:main" });
+
+    const { storePath: restoredPath } = await makeStorePath();
+    const restored = await withService(restoredPath, async (cron) => {
+      await cron.restorePortable(portable, { overwrite: false });
+      return await cron.list({ includeDisabled: true });
+    });
+    expect(restored[0]?.id).toBe(portable.id);
+    expect(restored[0]?.makerSessionKey).toBeUndefined();
+  });
 });

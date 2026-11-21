@@ -318,6 +318,19 @@ export const cronHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // The session that made it is the runtime's own tools' to state, from the
+    // session calling them (`cron/maker.ts`); no other connection may name one.
+    if (jobCreate.makerSessionKey !== undefined && !clientMayVouchForCronCreatedBy(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "invalid cron.add params: makerSessionKey is stamped by the runtime from the session making the job; omit it.",
+        ),
+      );
+      return;
+    }
     // The origin a callback's turn carries is stated by the runtime's own
     // tools, from the turn that set it; no other connection may state one.
     // A job the operator makes in the dashboard's own scheduler, or with

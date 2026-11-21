@@ -366,6 +366,8 @@ export const CronJobSchema = Type.Object(
     agentId: Type.Optional(NonEmptyString),
     sessionKey: Type.Optional(NonEmptyString),
     createdBy: Type.Optional(CronJobCreatedBySchema),
+    // The session that made it, by the runtime's stamp (`cron/maker.ts`); a patch has no such field.
+    makerSessionKey: Type.Optional(NonEmptyString),
     // The operator wrote the job's words. Answered, never taken: the gateway sets it from the caller
     // (`cron/written-by.ts`), so the add and patch params have no such field.
     writtenBy: Type.Optional(Type.Literal("operator")),
@@ -407,6 +409,8 @@ export const CronAddParamsSchema = Type.Object(
     name: NonEmptyString,
     ...CronCommonOptionalFields,
     createdBy: Type.Optional(CronJobCreatedBySchema),
+    // Only the runtime's own backend connection states it, as it vouches for `createdBy`.
+    makerSessionKey: Type.Optional(NonEmptyString),
     schedule: CronScheduleSchema,
     sessionTarget: CronSessionTargetSchema,
     wakeMode: CronWakeModeSchema,

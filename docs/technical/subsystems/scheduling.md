@@ -21,7 +21,8 @@ A task is one record in a JSON store, defined by `CronJob` in `runtime/src/cron/
 | `payload` | `systemEvent` (text into the main session), `agentTurn` (a full turn), or `sessionInput` (the private timer callback contract). |
 | `delivery` | Mode, channel, recipient, account id and the quiet-run flag. |
 | `failureAlert` | After how many consecutive errors to notify, on which channel, with what cooldown. |
-| `agentId`, `sessionKey` | Which agent runs it and which conversation it is bound to. |
+| `agentId`, `sessionKey` | Which agent runs it and which conversation it is bound to. A model may name `sessionKey` through the `cron` tool, so it never says who made the task. |
+| `makerSessionKey` | The session that made it: stamped by the runtime from the session calling the `cron` tool, or the chat setting a timer, replacing anything the model put in the job (`runtime/src/cron/maker.ts`). `cron.add` takes it only from the runtime's own backend connection, as it takes `createdBy`; no patch changes it, and a backup restore drops it, as it drops `writtenBy`. A task stored before the stamp has none. A timer's callback carries it in its data, since a timer that has fired its last is gone by the time its turn starts. It is what decides whether a task's turn may give a coding harness work ([Agents](agents.md#harness-permissions), `scheduled.ts`). |
 | `state` | Runtime only: next run, last run, last status, consecutive errors, delivery status, attempt count. |
 
 The store is `<state>/cron/jobs.json`, on a fresh install `~/.1p/cron/jobs.json`, overridable with `cron.store`. Writes go through a temporary file and an atomic rename at mode `0600`, keeping one `.bak` copy, which is skipped when only runtime state changed so the sidecar holds the last real edit. Run history is separate: an append-only JSONL file per task at `<state>/cron/runs/<jobId>.jsonl`, one line per finished run, pruned to 2,000,000 bytes and 2,000 lines by default (`cron.runLog`).

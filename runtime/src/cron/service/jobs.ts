@@ -659,6 +659,10 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
     // missing, `cron.add` accepted `createdBy`, `normalizeCronJobCreate`
     // trimmed it, and the store then wrote `"createdBy": null` (0.3.205 N2).
     ...(input.createdBy ? { createdBy: input.createdBy } : {}),
+    // The session that made it: the runtime's stamp, which `cron.add` takes only from its own backend (`cron/maker.ts`).
+    ...(typeof input.makerSessionKey === "string" && input.makerSessionKey.trim()
+      ? { makerSessionKey: input.makerSessionKey.trim() }
+      : {}),
     // Who wrote its words: the gateway's stamp from the caller, never params (`cron/written-by.ts`).
     ...(input.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR ? { writtenBy: CRON_JOB_WRITTEN_BY_OPERATOR } : {}),
     name: normalizeRequiredName(input.name),

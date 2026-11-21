@@ -525,6 +525,13 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
                 ...(accountId ? { accountId } : {}),
               };
             }
+            // The session that made it, the same way: the one calling this tool,
+            // never one the model named. A `sessionKey` it gives still says where
+            // the job runs, and never stands in for its maker (`cron/maker.ts`).
+            delete (job as { makerSessionKey?: string }).makerSessionKey;
+            if (resolvedSessionKey) {
+              (job as { makerSessionKey?: string }).makerSessionKey = resolvedSessionKey;
+            }
           }
 
           if (
