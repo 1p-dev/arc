@@ -134,7 +134,8 @@ export function createAppCredentialStore(deps: AppCredentialDeps = {}): AppCrede
 
   function endWhere(match: (record: AppCredentialRecord) => boolean, reason: AppCredentialEndReason): number {
     const ended: AppCredentialEnded[] = [];
-    for (const record of [...byCredential.values()]) {
+    // Deleting the entry in hand while iterating a Map is safe: the iterator skips what is gone.
+    for (const record of byCredential.values()) {
       if (match(record)) {
         drop(record);
         ended.push({ record, reason });
