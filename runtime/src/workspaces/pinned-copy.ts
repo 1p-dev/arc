@@ -9,7 +9,8 @@
  * - A link is copied as a link, its target bytes as they are, and is never followed.
  * - A file another name shares refuses, with `refuseSharedFiles` (the workspace copy's rule: a hard link reads a file
  *   outside the workspace through a name inside it), as a `CopyRefusedError` naming it, so the operator learns which
- *   file stopped the copy.
+ *   file stopped the copy. With `skipSharedFiles` such a file is left out instead, and counted, so the rest of the tree
+ *   still lands (an agent's "keep files" archive, where pnpm's linked `node_modules` would otherwise lose a whole folder).
  * - A folder this copy made, met again in the source, refuses (`invalid_destination`): the copy would be copying into
  *   itself. The callers also check that before they start.
  * - A socket, a pipe or a device refuses, named the same way: nothing a copy can carry.
@@ -68,6 +69,8 @@ const CHUNK_BYTES = 64 * 1024;
 export type CopyOptions = {
   /** Refuse a regular file another name shares (`nlink > 1`). */
   refuseSharedFiles?: boolean;
+  /** Leave out a regular file another name shares, and count it in `sharedFilesLeftOut`. */
+  skipSharedFiles?: boolean;
   /** Refuse unless the entry copied is a folder (a link in its place is not copied as one). */
   folderOnly?: boolean;
   /** Called with each entry's path under the copied entry (`""` for the entry itself); false leaves it out. */
@@ -81,10 +84,15 @@ type CopyContext = {
   /** The folders this copy made, by device and inode, to refuse a source folder that is one of them. */
   made: Set<string>;
   /** What the copy made at the top, once it has: its cleanup removes exactly that. */
-  top?: { folder?: FolderIdentity };
+  top?: { made: FolderIdentity };
   /** The folders on the way this copy made, by their place in the destination's segments. */
   madeOnTheWay: { index: number; identity: FolderIdentity }[];
+  /** Shared files `skipSharedFiles` left out. */
+  sharedFilesLeftOut: number;
 };
+
+/** What a copy that landed left out. */
+export type CopiedTree = { sharedFilesLeftOut: number };
 
 /** One entry to copy: `name` in `from`, which `seen` describes, made as `as` in `into`. */
 type Step = {
@@ -124,18 +132,25 @@ async function copyBytes(from: FileHandle, to: FileHandle, size: number): Promis
 }
 
 async function copyFile(step: Step, context: CopyContext): Promise<void> {
-  const shared = (stats: Stats) => context.options.refuseSharedFiles === true && stats.nlink > 1;
+  const { refuseSharedFiles, skipSharedFiles } = context.options;
+  const shared = (stats: Stats) => (refuseSharedFiles === true || skipSharedFiles === true) && stats.nlink > 1;
+  const leaveOut = () => {
+    if (skipSharedFiles !== true) {
+      throw refusal(COPY_SHARED_FILE, step, context);
+    }
+    context.sharedFilesLeftOut += 1;
+  };
   if (shared(step.seen)) {
-    throw refusal(COPY_SHARED_FILE, step, context);
+    return leaveOut();
   }
   const { handle, stats } = await step.from.openFile(step.name, step.seen);
   try {
     if (shared(stats)) {
-      throw refusal(COPY_SHARED_FILE, step, context);
+      return leaveOut();
     }
     const out = await step.into.createFile(step.as, 0o600);
-    context.top ??= {};
     try {
+      context.top ??= { made: await out.stat() };
       await copyBytes(handle, out, stats.size);
       await out.chmod(stats.mode & 0o777);
     } finally {
@@ -159,7 +174,7 @@ async function copyFolder(step: Step, context: CopyContext): Promise<void> {
     // Private while it fills; the source's mode is set once everything is in it.
     const copy = await step.into.makeFolder(step.as, 0o700);
     context.made.add(identityKey(copy.identity()));
-    context.top ??= { folder: copy.identity() };
+    context.top ??= { made: copy.identity() };
     try {
       for (const child of await folder.list()) {
         const childSeen = await look(folder, child);
@@ -191,7 +206,7 @@ async function copyEntry(step: Step, context: CopyContext): Promise<void> {
   if (step.seen.isSymbolicLink()) {
     const target = await step.from.readlink(step.name);
     await step.into.symlink(target, step.as);
-    context.top ??= {};
+    context.top ??= { made: await step.into.lstat(step.as) };
     return;
   }
   if (step.seen.isFile()) {
@@ -229,10 +244,16 @@ export async function copyPinnedTree(
   source: { pin: PinnedDirectory; name: string },
   destination: { pin: PinnedDirectory; segments: readonly string[] },
   options: CopyOptions = {},
-): Promise<void> {
+): Promise<CopiedTree> {
   const name = Buffer.from(assertEntryName(source.name));
   const targets = entryNames(destination.segments);
-  const context: CopyContext = { options, entry: source.name, made: new Set(), madeOnTheWay: [] };
+  const context: CopyContext = {
+    options,
+    entry: source.name,
+    made: new Set(),
+    madeOnTheWay: [],
+    sharedFilesLeftOut: 0,
+  };
   try {
     await loggingTreeChange("copy", walkOf(source.pin), async () => {
       const onTheWay: TreeFolder[] = [];
@@ -260,6 +281,7 @@ export async function copyPinnedTree(
     await undoCopy(destination, context);
     throw error;
   }
+  return { sharedFilesLeftOut: context.sharedFilesLeftOut };
 }
 
 /** Removes what a failed copy made: its destination, then the folders it made on the way, deepest first, while empty. */
@@ -269,7 +291,7 @@ async function undoCopy(
 ): Promise<void> {
   try {
     if (context.top) {
-      await removePinnedTree(destination.pin, destination.segments, { missingOk: true, expected: context.top.folder });
+      await removePinnedTree(destination.pin, destination.segments, { missingOk: true, expected: context.top.made });
     }
     for (const made of context.madeOnTheWay.toReversed()) {
       await removePinnedTree(destination.pin, destination.segments.slice(0, made.index + 1), {
@@ -286,7 +308,7 @@ async function undoCopy(
 }
 
 /** An errno or one of this layer's codes, for a log line: never a message, which can carry a path. */
-function failureCode(error: unknown): string {
+export function failureCode(error: unknown): string {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
   if (code) {
     return code;

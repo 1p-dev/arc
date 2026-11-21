@@ -23,6 +23,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { playerOneWorkspaceStatePath as workspaceStatePath } from "../../canon/paths.js";
 import { readWorkspaceTemplateAsset } from "../../canon/workspace-template-assets.js";
+import { removeTreeAt } from "../../workspaces/pinned-tree.js";
 import { type AgentRoleHint, buildSmartDefault, writePromptConfigIfMissing } from "../prompt-config/config.js";
 
 // ---------------------------------------------------------------------------
@@ -387,14 +388,8 @@ export async function cleanPassthroughWorkspace(workspace: string): Promise<stri
   }
 
   // Remove engram directory tree if present
-  const engramDir = path.join(workspace, "engram");
-  try {
-    await fs.rm(engramDir, { recursive: true, force: true });
+  if ((await removeTreeAt(path.join(workspace, "engram"), workspace)).removed) {
     removed.push("engram/");
-  } catch (err: any) {
-    if (err.code !== "ENOENT") {
-      throw err;
-    }
   }
 
   return removed;

@@ -9,6 +9,8 @@ import { isPathInside } from "../../infra/path-guards.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadEnabledClaudeBundleCommands } from "../../plugins/bundle-commands.js";
 import { resolveUserPath } from "../../utils.js";
+import { copyPinnedTree } from "../../workspaces/pinned-copy.js";
+import { removeTreeAt, withPinnedFolder } from "../../workspaces/pinned-tree.js";
 import { resolveSandboxPath } from "../sandbox-paths.js";
 import { resolveBundledSkillsDir } from "./bundled-dir.js";
 import { shouldIncludeSkill } from "./config.js";
@@ -977,7 +979,7 @@ export async function syncSkillsToWorkspace(params: {
       bundledSkillsDir: params.bundledSkillsDir,
     });
 
-    await fsp.rm(targetSkillsDir, { recursive: true, force: true });
+    await removeTreeAt(targetSkillsDir, targetDir);
     await fsp.mkdir(targetSkillsDir, { recursive: true });
 
     const usedDirNames = new Set<string>();
@@ -999,10 +1001,22 @@ export async function syncSkillsToWorkspace(params: {
         continue;
       }
       try {
-        await fsp.cp(entry.skill.baseDir, dest, {
-          recursive: true,
-          force: true,
-        });
+        // Through held folders (#152): the sandbox's skills folder is one its agent can write. From the skill's real
+        // folder, as `fs.cp` copied a linked skill folder's content, and only a folder.
+        const skillName = path.basename(dest);
+        const source = await fsp.realpath(entry.skill.baseDir);
+        await withPinnedFolder(path.dirname(source), (from) =>
+          withPinnedFolder(
+            targetSkillsDir,
+            (into) =>
+              copyPinnedTree(
+                { pin: from, name: path.basename(source) },
+                { pin: into, segments: [skillName] },
+                { folderOnly: true },
+              ),
+            targetDir,
+          ),
+        );
       } catch (error) {
         const message = error instanceof Error ? error.message : JSON.stringify(error);
         skillsLogger.warn(`Failed to copy ${entry.skill.name} to sandbox: ${message}`);

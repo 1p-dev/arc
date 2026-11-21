@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { promises as fs } from "node:fs";
 import { formatThinkingLevels } from "../auto-reply/thinking.js";
 import { DEFAULT_SUBAGENT_MAX_CHILDREN_PER_AGENT, DEFAULT_SUBAGENT_MAX_SPAWN_DEPTH } from "../config/agent-limits.js";
 import type { CompactionSettings } from "../config/compaction-settings.js";
@@ -50,6 +49,7 @@ import { buildSubagentSystemPrompt } from "./subagent-announce.js";
 import {
   decodeStrictBase64,
   materializeSubagentAttachments,
+  removeAttachmentsDir,
   type SubagentAttachmentReceiptFile,
 } from "./subagent-attachments.js";
 import { resolveSubagentCapabilities } from "./subagent-capabilities.js";
@@ -345,11 +345,7 @@ async function cleanupFailedSpawnBeforeAgentStart(params: {
   deleteTranscript?: boolean;
 }): Promise<void> {
   if (params.attachmentAbsDir) {
-    try {
-      await fs.rm(params.attachmentAbsDir, { recursive: true, force: true });
-    } catch {
-      // Best-effort cleanup only.
-    }
+    await removeAttachmentsDir(params.attachmentAbsDir);
   }
   await cleanupProvisionalSession(params.childSessionKey, {
     emitLifecycleHooks: params.emitLifecycleHooks,
@@ -1145,11 +1141,7 @@ export async function spawnSubagentDirect(
     }
   } catch (err) {
     if (attachmentAbsDir) {
-      try {
-        await fs.rm(attachmentAbsDir, { recursive: true, force: true });
-      } catch {
-        // Best-effort cleanup only.
-      }
+      await removeAttachmentsDir(attachmentAbsDir);
     }
     if (threadBindingReady) {
       const hasEndedHook = hookRunner?.hasHooks("subagent_ended") === true;
@@ -1227,11 +1219,7 @@ export async function spawnSubagentDirect(
     });
   } catch (err) {
     if (attachmentAbsDir) {
-      try {
-        await fs.rm(attachmentAbsDir, { recursive: true, force: true });
-      } catch {
-        // Best-effort cleanup only.
-      }
+      await removeAttachmentsDir(attachmentAbsDir);
     }
     try {
       await callGateway({

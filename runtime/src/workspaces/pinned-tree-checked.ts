@@ -114,6 +114,8 @@ function checkedFolder(dir: Buffer, self: FolderIdentity): TreeFolder {
     symlink: async (target, name) => {
       await recheck();
       await symlink(target, inside(name));
+      // As with a file made: a folder above swapped in the gap may have put the link elsewhere, and the copy stops.
+      await recheck();
     },
     chmod: async (mode) => {
       await recheck();
@@ -131,6 +133,11 @@ function checkedFolder(dir: Buffer, self: FolderIdentity): TreeFolder {
           throw error;
         }
         await recheck();
+        // `chmod` follows a link, so the name must still be the file first seen.
+        const now = await lstat(inside(name));
+        if (!now.isFile() || !sameEntry(now, seen)) {
+          throw new Error(TREE_CHANGED, { cause: error });
+        }
         await chmod(inside(name), 0o666);
         await recheck();
         await unlinkEntry(inside(name));

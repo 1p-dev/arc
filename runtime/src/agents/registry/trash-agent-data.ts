@@ -19,6 +19,8 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { playerOneStatePath, isSamePath, isWithin } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { copyPinnedTree } from "../../workspaces/pinned-copy.js";
+import { removeTreeAt, withPinnedFolder } from "../../workspaces/pinned-tree.js";
 
 const log = createSubsystemLogger("agent-trash");
 
@@ -42,7 +44,9 @@ type Rename = (from: string, to: string) => Promise<void>;
  * another mount (`/app/...` against a state dir on the tenant's volume): the
  * rename failed with EXDEV, the failure was swallowed, and the RPC reported a
  * clean delete over a workspace still standing. A copy that fails leaves no
- * half-copied directory in the trash to be mistaken for the whole.
+ * half-copied directory in the trash to be mistaken for the whole. Both halves
+ * walk held folders (#152): the agent may still be writing its workspace, and a
+ * folder it swaps for a link mid-walk is never followed.
  */
 async function moveInto(from: string, to: string, rename: Rename = fs.rename): Promise<void> {
   try {
@@ -53,13 +57,12 @@ async function moveInto(from: string, to: string, rename: Rename = fs.rename): P
       throw error;
     }
   }
-  try {
-    await fs.cp(from, to, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
-  } catch (error) {
-    await fs.rm(to, { recursive: true, force: true });
-    throw error;
-  }
-  await fs.rm(from, { recursive: true, force: false });
+  await withPinnedFolder(nodePath.dirname(from), (source) =>
+    withPinnedFolder(nodePath.dirname(to), (trash) =>
+      copyPinnedTree({ pin: source, name: nodePath.basename(from) }, { pin: trash, segments: [nodePath.basename(to)] }),
+    ),
+  );
+  await removeTreeAt(from, nodePath.dirname(from));
 }
 
 function describe(error: unknown): string {

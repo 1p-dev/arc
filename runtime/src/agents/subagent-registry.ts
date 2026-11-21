@@ -1,5 +1,3 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
 import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { loadConfig } from "../config/config.js";
 import { resolveAgentIdFromSessionKey, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
@@ -21,6 +19,7 @@ import {
   runSubagentAnnounceFlow,
   type SubagentRunOutcome,
 } from "./subagent-announce.js";
+import { removeAttachmentsDir } from "./subagent-attachments.js";
 import {
   SUBAGENT_ENDED_OUTCOME_KILLED,
   SUBAGENT_ENDED_REASON_COMPLETE,
@@ -1025,40 +1024,8 @@ function ensureListener() {
 }
 
 async function safeRemoveAttachmentsDir(entry: SubagentRunRecord): Promise<void> {
-  if (!entry.attachmentsDir || !entry.attachmentsRootDir) {
-    return;
-  }
-
-  const resolveReal = async (targetPath: string): Promise<string | null> => {
-    try {
-      return await fs.realpath(targetPath);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
-        return null;
-      }
-      throw err;
-    }
-  };
-
-  try {
-    const [rootReal, dirReal] = await Promise.all([
-      resolveReal(entry.attachmentsRootDir),
-      resolveReal(entry.attachmentsDir),
-    ]);
-    if (!dirReal) {
-      return;
-    }
-
-    const rootBase = rootReal ?? path.resolve(entry.attachmentsRootDir);
-    // dirReal is guaranteed non-null here (early return above handles null case).
-    const dirBase = dirReal;
-    const rootWithSep = rootBase.endsWith(path.sep) ? rootBase : `${rootBase}${path.sep}`;
-    if (!dirBase.startsWith(rootWithSep)) {
-      return;
-    }
-    await fs.rm(dirBase, { recursive: true, force: true });
-  } catch {
-    // best effort
+  if (entry.attachmentsDir) {
+    await removeAttachmentsDir(entry.attachmentsDir);
   }
 }
 

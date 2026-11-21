@@ -1,8 +1,27 @@
 import crypto from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { WORKSPACE_STATE_DIRNAME } from "../canon/paths.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { removeTreeAt } from "../workspaces/pinned-tree.js";
 import { resolveAgentWorkspaceDir } from "./agent-scope.js";
+
+/** Where a run's attachments sit in the child's workspace: `<workspace>/.1p/attachments/<id>`. */
+const ATTACHMENTS_DIR = [WORKSPACE_STATE_DIRNAME, "attachments"] as const;
+
+/**
+ * Deletes one run's attachments folder, best effort, and only a folder in that layout. The delete walks held folders
+ * proven inside the workspace (`removeTreeAt`), so a folder the child agent swaps for a link while it goes is removed
+ * as a link and never followed (#152).
+ */
+export async function removeAttachmentsDir(absDir: string): Promise<void> {
+  const root = path.dirname(path.resolve(absDir));
+  const workspace = path.dirname(path.dirname(root));
+  if (root !== path.join(workspace, ...ATTACHMENTS_DIR)) {
+    return;
+  }
+  await removeTreeAt(absDir, workspace).catch(() => undefined);
+}
 
 export function decodeStrictBase64(value: string, maxDecodedBytes: number): Buffer | null {
   const maxEncodedBytes = Math.ceil(maxDecodedBytes / 3) * 4;
@@ -117,8 +136,8 @@ export async function materializeSubagentAttachments(params: {
 
   const attachmentId = crypto.randomUUID();
   const childWorkspaceDir = resolveAgentWorkspaceDir(params.config, params.targetAgentId);
-  const absRootDir = path.join(childWorkspaceDir, ".1p", "attachments");
-  const relDir = path.posix.join(".1p", "attachments", attachmentId);
+  const absRootDir = path.join(childWorkspaceDir, ...ATTACHMENTS_DIR);
+  const relDir = path.posix.join(...ATTACHMENTS_DIR, attachmentId);
   const absDir = path.join(absRootDir, attachmentId);
 
   const fail = (error: string): never => {
@@ -219,11 +238,7 @@ export async function materializeSubagentAttachments(params: {
         (params.mountPathHint ? `Requested mountPath hint: ${params.mountPathHint}.\n` : ""),
     };
   } catch (err) {
-    try {
-      await fs.rm(absDir, { recursive: true, force: true });
-    } catch {
-      // Best-effort cleanup only.
-    }
+    await removeAttachmentsDir(absDir);
     return {
       status: "error",
       error: err instanceof Error ? err.message : "attachments_materialization_failed",

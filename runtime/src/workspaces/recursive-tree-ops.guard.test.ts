@@ -9,14 +9,25 @@ import { describe, expect, it } from "vitest";
  * `removePinnedTree` (`pinned-tree.ts`) and `copyPinnedTree` (`pinned-copy.ts`) walk workspace, flow, and app trees
  * through held folders without following links.
  *
- * This reads the source under `runtime/src/workspaces/`, `runtime/src/flowdown/` and `runtime/src/apps/` and fails on any recursive `rm`,
+ * This reads the source `SCANNED` names (`runtime/src/workspaces/`, `flowdown/`, `apps/` and the agent code that cleans a workspace's trees) and fails on any recursive `rm`,
  * `rmSync`, `rmdir`, `cp` or `cpSync` (promises, sync or callback form, through any object), and on any use of
  * `rimraf`, outside the walks, naming the file and line. A call on a tree no agent can write is named below with its
  * reason; a named call that no longer exists fails too, so the list cannot go stale.
  */
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SCANNED = ["workspaces", "flowdown", "apps"];
+/** Folders, and single files, holding trees an agent can write: its workspace's own, and the agent code that cleans them (#152). */
+const SCANNED = [
+  "workspaces",
+  "flowdown",
+  "apps",
+  "agents/registry",
+  "agents/sandbox/chat-upload-cleanup.ts",
+  "agents/skills/workspace.ts",
+  "agents/subagent-attachments.ts",
+  "agents/subagent-registry.ts",
+  "agents/subagent-spawn.ts",
+];
 /** The walks themselves. */
 const HELPERS = new Set(["workspaces/pinned-tree.ts", "workspaces/pinned-copy.ts", "workspaces/pinned-measure.ts"]);
 
@@ -155,6 +166,9 @@ function recursiveTreeCalls(file: string, source: string): Finding[] {
 }
 
 function sourceFiles(dir: string): string[] {
+  if (/\.[cm]?[jt]s$/.test(dir)) {
+    return [dir];
+  }
   return fs.readdirSync(path.join(SRC, dir), { withFileTypes: true }).flatMap((entry) => {
     const relative = `${dir}/${entry.name}`;
     if (entry.isDirectory()) {

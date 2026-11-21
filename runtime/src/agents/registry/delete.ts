@@ -17,7 +17,6 @@
  * it is removed by the one removal every delete shares, `agent-record/remove.ts`.
  */
 
-import * as fs from "fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import * as nodePath from "path";
 import { isWithin, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
@@ -27,6 +26,7 @@ import { normalizeAgentId } from "../../routing/session-key.js";
 import { removeAgentRecord } from "../agent-record/remove.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { archiveAgentFiles } from "./archive-agent-files.js";
 import { trashAgentData } from "./trash-agent-data.js";
 
 export interface TeardownLogger {
@@ -204,16 +204,22 @@ export async function teardownAgentRegistration(params: {
           | undefined;
         const defaultPath = defaultWsRow?.localPath;
         if (defaultPath && agentWorkspace) {
-          const destDir = nodePath.join(defaultPath, `_archived-${agentId}`);
-          await fs.mkdir(destDir, { recursive: true });
-          const entries = await fs.readdir(agentWorkspace, { withFileTypes: true });
-          for (const entry of entries) {
-            await fs
-              .cp(nodePath.join(agentWorkspace, entry.name), nodePath.join(destDir, entry.name), { recursive: true })
-              .catch(() => {});
+          const archived = await archiveAgentFiles({ agentWorkspace, defaultWorkspace: defaultPath, agentId });
+          const leftOut =
+            archived.sharedFilesLeftOut > 0 ? `${archived.sharedFilesLeftOut} hard-linked files left out` : "";
+          if (archived.notCopied.size > 0) {
+            const reasons = [...archived.notCopied].map(([reason, count]) => `${count} ${reason}`).join(", ");
+            record(
+              "move_files_to_default",
+              false,
+              [`entries not copied: ${reasons}`, leftOut].filter(Boolean).join("; "),
+            );
+          } else {
+            record("move_files_to_default", true, leftOut || undefined);
           }
+        } else {
+          record("move_files_to_default", true);
         }
-        record("move_files_to_default", true);
       } catch (err) {
         record("move_files_to_default", false, String(err));
       }

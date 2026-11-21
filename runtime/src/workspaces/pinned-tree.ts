@@ -12,6 +12,7 @@
  */
 
 import { realpathSync, type Stats } from "node:fs";
+import { basename, dirname } from "node:path";
 import { assertEntryName, pinContainedDirectorySync, type PinnedDirectory } from "./pinned-fs.js";
 import { checkedRoot } from "./pinned-tree-checked.js";
 import {
@@ -51,6 +52,33 @@ export async function withPinnedFolder<T>(
     return await use(pin);
   } finally {
     pin.close();
+  }
+}
+
+/**
+ * Removes `target` (a folder with everything in it, or anything else as itself) through the held walk, with its folder
+ * proven under `root` once both are followed to their real paths. `root` is a folder the agent cannot replace, such as
+ * the workspace a tree sits in, so a folder on the way swapped for a link out refuses rather than leading the delete out
+ * (#152). Nothing there, the folder above included, is not an error; a folder that goes while the walk is in it is,
+ * since the tree may still stand. This stands where `fs.rm(target, { recursive: true, force: true })` stood for a
+ * caller that holds a path rather than a pin.
+ */
+export async function removeTreeAt(target: string, root: string): Promise<RemovedTree> {
+  let pinned = false;
+  try {
+    return await withPinnedFolder(
+      dirname(target),
+      (pin) => {
+        pinned = true;
+        return removePinnedTree(pin, [basename(target)], { missingOk: true });
+      },
+      root,
+    );
+  } catch (error) {
+    if (!pinned && errorCode(error) === "ENOENT") {
+      return NOT_THERE;
+    }
+    throw error;
   }
 }
 
@@ -125,7 +153,7 @@ async function removeIfEmpty(holder: TreeFolder, name: Buffer): Promise<RemovedT
  * link as itself. The segments before the last are folders on the way, each opened as every folder inside is, so a
  * link or a file among them refuses.
  *
- * - `expected` refuses an entry that is not that folder now (the one the caller checked).
+ * - `expected` refuses an entry that is not that one now (the folder or file the caller checked or made).
  * - `missingOk` answers `removed: false` for an entry, or a folder on the way, that is not there; without it a missing
  *   entry rejects with ENOENT, as `fs.rm` without `force` did.
  * - `emptyOnly` removes a folder only while nothing is in it, and answers `removed: false` for one something has put a
@@ -165,7 +193,7 @@ export async function removePinnedTree(
       if (!seen) {
         return NOT_THERE;
       }
-      if (options.expected && (!seen.isDirectory() || !sameEntry(seen, options.expected))) {
+      if (options.expected && !sameEntry(seen, options.expected)) {
         throw new Error(TREE_CHANGED);
       }
       if (options.emptyOnly) {

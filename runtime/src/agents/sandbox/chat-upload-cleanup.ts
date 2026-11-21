@@ -3,6 +3,7 @@ import path from "node:path";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { getTaggedLogger } from "../../logging/tagged-log.js";
 import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/inbound-media-dir.js";
+import { removeTreeAt } from "../../workspaces/pinned-tree.js";
 import { readAgentJailStatus } from "../policy/local-resource-principal.js";
 import { resolveAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import { hasNoLinkOnTheWay } from "./chat-folder-links.js";
@@ -31,7 +32,8 @@ import { CHAT_FOLDER_ROOTS } from "./chat-upload-quota.js";
  *    folder itself is a link (`hasNoLinkOnTheWay`): a link would carry the
  *    deletion wherever it points. Every root is checked before either is
  *    touched, so a refusal deletes nothing;
- *  - inside the folder, `fs.rm` removes a link as a link and never follows it,
+ *  - inside the folder, the held walk (`removeTreeAt`, #152) removes a link as
+ *    a link and never follows it, even one swapped in for a folder mid-walk,
  *    so a link planted in the folder costs only the link;
  *  - no digest, no deletion: an instance that cannot compute the chat's folder
  *    name (no identity) deletes nothing, and says so.
@@ -90,9 +92,9 @@ export async function removeChatFolder(
     }
     try {
       if (options.keepOperatorCopies && root === INBOUND_MEDIA_RELATIVE_DIR) {
-        await removeAllButOperatorCopies(target);
+        await removeAllButOperatorCopies(target, workspaceDir);
       } else {
-        await fs.rm(target, { recursive: true, force: true });
+        await removeTreeAt(target, workspaceDir);
       }
       removed += 1;
     } catch (error) {
@@ -103,15 +105,15 @@ export async function removeChatFolder(
 }
 
 /** Everything in a chat's upload folder but the operator's copies; the folder itself only when nothing is kept. */
-async function removeAllButOperatorCopies(chatDir: string): Promise<void> {
+async function removeAllButOperatorCopies(chatDir: string, workspaceDir: string): Promise<void> {
   const kept = await fs.lstat(path.join(chatDir, CHAT_OPERATOR_COPIES_FOLDER)).catch(() => null);
   if (!kept?.isDirectory()) {
-    await fs.rm(chatDir, { recursive: true, force: true });
+    await removeTreeAt(chatDir, workspaceDir);
     return;
   }
   for (const name of await fs.readdir(chatDir)) {
     if (name !== CHAT_OPERATOR_COPIES_FOLDER) {
-      await fs.rm(path.join(chatDir, name), { recursive: true, force: true });
+      await removeTreeAt(path.join(chatDir, name), workspaceDir);
     }
   }
 }

@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pinContainedDirectorySync, type PinnedDirectory } from "./pinned-fs.js";
 import { measurePinnedTree } from "./pinned-measure.js";
-import { PINNED_TREE_MAX_DEPTH, removePinnedTree } from "./pinned-tree.js";
+import { PINNED_TREE_MAX_DEPTH, removePinnedTree, removeTreeAt } from "./pinned-tree.js";
 
 /**
  * The recursive delete inside an agent-writable folder (#151). These tests inject a link swap at the moment the walk
@@ -352,5 +352,50 @@ describe("counting what a recursive delete would take (the apps remove's dry run
     const swapped = swapOnce((op, at) => op === "readdir" && at === child(), child(), outside);
     await expect(measurePinnedTree(byRealPath(), "tree", 100)).rejects.toThrow("workspace_directory_changed");
     expect(swapped()).toBe(true);
+  });
+});
+
+describe("removeTreeAt, for a caller holding a path (#152)", () => {
+  it("removes a tree under its root, and answers removed: false for one already gone", async () => {
+    expect(await removeTreeAt(path.join(root, "tree"), root)).toEqual({ removed: true, entries: 2 });
+    expect(await removeTreeAt(path.join(root, "tree", "child"), root)).toEqual({ removed: false, entries: 0 });
+  });
+
+  it("refuses a folder on the way that a link leads out of the root", async () => {
+    fs.renameSync(path.join(root, "tree"), path.join(enclosing, "aside"));
+    fs.symlinkSync(outside, path.join(root, "tree"));
+    await expect(removeTreeAt(path.join(root, "tree", "victim.txt"), root)).rejects.toThrow();
+    expect(outsideIntact()).toEqual(["other.txt", "victim.txt"]);
+  });
+
+  it("never answers 'not there' for a tree whose folder went mid-walk", async () => {
+    const child = path.join(root, "tree", "child");
+    hook.before = (op, at) => {
+      if (op === "readdir" && realOf(at) === child) {
+        hook.before = undefined;
+        fs.rmSync(child, { recursive: true });
+      }
+    };
+    const answer = await removeTreeAt(path.join(root, "tree"), root).catch(() => "refused");
+    expect(answer === "refused" || !fs.existsSync(path.join(root, "tree"))).toBe(true);
+  });
+});
+
+describe("expected identity, for an entry that is not a folder (a failed copy's top file, #152)", () => {
+  it("refuses a file swapped for a folder since it was made, and leaves the folder", async () => {
+    const made = fs.lstatSync(path.join(root, "tree", "top.txt"));
+    // Moved aside, not deleted: a freed inode can be reused at once by the folder made in its place.
+    fs.renameSync(path.join(root, "tree", "top.txt"), path.join(enclosing, "top-aside.txt"));
+    fs.mkdirSync(path.join(root, "tree", "top.txt"));
+    fs.writeFileSync(path.join(root, "tree", "top.txt", "kept.txt"), "an agent's");
+    const pin = pinContainedDirectorySync(root, path.join(root, "tree"));
+    try {
+      await expect(removePinnedTree(pin, ["top.txt"], { missingOk: true, expected: made })).rejects.toThrow(
+        "workspace_directory_changed",
+      );
+    } finally {
+      pin.close();
+    }
+    expect(fs.readdirSync(path.join(root, "tree", "top.txt"))).toEqual(["kept.txt"]);
   });
 });
