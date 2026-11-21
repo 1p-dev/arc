@@ -807,12 +807,13 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     expect(readHarnessSessionMcpAccess(sessionKey)).toBeUndefined();
   });
 
-  it("starts a harness agent on its own login there as before, when it is not on Arc's account", async () => {
-    const { manager } = await routedManager({ planAccount: false, account: "own" });
+  it("starts a harness agent on its own login there, even when Arc holds an account for it", async () => {
+    const { manager, harnessEndpoint } = await routedManager({ account: "own" });
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
 
     expect(steps).toContain("runtime-ensure");
     expect(steps).not.toContain("key");
+    expect(harnessEndpoint.routingAccount).not.toHaveBeenCalled();
   });
 
   it("ends with a one-shot session's turn, which is its whole session", async () => {

@@ -19,7 +19,10 @@
  * A harness agent on Arc's account (`agent_harness.account` is `arc`) never falls back to its own login: a session of
  * one that cannot go through Arc fails, saying why, rather than start on a login nobody gave it, whose failure would
  * point at the wrong fix (host.example.com, 21 Nov: a Pi agent with no model was started on Pi's own login, and was told to
- * sign Pi in). Every other session keeps the rule above.
+ * sign Pi in). A harness agent on its own login (`own`) never goes through Arc, even when Arc holds an account for it:
+ * its sessions start on the harness's own login (the plan's "its own login stays possible"; the orchestrator, 21 Nov).
+ * The start decides, as for every session, and a session keeps that for its life. A harness started by name, with no
+ * agent's row, keeps the rule above.
  *
  * Otherwise never throws, and never turns a turn away: a start whose accounts cannot be read keeps its own login.
  */
@@ -142,6 +145,10 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
     await deps.endKey(sessionKey, "released");
     return { routed: false, ...reason };
   };
+  if (params.starting && params.account === "own") {
+    // Its own login, whatever Arc holds: no accounts are read for it.
+    return await unrouted({ why: "it is set to its own login", fix: "" });
+  }
   if (params.runtime.routesThroughEndpoint?.({ agent: harness }) !== true) {
     return await unrouted({
       why: "this installation's harness backend cannot point it at Arc's endpoint",

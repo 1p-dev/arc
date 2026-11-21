@@ -351,6 +351,44 @@ describe("a session of a harness agent on Arc's account", () => {
   });
 });
 
+// The orchestrator's ruling, 21 Nov: `own` means the harness's own login, even when Arc holds an account for it (the
+// plan's "its own login stays possible"). Before, such an agent went through Arc whenever Arc held one.
+describe("a session of a harness agent on its own login", () => {
+  it("never goes through Arc, even when Arc holds an account for it, and reads no accounts for it", async () => {
+    const d = deps();
+    const routed = await routeHarnessSession({
+      cfg,
+      sessionKey: SESSION,
+      agent: "claude",
+      runtime: routing,
+      deps: d,
+      starting: START,
+      account: "own",
+      pinnedModel: "anthropic/claude-opus-5-5",
+    });
+
+    expect(routed).toBe(false);
+    expect(d.routingAccount).not.toHaveBeenCalled();
+    expect(d.servedModels).not.toHaveBeenCalled();
+    expect(d.ensureKey).not.toHaveBeenCalled();
+    expect(d.endKey).toHaveBeenCalledWith(SESSION, "released");
+    expect(harnessSessionGoesThroughEndpoint(SESSION)).toBe(false);
+  });
+
+  it("goes through Arc as before for the same harness started by name, with no agent's row", async () => {
+    expect(
+      await routeHarnessSession({
+        cfg,
+        sessionKey: SESSION,
+        agent: "claude",
+        runtime: routing,
+        deps: deps(),
+        starting: START,
+      }),
+    ).toBe(true);
+  });
+});
+
 /**
  * The route as the session's processes read it (`harnessSessionGoesThroughEndpoint`): it outlives the session's key, so
  * a process spawned after the key ended is not given the harness's own login. Roll 126 on mai: a keyed harness whose
