@@ -160,7 +160,7 @@ describe("Arc's MCP for Kimi Code and OpenCode", () => {
     await ensureOpen({ sessionKey: "agent:kimi:acp:b", agent: "kimi", mode: "persistent", cwd: dir });
     const [first, second] = logged("session/new");
     const header = (entry: Logged | undefined) =>
-      (entry?.params.mcpServers as HttpServer[])[0]?.headers?.[0]?.value ?? "";
+      ((entry?.params.mcpServers ?? []) as HttpServer[])[0]?.headers?.[0]?.value ?? "";
     expect(header(first)).toBe(`Bearer ${a}`);
     expect(header(second)).toBe(`Bearer ${b}`);
     expect(JSON.stringify(first?.params)).not.toContain(b);
@@ -227,7 +227,7 @@ describe("Arc's MCP for Pi", () => {
     const credential = connected(sessionKey, "pi"); // secret-scan-ok: a minted test credential
     routed(sessionKey, "pi");
     const handle = await ensureOpen({ sessionKey, agent: "pi", mode: "persistent", cwd: dir });
-    const opened = logged("session/new")[0] as Logged;
+    const opened = logged("session/new")[0];
     // Its adapter ignores session/new's servers, so none is sent there.
     expect(opened.params.mcpServers).toEqual([]);
     expect(runtime.sessionHasPlayerOneMcp({ handle })).toBe(true);
@@ -246,7 +246,7 @@ describe("Arc's MCP for Pi", () => {
     expect(config).not.toContain(credential);
     if (process.platform === "linux") {
       const env = procEnv(opened.pid);
-      const file = env[HARNESS_ARC_MCP_AUTH_FILE_ENV] as string;
+      const file = env[HARNESS_ARC_MCP_AUTH_FILE_ENV];
       expect(fs.readFileSync(file, "utf8")).toBe(`Bearer ${credential}\n`);
       expect(fs.lstatSync(file).mode & 0o777).toBe(0o600);
       expect(fs.lstatSync(path.dirname(file)).mode & 0o777).toBe(0o700);
@@ -266,7 +266,7 @@ describe("Arc's MCP for Pi", () => {
     const sessionKey = "agent:pi:acp:own";
     connected(sessionKey, "pi");
     const handle = await ensureOpen({ sessionKey, agent: "pi", mode: "persistent", cwd: dir });
-    const opened = logged("session/new")[0] as Logged;
+    const opened = logged("session/new")[0];
     expect(opened.params.mcpServers).toEqual([]);
     expect(runtime.sessionHasPlayerOneMcp({ handle })).toBe(false);
     if (process.platform === "linux") {
