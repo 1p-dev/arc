@@ -14,7 +14,11 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => ({
   readSessionOrigin: () => undefined,
   readSessionLastTurnOrigin: () => undefined,
 }));
-vi.mock("../jobs/store/job-origin.js", () => ({ readJobOriginForSession: () => undefined }));
+vi.mock("../jobs/store/job-origin.js", () => ({
+  readJobOriginForSession: () => undefined,
+  // No job here records the scheduled jobs of the turn that created it.
+  readJobScheduledJobsForSession: () => undefined,
+}));
 vi.mock("../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   resolveA2aHostedTurn: () => null,

@@ -146,6 +146,16 @@ describe("the stored record", () => {
     expect(read).toEqual({ ok: true, fields: { provider: "anthropic", senderIsOwner: true }, request });
   });
 
+  // A build with eddd3a0a5b (lane G) stored the single `scheduledJob`; it may have reached an instance, so a turn it
+  // stored is read back as the one job it named (`sessions/turn-scheduled-jobs.ts`, `storedTurnScheduledJobs`).
+  it("reads back a scheduled job an older build stored under its old name as the list", () => {
+    const request = toSessionLastRequest(reply, undefined)!;
+    const read = readStoredSessionLastTurn(
+      row({ lastTurn: { sessionId: "s-1", turn: { provider: "anthropic", scheduledJob: "job-old" }, request } }),
+    );
+    expect(read).toEqual({ ok: true, fields: { provider: "anthropic", scheduledJobs: ["job-old"] }, request });
+  });
+
   it("does not store the skills snapshot twice when it is the row's own, and reads it back from the row", () => {
     const skillsSnapshot = { prompt: "skills: alpha", skills: [{ name: "alpha" }] };
     const turn = toSessionLastTurn(run({ skillsSnapshot }));

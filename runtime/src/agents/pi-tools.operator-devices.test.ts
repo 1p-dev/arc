@@ -17,6 +17,8 @@ const jobOriginOf = new Map<string, string>();
 
 vi.mock("../jobs/store/job-origin.js", () => ({
   readJobOriginForSession: (sessionKey: string) => jobOriginOf.get(sessionKey),
+  // No job here records the scheduled jobs of the turn that created it.
+  readJobScheduledJobsForSession: () => undefined,
 }));
 const listNodes = vi.fn(async () => [] as unknown[]);
 

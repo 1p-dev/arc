@@ -17,6 +17,9 @@ const rows = vi.hoisted(() => ({
   // The scheduled jobs a row records, and its last turn's origin and jobs (the review of lane G, G1 and G3).
   sessionJobs: new Map<string, string[]>(),
   lastTurn: new Map<string, { origin?: string; scheduledJobs?: string[] }>(),
+  // The scheduled jobs of the turn that created a session's job.
+  jobJobs: new Map<string, string[]>(),
+  jobJobsThrow: false,
   throws: false,
 }));
 
@@ -39,6 +42,12 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => {
 
 vi.mock("../jobs/store/job-origin.js", () => ({
   readJobOriginForSession: (sessionKey: string) => rows.job.get(sessionKey),
+  readJobScheduledJobsForSession: (sessionKey: string) => {
+    if (rows.jobJobsThrow) {
+      throw new Error("job row will not parse");
+    }
+    return rows.jobJobs.get(sessionKey);
+  },
 }));
 
 const {
@@ -62,6 +71,8 @@ beforeEach(() => {
   rows.job.clear();
   rows.sessionJobs.clear();
   rows.lastTurn.clear();
+  rows.jobJobs.clear();
+  rows.jobJobsThrow = false;
   rows.throws = false;
 });
 
@@ -351,6 +362,41 @@ describe("the scheduled jobs every reader pairs with the origin", () => {
     rows.sessionJobs.set(HELPER, ["job-worker"]);
     const turn = readTurnOrigin({ sessionKey: HELPER, ...OPERATOR_TURN });
     expect(turn.scheduledJobs).toEqual(["job-worker"]);
+  });
+
+  // The review of lane G (eddd3a0a5b), the orchestrator's follow-up: a job a scheduled turn created, whose coordinator
+  // the runtime re-runs later, carried none of the turn's jobs once that turn was gone.
+  it("come with every turn of a job's coordinator or worker, from the job a scheduled turn created", () => {
+    const coordinator = "agent:coordinator:subagent:job-j1-init";
+    rows.job.set(coordinator, "operator");
+    rows.jobJobs.set(coordinator, ["job-worker"]);
+    const turn = readTurnOrigin({ sessionKey: coordinator, ...OPERATOR_TURN });
+    expect(turn.scheduledJobs).toEqual(["job-worker"]);
+  });
+
+  // Hostile: a job row whose list will not read must not pass as a job with none.
+  it("leave a job's turn unreadable when the job's jobs will not read, so it is outside rather than judged on none", () => {
+    const coordinator = "agent:coordinator:subagent:job-j1-init";
+    rows.job.set(coordinator, "operator");
+    rows.jobJobsThrow = true;
+    const read = readTurnOrigin({
+      sessionKey: coordinator,
+      inputProvenance: { kind: "external_user" },
+      ...OPERATOR_TURN,
+    });
+    expect(read.origin).toBeUndefined();
+    expect(read).not.toHaveProperty("scheduledJobs");
+  });
+
+  // The build with eddd3a0a5b stored a last turn's job as the single `scheduledJob`, and may have reached an instance.
+  it("are read from a row's stored last turn under the old single name too, for its current transcript only", async () => {
+    const { lastTurnScheduledJobsOfSessionRow } = await import("../sessions/session-origin.js");
+    const row = (sessionId: string) => ({
+      sessionId: "s-1",
+      lastTurn: { sessionId, turn: { scheduledJob: "job-old", inputProvenance: { scheduledJobs: ["job-new"] } } },
+    });
+    expect(lastTurnScheduledJobsOfSessionRow(row("s-1"))).toEqual(["job-new", "job-old"]);
+    expect(lastTurnScheduledJobsOfSessionRow(row("s-0"))).toBeUndefined();
   });
 
   it.each([

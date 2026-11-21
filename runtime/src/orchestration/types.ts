@@ -581,6 +581,14 @@ export type Job = {
    */
   origin?: MessageOrigin;
   /**
+   * The scheduled jobs the turn that created this job descends from
+   * (`sessions/turn-scheduled-jobs.ts`). Written once with `origin` and never
+   * cleared: every turn of the job's coordinator and workers carries them,
+   * whoever runs the job later, so a coding harness's door judges each job's
+   * maker (`jobs/store/job-origin.ts`; the review of lane G, eddd3a0a5b).
+   */
+  scheduledJobs?: string[];
+  /**
    * Written by an older build when the turn that created this job could not
    * reach the operator's paired devices, with that turn's reason. No longer
    * written; read as an outside origin (`jobs/store/job-origin.ts`).

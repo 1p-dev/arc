@@ -14,6 +14,7 @@ import {
   normalizeScheduledJobs,
   scheduledJobOfEventContext,
   scheduledJobsOverflowed,
+  storedTurnScheduledJobs,
 } from "./turn-scheduled-jobs.js";
 
 describe("the scheduled jobs a turn carries", () => {
@@ -61,6 +62,17 @@ describe("the scheduled jobs a turn carries", () => {
     const sent = turnProvenanceStamp({ origin: "operator", passedOn: false, scheduledJobs: many });
     const stored = normalizeInputProvenance({ kind: "inter_session", ...sent });
     expect(scheduledJobsOverflowed(stored?.scheduledJobs)).toBe(true);
+  });
+
+  it("are read from a stored turn under either name: the list, and the single id the build with eddd3a0a5b stored", () => {
+    expect(storedTurnScheduledJobs({ scheduledJobs: ["job-1"] })).toEqual(["job-1"]);
+    expect(storedTurnScheduledJobs({ scheduledJob: "job-old" })).toEqual(["job-old"]);
+    expect(storedTurnScheduledJobs({ scheduledJobs: ["job-1"], scheduledJob: "job-old" })).toEqual([
+      "job-1",
+      "job-old",
+    ]);
+    expect(storedTurnScheduledJobs({ scheduledJob: 7 })).toBeUndefined();
+    expect(storedTurnScheduledJobs(undefined)).toBeUndefined();
   });
 
   it("are read from a scheduled event's context key, and from nothing else", () => {

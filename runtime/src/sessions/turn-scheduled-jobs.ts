@@ -53,6 +53,18 @@ export function scheduledJobsOverflowed(jobs: readonly string[] | undefined): bo
   return (jobs?.length ?? 0) > MAX_TURN_SCHEDULED_JOBS;
 }
 
+/**
+ * Pure. The scheduled jobs a stored turn record carries: its `scheduledJobs`,
+ * and the single `scheduledJob` id the build with eddd3a0a5b ("A turn's stored
+ * record keeps its scheduled job", lane G) wrote before the list. That build
+ * may have reached an instance, so a last turn it stored there is read as the
+ * one job it named; the old name can go once no stored last turn can hold it.
+ */
+export function storedTurnScheduledJobs(record: Readonly<Record<string, unknown>> | undefined): string[] | undefined {
+  const legacy = typeof record?.scheduledJob === "string" ? [record.scheduledJob] : undefined;
+  return mergeScheduledJobs(normalizeScheduledJobs(record?.scheduledJobs), legacy);
+}
+
 /** The `scheduledJobs` field a message's provenance or a turn carries, or nothing when there are none. */
 export function scheduledJobsStamp(jobs: readonly string[] | undefined): { scheduledJobs?: string[] } {
   const merged = mergeScheduledJobs(jobs);

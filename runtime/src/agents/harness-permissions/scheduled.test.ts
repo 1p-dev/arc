@@ -182,6 +182,34 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     expect(refusal).toContain("do not include coding harnesses");
   });
 
+  // The orchestrator's follow-up to the review of lane G (eddd3a0a5b): a job a worker's scheduled turn created keeps
+  // the turn's jobs (`Job.scheduledJobs`), so its coordinator, re-run by the runtime long after that turn, still
+  // sends a harness work with them, and is refused by the worker's standing.
+  it("refuses a job's coordinator re-run later, by the maker of the scheduled job its job was created in", async () => {
+    const workers = job({ id: "job-w", makerSessionKey: "agent:worker:main" });
+    const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey !== "agent:worker:main");
+    const deps = depsFor(undefined, {
+      readJob: vi.fn(async (id: string) => (id === "job-w" ? workers : undefined)),
+      mayStartHarness,
+    });
+    const refusal = await scheduledHarnessTurnRefusal(
+      {
+        sessionKey: HARNESS,
+        origin: OPERATOR,
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "agent:coordinator:subagent:job-j1-r2",
+          origin: "operator",
+          scheduledJobs: ["job-w"],
+        },
+        cfg,
+      },
+      deps,
+    );
+    expect(refusal).toContain("do not include coding harnesses");
+    expect(mayStartHarness).toHaveBeenCalledWith("agent:worker:main", cfg);
+  });
+
   it("refuses a job that no longer exists to say who made it", async () => {
     expect(await fromRun(depsFor(undefined))).toContain("could not be found to say who made it");
   });

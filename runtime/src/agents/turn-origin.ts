@@ -1,4 +1,4 @@
-import { readJobOriginForSession } from "../jobs/store/job-origin.js";
+import { readJobOriginForSession, readJobScheduledJobsForSession } from "../jobs/store/job-origin.js";
 import { type InputProvenance, readHttpApiSourceChannel } from "../sessions/input-provenance.js";
 import {
   type MessageOrigin,
@@ -66,6 +66,7 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   let sessionOrigin: MessageOrigin | undefined;
   let sessionJobs: string[] | undefined;
   let jobOrigin: MessageOrigin | undefined;
+  let jobJobs: string[] | undefined;
   let unreadable = false;
   if (sessionKey) {
     try {
@@ -73,6 +74,8 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
       // The jobs the session was started with: every turn of a helper a scheduled turn started carries them (G1).
       sessionJobs = readSessionScheduledJobs(sessionKey);
       jobOrigin = isSubagentSessionKey(sessionKey) ? readJobOriginForSession(sessionKey) : undefined;
+      // And those of the turn that created the job it works for, whoever runs the job later.
+      jobJobs = isSubagentSessionKey(sessionKey) ? readJobScheduledJobsForSession(sessionKey) : undefined;
     } catch {
       unreadable = true;
     }
@@ -131,13 +134,14 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
   // The scheduled jobs it descends from: its own run's, a timer's whose callback it is, and those the message it takes
   // was sent on behalf of (`sessions/turn-scheduled-jobs.ts`).
   // An entry that continues the session's last turn (a lock's grant, a restart's resume) carries that turn's jobs, as
-  // it carries its origin; the session's own jobs come with every turn.
+  // it carries its origin; the session's own jobs, and those of the job it works for, come with every turn.
   const scheduledJobs = mergeScheduledJobs(
     run.scheduledJobs,
     provenance?.scheduledJobs,
     timerJobsOf(run),
     lastTurn?.scheduledJobs,
     sessionJobs,
+    jobJobs,
   );
   return { ...turn, ...scheduledJobsStamp(scheduledJobs), ...(messageOrigin ? { messageOrigin } : {}) };
 }

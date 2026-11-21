@@ -3,7 +3,7 @@ import { resolveStorePath } from "../config/sessions/paths.js";
 import { resolveSessionEntryByKey } from "../config/sessions/store.js";
 import { isMessageOrigin, type MessageOrigin } from "./message-origin.js";
 import { isAcpSessionKey, isCronSessionKey, isSubagentSessionKey, parseAgentSessionKey } from "./session-key-utils.js";
-import { mergeScheduledJobs, normalizeScheduledJobs } from "./turn-scheduled-jobs.js";
+import { mergeScheduledJobs, normalizeScheduledJobs, storedTurnScheduledJobs } from "./turn-scheduled-jobs.js";
 
 /**
  * The origin a session was started with, and the origin of the job it works
@@ -135,14 +135,15 @@ export function readSessionScheduledJobs(sessionKey: string): string[] | undefin
 /** Pure. The scheduled jobs the last turn a row records carried (its `lastTurn`, for its current transcript). */
 export function lastTurnScheduledJobsOfSessionRow(entry: Record<string, unknown> | undefined): string[] | undefined {
   const stored = entry?.lastTurn as
-    | { sessionId?: unknown; turn?: { inputProvenance?: { scheduledJobs?: unknown }; scheduledJobs?: unknown } }
+    | { sessionId?: unknown; turn?: Record<string, unknown> & { inputProvenance?: { scheduledJobs?: unknown } } }
     | undefined;
   if (!stored || stored.sessionId !== entry?.sessionId) {
     return undefined;
   }
+  // The turn's own field, under either name an older build stored it by (`storedTurnScheduledJobs`).
   return mergeScheduledJobs(
     normalizeScheduledJobs(stored.turn?.inputProvenance?.scheduledJobs),
-    normalizeScheduledJobs(stored.turn?.scheduledJobs),
+    storedTurnScheduledJobs(stored.turn),
   );
 }
 

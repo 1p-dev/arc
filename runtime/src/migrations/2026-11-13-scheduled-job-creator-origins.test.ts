@@ -23,7 +23,11 @@ vi.mock("../sessions/session-origin.js", async (importOriginal) => ({
   readSessionOrigin: () => undefined,
   readSessionLastTurnOrigin: () => undefined,
 }));
-vi.mock("../jobs/store/job-origin.js", () => ({ readJobOriginForSession: () => undefined }));
+vi.mock("../jobs/store/job-origin.js", () => ({
+  readJobOriginForSession: () => undefined,
+  // No job here records the scheduled jobs of the turn that created it.
+  readJobScheduledJobsForSession: () => undefined,
+}));
 
 const { createScheduledJobOriginsMigration } = await import("./2026-11-13-scheduled-job-origins.js");
 const { createMessageOriginStampsMigration } = await import("./2026-11-13-message-origin-stamps.js");

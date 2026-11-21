@@ -2,6 +2,7 @@ import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { isMessageOrigin, type MessageOrigin } from "../../sessions/message-origin.js";
 import { originFromLegacyDeviceDenial } from "../../sessions/session-origin.js";
 import { getJobIdForSession } from "./jobs.js";
+import { scheduledJobsOfJobRow } from "./rows.js";
 
 /**
  * The origin of the job a coordinator or worker session works for, if any
@@ -29,4 +30,24 @@ export function readJobOriginForSession(sessionKey: string): MessageOrigin | und
   }
   const legacy = row?.operatorDeviceDenial?.trim();
   return legacy ? originFromLegacyDeviceDenial(legacy) : undefined;
+}
+
+/**
+ * The scheduled jobs the turn that created the job a coordinator or worker
+ * session works for descends from (`Job.scheduledJobs`), if any. Every turn of
+ * the job's sessions carries them, so a job a scheduled turn created, re-run
+ * later, still gives a coding harness work only on its jobs' makers' standing
+ * (`agents/harness-permissions/scheduled.ts`; the review of lane G,
+ * eddd3a0a5b). Found as the origin is; a store that throws, or a list that
+ * will not parse, is left to throw.
+ */
+export function readJobScheduledJobsForSession(sessionKey: string): string[] | undefined {
+  const jobId = getJobIdForSession(sessionKey);
+  if (!jobId) {
+    return undefined;
+  }
+  const row = getOrchestrationDb().prepare("SELECT scheduledJobs FROM jobs WHERE id = ?").get(jobId) as
+    | { scheduledJobs?: string | null }
+    | undefined;
+  return scheduledJobsOfJobRow(row?.scheduledJobs);
 }
