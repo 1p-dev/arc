@@ -61,14 +61,13 @@ vi.mock("../../plugins/runtime/index.js", async (importOriginal) => ({
 }));
 
 // The dispatcher's in-process gateway call, routed to the real `agent` handler with the client it was given.
-vi.mock("../server-methods.js", async () => {
-  const { agentHandlers } = await import("./agent.js");
-  return {
-    handleGatewayRequest: async (opts: GatewayRequestHandlerOptions) => {
-      await agentHandlers.agent({ ...opts, params: (opts.req.params ?? {}) as never });
-    },
-  };
-});
+vi.mock("../server-methods.js", () => ({
+  // Imported when called, not in the factory: the handler's own graph must not wait on this mock.
+  handleGatewayRequest: async (opts: GatewayRequestHandlerOptions) => {
+    const { agentHandlers } = await import("./agent.js");
+    await agentHandlers.agent({ ...opts, params: (opts.req.params ?? {}) as never });
+  },
+}));
 
 const { getAppCredentialStore } = await import("../../apps/app-credential.js");
 const { ARC_APP_INPUT_PROVENANCE } = await import("../app-client.js");
