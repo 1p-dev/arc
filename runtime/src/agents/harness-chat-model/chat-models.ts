@@ -81,9 +81,12 @@ function servedRefs(served: HarnessEndpointModels): string[] {
  */
 function catalogueRefs(harness: string, providers: readonly string[]): string[] {
   const control = harnessDefinitionOf(harness)?.models.control;
+  const key = control?.kind === "catalogue-name" ? control.key : undefined;
   for (const provider of providers) {
     const rows = curatedRowsForProvider(provider);
-    const named = control?.kind === "catalogue-name" ? rows.filter((row) => row.harnessNames?.[control.key]) : rows;
+    const named = key
+      ? rows.filter((row) => Object.entries(row.harnessNames ?? {}).some(([name, value]) => name === key && value))
+      : rows;
     if (named.length > 0) {
       return named.map((row) => `${provider}/${row.id}`);
     }
