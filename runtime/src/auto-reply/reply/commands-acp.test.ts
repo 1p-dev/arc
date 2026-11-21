@@ -306,14 +306,6 @@ function createAcpThreadBinding(input: AcpBindInput): FakeBinding {
   });
 }
 
-function expectBoundIntroTextToExclude(match: string): void {
-  const calls = hoisted.sessionBindingBindMock.mock.calls as Array<[{ metadata?: { introText?: unknown } }]>;
-  const introText = calls
-    .map((call) => call[0]?.metadata?.introText)
-    .find((value): value is string => typeof value === "string");
-  expect((introText ?? "").includes(match)).toBe(false);
-}
-
 function mockBoundThreadSession(options?: {
   sessionKey?: string;
   state?: "idle" | "running";
@@ -349,18 +341,6 @@ function createTelegramTopicParams(commandBody: string, cfg: PlayerOneConfig = b
   return params;
 }
 
-function createTelegramDmParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
-  const params = buildCommandTestParams(commandBody, cfg, {
-    Provider: "telegram",
-    Surface: "telegram",
-    OriginatingChannel: "telegram",
-    OriginatingTo: "telegram:123456789",
-    AccountId: "default",
-  });
-  params.command.senderId = "user-1";
-  return params;
-}
-
 async function runDiscordAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   return handleAcpCommand(createDiscordParams(commandBody, cfg), true);
 }
@@ -371,53 +351,6 @@ async function runThreadAcpCommand(commandBody: string, cfg: PlayerOneConfig = b
 
 async function runTelegramAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
   return handleAcpCommand(createTelegramTopicParams(commandBody, cfg), true);
-}
-
-async function runTelegramDmAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
-  return handleAcpCommand(createTelegramDmParams(commandBody, cfg), true);
-}
-
-function createMatrixRoomParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
-  const params = buildCommandTestParams(commandBody, cfg, {
-    Provider: "matrix",
-    Surface: "matrix",
-    OriginatingChannel: "matrix",
-    OriginatingTo: "room:!room:example.org",
-    AccountId: "default",
-  });
-  params.command.senderId = "user-1";
-  return params;
-}
-
-function createMatrixThreadParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
-  const params = createMatrixRoomParams(commandBody, cfg);
-  params.ctx.MessageThreadId = "$thread-root";
-  return params;
-}
-
-async function runMatrixAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
-  return handleAcpCommand(createMatrixRoomParams(commandBody, cfg), true);
-}
-
-async function runMatrixThreadAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
-  return handleAcpCommand(createMatrixThreadParams(commandBody, cfg), true);
-}
-
-function createFeishuDmParams(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
-  const params = buildCommandTestParams(commandBody, cfg, {
-    Provider: "feishu",
-    Surface: "feishu",
-    OriginatingChannel: "feishu",
-    OriginatingTo: "user:ou_sender_1",
-    AccountId: "default",
-    SenderId: "ou_sender_1",
-  });
-  params.command.senderId = "user-1";
-  return params;
-}
-
-async function runFeishuDmAcpCommand(commandBody: string, cfg: PlayerOneConfig = baseCfg) {
-  return handleAcpCommand(createFeishuDmParams(commandBody, cfg), true);
 }
 
 async function runInternalAcpCommand(params: { commandBody: string; scopes: string[]; cfg?: PlayerOneConfig }) {

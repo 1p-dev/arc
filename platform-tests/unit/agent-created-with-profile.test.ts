@@ -1072,22 +1072,23 @@ describe("an agent made with a harness block", () => {
   it("by the operator is a harness agent: profile, harness row, tools and home, kept by a restart", async () => {
     const made = await createAs(
       { creator: { kind: "operator" } },
-      { agentId: "robin", name: "Robin", harness: { name: "codex", readOnly: true } },
+      // Claude Code has a read-only setting; Codex has none since lane F's findings.
+      { agentId: "robin", name: "Robin", harness: { name: "claude", readOnly: true } },
     );
-    expect(made).toMatchObject({ created: true, profile: "harness", harness: { harness: "codex", readOnly: true } });
+    expect(made).toMatchObject({ created: true, profile: "harness", harness: { harness: "claude", readOnly: true } });
     const entry = entryOf("robin");
     for (const name of HARNESS_WITHOUT_TOOLS) {
       expect(entry.tools.alsoAllow ?? [], name).not.toContain(name);
     }
     expect(readAgentProfileRow("robin")).toMatchObject({ profile: "harness", provenance: "chosen" });
-    expect(getAgentHarness("robin")).toMatchObject({ harness: "codex", readOnly: true, account: "arc", reach: "folder" });
+    expect(getAgentHarness("robin")).toMatchObject({ harness: "claude", readOnly: true, account: "arc", reach: "folder" });
     expect(fs.readFileSync(path.join(entry.workspace, "AGENTS.md"), "utf8")).toContain("# Robin");
     expect(fs.existsSync(path.join(entry.workspace, "prompt-config.json"))).toBe(false);
 
     await restart();
 
     expect(readAgentProfileRow("robin")).toMatchObject({ profile: "harness", provenance: "chosen" });
-    expect(getAgentHarness("robin")).toMatchObject({ harness: "codex", readOnly: true });
+    expect(getAgentHarness("robin")).toMatchObject({ harness: "claude", readOnly: true });
     for (const name of HARNESS_WITHOUT_TOOLS) {
       expect(entryOf("robin").tools.alsoAllow ?? [], name).not.toContain(name);
     }
