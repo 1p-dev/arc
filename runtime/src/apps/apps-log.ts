@@ -15,6 +15,12 @@ export const APP_REMOVE_REFUSED_EVT = "app-remove-refused";
 export const APPS_METHOD_FAILED_EVT = "apps-method-failed";
 export const APPS_TOOL_FAILED_EVT = "apps-tool-failed";
 export const APP_STAGING_LEFT_EVT = "app-staging-left";
+/** An app credential minted for the operator's page (`app-session-rpc.ts`). */
+export const APP_SESSION_MINTED_EVT = "app-session-minted";
+/** App credentials ended (expired, revoked, the app removed, the minting device revoked), with the sockets closed. */
+export const APP_SESSION_ENDED_EVT = "app-session-ended";
+/** A connect frame with an app credential that is not live, not alone or not from a page (`app-credential-connect.ts`). */
+export const APP_CONNECT_REFUSED_EVT = "app-connect-refused";
 
 /** The part of the tagged logger the apps code uses, so a test hands in a fake. */
 export type AppsLog = Pick<TaggedLogger, "info" | "warn" | "error">;

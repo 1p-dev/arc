@@ -1,0 +1,154 @@
+/**
+ * `apps.session.mint` and `apps.session.renew`: the operator's page opening an Arc app as its own client
+ * (`app-credential.ts`).
+ *
+ * - `apps.session.mint { source: "arc" | "project", name, projectId? }` answers
+ *   `{ ok: true, credential, instanceId, src, expiresAt }`: the credential the page connects the app with
+ *   (`auth.appCredential`), the app's instance id, the frame's address `src` (`/__files__/app_<instanceId>/`) and when
+ *   the credential ends unless renewed (epoch milliseconds). An app the registry does not hold answers
+ *   `{ ok: false, code: "not_found" }`; one whose manifest or files fail, `{ ok: false, code: "invalid_app" }`.
+ * - `apps.session.renew { credential }` answers `{ ok: true, expiresAt }` for a live credential this device minted,
+ *   and `{ ok: false, code: "ended" }` otherwise; an app that has gone since ends its credential here.
+ *
+ * Both are WRITE, and both are the operator's own connection only (`isOperatorCaller`): an agent's tool, the runtime's
+ * backend client and an app's own connection are refused (`operator_only`), and the app fence refuses them on an app
+ * connection before this (`gateway/app-client-fence.ts`). Malformed parameters are a request error; a refusal about
+ * the app is an answer, as the other `apps.*` methods give it.
+ */
+
+import { isAppClient } from "../gateway/app-client.js";
+import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
+import type { GatewayRequestHandlers, RespondFn } from "../gateway/server-methods/types.js";
+import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
+import { APP_SESSION_MINTED_EVT, APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
+import { readAppRef } from "./placements.js";
+import { appRefKey, type AppEntry, type AppRef } from "./types.js";
+
+export const APPS_SESSION_MINT_METHOD = "apps.session.mint";
+export const APPS_SESSION_RENEW_METHOD = "apps.session.renew";
+export const APPS_SESSION_METHODS = [APPS_SESSION_MINT_METHOD, APPS_SESSION_RENEW_METHOD] as const;
+
+/** The frame's address for an instance: the file route serves the app's files under it (`app-serve.ts`). */
+export function appFrameSrc(instanceId: string): string {
+  return `/__files__/${instanceId}/`;
+}
+
+export type AppSessionDeps = {
+  sessions?: () => AppCredentialStore;
+  getApp: (ref: AppRef) => Promise<AppEntry | null>;
+  log?: AppsLog;
+};
+
+type AppRefusal = { ok: false; code: "not_found" | "invalid_app" | "ended"; message: string };
+
+const ENDED: AppRefusal = { ok: false, code: "ended", message: "This app's session has ended; open the app again." };
+
+function operatorOnly(respond: RespondFn, method: string): void {
+  respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.INVALID_REQUEST, `only the operator's own page opens an app (${method})`, {
+      details: { reason: "operator_only" },
+    }),
+  );
+}
+
+export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHandlers {
+  const sessions = deps.sessions ?? getAppCredentialStore;
+  const log = deps.log ?? appsLog();
+
+  /** The app as the registry holds it now: a refusal answer, or the entry that reads. */
+  async function readableApp(ref: AppRef): Promise<AppRefusal | Extract<AppEntry, { ok: true }>> {
+    const entry = await deps.getApp(ref);
+    if (!entry) {
+      return { ok: false, code: "not_found", message: `There is no app ${appRefKey(ref)}.` };
+    }
+    if (!entry.ok) {
+      return { ok: false, code: "invalid_app", message: `The app does not read: ${entry.problems.join("; ")}` };
+    }
+    return entry;
+  }
+
+  return {
+    [APPS_SESSION_MINT_METHOD]: async ({ params, respond, client }) => {
+      if (!isOperatorCaller(client) || isAppClient(client)) {
+        return operatorOnly(respond, APPS_SESSION_MINT_METHOD);
+      }
+      const ref = readAppRef(params);
+      if (!ref) {
+        respond(
+          false,
+          undefined,
+          errorShape(
+            ErrorCodes.INVALID_REQUEST,
+            `${APPS_SESSION_MINT_METHOD} needs { source: "arc", name } or { source: "project", projectId, name }`,
+          ),
+        );
+        return;
+      }
+      try {
+        const entry = await readableApp(ref);
+        if (!entry.ok) {
+          respond(true, entry);
+          return;
+        }
+        const deviceId = client?.connect?.device?.id;
+        const record = sessions().mint({
+          ref,
+          title: entry.manifest.title,
+          ...(deviceId ? { mintedByDeviceId: deviceId } : {}),
+        });
+        log.info({ evt: APP_SESSION_MINTED_EVT, app: appRefKey(ref), instance: record.instanceId });
+        respond(true, {
+          ok: true,
+          credential: record.credential, // secret-scan-ok -- the wire field, not a value
+          instanceId: record.instanceId,
+          src: appFrameSrc(record.instanceId),
+          expiresAt: record.expiresAt,
+        });
+      } catch (error) {
+        fault(respond, log, APPS_SESSION_MINT_METHOD, error);
+      }
+    },
+    [APPS_SESSION_RENEW_METHOD]: async ({ params, respond, client }) => {
+      if (!isOperatorCaller(client) || isAppClient(client)) {
+        return operatorOnly(respond, APPS_SESSION_RENEW_METHOD);
+      }
+      const credential = params && typeof params === "object" ? (params as { credential?: unknown }).credential : undefined;
+      if (typeof credential !== "string" || !credential) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${APPS_SESSION_RENEW_METHOD} needs credential`));
+        return;
+      }
+      try {
+        const store = sessions();
+        const record = store.get(credential);
+        // Another device's credential answers as an ended one: only the page that minted it keeps it alive.
+        if (!record || (record.mintedByDeviceId !== undefined && record.mintedByDeviceId !== client?.connect?.device?.id)) {
+          respond(true, ENDED);
+          return;
+        }
+        const entry = await readableApp(record.ref);
+        if (!entry.ok) {
+          store.revokeForApp(record.ref);
+          respond(true, ENDED);
+          return;
+        }
+        const renewed = store.renew(credential);
+        respond(true, renewed ? { ok: true, expiresAt: renewed.expiresAt } : ENDED);
+      } catch (error) {
+        fault(respond, log, APPS_SESSION_RENEW_METHOD, error);
+      }
+    },
+  };
+}
+
+function fault(respond: RespondFn, log: AppsLog, method: string, error: unknown): void {
+  const cause = safeErrorCode(error);
+  log.error({ evt: APPS_METHOD_FAILED_EVT, method, cause });
+  respond(
+    false,
+    undefined,
+    errorShape(ErrorCodes.UNAVAILABLE, `The apps service could not finish ${method} (${cause}). The runtime log has the line.`),
+  );
+}

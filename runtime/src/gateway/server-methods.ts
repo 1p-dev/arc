@@ -3,6 +3,7 @@ import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
 import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
 import { skillsRpcHandlers } from "../agents/skills/rpc.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
+import { createAppSessionHandlers } from "../apps/app-session-rpc.js";
 import { createAppsHandlers } from "../apps/rpc.js";
 import { getAppsService } from "../apps/service.js";
 import { createArcLiveHandlers } from "../arc-live/rpc.js";
@@ -17,6 +18,7 @@ import { createSharesHandlers } from "../sharing/rpc.js";
 import { createTeamsHandlers } from "../teams/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
+import { appClientMethodRefusal } from "./app-client-fence.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "./chat-request-failure.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
 import { consumeControlPlaneWriteBudget, CONTROL_PLANE_WRITE_RATE_LIMIT } from "./control-plane-rate-limit.js";
@@ -148,6 +150,15 @@ function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["c
     }
     return errorShape(ErrorCodes.INVALID_REQUEST, "method not permitted by local runtime capability");
   }
+  // An Arc app's own connection: its credential still live, and never the person's consents (`app-client-fence.ts`).
+  // Then the role and scope checks below, with the read and write scopes its credential carries.
+  const app = client?.internal?.app;
+  if (app) {
+    const refusal = appClientMethodRefusal(method, app);
+    if (refusal) {
+      return refusal;
+    }
+  }
   if (!client?.connect) {
     return null;
   }
@@ -213,6 +224,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createPanelsHandlers({ service: getPanelsService }),
   // Arc apps (private-repo/1p/plans/panels/ phase 4): the registry, project apps and the operator's placements.
   ...createAppsHandlers({ service: getAppsService }),
+  // An Arc app opened as its own client (apps/app-session-rpc.ts): the operator's page mints and renews its credential.
+  ...createAppSessionHandlers({ getApp: (ref) => getAppsService().get(ref) }),
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   ...createSharesHandlers(),
   // Teams (private-repo/1p/plans/teams/PLAN.md): teams of agents and their members.

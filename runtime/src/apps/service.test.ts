@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { readUiPrefs } from "../ui-prefs/store.js";
+import { createAppCredentialStore } from "./app-credential.js";
 import { goodFiles, PROJECT_A, tempAppRoots, writeAppFolder } from "./apps.test-helpers.js";
 import { onAppsChanged } from "./events.js";
 import { APP_PLACEMENTS_PREFS_KEY } from "./placements.js";
@@ -51,6 +52,20 @@ describe("the apps service", () => {
     expect(await service.remove({ ref: board, confirm: true })).toMatchObject({ ok: true, removed: true });
     const after = await service.placements();
     expect(Object.values(after).flat()).toEqual([]);
+  });
+
+  it("removing an app ends its open sessions, and only its own; a dry run ends nothing", async () => {
+    const sessions = createAppCredentialStore({ startSweep: () => () => undefined });
+    const service = createAppsService({ roots: fixture.roots, sessions: () => sessions });
+    expect(await service.add({ projectId: PROJECT_A, name: "board", files: goodFiles("board") })).toMatchObject({ ok: true });
+    const board = { source: "project" as const, projectId: PROJECT_A, name: "board" };
+    const open = sessions.mint({ ref: board, title: "Board" });
+    const other = sessions.mint({ ref: { source: "arc", name: "pulse" }, title: "Pulse" });
+    await service.remove({ ref: board, confirm: false });
+    expect(sessions.isLive(open.credential)).toBe(true);
+    await service.remove({ ref: board, confirm: true });
+    expect(sessions.isLive(open.credential)).toBe(false);
+    expect(sessions.isLive(other.credential)).toBe(true);
   });
 
   it("keeps a placed app that has gone, flagged missing, so a restore brings it back", async () => {

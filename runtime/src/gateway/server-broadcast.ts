@@ -88,6 +88,11 @@ function hasEventScope(client: GatewayWsClient, event: string): boolean {
   if (role !== "operator") {
     return false;
   }
+  // An Arc app's connection never hears an approval or a pairing, whatever scopes it holds: answering them is a
+  // separate app permission, off by default (`app-client-fence.ts`).
+  if (client.internal?.app && (required.includes(APPROVALS_SCOPE) || required.includes(PAIRING_SCOPE))) {
+    return false;
+  }
   const scopes = Array.isArray(client.connect.scopes) ? client.connect.scopes : [];
   if (scopes.includes(ADMIN_SCOPE)) {
     return true;
