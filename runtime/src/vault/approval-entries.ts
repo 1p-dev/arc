@@ -261,9 +261,9 @@ function flowWebhookEntryText(
     ].join("\n");
   }
   return [
-    `The operator approved ${recipient}: it now verifies its signed deliveries with this item.`,
+    `The operator approved ${recipient}: it can now verify its signed deliveries with this item.`,
     item,
-    "The grant is the webhook's, not yours: you cannot use the item yourself. Tell the operator the webhook is ready, and finish the work that waited for it. Requesting this grant again would be a no-op.",
+    "The grant is the webhook's, not yours: you cannot use the item yourself. The approval does not switch the trigger on: check its state with flow_triggers_list, tell the operator whether the webhook is live or still needs activating, and finish the work that waited for it. Requesting this grant again would be a no-op.",
   ].join("\n");
 }
 

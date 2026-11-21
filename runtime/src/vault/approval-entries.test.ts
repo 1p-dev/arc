@@ -318,6 +318,9 @@ describe("vault approval entry data", () => {
       expect(approved).toContain('The operator approved the webhook "github-pr" of the flow "gh:pr-events"');
       expect(approved).toContain("you cannot use the item yourself");
       expect(approved).not.toContain("Use the item");
+      // The grant does not arm a trigger that was built disabled (2026-11-21, host.example.com).
+      expect(approved).toContain("The approval does not switch the trigger on");
+      expect(approved).not.toContain("the webhook is ready");
       const pending = vaultApprovalEntryTextForTests(build("requested"));
       expect(pending).toContain('Vault access requested for the webhook "github-pr" of the flow "gh:pr-events"');
       expect(pending).toContain(VAULT_REQUEST_PENDING_TEXT);
