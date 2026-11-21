@@ -131,6 +131,12 @@ export type SessionOwnerAuthorityConnection = {
   senderIsOwner?: boolean;
   /** A trusted run authority the gateway granted this run (cron owner runs). */
   trustedRunAuthority?: boolean;
+  /**
+   * The connection is an Arc app's own (`client.internal.app`, set at connect from its credential). An app acts as
+   * the person, but its message is never the owner's: not by the connection and not by the session's stamp, so it
+   * cannot reach the owner-only tools or `/approve`, `/config`, `/exec` (the design review of 21 Nov 2026).
+   */
+  fromApp?: boolean;
 };
 
 /**
@@ -138,7 +144,7 @@ export type SessionOwnerAuthorityConnection = {
  * deliberately absent: it is the scope every internal re-entry holds.
  */
 export function connectionCarriesOwnerAuthority(connection?: SessionOwnerAuthorityConnection): boolean {
-  if (!connection) {
+  if (!connection || connection.fromApp === true) {
     return false;
   }
   const scopes = Array.isArray(connection.scopes) ? connection.scopes : [];
@@ -195,6 +201,10 @@ export function resolveSessionOwnerAuthority(params: {
     if (senderIsMcpHarness(params.senderSourceChannel) && params.mcpOwnerDelegationLive === true) {
       return { isOwner: true, source: "delegated" };
     }
+    return { isOwner: false, source: "none" };
+  }
+  // An app's turn, before the session's stamp can lend it the owner's authority.
+  if (params.connection?.fromApp === true) {
     return { isOwner: false, source: "none" };
   }
   // Before the connection arm, so this turn can never be the one that mints

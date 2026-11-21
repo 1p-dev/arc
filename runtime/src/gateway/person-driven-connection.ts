@@ -25,6 +25,7 @@
  * agent that can execute shell as the operator IS the operator.
  */
 
+import { isAppClient, type AppMarkedClient } from "./app-client.js";
 import { GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 
 const PERSON_CLIENT_MODES = new Set<string>([GATEWAY_CLIENT_MODES.UI, GATEWAY_CLIENT_MODES.WEBCHAT]);
@@ -32,9 +33,17 @@ const PERSON_CLIENT_MODES = new Set<string>([GATEWAY_CLIENT_MODES.UI, GATEWAY_CL
 /** The same set, for the pin that reads the browser's own source; exported rather than restated. */
 export const PERSON_CLIENT_MODES_FOR_TESTS: ReadonlySet<string> = PERSON_CLIENT_MODES;
 
-export type PersonDrivenClient = { connect?: { client?: { mode?: string } } } | null | undefined;
+export type PersonDrivenClient =
+  | ({ connect?: { client?: { mode?: string } } } & NonNullable<AppMarkedClient>)
+  | null
+  | undefined;
 
 export function personDrivenConnection(client: PersonDrivenClient): boolean {
+  // An Arc app's connection acts as the person but is not their hand: it never shares, joins, answers a share
+  // request, pairs a peer or signs a request, whatever mode it declared (the runtime writes `app` over it anyway).
+  if (isAppClient(client)) {
+    return false;
+  }
   const mode = client?.connect?.client?.mode;
   // An absent mode is NOT a person. It used to be read as one, for older
   // clients that send none; every client in this repository sends one, and

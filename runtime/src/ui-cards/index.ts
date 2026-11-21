@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
 import { createUiTools, type UiToolContext, type UiTool } from "../agents/tools/ui-show.js";
+import { isAppClient } from "../gateway/app-client.js";
 import { operatorScopesSatisfy, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";
@@ -301,6 +302,11 @@ async function tellCardEdit(notice: CardEditNotice): Promise<void> {
  * the platform's own synthetic clients all answer no.
  */
 export function isOperatorChatConnection(client: GatewayClient | null | undefined): boolean {
+  // An Arc app's connection never answers a card: a card's answer is the person's own (the design review of
+  // 21 Nov 2026), whatever client the connection claims.
+  if (isAppClient(client)) {
+    return false;
+  }
   return client?.connect?.role === "operator" && isChatUiClient(client.connect.client);
 }
 

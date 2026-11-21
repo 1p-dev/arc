@@ -1,3 +1,4 @@
+import { isAppClient } from "../app-client.js";
 import {
   AGENT_TOOL_CLIENT_DISPLAY_NAME,
   GATEWAY_CLIENT_IDS,
@@ -16,7 +17,9 @@ import type { GatewayClient } from "./types.js";
  * config methods' imports.
  */
 export function isAgentConfigWriter(client: GatewayClient | null | undefined): boolean {
-  if (client?.internal?.localRuntimeCapability) {
+  // An Arc app's own connection writes no more than an agent may: exec approvals, signed requests and the seat-key
+  // switch are the operator's alone (the design review of 21 Nov 2026).
+  if (client?.internal?.localRuntimeCapability || isAppClient(client)) {
     return true;
   }
   const info = client?.connect?.client;
@@ -32,7 +35,9 @@ export function isAgentConfigWriter(client: GatewayClient | null | undefined): b
  * plugin and the provider seam connect as under one id whatever display name
  * they give, and not a request with no connection at all. An action that spends
  * the operator's money (making a per-token key routable) asks this, so a tool
- * that reaches the method over the loopback is refused as an agent is.
+ * that reaches the method over the loopback is refused as an agent is. An Arc
+ * app's connection is not the operator's either: it acts as them, but never
+ * gives their consent (`isAgentConfigWriter` above answers yes for it).
  */
 export function isOperatorCaller(client: GatewayClient | null | undefined): boolean {
   if (!client?.connect?.client || isAgentConfigWriter(client)) {

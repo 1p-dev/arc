@@ -82,6 +82,7 @@ import {
 } from "../../utils/message-channel.js";
 import { markAcceptPending, clearAcceptPending } from "../accept-pending.js";
 import { isGatewayRestartRecoveryRunSuperseded } from "../active-runs.js";
+import { isAppClient } from "../app-client.js";
 import { resolveAssistantIdentity } from "../assistant-identity.js";
 import { classifyToolsLoadContinuation } from "../auto-continuation.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
@@ -540,6 +541,8 @@ export const agentHandlers: GatewayRequestHandlers = {
     const ownerAuthorityConnection: SessionOwnerAuthorityConnection = {
       scopes: client?.connect?.scopes,
       trustedRunAuthority: inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner",
+      // An Arc app's turn is never the owner's, whatever the session's stamp says.
+      fromApp: isAppClient(client),
     };
     // What the CALLER declared, read here rather than beside its other uses
     // below, because the FIRST owner-authority resolve is above them and a

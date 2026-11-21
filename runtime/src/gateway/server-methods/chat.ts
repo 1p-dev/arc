@@ -69,6 +69,7 @@ import {
 import { peekAcceptPending } from "../accept-pending.js";
 import { markRunEnded, prepareGatewayRestartRecoveryForOperatorTurn } from "../active-runs.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
+import { isAppClient } from "../app-client.js";
 import { peekAutoContinuationPending } from "../auto-continuation.js";
 import {
   abortChatRunById,
@@ -1812,10 +1813,11 @@ export const chatHandlers: GatewayRequestHandlers = {
       // them, so the write-scoped connection every internal re-entry and every
       // backend caller shares can neither claim owner authority here nor create
       // an owner session to come back to.
+      const fromApp = isAppClient(client);
       const turnOwnerAuthority = resolveSessionOwnerAuthority({
         sessionOwnerAuthority: sessionOwnerAuthorityStamp,
         senderIsExternalUser,
-        connection: { scopes: client?.connect?.scopes },
+        connection: { scopes: client?.connect?.scopes, fromApp },
         // A peer on another instance is never the owner. This ingress cannot
         // carry one today -- a hosted chat is refused above -- but the rule
         // belongs to the resolver, not to whichever door happens to be shut.
@@ -1886,7 +1888,9 @@ export const chatHandlers: GatewayRequestHandlers = {
         // Before 0.3.209 chat.send never read the stamp at all, so an owner's
         // own dashboard chat lost `oc_cron` the moment a turn arrived on a
         // connection without the admin scope.
-        SessionOwnerAuthority: sessionOwnerAuthorityStamp,
+        // An Arc app's message never inherits it: the reply pipeline's command check resolves owner authority again
+        // from these fields, and an app is never the owner (`agents/session-owner-authority.ts`, `fromApp`).
+        SessionOwnerAuthority: fromApp ? undefined : sessionOwnerAuthorityStamp,
         SenderIsExternalUser: senderIsExternalUser,
       };
 
