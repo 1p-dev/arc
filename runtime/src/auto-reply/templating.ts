@@ -194,6 +194,12 @@ export type MsgContext = {
    */
   SenderIsExternalUser?: boolean;
   /**
+   * The message came from an Arc app's own connection (`gateway/app-client.ts`). Server-side, set only by `chat.send`
+   * from the connection's mark. An app's message is never the owner's, whatever `commands.ownerAllowFrom` says, and
+   * never a command.
+   */
+  SenderIsApp?: boolean;
+  /**
    * The ingress could not verify that the sender is who the message claims:
    * an email whose From failed its account's sender-trust check (DMARC, read
    * from the receiving server's own Authentication-Results). For this message

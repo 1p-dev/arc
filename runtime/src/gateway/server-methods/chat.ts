@@ -1874,7 +1874,8 @@ export const chatHandlers: GatewayRequestHandlers = {
         ChatType: "direct",
         // A card press carries the operator's answer, never a command or an
         // inline directive: a `/model x` typed into a field is words.
-        CommandAuthorized: !uiPress,
+        // Nor an Arc app's text: an app acts as the person, never with their commands (`/approve`, `/config`).
+        CommandAuthorized: !uiPress && !fromApp,
         MessageSid: clientRunId,
         ClientMessageId: clientMessageId,
         // The press, as the user entry records it (`__playerOne.uiResponse`).
@@ -1891,6 +1892,7 @@ export const chatHandlers: GatewayRequestHandlers = {
         // An Arc app's message never inherits it: the reply pipeline's command check resolves owner authority again
         // from these fields, and an app is never the owner (`agents/session-owner-authority.ts`, `fromApp`).
         SessionOwnerAuthority: fromApp ? undefined : sessionOwnerAuthorityStamp,
+        ...(fromApp ? { SenderIsApp: true } : {}),
         SenderIsExternalUser: senderIsExternalUser,
       };
 
