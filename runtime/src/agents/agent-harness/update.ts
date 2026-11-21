@@ -5,11 +5,10 @@
  *
  * WHAT CHANGES: the account, the reach, read-only, the default model and the
  * models it may use, and its MCP servers. The harness itself stays as it was
- * made, and another harness is another agent: a harness agent's chats are
- * accepted on its row's harness (round contract 3), so a change of harness
- * would cut it off from every chat it has (asked of the orchestrator in the
- * round's log, 21 Nov). The machine cannot be set yet, since a harness agent
- * on another machine cannot be started.
+ * made: it is part of who the agent is, and its chats are accepted on its
+ * row's harness (round contract 3), so to use another harness the operator
+ * makes a new agent (the orchestrator, 21 Nov). The machine cannot be set yet,
+ * since a harness agent on another machine cannot be started.
  *
  * WHO MAY: the operator, as on creation; an agent through the gates a
  * creation has (`harnessCreatorRefusal`), and never to widen what the operator
@@ -80,7 +79,7 @@ export function planHarnessUpdate(
   if (given.name !== undefined && harnessIdOf(typeof given.name === "string" ? given.name : "") !== current.harness) {
     return refuse(
       "harness_fixed",
-      "A harness agent keeps the harness it was made on: its chats run there. Make another agent for another harness.",
+      "A harness agent keeps the harness it was made on. To use another harness, make a new agent.",
     );
   }
   const { agentId, harness, ...settings } = current;
