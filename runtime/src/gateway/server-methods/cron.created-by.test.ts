@@ -275,7 +275,7 @@ describe("cron.add and the origin a callback carries", () => {
     });
 
   it("keeps the origin the runtime's own connection states", async () => {
-    // The runtime's tool names the chat setting the callback as its maker (`cron/maker-stamp.ts`).
+    // The runtime's tool names the chat setting the callback as its maker (`agents/harness-permissions/job-maker.ts`).
     const respond = await callAdd(
       { ...callbackParams("hook"), makerSessionKey: DASHBOARD_SESSION_KEY },
       runtimeBackendClient(),
@@ -347,7 +347,7 @@ describe("cron.add and the origin a callback carries", () => {
   });
 });
 
-// The session that made a job is what a harness rule reads as its maker (`cron/maker-stamp.ts`), so only the runtime's
+// The session that made a job is what a harness rule reads as its maker (`agents/harness-permissions/job-maker.ts`), so only the runtime's
 // own tools state it, from the session calling them; a `sessionKey` on the wire never stands in for it.
 describe("cron.add and the session that made the job", () => {
   it("keeps the maker the runtime's own connection states, beside the sessionKey the job runs in", async () => {
@@ -502,5 +502,82 @@ describe("cron.update and the session that reshapes the job", () => {
     updateMock.mockClear();
     await callUpdate(toSystemEvent, chatUiClient());
     expect(patchOf()).toMatchObject({ kindChangeOrigin: "operator" });
+  });
+});
+
+// The review of lane G (d367ebbc29), N1: a job bound to a chat runs there under that chat's key, so anyone but the
+// operator binds one only to their own chat, on add and on any edit that reshapes it.
+describe("cron.add and cron.update and the chat a job is bound to", () => {
+  const MAINS_CHAT = "agent:main:main";
+  const boundParams = (sessionTarget: string) => {
+    const { sessionKey: _unbound, ...params } = addParams({
+      agentId: "main",
+      sessionTarget,
+      payload: { kind: "agentTurn", message: "Tell robin, by teammate, to run the deploy." },
+    });
+    return params;
+  };
+
+  it("refuses a runtime tool's job bound to another session's chat, and creates nothing", async () => {
+    addMock.mockClear();
+    const respond = await callAdd(
+      { ...boundParams(`session:${MAINS_CHAT}`), makerSessionKey: "agent:worker:main" },
+      runtimeBackendClient(),
+    );
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(String((respond.mock.calls[0]?.[2] as { message?: string })?.message)).toContain(
+      "A scheduled job runs in another chat only when the operator binds it there",
+    );
+    expect(addMock).not.toHaveBeenCalled();
+  });
+
+  it("takes the operator's own job bound to another chat", async () => {
+    addMock.mockClear();
+    const respond = await callAdd(boundParams(`session:${MAINS_CHAT}`), chatUiClient());
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(storedCreate()).toMatchObject({ sessionTarget: `session:${MAINS_CHAT}` });
+  });
+
+  it("refuses an update that retargets an existing job to another chat, and takes the operator's", async () => {
+    const updateMock = vi.fn(async (_id: string, patch: Record<string, unknown>) => ({ id: "job-abc", ...patch }));
+    const current = {
+      id: "job-abc",
+      name: "weekly summary",
+      enabled: true,
+      createdAtMs: 1,
+      updatedAtMs: 1,
+      agentId: "main",
+      makerSessionKey: "agent:worker:main",
+      schedule: { kind: "cron", expr: "0 9 * * 1" },
+      sessionTarget: "isolated",
+      wakeMode: "now",
+      payload: { kind: "agentTurn", message: "summarise the week", origin: "operator" },
+      delivery: { mode: "none" },
+      state: {},
+    };
+    const update = async (params: Record<string, unknown>, client: unknown) => {
+      const respond = vi.fn();
+      await cronHandlers["cron.update"]({
+        params,
+        respond: respond as never,
+        context: {
+          cron: { update: updateMock, list: vi.fn(async () => [current]) },
+          logGateway: { info: infoMock },
+        } as never,
+        client: client as never,
+        req: { type: "req", id: "req-3", method: "cron.update" },
+        isWebchatConnect: () => false,
+      });
+      return respond;
+    };
+    const retarget = { id: "job-abc", patch: { sessionTarget: `session:${MAINS_CHAT}` } };
+
+    const refused = await update({ ...retarget, makerSessionKey: "agent:worker:main" }, runtimeBackendClient());
+    expect(refused.mock.calls[0]?.[0]).toBe(false);
+    expect(updateMock).not.toHaveBeenCalled();
+
+    const taken = await update(retarget, chatUiClient());
+    expect(taken.mock.calls[0]?.[0]).toBe(true);
+    expect(updateMock).toHaveBeenCalledTimes(1);
   });
 });

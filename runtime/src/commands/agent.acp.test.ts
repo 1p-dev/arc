@@ -867,8 +867,10 @@ describe("agentCommand ACP runtime routing", () => {
               deliver: false,
               inputProvenance: {
                 kind: "inter_session",
-                sourceSessionKey: `agent:main:cron:${jobId}:run:r1`,
+                // The job rides the run's message, bound to a chat or not (`sessions/turn-scheduled-jobs.ts`).
+                sourceSessionKey: "agent:main:main",
                 origin: "operator",
+                scheduledJobs: [jobId],
               },
             },
             runtime,

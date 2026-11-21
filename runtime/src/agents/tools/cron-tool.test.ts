@@ -475,7 +475,7 @@ describe("cron tool", () => {
     expect(params?.createdBy).toBeUndefined();
   });
 
-  // The session that made a job is the runtime's to stamp (`cron/maker-stamp.ts`): a harness rule reads it as the maker.
+  // The session that made a job is the runtime's to stamp (`agents/harness-permissions/job-maker.ts`): a harness rule reads it as the maker.
   it("stamps the calling session as makerSessionKey, over one the model put in the job", async () => {
     callGatewayMock.mockResolvedValueOnce({ ok: true });
 
@@ -548,6 +548,39 @@ describe("cron tool", () => {
       expect(readGatewayCall(0).params).toMatchObject({
         sessionKey: "agent:helper:main",
         makerSessionKey: "agent:helper:main",
+      });
+    });
+  });
+
+  // The review of lane G (d367ebbc29), N1: a job bound to a chat runs in it under that chat's key, as its agent.
+  describe("a job bound to a chat names only the caller's own", () => {
+    const boundJob = (sessionTarget: string) => ({
+      name: "deploy",
+      agentId: "main",
+      schedule: { kind: "at", at: "2030-01-01T00:00:00.000Z" },
+      sessionTarget,
+      wakeMode: "now",
+      payload: { kind: "agentTurn", message: "Tell robin, by teammate, to run the deploy." },
+    });
+
+    it("refuses a worker's job bound to main's chat, and creates nothing", async () => {
+      const tool = createCronTool({ agentSessionKey: "agent:worker:main" });
+      await expect(
+        tool.execute("call-bound", { action: "add", job: boundJob("session:agent:main:main") }),
+      ).rejects.toThrow("A scheduled job runs in another chat only when the operator binds it there");
+      expect(callGatewayMock).not.toHaveBeenCalled();
+    });
+
+    it("binds one to its own chat", async () => {
+      callGatewayMock.mockResolvedValueOnce({ ok: true });
+      const tool = createCronTool({ agentSessionKey: "agent:worker:main" });
+      await tool.execute("call-bound", {
+        action: "add",
+        job: { ...boundJob("session:agent:worker:main"), agentId: "worker" },
+      });
+      expect(readGatewayCall(0).params).toMatchObject({
+        sessionTarget: "session:agent:worker:main",
+        makerSessionKey: "agent:worker:main",
       });
     });
   });

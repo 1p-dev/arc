@@ -54,6 +54,8 @@ export const STORED_LAST_TURN_FIELDS = [
   "allowGatewaySubagentBinding",
   "inputProvenance",
   "messageOrigin",
+  // The scheduled job whose run it was: a repeat of the turn carries it as the turn did.
+  "scheduledJob",
   "teamChat",
   "ownerNumbers",
   "attended",

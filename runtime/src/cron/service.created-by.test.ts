@@ -140,7 +140,7 @@ describe("cron createdBy", () => {
     expect(restored[0]?.writtenBy).toBeUndefined();
   });
 
-  // The session that made a job is what a harness rule reads as its maker (`cron/maker-stamp.ts`).
+  // The session that made a job is what a harness rule reads as its maker (`agents/harness-permissions/job-maker.ts`).
   // Who moves it on an edit is the gateway's to say (`gateway/server-methods/cron.ts`); a sessionKey never does.
   it("keeps the session that made a job on disk, a sessionKey edit leaves it, and a backup restore drops it", async () => {
     const { storePath } = await makeStorePath();

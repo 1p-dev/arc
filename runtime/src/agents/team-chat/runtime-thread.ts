@@ -17,7 +17,12 @@ import {
   readArcTeamPlace,
   type ArcTeamEntryReader,
 } from "../../sessions/arc-team.js";
-import { originToRecord, originStamp, type MessageOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
+import {
+  originToRecord,
+  turnProvenanceStamp,
+  type MessageOrigin,
+  type TurnOrigin,
+} from "../../sessions/message-origin.js";
 import type { SessionHandOver } from "../../sessions/session-hand-over.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
@@ -844,7 +849,7 @@ export async function startTeamChatExchange(params: {
       sourceSessionKey: oriented.senderSessionKey,
       sourceChannel: params.options.agentChannel,
       sourceTool: "teammate",
-      ...originStamp(params.senderOrigin.origin),
+      ...turnProvenanceStamp(params.senderOrigin),
     };
 
     // Set once the new session is created and kept: a failure after it (its
@@ -1081,7 +1086,7 @@ export async function queueTeamChatPost(params: {
             kind: "inter_session",
             sourceSessionKey: oriented.senderSessionKey,
             sourceTool: "teammate",
-            ...originStamp(params.senderOrigin?.origin),
+            ...turnProvenanceStamp(params.senderOrigin),
           },
         },
       });
