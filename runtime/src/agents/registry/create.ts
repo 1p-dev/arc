@@ -15,6 +15,7 @@ import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { defaultHarnessCreationDeps } from "../agent-harness/creation-deps.js";
 import { type HarnessCreator, planHarnessCreation } from "../agent-harness/creation.js";
 import { defaultHarnessInstructions, seedHarnessHome } from "../agent-harness/home.js";
+import { giveHarnessAgentTag, HARNESS_AGENT_TAG } from "../agent-harness/tag.js";
 import {
   planCreationProfile,
   profileDefaultDomain,
@@ -933,6 +934,16 @@ export function createAgentCreateTool(
           }
         }
         ensureProjectEntityLinked("agent", normalised, projectIds);
+        // A harness agent is tagged once, as it is made, and never again (agent-harness/tag.ts).
+        if (harnessPlan) {
+          try {
+            giveHarnessAgentTag(normalised);
+          } catch (tagErr) {
+            log.warn(
+              `new harness agent ${normalised} was not tagged ${HARNESS_AGENT_TAG}: ${formatErrorMessage(tagErr)}`,
+            );
+          }
+        }
 
         return {
           content: [

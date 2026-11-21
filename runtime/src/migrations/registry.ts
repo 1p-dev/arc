@@ -29,6 +29,7 @@ import { migration as scheduledJobOrigins } from "./2026-11-13-scheduled-job-ori
 import { migration as accountPlacesPerKind } from "./2026-11-14-account-places-per-kind.js";
 import { migration as pairedDeviceNamesInUse } from "./2026-11-18-paired-device-names-in-use.js";
 import { migration as memorySpaceIndexMade } from "./2026-11-20-memory-space-index-made.js";
+import { migration as harnessAgentTag } from "./2026-11-21-harness-agent-tag.js";
 import type { PlayerOneMigration } from "./types.js";
 
 /**
@@ -73,4 +74,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   accountPlacesPerKind,
   pairedDeviceNamesInUse,
   memorySpaceIndexMade,
+  harnessAgentTag,
 ];
