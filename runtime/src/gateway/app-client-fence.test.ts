@@ -87,7 +87,11 @@ describe("an Arc app's connection at the method gate", () => {
       "operator.releaseAction",
       "operator.respondToRequest",
       "operator.setConfig",
+      "voice.event",
+      "wake",
       "webhook.create",
+      "webhook.register",
+      "webhook.setEnabled",
     ]);
     for (const method of APP_REFUSED_METHODS) {
       const result = await call(method, client);
@@ -103,6 +107,11 @@ describe("an Arc app's connection at the method gate", () => {
       "job.rejectPlan",
       "flow.providers.setState",
       "webhook.create",
+      "webhook.register",
+      "webhook.setEnabled",
+      // Deferred work that would run as the owner, or another's verb.
+      "wake",
+      "voice.event",
       "flow.runtime.injectIntoSession",
       "flow.runtime.callAgent",
     ]) {

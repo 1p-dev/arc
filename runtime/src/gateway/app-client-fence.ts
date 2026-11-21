@@ -15,6 +15,9 @@
  *   `overrideApproval` skips its checks), and a webhook, a public endpoint that would outlive the credential. The flow
  *   runtime's own verbs (`flow.runtime.*`) are a running flow's, never an app's: `injectIntoSession` queues a turn
  *   under the flow's provenance.
+ * - Deferred work that runs as the owner or as another's verb: `wake` queues a system event the gateway stamps with
+ *   the owner's run authority for the next sentry run; `voice.event` writes a runtime notice into any chat and is
+ *   the voice bot's; `webhook.register` and `webhook.setEnabled`, like `webhook.create`, open a public endpoint.
  * - Any method nobody has classified: those default to the write scope (`method-scopes.ts`), so every plugin
  *   method would reach an app unreviewed (`voicecall.initiate` spends money). An app is deny-by-default for them.
  *
@@ -42,6 +45,10 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "job.rejectPlan",
   "flow.providers.setState",
   "webhook.create",
+  "webhook.register",
+  "webhook.setEnabled",
+  "wake",
+  "voice.event",
 ]);
 
 /** Method families an app never reaches. */

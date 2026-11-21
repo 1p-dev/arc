@@ -90,6 +90,11 @@ describe("an Arc app's own connection", () => {
         "flow.providers.setState",
         "flow.runtime.injectIntoSession",
         "webhook.create",
+        "webhook.register",
+        "webhook.setEnabled",
+        // A system event the gateway stamps with the owner's run authority, and the voice bot's own verb.
+        "wake",
+        "voice.event",
         // Nobody classified it, so an app does not reach it, whether or not a plugin registered it.
         "voicecall.initiate",
       ]) {
