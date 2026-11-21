@@ -1,6 +1,5 @@
 import type React from "react";
 import { acpHarnessAvatarUrl } from "@/lib/acp-harness";
-import { harnessOfAgent } from "@/lib/harness-agents";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import { generatedFacePath } from "@/lib/generated-face";
 import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
@@ -8,8 +7,6 @@ import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
 type AgentLike = {
   id?: string;
   name?: string;
-  /** A harness agent's harness (`lib/harness-agents.ts`): its picture falls back to the harness's logo. */
-  harness?: { id: string } | null;
   identity?: { avatarUrl?: string; emoji?: string } | null;
   /**
    * A person from outside rather than an agent: a contact filed as a person,
@@ -58,14 +55,12 @@ export function getAgentAvatarFallback(agent: AgentLike): string {
   // here (rather than only in getAgentAvatarUrl) means the onError swap lands
   // on the mark too, so a transient load hiccup never reveals a generated face.
   if (agent.id === PLAYER_ONE_AGENT_ID) return PLAYER_ONE_MARK_AVATAR;
-  // ACP coding-harness identities (message avatars carry the harness id from
-  // the session key, e.g. "claude"/"codex") show the provider's bundled brand
-  // mark. Static local map, zero RPC; an uploaded custom avatar on a real
-  // embedded agent that happens to share the id still wins in
-  // getAgentAvatarUrl -- only the fallback changes.
-  // A harness agent falls back to its harness's logo by its harness, never by
-  // its id, so a Claude Code agent of any name has the Claude mark.
-  const harnessAvatar = acpHarnessAvatarUrl(agent.harness?.id ?? harnessOfAgent(agent.id) ?? agent.id);
+  // A harness chat keyed by the harness itself (`agent:kimi:acp:...`, from
+  // before harness agents) is nobody on the roster, so it is drawn with the
+  // harness's bundled mark (`acpHarnessAgentLike`). A harness agent is not
+  // guessed for: it has a picture of its own, made from its harness's logo
+  // when it was made, and falls back as any agent does.
+  const harnessAvatar = acpHarnessAvatarUrl(agent.id);
   if (harnessAvatar) return harnessAvatar;
   // A path of ours, made a URL here for the same reason an uploaded one is.
   return resolveAvatarRef(generatedFacePath(agent.id || agent.name || "agent")) ?? "";

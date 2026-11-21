@@ -25,6 +25,7 @@ import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
  */
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
+import { harnessLogoAsset } from "../agent-harness/picture.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
 import {
   checkRegisteredSeed,
@@ -182,6 +183,22 @@ async function syncAgentPictureFromAsset(
     }
   } catch (err) {
     log.warn(`agent-provision: failed to set '${agentId}' picture: ${textFromUnknown(err)}`);
+  }
+}
+
+/**
+ * A seeded harness agent's picture is its harness's logo (`agent-harness/picture.ts`),
+ * kept the way a core agent's built-in picture is: on every boot, by digest,
+ * never over the operator's.
+ */
+async function syncSeededHarnessAgentPicture(
+  seed: SeededHarnessAgent,
+  log: ProvisionLogger,
+  avatarAssetsDir: string,
+): Promise<void> {
+  const asset = harnessLogoAsset(seed.harness);
+  if (asset) {
+    await syncAgentPictureFromAsset(seed.agentId, asset, log, avatarAssetsDir);
   }
 }
 
@@ -796,6 +813,7 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
           const seed = createdHarnessSeeds.find((candidate) => candidate.agentId === agentId);
           if (seed) {
             await settleSeededHarnessAgent(seed, agentWorkspaceDir(agentId), log);
+            await syncSeededHarnessAgentPicture(seed, log, avatarAssetsDir);
             continue;
           }
           await settleNewAgentRecord(agentId, { keepsStoredRecord: true });
@@ -811,7 +829,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   deps.signal?.throwIfAborted();
   for (const seed of SEEDED_HARNESS_AGENTS) {
     if (!createdHarnessIds.has(seed.agentId) && findAgent(config, seed.agentId)) {
-      await checkRegisteredSeed(seed, log);
+      if (await checkRegisteredSeed(seed, log)) {
+        await syncSeededHarnessAgentPicture(seed, log, avatarAssetsDir);
+      }
     }
   }
 
