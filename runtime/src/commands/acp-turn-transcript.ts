@@ -32,8 +32,12 @@ import { createAcpVisibleTextAccumulator } from "../agents/acp-visible-text.js";
  * A harness reports a tool by a title ("Read src/x.ts") and a kind (`read`,
  * `edit`, `execute` ...), not by a tool name of ours, so a call is written as
  * `harness_<kind>` with the title in its arguments: transcript tool names are
- * identifiers (`sanitizeToolCallInputs`). Nothing here is replayed to a model:
- * the harness keeps its own context.
+ * identifiers (`sanitizeToolCallInputs`). Its input goes in its arguments and
+ * what it reported is its result, as the harness gave them (capped, secret
+ * shapes masked: `acp/harness-client/events.ts`). One of the harness's own
+ * subagents is a step of its own, `harness_subagent`, with its brief and its
+ * report, as Arc's own helpers read in the chat, never a line of thinking.
+ * Nothing here is replayed to a model: the harness keeps its own context.
  */
 
 export type AcpTurnAgentEvent = { stream: "assistant" | "thinking" | "tool"; data: Record<string, unknown> };
@@ -81,7 +85,10 @@ const ASSISTANT_SHAPE = {
   },
 } as const;
 
-type OpenTool = { name: string; title: string; kind?: string };
+type OpenTool = { name: string; title: string; kind?: string; subagent?: boolean; input?: string; output?: string };
+
+/** The transcript name of a harness's own subagent step. */
+export const HARNESS_SUBAGENT_TOOL_NAME = "harness_subagent";
 
 export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
   const wholeTurn = createAcpVisibleTextAccumulator();
@@ -118,6 +125,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
   const writeToolCall = (id: string, tool: OpenTool, status: string, summary: string) => {
     const isError = FAILED_TOOL_STATUSES.has(status);
     wroteOutput = true;
+    const input = tool.input ? (tool.subagent ? { brief: tool.input } : { input: tool.input }) : {};
     sink.append({
       role: "assistant",
       content: [
@@ -125,7 +133,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
           type: "toolCall",
           id,
           name: tool.name,
-          arguments: { title: tool.title, ...(tool.kind ? { kind: tool.kind } : {}) },
+          arguments: { title: tool.title, ...(tool.kind && !tool.subagent ? { kind: tool.kind } : {}), ...input },
         },
       ],
       ...ASSISTANT_SHAPE,
@@ -136,7 +144,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
       role: "toolResult",
       toolCallId: id,
       toolName: tool.name,
-      content: [{ type: "text", text: summary }],
+      content: [{ type: "text", text: tool.output || summary }],
       isError,
       timestamp: sink.now(),
     });
@@ -180,15 +188,22 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     segment.markBoundary();
     const status = event.status?.trim().toLowerCase() ?? "";
     const title = (event.title?.trim() || event.text?.trim() || "tool call").slice(0, MAX_TOOL_TITLE_CHARS);
-    if (event.kind?.trim().toLowerCase() === "think") {
+    const id = event.toolCallId?.trim() || `acp-tool-${++toolSeq}`;
+    // A subagent's later updates may not say so again: its call is known by its id.
+    const subagent = event.subagent === true || openTools.get(id)?.subagent === true;
+    if (event.kind?.trim().toLowerCase() === "think" && !subagent) {
       onThinkCall(event, title);
       return;
     }
-    const id = event.toolCallId?.trim() || `acp-tool-${++toolSeq}`;
     const firstSighting = !seenTools.has(id);
     if (firstSighting) {
       seenTools.add(id);
-      openTools.set(id, { name: harnessToolName(event.kind), title, ...(event.kind ? { kind: event.kind } : {}) });
+      openTools.set(id, {
+        name: subagent ? HARNESS_SUBAGENT_TOOL_NAME : harnessToolName(event.kind),
+        title,
+        ...(event.kind ? { kind: event.kind } : {}),
+        ...(subagent ? { subagent: true } : {}),
+      });
       flushSegment();
       const started = openTools.get(id)!;
       sink.emit({ stream: "tool", data: { phase: "start", name: started.name, toolCallId: id, args: { title } } });
@@ -196,6 +211,13 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     const tool = openTools.get(id);
     if (!tool) {
       return;
+    }
+    // The input often comes with the call and the output with its end; either may come in any update.
+    if (event.input) {
+      tool.input = event.input;
+    }
+    if (event.output) {
+      tool.output = event.output;
     }
     if (TERMINAL_TOOL_STATUSES.has(status)) {
       writeToolCall(id, tool, status, event.text?.trim() || `${title} (${status})`);

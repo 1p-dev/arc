@@ -50,6 +50,10 @@ export const CODEX_HARNESS = {
     linuxDefaultMode: "agent-full-access",
     process: "per-session",
     bundledCli: { version: "0.156.1", overrideEnv: "CODEX_PATH" },
+    // For a client that declares no `subagents` capability, as Arc's does, codex-acp sends a subagent's start as a
+    // tool call naming its collaboration tool, the brief in `rawInput.prompt`, and the subagent's own updates on the
+    // parent's session (codex-acp 1.13.1's source; not yet seen live).
+    subagentTools: { metaField: "codex.collaboration.tool", names: ["spawnAgent"] },
     verifiedWith: "codex-acp 1.13.1, Codex 0.156.1",
   },
   home: ".codex",

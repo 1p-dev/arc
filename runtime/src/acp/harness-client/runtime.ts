@@ -40,6 +40,8 @@ import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } fro
 import { HarnessMcpCredentialFiles } from "./mcp-credential-file.js";
 import { HarnessMcpCredentialSockets } from "./mcp-credential-socket.js";
 import { HarnessConnectionPool } from "./pool.js";
+import { HARNESS_SESSION_TAG_ENV, harnessSessionTag } from "./session-facts.js";
+import { readProcessSessionTag } from "./session-processes.js";
 import { findConfigOption, sessionModels } from "./session-state.js";
 import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpTransport } from "./transport.js";
@@ -73,6 +75,8 @@ export type ArcHarnessRuntimeDeps = {
   computer?: HarnessComputerDeps;
   /** How an MCP-over-ACP request reaches Arc's MCP route (`mcp-over-acp.ts`); tests hand in their own. */
   relayMcp?: LiveSessionDeps["relayMcp"];
+  /** Where a turn a harness starts on its own is recorded (`own-turn.ts`, the gateway's `harness-own-turn.ts`). */
+  ownTurns?: LiveSessionDeps["ownTurns"];
 };
 
 function initError(message: string): AcpRuntimeError {
@@ -121,7 +125,23 @@ export class ArcHarnessRuntime implements AcpRuntime {
       sharedProcessCwd: deps.sharedProcessCwd ?? (() => resolvePlayerOneStateDir()),
       ...(deps.computer ? { computer: deps.computer } : {}),
       ...(deps.relayMcp ? { relayMcp: deps.relayMcp } : {}),
+      ...(deps.ownTurns ? { ownTurns: deps.ownTurns } : {}),
+      sessionOfProcess: (pid) => this.sessionOfProcess(pid),
     };
+  }
+
+  /** Which of this runtime's sessions a process on this machine belongs to, by the tag its environment carries. */
+  private sessionOfProcess(pid: number): string | undefined {
+    const tag = readProcessSessionTag({ pid, name: HARNESS_SESSION_TAG_ENV });
+    if (!tag) {
+      return undefined;
+    }
+    for (const sessionKey of this.sessions.keys()) {
+      if (harnessSessionTag(sessionKey) === tag) {
+        return sessionKey;
+      }
+    }
+    return undefined;
   }
 
   async ensureSession(input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle> {

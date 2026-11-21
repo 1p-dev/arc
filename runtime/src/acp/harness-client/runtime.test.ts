@@ -22,6 +22,7 @@ import {
 } from "../../seat-keys/harness-session-registry.js";
 import type { AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 import { decodeHarnessHandle } from "./handle.js";
+import type { HarnessOwnTurnEnd } from "./own-turn.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 
 const FAKE_AGENT = path.join(path.dirname(fileURLToPath(import.meta.url)), "test-fixtures", "fake-acp-agent.mjs");
@@ -47,8 +48,16 @@ function withFakeCommand(definition: HarnessDefinition, extra = ""): HarnessDefi
 
 const ownLogins: string[] = [];
 
+type OwnTurnRecord = { sessionKey: string; events: AcpRuntimeEvent[]; end?: HarnessOwnTurnEnd };
+const ownTurns: OwnTurnRecord[] = [];
+
 function makeRuntime(definitions: Record<string, HarnessDefinition>, cancelGraceMs = 400): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
+    ownTurns: ({ sessionKey }) => {
+      const record: OwnTurnRecord = { sessionKey, events: [] };
+      ownTurns.push(record);
+      return { event: (event) => record.events.push(event), end: (end) => (record.end = end) };
+    },
     definitionOf: (agent) => (agent ? definitions[agent] : undefined),
     prepareOwnLogin: async (definition) => {
       ownLogins.push(definition.id);
@@ -84,6 +93,7 @@ function alive(pid: number): boolean {
 
 beforeEach(() => {
   ownLogins.length = 0;
+  ownTurns.length = 0;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-client-"));
   logPath = path.join(dir, "agent.jsonl");
   resetHarnessSessionKeysForTests();
@@ -580,5 +590,75 @@ describe("Arc's ACP client as the arc backend", () => {
       mcpServers: selected,
     });
     expect(names("session/new")).toEqual(["files"]);
+  });
+});
+
+// Frank, 21 Nov: a Claude Code session woken by another session's message ran a turn Arc never showed. What a session
+// says between Arc's prompts is a turn of its own, recorded; what it replays as it opens again is its history.
+describe("a turn the harness starts on its own", () => {
+  async function waitFor(check: () => boolean): Promise<void> {
+    for (let i = 0; i < 100 && !check(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
+  it("is recorded from its first text to the end its definition names, with what started it", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:own",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+
+    await turn(handle, "#own-turn");
+    await waitFor(() => ownTurns[0]?.end !== undefined);
+
+    expect(ownTurns).toHaveLength(1);
+    expect(ownTurns[0]?.sessionKey).toBe("agent:claude:acp:own");
+    // The title that came first is a status, and started nothing; the text did.
+    expect(ownTurns[0]?.events).toEqual([
+      { type: "text_delta", text: "Hello back!", stream: "output", tag: "agent_message_chunk" },
+    ]);
+    expect(ownTurns[0]?.end).toEqual({
+      reason: "result",
+      cause: { kind: "peer", from: "claude-fd", name: "claude-fd", body: "Hi there" },
+    });
+  });
+
+  it("ends when Arc's next prompt takes the session, and that prompt's turn is Arc's own", async () => {
+    runtime = makeRuntime({
+      claude: withFakeCommand({ ...CLAUDE_HARNESS, acp: { ...CLAUDE_HARNESS.acp, ownTurns: undefined } }),
+    });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:own2",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+
+    await turn(handle, "#own-turn");
+    await waitFor(() => ownTurns[0] !== undefined);
+    const next = await turn(handle, "hello");
+
+    expect(ownTurns).toHaveLength(1);
+    expect(ownTurns[0]?.end).toEqual({ reason: "prompt" });
+    expect(next.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+  });
+
+  it("is none for the history a session replays as it is loaded again", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS, "--no-resume") });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:loaded",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+      resumeSessionId: "stored-9",
+    });
+
+    await turn(handle, "hello");
+
+    expect(logged("session/load").map((entry) => entry.params.sessionId)).toEqual(["stored-9"]);
+    expect(ownTurns).toEqual([]);
   });
 });

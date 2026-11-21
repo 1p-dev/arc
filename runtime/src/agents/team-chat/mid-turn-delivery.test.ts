@@ -75,7 +75,7 @@ function completedStream(text: string) {
 
 /** The exact handle shape `run/attempt.ts` publishes for an active embedded run. */
 function installActiveRunHandle(agent: Agent, sessionKey?: string) {
-  const handle = {
+  const handle: Parameters<typeof setActiveEmbeddedRun>[1] = {
     queueMessage: async (text: string) => {
       agent.steer({ role: "user", content: [{ type: "text", text }], timestamp: Date.now() } as AgentMessage);
     },

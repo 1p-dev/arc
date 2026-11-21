@@ -7,9 +7,6 @@
 // The orphaned near-duplicate that used to sit at src/agents/agent-command.ts
 // is gone; its history is under that path if you need it.
 // See engram: 2026-06-01-two-agent-command-implementations.
-import fsSync from "node:fs";
-import fs from "node:fs/promises";
-import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
@@ -111,10 +108,6 @@ import { noModelToRunOnFailure } from "../agents/no-model-failure.js";
 import { didAgentRunAnswerSuccessfully } from "../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../agents/pi-embedded-runner/compact.js";
 import { turnCarriesImageInput } from "../agents/pi-embedded-runner/run/images.js";
-import {
-  flushSessionManagerWithoutAssistant,
-  prepareSessionManagerForRun,
-} from "../agents/pi-embedded-runner/session-manager-init.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
@@ -123,8 +116,6 @@ import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-re
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute } from "../agents/routing/router.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
-import { guardSessionManager } from "../agents/session-tool-result-guard-wrapper.js";
-import { acquireSessionWriteLock } from "../agents/session-write-lock.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import { isSkillsSnapshotStale, resolveAgentSkillsSnapshotForRun } from "../agents/skills/session-snapshot-policy.js";
@@ -185,7 +176,6 @@ import {
   establishPassthroughSessionGenerationIdentity,
 } from "../gateway/passthrough-session-identity.js";
 import { isSessionHalted, resolveTurnSenderSession } from "../gateway/session-lifecycle-state.js";
-import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup.js";
 import { appendModelFitRefusalSystemEntry } from "../gateway/system-entry.js";
 import {
   clearAgentRunContext,
@@ -201,7 +191,6 @@ import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
 import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
-import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
@@ -210,7 +199,7 @@ import { readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
-import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
+import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import { holdTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
 import {
   buildTeamChatInboundSystemContext,
@@ -218,13 +207,16 @@ import {
   type TeamChatRecord,
   type TeamChatReplyTool,
 } from "../sessions/team-chat.js";
-import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
-import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
 import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
 import { isTelephonyRoutingScope } from "../voice/telephony/routing-scope.js";
-import { createAcpTurnTranscript } from "./acp-turn-transcript.js";
+import {
+  announceExternalTurnTranscript,
+  createAcpTurnTranscriptWriter,
+  externalTurnUserMessage,
+  openExternalTurnSessionManager,
+} from "./acp-turn-writer.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
 import { persistFailedUserTurn } from "./agent/failed-turn-persistence.js";
 import { resolveAgentRunContext } from "./agent/run-context.js";
@@ -476,168 +468,6 @@ function harnessTurnCut(params: { supersededBy?: string; signal?: AbortSignal })
 }
 
 /**
- * An ACP turn's live transcript (acp-turn-transcript.ts) over the session's
- * guarded transcript. It is written only while the turn holds the session
- * (`start` and `settle` are the control plane's turn hooks), so the turn
- * before it has finished writing and the next one has not begun, and each
- * append takes the session's write lock and reopens the transcript when
- * another writer changed it since this turn's last row, so a row always hangs
- * off the transcript's real last entry. A transcript that cannot be opened or
- * written loses its rows, never the turn: the harness still runs and its reply
- * is still delivered.
- */
-function createAcpTurnTranscriptWriter(
-  params: Omit<Parameters<typeof openExternalTurnSessionManager>[0], "allowSyntheticToolResults"> & {
-    runId: string;
-    userText: string;
-    /** A system turn's typed entries, written as the system rows they are in place of a user message. */
-    systemEntries?: readonly InputSystemEntry[];
-  },
-) {
-  type Opened = Awaited<ReturnType<typeof openExternalTurnSessionManager>>;
-  let opened: Opened | undefined;
-  let lastSize: number | undefined;
-  let writeFailed = false;
-  let wroteAny = false;
-  let wroteUserTurn = false;
-  /** A system turn's rows, written once the harness has the prompt, so a turn that never reached it is delivered again. */
-  let pendingSystemRows: Array<Record<string, unknown>> = [];
-  let chain: Promise<void> = Promise.resolve();
-  const guardOpts = {
-    agentId: params.sessionAgentId,
-    sessionKey: params.sessionKey,
-    clientMessageId: params.clientMessageId,
-    uiResponse: params.uiResponse,
-    inputProvenance: params.inputProvenance,
-    teamChat: params.teamChat,
-    // The writer pairs every call with its own result, so the guard adds none.
-    allowSyntheticToolResults: false,
-  };
-  const fileSize = (file: string): number | undefined => {
-    try {
-      return fsSync.statSync(file).size;
-    } catch {
-      return undefined;
-    }
-  };
-  const fail = (what: string, error: unknown) => {
-    writeFailed = true;
-    log.warn(
-      `ACP transcript ${what} failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
-    );
-  };
-  const appendNow = async (message: Record<string, unknown>) => {
-    if (!opened || writeFailed) {
-      return;
-    }
-    const lock = await acquireSessionWriteLock({ sessionFile: opened.sessionFile });
-    try {
-      if (fileSize(opened.sessionFile) !== lastSize) {
-        // Another writer appended since this turn's last row: hang the next one off theirs.
-        opened = { ...opened, sessionManager: guardSessionManager(SessionManager.open(opened.sessionFile), guardOpts) };
-      }
-      opened.sessionManager.appendMessage(message as never);
-      // A new session's manager keeps a user row in memory until an assistant row exists.
-      flushSessionManagerWithoutAssistant(opened.sessionManager);
-      lastSize = fileSize(opened.sessionFile);
-      wroteAny = true;
-    } finally {
-      await lock.release();
-    }
-  };
-  const writer = createAcpTurnTranscript({
-    append: (message) => {
-      chain = chain.then(() => appendNow(message)).catch((error: unknown) => fail("write", error));
-    },
-    emit: (event) => emitAgentEvent({ runId: params.runId, stream: event.stream, data: event.data }),
-    now: () => Date.now(),
-  });
-  const writeSystemRows = () => {
-    for (const row of pendingSystemRows) {
-      writer.begin(row);
-    }
-    if (pendingSystemRows.length > 0) {
-      wroteUserTurn = true;
-    }
-    pendingSystemRows = [];
-  };
-  return {
-    get sessionEntry() {
-      return opened?.sessionEntry ?? params.sessionEntry;
-    },
-    /** True when the turn's user message is written (or was, by an earlier delivery), so a failure path writes it no second time. */
-    get wroteUserTurn() {
-      return wroteUserTurn;
-    },
-    /** The turn took the session: open the transcript and write its input, a user message or system rows. */
-    async start(): Promise<void> {
-      try {
-        opened = await openExternalTurnSessionManager({ ...params, allowSyntheticToolResults: false });
-        lastSize = fileSize(opened.sessionFile);
-      } catch (error) {
-        fail("open", error);
-        return;
-      }
-      // The run id marks the user message, so a turn the queue delivers again
-      // after a restart finds its input written and writes it no second time.
-      const already = opened.sessionManager
-        .getEntries()
-        .some(
-          (entry) =>
-            entry.type === "message" && (entry.message as { idempotencyKey?: unknown }).idempotencyKey === params.runId,
-        );
-      if (already) {
-        wroteUserTurn = true;
-        return;
-      }
-      if (params.systemEntries) {
-        // Each entry is keyed by its own idempotency key, as an embedded run
-        // writes it, so the queue's delivery proof finds it and a redelivery
-        // writes it no second time. Held until the harness answers (below).
-        const written = new Set(
-          opened.sessionManager
-            .getEntries()
-            .map((entry) =>
-              entry.type === "message" ? (entry.message as { idempotencyKey?: unknown }).idempotencyKey : undefined,
-            ),
-        );
-        pendingSystemRows = params.systemEntries
-          .filter((entry) => !written.has(entry.idempotencyKey))
-          .map((entry) => buildSystemEntryMessage(entry) as unknown as Record<string, unknown>);
-        return;
-      }
-      if (params.userText) {
-        writer.begin({ ...externalTurnUserMessage(params.userText, params), idempotencyKey: params.runId });
-        await chain;
-        wroteUserTurn = wroteAny;
-      }
-    },
-    onEvent: (event: Parameters<typeof writer.onEvent>[0]) => {
-      writeSystemRows();
-      writer.onEvent(event);
-    },
-    /**
-     * The turn gave the session back: write what is left, and wait for every
-     * row. A system turn that failed before the harness said anything leaves
-     * its rows unwritten, so the queue delivers it again rather than finding
-     * it done.
-     */
-    async settle(settleParams: { interrupted: boolean; failed?: boolean }): Promise<void> {
-      if (!settleParams.failed) {
-        writeSystemRows();
-      }
-      writer.finish(settleParams);
-      await chain;
-      if (opened && wroteAny && !params.teamChat) {
-        announceExternalTurnTranscript(opened.sessionFile, params.sessionKey);
-      }
-    },
-    finalText: () => writer.finalText(),
-    hasOutput: () => writer.hasOutput(),
-  };
-}
-
-/**
  * A teammate's message as a harness reads it: the message with its sender and metadata, then the reply route and
  * rules an embedded agent reads in its hidden guidance entry (`buildTeamChatInboundSystemContext`), in the same words.
  * A harness keeps no Arc entries of its own, so they ride the prompt. Nothing is sent back for it: it answers with the
@@ -651,98 +481,6 @@ function buildHarnessTeamChatPrompt(
   const text = buildTeamChatModelText(body, record, { fromManager: options.fromManager });
   const guidance = buildTeamChatInboundSystemContext(record, options.replyTool);
   return guidance ? `${text}\n\n[How to answer this message] ${guidance}` : text;
-}
-
-/** The user message an external turn writes: its text, stamped with the client's id and a card answer. */
-function externalTurnUserMessage(
-  promptText: string,
-  params: { clientMessageId?: AgentCommandOpts["clientMessageId"]; uiResponse?: AgentCommandOpts["uiResponse"] },
-) {
-  return applyUiResponseStampToUserMessage(
-    applyClientMessageIdToUserMessage(
-      {
-        role: "user",
-        content: promptText,
-        timestamp: Date.now(),
-      },
-      params.clientMessageId,
-    ),
-    params.uiResponse,
-  );
-}
-
-/**
- * Named on the live push: without a key every listener resolves the session
- * from the file path, and that fallback walks the whole session index doing
- * filesystem syscalls (e4f684338).
- */
-function announceExternalTurnTranscript(sessionFile: string, sessionKey: string): void {
-  const broadcastSessionKey = canonicalSessionKeyForBroadcast(sessionKey);
-  emitSessionTranscriptUpdate({
-    sessionFile,
-    ...(broadcastSessionKey ? { sessionKey: broadcastSessionKey } : {}),
-  });
-}
-
-/** The session's transcript, opened through the guard for an external turn's writes. */
-async function openExternalTurnSessionManager(params: {
-  sessionId: string;
-  sessionKey: string;
-  sessionEntry: SessionEntry | undefined;
-  sessionStore?: Record<string, SessionEntry>;
-  storePath?: string;
-  sessionAgentId: string;
-  threadId?: string | number;
-  sessionCwd: string;
-  clientMessageId?: AgentCommandOpts["clientMessageId"];
-  uiResponse?: AgentCommandOpts["uiResponse"];
-  inputProvenance?: AgentCommandOpts["inputProvenance"];
-  teamChat?: AgentCommandOpts["teamChat"];
-  expectedSessionId?: string | null;
-  /** False for a writer that pairs every tool call with its own result (an ACP turn's). */
-  allowSyntheticToolResults?: boolean;
-}) {
-  const { sessionFile, sessionEntry } = await resolveSessionTranscriptFile({
-    sessionId: params.sessionId,
-    sessionKey: params.sessionKey,
-    sessionEntry: params.sessionEntry,
-    sessionStore: params.sessionStore,
-    storePath: params.storePath,
-    agentId: params.sessionAgentId,
-    threadId: params.threadId,
-    expectedSessionId: params.expectedSessionId,
-  });
-  const hadSessionFile = await fs
-    .access(sessionFile)
-    .then(() => true)
-    .catch(() => false);
-  const rawSessionManager = SessionManager.open(sessionFile);
-  // Always guard, not only for team-chat turns: the guard wrapper fires the
-  // before_message_write plugin hook, which is what feeds the chat catalog
-  // (session_index messageCount/lastText -- the agent-slider count badges and
-  // the sidebar's messageCount >= 1 visibility floor). The raw manager writes
-  // the transcript but leaves the catalog at 0, which is why ACP children
-  // spawned or typed into outside team chat showed no counts. Without
-  // teamChat every team-chat transform in the wrapper degrades to a
-  // pass-through, so non-teammate turns persist the same messages as before.
-  const sessionManager = guardSessionManager(rawSessionManager, {
-    agentId: params.sessionAgentId,
-    sessionKey: params.sessionKey,
-    clientMessageId: params.clientMessageId,
-    uiResponse: params.uiResponse,
-    inputProvenance: params.inputProvenance,
-    teamChat: params.teamChat,
-    ...(params.allowSyntheticToolResults === false ? { allowSyntheticToolResults: false } : {}),
-  });
-  await prepareSessionManagerForRun({
-    sessionManager,
-    sessionFile,
-    hadSessionFile,
-    sessionId: params.sessionId,
-    cwd: params.sessionCwd,
-    playerOneSessionVersion: sessionEntry?.playerOneSessionVersion,
-  });
-  return { sessionManager, sessionFile, sessionEntry };
 }
 
 function runAgentAttempt(params: {

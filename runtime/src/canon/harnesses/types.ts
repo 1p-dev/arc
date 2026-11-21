@@ -183,6 +183,19 @@ export type HarnessDefinition = {
      * environment only.
      */
     serverPasswordEnv?: string;
+    /**
+     * Which tool calls are the harness's own subagents: the `_meta` field that names a call's tool, and the names
+     * (Claude Code's Agent and Task, `claudeCode.toolName`). Its chat shows each as a step with its brief and its
+     * report, not as a line of thinking, which their ACP kind (`think`) would otherwise make it.
+     */
+    subagentTools?: { metaField: string; names: readonly string[] };
+    /**
+     * How a turn the harness starts on its own, with no prompt of Arc's (a background task ending, a message from
+     * another of its sessions, a timer of its own), ends and says what started it: the update that ends it and the
+     * `_meta` key on that update holding the cause (`acp/harness-client/own-turn.ts`). Without it, such a turn ends
+     * after a quiet spell.
+     */
+    ownTurns?: { endsOn: "usage-with-cost"; originMeta?: string };
     /** The adapter and harness versions these facts were seen with. */
     verifiedWith?: string;
   };

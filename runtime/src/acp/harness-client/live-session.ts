@@ -20,6 +20,9 @@
  *
  * A stop ends only this session (`endProcesses`): its own adapter process, or, on a shared adapter, its ACP session
  * and the processes that carry its tag. Never a sibling's.
+ *
+ * What it hears between Arc's turns, a turn the harness started on its own, goes to its own-turn record
+ * (`own-turn.ts`), so the chat shows it; what it replays while it opens again is its history and goes nowhere.
  */
 
 import { randomBytes } from "node:crypto";
@@ -33,6 +36,7 @@ import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-sessio
 import type { HarnessConnection, SessionListener } from "./connection.js";
 import { harnessNeedsOwnProcess } from "./delivery.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
+import { type HarnessOwnTurnRecorder, HarnessOwnTurns } from "./own-turn.js";
 import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
 import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
 import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnswer } from "./session-state.js";
@@ -82,6 +86,10 @@ export type LiveSessionDeps = {
   sharedProcessCwd(): string;
   /** How a paired computer is reached; none where the gateway reaches none (a test, a minimal gateway). */
   computer?: HarnessComputerDeps;
+  /** Where a turn the harness starts on its own is recorded (`own-turn.ts`); none records nothing. */
+  ownTurns?: HarnessOwnTurnRecorder;
+  /** Which of this gateway's harness sessions a process on this machine belongs to, for a peer's message. */
+  sessionOfProcess?: (pid: number) => string | undefined;
 };
 
 /** A turn's sink: what the session hears while a turn runs. */
@@ -98,6 +106,10 @@ export class HarnessLiveSession {
   private opened: Opened | undefined;
   private state: HarnessSessionState = { configOptions: [] };
   private sink: TurnSink | undefined;
+  /** Turns the harness starts on its own, between Arc's. */
+  private readonly ownTurns: HarnessOwnTurns;
+  /** While it opens (a load replays its history), what it hears is no turn. */
+  private opening = false;
   private lostReason: string | undefined;
   /** Whether it has had a prompt (or was opened from a stored id, which had): only such a session is ever resumed. */
   private prompted = false;
@@ -133,6 +145,13 @@ export class HarnessLiveSession {
       this.computerSide = new HarnessComputerSide(plan.computer, plan, deps.computer, () => this.openForKeys());
     }
     this.arcMcp = arcMcpGoesOverAcp(plan.definition) ? new ArcMcpOverAcp(plan.sessionKey, deps.relayMcp) : undefined;
+    this.ownTurns = new HarnessOwnTurns({
+      sessionKey: plan.sessionKey,
+      definition: plan.definition,
+      ...(deps.ownTurns ? { record: deps.ownTurns } : {}),
+      // A process on a paired computer is no process of this machine's.
+      ...(deps.sessionOfProcess && !plan.computer ? { sessionOfProcess: deps.sessionOfProcess } : {}),
+    });
     this.serverPassword = plan.definition.acp.serverPasswordEnv ? randomBytes(24).toString("base64url") : undefined; // secret-scan-ok: made at run time, never written
   }
 
@@ -202,8 +221,11 @@ export class HarnessLiveSession {
     }
   }
 
-  /** Points what the session hears during a turn at `sink`; undefined between turns. */
+  /** Points what the session hears during a turn at `sink`; undefined between turns. Arc's turn ends one of its own. */
   setSink(sink: TurnSink | undefined): void {
+    if (sink) {
+      this.ownTurns.end("prompt");
+    }
     this.sink = sink;
   }
 
@@ -235,6 +257,7 @@ export class HarnessLiveSession {
    * process, or its ACP session and its tagged processes on a shared one. Never throws.
    */
   async endProcesses(why: string): Promise<void> {
+    this.ownTurns.end("closed");
     const opened = this.opened;
     if (!opened) {
       return;
@@ -266,6 +289,7 @@ export class HarnessLiveSession {
 
   /** Closes the session for good: its ACP session, and its own adapter process when it has one. */
   async close(): Promise<void> {
+    this.ownTurns.end("closed");
     await this.computerSide?.release("closed");
     const pending = this.pending;
     this.pending = undefined;
@@ -424,6 +448,15 @@ export class HarnessLiveSession {
   }
 
   private async openOnConnection(params: { resume: boolean; freshOnFailure: boolean }): Promise<void> {
+    this.opening = true;
+    try {
+      await this.openOnConnectionNow(params);
+    } finally {
+      this.opening = false;
+    }
+  }
+
+  private async openOnConnectionNow(params: { resume: boolean; freshOnFailure: boolean }): Promise<void> {
     const prepared = await this.prepare();
     const { definition } = this.plan;
     if (!prepared.routed) {
@@ -493,11 +526,16 @@ export class HarnessLiveSession {
       ...(folders ? { folders } : {}),
       update: (update) => {
         this.state = sessionStateAfterUpdate(this.state, update);
-        this.sink?.update(update);
+        if (this.sink) {
+          this.sink.update(update);
+        } else if (!this.opening) {
+          this.ownTurns.heard(update);
+        }
       },
       lost: (reason) => {
         this.lostReason = reason;
         this.leaveConnection();
+        this.ownTurns.end("closed");
         this.sink?.lost(reason);
       },
     };
