@@ -4,7 +4,6 @@ import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { startArcHarnessBackend } from "../acp/harness-client/backend.js";
 import { ArcHarnessRuntime } from "../acp/harness-client/runtime.js";
-import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
@@ -177,6 +176,7 @@ import { installCredentialDegradationNotices } from "./credential-degradation-no
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
+import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
