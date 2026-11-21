@@ -173,3 +173,40 @@ describe("a harness agent's hand-over", () => {
     expect(await harnessAgentFirstPromptBrief({ sessionKey: "agent:main:main" }, deps)).toBeUndefined();
   });
 });
+
+// Frank, 21 Nov 2026: "if they're auto-injected - then make sure they're checked for being blank (or just comments)
+// and ignored if so". One check for every file the hand-over carries (`hasMeaningfulInstructionContent`).
+describe("a blank instruction file in the hand-over", () => {
+  const SECTIONS = ["AGENTS.md — Agent instructions", "ROLE.md — Your role", "ALL-AGENTS.md — Site-wide instructions"];
+
+  it.each([
+    ["empty", ""],
+    ["whitespace-only", "  \n\t\n\n"],
+    ["comment-only", "<!-- nothing here yet -->\n\n<!--\n  nor here\n-->\n"],
+  ])("leaves no section, heading or path for an %s AGENTS.md, ROLE.md or site file", async (_kind, content) => {
+    fs.writeFileSync(path.join(home(), "AGENTS.md"), content);
+    fs.writeFileSync(path.join(home(), "ROLE.md"), content);
+    fs.writeFileSync(resolveAllAgentsFilePath(), content);
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    for (const section of SECTIONS) {
+      expect(prompt).not.toContain(section);
+    }
+    expect(prompt).not.toContain(`File: \`${path.join(home(), "AGENTS.md")}\``);
+    expect(prompt).not.toContain(`File: \`${path.join(home(), "ROLE.md")}\``);
+    expect(prompt).not.toContain(resolveAllAgentsFilePath());
+    expect(prompt).not.toContain("currently empty");
+  });
+
+  it("gives a file with one real line its section, with its path", async () => {
+    fs.writeFileSync(path.join(home(), "AGENTS.md"), "<!-- a note -->\nYou're working in Arc.\n");
+    fs.writeFileSync(path.join(home(), "ROLE.md"), "Reviews the parser.\n");
+    fs.writeFileSync(resolveAllAgentsFilePath(), "Every agent writes British English.\n");
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    for (const section of SECTIONS) {
+      expect(prompt).toContain(section);
+    }
+    expect(prompt).toContain(`File: \`${path.join(home(), "AGENTS.md")}\``);
+    expect(prompt).toContain("You're working in Arc.");
+    expect(prompt).toContain("Reviews the parser.");
+  });
+});

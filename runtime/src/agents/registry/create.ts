@@ -14,7 +14,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { defaultHarnessCreationDeps } from "../agent-harness/creation-deps.js";
 import { type HarnessCreator, planHarnessCreation } from "../agent-harness/creation.js";
-import { defaultHarnessInstructions, seedHarnessHome } from "../agent-harness/home.js";
+import { DEFAULT_HARNESS_INSTRUCTIONS, seedHarnessHome } from "../agent-harness/home.js";
 import { readHarnessLogoPicture } from "../agent-harness/picture.js";
 import { giveHarnessAgentTag, HARNESS_AGENT_TAG } from "../agent-harness/tag.js";
 import {
@@ -652,7 +652,7 @@ export function createAgentCreateTool(
         const roleText = plan ? profileRoleText(plan.profile) : undefined;
         const result = harnessPlan
           ? {
-              filesWritten: (await seedHarnessHome({ home: workspace, instructions: defaultHarnessInstructions(name) }))
+              filesWritten: (await seedHarnessHome({ home: workspace, instructions: DEFAULT_HARNESS_INSTRUCTIONS }))
                 .written,
             }
           : await bootstrapAgentWorkspace({

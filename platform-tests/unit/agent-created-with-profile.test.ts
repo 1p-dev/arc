@@ -128,6 +128,7 @@ import {
 import { ensureAgentCard } from "../../runtime/src/flowdown/runtime/agent-card.js";
 import { getContact } from "../../runtime/src/flowdown/runtime/contacts.js";
 import { resolveAvatarAssetsDir } from "../../runtime/src/canon/avatar-assets.js";
+import { DEFAULT_HARNESS_INSTRUCTIONS } from "../../runtime/src/agents/agent-harness/home.js";
 import { harnessLogoAsset } from "../../runtime/src/agents/agent-harness/picture.js";
 import { composeAgentsIntoConfig, SKIP_WRITE } from "../../runtime/src/config/mutate.js";
 import { closePlayerOneDb } from "../../runtime/src/player-one-db/database.js";
@@ -1089,7 +1090,7 @@ describe("an agent made with a harness block", () => {
     }
     expect(readAgentProfileRow("robin")).toMatchObject({ profile: "harness", provenance: "chosen" });
     expect(getAgentHarness("robin")).toMatchObject({ harness: "claude", readOnly: true, account: "arc", reach: "folder" });
-    expect(fs.readFileSync(path.join(entry.workspace, "AGENTS.md"), "utf8")).toContain("# Robin");
+    expect(fs.readFileSync(path.join(entry.workspace, "AGENTS.md"), "utf8")).toBe(DEFAULT_HARNESS_INSTRUCTIONS);
     expect(fs.existsSync(path.join(entry.workspace, "prompt-config.json"))).toBe(false);
 
     await restart();

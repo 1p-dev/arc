@@ -4,7 +4,9 @@
  * optional `ROLE.md`, which people and agents edit and the hand-over reads
  * fresh at every session start (`hand-over.ts`). Arc never writes either file
  * into a repository (decision 5); it writes them here once, when the agent is
- * made, and never again, so a file somebody emptied or removed stays so.
+ * made (for the seeded `claude` and `codex`, when first seeded), and never
+ * again: no boot step, turn (`agents/workspace.ts`) or repair writes into a
+ * home, so a file somebody emptied or removed stays so.
  *
  * The home is under the instance's workspaces folder, which agents can write.
  * So the folder is held open and proved to be inside that root before a file
@@ -22,19 +24,16 @@ import { openContainedFileSync, pinContainedDirectorySync, type PinnedDirectory 
 export const HARNESS_HOME_INSTRUCTIONS_FILE = "AGENTS.md";
 export const HARNESS_HOME_ROLE_FILE = "ROLE.md";
 
-/** The instructions a new harness agent starts with, when its creator writes none. */
-export function defaultHarnessInstructions(name: string): string {
-  return [
-    `# ${name}`,
-    "",
-    "This folder is your home. Every session starts here, and this file and ROLE.md, when there is one, are read into your instructions at the start of each session.",
-    "",
-    "Do your work from here: clone a repository or make a worktree inside this folder, and read that repository's own instruction files when you move into it.",
-    "",
-    "Edit this file to change your standing instructions.",
-    "",
-  ].join("\n");
-}
+/**
+ * The AGENTS.md a new harness agent starts with: one line and nothing else
+ * (Frank, 21 Nov 2026: "it should basically be empty - agents.md should just
+ * say 'you're working in Arc, which is in control of the orchestration above
+ * you' ... it should be able to be blanked and customised and not overwritten
+ * by any of our methods"). What Arc tells it about its home, worktrees and a
+ * repository's own instruction files is the hand-over's (`hand-over.ts`).
+ */
+export const DEFAULT_HARNESS_INSTRUCTIONS =
+  "You're working in Arc, which is in control of the orchestration above you.\n";
 
 export type SeededHarnessHome = { written: string[] };
 
@@ -136,4 +135,21 @@ export function removeHarnessHomeFileIfUnchangedSync(pinned: PinnedDirectory, na
   }
   fsSync.unlinkSync(pinned.entry(name));
   return true;
+}
+
+/**
+ * Put `content` in place of a file in a held home, for a one-time step that
+ * has just read the file through `readHarnessHomeFileSync` and decided by its
+ * bytes. Written beside it and renamed over it, so a name swapped for a link
+ * in between is replaced, never followed.
+ */
+export function replaceHarnessHomeFileSync(pinned: PinnedDirectory, name: string, content: string): void {
+  const temporary = `.${name}.${process.pid}.tmp`;
+  fsSync.writeFileSync(pinned.entry(temporary), content, { flag: "wx", mode: 0o644 });
+  try {
+    fsSync.renameSync(pinned.entry(temporary), pinned.entry(name));
+  } catch (error) {
+    fsSync.rmSync(pinned.entry(temporary), { force: true });
+    throw error;
+  }
 }

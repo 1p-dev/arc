@@ -17,6 +17,8 @@ import { HARNESS_WITHOUT_TOOLS } from "../agent-profiles/layers.js";
 import { readAgentProfileRow, recordChosenAgentProfile, recordGuessedAgentProfile } from "../agent-profiles/store.js";
 import { systemAgentRefusal } from "../policy/system-agents.js";
 import { getAgentToolConfig, loadToolConfigCache, setAgentToolConfig } from "../tools/registry/agent-tool-config.js";
+import { ensureAgentWorkspace } from "../workspace.js";
+import { DEFAULT_HARNESS_INSTRUCTIONS } from "./home.js";
 import {
   checkRegisteredSeed,
   seededHarnessAgentEntry,
@@ -96,12 +98,41 @@ describe("the seeded harness agents", () => {
 
   it("start with a home, a chosen harness profile, its tool override and the default harness row", async () => {
     await settleSeededHarnessAgent(CLAUDE, playerOneWorkspaceDir("claude"), log);
-    expect(fs.readFileSync(path.join(playerOneWorkspaceDir("claude"), "AGENTS.md"), "utf8")).toContain("# Claude Code");
+    expect(fs.readFileSync(path.join(playerOneWorkspaceDir("claude"), "AGENTS.md"), "utf8")).toBe(
+      DEFAULT_HARNESS_INSTRUCTIONS,
+    );
     expect(readAgentProfileRow("claude")).toEqual({ agentId: "claude", profile: "harness", provenance: "chosen" });
     expect(getAgentHarness("claude")).toEqual(defaultAgentHarnessRow("claude", "claude"));
     expect(getAgentToolConfig("claude")).toMatchObject({ group: "worker" });
     expect(getAgentToolConfig("claude")?.deny).toEqual(expect.arrayContaining(["exec", "read", "web_fetch"]));
     expect(lines.filter((line) => line.startsWith("WARN"))).toEqual([]);
+  });
+
+  // Frank, 21 Nov 2026: AGENTS.md and ROLE.md "should be able to be blanked and customised and not overwritten by any of our methods".
+  it("seed the home once: a blanked AGENTS.md stays blank and a removed one stays removed, across a boot and a turn", async () => {
+    await settleSeededHarnessAgent(CLAUDE, playerOneWorkspaceDir("claude"), log);
+    await settleSeededHarnessAgent(CODEX, playerOneWorkspaceDir("codex"), log);
+    const claude = path.join(playerOneWorkspaceDir("claude"), "AGENTS.md");
+    const codex = path.join(playerOneWorkspaceDir("codex"), "AGENTS.md");
+    fs.writeFileSync(claude, "");
+    fs.rmSync(codex);
+
+    // A boot: each comes back after its registration went missing, then the pass over registered seeds.
+    for (const seed of [CLAUDE, CODEX]) {
+      await settleSeededHarnessAgent(seed, playerOneWorkspaceDir(seed.agentId), log);
+      await checkRegisteredSeed(seed, log);
+    }
+    // A turn of each.
+    for (const seed of [CLAUDE, CODEX]) {
+      await ensureAgentWorkspace({
+        dir: playerOneWorkspaceDir(seed.agentId),
+        ensureBootstrapFiles: true,
+        agentId: seed.agentId,
+      });
+    }
+
+    expect(fs.readFileSync(claude, "utf8")).toBe("");
+    expect(fs.existsSync(codex)).toBe(false);
   });
 
   // Frank, 21 Nov 2026: they join every project the way General does, once.
