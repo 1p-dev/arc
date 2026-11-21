@@ -21,6 +21,12 @@
  *   answers the offset the input reached. An empty write renews the lease.
  * - `process.stream.close { streamId }` is the end of the input.
  * - `process.stream.kill { streamId, graceMs }` asks, waits, then ends the tree.
+ * - `process.stream.key.put { streamId, name, data }` hands the process a Vault
+ *   key as an owner-only file in the stream's own folder and answers its
+ *   `path`; `process.stream.key.remove { streamId, name }` takes one away when
+ *   its grant is withdrawn (plan decision 14). The companion removes a
+ *   stream's keys when it ends and every key when the connection drops, and
+ *   sweeps the folder after a crash.
  *
  * Node events: `process.stream.output { streamId, seq, stream, data }` and, last,
  * `process.stream.exit { streamId, seq, exitCode, signal, reason }`. One series
@@ -34,13 +40,17 @@ export const SIDEKICK_PROCESS_STREAM_OPEN_VERB = "process.stream.open";
 export const SIDEKICK_PROCESS_STREAM_WRITE_VERB = "process.stream.write";
 export const SIDEKICK_PROCESS_STREAM_CLOSE_VERB = "process.stream.close";
 export const SIDEKICK_PROCESS_STREAM_KILL_VERB = "process.stream.kill";
+export const SIDEKICK_PROCESS_STREAM_KEY_PUT_VERB = "process.stream.key.put";
+export const SIDEKICK_PROCESS_STREAM_KEY_REMOVE_VERB = "process.stream.key.remove";
 
-/** The four verbs, in the companion's order. Full access alone admits them. */
+/** The verbs, in the companion's order. Full access alone admits them. */
 export const SIDEKICK_PROCESS_STREAM_VERBS = [
   SIDEKICK_PROCESS_STREAM_OPEN_VERB,
   SIDEKICK_PROCESS_STREAM_WRITE_VERB,
   SIDEKICK_PROCESS_STREAM_CLOSE_VERB,
   SIDEKICK_PROCESS_STREAM_KILL_VERB,
+  SIDEKICK_PROCESS_STREAM_KEY_PUT_VERB,
+  SIDEKICK_PROCESS_STREAM_KEY_REMOVE_VERB,
 ] as const;
 
 /**
@@ -65,6 +75,8 @@ export const SIDEKICK_STREAM_CLOSED = "SIDEKICK_STREAM_CLOSED";
 export const SIDEKICK_STREAM_LIMIT = "SIDEKICK_STREAM_LIMIT";
 /** The process did not start. */
 export const SIDEKICK_STREAM_SPAWN_FAILED = "SIDEKICK_STREAM_SPAWN_FAILED";
+/** A key file could not be written, removed or kept safe, or the computer has no key folder. */
+export const SIDEKICK_STREAM_KEY_FAILED = "SIDEKICK_STREAM_KEY_FAILED";
 
 /** What the exit's `reason` may say. */
 export const SIDEKICK_PROCESS_STREAM_END_REASONS = [
@@ -85,6 +97,11 @@ export const SIDEKICK_PROCESS_STREAM_RENEW_MS = 20_000;
 export const SIDEKICK_PROCESS_STREAM_MAX_WRITE_BYTES = 512 * 1024;
 /** The most raw output one event carries. */
 export const SIDEKICK_PROCESS_STREAM_MAX_CHUNK_BYTES = 64 * 1024;
+/** The most a key file may hold, and how many one stream may hold. */
+export const SIDEKICK_PROCESS_STREAM_MAX_KEY_BYTES = 64 * 1024;
+export const SIDEKICK_PROCESS_STREAM_MAX_KEYS = 16;
+/** A key file's name: never a path, never hidden. */
+export const SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN = /^(?!\.)[A-Za-z0-9._-]{1,64}$/;
 /** A stream id: what both sides accept, and safe in a log line. */
 export const SIDEKICK_PROCESS_STREAM_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 

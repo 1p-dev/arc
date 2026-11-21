@@ -201,6 +201,8 @@ describe("the Sidekick contract", () => {
       "process.stream.write",
       "process.stream.close",
       "process.stream.kill",
+      "process.stream.key.put",
+      "process.stream.key.remove",
     ]);
     expect([...SIDEKICK_VERBS_BY_TOOL.files]).toEqual(["fs.list", "fs.stat", "fs.read", "fs.write"]);
   });
@@ -257,6 +259,8 @@ describe("the Sidekick contract", () => {
       "process.stream.write",
       "process.stream.close",
       "process.stream.kill",
+      "process.stream.key.put",
+      "process.stream.key.remove",
     ]);
     for (const verb of SIDEKICK_VERBS_NEEDING_FULL_ACCESS) {
       expect(sidekickToolForVerb(verb)).toBe("shell");

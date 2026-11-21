@@ -28,6 +28,7 @@ type Call = { command: string; params: Record<string, unknown> };
  */
 function fakeComputer(opts: { writeLimit?: number } = {}) {
   const calls: Call[] = [];
+  const keys = new Map<string, string>();
   const input: Buffer[] = [];
   let written = 0;
   let seq = 0;
@@ -93,6 +94,13 @@ function fakeComputer(opts: { writeLimit?: number } = {}) {
         }
         return { ok: true, payload: { streamId, offset: written } };
       }
+      if (command === "process.stream.key.put") {
+        keys.set(p.name as string, Buffer.from(p.data as string, "base64").toString());
+        return { ok: true, payload: { streamId, path: `/keys/${streamId}/${p.name as string}` } };
+      }
+      if (command === "process.stream.key.remove") {
+        return { ok: true, payload: { streamId, removed: keys.delete(p.name as string) } };
+      }
       if (command === "process.stream.kill") {
         void exit(null, "killed");
         return { ok: true, payload: { streamId, ended: true } };
@@ -100,7 +108,7 @@ function fakeComputer(opts: { writeLimit?: number } = {}) {
       return { ok: true, payload: { streamId } };
     },
   };
-  return { deps, calls, input: () => Buffer.concat(input).toString(), state, emit, exit, id: () => streamId };
+  return { deps, calls, keys, input: () => Buffer.concat(input).toString(), state, emit, exit, id: () => streamId };
 }
 
 const launch = { command: "npx", args: ["adapter", "--flag"], env: { ANTHROPIC_API_KEY: KEY }, cwd: "/home/sam/agent" };
@@ -240,6 +248,37 @@ describe("openNodeProcessStream", () => {
     expect(await stream.exited).toBeNull();
     expect(stream.endReason()).toBe("killed");
     await expect(stream.stdin.getWriter().write(Buffer.from("after"))).rejects.toThrow();
+  });
+
+  it("hands the process a key as a file, answers its path, and takes it away again", async () => {
+    const computer = fakeComputer();
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    const key = "vault-key-material-1f2e";
+    const path = await stream.putKey("model.key", Buffer.from(key));
+    expect(path).toBe(`/keys/${stream.streamId}/model.key`);
+    expect(computer.keys.get("model.key")).toBe(key);
+    expect(await stream.removeKey("model.key")).toBe(true);
+    expect(await stream.removeKey("model.key")).toBe(false);
+    await stream.stop();
+    expect(logged.lines.join("\n")).not.toContain(key);
+    expect(logged.lines.join("\n")).not.toContain("model.key");
+  });
+
+  it("refuses a key name that is a path, and an oversized key, before sending anything", async () => {
+    const computer = fakeComputer();
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    const sent = computer.calls.length;
+    for (const bad of ["../escape", "/etc/passwd", "a/b", ".hidden", "", "x".repeat(65)]) {
+      await expect(stream.putKey(bad, Buffer.from("s")), bad).rejects.toMatchObject({
+        code: "SIDEKICK_INVALID_PARAMS",
+      });
+      await expect(stream.removeKey(bad), bad).rejects.toMatchObject({ code: "SIDEKICK_INVALID_PARAMS" });
+    }
+    await expect(stream.putKey("k", new Uint8Array(64 * 1024 + 1))).rejects.toMatchObject({
+      code: "SIDEKICK_INVALID_PARAMS",
+    });
+    expect(computer.calls.slice(sent).filter((call) => call.command.startsWith("process.stream.key"))).toEqual([]);
+    await stream.stop();
   });
 
   it("throws the computer's refusal of the open and leaves nothing registered", async () => {

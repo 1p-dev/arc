@@ -3,13 +3,17 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   isFinalStreamError,
   nodeProcessStreamCaller,
-  type NodeProcessStreamError,
+  NodeProcessStreamError,
   type NodeProcessStreamInvoke,
 } from "./node-process-stream-call.js";
 import { NodeProcessStreamInput } from "./node-process-stream-input.js";
 import { registerNodeProcessStream, type NodeProcessStreamExit } from "./node-process-streams.js";
 import {
+  SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN,
+  SIDEKICK_PROCESS_STREAM_KEY_PUT_VERB,
+  SIDEKICK_PROCESS_STREAM_KEY_REMOVE_VERB,
   SIDEKICK_PROCESS_STREAM_KILL_VERB,
+  SIDEKICK_PROCESS_STREAM_MAX_KEY_BYTES,
   SIDEKICK_PROCESS_STREAM_OPEN_VERB,
   SIDEKICK_PROCESS_STREAM_RENEW_MS,
   SIDEKICK_STREAM_UNKNOWN,
@@ -60,6 +64,15 @@ export type NodeProcessStream = {
   endReason: () => string | undefined;
   /** The last of what the process wrote to stderr, for a failure's diagnosis. Never logged. */
   stderrTail: () => string;
+  /**
+   * Hand the process a key as an owner-only file on the computer, and answer
+   * its path there: how a Vault key used as a file reaches a harness on a
+   * paired computer. It goes when the stream ends or the connection drops, so
+   * a harness asks again if it finds it gone.
+   */
+  putKey: (name: string, data: Uint8Array) => Promise<string>;
+  /** Take a key away, as when its grant is withdrawn. Answers whether one was there. */
+  removeKey: (name: string) => Promise<boolean>;
 };
 
 const OPEN_TIMEOUT_MS = 30_000;
@@ -188,6 +201,38 @@ export async function openNodeProcessStream(
     input.start();
   }
 
+  const keyName = (name: string) => {
+    if (!SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN.test(name)) {
+      throw new NodeProcessStreamError("SIDEKICK_INVALID_PARAMS", "a key name is 1 to 64 letters, digits, ., - and _");
+    }
+    return name;
+  };
+  const putKey = async (name: string, data: Uint8Array) => {
+    if (data.byteLength > SIDEKICK_PROCESS_STREAM_MAX_KEY_BYTES) {
+      throw new NodeProcessStreamError("SIDEKICK_INVALID_PARAMS", "a key is at most 64 KiB");
+    }
+    const put = await call(
+      SIDEKICK_PROCESS_STREAM_KEY_PUT_VERB,
+      { streamId, name: keyName(name), data: Buffer.from(data).toString("base64") },
+      OPEN_TIMEOUT_MS,
+    );
+    if (!put.ok) {
+      throw put.error;
+    }
+    return typeof put.payload.path === "string" ? put.payload.path : "";
+  };
+  const removeKey = async (name: string) => {
+    const removed = await call(
+      SIDEKICK_PROCESS_STREAM_KEY_REMOVE_VERB,
+      { streamId, name: keyName(name) },
+      OPEN_TIMEOUT_MS,
+    );
+    if (!removed.ok) {
+      throw removed.error;
+    }
+    return removed.payload.removed === true;
+  };
+
   return {
     streamId,
     stdin: input.writable,
@@ -196,5 +241,7 @@ export async function openNodeProcessStream(
     exited,
     endReason: () => endReason,
     stderrTail: () => stderr.toString("utf8"),
+    putKey,
+    removeKey,
   };
 }
