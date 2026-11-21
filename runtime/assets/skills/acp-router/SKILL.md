@@ -7,7 +7,7 @@ user-invocable: false
 
 # Coding harnesses
 
-A coding harness runs as a **harness agent**: an ordinary agent whose profile names the harness it runs on, its machine, account, reach, read-only setting, models and MCP servers. Every installation has `claude` (Claude Code) and `codex` (Codex); the operator or an agent makes more, each with its own name, instructions and settings, on Claude Code, Codex, Kimi Code, OpenCode or Pi. `oc_agents_list` shows each one with its settings as `harness`; its page is in `ui-agents`.
+A coding harness runs as a **harness agent**: an ordinary agent whose profile names the harness it runs on, its machine, account, what it may change (`mayChange`: nothing, its folder or anything), models and MCP servers. Every installation has `claude` (Claude Code) and `codex` (Codex); the operator or an agent makes more, each with its own name, instructions and settings, on Claude Code, Codex, Kimi Code, OpenCode or Pi. `oc_agents_list` shows each one with its settings as `harness`; its page is in `ui-agents`.
 
 When someone asks for work "in Claude Code" or "in Codex", start `claude` or `codex`, or a harness agent made on that harness when one fits the work better. For Kimi Code, OpenCode or Pi, use one made on it, or make one (below). Gemini CLI cannot run as a harness agent yet (`gemini-setup`).
 
@@ -39,7 +39,7 @@ A harness reads a key from a file. Ask the operator to grant the key to the harn
 
 ## Making one
 
-`agent_create` or `agent_forge` with `harness`: `{ name: "claude" | "codex" | "kimi" | "opencode" | "pi" }`, and optionally `account`, `readOnly`, `model`, `models`, `mcpServers`; no `profile`, `tools`, `skills` or `sandbox`. It is made with its home and a starting `AGENTS.md`, which you or the operator edit. `harness_agent_update` changes its settings later. Making or changing one takes the same standing as starting one. Some settings are the operator's alone: the machine, whole-computer reach, letting a read-only agent write again, and an MCP server that needs a secret; `ui-agents` has the page where they are set. OpenCode's turns through Arc's model endpoint fail at present ("Upstream inference failed"); Pi and Kimi Code on the same route work.
+`agent_create` or `agent_forge` with `harness`: `{ name: "claude" | "codex" | "kimi" | "opencode" | "pi" }`, and optionally `account`, `mayChange` (`folder` by default; `nothing` is read-only; `anything` installs tools and changes any file, its sandbox off), `model`, `models`, `mcpServers`; no `profile`, `tools`, `skills` or `sandbox`. It is made with its home and a starting `AGENTS.md`, which you or the operator edit. `harness_agent_update` changes its settings later. Making or changing one takes the same standing as starting one. Some settings are the operator's alone: the machine, letting a read-only agent change anything again, and an MCP server that needs a secret; `ui-agents` has the page where they are set. On this installation you may give one `anything`, since the container is the limit; on a paired computer that waits for the operator's yes on a card: pass `mayChange: "anything"` alone with a `reason`, and the answer is `pending` with the card's request id until they answer. OpenCode's turns through Arc's model endpoint fail at present ("Upstream inference failed"); Pi and Kimi Code on the same route work.
 
 ## Runtime and accounts
 
