@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
@@ -187,6 +188,7 @@ describe("agents_list detail", () => {
       expect(wanda?.harness).toEqual({
         id: "codex",
         machine: null,
+        home: playerOneWorkspaceDir("wanda"),
         account: "arc",
         reach: "folder",
         readOnly: true,
@@ -194,6 +196,21 @@ describe("agents_list detail", () => {
         models: [],
         mcpServers: [],
       });
+    } finally {
+      closePlayerOneDb();
+    }
+  });
+
+  // Its sessions there start on that computer, so this installation's path would send a manager to the wrong place.
+  it("gives no home of this installation's for a harness agent on a paired computer, and names the computer", async () => {
+    closePlayerOneDb();
+    await setAgentHarness({ ...defaultAgentHarnessRow("wanda", "codex"), machine: "runner-host" });
+    try {
+      const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, deps);
+      const payload = readJsonResult(await tool.execute("test", { agentId: "wanda" }));
+      const [wanda] = payload.agents as Array<{ harness?: Record<string, unknown> }>;
+      expect(wanda?.harness).toMatchObject({ id: "codex", machine: "runner-host" });
+      expect(wanda?.harness).not.toHaveProperty("home");
     } finally {
       closePlayerOneDb();
     }

@@ -181,6 +181,8 @@ export const AgentSummarySchema = Type.Object(
         {
           id: NonEmptyString,
           machine: Type.Union([NonEmptyString, Type.Null()]),
+          /** Its home on this installation, absolute; absent when it runs on a paired computer. */
+          home: Type.Optional(NonEmptyString),
           account: Type.Union([Type.Literal("arc"), Type.Literal("own")]),
           reach: Type.Union([Type.Literal("folder"), Type.Literal("computer")]),
           readOnly: Type.Boolean(),

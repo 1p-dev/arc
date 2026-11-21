@@ -19,6 +19,7 @@ import {
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { GatewayAgentHarness } from "../../shared/session-types.js";
+import { harnessAgentHome } from "./start-target.js";
 import { type AgentHarnessRow, getAgentHarness, listAgentHarnesses } from "./store.js";
 
 const log = createSubsystemLogger("agent-harness");
@@ -75,11 +76,17 @@ export function isHarnessAgent(agentId: string): boolean {
   }
 }
 
-/** What the roster says of a harness agent's harness: its row, less the agent's id. */
+/**
+ * What the roster says of a harness agent's harness: its row, less the
+ * agent's id, with its home where its sessions start on this installation. On
+ * a paired computer its sessions start on that computer, so this
+ * installation's path is not given.
+ */
 export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
   return {
     id: row.harness,
     machine: row.machine,
+    ...(row.machine === null ? { home: harnessAgentHome(row.agentId) } : {}),
     account: row.account,
     reach: row.reach,
     readOnly: row.readOnly,

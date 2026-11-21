@@ -58,6 +58,10 @@ export function harnessAgentSettingsRows(harness: AgentHarness): Array<{ label: 
   return [
     { label: "Harness", value: acpHarnessDisplayName(harness.id) },
     { label: "Machine", value: harness.machine ?? "This installation" },
+    {
+      label: "Home",
+      value: harness.machine ? `Its own folder on ${harness.machine}` : (harness.home ?? "Its folder on this installation"),
+    },
     { label: "Account", value: harness.account === "arc" ? "Arc's own provider" : "Its own login" },
     {
       label: "Reach",
