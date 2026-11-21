@@ -205,7 +205,9 @@ async function buildHarnessAgentBrief(
 }
 
 /**
- * The site, project and agent instruction files that have something in them.
+ * The site, harness-practices (`HARNESS-AGENTS.md`, the one file the operator
+ * edits for every harness agent: `practices.ts`), project and agent
+ * instruction files that have something in them.
  * One that is missing, empty, or holds only whitespace or comments leaves no
  * section, no heading and no path (Frank, 21 Nov 2026: "make sure they're
  * checked for being blank (or just comments) and ignored if so"), by the one
@@ -219,6 +221,7 @@ async function readInstructions(target: HarnessAgentTarget, sessionKey: string):
     sessionKey,
     workspaceDir: target.home,
     includeAgentScope: true,
+    includeHarnessScope: true,
   });
   const withPath = target.machine === null;
   return joinPromptFileBlocks(
