@@ -19,8 +19,11 @@ export type ChatSettingsPageProps = {
   agentId?: string;
 };
 
-/** What `appliesTo` is asked about: the same facts a page is given. */
-export type ChatSettingsChat = ChatSettingsPageProps;
+/**
+ * What `appliesTo` is asked about: the facts a page is given, and whether the chat runs on a coding harness, as the
+ * runtime says (`lib/harness-chat.ts`), for the pages a harness has no use for.
+ */
+export type ChatSettingsChat = ChatSettingsPageProps & { harnessChat?: boolean };
 
 /** One page of the modal: what the pane shows when its tab, or its item in the side menu, is chosen. */
 export type ChatSettingsPage = {

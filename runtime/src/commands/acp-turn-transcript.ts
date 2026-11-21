@@ -73,7 +73,13 @@ export function harnessToolName(kind: string | undefined): string {
   return part ? `harness_${part.slice(0, 40)}` : "harness_tool";
 }
 
-const ASSISTANT_SHAPE = {
+/**
+ * What a harness reply row carries beside its content. The harness reports no usage of its own here. Its provider and
+ * model are the placeholder for "not known": the agent command's writer puts the model the harness ran the turn on in
+ * their place (`harnessTurnModel`), so the reply's footer names it as any reply's does, and the chat shows no model
+ * for a row still carrying the placeholder.
+ */
+export const ACP_TURN_ASSISTANT_SHAPE = {
   api: "openai-responses",
   provider: "player-one",
   model: "acp-runtime",
@@ -127,7 +133,13 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     }
     if (content.length > 0) {
       wroteOutput = true;
-      sink.append({ role: "assistant", content, ...ASSISTANT_SHAPE, stopReason: "stop", timestamp: sink.now() });
+      sink.append({
+        role: "assistant",
+        content,
+        ...ACP_TURN_ASSISTANT_SHAPE,
+        stopReason: "stop",
+        timestamp: sink.now(),
+      });
     }
     startSegment();
   };
@@ -153,7 +165,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
           },
         },
       ],
-      ...ASSISTANT_SHAPE,
+      ...ACP_TURN_ASSISTANT_SHAPE,
       stopReason: "toolUse",
       timestamp: sink.now(),
     });

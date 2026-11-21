@@ -9,6 +9,7 @@ import { startAcpSpawnParentStreamRelay } from "../agents/acp-spawn-parent-strea
 import * as embeddedModule from "../agents/pi-embedded.js";
 import { createSessionInputQueueStore } from "../agents/session-input/store.js";
 import * as guardModule from "../agents/session-tool-result-guard-wrapper.js";
+import { harnessDefinition } from "../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
@@ -146,8 +147,11 @@ function mockAcpManager(params: {
     cfg: PlayerOneConfig;
     sessionKey: string;
   }) => ReturnType<ReturnType<typeof acpManagerModule.getAcpSessionManager>["resolveSession"]>;
+  /** What the session's harness reports of its models, by Arc's names; none by default. */
+  reportedSessionModels?: (sessionKey: string) => Promise<{ available: string[]; current?: string } | undefined>;
 }) {
   getAcpSessionManagerSpy.mockReturnValue({
+    reportedSessionModels: params.reportedSessionModels ?? (async () => undefined),
     // As the real control plane does: the turn's hooks run around it while it
     // holds the session, and a turn that throws settles as failed.
     runTurn: async (input: unknown) => {
@@ -412,6 +416,45 @@ describe("agentCommand ACP runtime routing", () => {
         { role: "toolResult", toolCallId: "t1", isError: false },
         { role: "assistant", content: [{ type: "text", text: "All green." }] },
       ]);
+    });
+  });
+
+  // host.example.com, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs.
+  it("writes the model the harness ran the turn on into its reply rows, as its session reports it", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      // A name of the harness's own that no catalogue row carries: it is kept, on the harness's provider.
+      const reportedSessionModels = vi.fn(async () => ({
+        available: ["harness-own-model"],
+        current: "harness-own-model",
+      }));
+      const runTurn = createRunTurnFromTextDeltas(["ACP_OK"]);
+      mockAcpManager({ runTurn: (input: unknown) => runTurn(input), reportedSessionModels });
+      await agentCommand({ message: "ping", sessionKey: "agent:codex:acp:test" }, runtime);
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      const messages = readSessionMessages(
+        "acp-session-1",
+        storePath,
+        persistedStore["agent:codex:acp:test"]?.sessionFile,
+      );
+      expect(messages[1]).toMatchObject({
+        role: "assistant",
+        provider: harnessDefinition("codex").provider,
+        model: "harness-own-model",
+      });
+      expect(reportedSessionModels).toHaveBeenCalledWith("agent:codex:acp:test");
+    });
+  });
+
+  it("keeps the placeholder on a reply whose model nothing knows, which the footer shows as none", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      await runAcpTurnWithTextDeltas({ chunks: ["ACP_OK"] });
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
+      const messages = readSessionMessages(
+        "acp-session-1",
+        storePath,
+        persistedStore["agent:codex:acp:test"]?.sessionFile,
+      );
+      expect(messages[1]).toMatchObject({ role: "assistant", provider: "player-one", model: "acp-runtime" });
     });
   });
 

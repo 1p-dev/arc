@@ -71,6 +71,7 @@ import {
   resolveSessionOwnerIdentity,
 } from "../agents/exec-elevation-owner.js";
 import { FailoverError } from "../agents/failover-error.js";
+import { harnessTurnModel } from "../agents/harness-chat-model/chat-models.js";
 import { prependAgentInternalEventContext } from "../agents/internal-events.js";
 import { resolveAgentLaneDefaultTimeoutSeconds, resolveEmbeddedAgentRunTimeoutMs } from "../agents/lanes.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
@@ -1397,6 +1398,10 @@ async function agentCommandInternalAdmitted(
         expectedSessionId,
         userText: opts.message ?? body,
         ...(systemEntries ? { systemEntries } : {}),
+        turnModel: async () => {
+          const now = acpManager.resolveSession({ cfg, sessionKey });
+          return await harnessTurnModel({ cfg, sessionKey, meta: now.kind === "ready" ? now.meta : undefined });
+        },
       });
       let stopReason: string | undefined;
       let turnCancelled = false;

@@ -12,6 +12,7 @@ import { assertSessionFitsCandidateModel, formatModelFitRefusal } from "../../se
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { formatThinkingLevels, reconcileThinkLevel } from "../thinking.js";
 import type { ReplyPayload } from "../types.js";
+import { maybeHandleHarnessModelDirective } from "./directive-handling.harness-model.js";
 import { resolveModelSelectionFromDirective } from "./directive-handling.model-selection.js";
 import { maybeHandleModelDirectiveInfo } from "./directive-handling.model.js";
 import type { HandleDirectiveOnlyParams } from "./directive-handling.params.js";
@@ -94,6 +95,20 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     surface: params.surface,
     gatewayClientScopes: params.gatewayClientScopes,
   });
+
+  // A chat on a coding harness: its model is its harness's, checked against its own list and handed to its session,
+  // as the picker's change is (directive-handling.harness-model.ts); Arc's routing below is for chats Arc runs.
+  const harnessModel = await maybeHandleHarnessModelDirective({
+    cfg: params.cfg,
+    sessionKey,
+    sessionEntry,
+    sessionStore,
+    ...(storePath ? { storePath } : {}),
+    directives,
+  });
+  if (harnessModel) {
+    return harnessModel;
+  }
 
   const modelInfo = await maybeHandleModelDirectiveInfo({
     directives,

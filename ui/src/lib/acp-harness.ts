@@ -88,6 +88,21 @@ export function acpHarnessAgentLike(
 }
 
 /**
+ * Who a harness chat's composer speaks to. A harness agent's chat (`agent:robin:acp:<uuid>`, the seeded `claude` and
+ * `codex` included) speaks to the agent: its own chip, and its name in the placeholder, as any agent's chat. A chat of
+ * no harness agent speaks to its harness, by the harness's mark and name (`badge`). Null for any other chat.
+ */
+export function harnessChatAddressee(
+  sessionKey: string | null | undefined,
+  chatAgent: { id: string; name?: string } | undefined,
+): { name: string; badge?: { id: string; name: string } } | null {
+  if (!isAcpHarnessSession(sessionKey)) return null;
+  const badge = acpHarnessAgentLike(sessionKey);
+  if (badge) return { name: badge.name, badge };
+  return { name: chatAgent ? chatAgent.name || chatAgent.id : acpHarnessDisplayName(acpHarnessIdFromSessionKey(sessionKey)) };
+}
+
+/**
  * Card subtitle for an ACP child row in the agent strip: what the process IS,
  * from data the row already carries (payload guardrail: no extra RPCs).
  * Preference: the spawn label (human-meaningful process name, e.g.

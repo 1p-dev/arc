@@ -15,6 +15,7 @@ import {
 } from "@/components/chat-settings/chat-settings-address";
 import type { ChatSettingsArea, ChatSettingsPage } from "@/components/chat-settings/contract";
 import { CHAT_SETTINGS_AREAS, CHAT_SETTINGS_OPENS_ON } from "@/components/chat-settings/tabs";
+import { isHarnessChat } from "@/lib/harness-chat";
 
 const Nothing = () => null;
 const page = (id: string, appliesTo: ChatSettingsPage["appliesTo"] = () => true): ChatSettingsPage => ({
@@ -219,5 +220,27 @@ describe("a section with tabs among All chats' pages", () => {
     const open = resolvePage([all], "voice/messages", "all")!;
     expect(menuItemOf(open.area, open.section, open.page)?.key).toBe("voice");
     expect(assistPlace(open.area, open.section, open.page)).toEqual(["All chats", "Voice", "Voice messages"]);
+  });
+});
+
+// Lane I gap 2 (21 Nov 2026): a harness compacts its own context and takes no pins, so a chat on one is shown neither
+// Compaction nor Pinned items; whether it is one is the runtime's word (`lib/harness-chat.ts`), not the key's spelling.
+describe("a chat on a coding harness", () => {
+  it("is shown This chat without Compaction or Pinned items", () => {
+    const shown = applicableAreas(CHAT_SETTINGS_AREAS, { ...WRITER, harnessChat: true });
+    const thisChat = shown.find((area) => area.id === "chat");
+    const sections = thisChat?.sections.map((section) => section.id) ?? [];
+    expect(sections).not.toContain("compaction");
+    expect(sections).not.toContain("pinned");
+    expect(applicableAreas(CHAT_SETTINGS_AREAS, WRITER).find((area) => area.id === "chat")?.sections.map((s) => s.id)).toEqual(
+      expect.arrayContaining(["compaction", "pinned"]),
+    );
+  });
+
+  it("is told by the runtime: its catalogue row's harness mode, else its agent's execution kind", () => {
+    expect(isHarnessChat({ harnessMode: "persistent" })).toBe(true);
+    expect(isHarnessChat({ harnessMode: null, agent: { executionKind: "acp" } })).toBe(true);
+    expect(isHarnessChat({ harnessMode: null, agent: { executionKind: "embedded" } })).toBe(false);
+    expect(isHarnessChat({})).toBe(false);
   });
 });

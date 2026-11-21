@@ -29,17 +29,19 @@ export interface PickerFamily {
  * The chat picker's families, exactly as the full-screen picker groups them:
  * the same freshness filter, chat specialists (image, translate) left out, the
  * operator's provider order with subscriptions ranked first, newest first
- * within a family (Ollama by window first).
+ * within a family (Ollama by window first). `everyModel` keeps the filters
+ * off: a harness chat's list is its agent's or its harness's, shown whole.
  */
 export function buildPickerFamilies(params: {
   models: ModelChoice[];
   providerOrder: readonly string[];
   isSubscriptionProvider: (provider: string) => boolean;
   accountKindOf: (provider: string) => AccountKind | undefined;
+  everyModel?: boolean;
 }): PickerFamily[] {
-  const fresh = params.models.filter(
-    (m) => isModelFresh(m) && m.capabilities?.chat !== "unsupported",
-  );
+  const fresh = params.everyModel
+    ? params.models
+    : params.models.filter((m) => isModelFresh(m) && m.capabilities?.chat !== "unsupported");
   return groupModelsByFamily(fresh, {
     providerOrder: params.providerOrder,
     isSubscriptionProvider: params.isSubscriptionProvider,
@@ -53,6 +55,22 @@ export function buildPickerFamilies(params: {
       models: [...models].sort(family.id === "ollama" ? compareOllamaModels : compareModelsByRelease),
       accountKind: kinds.size === 1 ? only : undefined,
     };
+  });
+}
+
+/**
+ * A harness chat's rows, in its list's order: each ref's catalogue row, or a
+ * plain row of its provider and id for a model the catalogue has no row for
+ * (a harness can name one), so the picker can still show and mark it.
+ */
+export function harnessPickerRows(refs: readonly string[], catalogue: readonly ModelChoice[]): ModelChoice[] {
+  return refs.flatMap((ref) => {
+    const slash = ref.indexOf("/");
+    if (slash <= 0) return [];
+    const provider = ref.slice(0, slash);
+    const id = ref.slice(slash + 1);
+    const row = catalogue.find((m) => m.provider === provider && m.id === id);
+    return [row ?? { provider, id, name: displayModelName({ provider, id }) }];
   });
 }
 
@@ -145,14 +163,16 @@ export function modelRowFacts(
     currentRow: ModelChoice | null;
     currentSessionTokens?: number;
     now: number;
+    /** A harness chat's row: the model its session runs is the one ticked, and nothing is pinned or routed. */
+    harness?: boolean;
   },
 ): ModelRowFacts {
   const fullId = `${m.provider}/${m.id}`;
   const name = displayModelName(m);
-  const isPinned = matchesModelRef(fullId, params.activeModel);
-  const isSelected = isPinned;
-  const isDefault = matchesModelRef(fullId, params.routingModel);
   const inUse = matchesModelRef(fullId, params.effectiveModel);
+  const isPinned = !params.harness && matchesModelRef(fullId, params.activeModel);
+  const isSelected = params.harness ? inUse : isPinned;
+  const isDefault = !params.harness && matchesModelRef(fullId, params.routingModel);
   const current = params.currentRow;
   // The row in use (pinned or routed) is never blocked: a thread that outgrew
   // its window after the pick still has to be able to stay or move away. A
@@ -166,7 +186,8 @@ export function modelRowFacts(
       current?.contextWindow,
       current?.tokenizerFamily ?? current?.provider,
     ) === "too-small";
-  const availability = availabilityPresentation(m.availability, params.now);
+  // An account's cooldown or switch-off is about Arc's own use of the model; a harness reaches it through its own.
+  const availability = params.harness ? null : availabilityPresentation(m.availability, params.now);
   const disabled = !!availability?.unusable && !tooSmall;
   const effectiveTokens =
     params.currentSessionTokens && current?.contextWindow

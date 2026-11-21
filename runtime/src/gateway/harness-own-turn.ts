@@ -21,6 +21,7 @@ import type { HarnessOwnTurnCause, HarnessOwnTurnSink } from "../acp/harness-cli
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
+import { harnessTurnModel } from "../agents/harness-chat-model/chat-models.js";
 import { harnessDefinitionOf } from "../canon/harnesses/index.js";
 import { createAcpTurnTranscriptWriter } from "../commands/acp-turn-writer.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -76,12 +77,15 @@ export type HarnessOwnTurnDeps = {
   readEntry: typeof readAcpSessionEntry;
   trashed: (sessionKey: string, sessionId: string) => boolean;
   newRunId: () => string;
+  /** The model the harness ran the turn on, for its reply rows (`harnessTurnModel`); absent, the rows name none. */
+  turnModel?: typeof harnessTurnModel;
 };
 
 const DEFAULT_DEPS: HarnessOwnTurnDeps = {
   readEntry: readAcpSessionEntry,
   trashed: isChatGenerationTrashed,
   newRunId: () => `harness-own-turn:${crypto.randomUUID()}`,
+  turnModel: harnessTurnModel,
 };
 
 /** The record of one own turn of `sessionKey`'s harness, or none for a chat that cannot have one now. */
@@ -114,6 +118,17 @@ export function recordHarnessOwnTurn(
       storePath: read.storePath,
       sessionAgentId: agentId,
       sessionCwd: resolveAcpSessionCwd(entry.acp) ?? "",
+      // Its reply rows name the model it ran on, as a prompted turn's do: the session's as it stands when written.
+      ...(deps.turnModel
+        ? {
+            turnModel: async () =>
+              await deps.turnModel?.({
+                cfg: read.cfg,
+                sessionKey,
+                meta: deps.readEntry({ sessionKey })?.acp ?? entry.acp,
+              }),
+          }
+        : {}),
       ...("userText" in lead
         ? { userText: lead.userText, inputProvenance: lead.inputProvenance }
         : { userText: "", systemEntries: [lead.systemEntry] }),
