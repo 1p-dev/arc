@@ -20,13 +20,19 @@ import { appendAllowedValuesHint, summarizeAllowedValues } from "./allowed-value
 import { applyAgentDefaults, applyModelDefaults, applySessionDefaults } from "./defaults.js";
 import { listLegacyWebSearchConfigPaths, normalizeLegacyWebSearchConfig } from "./legacy-web-search.js";
 import { legacyIssuesForValidation } from "./legacy.js";
+import { RETIRED_ACPX_PLUGIN_ID } from "./retired-acpx-plugin.js";
 import type { PlayerOneConfig, ConfigValidationIssue } from "./types.js";
 import { PlayerOneSchema } from "./zod-schema.js";
 
 // A plugin this build no longer ships: a config that still names it warns, never refuses. memory-core went with the
 // per-agent memory index (2026-11-15); an older `plugins uninstall` could leave `plugins.slots.memory: "memory-core"`.
 // `acpx`: the ACP runtime plugin, replaced by Arc's own ACP client in core (21 Nov 2026); configs still name it.
-const LEGACY_REMOVED_PLUGIN_IDS = new Set(["acpx", "google-antigravity-auth", "google-gemini-cli-auth", "memory-core"]);
+const LEGACY_REMOVED_PLUGIN_IDS = new Set([
+  RETIRED_ACPX_PLUGIN_ID,
+  "google-antigravity-auth",
+  "google-gemini-cli-auth",
+  "memory-core",
+]);
 
 type UnknownIssueRecord = Record<string, unknown>;
 type AllowedValuesCollection = {

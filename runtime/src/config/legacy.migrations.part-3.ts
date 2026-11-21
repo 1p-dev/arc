@@ -17,6 +17,7 @@ import {
 } from "./legacy.shared.js";
 import { DEFAULT_GATEWAY_PORT } from "./paths.js";
 import { isBlockedObjectKey } from "./prototype-keys.js";
+import { RETIRED_ACPX_NOTE, RETIRED_ACPX_PLUGIN_ID } from "./retired-acpx-plugin.js";
 import { RETIRED_MEDIA_KEYS_NOTE, stripRetiredMediaKeys } from "./retired-media-keys.js";
 import {
   RETIRED_MEMORY_INDEX_NOTE,
@@ -588,6 +589,30 @@ export const LEGACY_CONFIG_MIGRATIONS_PART_3: LegacyConfigMigration[] = [
     apply: (raw, changes) => {
       for (const path of stripRetiredProviderKeys(raw)) {
         changes.push(`Removed retired ${path}: ${RETIRED_PROVIDER_KEYS_NOTE}.`);
+      }
+    },
+  },
+  {
+    id: "remove-acpx-plugin-config",
+    describe: "Remove the deleted acpx plugin's entry and its name in plugins.allow and plugins.deny",
+    // Harness agents round, 21 Nov 2026: Arc's own ACP client (backend `arc`) replaced the acpx plugin, which was
+    // deleted. Its entry held only its own settings, which nothing reads now; nothing is moved.
+    apply: (raw, changes) => {
+      const plugins = getRecord(raw.plugins);
+      if (!plugins) {
+        return;
+      }
+      const entries = getRecord(plugins.entries);
+      if (entries && RETIRED_ACPX_PLUGIN_ID in entries) {
+        delete entries[RETIRED_ACPX_PLUGIN_ID];
+        changes.push(`Removed plugins.entries.${RETIRED_ACPX_PLUGIN_ID}: ${RETIRED_ACPX_NOTE}.`);
+      }
+      for (const list of ["allow", "deny"] as const) {
+        const names = plugins[list];
+        if (Array.isArray(names) && names.includes(RETIRED_ACPX_PLUGIN_ID)) {
+          plugins[list] = names.filter((name) => name !== RETIRED_ACPX_PLUGIN_ID);
+          changes.push(`Removed ${RETIRED_ACPX_PLUGIN_ID} from plugins.${list}: ${RETIRED_ACPX_NOTE}.`);
+        }
       }
     },
   },

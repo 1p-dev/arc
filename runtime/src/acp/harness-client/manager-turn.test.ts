@@ -110,7 +110,7 @@ afterEach(async () => {
 });
 
 describe("a harness agent's session through the manager on Arc's client", () => {
-  it("starts in its home with the hand-over as its system prompt, and keeps one open session across turns", async () => {
+  it("starts in its home at its first turn with the hand-over as its system prompt, and keeps one open session across turns", async () => {
     const home = path.join(dir, "robin");
     fs.mkdirSync(home);
     const { manager, meta } = managerOn({
@@ -122,15 +122,17 @@ describe("a harness agent's session through the manager on Arc's client", () => 
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     expect(meta()).toMatchObject({ backend: "arc", cwd: home, handOverHash: handOverHash(HAND_OVER) });
     expect(meta()?.handOverPending).toBeUndefined();
+    // Nothing starts until the first turn, which has settled the session's key, model and key files by then.
+    expect(fs.existsSync(logPath)).toBe(false);
+
+    const first = await runTurn(manager, "hello");
+    expect(first).toContainEqual(expect.objectContaining({ type: "text_delta", text: "echo: hello" }));
     const opened = logged("session/new");
     expect(opened).toHaveLength(1);
     expect(opened[0]?.params).toMatchObject({
       cwd: home,
       systemPrompt: { mode: "append", content: [{ type: "text", text: HAND_OVER }] },
     });
-
-    const first = await runTurn(manager, "hello");
-    expect(first).toContainEqual(expect.objectContaining({ type: "text_delta", text: "echo: hello" }));
     const second = await runTurn(manager, "again");
     expect(second).toContainEqual(expect.objectContaining({ type: "text_delta", text: "echo: again" }));
     // One adapter, one session, both turns: the hand-over did not ride a prompt.
@@ -182,8 +184,8 @@ describe("a harness agent's session through the manager on Arc's client", () => 
     });
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "kimi", mode: "persistent" });
     expect(meta()?.handOverPending).toBe(true);
-    expect(logged("session/new")[0]?.params.systemPrompt).toBeUndefined();
     await runTurn(manager, "go");
+    expect(logged("session/new")[0]?.params.systemPrompt).toBeUndefined();
     const prompt = JSON.stringify(logged("session/prompt")[0]?.params.prompt);
     expect(prompt.indexOf(HAND_OVER)).toBeGreaterThanOrEqual(0);
     expect(prompt.indexOf(HAND_OVER)).toBeLessThan(prompt.indexOf("go"));

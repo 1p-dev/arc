@@ -10,6 +10,12 @@ import { createInterface } from "node:readline";
 
 const logPath = process.argv[process.argv.indexOf("--log") + 1];
 const noClose = process.argv.includes("--no-close");
+// As Claude Code and Codex do: a session is kept (and so can be resumed, by any process) only once it has had a prompt.
+const strictResume = process.argv.includes("--strict-resume");
+const promptedPath = `${logPath}.prompted`;
+function wasPrompted(sessionId) {
+  return fs.existsSync(promptedPath) && fs.readFileSync(promptedPath, "utf8").split("\n").includes(sessionId);
+}
 const sessions = new Map();
 const pendingClient = new Map();
 let nextSession = 1;
@@ -164,7 +170,7 @@ function handle(message) {
     }
     case "session/resume":
     case "session/load":
-      if (String(params.sessionId).startsWith("missing")) {
+      if (String(params.sessionId).startsWith("missing") || (strictResume && !wasPrompted(params.sessionId))) {
         send({ id, error: { code: -32002, message: "Resource not found" } });
         return;
       }
@@ -187,6 +193,7 @@ function handle(message) {
       return;
     }
     case "session/prompt":
+      fs.appendFileSync(promptedPath, `${params.sessionId}\n`);
       void prompt(id, params);
       return;
     case "session/cancel":
