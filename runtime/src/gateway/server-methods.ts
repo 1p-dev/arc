@@ -3,7 +3,9 @@ import { promptConfigHandlers } from "../agents/prompt-config/rpc.js";
 import { agentManagementHandlers } from "../agents/registry/management-rpc.js";
 import { skillsRpcHandlers } from "../agents/skills/rpc.js";
 import { agentUsageHandlers } from "../agents/usage/rpc.js";
+import { getAppCredentialStore } from "../apps/app-credential.js";
 import { createAppSessionHandlers } from "../apps/app-session-rpc.js";
+import { appConnectionOf, appMethodRefusal, appParamsRefusal } from "../apps/permissions/index.js";
 import { createAppsHandlers } from "../apps/rpc.js";
 import { getAppsService } from "../apps/service.js";
 import { createArcLiveHandlers } from "../arc-live/rpc.js";
@@ -18,7 +20,6 @@ import { createSharesHandlers } from "../sharing/rpc.js";
 import { createTeamsHandlers } from "../teams/rpc.js";
 import { uiCardsHandlers } from "../ui-cards/index.js";
 import { isChatUiClient } from "../utils/message-channel.js";
-import { appClientMethodRefusal } from "./app-client-fence.js";
 import { buildChatRequestFailureMessage, persistChatRequestFailureInSessionLane } from "./chat-request-failure.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "./control-plane-audit.js";
 import { consumeControlPlaneWriteBudget, CONTROL_PLANE_WRITE_RATE_LIMIT } from "./control-plane-rate-limit.js";
@@ -150,11 +151,11 @@ function authorizeGatewayMethod(method: string, client: GatewayRequestOptions["c
     }
     return errorShape(ErrorCodes.INVALID_REQUEST, "method not permitted by local runtime capability");
   }
-  // An Arc app's own connection: its credential still live, and never the person's consents (`app-client-fence.ts`).
+  // An Arc app's own connection: its credential still live, and never the person's consents (`apps/permissions/`).
   // Then the role and scope checks below, with the read and write scopes its credential carries.
-  const app = client?.internal?.app;
+  const app = appConnectionOf(client);
   if (app) {
-    const refusal = appClientMethodRefusal(method, app);
+    const refusal = appMethodRefusal(method, app, getAppCredentialStore());
     if (refusal) {
       return refusal;
     }
@@ -332,6 +333,13 @@ export async function handleGatewayRequest(
   const authError = authorizeGatewayMethod(req.method, client);
   if (authError) {
     respond(false, undefined, authError);
+    return;
+  }
+  // What an Arc app may not send to a method it may call, by parameter, asked once here so that no handler carries
+  // its own app check (`apps/permissions/`). Each method keeps the answer it gave: a payload or a request error.
+  const appRefusal = appParamsRefusal(req.method, req.params, client);
+  if (appRefusal) {
+    respond(false, appRefusal.payload, appRefusal.error);
     return;
   }
   if (CONTROL_PLANE_WRITE_METHODS.has(req.method)) {

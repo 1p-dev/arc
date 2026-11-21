@@ -194,9 +194,9 @@ export type MsgContext = {
    */
   SenderIsExternalUser?: boolean;
   /**
-   * The message came from an Arc app's own connection (`gateway/app-client.ts`). Server-side, set only by `chat.send`
-   * from the connection's mark. An app's message is never the owner's, whatever `commands.ownerAllowFrom` says, and
-   * never a command.
+   * The message came from an Arc app's own connection that does not act as the owner. Server-side, set only by
+   * `chat.send` from the connection's mark, through `appSenderFields` (`apps/permissions/`). An app's message is never
+   * the owner's, whatever `commands.ownerAllowFrom` says, and never a command.
    */
   SenderIsApp?: boolean;
   /**

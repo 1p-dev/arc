@@ -27,6 +27,7 @@ import {
 } from "../../agents/session-owner-authority.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
+import { appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { stopSubagentsForRequesterYielding } from "../../auto-reply/reply/abort.js";
@@ -69,7 +70,6 @@ import {
 import { peekAcceptPending } from "../accept-pending.js";
 import { markRunEnded, prepareGatewayRestartRecoveryForOperatorTurn } from "../active-runs.js";
 import { resolveCallerIdentity } from "../api-key-caller.js";
-import { isAppClient } from "../app-client.js";
 import { peekAutoContinuationPending } from "../auto-continuation.js";
 import {
   abortChatRunById,
@@ -1813,11 +1813,13 @@ export const chatHandlers: GatewayRequestHandlers = {
       // them, so the write-scoped connection every internal re-entry and every
       // backend caller shares can neither claim owner authority here nor create
       // an owner session to come back to.
-      const fromApp = isAppClient(client);
+      // An Arc app's message is never the owner's: one answer for this resolver and the message context below
+      // (`apps/permissions/`).
+      const appSender = appSenderFields(client);
       const turnOwnerAuthority = resolveSessionOwnerAuthority({
         sessionOwnerAuthority: sessionOwnerAuthorityStamp,
         senderIsExternalUser,
-        connection: { scopes: client?.connect?.scopes, fromApp },
+        connection: { scopes: client?.connect?.scopes, ...appSender.ownerConnection },
         // A peer on another instance is never the owner. This ingress cannot
         // carry one today -- a hosted chat is refused above -- but the rule
         // belongs to the resolver, not to whichever door happens to be shut.
@@ -1874,8 +1876,9 @@ export const chatHandlers: GatewayRequestHandlers = {
         ChatType: "direct",
         // A card press carries the operator's answer, never a command or an
         // inline directive: a `/model x` typed into a field is words.
-        // Nor an Arc app's text: an app acts as the person, never with their commands (`/approve`, `/config`).
-        CommandAuthorized: !uiPress && !fromApp,
+        // Nor an Arc app's text (`appSender.messageContext` below): an app acts as the person, never with their
+        // commands (`/approve`, `/config`).
+        CommandAuthorized: !uiPress,
         MessageSid: clientRunId,
         ClientMessageId: clientMessageId,
         // The press, as the user entry records it (`__playerOne.uiResponse`).
@@ -1889,11 +1892,12 @@ export const chatHandlers: GatewayRequestHandlers = {
         // Before 0.3.209 chat.send never read the stamp at all, so an owner's
         // own dashboard chat lost `oc_cron` the moment a turn arrived on a
         // connection without the admin scope.
-        // An Arc app's message never inherits it: the reply pipeline's command check resolves owner authority again
-        // from these fields, and an app is never the owner (`agents/session-owner-authority.ts`, `fromApp`).
-        SessionOwnerAuthority: fromApp ? undefined : sessionOwnerAuthorityStamp,
-        ...(fromApp ? { SenderIsApp: true } : {}),
+        SessionOwnerAuthority: sessionOwnerAuthorityStamp,
         SenderIsExternalUser: senderIsExternalUser,
+        // Last, so it overrides: an Arc app's message never inherits the stamp, is never a command, and carries
+        // `SenderIsApp`, because the reply pipeline's command check resolves owner authority again from these fields
+        // and the runner never steers it into a running turn (`apps/permissions/`, `appSenderFields`).
+        ...appSender.messageContext,
       };
 
       const agentId = resolveSessionAgentId({

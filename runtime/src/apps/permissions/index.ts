@@ -1,0 +1,68 @@
+/**
+ * What an Arc app's connection may do: the one place the whole rule is read, and the only entry every door imports.
+ * The parts beside this file are private to it (`permissions.guard.test.ts` fails an import of one from outside).
+ *
+ * An app reaches the gateway as the person who opened it, with its own credential, read and write, and never as the
+ * person's own hand on a consent (the design review of 21 Nov 2026). The parts:
+ *
+ * - `identity.ts`: is this connection an app's (`isAppClient`, `appConnectionOf`), from the server-side mark the
+ *   connect handler sets (`gateway/server/ws-connection/message-handler.ts`, `appConnectionMark`).
+ * - `access.ts`: the scopes an app credential carries (`APP_CREDENTIAL_SCOPES`), and `appActsAsOwner`, false in
+ *   layer 1. Layer 3's full-access permission is read there and nowhere else: it will turn on the owner's turns, admin
+ *   and the approvals and pairing groups together.
+ * - `method-fence.ts`: the methods an app is refused whatever its scopes, and its credential live on every call.
+ * - `param-rules.ts`: the parameters an app is refused on a method it may call, as a table (`APP_REFUSED_PARAMS`).
+ * - `event-fence.ts`: the broadcast events an app hears.
+ * - `sender.ts`: the fields an app's message carries so no turn it starts acts as the owner (`appSenderFields`).
+ *
+ * Every door that asks it:
+ *
+ * - `gateway/server-methods.ts`, the gate every request takes: `appMethodRefusal` in `authorizeGatewayMethod`, then
+ *   `appParamsRefusal` with the request's parameters in `handleGatewayRequest`, before any handler.
+ * - `gateway/server-broadcast.ts`: `appHearsEvent`, before an event's scope check.
+ * - `gateway/server-methods/chat-append.ts`: `appHostedChatRefusal`, held in the handler because a hosted chat is known
+ *   only from the session store, and `appSenderFields(...).queuedInput` on the row it queues.
+ * - `gateway/server-methods/chat.ts`: `appSenderFields`, for the owner resolver's connection and the message context.
+ * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver.
+ * - `apps/app-credential.ts`: mints every credential with `APP_CREDENTIAL_SCOPES`.
+ * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
+ *
+ * The operator-only judgements, each the existing central answer for its kind of consent, ask `isAppClient` first:
+ *
+ * - `gateway/server-methods/agent-config-writer.ts`: `isAgentConfigWriter` is true for an app, so it writes config
+ *   only as an agent may, and `isOperatorCaller` false (exec approvals, signed requests, the seat-key switch,
+ *   `apps.session.*`, `memory_accounts.copy_start`).
+ * - `gateway/person-driven-connection.ts`: `personDrivenConnection` is false (sharing, joining, peer pairing, signing).
+ * - `ui-cards/index.ts`: `isOperatorChatConnection` is false (a card's answer, its saved values, a Vault ticket).
+ *
+ * The readers of the fields `appSenderFields` builds:
+ *
+ * - `agents/session-owner-authority.ts`: `fromApp` makes the turn never the owner's, before the session's stamp.
+ * - `auto-reply/templating.ts`: `SenderIsApp`, set only through `appSenderFields`.
+ * - `auto-reply/command-auth.ts`: `SenderIsApp` is never the owner nor a command's sender, a wildcard included.
+ * - `auto-reply/reply/agent-runner.ts`: `SenderIsApp` never steers into a running turn, which may be the owner's.
+ *
+ * A new door is added to this list in the change that adds it: `permissions.guard.test.ts` fails an app check (the
+ * mark, `isAppClient`, `fromApp`, `SenderIsApp`) in any file this header does not name.
+ */
+
+export { APP_CREDENTIAL_SCOPES, appActsAsOwner } from "./access.js";
+export { appHearsEvent } from "./event-fence.js";
+export { appConnectionOf, isAppClient, type AppMarkedClient } from "./identity.js";
+export {
+  APP_METHOD_REFUSED_CODE,
+  APP_REFUSED_METHODS,
+  APP_REFUSED_PREFIXES,
+  APP_SESSION_ENDED_CODE,
+  appMethodRefusal,
+  type AppCredentialLiveness,
+} from "./method-fence.js";
+export {
+  APP_REFUSED_PARAMS,
+  appHostedChatRefusal,
+  appParamsRefusal,
+  type AppParamRule,
+  type AppRefusal,
+  type AppRefusedParam,
+} from "./param-rules.js";
+export { ARC_APP_INPUT_PROVENANCE, ARC_APP_SOURCE_CHANNEL, appSenderFields, type AppSenderFields } from "./sender.js";

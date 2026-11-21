@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { connectionCarriesOwnerAuthority, resolveSessionOwnerAuthority } from "../agents/session-owner-authority.js";
+import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isOperatorChatConnection } from "../ui-cards/index.js";
 import { personDrivenConnection } from "./person-driven-connection.js";
+import { handleGatewayRequest } from "./server-methods.js";
 import { isAgentConfigWriter, isOperatorCaller } from "./server-methods/agent-config-writer.js";
-import { memoryAccountsHandlers } from "./server-methods/memory-accounts.js";
 import type { GatewayClient } from "./server-methods/types.js";
 
 /**
@@ -27,18 +28,25 @@ function client(opts: { app?: boolean; id?: string; mode?: string; scopes?: stri
   } as GatewayClient;
 }
 
+/** A request as a frame sends it, through the gate every frame takes, which refuses an app's parameters itself. */
 async function call(method: string, params: Record<string, unknown>, who: GatewayClient) {
   let result: { ok: boolean; payload?: unknown } | undefined;
-  await memoryAccountsHandlers[method]?.({
-    params,
+  await handleGatewayRequest({
+    req: { type: "req", id: "1", method, params },
     client: who,
+    isWebchatConnect: () => false,
     respond: (ok: boolean, payload?: unknown) => {
       result = { ok, payload };
     },
-    req: { type: "req", id: "1", method },
-    context: { logGateway: { warn: vi.fn(), info: vi.fn() } },
-  } as never);
+    context: { logGateway: { warn: vi.fn(), info: vi.fn() } } as never,
+  });
   return result!;
+}
+
+/** An app's connection whose credential is live, as the gate requires of every call. */
+function liveAppClient(): GatewayClient {
+  const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Arc live" });
+  return { ...client(), internal: { app: { ...APP_MARK, credential: record.credential } } }; // secret-scan-ok -- the wire field, not a value
 }
 
 describe("an Arc app's connection in the operator-only judgements", () => {
@@ -77,7 +85,7 @@ describe("an Arc app's connection in the operator-only judgements", () => {
   });
 
   it("cannot make a memory account automatic, confirm one, or start a copy to Fold", async () => {
-    const app = client({ app: true });
+    const app = liveAppClient();
     for (const params of [
       { id: "acct-1", place: "automatic" },
       { id: "acct-1", place: "when-picked", confirm: true },

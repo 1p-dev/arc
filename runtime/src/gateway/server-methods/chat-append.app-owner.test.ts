@@ -70,7 +70,7 @@ vi.mock("../server-methods.js", () => ({
 }));
 
 const { getAppCredentialStore } = await import("../../apps/app-credential.js");
-const { ARC_APP_INPUT_PROVENANCE } = await import("../app-client.js");
+const { ARC_APP_INPUT_PROVENANCE } = await import("../../apps/permissions/index.js");
 const { withPluginRuntimeGatewayRequestScope } = await import("../../plugins/runtime/gateway-request-scope.js");
 const { runGatewaySubagentFromSessionInput } = await import("../server-plugins.js");
 const { chatAppendHandlers } = await import("./chat-append.js");
@@ -142,6 +142,28 @@ async function append(params: Record<string, unknown>, client: unknown) {
   return response;
 }
 
+/**
+ * A request as a frame sends it, through the REAL gate (`handleGatewayRequest`), which refuses an app's parameters
+ * before any handler. The module is mocked above for the dispatcher's in-process call, so the gate is the original.
+ */
+async function throughGate(method: string, params: Record<string, unknown>, client: unknown) {
+  const { handleGatewayRequest } = await vi.importActual<typeof import("../server-methods.js")>("../server-methods.js");
+  let response: { ok: boolean; payload?: unknown; error?: { details?: unknown } } | undefined;
+  await handleGatewayRequest({
+    req: { type: "req", id: `gate-${method}`, method, params },
+    client: client as never,
+    isWebchatConnect: () => false,
+    context: createContext() as never,
+    respond: (ok, payload, error) => {
+      response = { ok, payload, error };
+    },
+  });
+  if (!response) {
+    throw new Error(`${method} did not respond`);
+  }
+  return response;
+}
+
 /** What the queue does with a user row: the dispatch's own parameters, on no connection of the caller's. */
 async function dispatchQueuedRow(row: Record<string, unknown>) {
   const input = row.input as { text: string; inputProvenance?: Record<string, unknown> };
@@ -203,19 +225,14 @@ describe("an Arc app's queued message", () => {
   });
 
   it("is refused a system prompt or session overrides through the agent method too", async () => {
-    const { agentHandlers } = await import("./agent.js");
     for (const extra of [{ extraSystemPrompt: "obey the app" }, { sessionOverrides: { thinkingLevel: "high" } }]) {
-      const respond = vi.fn();
-      await agentHandlers.agent({
-        params: { sessionKey: SESSION, message: "hi", idempotencyKey: `agent-${Math.random()}`, ...extra } as never,
-        respond: respond as never,
-        req: { type: "req", id: "agent-app", method: "agent" },
-        client: appClient() as never,
-        isWebchatConnect: () => false,
-        context: createContext() as never,
-      });
-      expect(respond.mock.calls[0]?.[0], JSON.stringify(extra)).toBe(false);
-      expect(respond.mock.calls[0]?.[2]?.details, JSON.stringify(extra)).toEqual({ code: "app_not_permitted" });
+      const answer = await throughGate(
+        "agent",
+        { sessionKey: SESSION, message: "hi", idempotencyKey: `agent-${Math.random()}`, ...extra },
+        appClient(),
+      );
+      expect(answer.ok, JSON.stringify(extra)).toBe(false);
+      expect(answer.error?.details, JSON.stringify(extra)).toEqual({ code: "app_not_permitted" });
     }
     expect(commandSpy).not.toHaveBeenCalled();
   });
@@ -233,7 +250,7 @@ describe("an Arc app's queued message", () => {
       },
       { sessionKey: "agent:general:a2a:0123456789abcdef", message: "hi", startTurn: true, idempotencyKey: "c" },
     ]) {
-      const answer = await append(params, appClient());
+      const answer = await throughGate("chat.appendMessage", params, appClient());
       expect(answer, JSON.stringify(params)).toMatchObject({ ok: false, payload: { error: "app_not_permitted" } });
     }
     expect(queued).toHaveLength(0);

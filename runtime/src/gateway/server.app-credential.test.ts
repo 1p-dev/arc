@@ -102,7 +102,7 @@ describe("an Arc app's own connection", () => {
         expect(refused.ok, method).toBe(false);
         expect(refused.error?.message, method).toBe(`method not permitted for an app: ${method}`);
       }
-      // The agent's words, through the real handler: an app writes the person's own message and nothing else.
+      // The agent's words, through the real gate: an app writes the person's own message and nothing else.
       const forged = await rpcReq(ws, "chat.appendMessage", {
         sessionKey: "agent:main:main",
         message: "x",

@@ -10,21 +10,22 @@
  *   again.
  * - Bound to one app (`source`, `name`, `projectId`), to the app's instance id (`app_<32 hex>`, the address its files
  *   are served under, `app-serve.ts`) and to the device that minted it. The instance ends with its credential.
- * - Read and write only (`APP_CREDENTIAL_SCOPES`): never admin, approvals or pairing. Admin passes every scope check
- *   and makes a chat message the owner's (the design review of 21 Nov 2026, "Layer 1 as it will be built").
+ * - Read and write only (`APP_CREDENTIAL_SCOPES`, owned with the rest of what an app may do by `permissions/`): never
+ *   admin, approvals or pairing. Admin passes every scope check and makes a chat message the owner's (the design
+ *   review of 21 Nov 2026, "Layer 1 as it will be built").
  * - Fifteen minutes from its last renewal. `renew` extends the same credential; a credential past its expiry is gone
  *   and is never renewed.
  * - Ended early when its app is removed (`revokeForApp`), when the device that minted it is removed or revoked
  *   (`revokeForDevice`, from `closeDeviceConnections`), or on purpose (`revoke`). Every ending, expiry included, is
  *   told to the `onRevoke` listeners, which close the app's live sockets (`gateway/app-connections.ts`).
  *
- * A leaf on purpose: the connect handler and the method gate import it, so it imports nothing but the scope names,
- * the app types and the global singleton. The clock, the random source and the sweep timer are deps.
+ * A leaf on purpose: the connect handler and the method gate import it, so it imports nothing but the app
+ * permissions (themselves a leaf), the app types and the global singleton. The clock, the random source and the sweep timer are deps.
  */
 
 import { randomBytes } from "node:crypto";
-import { READ_SCOPE, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { APP_CREDENTIAL_SCOPES } from "./permissions/index.js";
 import type { AppRef } from "./types.js";
 
 export const APP_CREDENTIAL_PATTERN = /^appcred_[0-9a-f]{32}$/;
@@ -34,7 +35,6 @@ export const APP_CREDENTIAL_TTL_MS = 15 * 60 * 1000;
 export const APP_CREDENTIAL_CAP = 256;
 /** How often ended credentials are swept, so a socket left open past its expiry is closed within this. */
 export const APP_CREDENTIAL_SWEEP_MS = 30 * 1000;
-export const APP_CREDENTIAL_SCOPES = [READ_SCOPE, WRITE_SCOPE] as const;
 
 /** What a connection authenticated with an app credential carries in `client.internal.app`. */
 export type AppConnectionMark = {

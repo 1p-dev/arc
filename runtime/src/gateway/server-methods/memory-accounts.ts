@@ -1,6 +1,5 @@
 import { foldSourcesRefusal } from "../../knowledge/fold-sources/store-errors.js";
 import { MemorySpaceRefusal } from "../../memory-space-registry/refusal.js";
-import { isAppClient } from "../app-client.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
 import { MEMORY_ACCOUNTS_REFUSALS, withRefusalLog } from "./refusal-log.js";
 import type { GatewayRequestHandlers } from "./types.js";
@@ -81,17 +80,9 @@ const handlers: GatewayRequestHandlers = {
     }
   },
 
-  "memory_accounts.set_place": async ({ params, respond, client }) => {
+  // An Arc app is refused `confirm` and `place: "automatic"` at the gate, before this (`apps/permissions/`).
+  "memory_accounts.set_place": async ({ params, respond }) => {
     const p = paramsOf(params);
-    // Making an account's memories automatic can bill, and `confirm` is the page's yes to that: the person's own,
-    // never an Arc app's (the design review of 21 Nov 2026). An app may still move an account to when-picked.
-    if (isAppClient(client) && (p.confirm === true || p.place === "automatic")) {
-      respond(false, {
-        error: "operator_only",
-        message: "Only the operator makes a memory account automatic or confirms it, on the Accounts page.",
-      });
-      return;
-    }
     try {
       const { setMemoryAccountPlace } = await accounts();
       respond(true, { account: await setMemoryAccountPlace(p.id, p.place, { confirm: p.confirm === true }) });

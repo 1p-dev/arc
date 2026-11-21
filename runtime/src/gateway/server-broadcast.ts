@@ -1,5 +1,6 @@
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { APPS_CHANGED_EVENT } from "../apps/events.js";
+import { appConnectionOf, appHearsEvent } from "../apps/permissions/index.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
@@ -81,21 +82,18 @@ function hasEventScope(client: GatewayWsClient, event: string): boolean {
   if (client.internal?.localRuntimeCapability) {
     return false;
   }
-  // An Arc app hears nothing once its credential has ended, in the moments before the sweep closes its socket.
-  if (client.internal?.app && !getAppCredentialStore().isLive(client.internal.app.credential)) {
+  const required = EVENT_SCOPE_GUARDS[event];
+  // An Arc app hears nothing once its credential has ended, and never an approval or a pairing, whatever scopes it
+  // holds (`apps/permissions/`).
+  const app = appConnectionOf(client);
+  if (app && !appHearsEvent(app, required, getAppCredentialStore())) {
     return false;
   }
-  const required = EVENT_SCOPE_GUARDS[event];
   if (!required) {
     return true;
   }
   const role = client.connect.role ?? "operator";
   if (role !== "operator") {
-    return false;
-  }
-  // An Arc app's connection never hears an approval or a pairing, whatever scopes it holds: answering them is a
-  // separate app permission, off by default (`app-client-fence.ts`).
-  if (client.internal?.app && (required.includes(APPROVALS_SCOPE) || required.includes(PAIRING_SCOPE))) {
     return false;
   }
   const scopes = Array.isArray(client.connect.scopes) ? client.connect.scopes : [];

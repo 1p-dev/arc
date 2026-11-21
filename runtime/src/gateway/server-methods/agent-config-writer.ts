@@ -1,4 +1,4 @@
-import { isAppClient } from "../app-client.js";
+import { isAppClient } from "../../apps/permissions/index.js";
 import {
   AGENT_TOOL_CLIENT_DISPLAY_NAME,
   GATEWAY_CLIENT_IDS,

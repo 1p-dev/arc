@@ -23,6 +23,7 @@ import {
 } from "../../agents/spawned-context.js";
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
+import { appSenderFields } from "../../apps/permissions/index.js";
 import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
@@ -82,7 +83,6 @@ import {
 } from "../../utils/message-channel.js";
 import { markAcceptPending, clearAcceptPending } from "../accept-pending.js";
 import { isGatewayRestartRecoveryRunSuperseded } from "../active-runs.js";
-import { isAppClient } from "../app-client.js";
 import { resolveAssistantIdentity } from "../assistant-identity.js";
 import { classifyToolsLoadContinuation } from "../auto-continuation.js";
 import { parseMessageWithAttachments } from "../chat-attachments.js";
@@ -541,8 +541,8 @@ export const agentHandlers: GatewayRequestHandlers = {
     const ownerAuthorityConnection: SessionOwnerAuthorityConnection = {
       scopes: client?.connect?.scopes,
       trustedRunAuthority: inputSystemEntry !== undefined && client?.internal?.trustedRunAuthority === "owner",
-      // An Arc app's turn is never the owner's, whatever the session's stamp says.
-      fromApp: isAppClient(client),
+      // An Arc app's turn is never the owner's, whatever the session's stamp says (`apps/permissions/`).
+      ...appSenderFields(client).ownerConnection,
     };
     // What the CALLER declared, read here rather than beside its other uses
     // below, because the FIRST owner-authority resolve is above them and a
@@ -594,18 +594,6 @@ export const agentHandlers: GatewayRequestHandlers = {
         false,
         undefined,
         errorShape(ErrorCodes.INVALID_REQUEST, "provider/model overrides are not authorized for this caller."),
-      );
-      return;
-    }
-    // An Arc app sends the person's own message: never the turn's system prompt or its session's settings, as
-    // `chat.appendMessage` refuses them to it too.
-    if (isAppClient(client) && (request.extraSystemPrompt !== undefined || request.sessionOverrides !== undefined)) {
-      respond(
-        false,
-        undefined,
-        errorShape(ErrorCodes.INVALID_REQUEST, "an app sends a message, never a system prompt or session overrides", {
-          details: { code: "app_not_permitted" },
-        }),
       );
       return;
     }
