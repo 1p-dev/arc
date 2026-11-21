@@ -184,9 +184,10 @@ describe("an Arc app's queued message", () => {
     );
     expect(answer).toMatchObject({ ok: true, payload: { ok: true } });
     expect(queued).toHaveLength(1);
-    expect((queued[0]?.input as { inputProvenance?: unknown }).inputProvenance).toEqual(ARC_APP_INPUT_PROVENANCE);
+    const row = queued[0] ?? {};
+    expect((row.input as { inputProvenance?: unknown } | undefined)?.inputProvenance).toEqual(ARC_APP_INPUT_PROVENANCE);
 
-    const run = await dispatchQueuedRow(queued[0] ?? {});
+    const run = await dispatchQueuedRow(row);
     expect(run.senderIsOwner).toBe(false);
     expect(run.ownerAuthoritySource).toBe("none");
   });
