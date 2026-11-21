@@ -1,8 +1,9 @@
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
+import { sessionInputTargetRefusal } from "../../cron/maker-stamp.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
 import { withCronResultsDestination } from "../../cron/results-destination.js";
-import type { CronDelivery, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
+import type { CronDelivery, CronJobCreate, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
 import { userSpeakerLabel } from "../../sessions/message-speaker.js";
@@ -14,7 +15,7 @@ import { resolveSessionAgentId } from "../agent-scope.js";
 import { resolveAgentNotRoutableRefRefusal, spendAgentNotRoutableRefGrant } from "../model-pin-approval.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import { readRunTurnOrigin } from "../turn-origin.js";
-import { type AnyAgentTool, jsonResult, readStringParam } from "./common.js";
+import { type AnyAgentTool, jsonResult, readStringParam, ToolInputError } from "./common.js";
 import { callGatewayTool, readGatewayCallOptions, type GatewayCallOptions } from "./gateway.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./sessions-helpers.js";
@@ -526,11 +527,31 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
               };
             }
             // The session that made it, the same way: the one calling this tool,
-            // never one the model named. A `sessionKey` it gives still says where
-            // the job runs, and never stands in for its maker (`cron/maker.ts`).
+            // never one the model named, nor null. A `sessionKey` it gives still
+            // says where the job runs, and never stands in for its maker
+            // (`cron/maker-stamp.ts`).
             delete (job as { makerSessionKey?: string }).makerSessionKey;
             if (resolvedSessionKey) {
               (job as { makerSessionKey?: string }).makerSessionKey = resolvedSessionKey;
+            }
+            // A timer's callback goes only into the chat setting it, as the `timer`
+            // tool's do; the gateway refuses any other too (the review of lane G, H1).
+            const asked = job as { payload?: unknown; sessionKey?: unknown; sessionTarget?: unknown };
+            if (isRecord(asked.payload) && asked.payload.kind === "sessionInput") {
+              const targetRefusal = sessionInputTargetRefusal({
+                job: {
+                  payload: { kind: "sessionInput" } as CronJobCreate["payload"],
+                  sessionKey: typeof asked.sessionKey === "string" ? asked.sessionKey : undefined,
+                  sessionTarget: (typeof asked.sessionTarget === "string"
+                    ? asked.sessionTarget
+                    : "") as CronJobCreate["sessionTarget"],
+                },
+                operatorCaller: false,
+                makerSessionKey: resolvedSessionKey,
+              });
+              if (targetRefusal) {
+                throw new ToolInputError(targetRefusal);
+              }
             }
           }
 
@@ -688,9 +709,15 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (patchModelRefusal) {
             throw new Error(patchModelRefusal.message);
           }
+          // The session making the change, which becomes the maker of a job it reshapes (`cron/maker-stamp.ts`).
+          const { mainKey: updateMainKey, alias: updateAlias } = resolveMainSessionAlias(loadConfig());
+          const editorSessionKey = opts?.agentSessionKey
+            ? resolveInternalSessionKey({ key: opts.agentSessionKey, alias: updateAlias, mainKey: updateMainKey })
+            : undefined;
           const updated = await callGateway("cron.update", gatewayOpts, {
             id,
             patch,
+            ...(editorSessionKey ? { makerSessionKey: editorSessionKey } : {}),
           });
           spendAgentNotRoutableRefGrant(
             isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,

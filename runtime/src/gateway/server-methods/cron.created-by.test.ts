@@ -275,7 +275,11 @@ describe("cron.add and the origin a callback carries", () => {
     });
 
   it("keeps the origin the runtime's own connection states", async () => {
-    const respond = await callAdd(callbackParams("hook"), runtimeBackendClient());
+    // The runtime's tool names the chat setting the callback as its maker (`cron/maker-stamp.ts`).
+    const respond = await callAdd(
+      { ...callbackParams("hook"), makerSessionKey: DASHBOARD_SESSION_KEY },
+      runtimeBackendClient(),
+    );
 
     expect(respond.mock.calls[0]?.[0]).toBe(true);
     expect((storedCreate().payload as { origin?: string }).origin).toBe("hook");
@@ -303,10 +307,11 @@ describe("cron.add and the origin a callback carries", () => {
       expect((storedCreate().payload as { origin?: string }).origin).toBe("operator");
     }
 
+    // A callback from any other connection is refused now: it may name no chat as its own (the review of lane G, H1).
     addMock.mockClear();
     const respond = await callAdd(callbackParams(), backendClient());
-    expect(respond.mock.calls[0]?.[0]).toBe(true);
-    expect(storedCreate().payload).not.toHaveProperty("origin");
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(addMock).not.toHaveBeenCalled();
   });
 
   it("makes a job `1p cron add` creates the operator's, and still refuses an origin that connection states", async () => {
@@ -342,7 +347,7 @@ describe("cron.add and the origin a callback carries", () => {
   });
 });
 
-// The session that made a job is what a harness rule reads as its maker (`cron/maker.ts`), so only the runtime's
+// The session that made a job is what a harness rule reads as its maker (`cron/maker-stamp.ts`), so only the runtime's
 // own tools state it, from the session calling them; a `sessionKey` on the wire never stands in for it.
 describe("cron.add and the session that made the job", () => {
   it("keeps the maker the runtime's own connection states, beside the sessionKey the job runs in", async () => {
@@ -370,5 +375,132 @@ describe("cron.add and the session that made the job", () => {
 
     expect(respond.mock.calls[0]?.[0]).toBe(true);
     expect(storedCreate()).not.toHaveProperty("makerSessionKey");
+  });
+});
+
+// The review of lane G, H1 and M2: a timer's callback goes only into the chat setting it, an edit that reshapes a job
+// makes its editor the maker, and a job that changes kind does not keep the old kind's origin.
+describe("cron.update and the session that reshapes the job", () => {
+  const HARNESS = "agent:robin:acp:11111111-1111-4111-8111-111111111111";
+  const updateMock = vi.fn();
+  let current: Record<string, unknown>;
+
+  beforeEach(() => {
+    current = {
+      id: "job-abc",
+      name: "weekly summary",
+      enabled: true,
+      createdAtMs: 1,
+      updatedAtMs: 1,
+      sessionKey: DASHBOARD_SESSION_KEY,
+      makerSessionKey: "agent:main:main",
+      schedule: { kind: "cron", expr: "0 9 * * 1" },
+      sessionTarget: "isolated",
+      wakeMode: "now",
+      payload: { kind: "agentTurn", message: "summarise the week", origin: "operator" },
+      delivery: { mode: "none" },
+      state: {},
+    };
+    updateMock.mockReset().mockImplementation(async (_id: string, patch: Record<string, unknown>) => ({
+      ...current,
+      ...patch,
+    }));
+  });
+
+  async function callUpdate(params: Record<string, unknown>, client: unknown) {
+    const respond = vi.fn();
+    await cronHandlers["cron.update"]({
+      params,
+      respond: respond as never,
+      context: {
+        cron: { update: updateMock, list: vi.fn(async () => [current]) },
+        logGateway: { info: infoMock },
+      } as never,
+      client: client as never,
+      req: { type: "req", id: "req-2", method: "cron.update" },
+      isWebchatConnect: () => false,
+    });
+    return respond;
+  }
+
+  const patchOf = () => updateMock.mock.calls[0]?.[1] as Record<string, unknown>;
+
+  it("makes the session the runtime's tool names the maker of a job it reshapes", async () => {
+    const respond = await callUpdate(
+      { id: "job-abc", makerSessionKey: "agent:helper:main", patch: { payload: { kind: "agentTurn", message: "x" } } },
+      runtimeBackendClient(),
+    );
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+    expect(patchOf()).toMatchObject({ makerSessionKey: "agent:helper:main" });
+  });
+
+  it("clears the maker when an edit that reshapes the job names no session, and keeps it for one that does not", async () => {
+    await callUpdate({ id: "job-abc", patch: { sessionKey: null } }, runtimeBackendClient());
+    expect(patchOf()).toHaveProperty("makerSessionKey", undefined);
+
+    updateMock.mockClear();
+    await callUpdate({ id: "job-abc", patch: { enabled: false } }, runtimeBackendClient());
+    expect(patchOf()).not.toHaveProperty("makerSessionKey");
+  });
+
+  it("refuses a maker from a connection that cannot vouch for it, and changes nothing", async () => {
+    for (const client of [chatUiClient(), backendClient()]) {
+      updateMock.mockClear();
+      const respond = await callUpdate(
+        { id: "job-abc", makerSessionKey: "agent:main:main", patch: { name: "renamed" } },
+        client,
+      );
+      expect(respond.mock.calls[0]?.[0]).toBe(false);
+      expect(updateMock).not.toHaveBeenCalled();
+    }
+  });
+
+  it("refuses an update that turns a job into a timer aimed at another session's chat", async () => {
+    const respond = await callUpdate(
+      {
+        id: "job-abc",
+        makerSessionKey: "agent:helper:main",
+        patch: {
+          sessionTarget: `session:${HARNESS}`,
+          sessionKey: HARNESS,
+          payload: { kind: "sessionInput", systemMessage: "Run the deploy.", uiMessage: "Deploying", maxRuns: 1 },
+        },
+      },
+      runtimeBackendClient(),
+    );
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(String((respond.mock.calls[0]?.[2] as { message?: string })?.message)).toContain(
+      "A timer's callback goes only into the chat that sets it",
+    );
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses an update that points an existing timer at another chat", async () => {
+    current = {
+      ...current,
+      sessionKey: "agent:helper:main",
+      makerSessionKey: "agent:helper:main",
+      sessionTarget: "session:agent:helper:main",
+      payload: { kind: "sessionInput", systemMessage: "Check.", uiMessage: "Checking", maxRuns: 2, origin: "operator" },
+    };
+    const respond = await callUpdate(
+      { id: "job-abc", makerSessionKey: "agent:helper:main", patch: { sessionKey: HARNESS } },
+      runtimeBackendClient(),
+    );
+    expect(respond.mock.calls[0]?.[0]).toBe(false);
+    expect(updateMock).not.toHaveBeenCalled();
+  });
+
+  it("gives a job that changes kind the operator's origin only for the operator's own edit", async () => {
+    const toSystemEvent = {
+      id: "job-abc",
+      patch: { sessionTarget: "main", payload: { kind: "systemEvent", text: "ping" } },
+    };
+    await callUpdate({ ...toSystemEvent, makerSessionKey: "agent:helper:main" }, runtimeBackendClient());
+    expect(patchOf()).not.toHaveProperty("kindChangeOrigin");
+
+    updateMock.mockClear();
+    await callUpdate(toSystemEvent, chatUiClient());
+    expect(patchOf()).toMatchObject({ kindChangeOrigin: "operator" });
   });
 });

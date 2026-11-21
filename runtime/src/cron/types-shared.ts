@@ -22,7 +22,7 @@ export type CronJobBase<TSchedule, TSessionTarget, TWakeMode, TPayload, TDeliver
   /**
    * The session that made this job: stamped by the runtime from the session
    * calling the `cron` or `timer` tool, never taken from params, never patched
-   * (`cron/maker.ts`). `sessionKey` names where the job runs and a model may
+   * (`cron/maker-stamp.ts`). `sessionKey` names where the job runs and a model may
    * name it, so it never names the maker. Absent for a job made before the
    * stamp, or by a connection with no session (the dashboard, the CLI).
    */

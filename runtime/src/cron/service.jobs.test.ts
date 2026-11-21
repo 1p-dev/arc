@@ -57,6 +57,39 @@ describe("applyJobPatch", () => {
     expect(job.payload).toMatchObject({ kind: "sessionInput", systemMessage: "check again", origin: "hook" });
   });
 
+  // The review of lane G, H1: an operator-origin job turned into a timer must not carry that origin to its callbacks.
+  it("drops the origin of the turn that set the old kind when a job changes kind, unless the gateway states one", () => {
+    const job = createIsolatedAgentTurnJob("job-kind", undefined, {
+      payload: { kind: "agentTurn", message: "do it", origin: "operator" },
+    });
+    applyJobPatch(job, {
+      sessionTarget: "session:agent:robin:acp:1",
+      payload: { kind: "sessionInput", systemMessage: "run it", uiMessage: "Running", maxRuns: 1 },
+    });
+    expect(job.payload).toMatchObject({ kind: "sessionInput" });
+    expect(job.payload).not.toHaveProperty("origin");
+
+    const operators = createIsolatedAgentTurnJob("job-kind-operator", undefined, {
+      payload: { kind: "agentTurn", message: "do it", origin: "operator" },
+    });
+    applyJobPatch(operators, {
+      sessionTarget: "main",
+      payload: { kind: "systemEvent", text: "ping" },
+      kindChangeOrigin: "operator",
+    });
+    expect(operators.payload).toMatchObject({ kind: "systemEvent", origin: "operator" });
+  });
+
+  it("sets and clears the maker stamp only as the patch states it (`cron/maker-stamp.ts`)", () => {
+    const job = createIsolatedAgentTurnJob("job-maker", undefined, { makerSessionKey: "agent:main:main" });
+    applyJobPatch(job, { name: "renamed" });
+    expect(job.makerSessionKey).toBe("agent:main:main");
+    applyJobPatch(job, { payload: { kind: "agentTurn", message: "other" }, makerSessionKey: "agent:helper:main" });
+    expect(job.makerSessionKey).toBe("agent:helper:main");
+    applyJobPatch(job, { payload: { kind: "agentTurn", message: "again" }, makerSessionKey: undefined });
+    expect(job).not.toHaveProperty("makerSessionKey");
+  });
+
   it("clears delivery when switching to main session", () => {
     const job = createIsolatedAgentTurnJob("job-1", {
       mode: "announce",

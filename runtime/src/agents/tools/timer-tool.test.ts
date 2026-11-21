@@ -70,7 +70,7 @@ describe("timer tool", () => {
       expect.objectContaining({
         agentId: "main",
         sessionKey: SESSION_KEY,
-        // The chat setting it made it (`cron/maker.ts`).
+        // The chat setting it made it (`cron/maker-stamp.ts`).
         makerSessionKey: SESSION_KEY,
         sessionTarget: `session:${SESSION_KEY}`,
         schedule: { kind: "at", at: "2026-07-23T12:01:00.000Z" },

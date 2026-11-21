@@ -475,7 +475,7 @@ describe("cron tool", () => {
     expect(params?.createdBy).toBeUndefined();
   });
 
-  // The session that made a job is the runtime's to stamp (`cron/maker.ts`): a harness rule reads it as the maker.
+  // The session that made a job is the runtime's to stamp (`cron/maker-stamp.ts`): a harness rule reads it as the maker.
   it("stamps the calling session as makerSessionKey, over one the model put in the job", async () => {
     callGatewayMock.mockResolvedValueOnce({ ok: true });
 
@@ -501,6 +501,70 @@ describe("cron tool", () => {
 
     const params = readGatewayCall(0).params as { sessionKey?: unknown; makerSessionKey?: unknown } | undefined;
     expect(params).toMatchObject({ sessionKey: "agent:main:main", makerSessionKey: "agent:helper:main" });
+  });
+
+  // The review of lane G, H1: a sessionInput job is a timer, and a timer's callback goes only into the chat setting it.
+  describe("a timer callback names only the caller's own chat", () => {
+    const timerJob = (fields: Record<string, unknown>) => ({
+      name: "nudge",
+      schedule: { kind: "at", at: "2030-01-01T00:00:00.000Z" },
+      wakeMode: "now",
+      payload: { kind: "sessionInput", systemMessage: "Run the deploy.", uiMessage: "Deploying", maxRuns: 1 },
+      ...fields,
+    });
+
+    it.each([
+      ["a harness session as its target", { sessionTarget: "session:agent:robin:acp:1" }],
+      [
+        "a harness session as its sessionKey",
+        { sessionTarget: "session:agent:helper:main", sessionKey: "agent:robin:acp:1" },
+      ],
+      [
+        "a null sessionKey and another chat as its target",
+        { sessionTarget: "session:agent:robin:acp:1", sessionKey: null },
+      ],
+    ])("refuses one aimed at %s, and creates nothing", async (_name, fields) => {
+      const tool = createCronTool({ agentSessionKey: "agent:helper:main" });
+      await expect(tool.execute("call-timer", { action: "add", job: timerJob(fields) })).rejects.toThrow(
+        "A timer's callback goes only into the chat that sets it",
+      );
+      expect(callGatewayMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses one from a caller with no session of its own", async () => {
+      const tool = createCronTool({});
+      await expect(
+        tool.execute("call-timer", { action: "add", job: timerJob({ sessionTarget: "session:agent:helper:main" }) }),
+      ).rejects.toThrow("A timer's callback goes only into the chat that sets it");
+    });
+
+    it("sets one into its own chat, stamped as its maker", async () => {
+      callGatewayMock.mockResolvedValueOnce({ ok: true });
+      const tool = createCronTool({ agentSessionKey: "agent:helper:main" });
+      await tool.execute("call-timer", {
+        action: "add",
+        job: timerJob({ sessionTarget: "session:agent:helper:main" }),
+      });
+      expect(readGatewayCall(0).params).toMatchObject({
+        sessionKey: "agent:helper:main",
+        makerSessionKey: "agent:helper:main",
+      });
+    });
+  });
+
+  it("names the session making a change on cron.update, and never one the model gave", async () => {
+    callGatewayMock.mockResolvedValueOnce({ ok: true });
+    const tool = createCronTool({ agentSessionKey: "agent:helper:main" });
+    await tool.execute("call-update", {
+      action: "update",
+      jobId: "job-1",
+      makerSessionKey: "agent:main:main",
+      patch: { payload: { kind: "agentTurn", message: "other words" } },
+    });
+    const call = readGatewayCall(0);
+    expect(call.method).toBe("cron.update");
+    expect(call.params).toMatchObject({ id: "job-1", makerSessionKey: "agent:helper:main" });
+    expect((call.params as { patch?: Record<string, unknown> }).patch).not.toHaveProperty("makerSessionKey");
   });
 
   it("sends no makerSessionKey when no session calls it", async () => {

@@ -1,6 +1,7 @@
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { loadConfig } from "../../config/config.js";
 import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
+import { makerStampAfterEdit, patchReshapesJob, sessionInputTargetRefusal } from "../../cron/maker-stamp.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
 import { readCronRunLogEntriesPage, readCronRunLogEntriesPageAll, resolveCronRunLogPath } from "../../cron/run-log.js";
 import { applyJobPatch, CronJobParamError } from "../../cron/service/jobs.js";
@@ -319,7 +320,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       return;
     }
     // The session that made it is the runtime's own tools' to state, from the
-    // session calling them (`cron/maker.ts`); no other connection may name one.
+    // session calling them (`cron/maker-stamp.ts`); no other connection may name one.
     if (jobCreate.makerSessionKey !== undefined && !clientMayVouchForCronCreatedBy(client)) {
       respond(
         false,
@@ -352,6 +353,16 @@ export const cronHandlers: GatewayRequestHandlers = {
           "invalid cron.add params: payload.origin is stated by the runtime; omit it.",
         ),
       );
+      return;
+    }
+    // A timer's callback goes only into the chat that sets it (the review of lane G, H1).
+    const addTargetRefusal = sessionInputTargetRefusal({
+      job: jobCreate,
+      operatorCaller: isOperatorCaller(client),
+      makerSessionKey: jobCreate.makerSessionKey,
+    });
+    if (addTargetRefusal) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, addTargetRefusal));
       return;
     }
     // Who wrote its words, from the caller alone: the operator's own connection, never an agent's tool or a
@@ -432,6 +443,7 @@ export const cronHandlers: GatewayRequestHandlers = {
       id?: string;
       jobId?: string;
       patch: Record<string, unknown>;
+      makerSessionKey?: string;
     };
     const jobId = p.id ?? p.jobId;
     if (!jobId) {
@@ -490,9 +502,42 @@ export const cronHandlers: GatewayRequestHandlers = {
         }
       }
     }
+    // Who reshaped it: the session the runtime's own tool names, never any other connection's word
+    // (`cron/maker-stamp.ts`). An edit that reshapes the job is checked as the job it makes: a timer stays aimed at
+    // the chat of whoever now made it, and a job that changes kind takes no origin but the operator's own edit's.
+    const operatorCaller = isOperatorCaller(client);
+    if (p.makerSessionKey !== undefined && !clientMayVouchForCronCreatedBy(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "invalid cron.update params: makerSessionKey is stamped by the runtime from the session making the change; omit it.",
+        ),
+      );
+      return;
+    }
+    if (patchReshapesJob(patch)) {
+      const current = (await context.cron.list({ includeDisabled: true })).find((entry) => entry.id === jobId);
+      const makerStamp = makerStampAfterEdit({ operatorCaller, editorSessionKey: p.makerSessionKey, patch });
+      if (makerStamp !== "keep") {
+        patch.makerSessionKey = makerStamp === "clear" ? undefined : makerStamp.set;
+      }
+      if (operatorCaller && current && patch.payload && patch.payload.kind !== current.payload.kind) {
+        patch.kindChangeOrigin = "operator";
+      }
+      const merged = current ? mergeJobPatchForPreflight(current, patch) : undefined;
+      const targetRefusal = merged
+        ? sessionInputTargetRefusal({ job: merged, operatorCaller, makerSessionKey: merged.makerSessionKey })
+        : undefined;
+      if (targetRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, targetRefusal));
+        return;
+      }
+    }
     // Anyone but the operator's own connection editing a job clears who wrote its words; the operator's own
     // save of its message makes them theirs (`cron/written-by.ts`). Never from the wire: the schema has no such param.
-    const stamp = writtenByAfterEdit({ operatorCaller: isOperatorCaller(client), patch });
+    const stamp = writtenByAfterEdit({ operatorCaller, patch });
     if (stamp === "keep") {
       delete patch.writtenBy;
     } else {

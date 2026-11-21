@@ -7,7 +7,7 @@ import type { CronJob } from "./types.js";
  * The session a job names: its `sessionKey`, else the chat its callback goes
  * to. The origin its runs act as, when it carries none, is read from it as it
  * always was. A model may name it, so it is never the job's maker
- * (`cron/maker.ts`).
+ * (`cron/maker-stamp.ts`).
  */
 function cronJobNamedSession(job: Pick<CronJob, "sessionKey" | "sessionTarget">): string | undefined {
   const named = job.sessionKey?.trim();

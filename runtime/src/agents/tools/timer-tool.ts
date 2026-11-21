@@ -294,7 +294,7 @@ export function createTimerTool(options?: TimerToolOptions, deps?: TimerToolDeps
           name: timerName(uiMessage),
           agentId,
           sessionKey,
-          // The chat setting it made it: the runtime's stamp (`cron/maker.ts`).
+          // The chat setting it made it: the runtime's stamp (`cron/maker-stamp.ts`).
           makerSessionKey: sessionKey,
           enabled: true,
           deleteAfterRun: repeatCountValue === 1 ? true : undefined,
