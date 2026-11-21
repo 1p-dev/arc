@@ -83,10 +83,16 @@ export function harnessSessionHasArcMcp(params: {
     readHarnessSessionMcpAccess(params.sessionKey) !== undefined &&
     harnessArcMcpReaches(params.definition, {
       onComputer: params.onComputer,
-      // Arc writes a routed session's settings home; one with no endpoint key runs on the harness's own login.
-      onArcSettingsHome: readHarnessSessionEndpointAccess(params.sessionKey) !== undefined,
+      // Arc writes a routed session's settings home, as the client does for a key with the surface the harness speaks
+      // (`harnessEndpointSpawn`); one without runs on the harness's own login.
+      onArcSettingsHome: onArcSettingsHome(params.sessionKey, params.definition),
     })
   );
+}
+
+function onArcSettingsHome(sessionKey: string, definition: HarnessDefinition): boolean {
+  const surface = definition.endpoint?.surface;
+  return Boolean(surface && readHarnessSessionEndpointAccess(sessionKey)?.endpoints[surface]);
 }
 
 /** Where a session's credential lives while it runs: the bridge's sockets and the settings harnesses' files. */
