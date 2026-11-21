@@ -51,7 +51,7 @@ export function scheduledJobsStamp(jobs: readonly string[] | undefined): { sched
  * scheduler enqueues it under (`cron:<jobId>`, `cron/service/timer.ts`; a
  * notice about the job adds a suffix, `cron:<jobId>:auto-disabled`), or none.
  */
-export function scheduledJobOfEventContext(contextKey: string | undefined): string | undefined {
+export function scheduledJobOfEventContext(contextKey: string | null | undefined): string | undefined {
   const match = /^cron:([^:]+)/.exec(contextKey ?? "");
   return match?.[1]?.trim() || undefined;
 }

@@ -150,7 +150,7 @@ export const SCHEDULED_EVENT_SOURCE_TOOL = "scheduled-event";
  * events' origins, and none when any event has none (so it is outside).
  */
 export function scheduledEventProvenance(
-  events: readonly { origin?: MessageOrigin; contextKey?: string }[],
+  events: readonly { origin?: MessageOrigin; contextKey?: string | null }[],
 ): InputProvenance {
   let origin: MessageOrigin | undefined = events[0]?.origin;
   for (const event of events) {
