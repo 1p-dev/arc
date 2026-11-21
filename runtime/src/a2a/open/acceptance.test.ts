@@ -417,10 +417,10 @@ describe("a long conversation with a person (operator ruling, 2026-09-20)", () =
 
     let contextId: string | undefined;
     for (let turn = 1; turn <= lastTurn; turn += 1) {
-      // A different address each turn, so this is about hops and not the flood guard.
+      // A different, valid address each turn (past 255 the last octet moves on), so this is about hops, not the flood guard.
       const frames = handler().sendMessageStream(
         request(contextId ? { contextId } : {}),
-        contextFrom(`198.51.100.${turn}`),
+        contextFrom(`198.51.${100 + Math.floor(turn / 200)}.${(turn % 200) + 1}`),
       );
       const seen: Array<Record<string, unknown>> = [];
       for await (const frame of frames) {
