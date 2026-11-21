@@ -21,7 +21,7 @@ function world() {
       ({ cfg: {}, storePath: "/store", sessionKey: PARENT, entry: { sessionId: "p1", updatedAt: 1 } }) as never,
     gateway: vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
       calls.push({ method: request.method, params: request.params ?? {} });
-      const key = String(request.params?.key ?? "");
+      const key = typeof request.params?.key === "string" ? request.params.key : "";
       if (request.method === "sessions.patch" && !store.has(key)) {
         store.set(key, { sessionId: `s-${store.size}`, updatedAt: now, ...(request.params as object) } as SessionEntry);
       }
