@@ -82,23 +82,6 @@ export const HARNESS_ENDPOINT_KEY_ENV = "P1_SEAT_KEY";
  */
 export const HARNESS_ARC_MCP_AUTH_FILE_ENV = "P1_ARC_MCP_AUTH_FILE";
 
-/**
- * Whether Arc's own MCP reaches a session of the harness where it runs (`HarnessArcMcpRoute`): on a paired computer
- * only inside its ACP connection, since no key that opens Arc's tools goes to a computer (decision 11); a harness that
- * takes it from Arc's settings home only when the session runs on that home, through Arc's endpoint; any other route
- * on this installation.
- */
-export function harnessArcMcpReaches(
-  definition: HarnessDefinition,
-  where: { onComputer: boolean; onArcSettingsHome: boolean },
-): boolean {
-  const route = definition.mcp.arcMcp;
-  if (where.onComputer) {
-    return route === "over-acp";
-  }
-  return route === "settings-home" ? where.onArcSettingsHome : route !== "none";
-}
-
 /** True for a built-in harness's routing name, exactly as spelled. */
 export function isHarnessId(value: unknown): value is HarnessId {
   return typeof value === "string" && (HARNESS_IDS as readonly string[]).includes(value);

@@ -387,8 +387,10 @@ export async function restorePortable(state: CronServiceState, input: CronJob, o
     }
 
     const { id: _id, createdAtMs, updatedAtMs, state: portableState, ...createFields } = structuredClone(input);
-    // Who wrote its words is the gateway's to say from a live caller, never an archive's (`cron/written-by.ts`).
+    // Who wrote its words is the gateway's to say from a live caller, never an archive's (`cron/written-by.ts`),
+    // and so is the session that made it (`cron/maker-stamp.ts`): a restored job has none.
     delete createFields.writtenBy;
+    delete createFields.makerSessionKey;
     const normalizedInput = normalizeCronCreateDeliveryInput(createFields as CronJobCreate);
     const job = createJob(state, normalizedInput);
     job.id = id;

@@ -14,9 +14,12 @@ import { describe, expect, it } from "vitest";
  *
  * - an import of one of the folder's parts from outside it: everything outside imports `index.js`;
  * - a file outside that asks the rules (imports `index.js`) and that `index.ts`'s header does not name as a door;
- * - a rule read by hand outside the folder: the operator's list of allowed harnesses (`acp.allowedAgents`) outside the
- *   config's own schema and types, or the coding-harness mark (`TOOLS_ACP_HARNESS`) outside the tool groups that
- *   define it. Comments are left out, so a comment may still say why.
+ * - a rule read by hand outside the folder: the operator's list of allowed harnesses (`acp.allowedAgents`, by a
+ *   path or destructured) outside the config's own schema and types, or the coding-harness mark (`TOOLS_ACP_HARNESS`,
+ *   or `oc_sessions_spawn` looked up in an allowlist by hand) outside the tool groups that define it;
+ * - a rule the folder owns defined outside it (the scheduled job's maker, which settings change ends a session,
+ *   Arc's MCP reach and loopback check, the folder-reach settings), a retired name of one, or the folder-reach
+ *   settings' own literals written outside it. Comments are left out, so a comment may still say why.
  *
  * Every path the header names must exist, so the list cannot go stale.
  */
@@ -73,6 +76,25 @@ function listedDoors(): Set<string> {
 
 /** The config's own schema, types and help, which name the field; everything else asks the rules. */
 const CONFIG_SCHEMA = /^config\/(zod-schema|schema\.|types\.)/;
+/** `acp.allowedAgents` read by a property path. */
+const ACP_ALLOWED_BY_PATH = /\bacp\??\.allowedAgents\b/;
+/** `const { allowedAgents } = cfg.acp ...`: destructured from the acp block (hooks.allowedAgents is another field). */
+const ACP_ALLOWED_DESTRUCTURED = /\{[^}]*\ballowedAgents\b[^}]*\}\s*=\s*[^;\n]*\bacp\b/;
+/** The mark read by hand from an allowlist (`.has("oc_sessions_spawn")`), not through `sessionMayStartHarness`. */
+const MARK_LITERAL_READ = /\.(has|includes)\(\s*["']oc_sessions_spawn["']\s*\)/;
+/** Rules whose one definition is in the folder (the maker, tightening, Arc's MCP reach, folder-reach settings). */
+const RULES_DEFINED_HERE = [
+  "scheduledJobMaker",
+  "harnessChangeTightens",
+  "harnessArcMcpReaches",
+  "isLoopbackMcpUrl",
+  "harnessSessionHasArcMcp",
+  "harnessFolderReachSettings",
+];
+/** Names a rule had before it moved into the folder; they must not come back. */
+const RETIRED_NAMES = ["cronJobCreatingSession"];
+/** The folder-reach hardening's own settings, written only by `computer.ts`'s `harnessFolderReachSettings`. */
+const SETTING_LITERALS = ["allowUnsandboxedCommands", "disableAllHooks"];
 /** The tool groups that define the coding-harness mark and spread it into the role groups. */
 const TOOL_GROUPS = new Set(["agents/tools/policy/agent-tool-groups.ts", "agents/tools/policy/agent-groups-access.ts"]);
 
@@ -109,11 +131,36 @@ describe("agents/harness-permissions is one entry with private parts", () => {
       .filter((file) => !isTest(file))
       .filter((file) => {
         const code = codeOf(fs.readFileSync(file, "utf8"));
-        const allowed = /\bacp\??\.allowedAgents\b/.test(code) && !CONFIG_SCHEMA.test(rel(file));
-        const mark = /\bTOOLS_ACP_HARNESS\b/.test(code) && !TOOL_GROUPS.has(rel(file));
+        // `acp.allowedAgents` however it is read: by a property path, or destructured from the acp block.
+        const allowed =
+          (ACP_ALLOWED_BY_PATH.test(code) || ACP_ALLOWED_DESTRUCTURED.test(code)) && !CONFIG_SCHEMA.test(rel(file));
+        const mark =
+          (/\bTOOLS_ACP_HARNESS\b/.test(code) || MARK_LITERAL_READ.test(code)) && !TOOL_GROUPS.has(rel(file));
         return allowed || mark;
       })
       .map(rel);
     expect(byHand).toEqual([]);
+  });
+
+  // The security review of lane G (b0319c5f87, L6): rules that lived outside the folder, where the guard could not
+  // see them. Each is defined only here now; outside it is reached through the index, by name.
+  it("is the only place its rules are defined, and no retired one comes back", () => {
+    const definedOutside = outside
+      .filter((file) => !isTest(file))
+      .flatMap((file) => {
+        const code = codeOf(fs.readFileSync(file, "utf8"));
+        return [
+          ...RULES_DEFINED_HERE.filter((name) =>
+            new RegExp(`\\b(function|const|let|class)\\s+${name}\\b`).test(code),
+          ).map((name) => `${rel(file)} defines ${name}`),
+          ...RETIRED_NAMES.filter((name) => new RegExp(`\\b${name}\\b`).test(code)).map(
+            (name) => `${rel(file)} names retired ${name}`,
+          ),
+          ...SETTING_LITERALS.filter((literal) => code.includes(literal)).map(
+            (literal) => `${rel(file)} writes ${literal}`,
+          ),
+        ];
+      });
+    expect(definedOutside).toEqual([]);
   });
 });

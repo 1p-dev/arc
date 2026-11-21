@@ -38,6 +38,8 @@ export async function prepareHarnessOpen(params: {
   computerSide: HarnessComputerSide | undefined;
   /** Arc's MCP inside the connection, for a harness that takes it so. */
   arcMcp: ArcMcpOverAcp | undefined;
+  /** The password of the adapter's own loopback server, for a harness that serves one (`acp.serverPasswordEnv`). */
+  serverPassword?: string;
 }): Promise<PreparedHarnessOpen> {
   const { plan, deps, computerSide, arcMcp } = params;
   const place: ComputerPlace | undefined = await computerSide?.place();
@@ -72,9 +74,14 @@ export async function prepareHarnessOpen(params: {
     onArcSettingsHome: read.installEndpointSettings !== undefined,
     overAcp: arcMcp,
   });
+  const passwordEnv = plan.definition.acp.serverPasswordEnv;
   const facts = {
     ...read.facts,
-    env: { ...read.facts.env, ...arc.env },
+    env: {
+      ...read.facts.env,
+      ...arc.env,
+      ...(passwordEnv && params.serverPassword ? { [passwordEnv]: params.serverPassword } : {}),
+    },
     mcpServers: [...arc.servers, ...read.facts.mcpServers],
     ...(place ? { reach: place.reach } : {}),
   };

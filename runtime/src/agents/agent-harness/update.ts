@@ -27,7 +27,12 @@
 import { harnessIdOf } from "../../canon/harnesses/index.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { selectHarnessAgentMcpServers } from "../harness-mcp-selection.js";
-import { harnessCreatorRefusal, harnessSettingRefusal, mcpServerNeedsSecret } from "../harness-permissions/index.js";
+import {
+  harnessChangeTightens,
+  harnessCreatorRefusal,
+  harnessSettingRefusal,
+  mcpServerNeedsSecret,
+} from "../harness-permissions/index.js";
 import {
   type HarnessCreationDeps,
   type HarnessCreationRefusal,
@@ -96,21 +101,6 @@ export function planHarnessUpdate(
     (key) => JSON.stringify(parsed.row[key]) !== JSON.stringify(before[key]),
   );
   return { ok: true, row, changed };
-}
-
-/**
- * Whether a change takes something from the agent's open sessions: read-only turned on, computer reach dropped, its
- * machine changed, a server taken away. Such a change ends them, so they reopen with it (the orchestrator's ruling on
- * the security review of `arc/ha-int` 60122f12a3, M8); a session would otherwise keep running as it was until the
- * gateway restarts.
- */
-export function harnessChangeTightens(before: AgentHarnessRow, after: AgentHarnessRow): boolean {
-  return (
-    (!before.readOnly && after.readOnly) ||
-    (before.reach === "computer" && after.reach !== "computer") ||
-    before.machine !== after.machine ||
-    before.mcpServers.some((name) => !after.mcpServers.includes(name))
-  );
 }
 
 export type HarnessUpdateDeps = HarnessCreationDeps & {

@@ -5,9 +5,7 @@ import {
   canonicalLoginHarnessOf,
   ENDPOINT_HARNESS_IDS,
   HARNESSES,
-  type HarnessId,
   harnessAllowsVaultBinding,
-  harnessArcMcpReaches,
   harnessDefinition,
   harnessDefinitionOf,
   harnessDisplayName,
@@ -104,7 +102,7 @@ describe("one definition per harness", () => {
     expect(Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].mcp.arcMcp]))).toEqual({
       claude: "over-acp",
       codex: "stdio-bridge",
-      kimi: "http",
+      kimi: "stdio-bridge",
       opencode: "http",
       pi: "settings-home",
       gemini: "none",
@@ -121,24 +119,16 @@ describe("one definition per harness", () => {
       if (mcp.arcMcp === "over-acp" || mcp.arcMcp === "http" || mcp.arcMcp === "stdio-bridge") {
         expect(mcp.quirks, id).not.toContain("ignores-session-mcp-servers");
       }
+      if (definition.acp.serverPasswordEnv) {
+        // The password goes in the session's own process environment, which a shared adapter does not have.
+        expect(definition.acp.process, id).toBe("per-session");
+      }
       if (mcp.arcMcp === "settings-home") {
         // Its MCP config is a file in a settings home Arc writes: only a harness routed through Arc's endpoint has one.
         expect(definition.endpoint?.settingsProvider, id).toBeTruthy();
         expect(definition.settings.homeEnv, id).toBeTruthy();
       }
     }
-  });
-
-  it("lets only MCP over ACP reach a session on a paired computer, and a settings-home harness only on Arc's home", () => {
-    const reach = (id: HarnessId, where: { onComputer: boolean; onArcSettingsHome: boolean }) =>
-      harnessArcMcpReaches(HARNESSES[id], where);
-    const here = { onComputer: false, onArcSettingsHome: true };
-    const computer = { onComputer: true, onArcSettingsHome: true };
-    expect(HARNESS_IDS.filter((id) => reach(id, here))).toEqual(["claude", "codex", "kimi", "opencode", "pi"]);
-    expect(HARNESS_IDS.filter((id) => reach(id, computer))).toEqual(["claude"]);
-    // Pi on its own login reads the person's own folder, which Arc never writes.
-    expect(reach("pi", { onComputer: false, onArcSettingsHome: false })).toBe(false);
-    expect(reach("kimi", { onComputer: false, onArcSettingsHome: false })).toBe(true);
   });
 
   it("names models by exactly the catalogue's harness-name keys", () => {

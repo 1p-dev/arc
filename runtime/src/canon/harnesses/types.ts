@@ -108,7 +108,8 @@ export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by
  * - `over-acp`: inside the ACP connection itself (`{ type: "acp" }`), so the credential never leaves the gateway.
  * - `stdio-bridge`: a stdio server the harness starts, which reads the credential from a socket only the gateway's user
  *   can enter (`mcp-credential-socket.ts`), for a harness that takes no MCP over ACP and keeps its MCP list where any
- *   process can read it.
+ *   process can read it, or that gives its model only the tools it has as a session opens (Kimi Code): the bridge
+ *   answers `initialize` and the first `tools/list` at once from a catalogue the gateway prepared.
  * - `http`: an HTTP server in `session/new`'s `mcpServers` at the gateway's loopback `/mcp`, the credential in its
  *   `Authorization` header, held only by the session's own adapter process.
  * - `settings-home`: an entry in the MCP config of the settings home Arc gives a session that goes through its endpoint
@@ -175,6 +176,13 @@ export type HarnessDefinition = {
      */
     bundledCli?: { version: string; overrideEnv: string };
     quirks?: readonly HarnessAcpQuirk[];
+    /**
+     * The variable that puts a password on the HTTP server its adapter serves on loopback, which without one answers
+     * any process on the machine and drives the session, its shell and Arc's MCP included (`opencode acp` on port 4096
+     * and up, host.example.com, 21 Nov 2026). Arc sets a random one for each session, in that session's own process
+     * environment only.
+     */
+    serverPasswordEnv?: string;
     /** The adapter and harness versions these facts were seen with. */
     verifiedWith?: string;
   };

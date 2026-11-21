@@ -264,10 +264,11 @@ export class AcpSessionManager {
    * process the turn started, and the key files go, with the Player One MCP
    * credential and the endpoint key, because nothing else would let them go
    * where idle eviction is off (roll 118 on mai). A turn waiting behind it, or starting, does not run
-   * (`runTurn`). The runtime handle is kept, as between any two turns: it holds
-   * no process, and a chat restored from the Trash resumes the harness's session
-   * the normal way with its next message, which writes the key files and mints
-   * the credential again. Undefined when this process held nothing for it.
+   * (`runTurn`). Once the turn has gone, the session's runtime closes and its handle goes: Arc's client keeps a
+   * harness's adapter process open between turns, so a deleted agent's or a trashed chat's process, and a credential
+   * file of Pi's, outlived the work until the gateway stopped (live check on host.example.com, 21 Nov 2026). A chat restored
+   * from the Trash resumes the harness's session with its next message, from the session id its metadata keeps, which
+   * writes the key files and mints the credential again. Undefined when this process held nothing for it.
    */
   endSessionWork(sessionKey: string, why: string): { turnCut: boolean } | undefined {
     const actorKey = normalizeActorKey(sessionKey);
@@ -293,6 +294,7 @@ export class AcpSessionManager {
       .run(actorKey, async () => {
         this.endHarnessSessionCredentials(sessionKey, why);
         this.endHarnessEndpointKey(sessionKey, "session-gone");
+        await this.closeRuntimeForWorkEnd(actorKey, why);
       })
       .catch((error: unknown) => {
         log.warn(`evt=acp-session-end-failed session=${sessionKey} why=${why} error=${String(error)}`);
@@ -300,6 +302,20 @@ export class AcpSessionManager {
     const turn = turnCut ? "cut" : queued > 0 ? "starting" : "idle";
     log.info(`evt=acp-session-ended session=${sessionKey} why=${why} turn=${turn} keyFiles=${keyFiles}`);
     return { turnCut };
+  }
+
+  /** The session's runtime closes and its handle goes, for work that ended (`endSessionWork`). Never throws. */
+  private async closeRuntimeForWorkEnd(actorKey: string, why: string): Promise<void> {
+    const cached = this.runtimeCache.peek(actorKey);
+    if (!cached) {
+      return;
+    }
+    this.runtimeCache.clear(actorKey);
+    try {
+      await cached.runtime.close({ handle: cached.handle, reason: why });
+    } catch (error) {
+      logVerbose(`acp-manager: close after the work ended failed for ${cached.handle.sessionKey}: ${String(error)}`);
+    }
   }
 
   /** How many times the session's work was ended (`endSessionWork`): a turn compares it with the count it was queued under. */

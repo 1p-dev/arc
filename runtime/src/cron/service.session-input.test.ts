@@ -63,6 +63,20 @@ describe("cron session callbacks", () => {
     );
   });
 
+  // The callback's turn may drive a coding harness only on its maker's standing, and a last callback's job is gone
+  // from the store by the time its turn starts, so the stamp rides the callback (`agents/harness-permissions/scheduled.ts`).
+  it("carries the session that made the timer on the callback, and nothing for a timer with no stamp", async () => {
+    const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
+    const state = createState(deliver);
+    const stamped = { ...createJob(1), makerSessionKey: "agent:main:aa:project-chat" };
+
+    await executeJobCore(state, stamped);
+    await executeJobCore(state, createJob(1));
+    const data = deliver.mock.calls.map(([request]) => request.data);
+    expect(data[0]).toMatchObject({ timerId: "timer-1", makerSessionKey: "agent:main:aa:project-chat" });
+    expect(data[1]).not.toHaveProperty("makerSessionKey");
+  });
+
   it("uses a stable occurrence key until the durable run count advances", async () => {
     const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
     const state = createState(deliver);

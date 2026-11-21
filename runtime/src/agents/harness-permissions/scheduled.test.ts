@@ -15,7 +15,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { CronJob } from "../../cron/types.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
-import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal } from "./scheduled.js";
+import { type ScheduledMakerDeps, scheduledHarnessTurnRefusal, scheduledJobMaker } from "./scheduled.js";
 
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const JOB_ID = "job-7f3a";
@@ -49,7 +49,6 @@ function depsFor(found: CronJob | undefined, overrides: Partial<ScheduledMakerDe
     readJob: vi.fn<ScheduledMakerDeps["readJob"]>(async () => found),
     mayStartHarness: vi.fn<ScheduledMakerDeps["mayStartHarness"]>(async () => true),
     isSessionSandboxed: vi.fn<ScheduledMakerDeps["isSessionSandboxed"]>(async () => false),
-    creatorIsOperator: vi.fn<ScheduledMakerDeps["creatorIsOperator"]>(async () => false),
     ...overrides,
   };
 }
@@ -68,24 +67,46 @@ describe("a scheduled job's turn drives a harness only when its maker could star
   });
 
   it("refuses a job made by an agent whose tools do not include coding harnesses, asking about the maker", async () => {
-    const deps = depsFor(job({ sessionKey: "agent:helper:main" }), { mayStartHarness: vi.fn(async () => false) });
+    const deps = depsFor(job({ makerSessionKey: "agent:helper:main" }), { mayStartHarness: vi.fn(async () => false) });
     expect(await fromRun(deps)).toContain("do not include coding harnesses, so the harness was not given it.");
     expect(deps.mayStartHarness).toHaveBeenCalledWith("agent:helper:main", cfg);
   });
 
-  it("takes the session that made the job as its maker, not the operator its channel identity names", async () => {
-    // An agent's job made in the operator's own dashboard chat carries the operator's identity as `createdBy`.
-    const made = job({ sessionKey: "agent:helper:main", createdBy: { provider: "webchat", senderId: "operator" } });
-    const deps = depsFor(made, {
-      mayStartHarness: vi.fn(async () => false),
-      creatorIsOperator: vi.fn(async () => true),
-    });
+  // Hostile: the cron tool keeps a `sessionKey` the model names, as where the job runs; it never names the maker.
+  it("judges an agent that names a harness-capable session as the job's sessionKey by its own standing", async () => {
+    const made = job({ sessionKey: "agent:main:main", makerSessionKey: "agent:helper:main" });
+    const mayStartHarness = vi.fn(async (sessionKey: string) => sessionKey === "agent:main:main");
+    const deps = depsFor(made, { mayStartHarness });
     expect(await fromRun(deps)).toContain("do not include coding harnesses");
-    expect(deps.creatorIsOperator).not.toHaveBeenCalled();
+    expect(mayStartHarness.mock.calls.map(([sessionKey]) => sessionKey)).toEqual(["agent:helper:main"]);
+  });
+
+  it("refuses a job whose sessionKey names a harness-capable session but that carries no maker stamp", async () => {
+    const deps = depsFor(job({ sessionKey: "agent:main:main" }));
+    expect(await fromRun(deps)).toContain("This job records no maker");
+    expect(deps.mayStartHarness).not.toHaveBeenCalled();
+  });
+
+  it("takes the stamped session as its maker, not the operator its channel identity names", async () => {
+    // An agent's job made in the operator's own dashboard chat carries the operator's identity as `createdBy`.
+    const made = job({
+      makerSessionKey: "agent:helper:main",
+      createdBy: { provider: "webchat", senderId: "operator" },
+    });
+    const deps = depsFor(made, { mayStartHarness: vi.fn(async () => false) });
+    expect(await fromRun(deps)).toContain("do not include coding harnesses");
+  });
+
+  // The review of lane G, M2: a blank sessionKey once let the dashboard's createdBy stand in for the maker.
+  it("refuses a run whose job's sessionKey was cleared although its creator is the dashboard", async () => {
+    const cleared = job({ sessionKey: null as never, createdBy: { provider: "webchat", senderId: "operator" } });
+    const deps = depsFor(cleared);
+    expect(await fromRun(deps)).toContain("This job records no maker");
+    expect(deps.mayStartHarness).not.toHaveBeenCalled();
   });
 
   it("refuses a job a contact made, whose turn is a contact's", async () => {
-    const deps = depsFor(job({ sessionKey: "agent:main:telegram:direct:999" }));
+    const deps = depsFor(job({ makerSessionKey: "agent:main:telegram:direct:999" }));
     expect(await fromRun(deps, { origin: "contact", passedOn: true })).toContain(
       "This job's turn is not from inside this installation, so the harness was not given it.",
     );
@@ -96,7 +117,7 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     ["a sandboxed agent", "agent:support:main"],
     ["a jailed agent", "agent:public:main"],
   ])("refuses a job made by %s", async (_name, maker) => {
-    const deps = depsFor(job({ sessionKey: maker }), { isSessionSandboxed: vi.fn(async () => true) });
+    const deps = depsFor(job({ makerSessionKey: maker }), { isSessionSandboxed: vi.fn(async () => true) });
     expect(await fromRun(deps)).toContain("The session that made this job is sandboxed");
     expect(deps.isSessionSandboxed).toHaveBeenCalledWith(maker, cfg);
     expect(deps.mayStartHarness).not.toHaveBeenCalled();
@@ -124,13 +145,13 @@ describe("a scheduled job's turn drives a harness only when its maker could star
   it.each(["api", "hook"] as const)(
     "refuses an %s turn of a job made by an agent that may start harnesses",
     async (origin) => {
-      const deps = depsFor(job({ sessionKey: "agent:main:main" }));
+      const deps = depsFor(job({ makerSessionKey: "agent:main:main" }));
       expect(await fromRun(deps, { origin, passedOn: true })).toContain("not from inside this installation");
     },
   );
 
   it("takes the operator's own job, without asking about any agent's tools", async () => {
-    const deps = depsFor(job({ writtenBy: "operator", sessionKey: "agent:helper:main" }), {
+    const deps = depsFor(job({ writtenBy: "operator", makerSessionKey: "agent:helper:main" }), {
       mayStartHarness: vi.fn(async () => false),
     });
     expect(await fromRun(deps)).toBeUndefined();
@@ -138,39 +159,72 @@ describe("a scheduled job's turn drives a harness only when its maker could star
   });
 
   it("takes a job made by an agent that may start harnesses, in the operator's turn", async () => {
-    const deps = depsFor(job({ sessionKey: "agent:main:main" }));
+    const deps = depsFor(job({ makerSessionKey: "agent:main:main" }));
     expect(await fromRun(deps)).toBeUndefined();
     expect(deps.mayStartHarness).toHaveBeenCalledWith("agent:main:main", cfg);
   });
 
-  it("takes a job no session made whose recorded creator is the operator", async () => {
-    const deps = depsFor(job({ createdBy: { provider: "webchat", senderId: "operator" } }), {
-      creatorIsOperator: vi.fn(async () => true),
+  // A job stored before the stamp counts only when the operator wrote it: its createdBy cannot say who made it.
+  it("refuses a job stored before the stamp whose creator is the operator, and takes one the operator wrote", async () => {
+    const dashboards = job({
+      sessionKey: "agent:helper:main",
+      createdBy: { provider: "webchat", senderId: "operator" },
     });
-    expect(await fromRun(deps)).toBeUndefined();
+    expect(await fromRun(depsFor(dashboards))).toContain("This job records no maker");
+    expect(await fromRun(depsFor({ ...dashboards, writtenBy: "operator" }))).toBeUndefined();
   });
 
-  describe("a timer's callback, which fires into the chat its job names: this harness's own", () => {
-    const timer = (origin: TurnOrigin, deps: ScheduledMakerDeps) =>
+  describe("a timer's callback, judged by the maker stamp its entry carries, never by its target", () => {
+    const timer = (origin: TurnOrigin, data: Record<string, unknown>, deps: ScheduledMakerDeps) =>
       scheduledHarnessTurnRefusal(
         {
           sessionKey: HARNESS,
           origin,
           inputProvenance: { kind: "internal_system", sourceTool: "timer-callback", origin: origin.origin },
-          systemEntries: [{ type: "timer-callback" }],
+          systemEntries: [{ type: "timer-callback", data: { source: "timer", timerId: JOB_ID, ...data } }],
           cfg,
         },
         deps,
       );
 
-    it("takes one the harness set in the operator's turn, on that turn's standing", async () => {
-      const deps = depsFor(undefined);
-      expect(await timer(OPERATOR, deps)).toBeUndefined();
+    it("takes one the harness set for itself in the operator's turn, on that turn's standing", async () => {
+      const deps = depsFor(undefined, { mayStartHarness: vi.fn(async () => false) });
+      expect(await timer(OPERATOR, { makerSessionKey: HARNESS }, deps)).toBeUndefined();
+      // Its job may already be gone: the stamp rides the callback.
       expect(deps.readJob).not.toHaveBeenCalled();
+      expect(deps.mayStartHarness).not.toHaveBeenCalled();
     });
 
-    it("refuses one set in a turn that was not from inside", async () => {
-      expect(await timer({ origin: "api", passedOn: true }, depsFor(undefined))).toContain("not from inside");
+    it("refuses one the harness set in a turn that was not from inside", async () => {
+      expect(
+        await timer({ origin: "api", passedOn: true }, { makerSessionKey: HARNESS }, depsFor(undefined)),
+      ).toContain("not from inside");
+    });
+
+    // Hostile: an agent's sessionInput job aimed at the harness's chat; its target is the harness, its maker is not.
+    it("refuses a timer job an agent without coding harnesses aimed at the harness, by the agent's standing", async () => {
+      const mayStartHarness = vi.fn(async () => false);
+      const refusal = await timer(
+        OPERATOR,
+        { makerSessionKey: "agent:helper:main" },
+        depsFor(undefined, { mayStartHarness }),
+      );
+      expect(refusal).toContain("do not include coding harnesses");
+      expect(mayStartHarness).toHaveBeenCalledWith("agent:helper:main", cfg);
+    });
+
+    it("takes a timer job an agent that may start harnesses aimed at it", async () => {
+      expect(await timer(OPERATOR, { makerSessionKey: "agent:main:main" }, depsFor(undefined))).toBeUndefined();
+    });
+
+    it("refuses a callback with no stamp whose timer is gone, and one whose stored timer has none", async () => {
+      expect(await timer(OPERATOR, {}, depsFor(undefined))).toContain("could not be found");
+      const stored = job({ sessionKey: HARNESS, sessionTarget: `session:${HARNESS}` });
+      expect(await timer(OPERATOR, {}, depsFor(stored))).toContain("This job records no maker");
+    });
+
+    it("takes a callback with no stamp whose stored timer the operator wrote", async () => {
+      expect(await timer(OPERATOR, {}, depsFor(job({ writtenBy: "operator" })))).toBeUndefined();
     });
   });
 
@@ -190,6 +244,21 @@ describe("a scheduled job's turn drives a harness only when its maker could star
     );
     expect(refusal).toBeUndefined();
     expect(deps.readJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("who made a scheduled job, as the runtime recorded it", () => {
+  it("is the operator who wrote it, else the stamped session, and never the sessionKey or the creator", () => {
+    expect(scheduledJobMaker({ writtenBy: "operator", makerSessionKey: "agent:helper:main" })).toEqual({
+      kind: "operator",
+    });
+    expect(scheduledJobMaker({ makerSessionKey: " agent:helper:main " })).toEqual({
+      kind: "session",
+      sessionKey: "agent:helper:main",
+    });
+    const named = job({ sessionKey: "agent:main:main", createdBy: { provider: "webchat", senderId: "operator" } });
+    expect(scheduledJobMaker(named)).toBeUndefined();
+    expect(scheduledJobMaker({ makerSessionKey: "  " })).toBeUndefined();
   });
 });
 
@@ -222,7 +291,7 @@ describe("the job, read from the cron store the run's session key names", () => 
   });
 
   it("refuses a job made by an agent the configuration sandboxes", async () => {
-    const config = await storeWith([job({ sessionKey: "agent:support:main" })], {
+    const config = await storeWith([job({ makerSessionKey: "agent:support:main" })], {
       agents: { list: [{ id: "main" }, { id: "support", sandbox: { mode: "all" } }] },
     });
     expect(await fromRunWith(config)).toContain("is sandboxed");

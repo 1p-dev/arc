@@ -1408,6 +1408,9 @@ export async function executeJobCore(
       data: {
         source: "timer",
         timerId: job.id,
+        // The session that made it, by the runtime's stamp: the callback's turn may drive a coding harness only on
+        // its maker's standing, and the job may be gone by then (`agents/harness-permissions/scheduled.ts`).
+        ...(job.makerSessionKey ? { makerSessionKey: job.makerSessionKey } : {}),
         uiMessage: job.payload.uiMessage,
         occurrence,
         repeatCount: job.payload.maxRuns,

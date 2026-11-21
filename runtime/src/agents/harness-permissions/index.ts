@@ -22,11 +22,16 @@
  * - `drive.ts`: who may give one work: nobody outside, at delivery; a
  *   teammate's message meets a start's guards.
  * - `scheduled.ts`: a scheduled job's turn gives one work only when the job's
- *   maker could start it.
+ *   maker could start it, and who that maker is (`scheduledJobMaker`).
  * - `settings.ts`: what an agent may not widen of what the operator set (the
- *   machine, `computer` reach, read-only, a server that needs a secret).
- * - `computer.ts`: whether a session runs on its paired computer, and with
- *   which reach.
+ *   machine, `computer` reach, read-only, a server that needs a secret), and
+ *   which change ends an agent's open sessions (`harnessChangeTightens`).
+ * - `computer.ts`: whether a session runs on its paired computer, with which
+ *   reach, and what else holds a `folder` session to its folder
+ *   (`harnessFolderReachSettings`).
+ * - `arc-mcp.ts`: where Arc's own MCP may reach a session (only over ACP on a
+ *   computer, Pi only on Arc's settings home) and where its credential may go
+ *   (this machine's loopback route only), and whether a session has it now.
  * - `approvals.ts`: how the harness's own approval prompts are answered.
  * - `tools.ts`: the tools its session MCP never serves, and as whom it serves
  *   the rest.
@@ -47,7 +52,8 @@
  * - `agents/agent-harness/open-chat.ts`: `harnessChatOpenRefusal`.
  * - `agents/agent-harness/creation.ts`, `agents/agent-harness/creation-deps.ts`,
  *   `agents/agent-harness/update.ts`, `agents/agent-harness/rpc.ts`:
- *   `harnessCreatorRefusal`, `harnessSettingRefusal`, `mcpServerNeedsSecret`.
+ *   `harnessCreatorRefusal`, `harnessSettingRefusal`, `mcpServerNeedsSecret`,
+ *   and for a change `harnessChangeTightens`.
  * - `commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`: the switches,
  *   the allowed list, `harnessTurnOutsideRefusal` and
  *   `scheduledHarnessTurnRefusal`, where a harness's prompt is delivered.
@@ -59,7 +65,13 @@
  * - `acp/harness-client/computer-session.ts`: `checkHarnessComputer`.
  * - `mcp-server/tools/session-agent-tools.ts`: `harnessSessionHasPolicy`,
  *   `harnessToolDoorLimits`, `harnessToolServed`.
- * - `acp/harness-client/delivery.ts`: `harnessReachModeApplies`.
+ * - `acp/harness-client/delivery.ts`: `harnessReachModeApplies`,
+ *   `harnessFolderReachSettings`.
+ * - `acp/harness-client/arc-mcp.ts`, `acp/harness-client/session-facts.ts`:
+ *   `harnessArcMcpReaches`, `isLoopbackMcpUrl`, for what a session's Arc MCP
+ *   is and where its credential goes.
+ * - `acp/harness-client/runtime.ts`, `agents/agent-harness/hand-over.ts`:
+ *   `harnessSessionHasArcMcp`, for what a session is told of Arc's tools.
  * - `mcp-server/harness-session/standing.ts`: the switches and the harness
  *   an agent runs on, at every use of a session's credential.
  * - `mcp-server/tools/session-mcp-servers.ts`, `agents/harness-mcp-own.ts`,
@@ -79,8 +91,10 @@
  */
 
 export { decideHarnessPermission, type PermissionDecision, type PermissionOptionView } from "./approvals.js";
+export { harnessArcMcpReaches, harnessSessionHasArcMcp, isLoopbackMcpUrl } from "./arc-mcp.js";
 export {
   checkHarnessComputer,
+  harnessFolderReachSettings,
   harnessReachModeApplies,
   type HarnessComputerFacts,
   type HarnessComputerPlan,
@@ -108,9 +122,20 @@ export {
   resolveAcpDispatchPolicyMessage,
   resolveAcpDispatchPolicyState,
 } from "./policy.js";
-export { type ScheduledHarnessTurn, scheduledHarnessTurnRefusal, type ScheduledMakerDeps } from "./scheduled.js";
+export {
+  type ScheduledHarnessTurn,
+  scheduledHarnessTurnRefusal,
+  type ScheduledJobMaker,
+  scheduledJobMaker,
+  type ScheduledMakerDeps,
+} from "./scheduled.js";
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
-export { type HarnessPermissionRefusal, type HarnessSettingChange, harnessSettingRefusal } from "./settings.js";
+export {
+  harnessChangeTightens,
+  type HarnessPermissionRefusal,
+  type HarnessSettingChange,
+  harnessSettingRefusal,
+} from "./settings.js";
 export {
   harnessChatOpenRefusal,
   type HarnessCreator,

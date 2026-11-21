@@ -48,7 +48,11 @@ const harness = {
   internal: { apiKeyCaller: { keyId: "ak_1", scopes: ["mcp.owner"], allowedMethods: new Set(["cron.add"]) } },
 };
 
-const context = { cron: { add: addMock, update: updateMock }, logGateway: { info: vi.fn() } } as never;
+// `cron.update` reads the job an edit reshapes, to check the job it makes (`cron/maker-stamp.ts`); none here.
+const context = {
+  cron: { add: addMock, update: updateMock, list: vi.fn(async () => []) },
+  logGateway: { info: vi.fn() },
+} as never;
 
 function addParams(overrides: Record<string, unknown> = {}) {
   return {

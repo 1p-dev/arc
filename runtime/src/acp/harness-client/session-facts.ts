@@ -9,6 +9,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { isLoopbackMcpUrl } from "../../agents/harness-permissions/index.js";
 import { harnessEndpointSpawn } from "../../agents/harnesses/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
@@ -20,7 +21,6 @@ import {
 } from "../../seat-keys/harness-session-registry.js";
 import { readHarnessKeyFileEnvironment } from "../../vault/harness-key-file-registry.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
-import { isLoopbackMcpUrl } from "./arc-mcp.js";
 import type { HarnessSessionFacts } from "./delivery.js";
 
 /**

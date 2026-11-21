@@ -338,4 +338,11 @@ export type CronJobPatch = Partial<Omit<CronJob, "id" | "createdAtMs" | "state" 
   payload?: CronPayloadPatch;
   delivery?: CronDeliveryPatch;
   state?: Partial<CronJobState>;
+  /**
+   * The origin a payload that changes kind takes, stated by the gateway for
+   * the operator's own edit and never on the wire (the patch schema has no
+   * such field). Left out, a job that changes kind carries no origin: the
+   * origin of the turn that set the old kind does not vouch for the new one.
+   */
+  kindChangeOrigin?: MessageOrigin;
 };

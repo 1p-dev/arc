@@ -659,6 +659,10 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
     // missing, `cron.add` accepted `createdBy`, `normalizeCronJobCreate`
     // trimmed it, and the store then wrote `"createdBy": null` (0.3.205 N2).
     ...(input.createdBy ? { createdBy: input.createdBy } : {}),
+    // The session that made it: the runtime's stamp, which `cron.add` takes only from its own backend (`cron/maker-stamp.ts`).
+    ...(typeof input.makerSessionKey === "string" && input.makerSessionKey.trim()
+      ? { makerSessionKey: input.makerSessionKey.trim() }
+      : {}),
     // Who wrote its words: the gateway's stamp from the caller, never params (`cron/written-by.ts`).
     ...(input.writtenBy === CRON_JOB_WRITTEN_BY_OPERATOR ? { writtenBy: CRON_JOB_WRITTEN_BY_OPERATOR } : {}),
     name: normalizeRequiredName(input.name),
@@ -719,6 +723,15 @@ export function applyJobPatch(
       delete job.writtenBy;
     }
   }
+  // The gateway states it on an edit that reshapes the job (`cron/maker-stamp.ts`): set, or present and empty to clear.
+  if ("makerSessionKey" in patch) {
+    const maker = typeof patch.makerSessionKey === "string" ? patch.makerSessionKey.trim() : "";
+    if (maker) {
+      job.makerSessionKey = maker;
+    } else {
+      delete job.makerSessionKey;
+    }
+  }
   if ("name" in patch) {
     job.name = normalizeRequiredName(patch.name);
   }
@@ -763,7 +776,7 @@ export function applyJobPatch(
     job.wakeMode = patch.wakeMode;
   }
   if (patch.payload) {
-    job.payload = mergeCronPayload(job.payload, patch.payload);
+    job.payload = mergeCronPayload(job.payload, patch.payload, patch.kindChangeOrigin);
   }
   if (!patch.delivery && patch.payload?.kind === "agentTurn") {
     // Back-compat: legacy clients still update delivery via payload fields.
@@ -803,11 +816,16 @@ export function applyJobPatch(
   assertFailureDestinationSupport(job);
 }
 
-function mergeCronPayload(existing: CronPayload, patch: CronPayloadPatch): CronPayload {
+function mergeCronPayload(
+  existing: CronPayload,
+  patch: CronPayloadPatch,
+  kindChangeOrigin: CronJobPatch["kindChangeOrigin"],
+): CronPayload {
   if (patch.kind !== existing.kind) {
-    // A job that changes kind keeps the origin of the turn that set it.
+    // A job that changes kind does not keep the origin of the turn that set the old kind: that turn never asked for
+    // this one (the review of lane G, H1). It takes the one the gateway states for the operator's own edit, or none.
     const built = buildPayloadFromPatch(patch);
-    return existing.origin ? { ...built, origin: existing.origin } : built;
+    return kindChangeOrigin ? { ...built, origin: kindChangeOrigin } : built;
   }
 
   if (patch.kind === "systemEvent") {
