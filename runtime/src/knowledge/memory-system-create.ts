@@ -31,11 +31,13 @@ import {
   setProjectMemoryAccess,
   type MemoryLinkPolicy,
 } from "../memory-space-registry/attach.js";
+import { MemorySpaceRefusal } from "../memory-space-registry/refusal.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { resolveCreationProjectIds } from "../projects/store.js";
 import { getProject, getSessionProjectId } from "../projects/store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { ensureMemorySystemsWorkspace, getAgentWorkspacePathSync } from "../workspaces/manager.js";
+import { MEMORY_SPACE_FILE_UNSAFE, writeSpaceFile, type SpaceFilePath } from "./memory-space-contract-write.js";
 import { reservedSlugRefusal } from "./memory-space-reserved-slug.js";
 import {
   NEW_ENGRAM_SPACE_WRITE_MARKER,
@@ -59,7 +61,7 @@ import {
   purposeFromReadme,
   memorySystemInboxPath,
   readSettingsForSleep,
-  writeSettings,
+  createSettings,
   applySettingsToRow,
   DEFAULT_SETTINGS,
   MEMORY_SYSTEM_SLUG_RE,
@@ -102,6 +104,14 @@ function withTitleHeading(readme: string, title: string): string {
     body = `# ${title}\n\n${body}`;
   }
   return fm + body;
+}
+
+/** WRITE.md with the cleanup marker put first; null when it has it already, or has none (the create makes one). */
+function withCleanupMarker(current: string | null): string | null {
+  if (current === null || writeContractRequiresEngramCleanup(current)) {
+    return null;
+  }
+  return `${NEW_ENGRAM_SPACE_WRITE_MARKER}\n\n${current}`;
 }
 
 export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?: string) {
@@ -607,18 +617,19 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           space_kind: isAgentPrimary ? "agent" : "shared",
           owner_agent_id: isAgentPrimary ? primaryOwnerAgentId : null,
         };
-        // Contract files — never overwrite existing
+        // Contract files — never overwrite existing. Each is made through no
+        // link (`memory-space-contract-write.ts`): the Space is agent-writable,
+        // so any name in it may be a link out of it, or be swapped for one
+        // after a look, and a create that checked a path and then wrote by it
+        // would have written through a link at a starter file to 1p.json.
         const wrote: string[] = [];
         const skipped: string[] = [];
 
-        async function writeIfMissing(rel: string, body: string) {
-          const full = path.join(systemRoot, rel);
-          try {
-            await fs.access(full);
-            skipped.push(rel);
-          } catch {
-            await fs.writeFile(full, body, "utf-8");
-            wrote.push(rel);
+        function createIfMissing(file: SpaceFilePath, body: string) {
+          if (writeSpaceFile({ root: systemRoot, file, create: body })) {
+            wrote.push(file);
+          } else {
+            skipped.push(file);
           }
         }
 
@@ -650,33 +661,29 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
           // Do not overwrite settings or contracts when adopting a partial
           // on-disk space. A healthy registered refresh performs no filesystem
           // writes at all.
-          try {
-            await fs.access(path.join(systemRoot, "system", "settings.json"));
-          } catch {
-            writeSettings(systemRoot, settings);
+          if (createSettings(systemRoot, settings)) {
             wrote.push("system/settings.json");
           }
+          // A registered Space missing READ.md has its WRITE.md marked for
+          // Engram's cleanup pass, read and replaced through no link: a WRITE.md
+          // linked to 1p.json had the config written back over itself with the
+          // marker in front.
           const readWasMissing = existingRow && !existsSync(path.join(systemRoot, "READ.md"));
-          const writePath = path.join(systemRoot, "WRITE.md");
-          if (readWasMissing && existsSync(writePath)) {
-            const existingWrite = await fs.readFile(writePath, "utf8");
-            if (!writeContractRequiresEngramCleanup(existingWrite)) {
-              await fs.writeFile(writePath, `${NEW_ENGRAM_SPACE_WRITE_MARKER}\n\n${existingWrite}`, "utf8");
-              wrote.push("WRITE.md (cleanup marker)");
-            }
+          if (readWasMissing && writeSpaceFile({ root: systemRoot, file: "WRITE.md", change: withCleanupMarker })) {
+            wrote.push("WRITE.md (cleanup marker)");
           }
-          await writeIfMissing("README.md", readme.endsWith("\n") ? readme : readme + "\n");
-          await writeIfMissing("SUMMARY.md", summaryMd);
-          await writeIfMissing("RECALL.md", newMemorySpaceRecallIndex());
-          await writeIfMissing("READ.md", readMd);
-          await writeIfMissing("WRITE.md", writeMd);
+          createIfMissing("README.md", readme.endsWith("\n") ? readme : readme + "\n");
+          createIfMissing("SUMMARY.md", summaryMd);
+          createIfMissing("RECALL.md", newMemorySpaceRecallIndex());
+          createIfMissing("READ.md", readMd);
+          createIfMissing("WRITE.md", writeMd);
           const hasExistingAccessContract =
             existsSync(path.join(systemRoot, "system", "access.json")) ||
             existsSync(path.join(systemRoot, "access.json"));
           if (hasExistingAccessContract) {
             skipped.push("access.json");
           } else {
-            await writeIfMissing(path.join("system", "access.json"), JSON.stringify(access, null, 2) + "\n");
+            createIfMissing("system/access.json", JSON.stringify(access, null, 2) + "\n");
           }
 
           // Seed content -- create-time only, into the ordinary intake zone.
@@ -689,7 +696,6 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
             if (params.seed_files.length > 10) {
               return err("too_many_seed_files", "seed_files is capped at 10 entries.");
             }
-            await fs.mkdir(path.join(systemRoot, "memory", "inbox"), { recursive: true });
             for (const [index, entry] of (params.seed_files as unknown[]).entries()) {
               const name = typeof (entry as any)?.name === "string" ? (entry as any).name.trim() : "";
               const content = typeof (entry as any)?.content === "string" ? (entry as any).content : "";
@@ -707,10 +713,8 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
                 return err("invalid_seed_file", `seed_files[${index}].content exceeds the 64KB seed limit.`);
               }
               const fileName = /\.[A-Za-z0-9]+$/.test(name) ? name : `${name}.md`;
-              await writeIfMissing(
-                path.join("memory", "inbox", fileName),
-                content.endsWith("\n") ? content : content + "\n",
-              );
+              // The writer makes memory/inbox/ when it is missing, through no link.
+              createIfMissing(`memory/inbox/${fileName}`, content.endsWith("\n") ? content : content + "\n");
             }
           }
         } else if (Array.isArray(params.seed_files) && params.seed_files.length > 0) {
@@ -881,6 +885,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
             offProjectNote,
         });
       } catch (e: any) {
+        // A link at a name the create would write through comes back with its own code and the file.
+        if (e instanceof MemorySpaceRefusal && e.code === MEMORY_SPACE_FILE_UNSAFE) {
+          return err("memory_space_file_unsafe", e.message);
+        }
         return err("create_failed", e?.message ?? String(e));
       }
     },

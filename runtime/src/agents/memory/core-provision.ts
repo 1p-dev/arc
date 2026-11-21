@@ -16,11 +16,12 @@
  * a later migration — only fresh provisioning uses the in-agent placement.
  */
 
-import * as fs from "fs/promises";
 import * as path from "path";
 import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
 import { emitMemorySystemsUpdated } from "../../infra/domain-events/publishers.js";
+import { spaceWriteSkip } from "../../knowledge/memory-space-contract-folder.js";
+import { writeSpaceFile, type SpaceFilePath } from "../../knowledge/memory-space-contract-write.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../../knowledge/memory-system-primary.js";
 import {
   ensureNewMemorySpaceDirectories,
@@ -34,7 +35,7 @@ import {
   getMemorySystem,
   purposeFromReadme,
   registerMemorySystem,
-  writeSettings,
+  createSettings,
   applySettingsToRow,
   DEFAULT_SETTINGS,
   type AccessJson,
@@ -92,21 +93,12 @@ function memWorkspacePath(slug: string): string {
   return path.join(resolvePlayerOneWorkspacesDir(), slug);
 }
 
-async function pathExists(p: string): Promise<boolean> {
-  try {
-    await fs.access(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
+/** Logged once per boot for each core Space provisioning skipped: a refused name, or a fault. */
+export const CORE_MEMORY_PROVISION_SKIPPED_EVENT = "core-memory-provision-skipped";
 
-async function writeIfMissing(p: string, body: string): Promise<boolean> {
-  if (await pathExists(p)) {
-    return false;
-  }
-  await fs.writeFile(p, body, "utf-8");
-  return true;
+/** `file` in the Space at `systemRoot` made with `body` when it has none, through no link; true when it was made. */
+function createIfMissing(systemRoot: string, file: SpaceFilePath, body: string): boolean {
+  return writeSpaceFile({ root: systemRoot, file, create: body });
 }
 
 async function fixupNamedWorkspace(spec: CoreMemorySpec, log: Logger): Promise<void> {
@@ -190,30 +182,25 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
     })();
   const workspace = agentWs; // already-registered container
   const systemRoot = path.join(agentWs, "memory"); // the memory system root
-  const systemDir = path.join(systemRoot, "system");
-  await ensureNewMemorySpaceDirectories(systemRoot);
-
-  // Contract files — never overwrite existing.
-  const wrote: string[] = [];
   const purpose = purposeFromReadme(spec.readme);
   if (!purpose) {
     throw new Error(`core_memory_readme_purpose_missing:${spec.slug}`);
   }
-  if (await writeIfMissing(path.join(systemRoot, "README.md"), spec.readme)) {
-    wrote.push("README.md");
-  }
-  if (await writeIfMissing(path.join(systemRoot, "SUMMARY.md"), newMemorySpaceSummary(purpose))) {
-    wrote.push("SUMMARY.md");
-  }
-  if (await writeIfMissing(path.join(systemRoot, "RECALL.md"), newMemorySpaceRecallIndex())) {
-    wrote.push("RECALL.md");
-  }
-  if (await writeIfMissing(path.join(systemRoot, "READ.md"), newMemorySpaceReadContract(purpose))) {
-    wrote.push("READ.md");
-  }
-  if (await writeIfMissing(path.join(systemRoot, "WRITE.md"), newMemorySpaceWriteContract())) {
-    wrote.push("WRITE.md");
-  }
+  // The folder is in the agent's own workspace, where its shell runs, so any
+  // name in it may be a link out of it: the folders and every starter file
+  // are made through no link (`memory-space-contract-write.ts`), and a link
+  // refuses the Space, which `provisionCoreAgentMemory` skips.
+  await ensureNewMemorySpaceDirectories(systemRoot);
+
+  // Contract files — never overwrite existing.
+  const starters: Array<[SpaceFilePath, string]> = [
+    ["README.md", spec.readme],
+    ["SUMMARY.md", newMemorySpaceSummary(purpose)],
+    ["RECALL.md", newMemorySpaceRecallIndex()],
+    ["READ.md", newMemorySpaceReadContract(purpose)],
+    ["WRITE.md", newMemorySpaceWriteContract()],
+  ];
+  const wrote = starters.filter(([file, body]) => createIfMissing(systemRoot, file, body)).map(([file]) => file);
 
   // access.json — owner-only by default. Operator can grant other agents
   // read or search-default later via the Memories UI.
@@ -225,8 +212,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
       [spec.ownerAgent]: { r: true, w: true, s: true },
     },
   };
-  const accessPath = path.join(systemDir, "access.json");
-  if (await writeIfMissing(accessPath, JSON.stringify(access, null, 2) + "\n")) {
+  if (createIfMissing(systemRoot, "system/access.json", JSON.stringify(access, null, 2) + "\n")) {
     wrote.push("system/access.json");
   }
 
@@ -238,9 +224,7 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
     space_kind: "agent",
     owner_agent_id: spec.ownerAgent,
   };
-  const settingsPath = path.join(systemDir, "settings.json");
-  if (!(await pathExists(settingsPath))) {
-    writeSettings(systemRoot, settings);
+  if (createSettings(systemRoot, settings)) {
     wrote.push("system/settings.json");
   }
 
@@ -279,14 +263,17 @@ async function ensureSpec(spec: CoreMemorySpec, log: Logger): Promise<void> {
 /**
  * Provision default memory systems for the core team. Idempotent — safe to
  * call on every boot. Skips owners that already have a registered system
- * (canonical slug or legacy alternative).
+ * (canonical slug or legacy alternative). A Space that cannot be provisioned
+ * (a link at a name in it, or any other fault) is skipped, logged once, and
+ * the others are provisioned, so one hostile Space never stops the boot; the
+ * next boot tries it again.
  */
 export async function provisionCoreAgentMemory(log: Logger): Promise<void> {
   for (const spec of CORE_SPECS) {
     try {
       await ensureSpec(spec, log);
     } catch (err) {
-      log.warn(`[memory-systems] core-memory: failed to provision '${spec.slug}': ${String(err)}`);
+      log.warn(`evt=${CORE_MEMORY_PROVISION_SKIPPED_EVENT} slug=${spec.slug} ${spaceWriteSkip(err).fields}`);
     }
   }
 }

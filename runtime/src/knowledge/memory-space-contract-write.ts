@@ -1,22 +1,26 @@
 /**
  * Writing one of a Memory Space's own files from the gateway: the README's
  * title (`setMemorySystemTitle`) and `system/access.json` (`updateAccessJson`),
- * each with the line it adds to `system/changelog.md`, and
- * `system/settings.json` (`writeSettings`) and the root RECALL.md and READ.md
- * the boot backfill adds (`backfillMemoryRecallContracts`), which add none. A
- * Space is agent-writable, so an agent's shell can put a link at any of these
- * names, or swap one in between a check and the write. The adversarial review
- * of 2026-11-20 found the rename wrote README.md by path after checking it,
- * and `system/` and its changelog by path with no check: a link at
- * `system/changelog.md` to the state dir's 1p.json would have appended to the
- * live config, which crash-loops the runtime. The settings write and the
- * backfill checked a path and wrote by it the same way: a link at
- * `system/settings.json`, or at READ.md swapped in after its check, would have
- * written over 1p.json.
+ * each with the line it adds to `system/changelog.md`; `system/settings.json`
+ * (`writeSettings`, `createSettings`) and the root RECALL.md and READ.md the
+ * boot backfill adds (`backfillMemoryRecallContracts`), which add none; and a
+ * new or repaired Space's starter files and the notes handed to it in
+ * `memory/inbox/` (`memory_system_create`, and the core agents' Spaces made at
+ * boot, `agents/memory/core-provision.ts`). A Space is agent-writable, so an
+ * agent's shell can put a link at any of these names, or swap one in between
+ * a check and the write. The adversarial review of 2026-11-20 found the rename
+ * wrote README.md by path after checking it, and `system/` and its changelog
+ * by path with no check: a link at `system/changelog.md` to the state dir's
+ * 1p.json would have appended to the live config, which crash-loops the
+ * runtime. The settings write, the backfill, the create tool and the boot's
+ * core Spaces checked a path and wrote by it the same way: a link at
+ * `system/settings.json`, at a WRITE.md the create tool marks for cleanup, or
+ * at a starter file swapped in after its check, would have written over
+ * 1p.json.
  *
- * So nothing here follows a link. With the descriptor walk (Linux with /proc,
- * where the runtime runs) the root is opened from its parent without following
- * it, `system/` from the root's descriptor the same way, and every file is
+ * So nothing here follows a link. The folders the write goes through are
+ * opened without following one (`memory-space-contract-folder.ts`), and with
+ * the descriptor walk (Linux with /proc, where the runtime runs) every file is
  * read, made, replaced or appended to through `/proc/self/fd/<fd>/<name>` with
  * O_NOFOLLOW, so a swap of a name after its open redirects nothing. A file is
  * replaced by a new one renamed over its name, which replaces a link swapped
@@ -24,13 +28,13 @@
  * the name fails rather than follows. A file read or appended to is refused
  * when another name shares its inode: a hard link reaches a file outside the
  * root through a name inside it. Without the walk (macOS, Windows, a Linux
- * without /proc) each folder is checked by `lstat` and the act uses its real
- * path, which narrows the window to the gap between two calls.
+ * without /proc) the act uses each folder's checked real path, which narrows
+ * the window to the gap between two calls.
  *
  * Every name is opened before anything is written, so a link at any of them
  * refuses the whole write with `memory_space_file_unsafe`, the file and the
- * step that clears it. One walk, kept in one file so its steps and the order
- * they run in read together.
+ * step that clears it. The file's steps and the order they run in are kept in
+ * this one file so they read together.
  */
 
 import { randomUUID } from "node:crypto";
@@ -39,28 +43,25 @@ import {
   constants,
   fstatSync,
   lstatSync,
-  mkdirSync,
   openSync,
   renameSync,
   unlinkSync,
   writeSync,
   type Stats,
 } from "node:fs";
-import { join } from "node:path";
-import { MemorySpaceRefusal } from "../memory-space-registry/refusal.js";
 import { MEMORY_SPACE_READ_MAX_BYTES, readOpenedSync } from "./memory-space-bounded-read.js";
-import { descriptorPath, descriptorWalkAvailable } from "./memory-space-descriptor-walk.js";
-import { DIRECTORY_OPEN_FLAGS, openDirectorySync, openFileSync } from "./memory-space-open-step.js";
-import { openSafeExistingSync } from "./memory-space-safe-open.js";
-import { resolveSafeExistingPath } from "./memory-space-safe-path.js";
+import {
+  MEMORY_SPACE_FILE_UNREADABLE,
+  REFUSED,
+  errorCode,
+  openSpaceFolder,
+  openSpaceRoot,
+  refusingAs,
+  type SpaceFolder as Folder,
+} from "./memory-space-contract-folder.js";
+import { openFileSync } from "./memory-space-open-step.js";
 
-/** A name in the Space this write would have gone through is a link, or not the plain file or folder it should be. */
-export const MEMORY_SPACE_FILE_UNSAFE = "memory_space_file_unsafe";
-/** A file this write reads could not be read: its OS error is the cause. */
-export const MEMORY_SPACE_FILE_UNREADABLE = "memory_space_file_unreadable";
-
-/** What the walk's helpers throw for a name they refuse, turned into the refusal for that name. */
-const REFUSED = "memory_space_contract_write_refused";
+export { MEMORY_SPACE_FILE_UNREADABLE, MEMORY_SPACE_FILE_UNSAFE } from "./memory-space-contract-folder.js";
 
 const NO_FOLLOW = constants.O_NOFOLLOW ?? 0;
 const NON_BLOCK = constants.O_NONBLOCK ?? 0;
@@ -72,18 +73,22 @@ const CREATE_FLAGS = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL |
 const SYSTEM = "system";
 const CHANGELOG = "changelog.md";
 const CHANGELOG_PATH = `${SYSTEM}/${CHANGELOG}`;
+/** The folder a note handed to a new Space is made in (`memory_system_create`'s `seed_files`). */
+const INBOX = "memory/inbox";
 
-/** The files this writes, by their path in the Space: the folder each is in and its name there. */
+/** The Space's own files this writes, by their path in the Space: the folder each is in ("" for the root) and its name. */
 const SPACE_FILES = {
-  "README.md": { inSystem: false, name: "README.md" },
-  "READ.md": { inSystem: false, name: "READ.md" },
-  "RECALL.md": { inSystem: false, name: "RECALL.md" },
-  "system/access.json": { inSystem: true, name: "access.json" },
-  "system/settings.json": { inSystem: true, name: "settings.json" },
+  "README.md": { folder: "", name: "README.md" },
+  "SUMMARY.md": { folder: "", name: "SUMMARY.md" },
+  "READ.md": { folder: "", name: "READ.md" },
+  "WRITE.md": { folder: "", name: "WRITE.md" },
+  "RECALL.md": { folder: "", name: "RECALL.md" },
+  "system/access.json": { folder: SYSTEM, name: "access.json" },
+  "system/settings.json": { folder: SYSTEM, name: "settings.json" },
 } as const;
 
-/** A folder of the Space this write holds: through its descriptor, or by its checked real path. */
-type Folder = { at(name: string): string; real?: string; close(): void };
+/** A file this writes, by its path in the Space: one of its own, or a note in its inbox. */
+export type SpaceFilePath = keyof typeof SPACE_FILES | `${typeof INBOX}/${string}`;
 
 /** What is written to the file. */
 type SpaceFileContent =
@@ -98,93 +103,23 @@ export type SpaceFileWrite = SpaceFileContent & {
   /** The Space's root (`system_root`). */
   root: string;
   /** The file written, by its path in the Space. */
-  file: keyof typeof SPACE_FILES;
+  file: SpaceFilePath;
   /** The line added to `system/changelog.md` once the file is written; none for a write nobody asked for by name. */
   changelog?: string;
 };
 
-function errorCode(error: unknown): string | undefined {
-  return (error as NodeJS.ErrnoException | undefined)?.code;
-}
-
-/** `name` is the path in the Space, or null for the Space's folder itself. */
-function refusal(name: string | null, kind: "file" | "folder"): MemorySpaceRefusal {
-  const what = name === null ? "This memory space's folder" : `"${name}" in this memory space`;
-  return new MemorySpaceRefusal(
-    MEMORY_SPACE_FILE_UNSAFE,
-    `${what} is a link, or not a plain ${kind}, so nothing was written through it. Make it a plain ${kind} of the space's own, or remove it, then try again.`,
-    { file: name ?? "." },
-  );
-}
-
-/** Runs one step of the walk, turning a name it refused into the refusal for that name. */
-function refusingAs<T>(name: string | null, kind: "file" | "folder", step: () => T): T {
-  try {
-    return step();
-  } catch (error) {
-    if ((error as Error | undefined)?.message === REFUSED) {
-      throw refusal(name, kind);
-    }
-    throw error;
+/** The folder `file` is in and its name there; an inbox note's name must be one plain name. */
+function placeOf(file: SpaceFilePath): { folder: string; name: string } {
+  if (Object.hasOwn(SPACE_FILES, file)) {
+    return SPACE_FILES[file as keyof typeof SPACE_FILES];
   }
-}
-
-function heldFolder(fd: number): Folder {
-  return { at: (name) => descriptorPath(fd, name), close: () => closeSync(fd) };
-}
-
-function checkedFolder(real: string): Folder {
-  return { real, at: (name) => join(real, name), close: () => undefined };
-}
-
-/** The Space's root, which may not itself be a link (`memory-space-safe-open.ts` says why); links above it are followed. */
-function openRoot(root: string): Folder {
-  return refusingAs(null, "folder", () => {
-    if (!descriptorWalkAvailable()) {
-      const real = resolveSafeExistingPath(root, root, "directory", REFUSED, MEMORY_SPACE_FILE_UNREADABLE);
-      if (!real) {
-        throw new Error("memory_space_folder_missing");
-      }
-      return checkedFolder(real);
-    }
-    const opened = openSafeExistingSync(root, root, "directory", REFUSED, MEMORY_SPACE_FILE_UNREADABLE);
-    if (!opened) {
-      throw new Error("memory_space_folder_missing");
-    }
-    return heldFolder(opened.fd);
-  });
-}
-
-/** `system/` in the root, made when it is missing (an older Space may have none). */
-function openSystemFolder(root: Folder): Folder {
-  return refusingAs(`${SYSTEM}/`, "folder", () => {
-    try {
-      mkdirSync(root.at(SYSTEM));
-    } catch (error) {
-      if (errorCode(error) !== "EEXIST") {
-        throw error;
-      }
-    }
-    if (root.real !== undefined) {
-      const entry = lstatSync(root.at(SYSTEM));
-      if (entry.isSymbolicLink() || !entry.isDirectory()) {
-        throw new Error(REFUSED);
-      }
-      return checkedFolder(join(root.real, SYSTEM));
-    }
-    const opened = openDirectorySync(
-      root.at(SYSTEM),
-      DIRECTORY_OPEN_FLAGS,
-      true,
-      REFUSED,
-      MEMORY_SPACE_FILE_UNREADABLE,
-    );
-    // Gone, or something else in its place, since it was made: changed under the write.
-    if (typeof opened === "string") {
-      throw new Error(REFUSED);
-    }
-    return heldFolder(opened.fd);
-  });
+  // path-comparison-allow: a file named in the writer's own vocabulary, not a path from outside the Space.
+  const name = file.startsWith(`${INBOX}/`) ? file.slice(INBOX.length + 1) : "";
+  // oxlint-disable-next-line no-control-regex -- a NUL or a separator in the name is what this rejects.
+  if (!name || name === "." || name === ".." || /[\\/\0]/.test(name)) {
+    throw new Error(`memory_space_file_name_invalid:${JSON.stringify(file)}`);
+  }
+  return { folder: INBOX, name };
 }
 
 /** A plain file another name does not share: a hard link reaches a file outside the root through a name inside it. */
@@ -352,26 +287,30 @@ function writeContent(write: SpaceFileContent, folder: Folder, name: string, cur
  * nothing, the changelog included.
  */
 export function writeSpaceFile(write: SpaceFileWrite): boolean {
-  const { inSystem, name } = SPACE_FILES[write.file];
+  const { folder: folderPath, name } = placeOf(write.file);
   const reads = "change" in write;
   const entry = write.changelog;
   const release: Array<() => void> = [];
+  const hold = (folder: Folder): Folder => {
+    release.push(() => folder.close());
+    return folder;
+  };
   try {
-    const root = openRoot(write.root);
-    release.push(() => root.close());
+    const root = hold(openSpaceRoot(write.root));
     // A root file is read before `system/` is made, so a link at it leaves an older Space without one as it was.
-    const rootCurrent = reads && !inSystem ? refusingAs(write.file, "file", () => readCurrent(root, name)) : null;
-    const system = inSystem || entry !== undefined ? openSystemFolder(root) : null;
-    if (system) {
-      release.push(() => system.close());
-    }
+    const rootCurrent = reads && !folderPath ? refusingAs(write.file, "file", () => readCurrent(root, name)) : null;
+    const system = folderPath === SYSTEM || entry !== undefined ? hold(openSpaceFolder(root, SYSTEM)) : null;
     const changelog =
       system && entry !== undefined ? refusingAs(CHANGELOG_PATH, "file", () => openChangelog(system)) : null;
     if (changelog !== null) {
       release.push(() => closeSync(changelog));
     }
-    const folder = inSystem && system ? system : root;
-    const current = reads && inSystem ? refusingAs(write.file, "file", () => readCurrent(folder, name)) : rootCurrent;
+    const folder = !folderPath
+      ? root
+      : folderPath === SYSTEM && system
+        ? system
+        : hold(openSpaceFolder(root, folderPath));
+    const current = reads && folderPath ? refusingAs(write.file, "file", () => readCurrent(folder, name)) : rootCurrent;
     const wrote = refusingAs(write.file, "file", () => writeContent(write, folder, name, current));
     if (wrote && system && entry !== undefined) {
       refusingAs(CHANGELOG_PATH, "file", () => addChangelogEntry(system, changelog, entry));

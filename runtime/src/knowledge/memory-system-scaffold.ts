@@ -1,5 +1,5 @@
 import * as fs from "fs/promises";
-import * as path from "path";
+import { ensureSpaceFolders } from "./memory-space-contract-folder.js";
 import type { MemoryZone } from "./memory-systems.js";
 
 export const NEW_ENGRAM_SPACE_WRITE_MARKER = "new engram space, not slept yet";
@@ -27,10 +27,19 @@ export function newMemorySpaceZones(): MemoryZone[] {
   return NEW_MEMORY_SPACE_ZONES.map((zone) => ({ ...zone }));
 }
 
+/** The folders a new Memory Space starts with, by their path in it. */
+const NEW_MEMORY_SPACE_FOLDERS = ["system", "memory/inbox", "memory/library"] as const;
+
+/**
+ * A new Space's folders, made where missing. The root is made as any folder
+ * is (the folders above a Space may be links); everything in it is made
+ * through no link (`memory-space-contract-folder.ts`), so a link at the root,
+ * or at `memory/`, refuses with `memory_space_file_unsafe` and makes nothing
+ * where it points.
+ */
 export async function ensureNewMemorySpaceDirectories(systemRoot: string): Promise<void> {
-  await fs.mkdir(path.join(systemRoot, "system"), { recursive: true });
-  await fs.mkdir(path.join(systemRoot, "memory", "inbox"), { recursive: true });
-  await fs.mkdir(path.join(systemRoot, "memory", "library"), { recursive: true });
+  await fs.mkdir(systemRoot, { recursive: true });
+  ensureSpaceFolders(systemRoot, NEW_MEMORY_SPACE_FOLDERS);
 }
 
 export function newMemorySpaceReadContract(summary?: string): string {

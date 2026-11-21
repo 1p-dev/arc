@@ -37,6 +37,7 @@ import {
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import { spaceWriteSkip } from "./memory-space-contract-folder.js";
 import {
   MEMORY_SPACE_FILE_UNREADABLE,
   MEMORY_SPACE_FILE_UNSAFE,
@@ -1348,15 +1349,20 @@ function parseSettingsForSleep(raw: string): MemorySystemSettings {
  * `memory_space_file_unsafe` and the file.
  */
 export function writeSettings(systemRoot: string, settings: MemorySystemSettings): void {
-  const canonical = {
-    ...settings,
-    ...parseSpaceIdentity(settings),
-  };
-  writeSpaceFile({
-    root: systemRoot,
-    file: "system/settings.json",
-    text: JSON.stringify(canonical, null, 2) + "\n",
-  });
+  writeSpaceFile({ root: systemRoot, file: "system/settings.json", text: settingsText(settings) });
+}
+
+/**
+ * Makes `system/settings.json` when the Space has none, the same way, and
+ * says whether it did: one there, or made since the look, is kept as it is
+ * (a new or repaired Space's starter settings never replace an operator's).
+ */
+export function createSettings(systemRoot: string, settings: MemorySystemSettings): boolean {
+  return writeSpaceFile({ root: systemRoot, file: "system/settings.json", create: settingsText(settings) });
+}
+
+function settingsText(settings: MemorySystemSettings): string {
+  return JSON.stringify({ ...settings, ...parseSpaceIdentity(settings) }, null, 2) + "\n";
 }
 
 /** Apply settings from disk into the registry row (best-effort). Called by
@@ -1548,22 +1554,12 @@ export function backfillMemoryRecallContracts(): MemoryRecallBackfillReport {
         report.updated.push({ slug: row.slug, files });
       }
     } catch (error) {
-      const skipped = recallBackfillSkip(error);
+      const skipped = spaceWriteSkip(error);
       log.warn(`evt=${MEMORY_RECALL_BACKFILL_SKIPPED_EVENT} slug=${row.slug} ${skipped.fields}`);
       report.errors.push({ slug: row.slug, error: skipped.error });
     }
   }
   return report;
-}
-
-/** Why the backfill skipped a Space: the report's line, and the log line's fields (a refusal's code and file). */
-function recallBackfillSkip(error: unknown): { error: string; fields: string } {
-  if (error instanceof MemorySpaceRefusal) {
-    const file = typeof error.details?.file === "string" ? error.details.file : ".";
-    return { error: `${error.code}:${file}`, fields: `reason=${error.code} file=${file}` };
-  }
-  const message = error instanceof Error ? error.message : String(error);
-  return { error: message, fields: `reason=${JSON.stringify(message)}` };
 }
 
 // ---------------------------------------------------------------------------

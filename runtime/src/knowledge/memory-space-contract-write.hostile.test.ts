@@ -19,30 +19,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * opened redirects nothing. The boot's backfill skips a refused Space, logs it
  * once and finishes the rest. The swaps are made from inside the file-system
  * call the write is about to make, so they fire on every run. The fixed cases
- * run on both walks: the descriptor walk (Linux) and the checked fallback.
+ * run on both walks: the descriptor walk (Linux) and the checked fallback. A
+ * note the writer makes in a Space's inbox (`memory_system_create`'s seeds) is
+ * named by one plain name, never a path. The create tool's and the boot's core
+ * Spaces' own cases are beside them (`memory-system-create.hostile.test.ts`,
+ * `agents/memory/core-provision.hostile.test.ts`).
  */
 
-const hook = vi.hoisted(() => {
-  const state = { before: undefined as ((op: string, args: unknown[]) => void) | undefined };
-  /** Each call the writes make, handed to `state.before` first, then made as it was asked. */
-  function wrapFs(actual: typeof Fs): typeof Fs {
-    const ops = ["openSync", "renameSync", "mkdirSync", "lstatSync", "existsSync", "writeFileSync", "appendFileSync"];
-    const wrapped: Record<string, unknown> = {};
-    for (const op of ops) {
-      const fn = actual[op as keyof typeof Fs] as (...args: unknown[]) => unknown;
-      wrapped[op] = (...args: unknown[]) => {
-        state.before?.(op, args);
-        return fn(...args);
-      };
-    }
-    return { ...actual, ...wrapped, default: { ...actual, ...wrapped } } as typeof Fs;
-  }
-  return { state, wrapFs };
-});
+const swap = await vi.hoisted(async () => await import("./memory-space-fs-swap.test-helpers.js"));
 
 // `memory-systems.ts` imports `fs` and the writer `node:fs`: both spellings get the hook.
-vi.mock("node:fs", async (importOriginal) => hook.wrapFs(await importOriginal<typeof Fs>()));
-vi.mock("fs", async (importOriginal) => hook.wrapFs(await importOriginal<typeof Fs>()));
+vi.mock("node:fs", async (importOriginal) => swap.wrapFs(await importOriginal<typeof Fs>()));
+vi.mock("fs", async (importOriginal) => swap.wrapFs(await importOriginal<typeof Fs>()));
 
 const logged = vi.hoisted(() => ({ lines: [] as string[] }));
 
@@ -71,6 +59,7 @@ const {
   updateAccessJson,
   writeSettings,
 } = await import("./memory-systems.js");
+const { writeSpaceFile } = await import("./memory-space-contract-write.js");
 const { __testing: descriptorWalk } = await import("./memory-space-descriptor-walk.js");
 const { closePlayerOneDb, setPlayerOneDbPathForTests } = await import("../player-one-db/database.js");
 const { closeOrchestrationDb, setOrchestrationDbPathForTests } =
@@ -112,7 +101,7 @@ function seedSpace(slug: string): string {
 }
 
 afterEach(() => {
-  hook.state.before = undefined;
+  swap.clearSwap();
   descriptorWalk.setDescriptorWalk(undefined);
   setSystemAgentIds([]);
   closeOrchestrationDb();
@@ -122,37 +111,7 @@ afterEach(() => {
   fs.rmSync(scratch, { recursive: true, force: true });
 });
 
-/** Where a `/proc/self/fd/<fd>/<name>` path really leads now; any other path as it is. */
-function realOf(at: unknown): string {
-  const text = String(at);
-  const match = /^\/proc\/self\/fd\/(\d+)(\/.*)?$/.exec(text);
-  if (!match) {
-    return text;
-  }
-  try {
-    return `${fs.readlinkSync(`/proc/self/fd/${match[1]}`)}${match[2] ?? ""}`;
-  } catch {
-    return text;
-  }
-}
-
-/** Runs `swap` once, just before the first file-system call that `when` picks. */
-function swapOnce(when: (op: string, args: unknown[]) => boolean, swap: () => void): () => boolean {
-  let swapped = false;
-  hook.state.before = (op, args) => {
-    if (!swapped && when(op, args)) {
-      swapped = true;
-      hook.state.before = undefined;
-      swap();
-    }
-  };
-  return () => swapped;
-}
-
-function relink(at: string, target: string): void {
-  fs.rmSync(at, { recursive: true, force: true });
-  fs.symlinkSync(target, at);
-}
+const { names, relink, swapOnce } = swap;
 
 function refusalOf(run: () => unknown): { code?: string; details?: { file?: string } } {
   try {
@@ -250,8 +209,6 @@ describe.skipIf(process.platform !== "linux")("a link swapped in after the write
   beforeEach(() => {
     descriptorWalk.setDescriptorWalk(true);
   });
-
-  const names = (args: unknown[], file: string) => args.some((arg) => realOf(arg).endsWith(`/${file}`));
 
   it("replaces a README.md swapped for a link as it is written, never writing through it", () => {
     const swapped = swapOnce(
@@ -369,8 +326,6 @@ describe.skipIf(process.platform !== "linux")(
       descriptorWalk.setDescriptorWalk(true);
     });
 
-    const names = (args: unknown[], file: string) => args.some((arg) => realOf(arg).endsWith(`/${file}`));
-
     it("replaces a settings.json swapped for a link to the config as it is written", () => {
       const swapped = swapOnce(
         (op, args) => (op === "writeFileSync" || op === "renameSync") && names(args, "system/settings.json"),
@@ -399,10 +354,8 @@ describe.skipIf(process.platform !== "linux")(
 
     it("makes RECALL.md in the folder it holds when the Space's folder is swapped for a link out of it", () => {
       const moved = path.join(scratch, "ws", "memories", "team-notes-moved");
-      const creates = (op: string, args: unknown[]) =>
-        op === "writeFileSync" || (op === "openSync" && (Number(args[1]) & fs.constants.O_CREAT) !== 0);
       const swapped = swapOnce(
-        (op, args) => creates(op, args) && names(args, "team-notes/RECALL.md"),
+        (op, args) => swap.creates(op, args) && names(args, "team-notes/RECALL.md"),
         () => {
           fs.renameSync(root, moved);
           fs.symlinkSync(state, root);
@@ -437,4 +390,17 @@ describe("the boot's recall backfill skips a refused Space and finishes the othe
       "evt=memory-recall-backfill-skipped slug=team-notes reason=memory_space_file_unsafe file=READ.md",
     ]);
   });
+});
+
+describe("a note made in a Space's inbox is named by one plain name", () => {
+  it.each(["../../state/1p.json", "..", ".", "notes/kickoff.md", "notes\\kickoff.md", "kick\0off.md", ""])(
+    "refuses the name %j, making nothing",
+    (name) => {
+      expect(() => writeSpaceFile({ root, file: `memory/inbox/${name}`, create: "# Kickoff\n" })).toThrow(
+        /^memory_space_file_name_invalid:/,
+      );
+      stateUnchanged();
+      expect(fs.existsSync(path.join(root, "memory"))).toBe(false);
+    },
+  );
 });
