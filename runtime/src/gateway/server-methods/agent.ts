@@ -597,6 +597,18 @@ export const agentHandlers: GatewayRequestHandlers = {
       );
       return;
     }
+    // An Arc app sends the person's own message: never the turn's system prompt or its session's settings, as
+    // `chat.appendMessage` refuses them to it too.
+    if (isAppClient(client) && (request.extraSystemPrompt !== undefined || request.sessionOverrides !== undefined)) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "an app sends a message, never a system prompt or session overrides", {
+          details: { code: "app_not_permitted" },
+        }),
+      );
+      return;
+    }
     const providerOverride = allowModelOverride ? request.provider : undefined;
     const modelOverride = allowModelOverride ? request.model : undefined;
     const requestedInternalSystemEntry =

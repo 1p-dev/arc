@@ -18,7 +18,11 @@
  * 30 KiB rejection envelope and its reader.
  */
 import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
-import { A2A_CAPTURE_CHAT_OWNER_REFUSAL, a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
+import {
+  A2A_CAPTURE_CHAT_OWNER_REFUSAL,
+  a2aHostedCrossing,
+  isA2aHostedSessionKeyShape,
+} from "../../a2a/conversation/hosted-turn.js";
 import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
@@ -39,6 +43,8 @@ import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../..
 import { findIdempotentEntryInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { previewTextWithoutForgedMarkers } from "../../ui-cards/compose.js";
 import { isChatUiClient } from "../../utils/message-channel.js";
+import { APP_METHOD_REFUSED_CODE } from "../app-client-fence.js";
+import { ARC_APP_INPUT_PROVENANCE, isAppClient } from "../app-client.js";
 import { A2A_HOSTED_OWNER_PROVENANCE, deliverA2aHostedOwnerSessionInput } from "../session-input-runtime.js";
 import { appendSystemEntryInSessionLane } from "../system-entry.js";
 import {
@@ -201,6 +207,24 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       });
       return;
     }
+    // An Arc app's connection writes the person's words and nothing else: never the agent's (`role: "assistant"`),
+    // never the turn's system prompt or its session overrides, and never into a chat another instance opened, whose
+    // owner door gives a turn the owner's authority. Its queued message carries the app's provenance (below).
+    const fromApp = isAppClient(client);
+    if (
+      fromApp &&
+      (role === "assistant" ||
+        p.extraSystemPrompt !== undefined ||
+        p.sessionOverrides !== undefined ||
+        isA2aHostedSessionKeyShape(sessionKey) ||
+        isA2aHostedChat(sessionKey))
+    ) {
+      respond(false, {
+        error: APP_METHOD_REFUSED_CODE,
+        message: "An app adds the person's own message to an ordinary chat, and nothing else.",
+      });
+      return;
+    }
 
     try {
       if (role === "user" && isChatUiClient(client?.connect?.client)) {
@@ -343,6 +367,7 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
             text: finalMessage,
             inlineTextBytes: Buffer.byteLength(inlineUserText ?? message, "utf8"),
             ...(hostedOwner ? { inputProvenance: A2A_HOSTED_OWNER_PROVENANCE } : {}),
+            ...(fromApp ? { inputProvenance: ARC_APP_INPUT_PROVENANCE } : {}),
             ...(parsedSessionOverrides.value ? { sessionOverrides: parsedSessionOverrides.value } : {}),
             ...(forwardedAttachments ? { attachments: forwardedAttachments } : {}),
             ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
