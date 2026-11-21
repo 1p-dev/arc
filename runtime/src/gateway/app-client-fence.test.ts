@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { APP_CREDENTIAL_SCOPES, getAppCredentialStore } from "../apps/app-credential.js";
 import { APP_METHOD_REFUSED_CODE, APP_REFUSED_METHODS, APP_SESSION_ENDED_CODE } from "./app-client-fence.js";
+import { isGatewayMethodClassified } from "./method-scopes.js";
 import { createGatewayBroadcaster } from "./server-broadcast.js";
 import { handleGatewayRequest } from "./server-methods.js";
 import type { GatewayClient } from "./server-methods/types.js";
@@ -22,7 +23,7 @@ function appClient(scopes: readonly string[] = APP_CREDENTIAL_SCOPES) {
       client: { id: "player-one-app", mode: "app", displayName: "Arc live", version: "1", platform: "web" },
     },
     connId: "app-conn",
-    internal: { app: { source: "arc", name: "arc-live", credential: record.credential } }, // secret-scan-ok -- the wire field, not a value
+    internal: { app: markOf(record) },
   };
   return { client, record };
 }
@@ -77,18 +78,56 @@ describe("an Arc app's connection at the method gate", () => {
     expect([...APP_REFUSED_METHODS].toSorted()).toEqual([
       "apps.session.mint",
       "apps.session.renew",
+      "flow.providers.setState",
+      "job.approvePlan",
+      "job.rejectPlan",
       "operator.cancelRequest",
       "operator.claimAction",
       "operator.finaliseAction",
       "operator.releaseAction",
       "operator.respondToRequest",
       "operator.setConfig",
+      "webhook.create",
     ]);
     for (const method of APP_REFUSED_METHODS) {
       const result = await call(method, client);
       expect(result.reached, method).toBe(false);
       expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
     }
+  });
+
+  it("is refused other consents and lasting reach: a job's plan, a flow provider, a webhook, the flow runtime's verbs", async () => {
+    const { client } = appClient();
+    for (const method of [
+      "job.approvePlan",
+      "job.rejectPlan",
+      "flow.providers.setState",
+      "webhook.create",
+      "flow.runtime.injectIntoSession",
+      "flow.runtime.callAgent",
+    ]) {
+      const result = await call(method, client);
+      expect(result.reached, method).toBe(false);
+      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    }
+  });
+
+  it("is deny-by-default for any method nobody has classified, a plugin's included", async () => {
+    const { client } = appClient(["operator.admin"]);
+    for (const method of [
+      "voicecall.initiate",
+      "matrix.verify.recoveryKey",
+      "phoneLine.update",
+      "someplugin.anything",
+    ]) {
+      expect(isGatewayMethodClassified(method), method).toBe(false);
+      const result = await call(method, client);
+      expect(result.reached, method).toBe(false);
+      expect(result.error?.details, method).toEqual({ code: APP_METHOD_REFUSED_CODE });
+    }
+    // The same unclassified method still reaches the person's own page, at the write scope it defaults to.
+    const operator: GatewayClient = { ...client, internal: undefined };
+    expect((await call("someplugin.anything", operator)).reached).toBe(true);
   });
 
   it("is closed by scope from everything admin: permissions, exec approvals, keys, secrets, config", async () => {
@@ -133,6 +172,9 @@ describe("an Arc app's connection at the method gate", () => {
   });
 });
 
+/** The connection mark for a credential minted for the live arc app. */
+const markOf = ({ credential }: { credential: string }) => ({ source: "arc" as const, name: "arc-live", credential });
+
 describe("events an Arc app's connection hears", () => {
   function socketClient(internal: GatewayWsClient["internal"], scopes: string[]) {
     const socket = { bufferedAmount: 0, send: vi.fn(), close: vi.fn() };
@@ -146,7 +188,8 @@ describe("events an Arc app's connection hears", () => {
   }
 
   it("never an approval or a pairing, even with the scopes that hear them; arc changes, yes", () => {
-    const app = socketClient({ app: { source: "arc", name: "arc-live", credential: "appcred_x" } }, [
+    const live = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Arc live" });
+    const app = socketClient({ app: markOf(live) }, [
       "operator.read",
       "operator.write",
       "operator.approvals",
@@ -168,6 +211,19 @@ describe("events an Arc app's connection hears", () => {
     expect(app.socket.send).not.toHaveBeenCalled();
     expect(operator.socket.send).toHaveBeenCalledTimes(6);
     broadcast("arc.changed", { what: "journal" });
+    expect(app.socket.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("nothing at all once its credential has ended, before its socket is closed", () => {
+    const record = getAppCredentialStore().mint({ ref: { source: "arc", name: "arc-live" }, title: "Arc live" });
+    const app = socketClient({ app: markOf(record) }, ["operator.read", "operator.write"]);
+    const { broadcast, broadcastToConnIds } = createGatewayBroadcaster({ clients: new Set([app.client]) });
+    broadcast("arc.changed", { what: "journal" });
+    expect(app.socket.send).toHaveBeenCalledTimes(1);
+    getAppCredentialStore().revoke(record.credential);
+    broadcast("arc.changed", { what: "journal" });
+    broadcast("tick", { ts: 1 });
+    broadcastToConnIds("agent", { runId: "r" }, new Set([app.client.connId]));
     expect(app.socket.send).toHaveBeenCalledTimes(1);
   });
 });

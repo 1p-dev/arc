@@ -11,6 +11,12 @@
  *   where requests are sent.
  * - Minting or renewing an app credential: only the operator's page opens an app, so an app cannot open another, or
  *   keep itself alive.
+ * - Other consents and lasting reach: approving or rejecting a job's plan, activating a flow provider (whose
+ *   `overrideApproval` skips its checks), and a webhook, a public endpoint that would outlive the credential. The flow
+ *   runtime's own verbs (`flow.runtime.*`) are a running flow's, never an app's: `injectIntoSession` queues a turn
+ *   under the flow's provenance.
+ * - Any method nobody has classified: those default to the write scope (`method-scopes.ts`), so every plugin
+ *   method would reach an app unreviewed (`voicecall.initiate` spends money). An app is deny-by-default for them.
  *
  * The rest of the fence is in the predicates the handlers already ask (`isOperatorCaller`, `isAgentConfigWriter`,
  * `isOperatorChatConnection`, `personDrivenConnection`, the session owner resolver), each of which answers for an app
@@ -19,7 +25,7 @@
  */
 
 import { getAppCredentialStore, type AppConnectionMark, type AppCredentialStore } from "../apps/app-credential.js";
-import { isApprovalMethod, isPairingMethod } from "./method-scopes.js";
+import { isApprovalMethod, isGatewayMethodClassified, isPairingMethod } from "./method-scopes.js";
 import { ErrorCodes, errorShape, type ErrorShape } from "./protocol/index.js";
 
 /** Methods only the person's own connection calls. The approvals and pairing groups are refused by group. */
@@ -32,7 +38,14 @@ export const APP_REFUSED_METHODS: ReadonlySet<string> = new Set([
   "operator.setConfig",
   "apps.session.mint",
   "apps.session.renew",
+  "job.approvePlan",
+  "job.rejectPlan",
+  "flow.providers.setState",
+  "webhook.create",
 ]);
+
+/** Method families an app never reaches. */
+export const APP_REFUSED_PREFIXES: readonly string[] = ["flow.runtime."];
 
 export const APP_SESSION_ENDED_CODE = "app_session_ended";
 export const APP_METHOD_REFUSED_CODE = "app_not_permitted";
@@ -47,7 +60,13 @@ export function appClientMethodRefusal(
       details: { code: APP_SESSION_ENDED_CODE },
     });
   }
-  if (isApprovalMethod(method) || isPairingMethod(method) || APP_REFUSED_METHODS.has(method)) {
+  if (
+    !isGatewayMethodClassified(method) ||
+    isApprovalMethod(method) ||
+    isPairingMethod(method) ||
+    APP_REFUSED_METHODS.has(method) ||
+    APP_REFUSED_PREFIXES.some((prefix) => method.startsWith(prefix))
+  ) {
     return errorShape(ErrorCodes.INVALID_REQUEST, `method not permitted for an app: ${method}`, {
       details: { code: APP_METHOD_REFUSED_CODE },
     });

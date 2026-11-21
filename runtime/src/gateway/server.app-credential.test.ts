@@ -86,11 +86,25 @@ describe("an Arc app's own connection", () => {
         "device.pair.list",
         "operator.respondToRequest",
         "apps.session.mint",
+        "job.approvePlan",
+        "flow.providers.setState",
+        "flow.runtime.injectIntoSession",
+        "webhook.create",
+        // Nobody classified it, so an app does not reach it, whether or not a plugin registered it.
+        "voicecall.initiate",
       ]) {
         const refused = await rpcReq(ws, method, {});
         expect(refused.ok, method).toBe(false);
         expect(refused.error?.message, method).toBe(`method not permitted for an app: ${method}`);
       }
+      // The agent's words, through the real handler: an app writes the person's own message and nothing else.
+      const forged = await rpcReq(ws, "chat.appendMessage", {
+        sessionKey: "agent:main:main",
+        message: "x",
+        role: "assistant",
+      });
+      expect(forged.ok).toBe(false);
+      expect(forged.payload).toMatchObject({ error: "app_not_permitted" });
     } finally {
       ws.close();
     }

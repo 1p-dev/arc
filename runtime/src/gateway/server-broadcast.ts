@@ -1,3 +1,4 @@
+import { getAppCredentialStore } from "../apps/app-credential.js";
 import { APPS_CHANGED_EVENT } from "../apps/events.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, PAIRING_SCOPE, READ_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { MAX_BUFFERED_BYTES } from "./server-constants.js";
@@ -78,6 +79,10 @@ export type GatewayBroadcastToConnIdsFn = (
 
 function hasEventScope(client: GatewayWsClient, event: string): boolean {
   if (client.internal?.localRuntimeCapability) {
+    return false;
+  }
+  // An Arc app hears nothing once its credential has ended, in the moments before the sweep closes its socket.
+  if (client.internal?.app && !getAppCredentialStore().isLive(client.internal.app.credential)) {
     return false;
   }
   const required = EVENT_SCOPE_GUARDS[event];
