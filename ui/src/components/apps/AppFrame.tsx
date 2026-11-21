@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { connectApp, judgeReady } from "./app-bridge-handshake";
 
 /**
@@ -34,7 +34,8 @@ export function AppFrame({ src, instanceId, title, onPort, onFault, className }:
   const latest = useRef({ onPort, onFault });
   latest.current = { onPort, onFault };
 
-  useEffect(() => {
+  // A layout effect, so the listener is in place before the frame's document can load and say ready.
+  useLayoutEffect(() => {
     let accepted = false;
     let faulted = false;
     loadsRef.current = 0;
