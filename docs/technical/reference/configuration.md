@@ -75,7 +75,7 @@ Defaults for agents that run on an external ACP harness rather than the built-in
 | Key | Type | Default | Meaning | Applies |
 |---|---|---|---|---|
 | `acp.allowedAgents` | string[] |  | Allowlist of ACP target agent ids permitted for ACP runtime sessions. | restart |
-| `acp.backend` | string |  | Default ACP runtime backend id (for example: acpx). | restart |
+| `acp.backend` | string |  | Not needed: the only ACP runtime backend is `arc`, Arc's own ACP client, and an old config's `acpx` is read as `arc`. | restart |
 | `acp.defaultAgent` | string |  | Fallback ACP target agent id used when ACP spawns do not specify an explicit target. | restart |
 | `acp.dispatch` | object |  |  | restart |
 | `acp.dispatch.enabled` | boolean | `true` | Independent dispatch gate for ACP session turns. | restart |

@@ -89,7 +89,7 @@ Three arguments the tools insist on and the table cannot show:
 
 - `fold_status` refuses a call with no `scope`. Pass `"all"` unless you are narrowing to one system.
 - `channel_pairing` needs a `channel`, and takes only the external ones (`telegram`, `whatsapp`, `slack`). Read the configured set from `connections` and query pairing per channel, rather than asking it about webchat.
-- **Never call `oc_acpx_setup` during inventory.** Despite the name it enables the runtime and writes config, so it is a mutation, not a read. Inventory only asks which CLIs exist; whether a harness is *authenticated* is settled by the Coding lane's own `oc_acp_test`, which is the bounded read-only diagnostic for exactly that.
+- **Never call `harness_setup` during inventory.** It writes config (it turns on the `acp` block and clears old entries), so it is a mutation, not a read. Inventory only asks which CLIs exist; whether a harness is *authenticated* is settled by the Coding lane's own `oc_acp_test`, which is the bounded read-only diagnostic for exactly that.
 
 **The runtime version has no tool.** Read it from the Settings UI or ask the operator, and record whatever you get. Never reach for the `gateway` tool to find it: that tool restarts the instance and rewrites its config, it carries no version action, and calling it during a shakedown breaks the safety envelope.
 

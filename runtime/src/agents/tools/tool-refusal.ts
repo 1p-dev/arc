@@ -525,7 +525,6 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "workspace_not_found",
   "wrong_id_kind",
   // Sessions, tools, models, providers and the operator surfaces.
-  "acpx_missing",
   "agent_not_found",
   "agent_sessions_store_empty",
   "all_templates_unknown",
@@ -568,6 +567,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "tool_policy_authority",
   "trash_restore_required",
   "unknown_command",
+  // A coding harness Arc's client cannot run: its backend is not registered, or it has no sign-in Arc can use yet.
+  "backend_missing",
+  "harness_not_runnable",
   "unknown_harness",
   "unknown_model",
   "unknown_provider",

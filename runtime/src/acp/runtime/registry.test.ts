@@ -29,12 +29,19 @@ describe("acp runtime registry", () => {
     __testing.resetAcpRuntimeBackendsForTests();
   });
 
+  it("reads the retired acpx id, which old session metadata and configs name, as arc", () => {
+    const runtime = createRuntimeStub();
+    registerAcpRuntimeBackend({ id: "arc", runtime });
+    expect(getAcpRuntimeBackend("acpx")?.runtime).toBe(runtime);
+    expect(requireAcpRuntimeBackend("ACPX").id).toBe("arc");
+  });
+
   it("registers and resolves backends by id", () => {
     const runtime = createRuntimeStub();
-    registerAcpRuntimeBackend({ id: "acpx", runtime });
+    registerAcpRuntimeBackend({ id: "arc", runtime });
 
-    const backend = getAcpRuntimeBackend("acpx");
-    expect(backend?.id).toBe("acpx");
+    const backend = getAcpRuntimeBackend("arc");
+    expect(backend?.id).toBe("arc");
     expect(backend?.runtime).toBe(runtime);
   });
 
@@ -64,13 +71,13 @@ describe("acp runtime registry", () => {
 
   it("throws a typed unavailable error when the requested backend is unhealthy", () => {
     registerAcpRuntimeBackend({
-      id: "acpx",
+      id: "arc",
       runtime: createRuntimeStub(),
       healthy: () => false,
     });
 
     try {
-      requireAcpRuntimeBackend("acpx");
+      requireAcpRuntimeBackend("arc");
       throw new Error("expected requireAcpRuntimeBackend to throw");
     } catch (err) {
       expect(err).toBeInstanceOf(AcpRuntimeError);
@@ -79,21 +86,21 @@ describe("acp runtime registry", () => {
   });
 
   it("unregisters a backend by id", () => {
-    registerAcpRuntimeBackend({ id: "acpx", runtime: createRuntimeStub() });
-    unregisterAcpRuntimeBackend("acpx");
-    expect(getAcpRuntimeBackend("acpx")).toBeNull();
+    registerAcpRuntimeBackend({ id: "arc", runtime: createRuntimeStub() });
+    unregisterAcpRuntimeBackend("arc");
+    expect(getAcpRuntimeBackend("arc")).toBeNull();
   });
 
   it("keeps backend state on a global registry for cross-loader access", () => {
     const runtime = createRuntimeStub();
     const sharedState = __testing.getAcpRuntimeRegistryGlobalStateForTests();
 
-    sharedState.backendsById.set("acpx", {
-      id: "acpx",
+    sharedState.backendsById.set("arc", {
+      id: "arc",
       runtime,
     });
 
-    const backend = getAcpRuntimeBackend("acpx");
+    const backend = getAcpRuntimeBackend("arc");
     expect(backend?.runtime).toBe(runtime);
   });
 });

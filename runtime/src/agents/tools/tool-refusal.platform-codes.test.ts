@@ -206,7 +206,7 @@ describe("guard B: the producers are found by reading the tree", () => {
     "transition.error": "agents/tools/jobs/job-operator-input.ts",
     "transition.detail.error": "agents/tools/jobs/job-operator-input.ts",
     "claim.error": "agents/tools/jobs/task-claim.ts",
-    "writeResult.error": "agents/tools/acpx-setup.ts",
+    "writeResult.error": "agents/tools/harness-setup.ts",
     "permitted.code": "knowledge/memory-system-access.ts",
     "invocation.code": "gateway/player-one-registrations/runtime/flowRunsTool.ts",
     // `OperatorCardProtectedError`: `operator_card_protected`, registered in

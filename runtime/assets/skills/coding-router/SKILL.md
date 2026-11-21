@@ -87,43 +87,25 @@ For a persisted job task, use the coordinator's atomic `task_spawn_worker` path 
 
 ## Step 4 — A harness runs on its OWN provider's models — the platform now picks it for you
 
-This is the opposite of Step 3. An external harness (Claude Code, Codex, Gemini) does
-**not** use Arc's model router or `taskType` for its turns — it runs on **its own
-provider's models only**, via the connected account. You cannot make Claude Code use a GPT
-or Gemini model. And its built-in default is often wrong for coding (e.g. acpx's codex
-default is a `gpt-*-codex` variant that ChatGPT-subscription accounts *reject*).
+This is the opposite of Step 3. An external harness (Claude Code, Codex, Gemini) does **not** use Arc's model router or `taskType` for its turns — it runs on **its own provider's models only**, via the connected account. You cannot make Claude Code use a GPT or Gemini model. And its built-in default is often wrong for coding (e.g. the Codex adapter's default is a `gpt-*-codex` variant that ChatGPT-subscription accounts *reject*).
 
 **On the Arc ACP runtime path (`oc_sessions_spawn runtime:"acp"` — the default in
 `acp-router`), the runtime now resolves and injects the harness model automatically. You do
 NOT pass `--model`.** It picks (see `config-routing` → "Coding-harness model selection"):
 
 - the **catalogue's recommended coding model** for the harness's provider, for subscription-billed harnesses (Claude Code, Codex), translated to the harness's own ID (a bare Codex model ID plus a separate high-reasoning option, or Claude `opus`);
-- **a per-token harness (Gemini) gets no silent default** — an operator must route
-  `scope=harness:gemini` to opt into the spend;
 - an **operator override** via a `scope=harness:<name>` routing rule always wins;
 - if the harness rejects the id, it falls back to the harness's own default (best-effort).
 
-So for the normal ACP path: **just spawn it** — don't hardcode or set a model.
-
-**Only on the direct `acpx` CLI path** (telephone-game driving, no runtime control plane) do
-you pick the model yourself. Even then **never hardcode an id** — read the catalogue
-(`models.list`), take the harness provider's **recommended + coding** model (flagship-first,
-graded), and pass it: `acpx claude --model <id>` / `acpx codex --model <id>` /
-`acpx gemini --model <id>`. A harness can only use models its **connected account** has.
-Do not encode Codex reasoning effort in the model ID; current adapters expose it as a separate session option.
+So for the normal ACP path: **just spawn it** — don't hardcode or set a model. To change a running session's model, use the chat's model picker or `/acp model`, which Arc sends to the adapter as an ACP config option. A harness can only use models its **connected account** has. Do not encode Codex reasoning effort in the model ID; current adapters expose it as a separate session option.
 
 ## Harness setup is one-time — record it ready, don't re-run it
 
-A harness's setup **persists per instance**: the CLI (in the tools directory shown in the system prompt), the acpx
-config, and the projected/injected credential all survive restarts and image rolls. So once
-a harness is installed and verified, do NOT re-run the whole install + smoke test every
-session:
+A harness's setup **persists per instance**: the CLI (in the tools directory shown in the system prompt), the `acp` config, and the projected/injected credential all survive restarts and image rolls. So once a harness is installed and verified, do NOT re-run the whole install + smoke test every session:
 
 - **Check first.** When you load a `<harness>-setup` skill, read its **NOTES** — if it
   records the harness as set up + verified on this instance, use the harness directly.
-- **Cheap re-confirm only if unsure.** `oc_acpx_setup({agent})` reports
-  `acpxPresent / cliInstalled / authConnected / provisioned` with **no model call** — trust
-  that. Run the billed `oc_acp_test` only if that's inconclusive or a live run actually failed.
+- **Cheap re-confirm only if unsure.** `harness_setup({agent})` reports `cliInstalled / authConnected / provisioned` with **no model call**: trust that. `authConnected` is null for a harness on its own login, which setup cannot see. Run the billed `oc_acp_test` only if that's inconclusive or a live run actually failed.
 - **Record it once.** After a green `oc_acp_test`, append a dated note to that
   `<harness>-setup` skill's NOTES (via `save_memory`), e.g. *"✅ installed + verified on this
   instance <date> — use directly; only re-run setup if a run fails auth."* Future sessions

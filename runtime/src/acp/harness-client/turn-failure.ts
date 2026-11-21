@@ -45,7 +45,7 @@ export function describeHarnessAuthFailure(params: {
 }): string | undefined {
   const underlying = firstAuthLine(params.texts);
   return underlying
-    ? `${params.harness} is not authenticated — run the harness setup (oc_acpx_setup + account connect), then retry. Underlying error: ${redactSensitiveText(underlying)}`
+    ? `${params.harness} is not authenticated — run harness_setup and connect its account, then retry. Underlying error: ${redactSensitiveText(underlying)}`
     : undefined;
 }
 

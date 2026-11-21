@@ -22,8 +22,16 @@ function resolveAcpRuntimeRegistryGlobalState(): AcpRuntimeRegistryGlobalState {
 
 const ACP_BACKENDS_BY_ID = resolveAcpRuntimeRegistryGlobalState().backendsById;
 
+/**
+ * Backend ids an older build wrote that name today's backend: `acpx`, the plugin Arc's own client (`arc`) replaced,
+ * is still in persisted session metadata (`acp.backend`) and in configs (`acp.backend`, written by the old setup tool).
+ * Read as `arc`, so those chats and configs keep working with no migration.
+ */
+const RETIRED_BACKEND_IDS: Readonly<Record<string, string>> = { acpx: "arc" };
+
 function normalizeBackendId(id: string | undefined): string {
-  return id?.trim().toLowerCase() || "";
+  const normalized = id?.trim().toLowerCase() || "";
+  return RETIRED_BACKEND_IDS[normalized] ?? normalized;
 }
 
 function isBackendHealthy(backend: AcpRuntimeBackend): boolean {
@@ -81,7 +89,7 @@ export function requireAcpRuntimeBackend(id?: string): AcpRuntimeBackend {
   if (!backend) {
     throw new AcpRuntimeError(
       "ACP_BACKEND_MISSING",
-      "ACP runtime backend is not configured. Install and enable the acpx runtime plugin.",
+      "ACP runtime backend is not configured: Arc's own ACP client registers it when the gateway starts.",
     );
   }
   if (!isBackendHealthy(backend)) {

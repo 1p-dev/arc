@@ -1,6 +1,6 @@
 ---
 name: acp-router
-description: "Start, run or continue work in an external coding harness (Claude Code, Codex, Pi, OpenCode, Gemini CLI, Kimi) as an ACP session in its own thread with oc_sessions_spawn, relay instructions to it, and diagnose a failed launch, permission denial, 'ACP backend unavailable' or login error with oc_acp_test and providers_info; first-time setup through oc_acpx_setup. Read before spawning any harness thread. Not for code the agent writes itself (coding-router); installing and connecting Claude Code or Codex is claude-code-setup or codex-setup."
+description: "Start, run or continue work in an external coding harness (Claude Code, Codex, Pi, OpenCode, Gemini CLI, Kimi) as an ACP session in its own thread with oc_sessions_spawn, relay instructions to it, and diagnose a failed launch, permission denial, 'ACP backend unavailable' or login error with oc_acp_test and providers_info; first-time setup through harness_setup. Read before spawning any harness thread. Not for code the agent writes itself (coding-router); installing and connecting Claude Code or Codex is claude-code-setup or codex-setup."
 tags: [authentication, diagnostic, launcher, repair]
 user-invocable: false
 ---
@@ -30,9 +30,9 @@ Choose one of these paths:
 1. Arc ACP runtime path: use `oc_sessions_spawn` for real work, persistent sessions and threads.
 2. Bounded diagnostic path: use `oc_acp_test` for one isolated smoke turn when checking setup or surfacing the harness's real error.
 
-Raw `exec` does not carry the ACP runtime's per-harness credential projection. Do not use raw `acpx`, a harness CLI, subagent runtime or PTY scraping as a fallback for managed harness work.
+Raw `exec` does not carry the ACP runtime's per-harness credential projection. Do not use a harness CLI, subagent runtime or PTY scraping as a fallback for managed harness work.
 
-Full ACP work sessions auto-approve harness permission requests so the harness can edit and run what the user requested in its working directory; the harness runs as the gateway user. The bounded `oc_acp_test` diagnostic remains read-only. If a work session reports an ACP permission denial, treat an explicitly configured `plugins.entries.acpx.config.permissionMode` as the first troubleshooting check rather than changing authentication.
+Full ACP work sessions approve the harness's own permission prompts with "allow once", never "always", so the harness can edit and run what the user requested in its working directory; the harness runs as the gateway user. The bounded `oc_acp_test` diagnostic remains read-only. If a work session reports a permission denial, report the exact prompt rather than changing authentication: a prompt that offers no allow-once option is refused.
 
 ## AgentId mapping
 
@@ -45,7 +45,7 @@ Use these defaults when user names a harness directly:
 - "gemini" or "gemini cli" -> `agentId: "gemini"`
 - "kimi" or "kimi cli" -> `agentId: "kimi"`
 
-These defaults match current acpx built-in aliases.
+These are the harness ids Arc defines.
 
 If policy rejects the chosen id, report the policy error clearly and ask for the allowed ACP agent id.
 
@@ -96,14 +96,13 @@ A harness on a server in `machines` is not spawned here: it is a process you sta
 
 ## Runtime ownership and authentication
 
-The ACP runtime owns an exact pinned plugin-local ACPX copy. A global ACPX installation is not runtime authority and may be a different version.
+Arc's own ACP client, built into the gateway, runs every harness: it starts each harness's adapter from the command the harness's definition pins (below). Sessions stay open between turns. Claude Code's adapter serves many sessions from one process, each still running its own Claude Code under it; Codex, Kimi Code, OpenCode and Pi get an adapter process per session. A stop ends only that session, never a sibling.
 
 Every harness runs as the gateway user and reads that user's own on-disk logins (`~/.claude`, `~/.codex`):
 
 - Claude and Codex use their native credential file, projected from the canonical Arc account before each spawn. Claude prefers the provider's current successful account when it is eligible, then follows the cooldown-aware account order. Codex's login slot is bound to `openai-codex:default`, so a named non-default Codex account is not projected; an existing structurally valid native login remains usable when canonical projection is unavailable.
-- Gemini uses its approved Vault/API-key binding.
+- Gemini CLI signs in only through a Vault binding, and does not run on Arc until Arc's model endpoint serves Gemini's wire (`gemini-setup`).
 - Pi, OpenCode and Kimi use their own native login in the gateway user's home; Kimi is pointed at the Arc model proxy through a config the gateway writes there. Their credentials are not copied from another harness.
-- Custom ACP agents follow their native or explicitly approved Vault configuration.
 
 An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.
 
@@ -111,18 +110,15 @@ When Claude Code hits its account's usage limit, Arc moves its shared login to t
 
 ## Setup, diagnostics and recovery
 
-For Claude, Codex, Gemini, Kimi or OpenCode setup, load `oc_acpx_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup safely enables the runtime, removes stale global command/version overrides, and prepares the harness-specific authentication path (for Kimi and OpenCode the login is native to the harness, so the smoke test is the auth check).
+For Claude, Codex, Kimi, OpenCode or Pi setup, load `harness_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup turns on the `acp` config and prepares the harness-specific authentication path (for Kimi, OpenCode and Pi the login is native to the harness, so the smoke test is the auth check). It installs nothing and needs no restart. It refuses Gemini CLI (`harness_not_runnable`) and changes nothing.
 
 When a Claude or Codex launch fails or account validity is unclear, load `providers_info` and `oc_acp_test` by exact tool name. Call `providers_info` first: `current: true` is the account most recently proven by the provider and `accountOrder` is fallback order. Then call `oc_acp_test({ agent: "<agentId>" })`; it performs the real provider/native-login check with the same router/catalogue model selection as a full ACP session, and `authProfileId` identifies the account actually tested. Use this as troubleshooting evidence, not as a routine preflight before every session.
 
-A setup config change can restart the runtime and close the current connection with WebSocket code 1012. Reconnect, then rerun setup or the smoke test once. The runtime installs and verifies its pinned plugin-local ACPX copy during startup.
-
 When `oc_sessions_spawn` reports that the ACP backend is unavailable:
 
-1. Run the setup path for managed Claude, Codex or Gemini, or `/acp doctor` for a precise runtime/version error.
-2. Reconnect after any setup-triggered restart.
-3. Retry `oc_sessions_spawn` once.
-4. If the runtime is healthy but the harness fails, run `oc_acp_test` and report its exact authentication, adapter or permission error.
+1. Run the setup path for the harness, or `/acp doctor` for a precise runtime error.
+2. Retry `oc_sessions_spawn` once.
+3. If the runtime is healthy but the harness fails, run `oc_acp_test` and report its exact authentication, adapter or permission error.
 
 ## Harness aliases and adapters
 
@@ -135,26 +131,22 @@ Harness aliases:
 - `gemini`
 - `kimi`
 
-Built-in adapter commands:
+Adapter commands, from each harness's definition:
 
 - `pi -> npx pi-acp`
-- `claude -> npx -y @agentclientprotocol/claude-agent-acp`
-- `codex -> npx -y @agentclientprotocol/codex-acp`
+- `claude -> npx -y @agentclientprotocol/claude-agent-acp@0.109.0`
+- `codex -> npx -y @agentclientprotocol/codex-acp@1.13.1`
 - `opencode -> npx -y opencode-ai acp`
-- `gemini -> gemini`
+- `gemini -> gemini` (not runnable on Arc yet)
 - `kimi -> kimi acp`
 
-The runtime pins its own adapter versions, so these are names to recognise, not commands to run. The `@zed-industries` scope some older notes and configs still name was renamed to `@agentclientprotocol`; a config still pointing there runs an abandoned adapter.
-
-If `~/.acpx/config.json` overrides `agents`, those overrides replace defaults.
-
-Kimi's built-in command is `kimi acp`. An override of `kimi` alone bypasses ACP mode and must be corrected.
+These are names to recognise, not commands to run. A command comes only from the harness's definition: no config file or agent override changes it. The Claude Code and Codex adapters run their own bundled CLI (Claude Code 2.1.328, Codex 0.156.1), not the one on PATH, which stays for the person's own use and for the setup checks. The `@zed-industries` scope some older notes still name was renamed to `@agentclientprotocol`.
 
 ## Do not hand-install adapters
 
-Never `npx` or `npm install` an ACP adapter yourself, and do not add an `agents` override to pin one, unless the user asked for that exact version. The runtime installs what it needs on first use.
+Never `npx` or `npm install` an ACP adapter yourself. The runtime fetches what it needs on first use.
 
-Each distinct command spec leaves its own complete install tree of roughly 500 MB in the package cache, which is why this matters more than it looks: an override that differs from the built-in even by a version range doubles that cost rather than replacing it, and a hand-run `npx` adds a third. The platform now removes trees nothing has used for a fortnight, so the space comes back, but the download does not.
+Each distinct command spec leaves its own complete install tree of roughly 500 MB in the package cache, which is why this matters more than it looks: a hand-run `npx` of another version adds a second tree beside the pinned one rather than replacing it. The platform removes trees nothing has used for a fortnight, so the space comes back, but the download does not.
 
 If an adapter genuinely looks broken, run the setup and smoke-test path above. Reinstalling by hand is not a repair.
 

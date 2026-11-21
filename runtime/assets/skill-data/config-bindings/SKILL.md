@@ -57,8 +57,7 @@ Both shapes are `.strict()`.
   "acp": {                  // optional ACP-specific overrides
     "mode": "persistent",   // "persistent" | "oneshot"
     "label": "Engineering ACP",
-    "cwd": "/abs/path",
-    "backend": "acpx"
+    "cwd": "/abs/path"
   }
 }
 ```
@@ -138,14 +137,14 @@ gateway({
   action: "config.patch",
   raw: JSON.stringify({ bindings: [
     ...existing,  // every binding config.get returned, each type: "delivery" one included
-    { type: "acp", agentId: "coder", acp: { mode: "persistent", backend: "acpx" }, match: { channel: "discord", guildId: "123", peer: { kind: "channel", id: "456" } } }
+    { type: "acp", agentId: "coder", acp: { mode: "persistent" }, match: { channel: "discord", guildId: "123", peer: { kind: "channel", id: "456" } } }
   ] }),
   acknowledged_skills_loaded: true,
   baseHash: "<from config.get>",
 })
 ```
 
-Don't forget `acp.backend` -- it must match a registered backend, or fall back to the global `acp.backend`.
+Leave `acp.backend` out: the only ACP backend is `arc`, Arc's own ACP client, and an old `"acpx"` is read as `arc`.
 
 ## Restart impact
 

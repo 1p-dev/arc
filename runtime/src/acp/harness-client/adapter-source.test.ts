@@ -1,21 +1,9 @@
-import { spawnSync } from "node:child_process";
-import fs from "node:fs";
-import { createRequire } from "node:module";
-import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { afterAll, describe, expect, it } from "vitest";
-import { CODEX_ACP_VERSION } from "../../runtime-api.js";
-import {
-  classifyAgentCommand,
-  describeAdapterFetchFailure,
-  parseAcpxStatusAgentCommand,
-  parseNpmFetchFailure,
-} from "./agent-source.js";
+import { describe, expect, it } from "vitest";
+import { CLAUDE_HARNESS, CODEX_ACP_VERSION, CODEX_HARNESS } from "../../canon/harnesses/index.js";
+import { classifyAgentCommand, describeAdapterFetchFailure, parseNpmFetchFailure } from "./adapter-source.js";
 
-// What acpx reported when npx could not fetch an adapter, captured from acpx
-// 0.12.1 and npm 10 on 2026-09-25 (an unreachable registry, and a version the
-// registry lacks), with the log path and stack trimmed.
+// What npx printed when it could not fetch an adapter, as an ACP client saw it before initialize (captured under
+// acpx 0.12.1 and npm 10 on 2026-09-25: an unreachable registry, and a version the registry lacks), trimmed.
 const ACPX_ECONNREFUSED =
   "ACP agent exited before initialize completed (exit=1, signal=null): npm error code ECONNREFUSED npm error syscall " +
   "connect npm error errno ECONNREFUSED npm error FetchError: request to http://127.0.0.1:9/@agentclientprotocol%2fcodex-acp " +
@@ -51,17 +39,6 @@ describe("classifyAgentCommand", () => {
 
   it("is undefined for an empty command", () => {
     expect(classifyAgentCommand("   ")).toBeUndefined();
-  });
-});
-
-describe("parseAcpxStatusAgentCommand", () => {
-  it("reads the agent line of a text status", () => {
-    expect(parseAcpxStatusAgentCommand("session: -\nagent: l17-cli --acp\nstatus: no-session\n")).toBe("l17-cli --acp");
-  });
-
-  it("is undefined without an agent line, or with an empty one", () => {
-    expect(parseAcpxStatusAgentCommand('{"status":"no-session"}\n')).toBeUndefined();
-    expect(parseAcpxStatusAgentCommand("agent: -\n")).toBeUndefined();
   });
 });
 
@@ -114,57 +91,11 @@ describe("describeAdapterFetchFailure", () => {
   });
 });
 
-// The shipped acpx's own answer, so a change to its status wording or its
-// built-in registry fails here rather than in a notice. It runs the real acpx
-// CLI with a throwaway HOME and cwd; `status` starts no agent.
-describe("the shipped acpx's resolved agent commands", () => {
-  const require = createRequire(import.meta.url);
-  const acpxRoot = path.dirname(require.resolve("acpx/package.json"));
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "l17-acpx-home-"));
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "l17-acpx-cwd-"));
-
-  afterAll(() => {
-    fs.rmSync(home, { recursive: true, force: true });
-    fs.rmSync(cwd, { recursive: true, force: true });
-  });
-
-  function statusAgentLine(args: string[]): string | undefined {
-    const bin = (JSON.parse(fs.readFileSync(path.join(acpxRoot, "package.json"), "utf8")) as { bin: { acpx: string } })
-      .bin.acpx;
-    const result = spawnSync(process.execPath, [path.join(acpxRoot, bin), "--format", "text", "--cwd", cwd, ...args], {
-      env: { PATH: process.env.PATH ?? "", HOME: home },
-      encoding: "utf8",
-      timeout: 30_000,
-    });
-    expect(result.status).toBe(0);
-    return parseAcpxStatusAgentCommand(result.stdout);
-  }
-
-  it("is the acpx version the plugin pins", () => {
-    const installed = (JSON.parse(fs.readFileSync(path.join(acpxRoot, "package.json"), "utf8")) as { version: string })
-      .version;
-    const manifest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../package.json");
-    const pinned = (JSON.parse(fs.readFileSync(manifest, "utf8")) as { dependencies: { acpx: string } }).dependencies
-      .acpx;
-    expect(installed).toBe(pinned);
-  });
-
-  it.each([
-    ["codex", { kind: "bundled", package: "@agentclientprotocol/codex-acp" }],
-    ["claude", { kind: "bundled", package: "@agentclientprotocol/claude-agent-acp" }],
-    ["gemini", { kind: "path", command: "gemini" }],
-    ["kimi", { kind: "path", command: "kimi" }],
-  ])("%s", (agent, expected) => {
-    const command = statusAgentLine([agent, "status"]);
-    expect(command).toBeDefined();
-    expect(classifyAgentCommand(command ?? "")).toEqual(expected);
-  });
-
-  it("runs Player One's pinned codex adapter as given, at its exact version", () => {
-    const pinned = `npx -y @agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}`;
-    const command = statusAgentLine(["--agent", pinned, "status"]);
-    expect(command).toBe(pinned);
-    expect(command).toMatch(/@agentclientprotocol\/codex-acp@\d+\.\d+\.\d+$/);
-    expect(classifyAgentCommand(command ?? "")).toEqual({ kind: "bundled", package: "@agentclientprotocol/codex-acp" });
+describe("the adapters the definitions pin", () => {
+  it("are packages npx fetches at an exact version, so a notice names the fetch and never a CLI on PATH", () => {
+    for (const definition of [CLAUDE_HARNESS, CODEX_HARNESS]) {
+      expect(definition.acp.command).toMatch(/@\d+\.\d+\.\d+$/u);
+      expect(classifyAgentCommand(definition.acp.command)).toEqual({ kind: "bundled", package: definition.acp.adapter?.package });
+    }
   });
 });

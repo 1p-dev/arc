@@ -2501,10 +2501,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // live seat key it can check and a minimal one refuses every seat key.
   let stopSeatKeys: (() => void) | undefined;
   let stopIdleCompaction: (() => void) | undefined;
-  // The recovery and the queue below start before plugin services, and acpx
-  // registers the harnesses' backend when its service starts: until then an
-  // ACP turn waits for its backend instead of failing (roll 55 on mai). Said
-  // started after the sidecars, below.
+  // The recovery and the queue below start before plugin services: an ACP turn
+  // that meets a backend a plugin has not registered yet waits for it instead
+  // of failing (roll 55 on mai, when acpx registered late). Said started after
+  // the sidecars, below.
   const acpBackendsStarted = minimalTestGateway ? undefined : holdAcpBackendsForStartup();
   // Arc's own ACP client is core: registered here, before the recovery, so a harness turn a restart cut short finds it.
   const stopArcHarnessBackend = minimalTestGateway ? undefined : startArcHarnessBackend();

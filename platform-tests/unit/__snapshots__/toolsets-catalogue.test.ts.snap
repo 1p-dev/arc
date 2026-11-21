@@ -17,7 +17,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "memory_accounts",
       "channel_pairing",
       "channel_inbound",
-      "oc_acpx_setup",
+      "harness_setup",
       "oc_acp_test",
     ],
   },

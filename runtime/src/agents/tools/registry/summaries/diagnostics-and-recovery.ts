@@ -62,8 +62,8 @@ export const DIAGNOSTIC_AND_RECOVERY_SUMMARIES: Readonly<Record<string, string>>
   // ── Model cache repair and coding-harness setup ───────────────────────
   oc_flush_model_caches:
     "Drops the gateway's in-process model, provider, auth and pricing caches so they reload from disk without a restart. For a retired model still in the picker or a refreshed token not taking effect.",
-  oc_acpx_setup:
-    "Safely turns on the acpx runtime for a managed coding harness and prepares its auth bridge; it does not install the CLI. Run it before oc_acp_test, then use oc_sessions_spawn to start the harness.",
+  harness_setup:
+    "Safely readies a coding harness to run on Arc's own ACP client and prepares its sign-in; it installs nothing and needs no restart. Run it before oc_acp_test.",
   oc_acp_test:
-    "Runs one bounded turn against a coding harness (Claude Code, Codex, Gemini) through acpx and reports whether it works, surfacing the real error. Use after oc_acpx_setup or when an ACP spawn fails.",
+    "Runs one bounded turn against a coding harness (Claude Code, Codex, ...) on Arc's own ACP client and reports whether it works, surfacing the real error. Use after harness_setup or when a harness session fails.",
 };

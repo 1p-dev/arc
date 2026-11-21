@@ -174,7 +174,7 @@ export const FIELD_HELP: Record<string, string> = {
   "acp.dispatch.enabled":
     "Independent dispatch gate for ACP session turns (default: true). Set false to keep ACP commands available while blocking ACP turn execution.",
   "acp.backend":
-    "Default ACP runtime backend id (for example: acpx). Must match a registered ACP runtime plugin backend.",
+    "ACP runtime backend id. Leave unset: the only backend is arc, Arc's own ACP client in the gateway; an older acpx is read as arc.",
   "acp.defaultAgent": "Fallback ACP target agent id used when ACP spawns do not specify an explicit target.",
   "acp.allowedAgents":
     "Allowlist of ACP target agent ids permitted for ACP runtime sessions. Empty means no additional allowlist restriction.",

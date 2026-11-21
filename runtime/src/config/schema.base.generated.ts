@@ -12461,7 +12461,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "acp.backend": {
       label: "ACP Backend",
-      help: "Default ACP runtime backend id (for example: acpx). Must match a registered ACP runtime plugin backend.",
+      help: "ACP runtime backend id. Leave unset: the only backend is arc, Arc's own ACP client in the gateway; an older acpx is read as arc.",
       tags: ["advanced"],
     },
     "acp.defaultAgent": {

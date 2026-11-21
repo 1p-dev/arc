@@ -1,11 +1,11 @@
 ---
 name: claude-code-setup
-description: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, enable the ACP runtime with oc_acpx_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), pointed at this installation's LLM endpoint with the seat's key, which needs the operator's switch Let agents make seat keys. For install, set up, connect, not-authenticated or headless claude --print requests; launching sessions on a working harness is acp-router. Sibling of codex-setup."
+description: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, turn on ACP with harness_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), pointed at this installation's LLM endpoint with the seat's key, which needs the operator's switch Let agents make seat keys. For install, set up, connect, not-authenticated or headless claude --print requests; launching sessions on a working harness is acp-router. Sibling of codex-setup."
 metadata:
   player-one:
     emoji: "🧰"
 tier: deferred
-tags: [coding, claude-code, setup, install, acp, acpx, onboarding, harness]
+tags: [coding, claude-code, setup, install, acp, onboarding, harness]
 disable-model-invocation: true
 ---
 
@@ -16,19 +16,16 @@ nothing is installed or enabled for a tenant until the user asks. Once done, the
 login persists across restarts and image rolls (it's stored on the durable disk),
 so this is a one-time setup per account.
 
-This is the **Claude Code** flavour. `codex-setup` / `gemini-setup` are the same
-four steps with a different package and account — keep the shape identical when you
-add them. The runtime layer (acpx) and the tools below are shared by all harnesses.
+This is the **Claude Code** flavour. `codex-setup` / `gemini-setup` are the same four steps with a different package and account — keep the shape identical when you add them. Arc's own ACP client and the tools below are shared by all harnesses.
 
 ## What "working" needs (three things)
 
-1. **The CLI is present** — the `claude` binary.
-2. **The ACP runtime is enabled** — the bundled `acpx` plugin + `acp` config.
+1. **The CLI is present**: the `claude` binary, for `claude --print` and the setup checks. A session Arc starts runs the Claude Code its adapter bundles (`npx -y @agentclientprotocol/claude-agent-acp@0.109.0`, Claude Code 2.1.328), not the one on PATH.
+2. **ACP is on**: the `acp` config, which `harness_setup` turns on.
 3. **Claude Code is authenticated** — the user's Claude account, projected into the
    CLI's login file.
 
-acpx (the shared ACP layer) is **baked into the image**, so you never install it.
-You install only the `claude` CLI, and you never need sudo.
+Arc's ACP client is part of the gateway and is ready when it starts, so there is nothing to install or restart for it. You install only the `claude` CLI, and you never need sudo.
 
 ## The flow
 
@@ -44,25 +41,13 @@ claude --version
 (See `toolbox` for how persistent installs work.) Skip if `claude --version` already
 works.
 
-### 2. Enable the ACP runtime
+### 2. Turn on ACP
 
 ```
-oc_acpx_setup({ agent: "claude" })
+harness_setup({ agent: "claude" })
 ```
 
-This safely + idempotently turns on the acpx runtime + `acp` config (via the
-sanctioned config writer — never hand-edit `1p.json`). **Read its `nextStep`**
-— it tells you exactly what's left (install the CLI, connect the account, or ready).
-
-Enabling acpx for the first time is a **restart-required** config change. The runtime
-schedules that restart itself and defers it while runs are in flight (up to 5 minutes).
-The result says where that stands: `backendRegistered` is whether the running runtime
-can serve `oc_sessions_spawn runtime:"acp"` *right now*; `backendRegistered: false` with
-`restartRequired: true` means "written, waiting for the restart", and `restart` shows
-whether it is deferred and on how many operations. Tell the user, wait for the runtime
-log line `acpx runtime backend ready` (or re-run setup until `backendRegistered: true`),
-and do not call it working before then. One `site_admin restart` is enough if none is
-pending; a second request joins the first rather than hurrying it.
+This idempotently turns on `acp.enabled` and `acp.dispatch.enabled` through the sanctioned config writer (never hand-edit `1p.json`) and projects Arc's Claude sign-in into Claude Code's login file. It needs no restart. **Read its `nextStep`**: it says what's left (connect the account, or ready). `cliInstalled: false` means step 1 is still to do.
 
 ### 3. Connect the user's Claude account — ASK PERMISSION FIRST
 
@@ -87,17 +72,9 @@ Don't proceed without a yes.
 oc_acp_test({ agent: "claude" })
 ```
 
-- **PASS** (`ok: true`: a normal model reply AND `backendRegistered: true`) → done.
-  Tell the user Claude Code is ready.
-- **`backendRegistered: false`** (`harnessOk` may still be true) → the binary and login
-  work, but the running runtime has not loaded the ACP runtime yet: the restart from
-  step 2 has not landed. Wait for it (`oc_acpx_setup` shows whether one is pending;
-  `site_admin restart` if none is), then re-test. This is not a pass.
-- **"Authentication required"** → the login isn't valid. Most common cause: an older
-  account connected before the Claude Code scope fix. Ask permission and have them
-  **reconnect** their Claude account, then re-test.
-- **acpx not found / CLI missing** → go back to step 1/2 (the `nextStep` from
-  `oc_acpx_setup` says which).
+- **PASS** (`ok: true`: a normal model reply) → done. Tell the user Claude Code is ready.
+- **"claude is not authenticated"** in `error` → the login isn't valid. Most common cause: an older account connected before the Claude Code scope fix. Ask permission and have them **reconnect** their Claude account, then re-test.
+- **Any other `error`** → it names the real cause (for example an adapter npm could not fetch); fix that, then re-test.
 
 ## Running Claude Code non-interactively (after setup)
 
@@ -113,11 +90,7 @@ Drive Claude Code with `claude --print` (no PTY). The flags below are **confirme
   Use `acceptEdits`.
 - **`--output-format stream-json` requires `--verbose`** (else the CLI errors). Add
   **`--include-partial-messages`** for live token streaming.
-- **In chat (ACP runtime), the platform picks the model for you.** On the
-  `oc_sessions_spawn runtime:"acp"` path the runtime resolves the recommended Anthropic coding
-  model from the catalogue and injects it as the acpx claude tier (`opus`), at high reasoning
-  — operator-overridable via a `scope=harness:claude` routing rule (see `config-routing` →
-  "Coding-harness model selection"). Don't set `--model` there.
+- **In chat (ACP runtime), the platform picks the model for you.** On the `oc_sessions_spawn runtime:"acp"` path the runtime resolves the recommended Anthropic coding model from the catalogue and sets it on the session as Claude Code's tier (`opus`), at high reasoning — operator-overridable via a `scope=harness:claude` routing rule (see `config-routing` → "Coding-harness model selection"). Don't set `--model` there.
 - **Direct-CLI verify path only — pick the model from the catalogue, not from memory.**
   `claude --print` defaults to **Sonnet** (weaker for hard coding), and model ids go stale —
   so resolve the **recommended Anthropic coding model from the curated catalogue**
@@ -136,9 +109,7 @@ cli_mirror({ command: "cd $HOME/.1p/workspaces/main/<app> && claude --print --mo
 - **One-shot, no files** (a quick question): plain `claude --print` (text) is fine; no
   streaming needed.
 
-The same task can also run through the ACP runtime (`coding-router` → `acp-router`,
-`agentId: "claude"`), which applies its own permission policy (and can't take a raw
-`--model` — pin via `acpx claude set model`).
+The same task can also run through the ACP runtime (`coding-router` → `acp-router`, `agentId: "claude"`), which approves Claude Code's own permission prompts with "allow once" and takes no raw `--model`: change a session's model with the chat's model picker or `/acp model`.
 
 ## On another machine
 
@@ -187,13 +158,9 @@ On one of the operator's own computers paired through Sidekick, Claude Code sign
 
 ## Do not
 
-- **Don't hand-edit `1p.json`** — use `oc_acpx_setup` (a bad write crash-loops
-  the instance).
+- **Don't hand-edit `1p.json`** — use `harness_setup` (a bad write crash-loops the instance).
 - **Don't connect their account without an explicit yes** this turn.
-- **Don't install acpx** — it's baked. Only the `claude` CLI installs on demand.
-- **Don't claim it works on faith** — `oc_acp_test` with `ok: true` (a harness reply
-  *and* `backendRegistered: true`) is the proof; a reply with `backendRegistered: false`
-  is not.
+- **Don't claim it works on faith** — `oc_acp_test` with `ok: true` is the proof.
 
 ## Linked skills
 

@@ -36,16 +36,15 @@
  */
 import { loadAgentOwnershipCache } from "../../agents/sandbox/ownership.js";
 import { syncSystemAgentProjectPolicy } from "../../agents/tags/store.js";
-// The two ACP harness tools, now runtime-owned. oc_acp_test is the smoke test
-// that surfaces the real ACP error (e.g. "Authentication required") instead of
-// an opaque acpx exit code; oc_acpx_setup is the safe, idempotent config enable
-// via the sanctioned writer, plus status.
+// The two coding-harness tools. oc_acp_test is the smoke test that surfaces the
+// real harness error (e.g. "Authentication required"); harness_setup is the safe,
+// idempotent config enable via the sanctioned writer, plus status.
 import { createAcpTestTool } from "../../agents/tools/acp-test.js";
-import { createAcpxSetupTool } from "../../agents/tools/acpx-setup.js";
 import { createActiveRunsTool } from "../../agents/tools/active-runs.js";
 import { registerAllOnBoot as registerDynamicToolsOnBoot } from "../../agents/tools/dynamic/registrar.js";
 import { loadSecretStoreCache } from "../../agents/tools/dynamic/secret-store.js";
 import { createFlowStepTool } from "../../agents/tools/flowdown/flow-step.js";
+import { createHarnessSetupTool } from "../../agents/tools/harness-setup.js";
 import { handleFlowdownCheckCapabilities } from "../../agents/tools/flowdown/flowdown-check-capabilities.js";
 // Flowdown linting RPC handlers (one-line stubs registered here so the
 // pair stays close to the other flowdown.* glue below).
@@ -567,9 +566,9 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // Generic ACP harness smoke test -- loaded by name from the coding-harness
   // setup skill; surfaces the real ACP error (auth, spawn) not just exit code.
   tools.registerTool((ctx) => createAcpTestTool(ctx));
-  // Generic "enable the ACP runtime for a harness" -- safe idempotent config
-  // enable (sanctioned writer) + status; loaded by the harness setup skill.
-  tools.registerTool(() => createAcpxSetupTool());
+  // Generic "ready a coding harness" -- safe idempotent config enable
+  // (sanctioned writer) + status; loaded by the harness setup skill.
+  tools.registerTool(() => createHarnessSetupTool());
 
   // Flow run management — exposes flow.runs.start / get as agent
   // tools so an operator can fire a v4 flow from chat and watch it.

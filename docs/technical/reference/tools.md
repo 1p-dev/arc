@@ -84,6 +84,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `fold_status` | Check one Fold search index or every accessible index Arc knows about. | deferred | - | main | - |
 | `forge_pack_open` | Open a BUNDLED PEK pack for reading/distilling (the 'hybrid' = synthesise-with-pack-inputs flow). | deferred | `agent-admin` | main | - |
 | `gateway` | Restart, apply config, or run updates on the running runtime process | core | - | main | - |
+| `harness_setup` | Ready a coding harness (claude \| codex \| kimi \| opencode \| pi \| gemini) to run on Arc's own ACP client the safe way: idempotently turn on the acp config block through the sanctioned config writer, clear the retired acpx plugin's entries, prepare the harness's... | deferred | `agent-admin` | main | - |
 | `hosting` | (Formerly named host_site, if earlier turns or memories mention host_site, this is the same tool.) Publish a workspace directory at a GUID-routed URL: /__files__/<guid>/. | deferred | - | coordinator, main, worker | - |
 | `image_generate` | Generate images with the configured image-generation model | core | `media` | coordinator, main, worker | - |
 | `import_apply` | Applies an import, only after the operator confirms. | deferred | `import-export` | coordinator, main, worker | - |
@@ -119,8 +120,7 @@ Descriptions are the tool's own first sentence, trimmed. A parenthesised list of
 | `memory_system_sleep_trigger` | Queue a manual sleep pass for one Memory Space through the runtime Engram coordinator. | deferred | - | main | - |
 | `memory_system_update_access` | Operator-only compatibility maintenance for an existing access.json. | deferred | - | main | - |
 | `models` | - | deferred | `models-providers` | coordinator, main, worker | - |
-| `oc_acp_test` | Run ONE bounded ACP turn against a coding harness via acpx and report whether it actually works, surfacing the REAL error on failure (e.g. | deferred | `agent-admin` | main | - |
-| `oc_acpx_setup` | Turn on the bundled acpx runtime for a managed coding harness the safe way: idempotently enable plugins.allow/entries.acpx + the acp config block via the sanctioned config writer, prepare the harness-specific auth bridge, then report... | deferred | `agent-admin` | main | - |
+| `oc_acp_test` | Run ONE bounded turn against a coding harness on Arc's own ACP client, on the harness's own sign-in, and report whether it actually works, surfacing the REAL error on failure (e.g. | deferred | `agent-admin` | main | - |
 | `oc_active_runs` | List the agent runs the runtime currently tracks as in-flight. | deferred | `sessions` | coordinator, main, worker | - |
 | `oc_agents_list`<br>core id `agents_list` | Authoritative roster of Arc agents for teammate and task dispatch, each with role, domain and a one-line description. | core | - | coordinator, main, worker | - |
 | `oc_browser`<br>core id `browser` | Control a browser (status/start/stop/profiles/tabs/snapshot/screenshot/actions) | core | `web` | coordinator, main, worker | - |

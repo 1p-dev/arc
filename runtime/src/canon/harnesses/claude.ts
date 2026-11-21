@@ -5,7 +5,7 @@ const ADAPTER = { package: "@agentclientprotocol/claude-agent-acp", version: "0.
 /**
  * Claude Code. Its ACP adapter (`@agentclientprotocol/claude-agent-acp`) serves many sessions from one process and
  * takes a folder, MCP servers, extra folders and settings per session; each session still runs its own Claude Code.
- * Arc pins the adapter lane F verified, exactly (acpx keeps its own older range until Arc's client replaces it).
+ * Arc pins the adapter lane F verified, exactly.
  *
  * Behind Arc's endpoint it speaks Anthropic Messages to the strict surface and reads the base URL and a bearer token
  * from its environment; it knows models by the Claude CLI's names (`opus`, `sonnet`, `haiku`), the catalogue's

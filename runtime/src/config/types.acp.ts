@@ -38,7 +38,7 @@ export type AcpConfig = {
   /** Global ACP runtime gate. */
   enabled?: boolean;
   dispatch?: AcpDispatchConfig;
-  /** Backend id registered by ACP runtime plugin (for example: acpx). */
+  /** The ACP backend id: `arc`, Arc's own ACP client, the only one; an older `acpx` is read as `arc`. */
   backend?: string;
   defaultAgent?: string;
   allowedAgents?: string[];

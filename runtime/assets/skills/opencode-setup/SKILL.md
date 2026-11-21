@@ -1,11 +1,11 @@
 ---
 name: opencode-setup
-description: "Install and set up OpenCode as a coding harness on this instance: the opencode CLI, the ACP runtime with oc_acpx_setup, and either accounts and a model the operator picks for it on Admin, Harnesses, which run it through Arc's own endpoint, or a provider login of its own; verify. Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), through this installation's LLM endpoint with the seat's key. For install, set up, connect or headless opencode run requests; launching sessions on a working harness is acp-router. Sibling of pi-setup; the same setup for Claude Code is claude-code-setup, for Codex codex-setup."
+description: "Install and set up OpenCode as a coding harness on this instance: the opencode CLI, ACP turned on with harness_setup, and either accounts and a model the operator picks for it on Admin, Harnesses, which run it through Arc's own endpoint, or a provider login of its own; verify. Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), through this installation's LLM endpoint with the seat's key. For install, set up, connect or headless opencode run requests; launching sessions on a working harness is acp-router. Sibling of pi-setup; the same setup for Claude Code is claude-code-setup, for Codex codex-setup."
 metadata:
   player-one:
     emoji: "⌥"
 tier: deferred
-tags: [coding, opencode, setup, install, acp, acpx, onboarding, harness]
+tags: [coding, opencode, setup, install, acp, onboarding, harness]
 disable-model-invocation: true
 ---
 
@@ -16,12 +16,12 @@ Get OpenCode working on this instance, on demand. It is **off until set up**: no
 ## What "working" needs (three things)
 
 1. **The CLI is present**: the `opencode` binary (`opencode-ai`).
-2. **The ACP runtime is enabled**: the bundled `acpx` plugin and the `acp` config.
+2. **ACP is on**: the `acp` config, which `harness_setup` turns on.
 3. **Something to run on**, one of:
    - **Arc's own endpoint** (usual): an account in OpenCode's list on **Admin, Harnesses, OpenCode** and a model chosen there. OpenCode then signs in to nothing; Arc hands it its settings for each session.
    - **OpenCode's own login** (`opencode auth login`, kept in its own `auth.json`), used when Arc holds no account for it.
 
-acpx is baked into the image, so you never install it.
+Arc's ACP client is part of the gateway and is ready when it starts, so there is nothing to install or restart for it.
 
 ## The flow
 
@@ -34,13 +34,13 @@ command -v opencode || npm i -g opencode-ai
 opencode --version
 ```
 
-### 2. Enable the ACP runtime
+### 2. Turn on ACP
 
 ```
-oc_acpx_setup({ agent: "opencode" })
+harness_setup({ agent: "opencode" })
 ```
 
-It turns on the acpx runtime and `acp` config through the sanctioned writer (never hand-edit `1p.json`). Read its `nextStep`. A first-time enable needs a runtime restart, which the runtime schedules itself and defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means "written, waiting for that restart". Re-run until `backendRegistered: true` before telling the user it works.
+It turns on `acp.enabled` and `acp.dispatch.enabled` through the sanctioned writer (never hand-edit `1p.json`) and needs no restart. Read its `nextStep`. Its `authConnected` is null: OpenCode's own login is in its own home, which setup cannot see, so step 4 is the check.
 
 ### 3. Give it accounts and a model: ASK PERMISSION FIRST
 
@@ -58,13 +58,13 @@ Or with OpenCode's own login: `opencode auth login` for the provider they pick, 
 ### 4. Verify
 
 - **Through Arc:** start a one-line session (`acp-router`, `agentId: "opencode"`) and check it answers. On **Admin, Harnesses, OpenCode** the session shows on its account. `oc_acp_test` checks only OpenCode's own login, so it fails for an OpenCode that has none even when sessions run through Arc.
-- **On its own login:** `oc_acp_test({ agent: "opencode" })`. PASS is a normal model reply and `backendRegistered: true`; an auth error means no valid login, so redo step 3.
+- **On its own login:** `oc_acp_test({ agent: "opencode" })`. PASS is `ok: true`, a normal model reply; an auth error means no valid login, so redo step 3.
 
 ## After setup
 
 - An OpenCode session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds an account for it in OpenCode's list for the provider its model comes from, with a key of its own for that session, and keeps that for the session's life. Arc hands it an inline config (`OPENCODE_CONFIG_CONTENT`, which outranks a project's own `opencode.json` for what it sets) with one provider, the models the endpoint serves from that provider, the session's model as its model and its small model (the one it titles a session with), and every other provider off, so its `task` subagents run on those models too. At an account's limit Arc moves the session to the next or waits for the reset, as the rule's `onLimit` says. With no such account, OpenCode uses its own login, as before. The operator's own OpenCode settings and logins are left alone.
 - A key that bills reaches OpenCode only from its list, with the operator's yes for it.
-- Route OpenCode work through `coding-router` → `acp-router` (`agentId: "opencode"`). The acpx adapter command (`opencode acp`) is built in.
+- Route OpenCode work through `coding-router` → `acp-router` (`agentId: "opencode"`). Its adapter command is `npx -y opencode-ai acp`, from OpenCode's definition in Arc.
 
 ## On another machine
 
@@ -97,9 +97,8 @@ On one of the operator's own computers paired through Sidekick, OpenCode signs i
 
 ## Do not
 
-- **Don't hand-edit `1p.json`**: use `oc_acpx_setup`.
+- **Don't hand-edit `1p.json`**: use `harness_setup`.
 - **Don't put an account in OpenCode's list or connect a provider without an explicit yes** this turn.
-- **Don't install acpx**: it's baked. Only the `opencode` CLI installs on demand.
 - **Don't copy credentials between harnesses.**
 
 ## Linked skills

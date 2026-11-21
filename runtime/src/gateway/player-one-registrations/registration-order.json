@@ -231,7 +231,7 @@
     "oc_session_index_repair",
     "oc_context_usage",
     "oc_acp_test",
-    "oc_acpx_setup",
+    "harness_setup",
     "flow_runs_start",
     "flow_runs_get",
     "flow_describe",

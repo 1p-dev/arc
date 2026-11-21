@@ -1,5 +1,4 @@
 export const optionalBundledClusters = [
-  "acpx",
   "diagnostics-otel",
   "diffs",
   "googlechat",

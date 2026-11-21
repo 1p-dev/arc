@@ -272,11 +272,11 @@ export const TOOLS_PROVISIONING = [
   // (inbound.unclaimed), and dry-run the email filter gate. Operator-owned
   // config, so it sits with the other channel setup surfaces.
   "channel_inbound",
-  // Set up a coding harness (Claude Code / Codex / Gemini) on this instance:
-  // oc_acpx_setup enables the acpx runtime + projects the harness login (an
+  // Set up a coding harness (Claude Code, Codex, ...) on this instance:
+  // harness_setup turns on the acp block + projects the harness login (an
   // instance-provisioning, config-writing action, like `providers`); oc_acp_test
   // is its read-only verify. Operator-facing -- the harness setup skills run on main.
-  "oc_acpx_setup",
+  "harness_setup",
   "oc_acp_test",
 ];
 
