@@ -114,6 +114,8 @@ export const JOB_AND_AGENT_SUMMARIES: Readonly<Record<string, string>> = {
     "Removes an agent from the platform in two steps: a preview of what goes and what stays, then a confirm call. Keeps its workspace and transcripts. Owner tier, never for main or core agents, never sandboxed.",
   agent_profile_update:
     "Updates an agent's capability profile (strengths, capabilities, anti-patterns, search keywords), the routing card that context_search and coordinators read to pick agents. Identity and skills go through site_admin.",
+  harness_agent_update:
+    "Changes a harness agent's settings: account, read-only, its default model and allowed models, and its MCP servers. Computer reach, letting a read-only agent write and a server that needs a secret stay the operator's.",
   avatar_browse:
     "Browses the spare avatar pool by gender, category or text so a new or synthesized agent can get a face, with markdown previews. Choose here, then assign with avatar_set.",
   avatar_set:

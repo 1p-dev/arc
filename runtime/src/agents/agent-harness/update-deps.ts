@@ -1,0 +1,18 @@
+/**
+ * The real store, gates and announcement behind changing a harness agent's
+ * settings (`update.ts`), for the page's RPC and the agent tool alike.
+ */
+
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { defaultHarnessCreationDeps } from "./creation-deps.js";
+import { getAgentHarness, setAgentHarness } from "./store.js";
+import type { HarnessUpdateDeps } from "./update.js";
+
+export function defaultHarnessUpdateDeps(): HarnessUpdateDeps {
+  return {
+    ...defaultHarnessCreationDeps(),
+    getHarness: getAgentHarness,
+    setHarness: setAgentHarness,
+    announce: (agentId) => emitAgentsUpdated({ action: "harness_update", agentId }),
+  };
+}

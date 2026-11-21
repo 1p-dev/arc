@@ -56,6 +56,7 @@ import { createFlowdownLintTool } from "../../agents/tools/flowdown/flowdown-lin
 import { createFlowdownPrepareLocalTestsTool } from "../../agents/tools/flowdown/flowdown-prepare-local-tests.js";
 import { createFlowdownScanScriptsTool } from "../../agents/tools/flowdown/flowdown-scan-scripts.js";
 import { createForgePackOpenTool } from "../../agents/tools/forge-pack-open.js";
+import { createHarnessAgentUpdateTool } from "../../agents/tools/harness-agent-update-tool.js";
 import { createHarnessPoolsTool } from "../../agents/tools/harness-pools.js";
 import { createHostSiteTool } from "../../agents/tools/host-site.js";
 import { createJobCancelTool } from "../../agents/tools/jobs/job-cancel.js";
@@ -484,6 +485,7 @@ export function installCoreAgentTools(): void {
   api.registerTool((ctx: any) => createAgentCreateTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
   api.registerTool((_ctx: any) => createAgentDeleteTool());
   api.registerTool((_ctx: any) => createAgentProfileUpdateTool());
+  api.registerTool((ctx) => createHarnessAgentUpdateTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
   api.registerTool((ctx: any) => createAgentForgeTool(ctx.sessionKey, { refreshSkillIndex, runId: ctx.runId }));
   api.registerTool((_ctx: any) => createForgePackOpenTool());
   // Avatar self-serve: the caller's agentId makes avatar_set default to

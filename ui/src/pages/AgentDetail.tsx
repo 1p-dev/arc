@@ -717,7 +717,7 @@ function AgentDetailContent({
           <AgentStrengthsEditor agentId={agentId} agentProfile={agent?.profile} />
         )}
 
-        {displayTopTab === "Info" && harnessControls ? <HarnessAgentPanel harness={harnessControls.harness} /> : null}
+        {displayTopTab === "Info" && harnessControls ? <HarnessAgentPanel agentId={agentId} harness={harnessControls.harness} /> : null}
 
         {displayTopTab === "Info" && infoSection !== "strengths" && (
           <InfoTab

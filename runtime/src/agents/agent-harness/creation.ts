@@ -20,8 +20,10 @@
  * (decision 16), so an agent asking for either is told who sets it.
  */
 
-import { harnessIdOf } from "../../canon/harnesses/index.js";
+import { harnessDefinition, type HarnessId, harnessIdOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
+import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import type { AgentHarnessRow } from "./store.js";
@@ -74,10 +76,25 @@ function isRefusal(value: unknown): value is HarnessCreationRefusal {
 
 const KNOWN_FIELDS = new Set(["name", "machine", "account", "reach", "readOnly", "model", "models", "mcpServers"]);
 
-/** The harness block, parsed, with nothing about who asks. Pure. */
+/** Whether a harness has a read-only flag: its definition says so (decision 18). */
+export function harnessHasReadOnly(harness: HarnessId): boolean {
+  return harnessDefinition(harness).reach?.readOnly !== undefined;
+}
+
+export type HarnessBlockContext = {
+  creator: HarnessCreator;
+  /** The one registry (`mcp.servers`), as `normalizeConfiguredMcpServers` reads it. */
+  mcpServers: ConfigMcpServers;
+  /** The agent's row before a change (`update.ts`): an agent keeps what the operator set, and only widening is refused. */
+  current?: Omit<AgentHarnessRow, "agentId">;
+  /** The definition's read-only flag, given for a test; the definitions' own by default. */
+  readOnlySupported?: (harness: HarnessId) => boolean;
+};
+
+/** The harness block, parsed, with nothing about who asks beyond the widening an agent may not make. Pure. */
 export function parseHarnessBlock(
   raw: unknown,
-  ctx: { creator: HarnessCreator; mcpServerNames: ReadonlySet<string> },
+  ctx: HarnessBlockContext,
 ): { ok: true; row: Omit<AgentHarnessRow, "agentId"> } | HarnessCreationRefusal {
   const block = readBlock(raw);
   if (isRefusal(block)) {
@@ -97,7 +114,7 @@ export function parseHarnessBlock(
   if (block.machine !== undefined && block.machine !== null) {
     return refuse(
       "harness_machine_later",
-      "A harness agent runs on this installation for now; one on another machine cannot be started yet. Leave machine out.",
+      "A harness agent runs on this installation for now: one on another machine cannot be started yet, and its machine is the operator's to set when it can. Leave machine out.",
     );
   }
   const account = block.account ?? "arc";
@@ -111,14 +128,27 @@ export function parseHarnessBlock(
   if (reach !== "folder" && reach !== "computer") {
     return refuse("invalid_harness", "harness.reach is 'folder' or 'computer'.");
   }
-  if (reach === "computer" && ctx.creator.kind === "agent") {
+  if (reach === "computer" && ctx.creator.kind === "agent" && ctx.current?.reach !== "computer") {
     return refuse(
       "harness_reach_operator",
-      "computer reach runs the harness with the sandbox off, and only the operator sets it, on the agent's page. Make the agent with folder reach (the default) and ask the operator.",
+      "computer reach runs the harness with the sandbox off, and only the operator sets it, on the agent's page. Keep folder reach (the default) and ask the operator.",
     );
   }
   if (block.readOnly !== undefined && typeof block.readOnly !== "boolean") {
     return refuse("invalid_harness", "harness.readOnly is true or false.");
+  }
+  const readOnly = block.readOnly === true;
+  if (readOnly && !(ctx.readOnlySupported ?? harnessHasReadOnly)(harness)) {
+    return refuse(
+      "harness_read_only_unsupported",
+      `${harnessDefinition(harness).displayName} has no read-only setting, so harness.readOnly cannot be set for it.`,
+    );
+  }
+  if (!readOnly && ctx.current?.readOnly === true && ctx.creator.kind === "agent") {
+    return refuse(
+      "harness_read_only_operator",
+      "This agent was made read-only, and only the operator lets it write again, on the agent's page.",
+    );
   }
   const models = readNames(block.models, MAX_MODELS, MODEL_REF, "harness.models", "models written as provider/model");
   if (isRefusal(models)) {
@@ -141,13 +171,15 @@ export function parseHarnessBlock(
   if (isRefusal(mcpServers)) {
     return mcpServers;
   }
-  const missing = mcpServers.find((name) => !ctx.mcpServerNames.has(name));
-  if (missing !== undefined) {
-    return refuse("unknown_mcp_server", `There is no MCP server '${missing}' on this installation to give the agent.`);
+  // The registry's own check (lane D): a name that is no server, or a server
+  // whose secret would reach a command line, is refused here as everywhere.
+  const selection = resolveMcpServerSelection(ctx.mcpServers, mcpServers);
+  if (!selection.ok) {
+    return refuse(selection.unknown.length > 0 ? "unknown_mcp_server" : "refused_mcp_server", selection.error);
   }
   return {
     ok: true,
-    row: { harness, machine: null, account, reach, readOnly: block.readOnly === true, model, models, mcpServers },
+    row: { harness, machine: null, account, reach, readOnly, model, models, mcpServers },
   };
 }
 
@@ -165,6 +197,39 @@ function readNames(
     return refuse("invalid_harness", `${field} is a list of at most ${max} ${what}.`);
   }
   return [...new Set(raw as string[])];
+}
+
+/**
+ * The gates an agent passes to make or change a harness agent, as a harness
+ * start's (`team-chat/start-harness.ts`): a session that is not sandboxed or
+ * jailed, a turn from inside this installation, and coding harnesses among its
+ * tools. The operator passes them as the operator. Null when it may.
+ */
+export async function harnessCreatorRefusal(
+  creator: HarnessCreator,
+  deps: HarnessCreationDeps,
+  words: { what: "make" | "change"; done: string },
+): Promise<HarnessCreationRefusal | null> {
+  if (creator.kind !== "agent") {
+    return null;
+  }
+  const sessionKey = creator.sessionKey?.trim() ?? "";
+  if (!sessionKey || creator.sandboxed === true || deps.isSessionSandboxed(sessionKey)) {
+    return refuse("harness_creator_forbidden", `A sandboxed agent cannot ${words.what} a harness agent. ${words.done}`);
+  }
+  if (!deps.isTurnFromInside(creator.runId)) {
+    return refuse(
+      "harness_creator_forbidden",
+      `A harness agent runs on this machine with full access to its folder, so only a turn from inside this installation can ${words.what} one. ${words.done}`,
+    );
+  }
+  if (!(await deps.mayStartHarness(sessionKey, deps.config()))) {
+    return refuse(
+      "harness_creator_forbidden",
+      `Your tools do not include coding harnesses, so you cannot ${words.what} a harness agent. ${words.done}`,
+    );
+  }
+  return null;
 }
 
 /**
@@ -197,28 +262,14 @@ export async function planHarnessCreation(
   if (input.sandbox === true) {
     return refuse("not_for_a_harness_agent", "A harness agent runs outside the sandbox's jail: leave sandbox out.");
   }
-  if (creator.kind === "agent") {
-    const sessionKey = creator.sessionKey?.trim() ?? "";
-    if (!sessionKey || creator.sandboxed === true || deps.isSessionSandboxed(sessionKey)) {
-      return refuse("harness_creator_forbidden", "A sandboxed agent cannot make a harness agent. Nothing was created.");
-    }
-    if (!deps.isTurnFromInside(creator.runId)) {
-      return refuse(
-        "harness_creator_forbidden",
-        "A harness agent runs on this machine with full access to its folder, so only a turn from inside this installation makes one. Nothing was created.",
-      );
-    }
-    if (!(await deps.mayStartHarness(sessionKey, deps.config()))) {
-      return refuse(
-        "harness_creator_forbidden",
-        "Your tools do not include coding harnesses, so you cannot make a harness agent. Nothing was created.",
-      );
-    }
+  const forbidden = await harnessCreatorRefusal(creator, deps, { what: "make", done: "Nothing was created." });
+  if (forbidden) {
+    return forbidden;
   }
   const cfg = deps.config();
   const parsed = parseHarnessBlock(input.harness, {
     creator,
-    mcpServerNames: new Set(Object.keys(cfg.mcp?.servers ?? {})),
+    mcpServers: normalizeConfiguredMcpServers(cfg.mcp?.servers),
   });
   if (!parsed.ok) {
     return parsed;

@@ -74,15 +74,20 @@ describe("the agent_harness table has one owner", () => {
     expect(schema).toContain(`CREATE TABLE IF NOT EXISTS ${AGENT_HARNESS_TABLE} (`);
   });
 
-  it("is written from no other place: setAgentHarness is called by the settling and the seeding alone", () => {
-    const calling = sourceFiles(path.join(runtimeRoot, "src"))
-      .filter((file) => /\bsetAgentHarness\(/.test(fs.readFileSync(file, "utf8")))
+  it("is written from no other place: the settling, the seeding, the one change of settings and the registry's selection of servers", () => {
+    const naming = (source: string) =>
+      source.split("\n").some((line) => !line.trimStart().startsWith("import") && /\bsetAgentHarness\b/.test(line));
+    const writing = sourceFiles(path.join(runtimeRoot, "src"))
+      .filter((file) => naming(fs.readFileSync(file, "utf8")))
       .map((file) => path.relative(runtimeRoot, file).split(path.sep).join("/"))
       .toSorted();
-    expect(calling).toEqual([
+    expect(writing).toEqual([
       "src/agents/agent-harness/seed.ts",
       "src/agents/agent-harness/store.ts",
+      "src/agents/agent-harness/update-deps.ts",
       "src/agents/agent-record/settle.ts",
+      // Lane D's choice of a harness agent's MCP servers, which the change of settings goes through.
+      "src/agents/harness-mcp-selection.ts",
     ]);
   });
 });

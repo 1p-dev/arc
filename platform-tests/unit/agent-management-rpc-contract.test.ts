@@ -40,7 +40,7 @@ import { buildAgentManagementHandlers } from "../../runtime/src/agents/registry/
  * before the module moves to the runtime and is split.
  *
  * The registration list is the export surface of a registrar: this module's
- * only export registers TWELVE methods, and a move or a split that drops one
+ * only export registers FOURTEEN methods, and a move or a split that drops one
  * fails nowhere -- the method simply stops existing, and the UI panel that
  * calls it starts erroring at the client. Nothing in the runtime advertises
  * these (they are plugin-registered, so the hello frame's pinned array does
@@ -57,6 +57,8 @@ const METHODS = [
   "agent.createFromTemplate",
   "agent.delete",
   "agent.forge.commit",
+  "agent.harness.get",
+  "agent.harness.set",
   "agent.profile.update",
   "agent.sandbox.list",
   "agent.templates.get",
@@ -113,7 +115,7 @@ afterEach(() => {
 });
 
 describe("the agent-management RPC surface", () => {
-  it("registers exactly these twelve methods, by name (the three agent.tools.* ride the same map in production; their registrar is mocked away here, and the hello-frame pin proves them served)", () => {
+  it("registers exactly these fourteen methods, by name (the three agent.tools.* ride the same map in production; their registrar is mocked away here, and the hello-frame pin proves them served)", () => {
     expect([...handlers.keys()].sort()).toEqual([...METHODS].sort());
   });
 
