@@ -229,7 +229,9 @@ Compiler emits triggerSubscriptions:
       signingAlgorithm: "sha256" }
   ]
 
-flow.build registers the subscription into flow_trigger_state.
+flow.build registers the subscription into flow_trigger_state, disabled.
+Until it is activated (activation readiness, then flow_triggers_set_state)
+the URL answers 404 unknown_or_expired.
 
 Operator copies https://${PLAYER_ONE_PUBLIC_URL}/webhooks/github-push
 into GitHub's webhook config. The signing item needs a `use` grant to
@@ -314,4 +316,4 @@ For the operator: webhooks let flows say "call this URL when you're done" and ha
 
 ## Granting the signing secret
 
-A signed trigger verifies with its Vault item only once the item grants `use` to the trigger's integration principal. `flow_triggers_list` shows it on each signed webhook trigger as `vaultPrincipalId` (`flow-webhook:<workspaceId>:<flowName>:<trigger>`, with a `:` or `%` in a name written `%3A` or `%25`); copy it rather than build it, because a grant to any other spelling reaches nobody. Ask for it after the build, with `oc_vault` `access_request`, `ref` the item the trigger's `signingSecretRef` names, `access: "use"`, `principalType: "integration"` and that `principalId`. Only a flow in your own workspace, or this chat's project workspace, can be asked for, and only for its own signing item: the Vault refuses any other item (`flow_webhook_item_mismatch`), and checks again when the operator approves, so a flow edited since the request is refused then. The operator approves or denies it on the request's card, and the grant exists only after the approval, so until then the webhook answers `hmac_verification_unavailable_sha256`. The grant is the webhook's: you never hold the item through it. Never try to grant it yourself (`share` is refused for a webhook) or through the Vault admin endpoint: the operator's approval is the grant.
+A signed trigger verifies with its Vault item only once the item grants `use` to the trigger's integration principal. `flow_triggers_list` shows it on each signed webhook trigger as `vaultPrincipalId` (`flow-webhook:<workspaceId>:<flowName>:<trigger>`, with a `:` or `%` in a name written `%3A` or `%25`); copy it rather than build it, because a grant to any other spelling reaches nobody. Ask for it after the build, with `oc_vault` `access_request`, `ref` the item the trigger's `signingSecretRef` names, `access: "use"`, `principalType: "integration"` and that `principalId`. Only a flow in your own workspace, or this chat's project workspace, can be asked for, and only for its own signing item: the Vault refuses any other item (`flow_webhook_item_mismatch`), and checks again when the operator approves, so a flow edited since the request is refused then. The operator approves or denies it on the request's card, and the grant exists only after the approval, so until then an activated webhook answers `hmac_verification_unavailable_sha256`. The approval does not activate the trigger: a disabled one stays disabled. The grant is the webhook's: you never hold the item through it. Never try to grant it yourself (`share` is refused for a webhook) or through the Vault admin endpoint: the operator's approval is the grant.
