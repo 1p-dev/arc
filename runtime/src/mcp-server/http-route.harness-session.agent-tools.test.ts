@@ -44,6 +44,17 @@ vi.mock("../config/config.js", async (importOriginal) => ({
   }),
 }));
 
+// The session's agent is the seeded harness agent `claude`: only a harness agent's own row gives a harness
+// session a policy (security review of arc/ha-int, M6).
+vi.mock("../agents/agent-harness/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/agent-harness/store.js")>();
+  return {
+    ...actual,
+    getAgentHarness: (agentId: string) =>
+      agentId === "claude" ? actual.defaultAgentHarnessRow("claude", "claude") : undefined,
+  };
+});
+
 vi.mock("../gateway/session-utils.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../gateway/session-utils.js")>()),
   loadSessionEntry: (sessionKey: string) => ({
