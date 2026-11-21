@@ -52,10 +52,7 @@ function harnessChat(acp: Partial<NonNullable<SessionEntry["acp"]>> = {}): Sessi
 async function patch(model: string | null, existing: SessionEntry | undefined = harnessChat(), models = MODELS) {
   const next = existing ? structuredClone(existing) : ({ sessionId: "s", updatedAt: 1 } as SessionEntry);
   const readModels = vi.fn(async () => models);
-  const outcome = await applyHarnessChatModelPatch(
-    { cfg, sessionKey: KEY, existing, next, model },
-    readModels,
-  );
+  const outcome = await applyHarnessChatModelPatch({ cfg, sessionKey: KEY, existing, next, model }, readModels);
   return { outcome, next, readModels };
 }
 
@@ -138,7 +135,10 @@ describe("a harness chat's model change", () => {
     const existing = harnessChat();
     const next = structuredClone(existing);
     expect(
-      await applyHarnessChatModelPatch({ cfg, sessionKey: KEY, existing, next, model: SMALL_REF }, async () => undefined),
+      await applyHarnessChatModelPatch(
+        { cfg, sessionKey: KEY, existing, next, model: SMALL_REF },
+        async () => undefined,
+      ),
     ).toEqual({ kind: "not-harness" });
     expect(next).toEqual(existing);
   });

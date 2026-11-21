@@ -429,7 +429,10 @@ describe("agentCommand ACP runtime routing", () => {
   it("writes the model the harness ran the turn on into its reply rows, as its session reports it", async () => {
     await withAcpSessionEnvInfo(async ({ storePath }) => {
       // A name of the harness's own that no catalogue row carries: it is kept, on the harness's provider.
-      const reportedSessionModels = vi.fn(async () => ({ available: ["harness-own-model"], current: "harness-own-model" }));
+      const reportedSessionModels = vi.fn(async () => ({
+        available: ["harness-own-model"],
+        current: "harness-own-model",
+      }));
       const runTurn = createRunTurnFromTextDeltas(["ACP_OK"]);
       mockAcpManager({ runTurn: (input: unknown) => runTurn(input), reportedSessionModels });
       await agentCommand({ message: "ping", sessionKey: "agent:codex:acp:test" }, runtime);

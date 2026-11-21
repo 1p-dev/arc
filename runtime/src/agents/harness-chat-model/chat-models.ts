@@ -16,9 +16,9 @@
  */
 
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
-import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
 import {

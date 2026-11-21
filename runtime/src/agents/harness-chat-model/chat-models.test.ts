@@ -123,13 +123,18 @@ describe("a harness chat's models", () => {
 
   it("names what the session runs: what its harness reports, else what was recorded, else what it was set to", async () => {
     const access = () => ({ token: "t", endpoints: {}, models: served(top(), small()) });
-    const reportedNow = deps({ endpointAccess: access, reported: async () => ({ available: [], current: alias(small()) }) });
+    const reportedNow = deps({
+      endpointAccess: access,
+      reported: async () => ({ available: [], current: alias(small()) }),
+    });
     const recordedOnly = deps({ endpointAccess: access });
     const entry = acpEntry({ currentModel: alias(top()), runtimeOptions: { model: small().ref } });
     expect((await harnessChatModels({ cfg, sessionKey: KEY, entry }, reportedNow))?.running).toBe(small().ref);
     expect((await harnessChatModels({ cfg, sessionKey: KEY, entry }, recordedOnly))?.running).toBe(top().ref);
     const setOnly = acpEntry({ runtimeOptions: { model: small().ref } });
-    expect((await harnessChatModels({ cfg, sessionKey: KEY, entry: setOnly }, recordedOnly))?.running).toBe(small().ref);
+    expect((await harnessChatModels({ cfg, sessionKey: KEY, entry: setOnly }, recordedOnly))?.running).toBe(
+      small().ref,
+    );
   });
 
   it("is nothing for a chat that runs on no harness", async () => {
@@ -198,7 +203,10 @@ describe("the model a harness reply was written on", () => {
       await harnessTurnModel({ cfg, sessionKey: KEY, meta: acpEntry({ currentModel: alias(top()) }).acp }, using),
     ).toEqual({ provider: top().provider, model: top().id });
     expect(
-      await harnessTurnModel({ cfg, sessionKey: KEY, meta: acpEntry({ runtimeOptions: { model: small().ref } }).acp }, using),
+      await harnessTurnModel(
+        { cfg, sessionKey: KEY, meta: acpEntry({ runtimeOptions: { model: small().ref } }).acp },
+        using,
+      ),
     ).toEqual({ provider: small().provider, model: small().id });
   });
 

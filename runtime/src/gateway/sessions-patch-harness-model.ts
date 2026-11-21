@@ -8,16 +8,23 @@
  * list the picker shows). An accepted change writes the session's model where the ACP control plane reads it
  * (`acp.runtimeOptions.model`, as `/acp model` does), and its next turn sends it to the harness
  * (`session/set_config_option`, `manager.runtime-controls.ts`). It also writes the chat's pin as any chat's
- * (`providerOverride`/`modelOverride`), which the picker and the chat's read-backs show; both are written here,
- * together, and only here. Clearing it (`model: null`) puts the session back on the agent's default model.
+ * (`providerOverride`/`modelOverride`), which the picker and the chat's read-backs show; the two are written here
+ * together. Clearing it (`model: null`) puts the session back on the agent's default model.
  */
 
-import { harnessChatModelRef, harnessChatModelRefusal, harnessChatModels } from "../agents/harness-chat-model/chat-models.js";
+import {
+  harnessChatModelRef,
+  harnessChatModelRefusal,
+  harnessChatModels,
+} from "../agents/harness-chat-model/chat-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelInitiatedBy, SessionEntry } from "../config/sessions/types.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 
-export type HarnessChatModelPatch = { kind: "not-harness" } | { kind: "applied" } | { kind: "refused"; message: string };
+export type HarnessChatModelPatch =
+  | { kind: "not-harness" }
+  | { kind: "applied" }
+  | { kind: "refused"; message: string };
 
 /** The session's own model, where the ACP control plane reads it; none puts it back on its harness's route. */
 function setSessionModel(entry: SessionEntry, ref: string | undefined): void {

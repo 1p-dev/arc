@@ -115,7 +115,13 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     }
     if (content.length > 0) {
       wroteOutput = true;
-      sink.append({ role: "assistant", content, ...ACP_TURN_ASSISTANT_SHAPE, stopReason: "stop", timestamp: sink.now() });
+      sink.append({
+        role: "assistant",
+        content,
+        ...ACP_TURN_ASSISTANT_SHAPE,
+        stopReason: "stop",
+        timestamp: sink.now(),
+      });
     }
     startSegment();
   };

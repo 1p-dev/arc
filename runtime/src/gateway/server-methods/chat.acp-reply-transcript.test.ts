@@ -3,8 +3,8 @@ import os from "node:os";
 import path from "node:path";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MsgContext } from "../../auto-reply/templating.js";
 import { realCatalogue } from "../../../test/helpers/models.js";
+import type { MsgContext } from "../../auto-reply/templating.js";
 import { harnessDefinition } from "../../canon/harnesses/index.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { GatewayRequestContext } from "./types.js";
@@ -117,7 +117,9 @@ function assistantRows(): Array<{ provider?: string; model?: string }> {
     .readFileSync(state.transcriptPath, "utf-8")
     .split(/\r?\n/)
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as { type?: string; message?: { role?: string; provider?: string; model?: string } })
+    .map(
+      (line) => JSON.parse(line) as { type?: string; message?: { role?: string; provider?: string; model?: string } },
+    )
     .filter((entry) => entry.type === "message" && entry.message?.role === "assistant")
     .map((entry) => ({ provider: entry.message?.provider, model: entry.message?.model }));
 }
@@ -162,7 +164,10 @@ describe("chat.send to an ACP harness's chat", () => {
   it("names the model the harness ran the turn on, as the session records it, in the answer's row", async () => {
     // A row of Claude Code's provider that it knows by a name of its own, as its session records the model it runs.
     const provider = harnessDefinition("claude").provider;
-    const named = realCatalogue.where("a row Claude Code names", (row) => row.provider === provider && !!row.harnessNames?.claude);
+    const named = realCatalogue.where(
+      "a row Claude Code names",
+      (row) => row.provider === provider && !!row.harnessNames?.claude,
+    );
     state.acp = {
       backend: "arc",
       agent: "claude",

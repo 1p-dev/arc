@@ -9,9 +9,9 @@ import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/disp
 import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offer.js";
 import type { AbortReason } from "../../agents/abort-reason.js";
 import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
-import { harnessTurnModel } from "../../agents/harness-chat-model/chat-models.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { stampSessionOwnerAuthority } from "../../agents/command/session-store.js";
+import { harnessTurnModel } from "../../agents/harness-chat-model/chat-models.js";
 import {
   discardPendingChatAbortPersistence,
   queuePendingChatAbortPersistence,
@@ -2206,7 +2206,9 @@ export const chatHandlers: GatewayRequestHandlers = {
                 const sessionId = latestEntry?.sessionId ?? entry?.sessionId ?? clientRunId;
                 // A harness's reply names the model it ran on, as the agent RPC's writer does (`harnessTurnModel`).
                 const turnModel = acpMeta
-                  ? await harnessTurnModel({ cfg, sessionKey, meta: latestEntry?.acp ?? acpMeta }).catch(() => undefined)
+                  ? await harnessTurnModel({ cfg, sessionKey, meta: latestEntry?.acp ?? acpMeta }).catch(
+                      () => undefined,
+                    )
                   : undefined;
                 const appended = appendAssistantTranscriptMessage({
                   ...(turnModel ? { model: turnModel } : {}),
