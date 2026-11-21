@@ -20,6 +20,8 @@
  * cannot see, and has to be shipped with a fingerprint bump.
  */
 
+import { constants as fsConstants } from "node:fs";
+
 /** Query parameter carrying the fingerprint. */
 export const AVATAR_VERSION_PARAM = "v";
 
@@ -34,6 +36,27 @@ export const AVATAR_REVALIDATE_CACHE_CONTROL = "public, max-age=300";
  * they keep their day-long life and gain a validator rather than an expiry.
  */
 export const AVATAR_POOL_CACHE_CONTROL = "public, max-age=86400";
+
+/**
+ * How a kept avatar file is opened: read-only, non-blocking and never through a
+ * link. A named pipe opens at once instead of waiting for a writer, and a link
+ * at the picture's path is refused (`ELOOP`) rather than followed to a file
+ * elsewhere. Every avatar the routes load is a plain file this runtime wrote.
+ */
+export const AVATAR_OPEN_FLAGS = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | fsConstants.O_NONBLOCK;
+
+/**
+ * What every avatar answer says about how its bytes may be read, owned here so
+ * the generated faces, the project icons and the project pictures say the same
+ * thing. `nosniff` makes the declared type binding on the browser; an SVG also
+ * carries a policy that lets nothing in it load or run if it is opened as a
+ * page rather than drawn in an `<img>`.
+ */
+export const AVATAR_NOSNIFF_HEADERS = { "X-Content-Type-Options": "nosniff" } as const;
+export const AVATAR_SVG_SECURITY_HEADERS = {
+  "Content-Security-Policy": "default-src 'none'",
+  ...AVATAR_NOSNIFF_HEADERS,
+} as const;
 
 /** The `?v=` fingerprint for a file. The one definition; never re-derive it. */
 export function buildAvatarVersion(modifiedMs: number): string {

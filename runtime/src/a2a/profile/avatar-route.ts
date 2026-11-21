@@ -24,10 +24,16 @@
  * already on the agent roster of the person looking.
  */
 
-import fsp from "node:fs/promises";
+import fsp, { type FileHandle } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AVATAR_VERSION_PARAM, isAvatarNotModified, resolveAvatarCacheHeaders } from "../../agents/avatar-cache.js";
-import { loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
+import {
+  AVATAR_NOSNIFF_HEADERS,
+  AVATAR_OPEN_FLAGS,
+  AVATAR_VERSION_PARAM,
+  isAvatarNotModified,
+  resolveAvatarCacheHeaders,
+} from "../../agents/avatar-cache.js";
+import { loadAgentAvatarHttpImage, sniffRasterImageType } from "../../agents/avatar-http-image.js";
 import {
   A2A_SHARED_AVATAR_TYPES,
   A2A_SHARED_AVATAR_URL_PREFIX,
@@ -72,6 +78,40 @@ export async function handleA2aSharedAvatarRequest(req: IncomingMessage, res: Se
   }
   await serveA2aSharedAvatar(req, res, findA2aSharedAvatar(key));
   return true;
+}
+
+/**
+ * The most a kept picture can be and still be sent: the full-size WebP the
+ * Agents page draws is a few hundred kilobytes, and a peer's copy is capped far
+ * below this on the way in. It bounds the read, not the picture.
+ */
+const KEPT_PICTURE_MAX_BYTES = 8 * 1024 * 1024;
+
+/**
+ * The kept file's bytes and the type THEY name, or null when there is no
+ * picture to send. The file is opened once and never through a link, must be a
+ * plain file within the cap, and must begin as PNG, JPEG or WebP: whatever else
+ * sits under the name (text, an SVG, a document, a link's target) is not sent,
+ * since this answers without sign-in and from this instance's own origin. The
+ * type sent is the sniffed one, never the extension's.
+ */
+async function readKeptPicture(filePath: string): Promise<{ bytes: Buffer; contentType: string } | null> {
+  let handle: FileHandle | undefined;
+  try {
+    handle = await fsp.open(filePath, AVATAR_OPEN_FLAGS);
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > KEPT_PICTURE_MAX_BYTES) {
+      return null;
+    }
+    const bytes = await handle.readFile();
+    const sniffed = sniffRasterImageType(bytes);
+    const kept = A2A_SHARED_AVATAR_TYPES.find((type) => type.contentType === sniffed);
+    return kept ? { bytes, contentType: kept.contentType } : null;
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
 }
 
 /**
@@ -126,7 +166,14 @@ export async function serveA2aSharedAvatar(
       bytes = image.data;
       contentType = image.contentType;
     } else {
-      bytes = await fsp.readFile(found.filePath);
+      const kept = await readKeptPicture(found.filePath);
+      if (!kept) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("avatar not found");
+        return;
+      }
+      bytes = kept.bytes;
+      contentType = kept.contentType;
     }
   } catch {
     // Removed between the stat and the read, which is a refresh landing under a
@@ -143,7 +190,7 @@ export async function serveA2aSharedAvatar(
     // served from this instance's own origin under a type decided from eight
     // magic bytes. `nosniff` is what makes that declaration binding on the
     // browser rather than a suggestion it may overrule.
-    "X-Content-Type-Options": "nosniff",
+    ...AVATAR_NOSNIFF_HEADERS,
     ...cacheHeaders,
   });
   if (method === "HEAD") {
