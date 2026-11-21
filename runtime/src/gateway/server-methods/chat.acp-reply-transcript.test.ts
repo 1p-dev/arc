@@ -4,6 +4,8 @@ import path from "node:path";
 import { CURRENT_SESSION_VERSION } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MsgContext } from "../../auto-reply/templating.js";
+import { realCatalogue } from "../../../test/helpers/models.js";
+import { harnessDefinition } from "../../canon/harnesses/index.js";
 import { setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -110,6 +112,16 @@ function assistantTexts(): string[] {
     .map((entry) => JSON.stringify(entry.message?.content));
 }
 
+function assistantRows(): Array<{ provider?: string; model?: string }> {
+  return fs
+    .readFileSync(state.transcriptPath, "utf-8")
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { type?: string; message?: { role?: string; provider?: string; model?: string } })
+    .filter((entry) => entry.type === "message" && entry.message?.role === "assistant")
+    .map((entry) => ({ provider: entry.message?.provider, model: entry.message?.model }));
+}
+
 describe("chat.send to an ACP harness's chat", () => {
   let fixtureDir = "";
 
@@ -144,6 +156,23 @@ describe("chat.send to an ACP harness's chat", () => {
     state.acp = { backend: "arc", agent: "claude", mode: "persistent", state: "idle", lastActivityAt: 0 };
     await send("acp-reply-1", "agent:claude:acp:11111111-2222-3333-4444-555555555555");
     expect(assistantTexts().join("\n")).toContain("pong");
+  });
+
+  // host.example.com, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs.
+  it("names the model the harness ran the turn on, as the session records it, in the answer's row", async () => {
+    // A row of Claude Code's provider that it knows by a name of its own, as its session records the model it runs.
+    const provider = harnessDefinition("claude").provider;
+    const named = realCatalogue.where("a row Claude Code names", (row) => row.provider === provider && !!row.harnessNames?.claude);
+    state.acp = {
+      backend: "arc",
+      agent: "claude",
+      mode: "persistent",
+      state: "idle",
+      lastActivityAt: 0,
+      currentModel: named.row.harnessNames?.claude,
+    };
+    await send("acp-reply-3", "agent:claude:acp:11111111-2222-3333-4444-555555555555");
+    expect(assistantRows()).toEqual([expect.objectContaining({ provider, model: named.id })]);
   });
 
   it("writes no blocks for a session that is not a harness's, whose run writes its own", async () => {

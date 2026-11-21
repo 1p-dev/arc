@@ -58,6 +58,7 @@ const METHODS = [
   "agent.delete",
   "agent.forge.commit",
   "agent.harness.get",
+  "agent.harness.models",
   "agent.harness.set",
   "agent.profile.update",
   "agent.sandbox.list",

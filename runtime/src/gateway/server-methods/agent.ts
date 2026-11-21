@@ -840,6 +840,8 @@ export const agentHandlers: GatewayRequestHandlers = {
         readEntry: () => loadSessionEntry(requestedSessionKeyRaw).entry,
         // The runtime's own connection (hooks, jobs, the queue) is never a person.
         byPerson: request.inputProvenance === undefined && client?.internal === undefined,
+        // The new chat's first session runs the model picked for it, as its route is decided at that start.
+        ...(typeof sessionOverridesPatch?.model === "string" ? { model: sessionOverridesPatch.model } : {}),
       });
       if (harnessChat.kind === "refused") {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));

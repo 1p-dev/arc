@@ -72,6 +72,7 @@ import {
   resolveSessionOwnerIdentity,
 } from "../agents/exec-elevation-owner.js";
 import { FailoverError } from "../agents/failover-error.js";
+import { harnessTurnModel } from "../agents/harness-chat-model/chat-models.js";
 import { prependAgentInternalEventContext } from "../agents/internal-events.js";
 import { resolveAgentLaneDefaultTimeoutSeconds, resolveEmbeddedAgentRunTimeoutMs } from "../agents/lanes.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
@@ -485,6 +486,12 @@ function createAcpTurnTranscriptWriter(
     userText: string;
     /** A system turn's typed entries, written as the system rows they are in place of a user message. */
     systemEntries?: readonly InputSystemEntry[];
+    /**
+     * The model and provider the harness ran the turn on (`harnessTurnModel`), read once, when its first reply row
+     * is written: by then the turn's controls have set it. None known leaves the rows as `ACP_TURN_ASSISTANT_SHAPE`
+     * writes them.
+     */
+    turnModel?: () => Promise<{ provider: string; model: string } | undefined>;
   },
 ) {
   type Opened = Awaited<ReturnType<typeof openExternalTurnSessionManager>>;
@@ -519,10 +526,17 @@ function createAcpTurnTranscriptWriter(
       `ACP transcript ${what} failed for ${params.sessionKey}: ${error instanceof Error ? error.message : String(error)}`,
     );
   };
-  const appendNow = async (message: Record<string, unknown>) => {
+  let turnModel: Promise<{ provider: string; model: string } | undefined> | undefined;
+  const modelOfTurn = () => {
+    turnModel ??= (params.turnModel?.() ?? Promise.resolve(undefined)).catch(() => undefined);
+    return turnModel;
+  };
+  const appendNow = async (row: Record<string, unknown>) => {
     if (!opened || writeFailed) {
       return;
     }
+    const model = row.role === "assistant" ? await modelOfTurn() : undefined;
+    const message = model ? { ...row, provider: model.provider, model: model.model } : row;
     const lock = await acquireSessionWriteLock({ sessionFile: opened.sessionFile });
     try {
       if (fileSize(opened.sessionFile) !== lastSize) {
@@ -1633,6 +1647,10 @@ async function agentCommandInternalAdmitted(
         expectedSessionId,
         userText: opts.message ?? body,
         ...(systemEntries ? { systemEntries } : {}),
+        turnModel: async () => {
+          const now = acpManager.resolveSession({ cfg, sessionKey });
+          return await harnessTurnModel({ cfg, sessionKey, meta: now.kind === "ready" ? now.meta : undefined });
+        },
       });
       let stopReason: string | undefined;
       let turnCancelled = false;
