@@ -1,8 +1,8 @@
 # Arc apps
 
-An Arc app is a small web app: a folder holding an `index.html` and an `app.json` manifest. The operator places it as a **Page** on the menu, a **Side panel** offered in the tabs' add menu beside a chat, a **Dashboard** tile, or a **Window**: the app on its own URL in a separate browser window the operator can drag to any screen, staying live there (Frank, 20 Nov 2026). Serving that URL and the bridge outside the chat page are part 2. "Arc app" keeps these apart from hosting's managed apps (`host-app`, see [hosting](hosting.md)).
+An Arc app is a small web app: a folder holding an `index.html` and an `app.json` manifest. The operator places it as a **Page** on the menu, a **Side panel** offered in the tabs' add menu beside a chat, a **Dashboard** tile, or a **Window**: the app on its own URL in a separate browser window the operator can drag to any screen, staying live there (Frank, 20 Nov 2026). "Arc app" keeps these apart from hosting's managed apps (`host-app`, see [hosting](hosting.md)).
 
-This page covers part 1 of panels phase 4: the registry, the manifest, the allow-list, placements, the `apps.*` methods and the `apps` tool. Serving an app in a sandboxed frame and its bridge (part 2), and the pages that show apps (part 3), build on the contract at the end. Code: `runtime/src/apps/`. The agent's guide is the `ui-apps` skill.
+This page covers the registry, the manifest, placements, the `apps.*` methods and the `apps` tool (part 1 of panels phase 4), and the runtime half of opening an app (layer 1 of the app SDK, 21 Nov 2026): the app's own credential and connection, the fence around it, and how its files are served. The UI half (the frame, the page that holds the app's connection, the SDK in `runtime/assets/apps/sdk.js`) builds on the frame protocol at the end. Code: `runtime/src/apps/`. The agent's guide is the `ui-apps` skill.
 
 ## The two roots
 
@@ -17,19 +17,9 @@ A name never becomes a path by itself (`folders.ts`). It must match `^[a-z][a-z0
 
 ## The manifest
 
-`app.json` fields: `name` (equal to the folder's name), `title` (80 characters), `description` (one line, 280), `places` (a non-empty set of `page`, `panel`, `tile`, `window`), `methods` (each on the allow-list; may be empty), and optional `version` (32) and `icon` (a name from the chat catalogue's `ICONS`, never a path). An unknown key is refused with the nearest field as a hint. A method later dropped from the allow-list makes the app read as invalid; it is never trimmed silently. The checker is hand-written, as bundled recipes' is, because its answer is a list of readable problems.
+`app.json` fields: `name` (equal to the folder's name), `title` (80 characters), `description` (one line, 280), `places` (a non-empty set of `page`, `panel`, `tile`, `window`), and optional `version` (32) and `icon` (a name from the chat catalogue's `ICONS`, never a path). An unknown key is refused with the nearest field as a hint. The checker is hand-written, as bundled recipes' is, because its answer is a list of readable problems.
 
-## The allow-list
-
-`app-methods.ts` is the one list of methods an app may ask for:
-
-| Method | Access |
-|---|---|
-| `session_team.tree` | read |
-| `journal.query` | read |
-| `sessions.send` | write |
-
-Each entry's access must equal its method's scope in `method-scopes.ts`; `app-methods.test.ts` pins that, and that the only write is `sessions.send`. `sessions.steer` interrupts a run and is never listed. Arc's own apps (`trust: arc`, from `runtime/assets/apps/`) are trusted and never ask. A project's app (`trust: project`), a copy of one of Arc's included, starts with no access: listing a method grants nothing, and it asks the operator once (part 2). Operator ruling, 20 Nov 2026.
+There is no `methods` field and no allow-list: an app reaches the gateway as the person who opens it, through a credential of its own (decision 1 of 21 Nov 2026, below). The allow-list of part 1 (`app-methods.ts`) went with that decision; a manifest that still names `methods` reads as invalid, with the problem `/methods: is no longer a manifest field`, so the agent that wrote it removes it. Every row carries `trust`, `arc` for Arc's own apps and `project` for a project's; the consent a project app asks for the first time it opens is layer 3.
 
 ## The registry
 
@@ -59,14 +49,34 @@ The operator's own layout, so it lives in `ui.prefs` under `apps.placements`, th
 | `apps.remove { ref, confirm? }` | write | `{ ok, removed, plan, places }` |
 | `apps.place { ref, place, position?, replaces? }` | write | `{ ok, placements }` |
 | `apps.unplace { ref, place? }` | write | `{ ok, placements }` |
+| `apps.session.mint { source, name, projectId? }` | write, the operator's own page only | `{ ok, credential, instanceId, src, expiresAt }` |
+| `apps.session.renew { credential }` | write, the operator's own page only | `{ ok, expiresAt }` |
 
 Every method is write-scoped. `apps.list`, `apps.get` and `apps.placements` read every project's workspace (a placement answers its app's title and problems from `app.json`), and a READ-only key must not read apps from a workspace (operator ruling, 20 Nov 2026), as `workspace.files.list` is write-scoped. A refusal is an answer, `{ ok: false, code, message }`; only malformed parameters are a request error. A method that throws is a fault: the caller gets `UNAVAILABLE` with a fixed sentence naming the method and a code, never the raw error (which can name host paths), and the log gets one `[apps] evt=apps-method-failed` line. Every write that changes something emits `apps.changed { rev }` to every operator connection with the write scope, the scope its read methods ask (`gateway/server/apps-events.ts`); a place or unplace that changes nothing emits nothing. Pages then read `apps.list` or `apps.placements` again. The event's name is `APPS_CHANGED_EVENT` in `apps/events.ts`.
 
 ## The `apps` tool
 
-The same actions through the same service (`agents/tools/apps-tool.ts`). The project is always the chat's, never an argument. `add`, `copy` and `remove` need `manage` on the project's default workspace. `place` and `unplace` run only on the operator's own turns (`readInsideTurnRefusal`, as the `panels` tool's `side` does), refusing a sandboxed session, a remote peer and an outside-origin turn. There is no grant action: consent is the operator's. The tool is in `TOOLS_UI_PANEL` but not `WEB_INTERFACE_TOOLS`, so a coding agent keeps it to write an app and read why it fails. A coding agent (the `coding` profile, `resolveAgentProfileId`) may only `list`, `get`, `add` and `copy` (`CODING_APPS_ACTIONS`); every other action answers `coding_profile`. Without that, a coding worker that the operator's turn passed work to would pass the turn check, and `remove` needs only the same `manage` as `add`. The limit is a rule of the tool, not a boundary: a coding agent can still delete an app's folder with its shell or the workspace delete tool. An action that throws answers `apps_failed` with a fixed sentence and a safe code, never the raw error (which can name host or `/proc/self/fd` paths), and logs one `[apps] evt=apps-tool-failed` line.
+The same actions through the same service (`agents/tools/apps-tool.ts`). The project is always the chat's, never an argument. `add`, `copy` and `remove` need `manage` on the project's default workspace. `place` and `unplace` run only on the operator's own turns (`readInsideTurnRefusal`, as the `panels` tool's `side` does), refusing a sandboxed session, a remote peer and an outside-origin turn. There is no grant or open action: an app acts as the person who opens it, and only the operator's page opens one (`apps.session.mint` refuses every other caller), the stated boundary that keeps opening an app UI-only. The tool is in `TOOLS_UI_PANEL` but not `WEB_INTERFACE_TOOLS`, so a coding agent keeps it to write an app and read why it fails. A coding agent (the `coding` profile, `resolveAgentProfileId`) may only `list`, `get`, `add` and `copy` (`CODING_APPS_ACTIONS`); every other action answers `coding_profile`. Without that, a coding worker that the operator's turn passed work to would pass the turn check, and `remove` needs only the same `manage` as `add`. The limit is a rule of the tool, not a boundary: a coding agent can still delete an app's folder with its shell or the workspace delete tool. An action that throws answers `apps_failed` with a fixed sentence and a safe code, never the raw error (which can name host or `/proc/self/fd` paths), and logs one `[apps] evt=apps-tool-failed` line.
 
-## What part 2 relies on
+## Opening an app: its own client
 
-- `getApp(ref)` answers `{ manifest, trust }` or the problems; `resolveAppDir(ref)` answers the app's checked real folder and its `root.boundary`. The check is a moment, not a promise: serving must open each file through the descriptor walk from `root.boundary` (`readSafeExistingFileBytesAsync`, as the registry reads `app.json`) or prove each opened file inside the app's folder (`openContainedFileSync`, as a copy does), never read by the joined path alone.
-- App URLs (part 3): `/apps/arc/:name` and `/apps/project/:projectId/:name`.
+Decided 21 Nov 2026 (the design review's "Layer 1 as it will be built"): an app reaches the whole gateway as the person, through one client SDK, with no method allow-list; each app is its own client with its own credential, never the UI's device key or token; approving commands and pairing is a separate app permission, off by default.
+
+The operator's page mints a credential for the app it is about to show (`apps.session.mint`), opens a second gateway connection with it, and relays the app frame's requests and events over that connection. The frame never holds the credential. The runtime sees one client per open app, holding `operator.read` and `operator.write` only, and every check happens in the runtime. The credential's lifetime and endings, the connect handshake and the fence (what an app is refused whatever its scopes, and the operator-only judgements that answer for it) are in [auth: an Arc app's own connection](../runtime/auth.md#an-arc-apps-own-connection). Removing an app with `confirm` ends its open sessions, and its sockets close.
+
+## Serving an app's files
+
+`/__files__/app_<instanceId>/<path>` (`app-serve.ts`), answered first by the file route (`agents/tools/serve-file.ts`), the prefix the UI's proxy and the content host already route. The instance is its credential's: minted with it and ended with it, and an unknown, expired or ended instance answers 404, the same for each. It is served on whichever host asks and never sent to the content host, because its document is sandboxed to an opaque origin wherever it is and `frame-ancestors 'self'` lets only the UI's own origin frame it. GET and HEAD only; the bare address redirects to its folder so relative links resolve.
+
+Files come from the app's checked real folder (`resolveAppDir`, inside its `root.boundary`), checked again on every request since a project's app folder is the agent's to change, and each is read through `readAppFile` (`app-file-read.ts`): the path must pass `appFilePathProblem` (no `..`, `.`, empty segments, backslashes, NUL, absolute or drive paths, raw or percent-encoded up to three times, no secret-bearing name) and contain no dot segment at all; the file is opened without following a link as its last part, refused when another name shares it (a hard link), refused when it is not a regular file, and proven after the open to sit inside the app's folder (`openContainedFileSync`, by the kernel's answer for the descriptor on Linux), so a folder swapped for a link between the check and the open reaches nothing outside; and its size is checked against 1 MB before a byte is read. A refused path answers 400, a file that is missing, a link, a hard link or outside answers 404, an oversized one 413, an app whose folder has gone 410. Content types come from hosting's table (`agents/tools/host-site-mime.ts`), which both share.
+
+Every response carries (`app-csp.ts`): `Content-Security-Policy: sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and `Access-Control-Allow-Origin: *` (an opaque document's module scripts load cross-origin; the files are readable by whoever holds the address, and no credential rides those requests). `base-uri` and `form-action` are not covered by `default-src`, so they are closed by name beside the design's list.
+
+## The frame protocol
+
+One contract the runtime and the UI both keep:
+
+- Every page the app serves gets, first in its `<head>`, `<meta name="player-one-app-instance" content="<instanceId>">` and `<script src="__sdk.js"></script>` (`app-head.ts`, `APP_INSTANCE_META_NAME` and `APP_SDK_FILE`), and a viewport tag when it has none. A page with no `<head>` tag is served unchanged and has no SDK.
+- `__sdk.js`, in any folder of the app, is the shipped SDK, `runtime/assets/apps/sdk.js`, never a file of the app's own by that name. A build without it answers 404.
+- The SDK posts `{ type: "player-one-app:ready", instanceId }` to its parent; the page accepts it only from its own frame's window, from origin `"null"`, for the instance it minted, once per load, and answers `{ type: "player-one-app:connected", instanceId }` with a `MessagePort`. Over the port the frame sends `{ t: "req", id, method, params }` and the page answers `{ t: "res", id, ok, payload, error }`, `{ t: "evt", event, payload, seq }` and `{ t: "status", status }`. The page relays a request only on the app's own connection, refuses `connect` and `apps.session.*`, and never falls back to its own connection.
+- App URLs: `/apps/arc/:name` is a UI route (`KNOWN_UI_ROUTE_PREFIXES` holds `/apps`), and `/apps/project/:projectId/:name` comes with layer 3.
