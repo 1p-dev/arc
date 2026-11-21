@@ -19,6 +19,7 @@ import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import {
+  harnessSessionHasArcMcp,
   harnessTurnOutsideRefusal,
   resolveAcpAgentPolicyError,
   resolveAcpDispatchPolicyError,
@@ -47,6 +48,7 @@ function ttTag(key: string | undefined): string {
 }
 
 import { isOperatorStopAbortReason, readAbortReason } from "../agents/abort-reason.js";
+import { getAgentHarness } from "../agents/agent-harness/store.js";
 import {
   listAgentIds,
   resolveAgentDir,
@@ -145,6 +147,7 @@ import {
   shouldAnnounceDisplacement,
   type TraceStep,
 } from "../canon/displacement.js";
+import { harnessDefinitionOf } from "../canon/harnesses/index.js";
 import { curatedSuccessor } from "../catalog/curated-models.js";
 
 /** Compile drops as explainer trace rows, in chain order (the walk's first leg). */
@@ -1480,6 +1483,17 @@ async function agentCommandInternalAdmitted(
               entry: sessionEntry,
               agentId: acpAgent,
               systemEntries,
+              // A harness with Arc's MCP answers its manager itself; one without has its last message brought.
+              reportsItself: () => {
+                const definition = harnessDefinitionOf(acpAgent);
+                return definition
+                  ? harnessSessionHasArcMcp({
+                      sessionKey,
+                      definition,
+                      onComputer: (getAgentHarness(sessionAgentId)?.machine ?? null) !== null,
+                    })
+                  : false;
+              },
             });
           } catch (relayError) {
             // The manager loses the word, never the turn.

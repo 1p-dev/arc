@@ -1,11 +1,7 @@
-import { harnessDefinitionOf } from "../canon/harnesses/index.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { harnessSessionStarter } from "../mcp-server/harness-session/standing.js";
-import { parseAgentSessionKey } from "../routing/session-key.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { type AcpSpawnParentRelayHandle, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
-import { getAgentHarness } from "./agent-harness/store.js";
-import { harnessSessionHasArcMcp } from "./harness-permissions/index.js";
 
 /**
  * A coding harness's turn that a boot resumed after a gateway restart is
@@ -32,6 +28,8 @@ export function startHarnessRestartRelay(params: {
   entry: SessionEntry | undefined;
   /** The harness it runs on. */
   agentId: string;
+  /** Whether the session holds Arc's MCP, so it answers its manager itself (`harnessSessionHasArcMcp`). */
+  reportsItself: () => boolean;
   systemEntries: ReadonlyArray<Pick<InputSystemEntry, "type" | "data">>;
 }): AcpSpawnParentRelayHandle | undefined {
   const restart = params.systemEntries.find((entry) => entry.type === "gateway-restart");
@@ -49,17 +47,6 @@ export function startHarnessRestartRelay(params: {
     // A manager may run several harnesses of one kind: its label tells them apart.
     agentId: params.entry?.label?.trim() || params.agentId,
     afterGatewayRestart: restart.data?.resumedBy === undefined,
-    reportsItself: () => harnessReportsItself(params.sessionKey, params.agentId),
+    reportsItself: params.reportsItself,
   });
-}
-
-/** Whether the session holds Arc's MCP, so it answers its manager itself. */
-function harnessReportsItself(sessionKey: string, harness: string): boolean {
-  const definition = harnessDefinitionOf(harness);
-  const agentId = parseAgentSessionKey(sessionKey)?.agentId;
-  if (!definition || !agentId) {
-    return false;
-  }
-  const machine = getAgentHarness(agentId)?.machine ?? null;
-  return harnessSessionHasArcMcp({ sessionKey, definition, onComputer: machine !== null });
 }
