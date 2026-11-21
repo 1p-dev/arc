@@ -17,16 +17,28 @@ const MAX_PROJECT_IDS = 50;
 
 export type AppListRef = { source: "arc"; name: string } | { source: "project"; projectId: string; name: string };
 
-/** One app as the list draws it: one that reads (a manifest's words) or one that does not (what is wrong). */
-export type AppListRow =
-  | { ok: true; key: string; ref: AppListRef; title: string; description: string; places: string[] }
-  | { ok: false; key: string; ref: AppListRef; problems: string[] };
+/**
+ * One app as the list draws it. One that reads has its manifest's words and no problems; one that does not has
+ * `ok: false`, its folder's name for a title and what is wrong. (A flat shape, not a union on `ok`: the UI compiles
+ * without `strictNullChecks`, where a boolean tag does not narrow.)
+ */
+export type AppListRow = {
+  ok: boolean;
+  key: string;
+  ref: AppListRef;
+  title: string;
+  description: string;
+  places: string[];
+  problems: string[];
+};
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
+
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
 
 function readRef(value: unknown): AppListRef | null {
   const ref = record(value);
@@ -56,11 +68,11 @@ export function readAppListRows(payload: unknown): AppListRow[] {
         ref,
         title: text(manifest.title) || ref.name,
         description: text(manifest.description),
-        places: Array.isArray(manifest.places) ? manifest.places.filter((place): place is string => typeof place === "string") : [],
+        places: strings(manifest.places),
+        problems: [],
       });
     } else {
-      const problems = Array.isArray(row.problems) ? row.problems.filter((problem): problem is string => typeof problem === "string") : [];
-      rows.push({ ok: false, key, ref, problems });
+      rows.push({ ok: false, key, ref, title: ref.name, description: "", places: [], problems: strings(row.problems) });
     }
   }
   return rows;

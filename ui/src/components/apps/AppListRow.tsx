@@ -34,7 +34,7 @@ export function AppListRow({
   onMenuChange: (on: boolean) => void;
 }) {
   const titleId = useId();
-  const title = row.ok ? row.title : row.ref.name || "The apps folder";
+  const title = row.title || "The apps folder";
   const href = row.ok && row.ref.source === "arc" && row.places.includes("page") ? arcAppPageHref(row.ref.name) : null;
 
   return (

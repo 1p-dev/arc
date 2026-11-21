@@ -13,8 +13,16 @@ describe("the apps list answer", () => {
       ],
     });
     expect(rows).toEqual([
-      { ok: true, key: "arc/arc-live", ref: { source: "arc", name: "arc-live" }, title: "Live arc", description: "An arc.", places: ["page"] },
-      { ok: false, key: "project/p1/oops", ref: { source: "project", projectId: "p1", name: "oops" }, problems: ["app.json is missing"] },
+      { ok: true, key: "arc/arc-live", ref: { source: "arc", name: "arc-live" }, title: "Live arc", description: "An arc.", places: ["page"], problems: [] },
+      {
+        ok: false,
+        key: "project/p1/oops",
+        ref: { source: "project", projectId: "p1", name: "oops" },
+        title: "oops",
+        description: "",
+        places: [],
+        problems: ["app.json is missing"],
+      },
     ]);
   });
 
