@@ -31,7 +31,6 @@ export type AppManifest = {
   title: string;
   description: string;
   places: AppPlace[];
-  methods: string[];
   version?: string;
   icon?: string;
 };
