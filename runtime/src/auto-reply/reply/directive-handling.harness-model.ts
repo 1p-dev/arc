@@ -14,11 +14,7 @@ import { harnessChatModels } from "../../agents/harness-chat-model/chat-models.j
 import { type HarnessChatModelWrite, writeHarnessChatModel } from "../../agents/harness-chat-model/write.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
-import {
-  resolveSessionStoreEntry,
-  type SessionEntry,
-  updateSessionStoreKeys,
-} from "../../config/sessions.js";
+import { resolveSessionStoreEntry, type SessionEntry, updateSessionStoreKeys } from "../../config/sessions.js";
 import type { ReplyPayload } from "../types.js";
 
 export type HarnessModelDirectiveDeps = {

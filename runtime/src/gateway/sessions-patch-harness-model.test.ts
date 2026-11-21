@@ -14,8 +14,8 @@ import {
 import { harnessModelIdFor } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { applySessionsPatchToStore } from "./sessions-patch.js";
 import { applyHarnessChatModelPatch } from "./sessions-patch-harness-model.js";
+import { applySessionsPatchToStore } from "./sessions-patch.js";
 
 // The list `sessions.patch` reads for a harness chat, set per test; the rest of the module is the real one.
 const listed = vi.hoisted(() => ({ current: undefined as unknown }));

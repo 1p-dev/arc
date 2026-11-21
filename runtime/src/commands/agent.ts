@@ -129,11 +129,11 @@ import { readTurnOrigin } from "../agents/turn-origin.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
 import { buildFallbackAttemptSummaries, buildFallbackReasonSummary } from "../auto-reply/fallback-state.js";
 import { extractModelDirective } from "../auto-reply/model.js";
-import { maybeHandleHarnessModelDirective } from "../auto-reply/reply/directive-handling.harness-model.js";
 import {
   runMemoryReminderIfNeeded,
   shouldTrackMemoryReminderReplies,
 } from "../auto-reply/reply/agent-runner-memory.js";
+import { maybeHandleHarnessModelDirective } from "../auto-reply/reply/directive-handling.harness-model.js";
 import { normalizeReplyPayload } from "../auto-reply/reply/normalize-reply.js";
 import { drainSystemEventsEntry } from "../auto-reply/reply/session-system-events.js";
 import {

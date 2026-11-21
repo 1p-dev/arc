@@ -461,7 +461,10 @@ describe("agentCommand ACP runtime routing", () => {
       const persistedStore = loadSessionStore(storePath, "test") as Record<string, SessionEntryShape>;
       expect(persistedStore["agent:codex:acp:test"]?.modelOverride).toBeUndefined();
       expect(persistedStore["agent:codex:acp:test"]?.acp?.runtimeOptions?.model).toBeUndefined();
-      const logged = vi.mocked(runtime.log).mock.calls.map(([first]) => String(first)).join("\n");
+      const logged = vi
+        .mocked(runtime.log)
+        .mock.calls.map(([first]) => String(first))
+        .join("\n");
       expect(logged).toContain("openai/gpt-x is not one of the models");
     });
   });
