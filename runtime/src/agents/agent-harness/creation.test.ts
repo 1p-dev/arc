@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { MachineRecord } from "../../machines/types.js";
 import { HARNESS_WITHOUT_TOOLS } from "../agent-profiles/layers.js";
 import { type HarnessCreationDeps, type HarnessCreator, planHarnessCreation } from "./creation.js";
 
@@ -7,12 +8,22 @@ import { type HarnessCreationDeps, type HarnessCreator, planHarnessCreation } fr
  * Making a harness agent (round brief, milestone 3): the harness block, and
  * the gates a harness start has. A sandboxed or jailed creator, a turn that a
  * contact, a peer or a job started, and an agent without coding harnesses in
- * its tools make none; `computer` reach and another machine are the
- * operator's.
+ * its tools make none; `computer` reach and a paired computer to run on are
+ * the operator's.
  */
 
 const AGENT: HarnessCreator = { kind: "agent", sessionKey: "agent:main:main", runId: "run-1" };
 const OPERATOR: HarnessCreator = { kind: "operator" };
+const MACHINES: Record<string, MachineRecord> = {
+  "runner-host": { name: "runner-host", kind: "sidekick", nodeId: "node-7", setup: [], notes: "" },
+  "web-01": {
+    name: "web-01",
+    kind: "ssh",
+    address: { host: "web-01.example.com", port: 22, user: "deploy", keyRef: "vault:{item-1}" },
+    setup: [],
+    notes: "",
+  },
+};
 
 function deps(overrides: Partial<HarnessCreationDeps> = {}): HarnessCreationDeps {
   const cfg = { mcp: { servers: { github: { command: "gh-mcp" } } } } as unknown as PlayerOneConfig;
@@ -21,6 +32,7 @@ function deps(overrides: Partial<HarnessCreationDeps> = {}): HarnessCreationDeps
     mayStartHarness: async () => true,
     isSessionSandboxed: () => false,
     config: () => cfg,
+    readMachine: (name) => MACHINES[name],
     ...overrides,
   };
 }
@@ -74,7 +86,11 @@ describe("the harness block", () => {
     ["a harness not built in yet", { name: "kimi" }, "unknown_harness"],
     ["Gemini CLI, which cannot use Arc's endpoint", { name: "gemini" }, "unknown_harness"],
     ["no harness", { account: "arc" }, "unknown_harness"],
-    ["another machine", { name: "claude", machine: "runner-host" }, "harness_machine_later"],
+    [
+      "a paired computer to run on, which the operator sets",
+      { name: "claude", machine: "runner-host" },
+      "harness_machine_operator",
+    ],
     ["an account it does not know", { name: "claude", account: "borrowed" }, "invalid_harness"],
     [
       "a model outside its list",
@@ -98,6 +114,38 @@ describe("the harness block", () => {
     expect(await plan({ name: "claude", reach: "computer" }, OPERATOR)).toMatchObject({
       ok: true,
       plan: { row: { reach: "computer" } },
+    });
+  });
+
+  it("takes a computer paired through Sidekick from the operator, and this installation by its name", async () => {
+    expect(await plan({ name: "codex", machine: "runner-host" }, OPERATOR)).toMatchObject({
+      ok: true,
+      plan: { row: { machine: "runner-host" } },
+    });
+    expect(await plan({ name: "codex", machine: "local" }, OPERATOR)).toMatchObject({
+      ok: true,
+      plan: { row: { machine: null } },
+    });
+    expect(await plan({ name: "codex", machine: "local" })).toMatchObject({
+      ok: true,
+      plan: { row: { machine: null } },
+    });
+  });
+
+  it.each([
+    ["a server reached over SSH", "web-01", "harness_machine_kind"],
+    ["a machine the list does not have", "gone-box", "unknown_machine"],
+    ["a name past the list's length", "x".repeat(200), "unknown_machine"],
+    ["no name at all", 7, "invalid_harness"],
+  ])("refuses the operator %s", async (_what, machine, error) => {
+    expect(await plan({ name: "codex", machine }, OPERATOR)).toMatchObject({ ok: false, error });
+  });
+
+  it("tells an agent who sets the computer", async () => {
+    expect(await plan({ name: "codex", machine: "runner-host" })).toMatchObject({
+      ok: false,
+      error: "harness_machine_operator",
+      message: expect.stringContaining("Only the operator sets the computer"),
     });
   });
 

@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { resolveAllAgentsFilePath } from "../../instructions/store.js";
+import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { buildHarnessHandOver, harnessAgentFirstPromptBrief, type HarnessHandOverDeps } from "./hand-over.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
@@ -99,6 +100,28 @@ describe("a harness agent's hand-over", () => {
     expect(handOver.cwd).toBe(path.join(home(), "repos", "site"));
     expect(handOver.extraDirs).toEqual([home()]);
     expect(handOver.systemPrompt).toContain(`This session starts in \`${handOver.cwd}\``);
+  });
+
+  it("on a paired computer, says it works in its own folder there and opens no folder of this installation", async () => {
+    await changeMachine("runner-host", () => ({
+      write: {
+        name: "runner-host",
+        kind: "sidekick",
+        nodeId: "node-7",
+        setup: [],
+        notes: "",
+        provenance: { createdBy: "operator", createdAt: 1, updatedBy: "operator", updatedAt: 1 },
+      },
+      result: undefined,
+    }));
+    await setAgentHarness({ ...defaultAgentHarnessRow("robin", "claude"), machine: "runner-host" });
+    const handOver = await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps);
+    expect(handOver.extraDirs).toEqual([]);
+    expect(handOver.systemPrompt).toContain(
+      "You run on runner-host, a computer paired with this installation through Sidekick",
+    );
+    expect(handOver.systemPrompt).not.toContain(`Your home is \`${home()}\``);
+    expect(handOver.systemPrompt).toContain("Answer in haiku.");
   });
 
   it("names its manager when it has a starter, and no manager line when nobody started it", async () => {

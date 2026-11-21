@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import type { MachineRecord } from "../../machines/types.js";
 import { type HarnessAgentTargetResolution, resolveHarnessAgentTarget } from "./start-target.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "./store.js";
 
@@ -111,9 +112,54 @@ describe("where a harness agent starts", () => {
     fs.symlinkSync(playerOneWorkspaceDir("kit"), playerOneWorkspaceDir("robin"));
     expect(resolve().kind).toBe("refused");
   });
+});
 
-  it("refuses a harness agent on another machine, which cannot be started yet", () => {
-    rows.robin = { ...defaultAgentHarnessRow("robin", "codex"), machine: "runner-host" };
-    expect(resolve()).toMatchObject({ kind: "refused", error: expect.stringContaining("runner-host") });
+describe("a harness agent on a computer paired through Sidekick", () => {
+  const MACHINES: Record<string, MachineRecord> = {
+    "runner-host": { name: "runner-host", kind: "sidekick", nodeId: "node-7", setup: [], notes: "" },
+    "web-01": {
+      name: "web-01",
+      kind: "ssh",
+      address: { host: "web-01.example.com", port: 22, user: "deploy", keyRef: "vault:{item-1}" },
+      setup: [],
+      notes: "",
+    },
+  };
+  const onMachine = (machine: string, folder?: string) => {
+    rows.robin = { ...defaultAgentHarnessRow("robin", "codex"), machine };
+    return resolveHarnessAgentTarget({
+      agentId: "robin",
+      folder,
+      getHarness: (id) => rows[id],
+      readMachine: (name) => MACHINES[name],
+    });
+  };
+
+  it("goes through to the transport with the computer's node, its home still this installation's", () => {
+    const home = playerOneWorkspaceDir("robin");
+    expect(onMachine("runner-host")).toMatchObject({
+      kind: "target",
+      target: { harness: "codex", home, cwd: home, machine: { name: "runner-host", nodeId: "node-7" } },
+    });
+    rows.robin = defaultAgentHarnessRow("robin", "codex");
+    expect(resolve()).toMatchObject({ kind: "target", target: { machine: null } });
+  });
+
+  // Hostile: a starter choosing the folder on a computer it cannot see into.
+  it.each(["/", "C:\\", "/home/sam", "repos/site", "../.."])("refuses the folder %s for it", (folder) => {
+    expect(onMachine("runner-host", folder)).toMatchObject({
+      kind: "refused",
+      error: expect.stringContaining("leave the folder out"),
+    });
+  });
+
+  it.each([
+    ["a machine the list no longer has", "gone-box"],
+    ["a server reached over SSH", "web-01"],
+  ])("refuses %s, saying who can choose another", (_what, machine) => {
+    expect(onMachine(machine)).toMatchObject({
+      kind: "refused",
+      error: expect.stringContaining("The operator can choose another"),
+    });
   });
 });

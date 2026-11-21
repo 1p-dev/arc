@@ -879,7 +879,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     };
   }
   const acpAgentId = harnessAgent.kind === "target" ? harnessAgent.target.harness : targetAgentId;
-  const requestedCwd = harnessAgent.kind === "target" ? harnessAgent.target.cwd : params.cwd;
+  // On a paired computer the folder is the transport's to pick there (lane B):
+  // no folder of this installation is made, checked or given for it.
+  const requestedCwd =
+    harnessAgent.kind !== "target"
+      ? params.cwd
+      : harnessAgent.target.machine === null
+        ? harnessAgent.target.cwd
+        : undefined;
   const requestedModel =
     params.model ?? (harnessAgent.kind === "target" ? (harnessAgent.target.row.model ?? undefined) : undefined);
   const agentPolicyError = resolveAcpAgentPolicyError(cfg, acpAgentId);

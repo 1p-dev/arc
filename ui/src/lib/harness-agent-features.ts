@@ -14,7 +14,7 @@ import type { AgentHarness } from "@/lib/harness-agents";
  * (the harness has its own), the permission modes (its harness approves its own
  * requests for now), and core teams. LATER: voice, channels, jobs and
  * schedules. Its harness settings change on its first tab (`HarnessAgentPanel`),
- * all but the harness and the machine. In its
+ * all but the harness. In its
  * chats the composer keeps attachments and voice notes, which reach a harness
  * turn as files and text, and offers no Speak Back or call, which need Arc's
  * own voice (`agentSupportsSpokenReplies`).
@@ -76,13 +76,19 @@ export type HarnessSettingChoices = {
   harnesses: string[];
   readOnly: Record<string, boolean>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
+  /** The computers paired through Sidekick it may run on, by their names in the machines list. */
+  machines: string[];
 };
 
-/** The settings a person edits on the page: the harness block less what is fixed (the harness, the machine). */
-export type HarnessSettingsDraft = Pick<AgentHarness, "account" | "reach" | "readOnly" | "model" | "models" | "mcpServers">;
+/** The settings a person edits on the page: the harness block less the harness, which is fixed. */
+export type HarnessSettingsDraft = Pick<
+  AgentHarness,
+  "machine" | "account" | "reach" | "readOnly" | "model" | "models" | "mcpServers"
+>;
 
 export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraft {
   return {
+    machine: harness.machine,
     account: harness.account,
     reach: harness.reach,
     readOnly: harness.readOnly,

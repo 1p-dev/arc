@@ -83,8 +83,9 @@ export async function buildHarnessHandOver(
   ]);
   return {
     cwd: target.cwd,
-    // Its home is open to it from a folder inside, so it can read and update its own files.
-    extraDirs: target.cwd === target.home ? [] : [target.home],
+    // Its home is open to it from a folder inside, so it can read and update its own files. On a paired
+    // computer its home is not there, and the transport picks its folder on that computer (lane B).
+    extraDirs: target.machine !== null || target.cwd === target.home ? [] : [target.home],
     systemPrompt: deps.hostRules(joinPromptFileBlocks([agentPart, ...(sessionPart ? [sessionPart] : [])])),
   };
 }
@@ -141,6 +142,16 @@ async function buildHarnessAgentBrief(
     target.cwd === target.home
       ? "This session starts there."
       : `This session starts in \`${target.cwd}\`, inside it, and your home is open to you as well.`;
+  const home =
+    target.machine === null
+      ? [
+          `Your home is \`${target.home}\`: every session of yours starts there, and it holds your own instructions below and the work you keep. ${where}`,
+          "Clone a repository or make a worktree inside your home to work on it.",
+        ]
+      : [
+          `You run on ${target.machine.name}, a computer paired with this installation through Sidekick, and every session of yours starts in your own folder there. Your home, which holds your own instructions below, is on this installation, and its files are not on that computer.`,
+          "Clone a repository or make a worktree inside your folder to work on it.",
+        ];
   const [instructions, role] = await Promise.all([
     buildPersistentInstructionsSection({ sessionKey, workspaceDir: target.home, includeAgentScope: true }),
     readRole(target.home),
@@ -150,8 +161,8 @@ async function buildHarnessAgentBrief(
     [
       `# You are ${target.agentId}, an Arc agent running on ${harnessName}`,
       "",
-      `Your home is \`${target.home}\`: every session of yours starts there, and it holds your own instructions below and the work you keep. ${where}`,
-      "Clone a repository or make a worktree inside your home to work on it. When you move into a repository, read its own instruction files (such as AGENTS.md or CLAUDE.md) and follow them; Arc never writes those files for you.",
+      ...home,
+      "When you move into a repository, read its own instruction files (such as AGENTS.md or CLAUDE.md) and follow them; Arc never writes those files for you.",
       "What your starter or the person writes to you comes after these instructions, and where the two differ, theirs wins.",
       "Before each new step, search with `context_search` on the Player One MCP: it finds what this installation knows.",
     ].join("\n"),

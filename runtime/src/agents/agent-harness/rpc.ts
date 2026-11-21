@@ -9,6 +9,7 @@
 import { HARNESS_IDS } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
 import { normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
+import { listMachines } from "../../machines/store.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessHasReadOnly } from "./creation.js";
 import { rosterHarnessOf } from "./execution-kind.js";
@@ -29,11 +30,16 @@ function readAgentId(params: unknown): string {
   return typeof agentId === "string" ? agentId.trim() : "";
 }
 
-/** What the page may offer for a harness agent's settings; `operatorOnly` marks a server an agent may not give. */
+/**
+ * What the page may offer for a harness agent's settings: `operatorOnly` marks
+ * a server an agent may not give, and `machines` are the computers paired
+ * through Sidekick it may run on.
+ */
 export function harnessSettingChoices(): {
   harnesses: string[];
   readOnly: Record<string, boolean>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
+  machines: string[];
 } {
   const servers = normalizeConfiguredMcpServers(loadConfig().mcp?.servers);
   return {
@@ -42,6 +48,9 @@ export function harnessSettingChoices(): {
     mcpServers: Object.entries(servers)
       .map(([name, server]) => ({ name, operatorOnly: mcpServerNeedsSecret(server) }))
       .toSorted((a, b) => a.name.localeCompare(b.name)),
+    machines: listMachines()
+      .filter((machine) => machine.kind === "sidekick")
+      .map((machine) => machine.name),
   };
 }
 

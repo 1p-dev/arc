@@ -15,15 +15,17 @@
  * creator's turn is from inside this installation, its tools include coding
  * harnesses, and it is not sandboxed. The operator, through the page, makes
  * one as any agent. A machine of its own, and `computer` reach, are the
- * operator's to set: a harness agent on another machine cannot be started yet,
- * and a whole computer without the sandbox is the operator's call per machine
- * (decision 16), so an agent asking for either is told who sets it.
+ * operator's to set: a harness agent on a computer paired through Sidekick
+ * reaches that computer, and a whole computer without the sandbox is the
+ * operator's call per machine (decision 16), so an agent asking for either is
+ * told who sets it.
  */
 
 import { harnessDefinition, type HarnessId, harnessIdOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
+import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import type { AgentHarnessRow } from "./store.js";
@@ -45,6 +47,8 @@ export type HarnessCreationDeps = {
   mayStartHarness: (sessionKey: string, cfg: PlayerOneConfig) => Promise<boolean>;
   isSessionSandboxed: (sessionKey: string) => boolean;
   config: () => PlayerOneConfig;
+  /** The machines list's record of that name (`machines/store.ts`). */
+  readMachine: (name: string) => MachineRecord | undefined;
 };
 
 const MAX_MODELS = 32;
@@ -89,6 +93,8 @@ export type HarnessBlockContext = {
   current?: Omit<AgentHarnessRow, "agentId">;
   /** The definition's read-only flag, given for a test; the definitions' own by default. */
   readOnlySupported?: (harness: HarnessId) => boolean;
+  /** The machines list, for a machine the block names; without it, every machine is unknown. */
+  readMachine?: (name: string) => MachineRecord | undefined;
 };
 
 /** The harness block, parsed, with nothing about who asks beyond the widening an agent may not make. Pure. */
@@ -111,11 +117,9 @@ export function parseHarnessBlock(
       `A harness agent runs on ${CREATABLE_HARNESSES.join(" or ")} for now: harness.name is one of them.`,
     );
   }
-  if (block.machine !== undefined && block.machine !== null) {
-    return refuse(
-      "harness_machine_later",
-      "A harness agent runs on this installation for now: one on another machine cannot be started yet, and its machine is the operator's to set when it can. Leave machine out.",
-    );
+  const machine = readMachineField(block.machine, ctx);
+  if (isRefusal(machine)) {
+    return machine;
   }
   const account = block.account ?? "arc";
   if (account !== "arc" && account !== "own") {
@@ -179,8 +183,54 @@ export function parseHarnessBlock(
   }
   return {
     ok: true,
-    row: { harness, machine: null, account, reach, readOnly, model, models, mcpServers },
+    row: { harness, machine, account, reach, readOnly, model, models, mcpServers },
   };
+}
+
+/** The longest machine name the block may give; the machines list's names are shorter. */
+const MAX_MACHINE_NAME = 64;
+
+/**
+ * Where it runs: null for this installation (`local` is the same), or a
+ * computer paired through Sidekick, by its name in the machines list. The
+ * operator sets it; an agent keeps the one the operator set and changes it
+ * never, since a computer is the operator's to give.
+ */
+function readMachineField(raw: unknown, ctx: HarnessBlockContext): string | null | HarnessCreationRefusal {
+  if (raw !== undefined && raw !== null && typeof raw !== "string") {
+    return refuse(
+      "invalid_harness",
+      "harness.machine is the name of a computer paired through Sidekick, or null for this installation.",
+    );
+  }
+  const name = typeof raw === "string" ? raw.trim() : "";
+  const machine = name === "" || name === LOCAL_MACHINE_NAME ? null : name;
+  if (machine === (ctx.current?.machine ?? null)) {
+    return machine;
+  }
+  if (ctx.creator.kind === "agent") {
+    return refuse(
+      "harness_machine_operator",
+      "Only the operator sets the computer a harness agent runs on, on the agent's page. Leave machine out and ask the operator.",
+    );
+  }
+  if (machine === null) {
+    return null;
+  }
+  const record = machine.length <= MAX_MACHINE_NAME ? ctx.readMachine?.(machine) : undefined;
+  if (!record) {
+    return refuse(
+      "unknown_machine",
+      `There is no machine called '${machine.slice(0, MAX_MACHINE_NAME)}' in the machines list. A harness agent runs on this installation or on a computer paired through Sidekick.`,
+    );
+  }
+  if (record.kind !== "sidekick") {
+    return refuse(
+      "harness_machine_kind",
+      `${record.name} is not a computer paired through Sidekick. A harness agent runs on this installation or on one of those.`,
+    );
+  }
+  return record.name;
 }
 
 function readNames(
@@ -270,6 +320,7 @@ export async function planHarnessCreation(
   const parsed = parseHarnessBlock(input.harness, {
     creator,
     mcpServers: normalizeConfiguredMcpServers(cfg.mcp?.servers),
+    readMachine: deps.readMachine,
   });
   if (!parsed.ok) {
     return parsed;

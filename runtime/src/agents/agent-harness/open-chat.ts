@@ -38,7 +38,8 @@ export type OpenHarnessChatDeps = {
     cfg: PlayerOneConfig;
     sessionKey: string;
     agent: string;
-    cwd: string;
+    /** None on a paired computer, where the transport picks its folder. */
+    cwd?: string;
     model?: string;
   }) => Promise<void>;
 };
@@ -124,7 +125,7 @@ export async function openHarnessAgentChat(
         cfg: params.cfg,
         sessionKey: params.sessionKey,
         agent: target.harness,
-        cwd: target.cwd,
+        ...(target.machine === null ? { cwd: target.cwd } : {}),
         ...(target.row.model ? { model: target.row.model } : {}),
       });
       log.info(`evt=harness_agent_chat_opened agent=${agentId} harness=${target.harness} session=${params.sessionKey}`);

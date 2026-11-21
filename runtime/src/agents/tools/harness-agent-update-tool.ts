@@ -3,8 +3,8 @@
  * a harness agent's page (round brief, milestone 4). One check for both,
  * `agents/agent-harness/update.ts`: the gates a creation has, and nothing an
  * agent may not widen (computer reach, letting a read-only agent write, an MCP
- * server that needs a secret, another machine), which stay the operator's on
- * the page.
+ * server that needs a secret, the computer it runs on), which stay the
+ * operator's on the page.
  *
  * Registered in TOOLS_PROVISIONING (owner tier, never sandbox-reachable),
  * beside agent_profile_update.
@@ -24,7 +24,7 @@ export function createHarnessAgentUpdateTool(ctx: { sessionKey?: string; runId?:
     name: "harness_agent_update",
     label: "Change Harness Agent",
     description:
-      "Changes a harness agent's settings (agents_list shows them as its harness): account, read-only, its default model, the models it may use and its MCP servers. Only what you pass changes. Its harness stays the one it was made on: to use another harness, make a new agent. Computer reach, its machine, letting a read-only agent write again and an MCP server that needs a secret are the operator's, on the agent's page. Its sessions take a change when they next start.",
+      "Changes a harness agent's settings (agents_list shows them as its harness): account, read-only, its default model, the models it may use and its MCP servers. Only what you pass changes. Its harness stays the one it was made on: to use another harness, make a new agent. Computer reach, the computer it runs on, letting a read-only agent write again and an MCP server that needs a secret are the operator's, on the agent's page. Its sessions take a change when they next start.",
     parameters: {
       type: "object",
       required: ["agentId", "harness"],
