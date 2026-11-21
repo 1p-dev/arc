@@ -114,12 +114,6 @@
       "why": "node:sqlite"
     },
     {
-      "file": "runtime/src/agents/tools/acp-test.ts",
-      "kind": "createRequire",
-      "loads": [],
-      "why": "resolves the installed package's root"
-    },
-    {
       "file": "runtime/src/canvas-host/server.ts",
       "kind": "createRequire",
       "loads": [],

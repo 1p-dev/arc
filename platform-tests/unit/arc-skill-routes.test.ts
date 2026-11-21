@@ -848,27 +848,23 @@ describe("arc skill routes", () => {
       );
     });
 
-    // Roll 55 on mai: a harness put a wait in the background, ended its turn, and was never woken.
-    it("tells a harness a turn is its whole run, its keys are files, and a halt ends the turn", () => {
+    // Roll 55 on mai: a harness put a wait in the background, ended its turn, and was never woken. Its session now
+    // stays open between turns (Arc's own ACP client), so the line says nothing wakes it, and to wait in the turn.
+    it("tells a harness nothing wakes it after its turn, its keys are files, and a halt ends the turn", () => {
       pins(
         HARNESS,
-        "- **A turn is your whole run:** when it ends, a command you left running in the background stops, and its result never reaches you. Wait for a long command inside the turn.",
+        "- **Nothing wakes you after your turn:** your session stays open, and a command you leave running in the background keeps running, but nothing tells you when it finishes. Wait for a long command inside the turn, or check on it at your next turn.",
         "**A key you need is a file, and your first prompt names the environment variable that holds its path.**",
         "- **A halt** ends your turn at once, and your manager's next message resumes you.",
       );
     });
 
     // T-dd36c09cff3d (2026-11-20): a harness's END on its starter's task id closed the starter's whole task, since a
-    // task's status is its latest entry's from any writer. The server scopes a seat's id; nothing scopes anyone else's.
-    it("has a harness journal under its own task's id, and a seat's starter close what its harness left open", () => {
+    // task's status is its latest entry's from any writer. (The seat's scoped ids went with machine seat keys.)
+    it("has a harness journal under its own task's id", () => {
       pins(
         HARNESS,
         "**Your entries carry your own task's id, never your starter's:** a task's status is its latest entry's, whoever wrote it, so your `completed` on your starter's id would close its whole task.",
-      );
-      pins(
-        "skills/machines-sidekick",
-        "**Close what its journal left open.** Its entries are on your task id with `:seat:<tag>` added, one tag per key",
-        "When a run ends without its end entry, or the seat was taken again mid-task, write `stopped` or `failed` yourself on each of those ids still open",
       );
     });
   });
