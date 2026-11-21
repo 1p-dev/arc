@@ -14,6 +14,11 @@
  * (`tag.ts`), once: one coming back with its harness row is not tagged again,
  * so a person who took the tag off keeps it off.
  *
+ * Its picture is its harness's logo (`picture.ts`), kept on every boot by
+ * `ensureCoreAgents` the way a core agent's follows its built-in asset: set
+ * when the card has none or an older copy of the logo, and never over one the
+ * operator chose.
+ *
  * An agent of the id that is already registered and was never a harness agent
  * (somebody's own `claude`, made before this build) is left as it is, and said
  * once a boot: its id's harness chats keep resolving as harness chats either
@@ -103,21 +108,24 @@ export async function settleSeededHarnessAgent(
 /**
  * Every boot, for a seed that was already registered: a seeded agent whose
  * harness row went missing gets its default one back, and an agent of the id
- * that is no harness agent is named in the log.
+ * that is no harness agent is named in the log. True when the agent is the
+ * seeded harness agent, so the boot keeps its picture (`picture.ts`); false
+ * for an ordinary agent of the id, whose picture is its own, or when its row
+ * could not be read.
  */
-export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLogger): Promise<void> {
+export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLogger): Promise<boolean> {
   const ownRow = readOwnProfileRow(seed.agentId, log);
   if (ownRow === null) {
-    return;
+    return false;
   }
   if (!(ownRow?.provenance === "chosen" && ownRow.profile === "harness")) {
     log.info(
       `agent-harness: evt=seeded-harness-id-taken agent=${seed.agentId}: registered as an ordinary agent, so it is not made a harness agent`,
     );
-    return;
+    return false;
   }
   if (readOwnHarness(seed.agentId, log)) {
-    return;
+    return true;
   }
   try {
     await setAgentHarness(defaultAgentHarnessRow(seed.agentId, seed.harness));
@@ -125,6 +133,7 @@ export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLog
   } catch (error) {
     log.warn(`agent-harness: ${seed.agentId}'s harness row could not be restored: ${formatErrorMessage(error)}`);
   }
+  return true;
 }
 
 /** Its profile row, undefined when it has none, or null when the read failed (logged). */

@@ -111,15 +111,17 @@ describe("the seeded harness agents", () => {
     expect(fs.readFileSync(path.join(playerOneWorkspaceDir("codex"), "AGENTS.md"), "utf8")).toBe("# Quill\n");
   });
 
-  it("get a missing harness row back on a later boot", async () => {
+  it("get a missing harness row back on a later boot, and are kept as the seeded agent, picture and all", async () => {
     await recordChosenAgentProfile({ agentId: "claude", profile: "harness" });
-    await checkRegisteredSeed(CLAUDE, log);
+    expect(await checkRegisteredSeed(CLAUDE, log)).toBe(true);
     expect(getAgentHarness("claude")).toEqual(defaultAgentHarnessRow("claude", "claude"));
+    expect(await checkRegisteredSeed(CLAUDE, log)).toBe(true);
   });
 
-  it("leave an ordinary agent of the id as it is, and say so", async () => {
+  // The boot keeps a seeded agent's picture only when this is true (`registry/provision.ts`).
+  it("leave an ordinary agent of the id as it is, its picture included, and say so", async () => {
     await recordGuessedAgentProfile({ agentId: "claude", profile: "worker" });
-    await checkRegisteredSeed(CLAUDE, log);
+    expect(await checkRegisteredSeed(CLAUDE, log)).toBe(false);
     expect(getAgentHarness("claude")).toBeUndefined();
     expect(readAgentProfileRow("claude")).toMatchObject({ profile: "worker" });
     expect(lines).toEqual([expect.stringContaining("evt=seeded-harness-id-taken agent=claude")]);
