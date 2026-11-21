@@ -4,23 +4,18 @@
  * reach, the agent's own folder there, Arc's MCP served inside the ACP connection, and the session's key files
  * written on that computer through its stream. `HarnessLiveSession` holds one for such a session.
  *
- * No key that opens Arc's tools goes to the computer: Arc's MCP is answered here, with the session's credential, for
- * a harness that takes an MCP server over ACP (Claude Code's adapter). A harness that cannot is given no Arc MCP
- * there, and its hand-over says so. The one key there is the session's endpoint key, for its model calls, which ends
- * with the session.
+ * No key that opens Arc's tools goes to the computer: Arc's MCP reaches a harness there only inside its ACP connection
+ * (`arc-mcp-over-acp.ts`, Claude Code's adapter); one that cannot take it so gets no Arc MCP there. The one key there
+ * is the session's endpoint key, for its model calls, which ends with the session.
  */
 
-import { randomUUID } from "node:crypto";
 import { checkHarnessComputer, type HarnessComputerFacts } from "../../agents/harness-permissions/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
-import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { releaseRemoteHarnessKeyFiles } from "../../vault/harness-key-files-remote.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
-import type { AcpRuntimeComputer, AcpRuntimeMcpServer } from "../runtime/types.js";
-import { ARC_MCP_SERVER_NAME } from "./arc-mcp.js";
+import type { AcpRuntimeComputer } from "../runtime/types.js";
 import type { HarnessConnection } from "./connection.js";
-import { relayArcMcpMessage } from "./mcp-over-acp.js";
 import { ensureRemoteAgentHome, REMOTE_AGENTS_FOLDER } from "./remote-home.js";
 import { registerRemoteKeyFileSink, type RemoteKeyFileSink } from "./remote-key-files.js";
 import { harnessSessionTag } from "./session-facts.js";
@@ -34,7 +29,6 @@ export type HarnessComputerDeps = {
   /** The endpoint surfaces at this installation's public address, or none when it has none. */
   publicEndpoints(): Record<string, string> | undefined;
   ensureHome?: typeof ensureRemoteAgentHome;
-  relay?: typeof relayArcMcpMessage;
 };
 
 /** The session the side belongs to. */
@@ -45,10 +39,7 @@ export type ComputerPlace = { cwd: string; processCwd: string; reach: "folder" |
 
 export class HarnessComputerSide {
   private home: string | undefined;
-  /** Its Arc MCP's id inside the connection: random, so another session of the same adapter cannot name it. */
-  private readonly serverId = `player-one:${randomUUID()}`;
   private readonly keySink: RemoteKeyFileSink;
-  private unserve: () => void = () => {};
   private readonly transportOf: AcpTransport;
 
   constructor(
@@ -102,34 +93,18 @@ export class HarnessComputerSide {
     return { cwd: this.home, processCwd, reach: verdict.reach };
   }
 
-  /** Arc's own MCP for the session there: served inside the connection, for a harness that takes it so. */
-  mcpServers(): AcpRuntimeMcpServer[] {
-    const { definition, sessionKey } = this.plan;
-    if (!definition.mcp.arcMcp || !definition.mcp.overAcp || !readHarnessSessionMcpAccess(sessionKey)) {
-      return [];
-    }
-    return [{ type: "acp", name: ARC_MCP_SERVER_NAME, serverId: this.serverId }];
-  }
-
   /** The session's key files' paths on the computer, by their variables. */
   keyFileEnvironment(): Record<string, string> {
     return this.keySink.environment();
   }
 
-  /** The session now runs on `connection`: its MCP is served there, its keys go through its stream. */
+  /** The session now runs on `connection`: its keys go through its stream. */
   attach(connection: HarnessConnection): void {
-    this.unserve();
-    const relay = this.deps.relay ?? relayArcMcpMessage;
-    this.unserve = connection.serveMcp(this.serverId, (envelope) =>
-      relay({ sessionKey: this.plan.sessionKey, envelope }),
-    );
     this.keySink.use(connection.keyFiles ?? null);
   }
 
   /** The session left its connection (it ended, or the connection went). */
   detach(): void {
-    this.unserve();
-    this.unserve = () => {};
     this.keySink.use(null);
   }
 

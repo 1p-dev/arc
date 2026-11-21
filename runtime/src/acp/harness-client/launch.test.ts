@@ -87,6 +87,21 @@ describe("harnessAdapterLaunch", () => {
     expect([launch.command, ...launch.args].join(" ")).not.toContain(SECRET);
   });
 
+  // Security review of arc/ha-int 60122f12a3, L12: the computer's own CLAUDE_CODE_EXECUTABLE put the MCP servers,
+  // filled Vault values included, on claude's command line there.
+  it("sends a computer's CLI override empty, since the computer's own environment would otherwise keep it", () => {
+    const launch = harnessAdapterLaunch({
+      definition: CLAUDE_HARNESS,
+      cwd: "/home/sam/x",
+      sourceEnv: {},
+      onComputer: true,
+    });
+    expect(launch.env.CLAUDE_CODE_EXECUTABLE).toBe("");
+    expect(harnessAdapterLaunch({ definition: CLAUDE_HARNESS, cwd: "/w", sourceEnv: {} }).env).not.toHaveProperty(
+      "CLAUDE_CODE_EXECUTABLE",
+    );
+  });
+
   it("adds the definition's compatibility flags", () => {
     expect(harnessAdapterLaunch({ definition: GEMINI_HARNESS, cwd: "/w", sourceEnv: {} }).env).toMatchObject({
       GEMINI_CLI_TRUST_WORKSPACE: "true",

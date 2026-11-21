@@ -102,4 +102,39 @@ describe("a harness session's key files on its paired computer", () => {
     expect(second.files.size).toBe(1);
     expect(Object.keys(sink.environment())).toEqual(["P1_KEY_FILE_GH"]);
   });
+
+  // Security review of arc/ha-int 60122f12a3, M7: on a laptop whose Claude adapter also served another session, a
+  // stopped session's key outlived its withdrawn grant, readable by the other until the adapter went.
+  it("removes a key from the stream it was written to after the session left it, and from an old stream on a move", async () => {
+    const shared = stream();
+    const next = stream();
+    const sink = registerRemoteKeyFileSink({
+      sessionKey: "agent:robin:acp:3",
+      recipient: "robin",
+      tag: "d".repeat(24),
+      open: async () => shared.keyFiles,
+    });
+    sink.use(shared.keyFiles);
+    await vaultWrites("agent:robin:acp:3");
+    expect(shared.files.size).toBe(1);
+    // A stop: the session leaves the stream, which lives on for its sibling.
+    sink.use(null);
+    const withdrawn = await ensureRemoteHarnessKeyFiles({
+      sessionKey: "agent:robin:acp:3",
+      keys: [KEY],
+      context: {} as never,
+      service: {
+        harnessHoldsUse: async () => false,
+        resolveForRemoteHarnessKeyFile: async () => Buffer.from(""),
+      } as never,
+    });
+    expect(withdrawn.withoutFile).toEqual([KEY]);
+    expect(shared.files.size).toBe(0);
+
+    await vaultWrites("agent:robin:acp:3");
+    expect(shared.files.size).toBe(1);
+    sink.use(next.keyFiles);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(shared.files.size).toBe(0);
+  });
 });

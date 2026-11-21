@@ -38,14 +38,21 @@ function firstAuthLine(texts: readonly (string | undefined)[]): string | undefin
   return undefined;
 }
 
-/** A harness that is not signed in, said plainly with the line that showed it; undefined for any other failure. */
+function notAuthenticated(harness: string): string {
+  return `${harness} is not authenticated — run harness_setup and connect its account, then retry.`;
+}
+
+/**
+ * A harness that is not signed in, said plainly with the line that showed it; undefined for any other failure. The
+ * texts are the adapter's answer, never its own output (`describeHarnessFailure`).
+ */
 export function describeHarnessAuthFailure(params: {
   harness: string;
   texts: readonly (string | undefined)[];
 }): string | undefined {
   const underlying = firstAuthLine(params.texts);
   return underlying
-    ? `${params.harness} is not authenticated — run harness_setup and connect its account, then retry. Underlying error: ${redactSensitiveText(underlying)}`
+    ? `${notAuthenticated(params.harness)} Underlying error: ${redactSensitiveText(underlying)}`
     : undefined;
 }
 
@@ -70,14 +77,20 @@ export function isHarnessControlRejection(error: unknown): boolean {
 }
 
 /**
- * The failure in words: a sign-in it lacks, an adapter npm could not fetch, Codex's usage notice, or the message with
- * the adapter's last stderr line when it went.
+ * The failure in words: a sign-in it lacks, an adapter npm could not fetch, Codex's usage notice, or the message.
+ *
+ * The adapter's own output (its stderr tail) is read to tell these apart and never quoted: the text goes to the
+ * person, the transcript and the model, and a harness's output can hold anything it was given, which a pattern
+ * cannot be trusted to mask (security review of `arc/ha-int` 60122f12a3, L13; lane E's rule for a stream's stderr).
+ * It stays on the error (`HarnessRequestError.stderr`) for a person's diagnosis.
  */
 export function describeHarnessFailure(params: { harness: string; command: string; error: unknown }): string {
   const error = params.error;
   const message = error instanceof Error ? error.message : String(error);
   const stderr = error instanceof HarnessRequestError ? error.stderr : undefined;
-  const auth = describeHarnessAuthFailure({ harness: params.harness, texts: [message, stderr] });
+  const auth =
+    describeHarnessAuthFailure({ harness: params.harness, texts: [message] }) ??
+    (firstAuthLine([stderr]) ? notAuthenticated(params.harness) : undefined);
   if (auth) {
     return auth;
   }
@@ -93,13 +106,5 @@ export function describeHarnessFailure(params: { harness: string; command: strin
   if (usage && !message.includes(usage)) {
     return `${message}: ${usage}`;
   }
-  const lastStderrLine = stderr
-    ?.split(/\r?\n/)
-    .filter((line) => line.trim())
-    .at(-1)
-    ?.trim();
-  // What the harness printed is shown to people; a credential it printed by mistake is masked first.
-  return lastStderrLine
-    ? `${message} (last harness output: ${redactSensitiveText(lastStderrLine.slice(0, MAX_UNDERLYING_CHARS))})`
-    : message;
+  return message;
 }

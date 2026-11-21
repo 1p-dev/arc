@@ -192,4 +192,19 @@ describe("a harness agent's session through the manager on Arc's client", () => 
     expect(meta()?.handOverPending).toBeUndefined();
     expect(meta()?.handOverHash).toBe(handOverHash(HAND_OVER));
   });
+
+  // Security review of arc/ha-int 60122f12a3, M8: a tightened setting did not reach an open session.
+  it("ends the open sessions of a harness agent whose settings tightened, and reopens them at the next turn", async () => {
+    const home = path.join(dir, "robin");
+    fs.mkdirSync(home);
+    const { manager } = managerOn({ cwd: home, additionalDirectories: [], readOnly: false });
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await runTurn(manager, "hello");
+    expect(await manager.endHarnessAgentSessions({ agentId: "someone-else", reason: "test" })).toBe(0);
+    expect(await manager.endHarnessAgentSessions({ agentId: "robin", reason: "settings-tightened" })).toBe(1);
+    expect(logged("session/close")).toHaveLength(1);
+    const again = await runTurn(manager, "again");
+    expect(again).toContainEqual(expect.objectContaining({ type: "text_delta", text: "echo: again" }));
+    expect(logged("session/resume").length + logged("session/load").length).toBe(1);
+  });
 });

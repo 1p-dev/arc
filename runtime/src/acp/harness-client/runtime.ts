@@ -33,7 +33,7 @@ import { classifyAgentCommand, describeAdapterFetchFailure } from "./adapter-sou
 import { arcMcpServersFor } from "./arc-mcp.js";
 import type { HarnessComputerDeps } from "./computer-session.js";
 import { deliverHarnessSession } from "./delivery.js";
-import { decodeHarnessHandle, encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
+import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { prepareHarnessOwnLogin } from "./launch.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { HarnessMcpCredentialSockets } from "./mcp-credential-socket.js";
@@ -65,6 +65,8 @@ export type ArcHarnessRuntimeDeps = {
   idleMs?: number;
   /** How a paired computer is reached (the gateway's node registry); none reaches no computer. */
   computer?: HarnessComputerDeps;
+  /** How an MCP-over-ACP request reaches Arc's MCP route (`mcp-over-acp.ts`); tests hand in their own. */
+  relayMcp?: LiveSessionDeps["relayMcp"];
 };
 
 function initError(message: string): AcpRuntimeError {
@@ -103,6 +105,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       prepareOwnLogin: deps.prepareOwnLogin ?? ((definition) => prepareHarnessOwnLogin(definition)),
       sharedProcessCwd: deps.sharedProcessCwd ?? (() => resolvePlayerOneStateDir()),
       ...(deps.computer ? { computer: deps.computer } : {}),
+      ...(deps.relayMcp ? { relayMcp: deps.relayMcp } : {}),
     };
   }
 
@@ -364,34 +367,19 @@ export class ArcHarnessRuntime implements AcpRuntime {
   }
 
   /**
-   * The open session a handle names; one this runtime does not hold (it was closed, or the gateway started again
-   * since) is opened again from the handle, by its stored ACP session id.
+   * The open session a handle names. One this runtime does not hold (closed, or the gateway started again since) is
+   * refused: opened from the handle alone it would lack its read-only flag, its MCP servers and its hand-over, the
+   * least safe defaults (security review of `arc/ha-int` 60122f12a3, L14). The manager ensures it again: its status
+   * answers `no-session`, which clears the handle it keeps.
    */
   private async sessionFor(handle: AcpRuntimeHandle): Promise<HarnessLiveSession> {
     const existing = this.sessions.get(handle.sessionKey);
     if (existing) {
       return existing;
     }
-    const state = decodeHarnessHandle(handle.runtimeSessionName);
-    if (!state) {
-      throw initError("The harness session's handle cannot be read, so it cannot be resumed.");
-    }
-    const session = await HarnessLiveSession.open({
-      plan: {
-        sessionKey: handle.sessionKey,
-        definition: this.definitionOrThrow(state.agent),
-        mode: state.mode,
-        cwd: state.cwd,
-        additionalDirectories: [],
-        readOnly: false,
-        mcpServers: [],
-        ...(state.computer ? { computer: state.computer } : {}),
-      },
-      deps: this.sessionDeps,
-      ...(state.backendSessionId ? { resumeSessionId: state.backendSessionId } : {}),
-    });
-    this.sessions.set(handle.sessionKey, session);
-    return session;
+    throw initError(
+      "This harness session is not open here, so it is opened again by its start, with its settings, not from its handle.",
+    );
   }
 
   private async currentSession(handle: AcpRuntimeHandle): Promise<HarnessLiveSession> {

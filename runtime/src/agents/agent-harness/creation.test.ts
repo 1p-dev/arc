@@ -67,6 +67,7 @@ describe("the harness block", () => {
 
   // Claude Code has a read-only setting; Codex has none since lane F found its read-only sandbox writes under approve-all.
   it("takes its settings: own login, read-only, its models and MCP servers from this installation", async () => {
+    // Claude Code, since read-only is refused for a harness with none (Codex has none since the canon's verified facts).
     const made = await plan({
       name: "claude",
       account: "own",

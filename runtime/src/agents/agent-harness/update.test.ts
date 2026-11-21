@@ -36,6 +36,7 @@ function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessU
   const cfg = { mcp: { servers: SERVERS } } as unknown as PlayerOneConfig;
   const writes: AgentHarnessRow[] = [];
   const announced: string[] = [];
+  const ended: string[] = [];
   const using: HarnessUpdateDeps = {
     isTurnFromInside: () => true,
     mayStartHarness: async () => true,
@@ -48,9 +49,13 @@ function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessU
       rows[row.agentId] = row;
     },
     announce: (agentId) => announced.push(agentId),
+    endSessions: async (agentId) => {
+      ended.push(agentId);
+      return 1;
+    },
     ...overrides,
   };
-  return { using, writes, announced };
+  return { using, writes, announced, ended };
 }
 
 function robin(overrides: Partial<AgentHarnessRow> = {}): Record<string, AgentHarnessRow> {
@@ -232,6 +237,28 @@ describe("an agent changing a harness agent's settings", () => {
       ok: true,
       harness: { machine: "runner-host" },
     });
+  });
+});
+
+// Security review of arc/ha-int 60122f12a3, M8: robin kept running in bypassPermissions on the laptop after the
+// operator turned read-only on, until the gateway restarted. A tightening ends its open sessions; they reopen with it.
+describe("a change that tightens a harness agent's settings", () => {
+  it.each([
+    ["read-only turned on", robin(), { readOnly: true }],
+    ["computer reach dropped", robin({ reach: "computer" }), { reach: "folder" }],
+    ["its machine changed", robin({ machine: "runner-host" }), { machine: "lab-mac" }],
+  ] as const)("ends its open sessions: %s", async (_what, rows, patch) => {
+    const { result, ended } = await change(patch, OPERATOR, { ...rows });
+    expect(result.ok).toBe(true);
+    expect(ended).toEqual(["robin"]);
+  });
+
+  it("leaves them open for a change that takes nothing away", async () => {
+    const { result, ended } = await change({ model: "anthropic/claude-opus-4-7" });
+    expect(result.ok).toBe(true);
+    expect(ended).toEqual([]);
+    const { ended: loosened } = await change({ readOnly: false }, OPERATOR, robin({ readOnly: true }));
+    expect(loosened).toEqual([]);
   });
 });
 

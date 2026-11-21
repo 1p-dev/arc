@@ -118,8 +118,8 @@ beforeEach(() => {
       facts: () => facts,
       publicEndpoints: () => PUBLIC,
       ensureHome: async () => home,
-      relay,
     },
+    relayMcp: relay,
   });
 });
 
@@ -230,5 +230,40 @@ describe("a harness agent's session on its paired computer", () => {
     const handle = await onComputer(sessionKey, { ...SAMS, reach: "computer" }, "codex");
     await expect(turn(handle, "hello")).rejects.toThrow(/settings home/u);
     expect(launches.filter((entry) => entry.where === "computer").map((entry) => entry.launch.command)).toEqual([]);
+  });
+
+  // Security review of arc/ha-int 60122f12a3, H3: approve-all answered a folder session's way out of its folder.
+  it("refuses a folder session's call that names no place in its folder, and approves it with computer reach", async () => {
+    const picked = async (sessionKey: string, computer: AcpRuntimeComputer) => {
+      const events = await turn(await onComputer(sessionKey, computer), "#permission");
+      return (
+        events.find((event) => event.type === "text_delta" && event.text.startsWith("picked ")) as { text: string }
+      ).text;
+    };
+    expect(await picked("agent:robin:acp:folder", SAMS)).toContain('"optionId":"no"');
+    expect(await picked("agent:robin:acp:whole", { ...SAMS, reach: "computer" })).toContain('"optionId":"once"');
+  });
+
+  // Security review M4: computer reach's ask-for-nothing mode kept the read-only rule from ever reading a prompt.
+  it("keeps a read-only session on computer reach out of bypassPermissions", async () => {
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:robin:acp:ro",
+      agent: "claude",
+      mode: "persistent",
+      computer: { ...SAMS, reach: "computer" },
+      readOnly: true,
+    });
+    await turn(handle, "hello");
+    expect(logged("session/set_mode").map((entry) => entry.params.modeId)).not.toContain("bypassPermissions");
+  });
+});
+
+describe("a session the runtime no longer holds", () => {
+  // Security review L14: opened from its handle alone it ran with read-only off, no MCP list and no hand-over.
+  it("is refused rather than opened from its handle with the least safe defaults", async () => {
+    const handle = await onComputer("agent:robin:acp:gone");
+    await runtime.close({ handle, reason: "test" });
+    await expect(turn(handle, "hello")).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED" });
+    expect(launches).toEqual([]);
   });
 });

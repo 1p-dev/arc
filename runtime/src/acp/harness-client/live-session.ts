@@ -26,9 +26,11 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
+import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
 import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
 import { type AcpStdioMcpServer, harnessNeedsOwnProcess } from "./delivery.js";
+import type { relayArcMcpMessage } from "./mcp-over-acp.js";
 import { HARNESS_SESSION_TAG_ENV, harnessSessionTag } from "./session-facts.js";
 import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
 import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnswer } from "./session-state.js";
@@ -62,8 +64,13 @@ export type LiveSessionDeps = {
   }): Promise<HarnessConnection>;
   /** The session left the connection (closed, or moved to another). */
   release(connection: HarnessConnection, poolKey: string | undefined): void;
-  /** Arc's own MCP for the session, when it has a credential (`mcp-credential-socket.ts`). */
+  /**
+   * Arc's own MCP through the stdio bridge, when the session has a credential (`mcp-credential-socket.ts`): for a
+   * harness on this instance that cannot take it inside its ACP connection (Codex).
+   */
   arcMcpServers(plan: HarnessSessionPlan): Promise<AcpStdioMcpServer[]>;
+  /** How Arc's MCP answers inside the connection (`arc-mcp-over-acp.ts`); the gateway's own route when absent. */
+  relayMcp?: typeof relayArcMcpMessage;
   prepareOwnLogin(definition: HarnessDefinition): Promise<void>;
   /** Where a shared adapter process runs; a session's own runs in the session's folder. */
   sharedProcessCwd(): string;
@@ -92,6 +99,8 @@ export class HarnessLiveSession {
   private readonly applied = { mode: undefined as string | undefined, options: new Map<string, string>() };
   /** What a session on a paired computer needs beyond one here. */
   private readonly computerSide: HarnessComputerSide | undefined;
+  /** Arc's MCP inside the ACP connection, for a harness that takes it so, here and on a computer. */
+  private readonly arcMcp: ArcMcpOverAcp | undefined;
   /** A connection opened for a key written before the session opened, which its open then takes. */
   private pending: { connection: HarnessConnection; poolKey: string | undefined } | undefined;
   /** The key files a turn was last told of, for a harness on a computer that cannot take them in its environment. */
@@ -112,6 +121,7 @@ export class HarnessLiveSession {
       }
       this.computerSide = new HarnessComputerSide(plan.computer, plan, deps.computer, () => this.openForKeys());
     }
+    this.arcMcp = arcMcpGoesOverAcp(plan.definition) ? new ArcMcpOverAcp(plan.sessionKey, deps.relayMcp) : undefined;
   }
 
   /**
@@ -248,6 +258,7 @@ export class HarnessLiveSession {
     const pending = this.pending;
     this.pending = undefined;
     if (pending) {
+      this.arcMcp?.detach();
       this.deps.release(pending.connection, pending.poolKey);
       if (!pending.poolKey) {
         await pending.connection.stop().catch(() => {});
@@ -286,8 +297,20 @@ export class HarnessLiveSession {
     if (this.opened === opened) {
       this.opened = undefined;
     }
-    this.computerSide?.detach();
+    this.leaveConnection();
     this.deps.release(opened.connection, opened.poolKey);
+  }
+
+  /** What the session serves on its connection, and the key verbs it uses there, are taken off it. */
+  private leaveConnection(): void {
+    this.arcMcp?.detach();
+    this.computerSide?.detach();
+  }
+
+  /** The session now runs on `connection`: its MCP is served there, and its keys go through it. */
+  private joinConnection(connection: HarnessConnection): void {
+    this.arcMcp?.attach(connection);
+    this.computerSide?.attach(connection);
   }
 
   /**
@@ -303,7 +326,7 @@ export class HarnessLiveSession {
     const prepared = await this.prepare();
     const connection = await this.connectFor(prepared);
     this.pending = { connection, poolKey: prepared.poolKey };
-    this.computerSide?.attach(connection);
+    this.joinConnection(connection);
     return connection.keyFiles ?? null;
   }
 
@@ -379,7 +402,12 @@ export class HarnessLiveSession {
 
   /** The session's launch, pool key and `session/new` fields as its facts read now. */
   private async prepare(): Promise<PreparedHarnessOpen> {
-    return await prepareHarnessOpen({ plan: this.plan, deps: this.deps, computerSide: this.computerSide });
+    return await prepareHarnessOpen({
+      plan: this.plan,
+      deps: this.deps,
+      computerSide: this.computerSide,
+      arcMcp: this.arcMcp,
+    });
   }
 
   private async openOnConnection(params: { resume: boolean; freshOnFailure: boolean }): Promise<void> {
@@ -390,7 +418,7 @@ export class HarnessLiveSession {
     }
     await prepared.install?.();
     const connection = await this.connectFor(prepared);
-    this.computerSide?.attach(connection);
+    this.joinConnection(connection);
     const sessionParams = prepared.deliverFor({
       additionalDirectories: connection.hasSessionCapability("additionalDirectories"),
       systemPrompt: connection.hasSessionCapability("systemPrompt"),
@@ -399,7 +427,7 @@ export class HarnessLiveSession {
     let unlisten = () => {};
     try {
       if (params.resume) {
-        unlisten = connection.listen(this.sessionId, this.listener());
+        unlisten = connection.listen(this.sessionId, this.listener(prepared.folders));
         const method = connection.hasSessionCapability("resume") ? "session/resume" : "session/load";
         answer = await connection.request(method, { ...sessionParams, sessionId: this.sessionId });
       } else {
@@ -409,11 +437,11 @@ export class HarnessLiveSession {
           throw new Error("the adapter answered session/new with no session id");
         }
         this.sessionId = sessionId;
-        unlisten = connection.listen(sessionId, this.listener());
+        unlisten = connection.listen(sessionId, this.listener(prepared.folders));
       }
     } catch (error) {
       unlisten();
-      this.computerSide?.detach();
+      this.leaveConnection();
       this.deps.release(connection, prepared.poolKey);
       if (!prepared.poolKey) {
         await connection.stop().catch(() => {});
@@ -444,16 +472,17 @@ export class HarnessLiveSession {
     });
   }
 
-  private listener(): SessionListener {
+  private listener(folders?: readonly string[]): SessionListener {
     return {
       readOnly: this.plan.readOnly,
+      ...(folders ? { folders } : {}),
       update: (update) => {
         this.state = sessionStateAfterUpdate(this.state, update);
         this.sink?.update(update);
       },
       lost: (reason) => {
         this.lostReason = reason;
-        this.computerSide?.detach();
+        this.leaveConnection();
         this.sink?.lost(reason);
       },
     };

@@ -1,9 +1,14 @@
 /**
- * Arc's own MCP in a harness session on this instance: a stdio server the harness starts itself, the bridge
+ * Arc's own MCP in a harness session on this instance, for a harness that cannot take it inside its ACP connection
+ * (Codex; Claude Code takes it there, `arc-mcp-over-acp.ts`): a stdio server the harness starts itself, the bridge
  * (`harness-mcp-bridge.mjs`), which relays to the gateway's loopback MCP route with the session's `eh_` credential.
  * The session's MCP list names only the bridge, its socket and the loopback address (`mcp-credential-socket.ts`
  * says why), so no secret is in what the harness keeps or puts on a command line. A session without a credential (a
  * harness Arc does not connect, a gateway serving TLS) gets none.
+ *
+ * The socket hands the credential to any process of the gateway's user that connects, so such a process could act
+ * as the session's agent (security review of `arc/ha-int` 60122f12a3, L11). That stays for Codex until it takes MCP
+ * over ACP; it is why a harness that can take it so never gets the bridge.
  */
 
 import fs from "node:fs";

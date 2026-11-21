@@ -848,12 +848,12 @@ describe("arc skill routes", () => {
       );
     });
 
-    // Roll 55 on mai: a harness put a wait in the background, ended its turn, and was never woken. Its session now
-    // stays open between turns (Arc's own ACP client), so the line says nothing wakes it, and to wait in the turn.
+    // Roll 55 on mai: a harness put a wait in the background, ended its turn, and was never woken. Arc's client keeps
+    // the session open between turns (harness agents round, 21 Nov 2026), but still nothing wakes it.
     it("tells a harness nothing wakes it after its turn, its keys are files, and a halt ends the turn", () => {
       pins(
         HARNESS,
-        "- **Nothing wakes you after your turn:** your session stays open, and a command you leave running in the background keeps running, but nothing tells you when it finishes. Wait for a long command inside the turn, or check on it at your next turn.",
+        "- **Nothing wakes you after your turn:** your session stays open, and a command you leave running in the background keeps running, but nothing tells you when it finishes. Wait for a long command inside the turn, or check on it at your next turn. A stop ends what your session runs.",
         "**A key you need is a file, and your first prompt names the environment variable that holds its path.**",
         "- **A halt** ends your turn at once, and your manager's next message resumes you.",
       );

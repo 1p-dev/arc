@@ -116,11 +116,20 @@ describe("deliverHarnessSession", () => {
       expect(delivery.params).toMatchObject({
         _meta: {
           claudeCode: {
-            options: { settings: { sandbox: { enabled: true } }, settingSources: ["project"], env: FACTS.env },
+            options: {
+              // No command may ask out of the sandbox, and no hook in the folder runs (security review H3).
+              settings: { sandbox: { enabled: true, allowUnsandboxedCommands: false }, disableAllHooks: true },
+              settingSources: ["project"],
+              env: FACTS.env,
+            },
           },
         },
       });
       expect(delivery.reachMode).toBeUndefined();
+    });
+
+    it("keeps a read-only session out of computer reach's ask-for-nothing mode (security review M4)", () => {
+      expect(deliver(CLAUDE_HARNESS, { ...FACTS, readOnly: true, reach: "computer" }).reachMode).toBeUndefined();
     });
 
     it("runs Claude Code asking for nothing with computer reach, which only the operator gives", () => {
