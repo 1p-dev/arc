@@ -18,6 +18,7 @@ import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { Readable } from "stream";
+import { tryServeAppInstance } from "../../apps/app-serve.js";
 import {
   contentOriginLocation,
   hostedDeliveryFor,
@@ -599,6 +600,11 @@ export async function serveFileHttpHandler(req: any, res: any) {
   // the ephemeral single-file lookup below. POSTs go to a separate dispatcher
   // -- only site mounts accept POST (at /__post__); ephemeral files are GET only.
   const method = (req.method || "GET").toUpperCase();
+  // An open Arc app (`app_<hex>`, minted with its credential by `apps.session.mint`): its own handler, first, so an
+  // app's address answers only as an app's, with its sandbox headers, on whatever method was asked.
+  if (await tryServeAppInstance({ instanceId: token, restRaw: rest, urlPath: url.pathname, method, res })) {
+    return;
+  }
   if (method === "POST") {
     if (await tryServeMountedSitePost(token, rest, req, res, delivery)) {
       return;
