@@ -21,6 +21,8 @@
  *   its tools" is read here alone.
  * - `drive.ts`: who may give one work: nobody outside, at delivery; a
  *   teammate's message meets a start's guards.
+ * - `scheduled.ts`: a scheduled job's turn gives one work only when the job's
+ *   maker could start it.
  * - `settings.ts`: what an agent may not widen of what the operator set (the
  *   machine, `computer` reach, read-only, a server that needs a secret).
  * - `computer.ts`: whether a session runs on its paired computer, and with
@@ -47,8 +49,8 @@
  *   `agents/agent-harness/update.ts`, `agents/agent-harness/rpc.ts`:
  *   `harnessCreatorRefusal`, `harnessSettingRefusal`, `mcpServerNeedsSecret`.
  * - `commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`: the switches,
- *   the allowed list and `harnessTurnOutsideRefusal`, where a harness's
- *   prompt is delivered.
+ *   the allowed list, `harnessTurnOutsideRefusal` and
+ *   `scheduledHarnessTurnRefusal`, where a harness's prompt is delivered.
  * - `auto-reply/reply/commands-acp/lifecycle.ts`: the dispatch switch, for
  *   `/acp steer`.
  * - `agents/team-chat/target.ts`: `harnessTargetRefusal`, for every send.
@@ -106,6 +108,7 @@ export {
   resolveAcpDispatchPolicyMessage,
   resolveAcpDispatchPolicyState,
 } from "./policy.js";
+export { type ScheduledHarnessTurn, scheduledHarnessTurnRefusal, type ScheduledMakerDeps } from "./scheduled.js";
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
 export { type HarnessPermissionRefusal, type HarnessSettingChange, harnessSettingRefusal } from "./settings.js";
 export {

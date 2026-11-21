@@ -11,13 +11,14 @@
  * installation's own hooks and API clients (the local CLI's `agentCommand`
  * among them) pass, since the operator set each of them up. A scheduled job's
  * turn carries its creator's standing (`cron/creator-owner.ts`,
- * `scheduledRunOrigin`: the operator's when the operator made it), so it
- * passes exactly when its creator's own turn would; a job that records no
- * creator reaches the harness as `cron` and is refused (the orchestrator's
- * ruling on review finding L10, 21 Nov 2026). It is the floor every door that
- * delivers a harness's prompt meets
- * (`commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`), with the turn's
- * origin as `acp/control-plane/harness-turn-origin.ts` records it.
+ * `scheduledRunOrigin`: the operator's when the operator made it); a job that
+ * records no creator reaches the harness as `cron` and is refused here, and
+ * one that does passes here and then meets `scheduled.ts`, which asks whether
+ * its maker could start the harness (the orchestrator's ruling on review
+ * finding L10, 21 Nov 2026). It is the floor every door that delivers a
+ * harness's prompt meets (`commands/agent.ts`,
+ * `auto-reply/reply/dispatch-acp.ts`), with the turn's origin as
+ * `acp/control-plane/harness-turn-origin.ts` records it.
  *
  * A MESSAGE TO ONE MEETS THE GUARDS A START MEETS (`harnessTargetRefusal`,
  * harness agents plan, part 6), asked by `team-chat/target.ts` for every form a
