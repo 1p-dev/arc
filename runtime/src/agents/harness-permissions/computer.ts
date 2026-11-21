@@ -76,3 +76,18 @@ export function checkHarnessComputer(params: {
 export function harnessReachModeApplies(session: { readOnly: boolean }): boolean {
   return !session.readOnly;
 }
+
+/** Claude Code settings a session held to its folder runs with, beside its sandbox. */
+const FOLDER_CLAUDE_SETTINGS: ReadonlyArray<readonly [string, boolean]> = [
+  ["sandbox.allowUnsandboxedCommands", false],
+  ["disableAllHooks", true],
+];
+
+/**
+ * The settings, beside its sandbox, that hold a `folder` session of this harness to its folder: for Claude Code, no
+ * command may ask to run outside the sandbox (`dangerouslyDisableSandbox`), and no hook runs, since one in the folder's
+ * own `.claude/settings.json` would run unsandboxed at the next start (security review H3). Paths in its settings.
+ */
+export function harnessFolderReachSettings(definition: HarnessDefinition): ReadonlyArray<readonly [string, boolean]> {
+  return definition.reach.folder?.via === "claude-settings" ? FOLDER_CLAUDE_SETTINGS : [];
+}

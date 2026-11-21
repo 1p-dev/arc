@@ -4,12 +4,15 @@
  * with the session's `eh_` credential, which never goes on a command line, into a log or to a paired computer.
  *
  * - `over-acp` (Claude Code): inside the ACP connection (`arc-mcp-over-acp.ts`); no credential leaves the gateway.
- * - `stdio-bridge` (Codex): a stdio server the harness starts, the bridge (`harness-mcp-bridge.mjs`), named with its
- *   socket and the loopback address only (`mcp-credential-socket.ts` says why). The socket hands the credential to any
+ * - `stdio-bridge` (Codex, Kimi Code): a stdio server the harness starts, the bridge (`harness-mcp-bridge.mjs`),
+ *   named with its socket and the loopback address only (`mcp-credential-socket.ts` says why). Before the session
+ *   opens, the gateway asks the route for the session's catalogue with its own credential (`arc-mcp-catalogue.ts`) and
+ *   the socket hands it over beside the credential, so the bridge answers `initialize` and the first `tools/list` at
+ *   once: Kimi Code gives its model only the tools it has when a session opens. The socket hands the credential to any
  *   process of the gateway's user that connects (security review of `arc/ha-int` 60122f12a3, L11), which is why a
  *   harness that can take MCP over ACP never gets the bridge.
- * - `http` (Kimi Code, OpenCode): an HTTP server in `session/new`, at the gateway's loopback `/mcp`, the credential in
- *   its `Authorization` header. Their adapter process is the session's own, so no other session's process holds it.
+ * - `http` (OpenCode): an HTTP server in `session/new`, at the gateway's loopback `/mcp`, the credential in its
+ *   `Authorization` header. Its adapter process is the session's own, so no other session's process holds it.
  * - `settings-home` (Pi): its adapter ignores `session/new`'s servers, so the entry is in the `mcp.json` of the agent
  *   folder Arc gives a routed session (`agents/harnesses/pi-endpoint-home.ts`), and the session's variable names an
  *   owner-only file holding the header (`mcp-credential-file.ts`). A session on Pi's own login gets none.
@@ -22,14 +25,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  HARNESS_ARC_MCP_AUTH_FILE_ENV,
-  type HarnessDefinition,
-  harnessArcMcpReaches,
-} from "../../canon/harnesses/index.js";
+import { harnessArcMcpReaches, isLoopbackMcpUrl } from "../../agents/harness-permissions/index.js";
+import { HARNESS_ARC_MCP_AUTH_FILE_ENV, type HarnessDefinition } from "../../canon/harnesses/index.js";
 import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
-import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
+import { type ArcMcpCatalogue, fetchArcMcpCatalogue } from "./arc-mcp-catalogue.js";
 import type { ArcMcpOverAcp } from "./arc-mcp-over-acp.js";
 import type { HarnessMcpCredentialFiles } from "./mcp-credential-file.js";
 import type { HarnessMcpCredentialSockets } from "./mcp-credential-socket.js";
@@ -54,52 +54,13 @@ export function harnessMcpBridgePath(moduleUrl: string = import.meta.url): strin
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
 }
 
-/** A plain http address on this machine's loopback, with no userinfo: the only kind `/mcp` takes a credential from. */
-export function isLoopbackMcpUrl(value: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  return (
-    url.protocol === "http:" &&
-    !url.username &&
-    !url.password &&
-    (url.hostname === "127.0.0.1" || url.hostname === "[::1]" || url.hostname === "localhost")
-  );
-}
-
-/**
- * Whether a session has Arc's MCP now: it holds a credential, and its harness takes it where the session runs. What
- * its hand-over and first prompt say about Arc's tools follows this, so a session is never told of tools it lacks.
- */
-export function harnessSessionHasArcMcp(params: {
-  sessionKey: string;
-  definition: HarnessDefinition;
-  onComputer: boolean;
-}): boolean {
-  return (
-    readHarnessSessionMcpAccess(params.sessionKey) !== undefined &&
-    harnessArcMcpReaches(params.definition, {
-      onComputer: params.onComputer,
-      // Arc writes a routed session's settings home, as the client does for a key with the surface the harness speaks
-      // (`harnessEndpointSpawn`); one without runs on the harness's own login.
-      onArcSettingsHome: onArcSettingsHome(params.sessionKey, params.definition),
-    })
-  );
-}
-
-function onArcSettingsHome(sessionKey: string, definition: HarnessDefinition): boolean {
-  const surface = definition.endpoint?.surface;
-  return Boolean(surface && readHarnessSessionEndpointAccess(sessionKey)?.endpoints[surface]);
-}
-
 /** Where a session's credential lives while it runs: the bridge's sockets and the settings harnesses' files. */
 export type ArcMcpHolders = {
   sockets: HarnessMcpCredentialSockets;
   files: HarnessMcpCredentialFiles;
   bridgePath?: string;
+  /** How the bridge's catalogue is asked of the route; the route itself unless a test gives its own. */
+  catalogue?: (access: { url: string; token: string }) => Promise<ArcMcpCatalogue | undefined>;
 };
 
 export async function arcMcpFor(params: {
@@ -129,6 +90,11 @@ export async function arcMcpFor(params: {
   }
   if (route === "stdio-bridge") {
     const socketPath = await holders.sockets.socketPath(sessionKey);
+    if (socketPath) {
+      await holders.sockets.prepare(sessionKey, access.token, () =>
+        (holders.catalogue ?? fetchArcMcpCatalogue)(access),
+      );
+    }
     return socketPath
       ? {
           servers: [

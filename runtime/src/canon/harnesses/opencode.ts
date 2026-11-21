@@ -12,7 +12,9 @@ import type { HarnessDefinition } from "./types.js";
  * its key, environment and settings the process's. It ignores the ACP fields for a system prompt; it reads
  * `AGENTS.md` from the session's working folder, and an agent in its settings whose prompt replaces its base prompt
  * can be chosen as a session's mode. Its modes are its agents: `build` asks for nothing, `plan` refuses a write
- * without asking. It takes no extra folders and no MCP server over ACP; it takes HTTP and SSE servers in
+ * without asking. `opencode acp` also serves its HTTP API on 127.0.0.1 (4096 and up), which answers anyone on the
+ * machine unless `OPENCODE_SERVER_PASSWORD` is set (seen on host.example.com, 21 Nov 2026: `/config`, `/session` and `/mcp`
+ * answered 200 without one); with it, ACP sessions still open and the port answers 401 without the password. It takes no extra folders and no MCP server over ACP; it takes HTTP and SSE servers in
  * `session/new` (advertised; only stdio ones were run end to end). Through Arc's endpoint on Claude Haiku its
  * calls failed with a 502 (it sends `max_tokens: 32000` and `tool_choice: "auto"`), the likely cause unconfirmed.
  */
@@ -21,7 +23,12 @@ export const OPENCODE_HARNESS = {
   displayName: "OpenCode",
   setupSkill: "opencode-setup",
   install: { npmPackage: "opencode-ai", binary: "opencode", binaryPaths: ["/usr/local/bin/opencode"] },
-  acp: { command: "npx -y opencode-ai acp", process: "per-session", verifiedWith: "OpenCode 1.19.6" },
+  acp: {
+    command: "npx -y opencode-ai acp",
+    process: "per-session",
+    serverPasswordEnv: "OPENCODE_SERVER_PASSWORD",
+    verifiedWith: "OpenCode 1.19.6",
+  },
   home: ".config/opencode",
   login: { kind: "native-login" },
   endpoint: {

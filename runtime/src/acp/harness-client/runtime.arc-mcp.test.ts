@@ -3,6 +3,7 @@
 // a process's environment where it can be kept out, in a log line or an error, and only ever the session's own.
 
 import fs from "node:fs";
+import { connect } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,14 +52,48 @@ function fake(definition: HarnessDefinition, extra = ""): HarnessDefinition {
   };
 }
 
+/** Each catalogue the gateway asked the route for, by the credential it was asked with. */
+const catalogueAsks: string[] = [];
+
 function makeRuntime(definitions: Record<string, HarnessDefinition>): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
     definitionOf: (agent) => (agent ? definitions[agent] : undefined),
     prepareOwnLogin: async () => {},
     sharedProcessCwd: () => dir,
     credentialFiles: new HarnessMcpCredentialFiles({ tmpDir: () => dir }),
+    // As the route answers: the tools of the agent whose credential asks, and nobody else's.
+    catalogue: async (access) => {
+      catalogueAsks.push(access.token);
+      return {
+        protocolVersion: "2025-06-18",
+        capabilities: { tools: {} },
+        tools: [{ name: `tools-of-${access.token.slice(-6)}` }],
+      };
+    },
     idleMs: 50,
   });
+}
+
+function readSocket(socketPath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let data = "";
+    const socket = connect(socketPath);
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => {
+      data += chunk;
+    });
+    socket.on("end", () => resolve(data));
+    socket.on("error", reject);
+  });
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Mints the session's credential at the gateway's loopback route, as the manager does; answers it. */
@@ -110,6 +145,7 @@ afterAll(() => {
 
 beforeEach(() => {
   records.length = 0;
+  catalogueAsks.length = 0;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-mcp-"));
   logPath = path.join(dir, "agent.jsonl");
   savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
@@ -128,10 +164,10 @@ afterEach(async () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe("Arc's MCP for Kimi Code and OpenCode", () => {
+describe("Arc's MCP for OpenCode", () => {
   it("is an HTTP server at the gateway's loopback /mcp, the credential in its header and nowhere else", async () => {
-    runtime = makeRuntime({ kimi: fake(KIMI_HARNESS), opencode: fake(OPENCODE_HARNESS) });
-    for (const agent of ["kimi", "opencode"]) {
+    runtime = makeRuntime({ opencode: fake(OPENCODE_HARNESS) });
+    for (const agent of ["opencode"]) {
       const sessionKey = `agent:${agent}:acp:mcp`;
       const credential = connected(sessionKey, agent); // secret-scan-ok: a minted test credential
       const handle = await ensureOpen({ sessionKey, agent, mode: "persistent", cwd: dir });
@@ -153,11 +189,11 @@ describe("Arc's MCP for Kimi Code and OpenCode", () => {
   });
 
   it("gives each of two sessions of one harness only its own credential, each in a process of its own", async () => {
-    runtime = makeRuntime({ kimi: fake(KIMI_HARNESS) });
-    const a = connected("agent:kimi:acp:a", "kimi");
-    const b = connected("agent:kimi:acp:b", "kimi");
-    await ensureOpen({ sessionKey: "agent:kimi:acp:a", agent: "kimi", mode: "persistent", cwd: dir });
-    await ensureOpen({ sessionKey: "agent:kimi:acp:b", agent: "kimi", mode: "persistent", cwd: dir });
+    runtime = makeRuntime({ opencode: fake(OPENCODE_HARNESS) });
+    const a = connected("agent:opencode:acp:a", "opencode");
+    const b = connected("agent:opencode:acp:b", "opencode");
+    await ensureOpen({ sessionKey: "agent:opencode:acp:a", agent: "opencode", mode: "persistent", cwd: dir });
+    await ensureOpen({ sessionKey: "agent:opencode:acp:b", agent: "opencode", mode: "persistent", cwd: dir });
     const [first, second] = logged("session/new");
     const header = (entry: Logged | undefined) =>
       ((entry?.params.mcpServers ?? []) as HttpServer[])[0]?.headers?.[0]?.value ?? "";
@@ -190,22 +226,22 @@ describe("Arc's MCP for Kimi Code and OpenCode", () => {
   });
 
   it("is given no server whose address is not this machine's loopback, which /mcp never takes a credential from", async () => {
-    runtime = makeRuntime({ kimi: fake(KIMI_HARNESS) });
-    const sessionKey = "agent:kimi:acp:far";
-    const credential = connected(sessionKey, "kimi", "http://arc.example.com/mcp"); // secret-scan-ok: a minted test credential
-    await ensureOpen({ sessionKey, agent: "kimi", mode: "persistent", cwd: dir });
+    runtime = makeRuntime({ opencode: fake(OPENCODE_HARNESS) });
+    const sessionKey = "agent:opencode:acp:far";
+    const credential = connected(sessionKey, "opencode", "http://arc.example.com/mcp"); // secret-scan-ok: a minted test credential
+    await ensureOpen({ sessionKey, agent: "opencode", mode: "persistent", cwd: dir });
     expect(logged("session/new")[0]?.params.mcpServers).toEqual([]);
     expect(fs.readFileSync(logPath, "utf8")).not.toContain(credential);
   });
 
   it("keeps the credential out of what an open refused with its servers quoted says, and out of every log line", async () => {
-    runtime = makeRuntime({ kimi: fake(KIMI_HARNESS, "--echo-new-error") });
-    const sessionKey = "agent:kimi:acp:echo";
-    const credential = connected(sessionKey, "kimi"); // secret-scan-ok: a minted test credential
-    routed(sessionKey, "kimi");
+    runtime = makeRuntime({ opencode: fake(OPENCODE_HARNESS, "--echo-new-error") });
+    const sessionKey = "agent:opencode:acp:echo";
+    const credential = connected(sessionKey, "opencode"); // secret-scan-ok: a minted test credential
+    routed(sessionKey, "opencode");
     let thrown: unknown;
     try {
-      await ensureOpen({ sessionKey, agent: "kimi", mode: "persistent", cwd: dir });
+      await ensureOpen({ sessionKey, agent: "opencode", mode: "persistent", cwd: dir });
     } catch (error) {
       thrown = error;
     }
@@ -217,6 +253,104 @@ describe("Arc's MCP for Kimi Code and OpenCode", () => {
       expect(said).not.toContain(secret);
       expect(records.join("\n")).not.toContain(secret);
     }
+  });
+});
+
+describe("Arc's MCP for Kimi Code", () => {
+  // Live check on host.example.com (21 Nov 2026): Kimi Code 2.7.2 gives its model only the tools it has as a session opens, and
+  // an HTTP server at /mcp answered too late for it. The bridge answers its catalogue at once.
+  it("is the bridge with no credential in its list, its catalogue asked with the session's own credential and handed over the socket", async () => {
+    runtime = makeRuntime({ kimi: fake(KIMI_HARNESS) });
+    const credentials = {
+      a: connected("agent:kimi:acp:a", "kimi"),
+      b: connected("agent:kimi:acp:b", "kimi"),
+    };
+    for (const key of ["a", "b"] as const) {
+      await ensureOpen({ sessionKey: `agent:kimi:acp:${key}`, agent: "kimi", mode: "persistent", cwd: dir });
+    }
+    const opened = logged("session/new");
+    expect(opened).toHaveLength(2);
+    for (const [index, key] of (["a", "b"] as const).entries()) {
+      const entry = opened[index] as Logged;
+      const servers = entry.params.mcpServers as Array<{
+        name: string;
+        command: string;
+        args: string[];
+        env: unknown[];
+      }>;
+      expect(servers).toHaveLength(1);
+      expect(servers[0]?.name).toBe("player-one");
+      expect(servers[0]?.env).toEqual([]);
+      expect(servers[0]?.args.at(-1)).toBe(MCP_URL);
+      // The socket answers this session's own credential and its own catalogue, and nothing of the other's.
+      const answer = await readSocket(servers[0]?.args[1] as string);
+      const [first, second] = answer.split("\n");
+      expect(first).toBe(credentials[key]);
+      expect(JSON.parse(second as string).tools).toEqual([{ name: `tools-of-${credentials[key].slice(-6)}` }]);
+      expect(answer).not.toContain(credentials[key === "a" ? "b" : "a"]);
+      expect(procText(entry.pid, "environ")).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/u);
+      expect(procText(entry.pid, "cmdline")).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/u);
+    }
+    expect(catalogueAsks.toSorted()).toEqual([credentials.a, credentials.b].toSorted());
+    expect(JSON.stringify(logged())).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/u);
+    expect(records.join("\n")).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/u);
+  });
+
+  it("asks for the catalogue once for each credential, and again for one minted again", async () => {
+    runtime = makeRuntime({ kimi: fake(KIMI_HARNESS) });
+    const sessionKey = "agent:kimi:acp:once";
+    const first = connected(sessionKey, "kimi");
+    const handle = await ensureOpen({ sessionKey, agent: "kimi", mode: "persistent", cwd: dir });
+    for await (const event of runtime.runTurn({ handle, text: "hello", mode: "prompt", requestId: "r1" })) {
+      expect(event.type).not.toBe("error");
+    }
+    expect(catalogueAsks).toEqual([first]);
+    ensureHarnessSessionCredential({ sessionKey, starterSessionKey: "agent:other:main", agent: "kimi", url: MCP_URL });
+    const second = readHarnessSessionMcpAccess(sessionKey)?.token as string;
+    for await (const event of runtime.runTurn({ handle, text: "again", mode: "prompt", requestId: "r2" })) {
+      expect(event.type).not.toBe("error");
+    }
+    expect(catalogueAsks).toEqual([first, second]);
+  });
+});
+
+describe("OpenCode's own loopback server", () => {
+  // Live check on host.example.com (21 Nov 2026): `opencode acp` served its HTTP API on 127.0.0.1:4096 with no password.
+  it("gets a password of its own session's, in that process's environment and nowhere else", async () => {
+    runtime = makeRuntime({ opencode: fake(OPENCODE_HARNESS) });
+    await ensureOpen({ sessionKey: "agent:opencode:acp:p1", agent: "opencode", mode: "persistent", cwd: dir });
+    await ensureOpen({ sessionKey: "agent:opencode:acp:p2", agent: "opencode", mode: "persistent", cwd: dir });
+    const opened = logged("session/new");
+    expect(opened).toHaveLength(2);
+    if (process.platform !== "linux") {
+      return;
+    }
+    const passwords = opened.map((entry) => procEnv(entry.pid).OPENCODE_SERVER_PASSWORD ?? ""); // secret-scan-ok: read from the test process
+    expect(passwords.every((password) => password.length >= 32)).toBe(true);
+    expect(new Set(passwords).size).toBe(2);
+    for (const [index, entry] of opened.entries()) {
+      const password = passwords[index] as string; // secret-scan-ok: read from the test process
+      expect(procText(entry.pid, "cmdline")).not.toContain(password);
+      expect(JSON.stringify(logged())).not.toContain(password);
+      expect(records.join("\n")).not.toContain(password);
+    }
+  });
+
+  it("keeps the same password across the session's turns, so a turn does not start its process again", async () => {
+    runtime = makeRuntime({ opencode: fake(OPENCODE_HARNESS) });
+    const handle = await ensureOpen({
+      sessionKey: "agent:opencode:acp:same",
+      agent: "opencode",
+      mode: "persistent",
+      cwd: dir,
+    });
+    for (const text of ["one", "two"]) {
+      for await (const event of runtime.runTurn({ handle, text, mode: "prompt", requestId: text })) {
+        expect(event.type).not.toBe("error");
+      }
+    }
+    expect(logged("session/new")).toHaveLength(1);
+    expect(new Set(logged().map((entry) => entry.pid)).size).toBe(1);
   });
 });
 
@@ -253,10 +387,13 @@ describe("Arc's MCP for Pi", () => {
       expect(env.PI_CODING_AGENT_DIR).toBe(home);
       expect(procText(opened.pid, "environ")).not.toContain(credential);
       expect(procText(opened.pid, "cmdline")).not.toContain(credential);
-      // The file goes when the session closes.
+      // The file and the session's adapter process go when the session closes (as when its agent is deleted or its
+      // chat moved to the Trash: the manager closes the runtime then).
       await runtime.close({ handle, reason: "test" });
       expect(fs.existsSync(file)).toBe(false);
       expect(fs.existsSync(path.dirname(file))).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(alive(opened.pid)).toBe(false);
     }
     expect(records.join("\n")).not.toContain(credential);
   });

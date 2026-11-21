@@ -22,6 +22,7 @@
  * and the processes that carry its tag. Never a sibling's.
  */
 
+import { randomBytes } from "node:crypto";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -110,6 +111,11 @@ export class HarnessLiveSession {
   private pending: { connection: HarnessConnection; poolKey: string | undefined } | undefined;
   /** The key files a turn was last told of, for a harness on a computer that cannot take them in its environment. */
   private toldKeyFiles = "";
+  /**
+   * The password of the HTTP server the session's own adapter serves on loopback, for a harness that serves one
+   * (`acp.serverPasswordEnv`): random, the same for the session's whole life here, never logged.
+   */
+  private readonly serverPassword: string | undefined;
 
   private constructor(
     readonly plan: HarnessSessionPlan,
@@ -127,6 +133,7 @@ export class HarnessLiveSession {
       this.computerSide = new HarnessComputerSide(plan.computer, plan, deps.computer, () => this.openForKeys());
     }
     this.arcMcp = arcMcpGoesOverAcp(plan.definition) ? new ArcMcpOverAcp(plan.sessionKey, deps.relayMcp) : undefined;
+    this.serverPassword = plan.definition.acp.serverPasswordEnv ? randomBytes(24).toString("base64url") : undefined; // secret-scan-ok: made at run time, never written
   }
 
   /**
@@ -412,6 +419,7 @@ export class HarnessLiveSession {
       deps: this.deps,
       computerSide: this.computerSide,
       arcMcp: this.arcMcp,
+      ...(this.serverPassword ? { serverPassword: this.serverPassword } : {}), // secret-scan-ok: passed on, no value
     });
   }
 

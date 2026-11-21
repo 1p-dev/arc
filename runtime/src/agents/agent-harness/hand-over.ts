@@ -22,7 +22,6 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { harnessSessionHasArcMcp } from "../../acp/harness-client/arc-mcp.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { type HarnessId, harnessDefinition } from "../../canon/harnesses/index.js";
 import { relativeWithin } from "../../canon/paths.js";
@@ -34,6 +33,7 @@ import { LOCAL_MACHINE_NAME } from "../../machines/types.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { harnessSessionHasArcMcp } from "../harness-permissions/index.js";
 import {
   buildPersistentInstructionsSection,
   readPresentInstructionScopes,

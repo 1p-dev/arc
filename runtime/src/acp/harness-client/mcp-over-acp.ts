@@ -20,7 +20,7 @@ export const MCP_OVER_ACP_PROTOCOL_VERSION = "2026-07-28";
 const META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
 const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 /** The revision the gateway's route is asked in. */
-const ROUTE_PROTOCOL_VERSION = "2025-06-18";
+export const ROUTE_PROTOCOL_VERSION = "2025-06-18";
 
 /** The binding's own failures (ACP SDK `McpBindingErrorCode`), never an inner MCP error. */
 export const MCP_BINDING_ERROR = { invalidParams: -32602, serverUnavailable: -33001, backendFailed: -33002 } as const;
@@ -57,7 +57,7 @@ export type McpRelayDeps = {
 };
 
 /** One JSON-RPC exchange with the gateway's route: its message, from a JSON body or an event stream. */
-async function post(
+export async function postToArcMcpRoute(
   access: { url: string; token: string },
   message: Fields,
   deps: McpRelayDeps,
@@ -152,7 +152,7 @@ export async function relayArcMcpMessage(params: {
     return { result: {} };
   }
   if (envelope.method === "server/discover") {
-    const answer = await post(
+    const answer = await postToArcMcpRoute(
       access,
       {
         jsonrpc: "2.0",
@@ -183,7 +183,7 @@ export async function relayArcMcpMessage(params: {
   }
   const inner = routeParams(envelope.params);
   return outcomeOf(
-    await post(
+    await postToArcMcpRoute(
       access,
       { jsonrpc: "2.0", id: 1, method: envelope.method, ...(inner ? { params: inner } : {}) },
       deps,

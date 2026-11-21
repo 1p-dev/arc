@@ -26,8 +26,12 @@
  * - `settings.ts`: what an agent may not widen of what the operator set (the
  *   machine, `computer` reach, read-only, a server that needs a secret), and
  *   which change ends an agent's open sessions (`harnessChangeTightens`).
- * - `computer.ts`: whether a session runs on its paired computer, and with
- *   which reach.
+ * - `computer.ts`: whether a session runs on its paired computer, with which
+ *   reach, and what else holds a `folder` session to its folder
+ *   (`harnessFolderReachSettings`).
+ * - `arc-mcp.ts`: where Arc's own MCP may reach a session (only over ACP on a
+ *   computer, Pi only on Arc's settings home) and where its credential may go
+ *   (this machine's loopback route only), and whether a session has it now.
  * - `approvals.ts`: how the harness's own approval prompts are answered.
  * - `tools.ts`: the tools its session MCP never serves, and as whom it serves
  *   the rest.
@@ -61,7 +65,13 @@
  * - `acp/harness-client/computer-session.ts`: `checkHarnessComputer`.
  * - `mcp-server/tools/session-agent-tools.ts`: `harnessSessionHasPolicy`,
  *   `harnessToolDoorLimits`, `harnessToolServed`.
- * - `acp/harness-client/delivery.ts`: `harnessReachModeApplies`.
+ * - `acp/harness-client/delivery.ts`: `harnessReachModeApplies`,
+ *   `harnessFolderReachSettings`.
+ * - `acp/harness-client/arc-mcp.ts`, `acp/harness-client/session-facts.ts`:
+ *   `harnessArcMcpReaches`, `isLoopbackMcpUrl`, for what a session's Arc MCP
+ *   is and where its credential goes.
+ * - `acp/harness-client/runtime.ts`, `agents/agent-harness/hand-over.ts`:
+ *   `harnessSessionHasArcMcp`, for what a session is told of Arc's tools.
  * - `mcp-server/harness-session/standing.ts`: the switches and the harness
  *   an agent runs on, at every use of a session's credential.
  * - `mcp-server/tools/session-mcp-servers.ts`, `agents/harness-mcp-own.ts`,
@@ -81,8 +91,10 @@
  */
 
 export { decideHarnessPermission, type PermissionDecision, type PermissionOptionView } from "./approvals.js";
+export { harnessArcMcpReaches, harnessSessionHasArcMcp, isLoopbackMcpUrl } from "./arc-mcp.js";
 export {
   checkHarnessComputer,
+  harnessFolderReachSettings,
   harnessReachModeApplies,
   type HarnessComputerFacts,
   type HarnessComputerPlan,

@@ -9,6 +9,7 @@
  * chat started on acpx resumes here by its stored ACP session id.
  */
 
+import { harnessSessionHasArcMcp } from "../../agents/harness-permissions/index.js";
 import {
   harnessEndpointArcModelName,
   harnessEndpointModelValue,
@@ -30,7 +31,7 @@ import type {
   AcpRuntimeTurnInput,
 } from "../runtime/types.js";
 import { classifyAgentCommand, describeAdapterFetchFailure } from "./adapter-source.js";
-import { arcMcpFor, harnessSessionHasArcMcp } from "./arc-mcp.js";
+import { type ArcMcpHolders, arcMcpFor } from "./arc-mcp.js";
 import type { HarnessComputerDeps } from "./computer-session.js";
 import { deliverHarnessSession } from "./delivery.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
@@ -63,6 +64,8 @@ export type ArcHarnessRuntimeDeps = {
   /** Where a `settings-home` harness reads its session's MCP header (`mcp-credential-file.ts`). */
   credentialFiles?: HarnessMcpCredentialFiles;
   bridgePath?: string;
+  /** How a bridged session's catalogue is asked of the route (`arc-mcp-catalogue.ts`); tests hand in their own. */
+  catalogue?: ArcMcpHolders["catalogue"];
   sharedProcessCwd?: () => string;
   cancelGraceMs?: number;
   idleMs?: number;
@@ -111,6 +114,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
             sockets: this.sockets,
             files: this.credentialFiles,
             ...(deps.bridgePath ? { bridgePath: deps.bridgePath } : {}),
+            ...(deps.catalogue ? { catalogue: deps.catalogue } : {}),
           },
         }),
       prepareOwnLogin: deps.prepareOwnLogin ?? ((definition) => prepareHarnessOwnLogin(definition)),

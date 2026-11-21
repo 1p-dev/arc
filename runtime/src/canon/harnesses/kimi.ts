@@ -4,8 +4,16 @@ import type { HarnessDefinition } from "./types.js";
  * Kimi Code. Its own login is Kimi Code's membership (provider `kimi`), kept in its own home (`~/.kimi-code`). Behind
  * Arc's endpoint it speaks chat completions to the OpenAI surface from a Kimi home of Arc's (`KIMI_CODE_HOME`), which
  * lists only the models the endpoint serves from the session model's provider, by their qualified ids. Arc's MCP
- * reaches a session on this installation as an HTTP server in its `session/new`, at the gateway's loopback `/mcp` with
- * the session's credential in its header, held by the session's own process; on a paired computer it has none.
+ * reaches a session on this installation through the stdio bridge Codex has, which answers its `initialize` and first
+ * `tools/list` at once from a catalogue the gateway prepared before the session opened; on a paired computer it has
+ * none.
+ *
+ * Why the bridge and not an HTTP server: Kimi Code 2.7.2 fixes the tool list it gives its model as a session opens, and
+ * tools that arrive later reach Kimi and never its model (live check on host.example.com, 21 Nov 2026: 107 tools discovered
+ * over `/mcp`, 24 given to the model). With a stand-in model, a stdio server or an HTTP one that answers at once was
+ * given to the model; an HTTP one that answers in 60 ms was not, from `session/new` or from Kimi's own `mcp.json`,
+ * after a pause, or with its experimental tool select (`KIMI_CODE_EXPERIMENTAL_TOOL_SELECT`). Arc's route builds the
+ * agent's tools per listing, slower than that.
  *
  * Verified on host.example.com on 21 Nov 2026 (lane F, Kimi Code 2.7.2, which has Bash, Edit, Write and Agent under
  * `kimi acp`; 2.6.3 had no Bash). One `kimi-code` process serves every session, with its key and environment the
@@ -39,6 +47,6 @@ export const KIMI_HARNESS = {
     readOnly: { via: "acp-mode", mode: "plan" },
     computer: { via: "acp-mode", mode: "yolo" },
   },
-  mcp: { arcMcp: "http", transports: ["http", "sse"], overAcp: false, quirks: [] },
+  mcp: { arcMcp: "stdio-bridge", transports: ["http", "sse"], overAcp: false, quirks: [] },
   unverified: ["reach.computer", "mcp", "skills"],
 } as const satisfies HarnessDefinition;

@@ -376,26 +376,34 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
   });
 
   // Roll 118 on mai: a harness moved to the Trash kept its key file and its launcher, since nothing let them go there.
-  it("ends a session whose chat is gone between turns: its key files and credential go, and its next message resumes it", async () => {
+  // Live check on host.example.com (21 Nov 2026): Arc's client keeps a harness's adapter process open between turns, so a
+  // deleted agent's process, and Pi's credential file, outlived the work while the manager kept the handle.
+  it("ends a session whose chat is gone between turns: its key files and credential go, its runtime closes, and its next message resumes it", async () => {
     const { runtime } = createRuntime();
     const manager = new AcpSessionManager();
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     await turn(manager, "one");
     const before = tokenNow() ?? "";
     expect(manager.liveSessionKeys()).toContain(KEY);
+    const close = vi.spyOn(runtime, "close");
 
     expect(manager.endSessionWork("agent:claude:acp:held-nothing", "trashed")).toBeUndefined();
     expect(manager.endSessionWork(KEY, "trashed")).toEqual({ turnCut: false });
     expect(keyFiles.release).toHaveBeenCalledWith(KEY, "trashed");
     expect(tokenNow()).toBeUndefined();
     expect(resolveHarnessSessionToken(before)).toEqual({ kind: "ended" });
+    await vi.waitFor(() =>
+      expect(close).toHaveBeenCalledWith(
+        expect.objectContaining({ handle: expect.objectContaining({ sessionKey: KEY }), reason: "trashed" }),
+      ),
+    );
 
-    // The handle holds no process and is kept: the next message runs on it, with a new credential.
+    // The handle went with the runtime: the next message ensures the session again, with a new credential.
     // The same mock, with the start's call on it: counted from here.
     const ensureSession = vi.spyOn(runtime, "ensureSession");
     ensureSession.mockClear();
     await turn(manager, "two");
-    expect(ensureSession).not.toHaveBeenCalled();
+    expect(ensureSession).toHaveBeenCalledTimes(1);
     expect(tokenNow()).toMatch(/^eh_/);
     expect(tokenNow()).not.toBe(before);
   });
