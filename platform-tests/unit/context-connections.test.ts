@@ -1326,6 +1326,66 @@ describe("context connections service", () => {
   });
 });
 
+describe("an agent links only a Memory Space or Workspace it already reaches (#159)", () => {
+  const agent = (id: string) => ({ actor: id, callerAgentId: id, requireProjectAccess: true });
+  type Ids = { memoryIds?: string[]; workspaceIds?: string[] };
+  const ensure = (project: string, ids: Ids, linkPolicy: "use" | "manage") => ({
+    project,
+    ...ids,
+    membershipAction: "ensure" as const,
+    linkPolicy,
+  });
+  const refusedAs = (code: string, extra: Record<string, unknown> = {}) => ({
+    issues: [expect.objectContaining({ code, ...extra })],
+  });
+
+  it("refuses an agent linking another project's Workspace or Memory Space by id, and writes nothing", async () => {
+    // b belongs to p2 only; ws and mem are linked to p1 only.
+    const { service, state } = makeHarness();
+    for (const ids of [{ workspaceIds: ["ws"] }, { memoryIds: ["mem"] }]) {
+      for (const policy of ["use", "manage"] as const) {
+        await expect(service.bulkUpdate(ensure("p2", ids, policy), agent("b"))).rejects.toMatchObject(
+          refusedAs("resource_not_reachable", { agentId: "b" }),
+        );
+      }
+    }
+    expect(state.resourceWrites).toEqual([]);
+  });
+
+  it("lets an agent link what it reaches, at no more than its own access", async () => {
+    const { service, state } = makeHarness();
+    state.memberships.set("agent:a", ["p1", "p2"]);
+    const tooMuch = ensure("p2", { workspaceIds: ["ws"] }, "manage");
+    await expect(service.bulkUpdate(tooMuch, agent("a"))).rejects.toMatchObject(
+      refusedAs("resource_not_reachable", { entityId: "ws" }),
+    );
+    expect((await service.bulkUpdate(ensure("p2", { workspaceIds: ["ws"] }, "use"), agent("a"))).ok).toBe(true);
+    state.linkPolicies.set("workspace:ws:p1", "manage");
+    expect((await service.bulkUpdate(ensure("p2", { workspaceIds: ["ws"] }, "manage"), agent("a"))).ok).toBe(true);
+    expect(state.linkPolicies.get("workspace:ws:p2")).toBe("manage");
+  });
+
+  it("refuses an agent raising its own project's use link to manage", async () => {
+    const { service, state } = makeHarness();
+    const raise = ensure("p1", { workspaceIds: ["ws"] }, "manage");
+    await expect(service.bulkUpdate(raise, agent("a"))).rejects.toMatchObject(refusedAs("resource_not_reachable"));
+    expect(state.linkPolicies.get("workspace:ws:p1")).toBeUndefined();
+  });
+
+  it("counts a global link as reach", async () => {
+    const { service, deps } = makeHarness();
+    await deps.setGlobalResourceLink("workspace", "ws", true, "use", false);
+    expect((await service.bulkUpdate(ensure("p2", { workspaceIds: ["ws"] }, "use"), agent("b"))).ok).toBe(true);
+  });
+
+  it("still lets the operator's page link any of them", async () => {
+    const { service, state } = makeHarness();
+    const both = ensure("p2", { workspaceIds: ["ws"], memoryIds: ["mem"] }, "manage");
+    expect((await service.bulkUpdate(both, { actor: "ui" })).ok).toBe(true);
+    expect(state.linkPolicies.get("workspace:ws:p2")).toBe("manage");
+  });
+});
+
 describe("context connections adapters", () => {
   it("makes the tool available to every regular active agent", () => {
     expect(TOOLS_ANY_ACTIVE).toContain("context_connections");
