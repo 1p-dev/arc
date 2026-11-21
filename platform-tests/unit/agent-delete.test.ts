@@ -598,6 +598,7 @@ describe("agent_delete confirm lock", () => {
         stored_profile_row: true,
         stored_harness_row: true,
         stored_own_mcp_servers: true,
+        stored_vault_harness_grants: true,
         stored_plugin_state: true,
         stored_exec_approvals: true,
         stored_card: true,
