@@ -24,7 +24,7 @@ export function createHarnessAgentUpdateTool(ctx: { sessionKey?: string; runId?:
     name: "harness_agent_update",
     label: "Change Harness Agent",
     description:
-      "Changes a harness agent's settings (agents_list shows them as its harness): account, read-only, its default model, the models it may use and its MCP servers. Only what you pass changes. Its harness stays the one it was made on; computer reach, its machine, letting a read-only agent write again and an MCP server that needs a secret are the operator's, on the agent's page. Its sessions take a change when they next start.",
+      "Changes a harness agent's settings (agents_list shows them as its harness): account, read-only, its default model, the models it may use and its MCP servers. Only what you pass changes. Its harness stays the one it was made on: to use another harness, make a new agent. Computer reach, its machine, letting a read-only agent write again and an MCP server that needs a secret are the operator's, on the agent's page. Its sessions take a change when they next start.",
     parameters: {
       type: "object",
       required: ["agentId", "harness"],
@@ -34,7 +34,7 @@ export function createHarnessAgentUpdateTool(ctx: { sessionKey?: string; runId?:
           type: "object",
           description: "The settings to change; any left out keep their value.",
           properties: {
-            name: { type: "string", enum: [...CREATABLE_HARNESSES], description: "Only its own harness." },
+            name: { type: "string", enum: [...CREATABLE_HARNESSES], description: "Only its own harness: to use another harness, make a new agent." },
             account: { type: "string", enum: ["arc", "own"] },
             reach: { type: "string", enum: ["folder", "computer"] },
             readOnly: { type: "boolean" },

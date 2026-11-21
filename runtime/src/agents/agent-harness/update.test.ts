@@ -79,7 +79,11 @@ describe("the operator changing a harness agent's settings", () => {
   });
 
   it("keeps the harness the agent was made on, and sets no machine yet", async () => {
-    expect((await change({ name: "codex" })).result).toMatchObject({ ok: false, error: "harness_fixed" });
+    expect((await change({ name: "codex" })).result).toMatchObject({
+      ok: false,
+      error: "harness_fixed",
+      message: expect.stringContaining("To use another harness, make a new agent."),
+    });
     expect((await change({ name: "claude", account: "own" })).result).toMatchObject({ ok: true });
     expect((await change({ machine: "runner-host" })).result).toMatchObject({
       ok: false,
