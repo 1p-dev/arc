@@ -107,16 +107,17 @@ function refusal(status: number, type: string, message: string): AgentToolDoorRe
 }
 
 /**
- * Operator-written tool names from `gateway.tools.allow` / `.deny`, normalised
- * for comparison against real tool names. Non-strings are dropped rather than
- * coerced, so a malformed config entry cannot become the empty string and
- * match nothing (or, worse, everything).
+ * Operator-written tool names from `gateway.tools.allow` / `.deny`, in the one
+ * form tool names are compared in (`normalizeToolName`: trimmed, lower case,
+ * `oc_` dropped, a renamed tool's old name folded to its new one; #158).
+ * Non-strings are dropped rather than coerced, so a malformed config entry
+ * cannot become the empty string and match nothing (or, worse, everything).
  */
 function normalizeConfiguredToolNames(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
   }
-  return value.flatMap((entry) => (typeof entry === "string" && entry.trim() ? [entry.trim().toLowerCase()] : []));
+  return value.flatMap((entry) => (typeof entry === "string" && entry.trim() ? [normalizeToolName(entry)] : []));
 }
 
 function isHardExcludedVaultCaller(cfg: PlayerOneConfig, agentId: string): boolean {
@@ -336,17 +337,19 @@ function buildDoorTools(input: AgentToolDoorInput, policy: EffectivePolicy): Any
  * Both sides are compared as the policy names a tool (`normalizeToolName`): the
  * runtime registers core tools as `oc_<name>`, so a raw comparison let
  * `oc_sessions_spawn` and `oc_sessions_send` past a deny of `sessions_spawn`
- * and `sessions_send` (security review of arc/ha-int, M5).
+ * and `sessions_send` (#158 for `/tools/invoke`, security review of
+ * arc/ha-int M5 for the harness session's own deny list, which takes the same
+ * function).
  */
 function withoutDeniedNames(input: AgentToolDoorInput, agentId: string, tools: AnyAgentTool[]): AnyAgentTool[] {
   const gatewayToolsCfg = input.cfg.gateway?.tools;
-  const gatewayToolsAllow = new Set(normalizeConfiguredToolNames(gatewayToolsCfg?.allow).map(normalizeToolName));
+  const gatewayToolsAllow = new Set(normalizeConfiguredToolNames(gatewayToolsCfg?.allow));
   const defaultGatewayDeny: string[] = DEFAULT_GATEWAY_HTTP_TOOL_DENY.map(normalizeToolName).filter(
     (name) => !gatewayToolsAllow.has(name),
   );
   const denied = new Set([
     ...defaultGatewayDeny,
-    ...normalizeConfiguredToolNames(gatewayToolsCfg?.deny).map(normalizeToolName),
+    ...normalizeConfiguredToolNames(gatewayToolsCfg?.deny),
     ...(input.deny ?? []).map(normalizeToolName),
   ]);
   const underCeiling = agentAllowlistCeiling(input, agentId);

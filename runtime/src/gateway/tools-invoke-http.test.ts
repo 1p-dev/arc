@@ -106,6 +106,17 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
       parameters: { type: "object", properties: {} },
       execute: async () => ({ ok: true }),
     },
+    // Core tools register under their `oc_` names (`createPlayerOneTools`): the HTTP deny list must hold for them too.
+    {
+      name: "oc_sessions_spawn",
+      parameters: { type: "object", properties: {} },
+      execute: async () => ({ ok: true }),
+    },
+    {
+      name: "oc_sessions_send",
+      parameters: { type: "object", properties: {} },
+      execute: async () => ({ ok: true }),
+    },
     {
       // Mirrors job_cancel (#638): declares required fields and dereferences
       // one of them, so a hole reaches it as `undefined` and it throws.
@@ -732,6 +743,27 @@ describe("POST /tools/invoke", () => {
     const body = await res.json();
     expect(body.ok).toBe(false);
     expect(body.error.type).toBe("not_found");
+  });
+
+  it("denies a denylisted tool under its oc_ spelling too, even when agent policy allows", async () => {
+    cfg = {
+      ...cfg,
+      agents: { list: [{ id: "main", default: true, tools: { allow: ["sessions_spawn", "sessions_send"] } }] },
+    };
+    for (const tool of ["oc_sessions_spawn", "oc_sessions_send"]) {
+      const res = await invokeToolAuthed({ tool, args: {}, sessionKey: "main" });
+      expect(res.status, tool).toBe(404);
+    }
+  });
+
+  it("denies an operator deny entry written with or without oc_, and re-enables with either", async () => {
+    setMainAllowedTools({
+      allow: ["sessions_spawn", "agents_list"],
+      gatewayDeny: ["oc_agents_list"],
+      gatewayAllow: ["oc_sessions_spawn"],
+    });
+    expect((await invokeToolAuthed({ tool: "agents_list", args: {}, sessionKey: "main" })).status).toBe(404);
+    expect((await invokeToolAuthed({ tool: "oc_sessions_spawn", args: {}, sessionKey: "main" })).status).toBe(200);
   });
 
   it("denies a tool outside the sandboxed agent's allowlist (fail-closed jail boundary)", async () => {
