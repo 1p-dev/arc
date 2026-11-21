@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { harnessDefinition } from "../../canon/harnesses/index.js";
 import { harnessModelRefOf } from "./model-ref.js";
 
 /**
- * A harness's own name for a model reads as the catalogue ref the picker and a reply's footer speak: by what the
- * session's endpoint serves it first, then on the catalogue rows of the harness's providers, then as the ref it is.
- * The fixture's named rows carry Claude Code names (`harnessNames`), as the real Anthropic rows do.
+ * A harness's own name for a model reads as the catalogue ref the picker and a reply's footer speak, by the naming its
+ * definition gives: by what the session's endpoint serves it first, then on the catalogue rows of the harness's
+ * providers, then as the ref it is. The fixture's named rows carry Claude Code names (`harnessNames`), as the real
+ * Anthropic rows do.
  */
+
+const claude = harnessDefinition("claude");
 
 useFixtureCatalogue();
 
@@ -21,30 +25,41 @@ function servedOf(...models: Array<ReturnType<typeof fixtureModel>>) {
 }
 
 describe("a harness's model name, as a catalogue ref", () => {
-  it("reads a served model by its id, its name in a harness's vocabulary, a variant of it, or its ref", () => {
+  it("reads a served model by its id, its name in the harness's vocabularies, or its ref", () => {
     const model = named();
-    const alias = model.row.harnessNames?.claude ?? "";
-    for (const name of [alias, model.id, `${alias}[1m]`, model.ref]) {
-      expect(harnessModelRefOf({ name, served: servedOf(model, small()), providers: [] }), name).toEqual({
+    for (const name of [...Object.values(model.row.harnessNames ?? {}), model.id, model.ref]) {
+      expect(harnessModelRefOf({ definition: claude, name, served: servedOf(model, small()), providers: [] }), name).toEqual({
         provider: model.provider,
         model: model.id,
       });
     }
   });
 
-  it("reads a harness's name on the catalogue's rows of its providers when no endpoint serves it", () => {
+  it("reads a harness's name, in Arc's vocabulary or its own, on the catalogue's rows of its providers", () => {
     const model = small();
     for (const name of Object.values(model.row.harnessNames ?? {})) {
-      expect(harnessModelRefOf({ name, providers: [model.provider] }), name).toEqual({
+      expect(harnessModelRefOf({ definition: claude, name, providers: [model.provider] }), name).toEqual({
         provider: model.provider,
         model: model.id,
       });
     }
   });
 
-  it("reads a qualified id behind a harness's settings provider by the catalogue provider in it", () => {
+  it("reads a qualified id behind a harness's settings provider, as its definition names it", () => {
     const model = named();
-    expect(harnessModelRefOf({ name: `arc/${model.ref}`, providers: [] })).toEqual({
+    for (const id of ["opencode", "pi"] as const) {
+      const definition = harnessDefinition(id);
+      const prefix = definition.endpoint?.settingsProvider ?? "";
+      expect(harnessModelRefOf({ definition, name: `${prefix}/${model.ref}`, providers: [] }), id).toEqual({
+        provider: model.provider,
+        model: model.id,
+      });
+    }
+  });
+
+  it("takes an old effort suffix off a name, for a harness whose model control does", () => {
+    const model = small();
+    expect(harnessModelRefOf({ definition: harnessDefinition("codex"), name: `${model.id}[high]`, providers: [model.provider] })).toEqual({
       provider: model.provider,
       model: model.id,
     });
@@ -52,19 +67,19 @@ describe("a harness's model name, as a catalogue ref", () => {
 
   it("keeps a name nothing knows, on the harness's provider, so a reply still names it", () => {
     const provider = named().provider;
-    expect(harnessModelRefOf({ name: "harness-own-model", providers: [provider] })).toEqual({
+    expect(harnessModelRefOf({ definition: claude, name: "harness-own-model", providers: [provider] })).toEqual({
       provider,
       model: "harness-own-model",
     });
-    expect(harnessModelRefOf({ name: "somebody/some-model", providers: [] })).toEqual({
+    expect(harnessModelRefOf({ definition: claude, name: "somebody/some-model", providers: [] })).toEqual({
       provider: "somebody",
       model: "some-model",
     });
   });
 
   it("is nothing for an empty name, or a bare one with no provider to put it on", () => {
-    expect(harnessModelRefOf({ name: undefined, providers: [named().provider] })).toBeUndefined();
-    expect(harnessModelRefOf({ name: "  ", providers: [named().provider] })).toBeUndefined();
-    expect(harnessModelRefOf({ name: "mystery", providers: [] })).toBeUndefined();
+    expect(harnessModelRefOf({ definition: claude, name: undefined, providers: [named().provider] })).toBeUndefined();
+    expect(harnessModelRefOf({ definition: claude, name: "  ", providers: [named().provider] })).toBeUndefined();
+    expect(harnessModelRefOf({ definition: claude, name: "mystery", providers: [] })).toBeUndefined();
   });
 });

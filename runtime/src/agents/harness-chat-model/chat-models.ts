@@ -15,7 +15,7 @@
  * share; `model-ref.ts` reads a harness's own names into it.
  */
 
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
@@ -110,7 +110,7 @@ async function attempt<T>(what: string, harness: string, read: () => T | Promise
 
 /** How a session's model names read as catalogue refs, and what its open handle reports. */
 async function readSessionModels(
-  params: { cfg: PlayerOneConfig; sessionKey: string; harness: string; provider?: string },
+  params: { cfg: PlayerOneConfig; sessionKey: string; definition: HarnessDefinition },
   deps: HarnessChatModelsDeps,
 ): Promise<{
   refOf: (name: string | undefined) => string | undefined;
@@ -118,15 +118,16 @@ async function readSessionModels(
   served?: HarnessEndpointModels;
   reported?: { available: string[]; current?: string };
 }> {
-  const { cfg, sessionKey, harness } = params;
+  const { cfg, sessionKey, definition } = params;
+  const harness = definition.id;
   const providers = unique([
     ...(await attempt("providers", harness, () => deps.poolProviders(harness, cfg), [])),
-    ...(params.provider ? [params.provider] : []),
+    ...(definition.provider ? [definition.provider] : []),
   ]);
   const served = deps.endpointAccess(sessionKey)?.models;
   const reported = await attempt("reported", harness, () => deps.reported(sessionKey), undefined);
   const refOf = (name: string | undefined) => {
-    const ref = harnessModelRefOf({ name, ...(served ? { served } : {}), providers });
+    const ref = harnessModelRefOf({ definition, name, ...(served ? { served } : {}), providers });
     return ref ? formatHarnessModelRef(ref) : undefined;
   };
   return { refOf, providers, ...(served ? { served } : {}), ...(reported ? { reported } : {}) };
@@ -151,10 +152,7 @@ export async function harnessChatModels(
   if (!harness || !definition) {
     return undefined;
   }
-  const { refOf, providers, served, reported } = await readSessionModels(
-    { cfg, sessionKey, harness, ...(definition.provider ? { provider: definition.provider } : {}) },
-    deps,
-  );
+  const { refOf, providers, served, reported } = await readSessionModels({ cfg, sessionKey, definition }, deps);
   const pinned = refOf(entry?.acp?.runtimeOptions?.model);
   const running = refOf(reported?.current) ?? refOf(entry?.acp?.currentModel) ?? pinned;
   const agentDefault =
@@ -231,12 +229,7 @@ export async function harnessTurnModel(
     return undefined;
   }
   const { refOf, reported } = await readSessionModels(
-    {
-      cfg: params.cfg,
-      sessionKey: params.sessionKey,
-      harness: definition.id,
-      ...(definition.provider ? { provider: definition.provider } : {}),
-    },
+    { cfg: params.cfg, sessionKey: params.sessionKey, definition },
     deps,
   );
   const ref = refOf(reported?.current) ?? refOf(meta.currentModel) ?? refOf(meta.runtimeOptions?.model);
