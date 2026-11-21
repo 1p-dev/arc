@@ -220,7 +220,7 @@ export function createAgentChatRuntime(
     }
     const parentChain = normalizeTeamChatCausalChain(options.teamChatChain);
     // Where the sending turn came from (`sessions/message-origin.ts`), read
-    // once with the context (`team-chat/harness-target.ts`).
+    // once with the context (`agents/harness-permissions/drive.ts`).
     const senderOrigin: TurnOrigin = context.senderOrigin;
     if ((action === "start" || action === "send") && teamChatHopLimitReached(parentChain)) {
       return jsonResult({

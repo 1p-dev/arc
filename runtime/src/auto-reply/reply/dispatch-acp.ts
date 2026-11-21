@@ -1,13 +1,17 @@
 import fs from "node:fs/promises";
-import { harnessTurnOutsideRefusal, withHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
+import { withHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import type { AcpTurnAttachment } from "../../acp/control-plane/manager.types.js";
-import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../../acp/policy.js";
 import { formatAcpRuntimeErrorText } from "../../acp/runtime/error-text.js";
 import { toAcpRuntimeError } from "../../acp/runtime/errors.js";
 import { resolveAcpThreadSessionDetailLines } from "../../acp/runtime/session-identifiers.js";
 import { isSessionIdentityPending, resolveSessionIdentityFromMeta } from "../../acp/runtime/session-identity.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import {
+  harnessTurnOutsideRefusal,
+  resolveAcpAgentPolicyError,
+  resolveAcpDispatchPolicyError,
+} from "../../agents/harness-permissions/index.js";
 import { readTurnOrigin } from "../../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";

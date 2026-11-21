@@ -201,7 +201,7 @@ export function deliverHarnessSession(params: {
   }
   let reachMode: string | undefined;
   if (facts.reach) {
-    // The machine check let only a reach the harness can be given through (`machine-target.ts`).
+    // The machine check let only a reach the harness can be given through (`agents/harness-permissions/computer.ts`).
     const reach = deliverSetting(definition.reach[facts.reach], out);
     reachMode = reach.mode;
     if (facts.reach === "folder") {

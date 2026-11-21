@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { MachineRecord } from "../../machines/types.js";
+import { mcpServerNeedsSecret } from "../harness-permissions/index.js";
 import type { HarnessCreator } from "./creation.js";
 import { defaultAgentHarnessRow, type AgentHarnessRow } from "./store.js";
-import { type HarnessUpdateDeps, mcpServerNeedsSecret, planHarnessUpdate, updateHarnessAgent } from "./update.js";
+import { type HarnessUpdateDeps, planHarnessUpdate, updateHarnessAgent } from "./update.js";
 
 /**
  * Changing a harness agent's settings (round brief, milestone 4): the operator

@@ -12,8 +12,12 @@
  * later calls are refused as ended.
  */
 
-import { acpPolicyHarnessOf, isAcpAgentAllowedByPolicy, isAcpEnabledByPolicy } from "../../acp/policy.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import {
+  acpPolicyHarnessOf,
+  isAcpAgentAllowedByPolicy,
+  isAcpEnabledByPolicy,
+} from "../../agents/harness-permissions/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";

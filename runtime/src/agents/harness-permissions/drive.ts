@@ -1,0 +1,89 @@
+/**
+ * Who may give a coding harness work. A harness runs on the host with full
+ * access to its folder, so whoever gives it work drives an unsandboxed
+ * process.
+ *
+ * NOBODY OUTSIDE DRIVES A HARNESS (`harnessTurnOutsideRefusal`): a turn whose
+ * origin may not reach the operator's own machines may not give it work
+ * either: a contact's, another instance's (an outside harness on an API key
+ * included) and an unstamped one are refused, however they reached the
+ * session, before the harness sees them. The line is the paired-device rule's
+ * (`originReachesOperatorDevices`): the operator's own turns and this
+ * installation's own hooks, scheduled jobs and API clients (the local CLI's
+ * `agentCommand` among them) pass, since the operator set each of them up. It
+ * is the floor every door that delivers a harness's prompt meets
+ * (`commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`), with the turn's
+ * origin as `acp/control-plane/harness-turn-origin.ts` records it.
+ *
+ * A MESSAGE TO ONE MEETS THE GUARDS A START MEETS (`harnessTargetRefusal`,
+ * harness agents plan, part 6), asked by `team-chat/target.ts` for every form a
+ * send names its target in (key, label, thread), with the sending turn's
+ * origin read once for the send:
+ *
+ * - a sandboxed session cannot start one, and cannot message one;
+ * - only a turn from inside this installation starts one, and only such a
+ *   turn messages one;
+ * - a turn that may not reach the operator's paired devices
+ *   (`tools/policy/operator-devices.ts`: a hosted chat, an agent that is not
+ *   local) does not message one either, so a harness on a paired computer is
+ *   never driven by work it could not have started there.
+ */
+
+import type { PlayerOneConfig } from "../../config/config.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { isAcpSessionKey } from "../../routing/session-key.js";
+import { isInsideOrigin, originReachesOperatorDevices, type TurnOrigin } from "../../sessions/message-origin.js";
+import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
+import { describeOperatorDeviceDenial, resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
+
+const log = createSubsystemLogger("acp");
+
+/**
+ * The refusal for a turn that may not drive a harness, or undefined when it
+ * may (`originReachesOperatorDevices`). Logged once here, where the turn is
+ * refused.
+ */
+export function harnessTurnOutsideRefusal(sessionKey: string, origin: TurnOrigin): string | undefined {
+  if (originReachesOperatorDevices(origin.origin)) {
+    return undefined;
+  }
+  log.info(
+    `evt=harness-turn-refused reason=outside origin=${origin.origin ?? "none"} passedOn=${origin.passedOn} session=${sessionKey}`,
+  );
+  return (
+    "A coding harness runs on this machine with full access to its folder, so only the operator's own turns and " +
+    "this installation's own jobs, hooks and API clients may give it work. This message came from somebody " +
+    "outside, so the harness was not given it."
+  );
+}
+
+export type HarnessTargetSender = {
+  sessionKey: string;
+  sandboxed: boolean;
+  origin: TurnOrigin;
+};
+
+/** Why this sender may not message this harness session, or undefined when it may (or the target is no harness). */
+export function harnessTargetRefusal(params: {
+  cfg: PlayerOneConfig;
+  targetSessionKey: string;
+  sender: HarnessTargetSender;
+}): string | undefined {
+  if (!isAcpSessionKey(params.targetSessionKey)) {
+    return undefined;
+  }
+  const { sender } = params;
+  const sandboxed =
+    sender.sandboxed || resolveSandboxRuntimeStatus({ cfg: params.cfg, sessionKey: sender.sessionKey }).sandboxed;
+  if (sandboxed) {
+    return "A sandboxed session cannot message a coding harness: a harness runs on the host, outside the sandbox. Nothing was sent.";
+  }
+  if (!isInsideOrigin(sender.origin.origin)) {
+    return "A coding harness runs on this machine with full access to its folder, so only a turn from inside this installation (the operator's own) may message one. Nothing was sent.";
+  }
+  const denial = resolveOperatorDeviceDenial({ sessionKey: sender.sessionKey, origin: sender.origin });
+  if (denial) {
+    return `This session may not message a coding harness, because ${describeOperatorDeviceDenial(denial)}. Nothing was sent.`;
+  }
+  return undefined;
+}

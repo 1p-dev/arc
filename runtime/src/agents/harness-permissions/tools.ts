@@ -1,5 +1,5 @@
-import { HARNESS_WITHOUT_TOOLS } from "../../agents/agent-profiles/layers.js";
 import { TOOLS_LOAD_NAME } from "../../canon/tools-load-call.js";
+import { HARNESS_WITHOUT_TOOLS } from "../agent-profiles/layers.js";
 
 /**
  * The agent tools a coding harness's session MCP never serves, whatever its
@@ -22,3 +22,18 @@ export const HARNESS_SESSION_MCP_TOOL_DENY: readonly string[] = [
   TOOLS_LOAD_NAME,
   "sessions_yield",
 ];
+
+/**
+ * How the agent tool door is opened for a harness session's MCP
+ * (`mcp-server/tools/session-agent-tools.ts`): never the fixed list above nor a
+ * name the session already holds as a session tool (`reserved`), its agent's
+ * allowlist as a ceiling (an empty one serves nothing), and never as the
+ * owner, since a harness's session principal never owns the installation.
+ */
+export function harnessToolDoorLimits(reserved: Iterable<string>): {
+  deny: string[];
+  clampToAgentAllowlist: true;
+  senderIsOwner: false;
+} {
+  return { deny: [...HARNESS_SESSION_MCP_TOOL_DENY, ...reserved], clampToAgentAllowlist: true, senderIsOwner: false };
+}

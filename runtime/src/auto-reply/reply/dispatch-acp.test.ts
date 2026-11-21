@@ -54,7 +54,8 @@ vi.mock("../../acp/control-plane/manager.js", () => ({
   getAcpSessionManager: () => managerMocks,
 }));
 
-vi.mock("../../acp/policy.js", () => ({
+vi.mock("../../agents/harness-permissions/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/harness-permissions/index.js")>()),
   resolveAcpDispatchPolicyError: (cfg: PlayerOneConfig) => policyMocks.resolveAcpDispatchPolicyError(cfg),
   resolveAcpAgentPolicyError: (cfg: PlayerOneConfig, agent: string) =>
     policyMocks.resolveAcpAgentPolicyError(cfg, agent),

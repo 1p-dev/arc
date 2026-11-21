@@ -10,7 +10,7 @@
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
-import { harnessTurnOutsideRefusal, withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
+import { withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
 import {
@@ -19,9 +19,13 @@ import {
   teamChatFromHarnessManager,
 } from "../acp/harness-manager.js";
 import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
-import { resolveAcpAgentPolicyError, resolveAcpDispatchPolicyError } from "../acp/policy.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
+import {
+  harnessTurnOutsideRefusal,
+  resolveAcpAgentPolicyError,
+  resolveAcpDispatchPolicyError,
+} from "../agents/harness-permissions/index.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
   assertEngramEmbeddedRuntime,

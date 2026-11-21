@@ -6,8 +6,8 @@ import {
   type HarnessResumeOf,
 } from "../acp/harness-heartbeat.js";
 import { harnessWaitOf } from "../acp/harness-wait.js";
-import { isAcpDispatchEnabledByPolicy } from "../acp/policy.js";
 import { listAcpSessionEntries } from "../acp/runtime/session-meta.js";
+import { isAcpDispatchEnabledByPolicy } from "../agents/harness-permissions/index.js";
 import type { SessionEndFacts } from "../agents/session-end-notice.js";
 import { hasQueuedSessionInput } from "../agents/session-input/store.js";
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";

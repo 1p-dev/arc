@@ -1,0 +1,116 @@
+/**
+ * Who may start, message, drive, make or change a coding-harness agent, and
+ * give it keys and MCP servers: the one place each rule is read, and the only
+ * entry every door imports (Frank, 21 Nov 2026: "make sure all that
+ * permissions code is properly centralized btw, so we dont have bits and pieces
+ * of it everywhere"). The parts beside this file are private to it
+ * (`harness-permissions.guard.test.ts` fails an import of one from outside).
+ * This round only brings the existing checks here, unchanged; a finer-grained
+ * permission system comes later, and lands here.
+ *
+ * The parts:
+ *
+ * - `policy.ts`: the installation's switches (`acp.enabled`,
+ *   `acp.dispatch.enabled`), the harnesses the operator allows
+ *   (`acp.allowedAgents`) and the harness an agent runs on as they read it,
+ *   and who counts as a harness recipient in the Vault (`harnessRecipientOf`).
+ * - `session.ts`: whose chat an ACP session key is (round contract 3), and a
+ *   harness agent's key that is no ACP chat.
+ * - `start.ts`: who may start one (a `teammate` start, the spawn, a person
+ *   opening a chat) and who may make or change one; "coding harnesses among
+ *   its tools" is read here alone.
+ * - `drive.ts`: who may give one work: nobody outside, at delivery; a
+ *   teammate's message meets a start's guards.
+ * - `settings.ts`: what an agent may not widen of what the operator set (the
+ *   machine, `computer` reach, read-only, a server that needs a secret).
+ * - `computer.ts`: whether a session runs on its paired computer, and with
+ *   which reach.
+ * - `approvals.ts`: how the harness's own approval prompts are answered.
+ * - `tools.ts`: the tools its session MCP never serves, and as whom it serves
+ *   the rest.
+ * - `mcp-servers.ts`: who may give it which MCP server.
+ *
+ * Every door that asks it:
+ *
+ * - `agents/session-agent-authority.ts`: `harnessSessionKeyAuthority`, inside
+ *   the one session-principal check every execution door asks.
+ * - `agents/team-chat/runtime-thread.ts`, `gateway/server-methods/agent.ts`,
+ *   `gateway/server-methods/sessions.ts`,
+ *   `gateway/server-methods/reserved-engram-session.ts`:
+ *   `isAuthorizedAcpSession`.
+ * - `agents/team-chat/start-harness.ts`: `harnessTeammateStartRefusal`,
+ *   `sessionMayStartHarness`.
+ * - `agents/acp-spawn.ts`: `harnessSpawnRequesterRefusal`, the switches and
+ *   the allowed list.
+ * - `agents/agent-harness/open-chat.ts`: `harnessChatOpenRefusal`.
+ * - `agents/agent-harness/creation.ts`, `agents/agent-harness/creation-deps.ts`,
+ *   `agents/agent-harness/update.ts`, `agents/agent-harness/rpc.ts`:
+ *   `harnessCreatorRefusal`, `harnessSettingRefusal`, `mcpServerNeedsSecret`.
+ * - `commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`: the switches,
+ *   the allowed list and `harnessTurnOutsideRefusal`, where a harness's
+ *   prompt is delivered.
+ * - `agents/team-chat/target.ts`: `harnessTargetRefusal`, for every send.
+ * - `gateway/harness-heartbeat.ts`: the dispatch switch.
+ * - `acp/harness-client/connection.ts`: `decideHarnessPermission`.
+ * - `acp/harness-client/computer-session.ts`: `checkHarnessComputer`.
+ * - `mcp-server/tools/session-agent-tools.ts`: `harnessToolDoorLimits`.
+ * - `mcp-server/harness-session/standing.ts`: the switches and the harness
+ *   an agent runs on, at every use of a session's credential.
+ * - `mcp-server/tools/session-mcp-servers.ts`, `agents/harness-mcp-own.ts`,
+ *   `acp/control-plane/harness-mcp-session.ts`: an agent's own servers.
+ * - `vault/access.ts`: `harnessRecipientOf`, as `resolveVaultHarnessId`.
+ *
+ * Enforced by the service that owns the data, and so not here (AGENTS.md: a
+ * permission is enforced in the service that owns the data): the Vault's grant
+ * rules for a harness recipient (`vault/policy.ts`, `vault/service.ts`:
+ * discover and use only, as a file, no share, and no project-wide or
+ * all-agents grant reaches it). What an MCP server entry may contain is the
+ * entry checker's (`config/agent-mcp-server-check.ts`).
+ *
+ * A new door is added to this list in the change that adds it:
+ * `harness-permissions.guard.test.ts` fails an import of this file from a
+ * file the header does not name, and a rule read by hand outside it.
+ */
+
+export { decideHarnessPermission, type PermissionDecision, type PermissionOptionView } from "./approvals.js";
+export {
+  checkHarnessComputer,
+  type HarnessComputerFacts,
+  type HarnessComputerPlan,
+  type HarnessComputerVerdict,
+} from "./computer.js";
+export { type HarnessTargetSender, harnessTargetRefusal, harnessTurnOutsideRefusal } from "./drive.js";
+export {
+  mayHaveOwnMcpServers,
+  mcpServerNeedsSecret,
+  OWN_MCP_SERVERS_REFUSAL,
+  ownMcpServerMayRun,
+  ownMcpServerNeedsOperator,
+} from "./mcp-servers.js";
+export {
+  acpPolicyHarnessOf,
+  type AcpDispatchPolicyState,
+  harnessRecipientOf,
+  isAcpAgentAllowedByPolicy,
+  isAcpDispatchEnabledByPolicy,
+  isAcpEnabledByPolicy,
+  resolveAcpAgentPolicyError,
+  resolveAcpDispatchPolicyError,
+  resolveAcpDispatchPolicyMessage,
+  resolveAcpDispatchPolicyState,
+} from "./policy.js";
+export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
+export { type HarnessPermissionRefusal, type HarnessSettingChange, harnessSettingRefusal } from "./settings.js";
+export {
+  harnessChatOpenRefusal,
+  type HarnessCreator,
+  type HarnessCreatorDeps,
+  harnessCreatorRefusal,
+  harnessSpawnRequesterRefusal,
+  type HarnessStarterDeps,
+  type HarnessStartRefusal,
+  harnessTeammateStartRefusal,
+  sessionMayStartHarness,
+  type SpawnAcpSandboxMode,
+} from "./start.js";
+export { HARNESS_SESSION_MCP_TOOL_DENY, harnessToolDoorLimits } from "./tools.js";

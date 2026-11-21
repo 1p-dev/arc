@@ -11,6 +11,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { checkHarnessComputer, type HarnessComputerFacts } from "../../agents/harness-permissions/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -19,7 +20,6 @@ import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntimeComputer, AcpRuntimeMcpServer } from "../runtime/types.js";
 import { ARC_MCP_SERVER_NAME } from "./arc-mcp.js";
 import type { HarnessConnection } from "./connection.js";
-import { checkHarnessComputer, type HarnessComputerFacts } from "./machine-target.js";
 import { relayArcMcpMessage } from "./mcp-over-acp.js";
 import { ensureRemoteAgentHome, REMOTE_AGENTS_FOLDER } from "./remote-home.js";
 import { registerRemoteKeyFileSink, type RemoteKeyFileSink } from "./remote-key-files.js";

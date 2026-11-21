@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { releaseA2aConversationContacts } from "../../a2a/conversation/contact-cleanup.js";
-import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import { resolveSessionLane } from "../../agents/pi-embedded-runner/lanes.js";
 import { offerRunModelSwitch } from "../../agents/pi-embedded-runner/run/model-switch-seam.js";
 import {

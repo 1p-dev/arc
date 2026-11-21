@@ -11,10 +11,12 @@
  * this installation, or a computer paired through Sidekick.
  *
  * WHO MAY: the operator, as on creation; an agent through the gates a
- * creation has (`harnessCreatorRefusal`), and never to widen what the operator
- * set: no `computer` reach, no turning read-only off, no other machine, and
- * no MCP server that needs a secret, which is the operator's yes (decision 13). A field it does
- * not name keeps its value, whatever it is. The servers are checked and
+ * creation has, and never to widen what the operator set: no `computer`
+ * reach, no turning read-only off, no other machine, and no MCP server that
+ * needs a secret, which is the operator's yes (decision 13). Both are the
+ * harness rules' (`agents/harness-permissions/`: `harnessCreatorRefusal`,
+ * `harnessSettingRefusal`). A field it does not name keeps its value,
+ * whatever it is. The servers are checked and
  * written through the one registry's selection (`agents/harness-mcp-selection.ts`,
  * lane D), as every choice of them is.
  *
@@ -25,11 +27,11 @@
 import { harnessIdOf } from "../../canon/harnesses/index.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { selectHarnessAgentMcpServers } from "../harness-mcp-selection.js";
+import { harnessCreatorRefusal, harnessSettingRefusal, mcpServerNeedsSecret } from "../harness-permissions/index.js";
 import {
   type HarnessCreationDeps,
   type HarnessCreationRefusal,
   type HarnessCreator,
-  harnessCreatorRefusal,
   parseHarnessBlock,
 } from "./creation.js";
 import type { AgentHarnessRow } from "./store.js";
@@ -38,25 +40,6 @@ import type { AgentHarnessRow } from "./store.js";
 const PATCH_FIELDS = ["name", "machine", "account", "reach", "readOnly", "model", "models", "mcpServers"] as const;
 
 const refuse = (error: string, message: string): HarnessCreationRefusal => ({ ok: false, error, message });
-
-/**
- * Whether a server needs a secret to run: anything in its environment or
- * headers, a vault reference, or a signed connection. An agent adds only a
- * server that needs none (decision 13: "with Frank's yes for any that needs a
- * secret").
- */
-export function mcpServerNeedsSecret(server: Readonly<Record<string, unknown>> | undefined): boolean {
-  if (!server) {
-    return true;
-  }
-  const filled = (value: unknown) => typeof value === "object" && value !== null && Object.keys(value).length > 0;
-  return (
-    filled(server.env) ||
-    filled(server.headers) ||
-    server.auth !== undefined ||
-    JSON.stringify(server).includes("vault:")
-  );
-}
 
 /** The settings after a change, or the refusal. Pure: who asks is already checked. */
 export function planHarnessUpdate(
@@ -98,15 +81,14 @@ export function planHarnessUpdate(
   if (!parsed.ok) {
     return parsed;
   }
-  if (ctx.editor.kind === "agent") {
-    const added = parsed.row.mcpServers.find(
-      (name) => !before.mcpServers.includes(name) && mcpServerNeedsSecret(ctx.mcpServers[name]),
-    );
-    if (added !== undefined) {
-      return refuse(
-        "harness_mcp_server_operator",
-        `The MCP server '${added}' needs a secret, so only the operator gives it to an agent, on the agent's page.`,
-      );
+  for (const name of parsed.row.mcpServers.filter((server) => !before.mcpServers.includes(server))) {
+    const refused = harnessSettingRefusal(ctx.editor, {
+      field: "mcpServer",
+      name,
+      operatorOnly: mcpServerNeedsSecret(ctx.mcpServers[name]),
+    });
+    if (refused) {
+      return refused;
     }
   }
   const row: AgentHarnessRow = { agentId, ...parsed.row };

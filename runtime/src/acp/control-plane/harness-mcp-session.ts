@@ -1,6 +1,7 @@
 import { harnessAgentHome } from "../../agents/agent-harness/start-target.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
-import { listAgentOwnMcpServers, OPERATOR_APPROVAL_PREFIX } from "../../agents/harness-mcp-own-store.js";
+import { listAgentOwnMcpServers } from "../../agents/harness-mcp-own-store.js";
+import { ownMcpServerMayRun } from "../../agents/harness-permissions/index.js";
 import { harnessDefinition } from "../../canon/harnesses/index.js";
 import { checkAgentMcpServer } from "../../config/agent-mcp-server-check.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -76,8 +77,8 @@ export async function harnessAgentSessionMcpServers(params: {
     const checked = checkAgentMcpServer({ name: server.name, server: server.entry, home, registryNames });
     if (!checked.ok) {
       ownNotices.push(`Your own MCP server ${server.name} was left out: ${checked.reason}.`);
-    } else if (checked.vaultItems.length > 0 && !server.approval.startsWith(OPERATOR_APPROVAL_PREFIX)) {
-      // A key reaches an own server only through the operator's yes, whatever wrote the row.
+    } else if (!ownMcpServerMayRun({ vaultItems: checked.vaultItems, approval: server.approval })) {
+      // A key reaches an own server only through the operator's yes, whatever wrote the row (`harness-permissions`).
       ownNotices.push(
         `Your own MCP server ${server.name} was left out: it holds a Vault key the operator has not said yes to.`,
       );

@@ -16,27 +16,15 @@
  * has no current run, and its MCP calls are judged as an unstamped turn:
  * outside. That is the fail-closed answer, never the operator's.
  *
- * NOBODY OUTSIDE DRIVES A HARNESS. A harness runs on the host with full
- * access to its folder, so a turn whose origin may not reach the operator's
- * own machines may not give it work either: a contact's, another instance's
- * (an outside harness on an API key included) and an unstamped one are
- * refused here, however they reached the session, before the harness sees
- * them (`harnessTurnOutsideRefusal`). The line is the paired-device rule's
- * (`originReachesOperatorDevices`): the operator's own turns and this
- * installation's own hooks, scheduled jobs and API clients (the local CLI's
- * `agentCommand` among them) pass, since the operator set each of them up.
- * This is the floor every door meets; a teammate message is held to the
- * stricter rule a start is (only a turn from inside), and its sender is told
- * at the send itself (`agents/team-chat/harness-target.ts`).
+ * Who may drive a harness is the harness rules' to say
+ * (`agents/harness-permissions/drive.ts`, `harnessTurnOutsideRefusal`), with
+ * the origin read here, at the two doors that deliver a harness's prompt.
  */
 
 import { holdRunTurnOrigin } from "../../agents/turn-origin.js";
-import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { originReachesOperatorDevices, originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
+import { originStamp, type TurnOrigin } from "../../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AcpRunTurnInput } from "./manager.types.js";
-
-const log = createSubsystemLogger("acp");
 
 /** A harness session's current turn: its run and its origin, as the MCP door reads them. */
 export type HarnessTurn = { runId?: string; origin: TurnOrigin };
@@ -75,25 +63,6 @@ export function holdHarnessTurnOrigin(params: { sessionKey: string; runId: strin
 export function readHarnessTurnOrigin(sessionKey: string): HarnessTurn {
   const held = currentRunOfSession.get(slotOf(sessionKey));
   return held ? { runId: held.runId, origin: { ...held.origin } } : { origin: { passedOn: true } };
-}
-
-/**
- * The refusal for a turn that may not drive a harness, or undefined when it
- * may (`originReachesOperatorDevices`). Logged once here, where the turn is
- * refused.
- */
-export function harnessTurnOutsideRefusal(sessionKey: string, origin: TurnOrigin): string | undefined {
-  if (originReachesOperatorDevices(origin.origin)) {
-    return undefined;
-  }
-  log.info(
-    `evt=harness-turn-refused reason=outside origin=${origin.origin ?? "none"} passedOn=${origin.passedOn} session=${sessionKey}`,
-  );
-  return (
-    "A coding harness runs on this machine with full access to its folder, so only the operator's own turns and " +
-    "this installation's own jobs, hooks and API clients may give it work. This message came from somebody " +
-    "outside, so the harness was not given it."
-  );
 }
 
 /**

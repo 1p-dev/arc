@@ -20,7 +20,7 @@ import type { AcpChannel, AcpLaunch, AcpTransport } from "./transport.js";
  *
  * Contract 5 of the harness agents round names the interface it implements
  * (`transport.ts`); the client chooses it for a harness agent whose machine is
- * a paired computer (`machine-target.ts`).
+ * a paired computer (`agents/harness-permissions/computer.ts`).
  */
 
 /** What the transport needs to know about the computer, as the node registry has it now. */

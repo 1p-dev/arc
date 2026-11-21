@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideHarnessPermission } from "./permissions.js";
+import { decideHarnessPermission } from "./approvals.js";
 
 const OPTIONS = [
   { optionId: "always", kind: "allow_always" },

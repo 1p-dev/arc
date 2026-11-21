@@ -1,10 +1,8 @@
-import { acpPolicyHarnessOf } from "../acp/policy.js";
+import { harnessRecipientOf } from "../agents/harness-permissions/index.js";
 import { resolveAgentLocalResourcePrincipal } from "../agents/policy/local-resource-principal.js";
 import { resolveActiveProjectId } from "../agents/skills/resolution.js";
-import { isHarnessId } from "../canon/harnesses/index.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { getSessionProjectId, resolveProjectIdByIdOrName } from "../projects/store.js";
-import { isValidAgentId } from "../routing/session-key.js";
 import { parseFlowWebhookPrincipalId } from "./flow-webhook-principal.js";
 import type { VaultAccessRequest, VaultAuthorizationContext } from "./types.js";
 
@@ -14,7 +12,7 @@ type AgentConfig = {
   agents?: {
     list?: Array<{ id?: string; name?: string; default?: boolean }>;
   };
-  /** The coding harnesses the operator allows; empty or absent allows every one. */
+  /** The coding harnesses the operator allows, read by the harness rules (`harnessRecipientOf`). */
   acp?: { allowedAgents?: string[] };
 };
 
@@ -102,38 +100,13 @@ export function resolveVaultProjectId(
 }
 
 /**
- * A harness agent as a grant names it: the lower-case agent id its session
- * keys carry (`agent:claude:acp:...`, `agent:robin:acp:...`), a recipient as
- * itself (harness agents plan, decision 14 and contract 8). The seeded
- * `claude` and `codex` have their harness's own name, so a grant made to the
- * `claude` harness before harness agents is the seeded agent's.
- *
- * Undefined when the text is not a safe id, when it is neither a harness's
- * name nor an agent whose record runs on one (`acpPolicyHarnessOf`), or when
- * the operator limited the harnesses (`acp.allowedAgents`, which names
- * harnesses) and its harness is not one of them. An ordinary agent is never a
+ * A harness agent as a grant names it, or undefined when it is no harness
+ * recipient: the harness rules' answer (`harnessRecipientOf`), which the
+ * operator's list of allowed harnesses limits. An ordinary agent is never a
  * harness recipient, so a `harness` grant can never reach one, and its own
  * `agent` grants never reach its harness sessions.
  */
-export function resolveVaultHarnessId(
-  config: AgentConfig | undefined,
-  value: string,
-  harnessOf: (agentId: string) => string = acpPolicyHarnessOf,
-): string | undefined {
-  const normalized = nonEmptyString(value);
-  if (!normalized || !isValidAgentId(normalized)) {
-    return undefined;
-  }
-  const id = normalized.toLowerCase();
-  const harness = harnessOf(id);
-  if (!isHarnessId(harness)) {
-    return undefined;
-  }
-  const allowed = (config?.acp?.allowedAgents ?? [])
-    .map((entry) => nonEmptyString(entry)?.toLowerCase())
-    .filter((entry): entry is string => Boolean(entry));
-  return allowed.length === 0 || allowed.includes(harness) ? id : undefined;
-}
+export const resolveVaultHarnessId: typeof harnessRecipientOf = harnessRecipientOf;
 
 /** Resolve an exact configured agent ID or one unambiguous exact display name. */
 export function resolveConfiguredVaultAgentId(config: AgentConfig | undefined, value: string): string | undefined {

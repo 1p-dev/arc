@@ -12,6 +12,7 @@ import type { TurnOrigin } from "../../sessions/message-origin.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { isRegisteredAgentId } from "../agent-scope.js";
+import { harnessTargetRefusal } from "../harness-permissions/index.js";
 import { systemAgentDispatchBlock } from "../policy/system-agents.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
@@ -27,7 +28,7 @@ import {
   resolveSessionToolContext,
   resolveVisibleSessionReference,
 } from "../tools/sessions-helpers.js";
-import { harnessTargetRefusal, resolveSenderTurnOrigin } from "./harness-target.js";
+import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 
 export type AgentChatTarget = {
   kind: "pair" | "explicit";
@@ -189,7 +190,7 @@ export async function checkAgentChatTargetAccess(params: {
         : describeUnreachableTarget(params.context.cfg, targetAgentId),
     };
   }
-  // A coding harness meets the guards its start meets (`harness-target.ts`).
+  // A coding harness meets the guards its start meets (`harness-permissions/drive.ts`).
   const harnessRefusal = harnessTargetRefusal({
     cfg: params.context.cfg,
     targetSessionKey: params.targetSessionKey,

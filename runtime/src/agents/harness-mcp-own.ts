@@ -11,6 +11,7 @@ import { normalizeConfiguredMcpServers } from "../config/mcp-config.js";
 import { harnessAgentHome } from "./agent-harness/start-target.js";
 import { getAgentHarness } from "./agent-harness/store.js";
 import { listAgentOwnMcpServers, operatorApproval, putAgentOwnMcpServer } from "./harness-mcp-own-store.js";
+import { mayHaveOwnMcpServers, OWN_MCP_SERVERS_REFUSAL } from "./harness-permissions/index.js";
 
 /**
  * A harness agent's own MCP servers (harness agents plan, decision 13): the
@@ -35,8 +36,8 @@ export function checkOwnMcpServer(
   deps: Deps = {},
 ): AgentMcpServerCheck {
   const harness = (deps.harnessOf ?? ((agentId) => getAgentHarness(agentId)?.harness))(params.agentId);
-  if (!harness) {
-    return { ok: false, reason: "only a harness agent has MCP servers of its own" };
+  if (!mayHaveOwnMcpServers(harness)) {
+    return { ok: false, reason: OWN_MCP_SERVERS_REFUSAL };
   }
   const cfg = (deps.loadConfig ?? loadConfig)();
   const checked = checkAgentMcpServer({

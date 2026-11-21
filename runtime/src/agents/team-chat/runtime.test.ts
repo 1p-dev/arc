@@ -695,7 +695,7 @@ describe("agent chat runtime", () => {
         config: config(),
         callGateway: gateway as never,
         loadSessionEntry: loadAcpSessionEntry as never,
-        // The operator's own turn: only such a turn messages a coding harness (`harness-target.ts`).
+        // The operator's own turn: only such a turn messages a coding harness (`harness-permissions/drive.ts`).
         operatorDeviceTurn: { sessionKey: "agent:main:main", origin: { origin: "operator", passedOn: false } },
       },
       { deliverSessionInput },

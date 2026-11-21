@@ -8,10 +8,10 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { HARNESS_SESSION_MCP_TOOL_DENY } from "../../agents/harness-permissions/index.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { AgentToolDoorInput } from "../../gateway/agent-tool-door.js";
-import { HARNESS_SESSION_MCP_TOOL_DENY } from "../harness-session/tool-deny.js";
 import type { McpSessionActor } from "../session-actor.js";
 import { McpToolError } from "../tool-definition.js";
 import { runMcpSessionTool } from "../tool-runner.js";

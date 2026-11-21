@@ -7,6 +7,7 @@ import {
 } from "../../agents/harness-mcp-own-store.js";
 import { checkOwnMcpServer } from "../../agents/harness-mcp-own.js";
 import { readHarnessAgentMcpServers } from "../../agents/harness-mcp-selection.js";
+import { ownMcpServerNeedsOperator } from "../../agents/harness-permissions/index.js";
 import { askForAccess } from "../../agents/tools/permission-request-tool.js";
 import { defineMcpSessionTool, McpToolError } from "../tool-definition.js";
 
@@ -92,7 +93,7 @@ export const SESSION_MCP_SERVERS_TOOL = defineMcpSessionTool({
     if (!checked.ok) {
       throw new McpToolError("invalid_argument", `Not added: ${checked.reason}.`);
     }
-    if (checked.vaultItems.length === 0) {
+    if (!ownMcpServerNeedsOperator(checked.vaultItems)) {
       await putAgentOwnMcpServer({ agentId, name: checked.name, entry: checked.entry, approval: "none" });
       return {
         text: `Added ${checked.name} to your own servers. Your next session is given it.`,

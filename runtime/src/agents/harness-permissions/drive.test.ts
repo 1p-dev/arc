@@ -1,13 +1,13 @@
 /**
  * A message to a coding harness meets the guards its start meets
- * (`harness-target.ts`): a sandboxed sender, a turn from outside and a turn
+ * (`harness-permissions/drive.ts`): a sandboxed sender, a turn from outside and a turn
  * that may not reach the operator's devices are refused before anything is
  * delivered, and a target that is no harness is left to the other checks.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
+import { resetRunTurnOriginsForTest } from "../turn-origin.js";
 
 const hosted = vi.hoisted(() => ({ chats: new Set<string>() }));
 
@@ -21,7 +21,7 @@ vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   noticeOriginForSession: () => "operator",
 }));
 
-const { harnessTargetRefusal, resolveSenderTurnOrigin } = await import("./harness-target.js");
+const { harnessTargetRefusal } = await import("./drive.js");
 
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const SENDER = "agent:main:main";
@@ -96,35 +96,5 @@ describe("a message to a coding harness", () => {
         sender: { sessionKey: SENDER, sandboxed: true, origin: { passedOn: true } },
       }),
     ).toBeUndefined();
-  });
-});
-
-describe("the sending turn's origin", () => {
-  it("is the run's own when the sender names its run", () => {
-    holdRunTurnOrigin("run-1", { origin: "contact", passedOn: false }, SENDER);
-    expect(resolveSenderTurnOrigin({ agentSessionKey: SENDER, runId: "run-1" })).toEqual({
-      origin: "contact",
-      passedOn: false,
-    });
-  });
-
-  it("is never widened by a stated origin: the run's outside origin wins", () => {
-    holdRunTurnOrigin("run-2", { origin: "contact", passedOn: false }, SENDER);
-    expect(
-      resolveSenderTurnOrigin({
-        agentSessionKey: SENDER,
-        operatorDeviceTurn: { runId: "run-2", origin: operator },
-      }).origin,
-    ).toBe("contact");
-  });
-
-  it("is the stated one when there is no run (a harness's session MCP states its turn's)", () => {
-    expect(
-      resolveSenderTurnOrigin({ agentSessionKey: SENDER, operatorDeviceTurn: { origin: { passedOn: true } } }),
-    ).toEqual({ passedOn: true });
-  });
-
-  it("is an ended run's: outside", () => {
-    expect(resolveSenderTurnOrigin({ agentSessionKey: SENDER, runId: "run-gone" })).toEqual({ passedOn: true });
   });
 });

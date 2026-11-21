@@ -1,8 +1,17 @@
-import { getAgentHarness } from "../agents/agent-harness/store.js";
-import { isHarnessId } from "../canon/harnesses/index.js";
-import type { PlayerOneConfig } from "../config/config.js";
-import { normalizeAgentId } from "../routing/session-key.js";
-import { AcpRuntimeError } from "./runtime/errors.js";
+/**
+ * The installation's switches for coding harnesses, and which harness an agent
+ * runs on as those switches read it: ACP on (`acp.enabled`), its dispatch on
+ * (`acp.dispatch.enabled`), and the harnesses the operator allows
+ * (`acp.allowedAgents`, which names harnesses, so a harness agent is checked by
+ * its row's harness, round contract 3). Who counts as a harness recipient in
+ * the Vault reads the same list (`harnessRecipientOf`).
+ */
+
+import { AcpRuntimeError } from "../../acp/runtime/errors.js";
+import { isHarnessId } from "../../canon/harnesses/index.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
+import { getAgentHarness } from "../agent-harness/store.js";
 
 const ACP_DISABLED_MESSAGE = "ACP is disabled by policy (`acp.enabled=false`).";
 const ACP_DISPATCH_DISABLED_MESSAGE = "ACP dispatch is disabled by policy (`acp.dispatch.enabled=false`).";
@@ -84,4 +93,43 @@ export function resolveAcpAgentPolicyError(cfg: PlayerOneConfig, agentOrHarness:
     "ACP_SESSION_INIT_FAILED",
     `ACP agent "${acpPolicyHarnessOf(agentOrHarness)}" is not allowed by policy.`,
   );
+}
+
+/** The text of an id or list entry, trimmed, or undefined when there is none. */
+function textOf(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+/**
+ * A harness agent as a Vault grant names it: the lower-case agent id its session
+ * keys carry (`agent:claude:acp:...`, `agent:robin:acp:...`), a recipient as
+ * itself (harness agents plan, decision 14 and contract 8). The seeded
+ * `claude` and `codex` have their harness's own name, so a grant made to the
+ * `claude` harness before harness agents is the seeded agent's.
+ *
+ * Undefined when the text is not a safe id, when it is neither a harness's
+ * name nor an agent whose record runs on one (`acpPolicyHarnessOf`), or when
+ * the operator limited the harnesses (`acp.allowedAgents`, which names
+ * harnesses) and its harness is not one of them. An ordinary agent is never a
+ * harness recipient, so a `harness` grant can never reach one, and its own
+ * `agent` grants never reach its harness sessions.
+ */
+export function harnessRecipientOf(
+  config: { acp?: { allowedAgents?: string[] } } | undefined,
+  value: string,
+  harnessOf: (agentId: string) => string = acpPolicyHarnessOf,
+): string | undefined {
+  const normalized = textOf(value);
+  if (!normalized || !isValidAgentId(normalized)) {
+    return undefined;
+  }
+  const id = normalized.toLowerCase();
+  const harness = harnessOf(id);
+  if (!isHarnessId(harness)) {
+    return undefined;
+  }
+  const allowed = (config?.acp?.allowedAgents ?? [])
+    .map((entry) => textOf(entry)?.toLowerCase())
+    .filter((entry): entry is string => Boolean(entry));
+  return allowed.length === 0 || allowed.includes(harness) ? id : undefined;
 }

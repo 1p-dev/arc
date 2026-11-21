@@ -17,7 +17,7 @@
  * An agent of the id that is already registered and was never a harness agent
  * (somebody's own `claude`, made before this build) is left as it is, and said
  * once a boot: its id's harness chats keep resolving as harness chats either
- * way (`acp/runtime/session-authority.ts`).
+ * way (`agents/harness-permissions/session.ts`).
  */
 
 import { harnessDefinition } from "../../canon/harnesses/index.js";

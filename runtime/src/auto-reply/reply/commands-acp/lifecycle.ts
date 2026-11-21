@@ -2,14 +2,14 @@ import { randomUUID } from "node:crypto";
 import { getAcpSessionManager } from "../../../acp/control-plane/manager.js";
 import { resolveAcpSessionResolutionError } from "../../../acp/control-plane/manager.utils.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../../../acp/control-plane/spawn.js";
+import { resolveAcpSessionCwd, resolveAcpThreadSessionDetailLines } from "../../../acp/runtime/session-identifiers.js";
 import {
+  harnessSpawnRequesterRefusal,
   isAcpEnabledByPolicy,
   resolveAcpAgentPolicyError,
   resolveAcpDispatchPolicyError,
   resolveAcpDispatchPolicyMessage,
-} from "../../../acp/policy.js";
-import { resolveAcpSessionCwd, resolveAcpThreadSessionDetailLines } from "../../../acp/runtime/session-identifiers.js";
-import { resolveAcpSpawnRuntimePolicyError } from "../../../agents/acp-spawn.js";
+} from "../../../agents/harness-permissions/index.js";
 import {
   resolveThreadBindingIntroText,
   resolveThreadBindingThreadName,
@@ -243,7 +243,7 @@ export async function handleAcpSpawnAction(
   }
 
   const spawn = parsed.value;
-  const runtimePolicyError = resolveAcpSpawnRuntimePolicyError({
+  const runtimePolicyError = harnessSpawnRequesterRefusal({
     cfg: params.cfg,
     requesterSessionKey: params.sessionKey,
   });

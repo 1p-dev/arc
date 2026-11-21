@@ -10,43 +10,43 @@
  * Claude Code and Codex only, for now: the other harnesses are verified first
  * (decision 23), and Gemini CLI stays out until it can use Arc's endpoint.
  *
- * WHO MAY MAKE ONE carries today's start gates (`team-chat/start-harness.ts`),
- * since the agent made is a harness that runs on this machine: an agent
- * creator's turn is from inside this installation, its tools include coding
- * harnesses, and it is not sandboxed. The operator, through the page, makes
- * one as any agent. A machine of its own, and `computer` reach, are the
- * operator's to set: a harness agent on a computer paired through Sidekick
+ * WHO MAY MAKE ONE, and what an agent may not set, are the harness rules'
+ * (`agents/harness-permissions/start.ts`, `harnessCreatorRefusal`, and
+ * `settings.ts`): an agent creator's turn is from inside this installation,
+ * its tools include coding harnesses, and it is not sandboxed. The operator,
+ * through the page, makes one as any agent. A machine of its own, and
+ * `computer` reach, are the operator's to set: a harness agent on a computer paired through Sidekick
  * reaches that computer, and a whole computer without the sandbox is the
  * operator's call per machine (decision 16), so an agent asking for either is
  * told who sets it.
  */
 
 import { harnessDefinition, type HarnessId, harnessIdOf } from "../../canon/harnesses/index.js";
-import type { PlayerOneConfig } from "../../config/config.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
 import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
+import {
+  type HarnessCreator,
+  type HarnessCreatorDeps,
+  harnessCreatorRefusal,
+  type HarnessPermissionRefusal,
+  harnessSettingRefusal,
+} from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import type { AgentHarnessRow } from "./store.js";
 
-/** Who is making the agent: the operator on the page, or an agent in its turn. */
-export type HarnessCreator =
-  | { kind: "operator" }
-  | { kind: "agent"; sessionKey?: string; runId?: string; sandboxed?: boolean };
+/** Who is making the agent: the operator on the page, or an agent in its turn (`harness-permissions`). */
+export type { HarnessCreator };
 
 export type HarnessCreationPlan = {
   row: Omit<AgentHarnessRow, "agentId">;
   profilePlan: ProfiledCreationPlan;
 };
 
-export type HarnessCreationRefusal = { ok: false; error: string; message: string };
+export type HarnessCreationRefusal = HarnessPermissionRefusal;
 
-export type HarnessCreationDeps = {
-  isTurnFromInside: (runId: string | undefined) => boolean;
-  mayStartHarness: (sessionKey: string, cfg: PlayerOneConfig) => Promise<boolean>;
-  isSessionSandboxed: (sessionKey: string) => boolean;
-  config: () => PlayerOneConfig;
+export type HarnessCreationDeps = HarnessCreatorDeps & {
   /** The machines list's record of that name (`machines/store.ts`). */
   readMachine: (name: string) => MachineRecord | undefined;
 };
@@ -132,11 +132,9 @@ export function parseHarnessBlock(
   if (reach !== "folder" && reach !== "computer") {
     return refuse("invalid_harness", "harness.reach is 'folder' or 'computer'.");
   }
-  if (reach === "computer" && ctx.creator.kind === "agent" && ctx.current?.reach !== "computer") {
-    return refuse(
-      "harness_reach_operator",
-      "computer reach runs the harness with the sandbox off, and only the operator sets it, on the agent's page. Keep folder reach (the default) and ask the operator.",
-    );
+  const reachRefusal = harnessSettingRefusal(ctx.creator, { field: "reach", before: ctx.current?.reach, after: reach });
+  if (reachRefusal) {
+    return reachRefusal;
   }
   if (block.readOnly !== undefined && typeof block.readOnly !== "boolean") {
     return refuse("invalid_harness", "harness.readOnly is true or false.");
@@ -148,11 +146,13 @@ export function parseHarnessBlock(
       `${harnessDefinition(harness).displayName} has no read-only setting, so harness.readOnly cannot be set for it.`,
     );
   }
-  if (!readOnly && ctx.current?.readOnly === true && ctx.creator.kind === "agent") {
-    return refuse(
-      "harness_read_only_operator",
-      "This agent was made read-only, and only the operator lets it write again, on the agent's page.",
-    );
+  const readOnlyRefusal = harnessSettingRefusal(ctx.creator, {
+    field: "readOnly",
+    before: ctx.current?.readOnly,
+    after: readOnly,
+  });
+  if (readOnlyRefusal) {
+    return readOnlyRefusal;
   }
   const models = readNames(block.models, MAX_MODELS, MODEL_REF, "harness.models", "models written as provider/model");
   if (isRefusal(models)) {
@@ -208,11 +208,13 @@ function readMachineField(raw: unknown, ctx: HarnessBlockContext): string | null
   if (machine === (ctx.current?.machine ?? null)) {
     return machine;
   }
-  if (ctx.creator.kind === "agent") {
-    return refuse(
-      "harness_machine_operator",
-      "Only the operator sets the computer a harness agent runs on, on the agent's page. Leave machine out and ask the operator.",
-    );
+  const machineRefusal = harnessSettingRefusal(ctx.creator, {
+    field: "machine",
+    before: ctx.current?.machine ?? null,
+    after: machine,
+  });
+  if (machineRefusal) {
+    return machineRefusal;
   }
   if (machine === null) {
     return null;
@@ -247,39 +249,6 @@ function readNames(
     return refuse("invalid_harness", `${field} is a list of at most ${max} ${what}.`);
   }
   return [...new Set(raw as string[])];
-}
-
-/**
- * The gates an agent passes to make or change a harness agent, as a harness
- * start's (`team-chat/start-harness.ts`): a session that is not sandboxed or
- * jailed, a turn from inside this installation, and coding harnesses among its
- * tools. The operator passes them as the operator. Null when it may.
- */
-export async function harnessCreatorRefusal(
-  creator: HarnessCreator,
-  deps: HarnessCreationDeps,
-  words: { what: "make" | "change"; done: string },
-): Promise<HarnessCreationRefusal | null> {
-  if (creator.kind !== "agent") {
-    return null;
-  }
-  const sessionKey = creator.sessionKey?.trim() ?? "";
-  if (!sessionKey || creator.sandboxed === true || deps.isSessionSandboxed(sessionKey)) {
-    return refuse("harness_creator_forbidden", `A sandboxed agent cannot ${words.what} a harness agent. ${words.done}`);
-  }
-  if (!deps.isTurnFromInside(creator.runId)) {
-    return refuse(
-      "harness_creator_forbidden",
-      `A harness agent runs on this machine with full access to its folder, so only a turn from inside this installation can ${words.what} one. ${words.done}`,
-    );
-  }
-  if (!(await deps.mayStartHarness(sessionKey, deps.config()))) {
-    return refuse(
-      "harness_creator_forbidden",
-      `Your tools do not include coding harnesses, so you cannot ${words.what} a harness agent. ${words.done}`,
-    );
-  }
-  return null;
 }
 
 /**

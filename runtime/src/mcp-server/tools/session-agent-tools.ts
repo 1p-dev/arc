@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { teamChatChainOfHarnessTurn } from "../../agents/acp-teammate-reply.js";
+import { harnessToolDoorLimits } from "../../agents/harness-permissions/index.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
@@ -7,7 +8,6 @@ import { type AgentToolDoorOutcome, invokeAgentDoorTool } from "../../gateway/ag
 import { type AgentToolDoorRefusal, openAgentToolDoor } from "../../gateway/agent-tool-door.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
-import { HARNESS_SESSION_MCP_TOOL_DENY } from "../harness-session/tool-deny.js";
 import { harnessSessionVaultTool } from "../harness-session/vault-tool.js";
 import type { McpSessionActor } from "../session-actor.js";
 import { type McpSessionToolDefinition, McpToolError, type McpToolErrorCode } from "../tool-definition.js";
@@ -26,7 +26,7 @@ import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
  *
  * - the per-agent allowlist reader is the ceiling, so an agent with no policy
  *   entry is served nothing (`allowlist.ts`);
- * - the fixed list a harness never gets (`harness-session/tool-deny.ts`), and
+ * - the fixed list a harness never gets (`agents/harness-permissions/tools.ts`), and
  *   the names its session tools already hold;
  * - the owner-only tools are dropped, as for a run whose sender is not the owner.
  *
@@ -119,17 +119,19 @@ export function buildSessionAgentTools(
   const sessionKey = actor.sessionKey;
   const turn = actor.turn();
   const chain = deps.chainOf(sessionKey);
+  // What a harness is never served, and as whom, are the harness rules' (`harness-permissions/tools.ts`).
+  const limits = harnessToolDoorLimits(reserved);
   const door = deps.openDoor({
     cfg,
     sessionKey,
-    deny: [...HARNESS_SESSION_MCP_TOOL_DENY, ...reserved],
-    clampToAgentAllowlist: true,
+    deny: limits.deny,
+    clampToAgentAllowlist: limits.clampToAgentAllowlist,
     turn: {
       ...(turn.runId ? { runId: turn.runId } : {}),
       // Stated, never left to the session's row: between turns the origin is outside, not the row's.
       operatorDeviceTurn: { sessionKey, ...(turn.runId ? { runId: turn.runId } : {}), origin: turn.origin },
       sandboxed: deps.sandboxed(cfg, sessionKey),
-      senderIsOwner: false,
+      senderIsOwner: limits.senderIsOwner,
       ...(chain ? { teamChatChain: chain } : {}),
     },
   });

@@ -1,5 +1,5 @@
-import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { isRegisteredAgentId, resolveSessionAgentId } from "../../agents/agent-scope.js";
+import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { PlayerOneConfig } from "../../config/types.player-one.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";

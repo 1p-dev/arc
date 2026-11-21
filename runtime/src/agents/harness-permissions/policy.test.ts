@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
-import type { PlayerOneConfig } from "../config/config.js";
-import { closePlayerOneDb } from "../player-one-db/database.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
 import {
   acpPolicyHarnessOf,
   isAcpAgentAllowedByPolicy,

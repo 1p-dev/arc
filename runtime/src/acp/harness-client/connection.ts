@@ -15,6 +15,7 @@
  */
 
 import { ndJsonStream, PROTOCOL_VERSION, RequestError } from "@agentclientprotocol/sdk";
+import { decideHarnessPermission, type PermissionOptionView } from "../../agents/harness-permissions/index.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { VERSION } from "../../version.js";
@@ -25,7 +26,6 @@ import {
   type McpOutcome,
   readMcpEnvelope,
 } from "./mcp-over-acp.js";
-import { decideHarnessPermission, type PermissionOptionView } from "./permissions.js";
 import { AcpRpcPeer, methodNotFound } from "./rpc-peer.js";
 import type { AcpChannel, AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
 

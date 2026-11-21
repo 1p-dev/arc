@@ -1,11 +1,32 @@
-import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
+import { isHarnessAgent } from "../agent-harness/execution-kind.js";
+import { getAgentHarness } from "../agent-harness/store.js";
 
 const log = createSubsystemLogger("acp-session-authority");
+
+/**
+ * Whose chat a session key is, as far as coding harnesses decide it, for the
+ * one session-principal check (`agents/session-agent-authority.ts`): an ACP
+ * chat is allowed or refused by `isAuthorizedAcpSession`; a harness agent's key
+ * that is no ACP chat, such as `agent:claude:main`, is refused, since its turns
+ * run on its harness and never on Arc's own runner (plan `harness-agents`,
+ * part 2), so an embedded agent with no prompt of its own is never started for
+ * it; any other key is not the harness rules' to answer.
+ */
+export function harnessSessionKeyAuthority(params: {
+  sessionKey: string;
+  entry: SessionEntry | undefined;
+  agentId: string;
+}): "allowed" | "refused" | "not_a_harness_key" {
+  if (isAcpSessionKey(params.sessionKey)) {
+    return isAuthorizedAcpSession(params.sessionKey, params.entry) ? "allowed" : "refused";
+  }
+  return isHarnessAgent(params.agentId) ? "refused" : "not_a_harness_key";
+}
 
 /**
  * ACP key shape is routing metadata, not authority. Generic runtime surfaces

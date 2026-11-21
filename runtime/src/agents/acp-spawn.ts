@@ -3,7 +3,6 @@ import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { chooseSessionHarnessModel } from "../acp/control-plane/manager.runtime-controls.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
-import { isAcpEnabledByPolicy, resolveAcpAgentPolicyError } from "../acp/policy.js";
 import { resolveAcpSessionCwd, resolveAcpThreadSessionDetailLines } from "../acp/runtime/session-identifiers.js";
 import type { AcpRuntimeSessionMode } from "../acp/runtime/types.js";
 import { DEFAULT_SENTRY_EVERY } from "../auto-reply/sentry.js";
@@ -53,7 +52,11 @@ import {
 } from "./acp-spawn-parent-stream.js";
 import { resolveHarnessAgentTarget } from "./agent-harness/start-target.js";
 import { resolveAgentConfig, resolveDefaultAgentId } from "./agent-scope.js";
-import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
+import {
+  harnessSpawnRequesterRefusal,
+  isAcpEnabledByPolicy,
+  resolveAcpAgentPolicyError,
+} from "./harness-permissions/index.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
@@ -162,27 +165,6 @@ async function spawnModelNotice(
 
 function withModelNotice(note: string, modelNotice: string | undefined): string {
   return modelNotice ? `${note} ${modelNotice}` : note;
-}
-
-export function resolveAcpSpawnRuntimePolicyError(params: {
-  cfg: PlayerOneConfig;
-  requesterSessionKey?: string;
-  requesterSandboxed?: boolean;
-  sandbox?: SpawnAcpSandboxMode;
-}): string | undefined {
-  const sandboxMode = params.sandbox === "require" ? "require" : "inherit";
-  const requesterRuntime = resolveSandboxRuntimeStatus({
-    cfg: params.cfg,
-    sessionKey: params.requesterSessionKey,
-  });
-  const requesterSandboxed = params.requesterSandboxed === true || requesterRuntime.sandboxed;
-  if (requesterSandboxed) {
-    return 'Sandboxed sessions cannot spawn ACP sessions because runtime="acp" runs on the host. Use runtime="subagent" from sandboxed sessions.';
-  }
-  if (sandboxMode === "require") {
-    return 'sessions_spawn sandbox="require" is unsupported for runtime="acp" because ACP sessions run outside the sandbox. Use runtime="subagent" or sandbox="inherit".';
-  }
-  return undefined;
 }
 
 type PreparedAcpThreadBinding = {
@@ -820,7 +802,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   // therefore must not be sent through the channel thread-binding service.
   const requestThreadBinding =
     threadRequested && params.inTree !== true && ctx.agentChannel?.trim().toLowerCase() !== "webchat";
-  const runtimePolicyError = resolveAcpSpawnRuntimePolicyError({
+  const runtimePolicyError = harnessSpawnRequesterRefusal({
     cfg,
     requesterSessionKey: ctx.agentSessionKey,
     requesterSandboxed: ctx.sandboxed,

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultAgentHarnessRow, setAgentHarness } from "../../agents/agent-harness/store.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
-import { isAuthorizedAcpSession } from "./session-authority.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
+import { isAuthorizedAcpSession } from "./session.js";
 
 /**
  * Who an ACP chat key may belong to (round contract 3): the harness itself, as

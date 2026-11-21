@@ -7,9 +7,8 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../../agents/turn-origin.js";
+import { readRunTurnOrigin, resetRunTurnOriginsForTest } from "../../agents/turn-origin.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
-import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 
 vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
@@ -18,13 +17,8 @@ vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   readSessionLastTurnOrigin: () => undefined,
 }));
 
-const {
-  harnessTurnOutsideRefusal,
-  holdHarnessTurnOrigin,
-  readHarnessTurnOrigin,
-  resetHarnessTurnOriginsForTests,
-  withHarnessTurnOrigin,
-} = await import("./harness-turn-origin.js");
+const { holdHarnessTurnOrigin, readHarnessTurnOrigin, resetHarnessTurnOriginsForTests, withHarnessTurnOrigin } =
+  await import("./harness-turn-origin.js");
 
 const HARNESS = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 const OPERATOR: TurnOrigin = { origin: "operator", passedOn: false };
@@ -99,58 +93,5 @@ describe("the origin a harness turn records", () => {
     );
     await input.onTurnSettled?.({ failed: false, cancelled: true });
     expect(readHarnessTurnOrigin(HARNESS).runId).toBeUndefined();
-  });
-});
-
-describe("nobody outside drives a harness", () => {
-  const originOf = (facts: Parameters<typeof readTurnOrigin>[0]) => readTurnOrigin({ sessionKey: HARNESS, ...facts });
-
-  it("takes the operator's own message from the dashboard", () => {
-    const origin = originOf({ senderIsOwner: true, ownerAuthoritySource: "connection", messageChannel: "webchat" });
-    expect(harnessTurnOutsideRefusal(HARNESS, origin)).toBeUndefined();
-  });
-
-  it("takes a message from a session whose turn was the operator's", () => {
-    const origin = originOf({
-      inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "operator" },
-    });
-    expect(harnessTurnOutsideRefusal(HARNESS, origin)).toBeUndefined();
-  });
-
-  it("takes the operator's own harness on an owner-flagged MCP key, and refuses one without the flag", () => {
-    const peer = { inputProvenance: { kind: "remote_peer" as const, sourceChannel: MCP_HARNESS_CHANNEL } };
-    const delegated = originOf({ ...peer, senderIsOwner: true, ownerAuthoritySource: "delegated" });
-    const plain = originOf({ ...peer, senderIsOwner: false, ownerAuthoritySource: "none" });
-    expect(harnessTurnOutsideRefusal(HARNESS, delegated)).toBeUndefined();
-    expect(harnessTurnOutsideRefusal(HARNESS, plain)).toContain("came from somebody outside");
-  });
-
-  it.each([
-    ["the local CLI, which states the owner and no authority source (an API client)", { senderIsOwner: true }],
-    ["a scheduled job the operator set up", { trigger: "cron" }],
-    ["an app on the API", { inputProvenance: { kind: "external_user", sourceChannel: "openai-http" } }],
-  ] as const)("takes %s, as the paired-device rule does", (_name, facts) => {
-    expect(harnessTurnOutsideRefusal(HARNESS, originOf(facts as Parameters<typeof readTurnOrigin>[0]))).toBeUndefined();
-  });
-
-  it.each([
-    ["a contact on a channel", { senderIsOwner: false, messageChannel: "telegram" }],
-    ["a remote peer (another instance, an outside harness on the MCP)", { inputProvenance: { kind: "remote_peer" } }],
-    [
-      "a message passed on from a contact's turn",
-      { inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "contact" } },
-    ],
-    [
-      "a message from another session with no stamp",
-      { inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main" } },
-    ],
-  ] as const)("refuses %s", (_name, facts) => {
-    const origin = originOf(facts as Parameters<typeof readTurnOrigin>[0]);
-    const refusal = harnessTurnOutsideRefusal(HARNESS, origin);
-    expect(refusal).toContain("came from somebody outside");
-  });
-
-  it("refuses a turn nothing stamped", () => {
-    expect(harnessTurnOutsideRefusal(HARNESS, { passedOn: true })).toBeDefined();
   });
 });

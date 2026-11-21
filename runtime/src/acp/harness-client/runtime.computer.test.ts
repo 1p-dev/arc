@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HarnessComputerFacts } from "../../agents/harness-permissions/index.js";
 import { CLAUDE_HARNESS, CODEX_HARNESS, type HarnessDefinition } from "../../canon/harnesses/index.js";
 import {
   ensureHarnessSessionCredential,
@@ -19,7 +20,6 @@ import {
 } from "../../seat-keys/harness-session-registry.js";
 import { hasHarnessKeyFileSink, resetHarnessKeyFileSinksForTests } from "../../vault/harness-key-files-remote.js";
 import type { AcpRuntimeComputer, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
-import type { HarnessComputerFacts } from "./machine-target.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpLaunch, AcpTransport } from "./transport.js";

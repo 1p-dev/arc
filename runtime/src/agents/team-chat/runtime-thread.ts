@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import { isAuthorizedAcpSession } from "../../acp/runtime/session-authority.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import type { CompactionSettings } from "../../config/compaction-settings.js";
 import type { callGateway } from "../../gateway/call.js";
@@ -26,6 +25,7 @@ import type { PlacementAnswer, PlacementRequest, TeamRef } from "../../teams/pla
 import type { Team } from "../../teams/types.js";
 import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { HaltedInput } from "../halted-inputs.js";
+import { isAuthorizedAcpSession } from "../harness-permissions/index.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";

@@ -10,12 +10,13 @@ import { HARNESS_IDS } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
 import { normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { listMachines } from "../../machines/store.js";
+import { mcpServerNeedsSecret } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessHasReadOnly } from "./creation.js";
 import { rosterHarnessOf } from "./execution-kind.js";
 import { getAgentHarness } from "./store.js";
 import { defaultHarnessUpdateDeps } from "./update-deps.js";
-import { mcpServerNeedsSecret, updateHarnessAgent } from "./update.js";
+import { updateHarnessAgent } from "./update.js";
 
 type Respond = (ok: boolean, payload?: unknown) => void;
 type Host = {

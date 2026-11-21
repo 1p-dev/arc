@@ -1,11 +1,11 @@
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
-import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
 import { writeHarnessKeys } from "../../sessions/harness-keys-store.js";
 import { isManagerRole } from "../../sessions/session-role.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
+import { harnessTeammateStartRefusal, sessionMayStartHarness } from "../harness-permissions/index.js";
 import { modelKey } from "../model-key.js";
 import {
   formatNotRoutablePinRefusal,
@@ -13,11 +13,7 @@ import {
   resolveRefFromTool,
   spendAgentNotRoutablePinGrant,
 } from "../model-pin-approval.js";
-import { resolveSubagentToolPolicyForSession } from "../pi-tools.policy.js";
 import { isTurnFromInside } from "../pins/turn-from-inside.js";
-import { isToolAllowedByPolicyName } from "../tool-policy-match.js";
-import { TOOLS_ACP_HARNESS } from "../tools/policy/agent-tool-groups.js";
-import { readAgentToolAllowlist } from "../tools/policy/allowlist.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
 import {
   recordHarnessKeyStart,
@@ -178,22 +174,12 @@ export async function startHarnessTeammate(
       );
     }
   }
-  if (!starterKey) {
-    return refuse("A harness is started from a session, as its worker.");
-  }
   const runId = options.operatorDeviceTurn?.runId ?? options.runId;
-  if (!deps.isTurnFromInside(runId)) {
-    return refuse(
-      "A harness runs on this machine with full access to its folder, so only a turn from inside this installation starts one. Nothing was started.",
-      "forbidden",
-    );
-  }
   const cfg = options.loadConfig?.() ?? options.config ?? loadConfig();
-  if (!(await deps.mayStartHarness(starterKey, cfg))) {
-    return refuse(
-      "Your tools do not include coding harnesses, so you cannot start one. Nothing was started.",
-      "forbidden",
-    );
+  // Who may start one is the harness rules' (`harness-permissions/start.ts`).
+  const startRefusal = await harnessTeammateStartRefusal({ starterKey, runId, cfg }, deps);
+  if (startRefusal) {
+    return refuse(startRefusal.error, startRefusal.status);
   }
 
   // Its place in the arc, refused by shape and by the founding rule before anything exists.
@@ -331,20 +317,4 @@ export function takeHarnessModel(
     return { ok: false, error: formatNotRoutablePinRefusal(model) };
   }
   return { ok: true, model };
-}
-
-/**
- * Whether this session may start a harness, as it may call `sessions_spawn`:
- * its agent's tools include coding harnesses, and it is not a session the
- * spawn loop guard or the subagent policy keeps from spawning.
- */
-export async function sessionMayStartHarness(sessionKey: string, cfg: PlayerOneConfig): Promise<boolean> {
-  const allowlist = await readAgentToolAllowlist(resolveAgentIdFromSessionKey(sessionKey));
-  if (allowlist && !TOOLS_ACP_HARNESS.some((tool) => allowlist.has(tool))) {
-    return false;
-  }
-  return (
-    !isSubagentSessionKey(sessionKey) ||
-    isToolAllowedByPolicyName("sessions_spawn", resolveSubagentToolPolicyForSession(cfg, sessionKey))
-  );
 }

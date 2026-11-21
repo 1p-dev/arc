@@ -16,13 +16,13 @@
  * since its turns never run on Arc's own runner (`session-agent-authority.ts`).
  */
 
-import { isAcpEnabledByPolicy, resolveAcpAgentPolicyError } from "../../acp/policy.js";
 import { harnessDefinition } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
+import { harnessChatOpenRefusal } from "../harness-permissions/index.js";
 import { resolveHarnessAgentTarget } from "./start-target.js";
 
 const log = createSubsystemLogger("agent-harness");
@@ -100,19 +100,16 @@ export async function openHarnessAgentChat(
   if (resolved.kind === "refused") {
     return { kind: "refused", message: resolved.error };
   }
-  if (!params.byPerson) {
-    return {
-      kind: "refused",
-      message: `A chat with ${agentId} is opened by a person writing to it, or started with teammate start. Nothing was started.`,
-    };
-  }
   const { target } = resolved;
-  if (!isAcpEnabledByPolicy(params.cfg)) {
-    return { kind: "refused", message: "Harness chats are turned off on this installation (acp.enabled is false)." };
-  }
-  const policyError = resolveAcpAgentPolicyError(params.cfg, target.harness);
-  if (policyError) {
-    return { kind: "refused", message: policyError.message };
+  // Who may open one is the harness rules' (`harness-permissions/start.ts`).
+  const refusal = harnessChatOpenRefusal({
+    cfg: params.cfg,
+    agentId,
+    harness: target.harness,
+    byPerson: params.byPerson,
+  });
+  if (refusal) {
+    return { kind: "refused", message: refusal };
   }
   const key = params.sessionKey.trim().toLowerCase();
   const inFlight = opening.get(key);

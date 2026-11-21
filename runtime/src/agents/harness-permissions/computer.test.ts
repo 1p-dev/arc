@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CLAUDE_HARNESS, OPENCODE_HARNESS } from "../../canon/harnesses/index.js";
-import { checkHarnessComputer, type HarnessComputerPlan } from "./machine-target.js";
+import { checkHarnessComputer, type HarnessComputerPlan } from "./computer.js";
 
 const LINUX = { connected: true, platform: "linux", displayName: "Sam's server" };
 const folder: HarnessComputerPlan = { name: "sams-server", nodeId: "n1", reach: "folder" };
