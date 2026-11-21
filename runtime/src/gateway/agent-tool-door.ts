@@ -314,6 +314,9 @@ function buildDoorTools(input: AgentToolDoorInput, policy: EffectivePolicy): Any
     // so an owner-only name absent here is absent for some other reason and
     // must not be blamed on the sender.
     ownerOnlyToolsDropped: notOwner,
+    // A harness's session MCP is never the owner and builds its tools at every
+    // request, so it says nothing about the owner-only names it never gets.
+    ownerOnlyExpected: notOwner,
   });
   return withoutDeniedNames(input, ownerAgentId, subagentFiltered);
 }
