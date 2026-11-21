@@ -129,6 +129,7 @@ import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import { isSkillsSnapshotStale, resolveAgentSkillsSnapshotForRun } from "../agents/skills/session-snapshot-policy.js";
 import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
+import { harnessTeammateTool } from "../agents/team-chat/reply-tool.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
@@ -210,7 +211,8 @@ import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import { buildSystemEntryMessage, type InboundSystemEntry, type InputSystemEntry } from "../sessions/system-entry.js";
-import { buildTeamChatModelText } from "../sessions/team-chat.js";
+import { holdTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
+import { buildTeamChatInboundSystemContext, buildTeamChatModelText, type TeamChatRecord, type TeamChatReplyTool } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
@@ -628,6 +630,22 @@ function createAcpTurnTranscriptWriter(
     finalText: () => writer.finalText(),
     hasOutput: () => writer.hasOutput(),
   };
+}
+
+/**
+ * A teammate's message as a harness reads it: the message with its sender and metadata, then the reply route and
+ * rules an embedded agent reads in its hidden guidance entry (`buildTeamChatInboundSystemContext`), in the same words.
+ * A harness keeps no Arc entries of its own, so they ride the prompt. Nothing is sent back for it: it answers with the
+ * tool named here, or not at all.
+ */
+function buildHarnessTeamChatPrompt(
+  body: string,
+  record: TeamChatRecord,
+  options: { fromManager?: string; replyTool: TeamChatReplyTool },
+): string {
+  const text = buildTeamChatModelText(body, record, { fromManager: options.fromManager });
+  const guidance = buildTeamChatInboundSystemContext(record, options.replyTool);
+  return guidance ? `${text}\n\n[How to answer this message] ${guidance}` : text;
 }
 
 /** The user message an external turn writes: its text, stamped with the client's id and a card answer. */
@@ -1638,11 +1656,13 @@ async function agentCommandInternalAdmitted(
       let turnCancelled = false;
       // The sender of a newer prompt that cut this turn short (cancel and send).
       let supersededBy: string | undefined;
-      // A teammate's message to this harness is answered to its sender: the
-      // harness cannot call `teammate(send)`, so the run's final reply is
-      // relayed back (acp-teammate-reply.ts). Loaded here because the relay
-      // reaches the session-input runtime, which no other turn needs.
-      let teammateReply: { dispose: () => void } | undefined;
+      // A teammate's message to this harness is answered only if the harness
+      // sends an answer itself, with `teammate` on its session MCP, as any agent
+      // does (Frank, 21 Nov: "there should be no auto reply ofc, agents decide
+      // who they reply to"). While its turn runs, the message's chain is held
+      // for the session, so that send counts as the exchange's next hop
+      // (`sessions/team-chat-turn-chain.ts`).
+      let releaseTurnChain: (() => void) | undefined;
       // A restart's resume tells the harness's manager how it ended, as the
       // turn it replaces would have (acp-restart-relay.ts).
       let restartRelay: { dispose: () => void } | undefined;
@@ -1693,8 +1713,9 @@ async function agentCommandInternalAdmitted(
         const acpPrompt = systemEntries
           ? buildHarnessSystemNoticeText(systemEntries)
           : opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)
-            ? buildTeamChatModelText(body, opts.teamChat.record, {
+            ? buildHarnessTeamChatPrompt(body, opts.teamChat.record, {
                 fromManager: teamChatFromHarnessManager({ entry: sessionEntry, record: opts.teamChat.record }),
+                replyTool: harnessTeammateTool(sessionAgentId),
               })
             : managerOutsideTeamChat
               ? buildHarnessManagerInputText(body, managerOutsideTeamChat)
@@ -1707,21 +1728,6 @@ async function agentCommandInternalAdmitted(
           forceReplyTimestamp: isNewSession,
           timeZone: operatorTimeZoneForTurn({ agentId: sessionAgentId, sessionKey }),
         });
-        if (opts.teamChat && !isToolsLoadContinuationInputProvenance(opts.inputProvenance)) {
-          try {
-            const { startAcpTeammateReplyRelay } = await import("../agents/acp-teammate-reply.js");
-            teammateReply = startAcpTeammateReplyRelay({
-              runId,
-              sessionKey,
-              agentId: acpAgent,
-              teamChat: opts.teamChat,
-              origin: opts.inputProvenance?.origin,
-            });
-          } catch (relayError) {
-            // The sender loses the reply, never the turn.
-            log.warn(`ACP teammate reply relay unavailable for ${sessionKey}: ${String(relayError)}`);
-          }
-        }
         if (systemEntries?.some((entry) => entry.type === "gateway-restart")) {
           try {
             const { startHarnessRestartRelay } = await import("../agents/acp-restart-relay.js");
@@ -1760,7 +1766,11 @@ async function agentCommandInternalAdmitted(
                 }
                 turnTranscript.onEvent(event);
               },
-              onTurnStart: () => turnTranscript.start(),
+              onTurnStart: () => {
+                const incoming = opts.teamChat?.record.direction === "incoming" ? opts.teamChat.record : undefined;
+                releaseTurnChain = holdTeamChatTurnChain(sessionKey, incoming?.chain);
+                return turnTranscript.start();
+              },
               onTurnSettled: ({ failed, cancelled, supersededBy: cutBy }) => {
                 // A turn cut short on purpose (a newer message, Stop) is not an
                 // answer, and the harness may report its end or a failure as it
@@ -1768,9 +1778,9 @@ async function agentCommandInternalAdmitted(
                 if (cancelled) {
                   turnCancelled = true;
                   supersededBy = cutBy;
-                  teammateReply?.dispose();
                   restartRelay?.dispose();
                 }
+                releaseTurnChain?.();
                 return turnTranscript.settle({
                   interrupted: failed || cancelled || stopReason === "cancelled",
                   failed,
@@ -1785,7 +1795,6 @@ async function agentCommandInternalAdmitted(
         // no turn: its manager halted the harness and needs no word of the
         // resume, or another turn got there first and has its own relay.
         if (stopReason === "cancelled" || turnSkipped) {
-          teammateReply?.dispose();
           restartRelay?.dispose();
         }
         // A turn that ends with nothing to read, and was not stopped on purpose,
@@ -1805,6 +1814,8 @@ async function agentCommandInternalAdmitted(
           );
         }
       } catch (error) {
+        // A turn that failed before it settled holds no chain past its end.
+        releaseTurnChain?.();
         const acpError = toAcpRuntimeError({
           error,
           fallbackCode: "ACP_TURN_FAILED",

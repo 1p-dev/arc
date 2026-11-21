@@ -8,9 +8,10 @@ import {
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { afterEach, describe, expect, it } from "vitest";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
+import { __testing as turnChainTesting, teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "../pi-embedded-runner/run/attempt.js";
 import { installIncomingTeamChatRunInputRecord } from "../pi-embedded-runner/run/team-chat-run-input.js";
-import { __testing, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
+import { __testing, clearActiveEmbeddedRun, setActiveEmbeddedRun } from "../pi-embedded-runner/runs.js";
 import { wrapStreamFnAnnotateIncomingTeamChat } from "../pi-embedded-runner/team-chat-model-context.js";
 import { __testingPendingSteers } from "../steering-pending.js";
 import { steerIntoActiveRun } from "../steering.js";
@@ -73,8 +74,8 @@ function completedStream(text: string) {
 }
 
 /** The exact handle shape `run/attempt.ts` publishes for an active embedded run. */
-function installActiveRunHandle(agent: Agent) {
-  setActiveEmbeddedRun(SESSION_ID, {
+function installActiveRunHandle(agent: Agent, sessionKey?: string) {
+  const handle = {
     queueMessage: async (text: string) => {
       agent.steer({ role: "user", content: [{ type: "text", text }], timestamp: Date.now() } as AgentMessage);
     },
@@ -97,7 +98,9 @@ function installActiveRunHandle(agent: Agent) {
     isStreaming: () => agent.state.isStreaming,
     isCompacting: () => false,
     abort: () => {},
-  });
+  };
+  setActiveEmbeddedRun(SESSION_ID, handle, sessionKey);
+  return handle;
 }
 
 function textOf(messages: AgentMessage[] | undefined): string {
@@ -112,6 +115,7 @@ describe("mid-turn teammate delivery to a busy agent", () => {
   afterEach(() => {
     __testing.resetActiveEmbeddedRuns();
     __testingPendingSteers.reset();
+    turnChainTesting.reset();
   });
 
   it("hands the model the whole teammate body, attributed exactly once", async () => {
@@ -178,5 +182,46 @@ describe("mid-turn teammate delivery to a busy agent", () => {
     expect(guidance).toMatchObject({ provenance: { kind: "internal_system" } });
     expect(textOf([guidance])).toContain("agent:main:dashboard:parent");
     expect(countMarkers(textOf([guidance]))).toBe(0);
+  });
+
+  // host.example.com, 21 Nov: main was busy when a Claude Code chat's answers reached it, and every send of that one turn
+  // carried the chain of the message that started it, so the pair answered each other at `hopsRemaining: 98` without
+  // end. The turn's sends count from the furthest message it read.
+  it("moves the busy turn's chain to the steered message's, until the run ends", async () => {
+    const SESSION_KEY = "agent:writer:subagent:a2a-1";
+    const steeredRecord: TeamChatRecord = { ...incoming, chain: { id: "chain-x", hop: 41 } };
+    let steered = false;
+    const agent = new Agent({
+      initialState: { model, tools: [], messages: [] },
+      convertToLlm,
+      transformContext: async (messages) => finalizeSystemMessagesForModel(messages),
+      streamFn: () => {
+        if (!steered) {
+          steered = true;
+          expect(
+            steerIntoActiveRun(SESSION_ID, BODY, {
+              source: "inter_session",
+              steerId: "delivery-2",
+              clientMessageId: "delivery-2",
+              sessionKey: SESSION_KEY,
+              inputProvenance: { kind: "inter_session", sourceSessionKey: incoming.fromSessionKey },
+              teamChat: steeredRecord,
+            }),
+          ).toBe(true);
+          // Queued, not read: the turn has not taken it in yet.
+          expect(teamChatTurnChain(SESSION_KEY)).toBeUndefined();
+        }
+        return completedStream("working");
+      },
+    });
+    agent.steeringMode = "all";
+    const handle = installActiveRunHandle(agent, SESSION_KEY);
+
+    await agent.prompt("Write a 2000 word essay about lighthouses.");
+
+    // The run started on hop 2 of the same chain; it read hop 41, so its next send is hop 42.
+    expect(teamChatTurnChain(SESSION_KEY, { id: "chain-x", hop: 2 })).toEqual({ id: "chain-x", hop: 41 });
+    clearActiveEmbeddedRun(SESSION_ID, handle, SESSION_KEY);
+    expect(teamChatTurnChain(SESSION_KEY)).toBeUndefined();
   });
 });

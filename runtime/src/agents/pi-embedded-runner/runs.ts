@@ -1,6 +1,7 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { diagnosticLogger as diag, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { endTeamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { signalEmbeddedRunSteerabilityChange } from "./run-steerability-signal.js";
 
@@ -701,6 +702,11 @@ export function updateActiveEmbeddedRunSnapshot(sessionId: string, snapshot: Act
 
 export function clearActiveEmbeddedRun(sessionId: string, handle: EmbeddedPiQueueHandle, sessionKey?: string) {
   if (ACTIVE_EMBEDDED_RUNS.get(sessionId) === handle) {
+    // The teammate messages steered into the run were its own to answer; the next run starts from its own message.
+    const runSessionKey = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey ?? sessionKey;
+    if (runSessionKey) {
+      endTeamChatTurnChain(runSessionKey);
+    }
     ACTIVE_EMBEDDED_RUNS.delete(sessionId);
     ACTIVE_EMBEDDED_RUN_INFO.delete(sessionId);
     ACTIVE_EMBEDDED_RUN_SNAPSHOTS.delete(sessionId);

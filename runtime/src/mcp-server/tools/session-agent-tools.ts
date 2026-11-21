@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { teamChatChainOfHarnessTurn } from "../../agents/acp-teammate-reply.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import {
   harnessSessionHasPolicy,
@@ -8,11 +7,14 @@ import {
 } from "../../agents/harness-permissions/index.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
+import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../../agents/tools/policy/teammate-tools.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { type AgentToolDoorOutcome, invokeAgentDoorTool } from "../../gateway/agent-tool-door-invoke.js";
 import { type AgentToolDoorRefusal, openAgentToolDoor } from "../../gateway/agent-tool-door.js";
+import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
+import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import { harnessSessionVaultTool } from "../harness-session/vault-tool.js";
 import type { McpSessionActor } from "../session-actor.js";
 import { type McpSessionToolDefinition, McpToolError, type McpToolErrorCode } from "../tool-definition.js";
@@ -41,6 +43,13 @@ import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
  * operator's devices are judged by the same origin. Between turns it is an
  * unstamped turn: outside. Its sandbox is read from its agent, never assumed.
  *
+ * THE LOOP LIMIT IS THE EXCHANGE'S. A send made in a turn a teammate's message
+ * started carries that message's chain one hop on (`sessions/team-chat-turn-chain.ts`),
+ * so a harness and an agent answering each other stop where two agents would.
+ * A send in any other turn, one the harness started on its own included,
+ * starts a chain. Nothing is sent for it at the end of a turn: it answers with
+ * `teammate`, or not at all.
+ *
  * THE VAULT is the harness's own (`oc_vault` in its harness form,
  * `harness-session/vault-tool.ts`): its policy decides whether it is served,
  * and the harness is the recipient, searching and using keys as files only.
@@ -58,12 +67,28 @@ const log = createSubsystemLogger("mcp");
 const STANDING_REFUSAL =
   "This session no longer stands as Player One started it: the session has ended, its starter changed, or its harness was switched off. Nothing was done.";
 
+const HALTED_REFUSAL =
+  "This session is halted: its manager's message, or the operator's, resumes it. Nothing was done.";
+
+/**
+ * One messaging tool: `teammate`, which sends as `teammate_send` does and starts work besides. `teammate_send` is
+ * served only to an agent whose policy holds it in teammate's place (`harnessTeammateTool`, which names the same one
+ * in a message's reply route). Two left a harness trying the one whose reach it did not have first (host.example.com, 21 Nov).
+ */
+function oneMessagingTool(tools: readonly AnyAgentTool[]): AnyAgentTool[] {
+  return tools.some((tool) => tool.name === TEAMMATE_TOOL_NAME)
+    ? tools.filter((tool) => tool.name !== TEAMMATE_SEND_TOOL_NAME)
+    : [...tools];
+}
+
 export type SessionAgentToolDeps = {
   loadConfig: () => PlayerOneConfig;
   openDoor: typeof openAgentToolDoor;
   invoke: (call: Parameters<typeof invokeAgentDoorTool>[0]) => Promise<AgentToolDoorOutcome>;
   sandboxed: (cfg: PlayerOneConfig, sessionKey: string) => boolean;
   chainOf: (sessionKey: string) => TeamChatCausalChain | undefined;
+  /** Whether a manager's halt stands on the session. */
+  halted: (sessionKey: string) => boolean;
   /** The harness's own Vault tool, served in place of the agent's (`harness-session/vault-tool.ts`). */
   vaultTool: (cfg: PlayerOneConfig, sessionKey: string) => AnyAgentTool | null;
   /** The agent's `agent_harness` row (`agent-harness/store.ts`); the store's own when left out. */
@@ -75,7 +100,8 @@ const DEFAULT_DEPS: SessionAgentToolDeps = {
   openDoor: openAgentToolDoor,
   invoke: invokeAgentDoorTool,
   sandboxed: (cfg, sessionKey) => resolveSandboxRuntimeStatus({ cfg, sessionKey }).sandboxed,
-  chainOf: teamChatChainOfHarnessTurn,
+  chainOf: (sessionKey) => teamChatTurnChain(sessionKey),
+  halted: isSessionHalted,
   vaultTool: harnessSessionVaultTool,
 };
 
@@ -154,7 +180,7 @@ export function buildSessionAgentTools(
   }
   // The policy decides whether the Vault is served; what is served is the harness's own form of it. A read-only
   // agent is served only reads (`harness-permissions/tools.ts`, review M4).
-  const tools = door.tools
+  const tools = oneMessagingTool(door.tools)
     .filter((tool) => harnessToolServed(tool.name, row))
     .flatMap((tool) =>
       tool.name === VAULT_TOOL_NAME
@@ -173,6 +199,10 @@ export function buildSessionAgentTools(
         inputSchema,
         async run(ctx, args) {
           ctx.actor.requireStanding(STANDING_REFUSAL);
+          // A halted session does nothing more on its work, a turn it started on its own included.
+          if (deps.halted(sessionKey)) {
+            throw new McpToolError("unavailable", HALTED_REFUSAL);
+          }
           const outcome = await deps.invoke({
             cfg,
             tool,

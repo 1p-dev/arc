@@ -19,6 +19,7 @@ import { GatewayDrainingError, markGatewayDraining, resetAllLanes } from "../pro
 import type { RuntimeEnv } from "../runtime.js";
 import { MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
 import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
+import { teamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { agentCommand } from "./agent.js";
 
@@ -28,13 +29,6 @@ const deliverSystemSessionInputMock = vi.hoisted(() =>
 vi.mock("../agents/session-input/system-delivery.js", () => ({
   deliverSystemSessionInput: deliverSystemSessionInputMock,
   deliverGatewaySessionInput: vi.fn(),
-}));
-// The answer to a teammate's message is a team-chat message from the harness
-// session (agents/team-chat/harness-reply.test.ts); here only that it is handed
-// the turn's final text.
-const deliverHarnessTeamChatReplyMock = vi.hoisted(() => vi.fn(async (_params: unknown) => ({ status: "delivered" })));
-vi.mock("../agents/team-chat/harness-reply.js", () => ({
-  deliverHarnessTeamChatReply: deliverHarnessTeamChatReplyMock,
 }));
 
 // Which chats are in the Trash, by key (`trash/store.ts`); none unless a test puts one there.
@@ -1087,18 +1081,22 @@ describe("agentCommand ACP runtime routing", () => {
   });
 
   describe("a teammate's message to a harness session", () => {
-    // Operator, 2026-11-13: main sent Claude Code two team-chat messages, they
-    // were answered in the harness's own chat, and nothing came back to main.
-    // A harness cannot call `teammate(send)`, so the run's reply is relayed.
-    const teamChat = (fromSessionKey: string) => ({
+    // Frank, 21 Nov: "there should be no auto reply ofc, agents decide who they
+    // reply to". On host.example.com the relay that sent a harness turn's whole reply
+    // back to its sender, and main's standing "reply hello", ping-ponged
+    // without end. A harness answers with `teammate` on its session MCP, as
+    // any agent does, and the message's chain counts that answer.
+    const teamChat = (fromSessionKey: string, chain?: { id: string; hop: number }) => ({
       record: {
         threadId: "thread-acp",
+        replyId: "reply-in-1",
         fromAgentId: "main",
         fromSessionKey,
         toAgentId: "codex",
         toSessionKey: "agent:codex:acp:test",
         deliveryMode: "wake" as const,
         direction: "incoming" as const,
+        ...(chain ? { chain } : {}),
       },
       runId: "acp-team-run",
       sessionKey: "agent:codex:acp:test",
@@ -1109,100 +1107,79 @@ describe("agentCommand ACP runtime routing", () => {
           call[0] as { sessionKey: string; input: { type: string; text: string; data?: { threadId?: string } } },
       );
 
-    it("gets the turn's final reply back in the sender's chat, as a team-chat message", async () => {
+    it("sends nothing back of a turn it woke: the harness answers with teammate, or not at all", async () => {
       await withAcpSessionEnv(async () => {
-        const runTurn = createRunTurnFromTextDeltas(["Rebased ", "and pushed."]);
+        const runTurn = createRunTurnFromTextDeltas(["Player One replied ", "with exactly hello."]);
         mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
         await agentCommand(
           {
-            message: "Rebase it",
+            message: "hello i'm here",
             sessionKey: "agent:codex:acp:test",
             runId: "acp-team-run",
-            teamChat: teamChat("agent:main:main"),
-            // An origin that is not the operator's and may still drive a harness (an app's), carried to the reply.
+            teamChat: teamChat("agent:main:main", { id: "chain-1", hop: 3 }),
             inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "api" },
           },
           runtime,
         );
         expect(deliveries()).toEqual([]);
-        expect(deliverHarnessTeamChatReplyMock).toHaveBeenCalledTimes(1);
-        expect(deliverHarnessTeamChatReplyMock.mock.calls[0]?.[0]).toMatchObject({
-          incoming: { threadId: "thread-acp", fromSessionKey: "agent:main:main" },
-          harnessSessionKey: "agent:codex:acp:test",
-          harnessAgentId: "codex",
-          runId: "acp-team-run",
-          text: "Rebased and pushed.",
-          origin: "api",
-        });
       });
     });
 
-    it("sends the sender nothing for a turn a newer message cancelled", async () => {
+    it("reads the reply route and rules an embedded agent reads, naming the teammate tool its MCP serves", async () => {
       await withAcpSessionEnv(async () => {
+        const sent: string[] = [];
+        const answer = createRunTurnFromTextDeltas(["OK"]);
         mockAcpManager({
-          runTurn: vi.fn(async (paramsUnknown: unknown) => {
-            const params = paramsUnknown as { onEvent?: (event: Record<string, unknown>) => Promise<void> | void };
-            await params.onEvent?.({ type: "text_delta", text: "Half an answ", stream: "output" });
-            await params.onEvent?.({ type: "done", stopReason: "cancelled" });
-          }),
+          runTurn: async (input: unknown) => {
+            sent.push((input as { text: string }).text);
+            await answer(input);
+          },
         });
         await agentCommand(
           {
-            message: "First",
+            message: "Can you rebase it?",
             sessionKey: "agent:codex:acp:test",
             runId: "acp-team-run",
             teamChat: teamChat("agent:main:main"),
           },
           runtime,
         );
-        expect(deliveries()).toEqual([]);
-        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
+        expect(sent[0]).toContain(
+          'Use teammate(action="send", sessionKey="agent:main:main", message="<reply>") to reply to me when I ask a question, request work, or you have important new information. To link your reply to this message, add replyTo=["reply-in-1"].',
+        );
+        expect(sent[0]).toContain("Otherwise stay silent.");
       });
     });
 
-    it("sends the sender nothing for a cancelled turn that failed as the harness stopped", async () => {
+    it("holds the message's chain for the session while its turn runs, and lets it go at the end", async () => {
       await withAcpSessionEnv(async () => {
+        const seen: Array<{ id: string; hop: number } | undefined> = [];
+        const answer = createRunTurnFromTextDeltas(["OK"]);
         mockAcpManager({
-          cancelled: true,
-          runTurn: async () => {
-            throw new AcpRuntimeError("ACP_TURN_FAILED", "harness died while being cancelled");
+          runTurn: async (input: unknown) => {
+            // What the harness's own `teammate` send reads now, through its session MCP.
+            seen.push(teamChatTurnChain("agent:codex:acp:test"));
+            await answer(input);
           },
         });
-        await expect(
-          agentCommand(
-            {
-              message: "First",
-              sessionKey: "agent:codex:acp:test",
-              runId: "acp-team-run",
-              teamChat: teamChat("agent:main:main"),
-            },
-            runtime,
-          ),
-        ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
-        expect(deliveries()).toEqual([]);
-        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
-      });
-    });
-
-    it("sends the sender nothing for a cancelled turn the harness never started", async () => {
-      await withAcpSessionEnv(async () => {
-        // Aborted before its prompt was spawned: no events at all, so no done event either.
-        mockAcpManager({ cancelled: true, runTurn: async () => {} });
         await agentCommand(
           {
-            message: "First",
+            message: "ping",
             sessionKey: "agent:codex:acp:test",
             runId: "acp-team-run",
-            teamChat: teamChat("agent:main:main"),
+            teamChat: teamChat("agent:main:main", { id: "chain-1", hop: 7 }),
           },
           runtime,
         );
-        expect(deliveries()).toEqual([]);
-        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
+        // The operator's own typing answers no chain: its sends start one.
+        await agentCommand({ message: "typed", sessionKey: "agent:codex:acp:test" }, runtime);
+
+        expect(seen).toEqual([{ id: "chain-1", hop: 7 }, undefined]);
+        expect(teamChatTurnChain("agent:codex:acp:test")).toBeUndefined();
       });
     });
 
-    it("tells the sender when the harness turn failed", async () => {
+    it("lets the chain go when the turn fails", async () => {
       await withAcpSessionEnv(async () => {
         mockAcpManager({
           runTurn: async () => {
@@ -1215,16 +1192,13 @@ describe("agentCommand ACP runtime routing", () => {
               message: "Go",
               sessionKey: "agent:codex:acp:test",
               runId: "acp-team-run",
-              teamChat: teamChat("agent:main:main"),
+              teamChat: teamChat("agent:main:main", { id: "chain-1", hop: 4 }),
             },
             runtime,
           ),
         ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
-        expect(deliveries()).toHaveLength(1);
-        expect(deliveries()[0]).toMatchObject({
-          sessionKey: "agent:main:main",
-          input: { text: expect.stringContaining("run failed: harness crashed") },
-        });
+        expect(teamChatTurnChain("agent:codex:acp:test")).toBeUndefined();
+        expect(deliveries()).toEqual([]);
       });
     });
 
@@ -1273,23 +1247,7 @@ describe("agentCommand ACP runtime routing", () => {
       });
     });
 
-    it("sends nothing for the operator's own typing, or for a message the session sent itself", async () => {
-      await withAcpSessionEnv(async () => {
-        const runTurn = createRunTurnFromTextDeltas(["OK"]);
-        mockAcpManager({ runTurn: (input: unknown) => runTurn(input) });
-        await agentCommand({ message: "typed", sessionKey: "agent:codex:acp:test" }, runtime);
-        await agentCommand(
-          {
-            message: "echo",
-            sessionKey: "agent:codex:acp:test",
-            runId: "acp-team-run-2",
-            teamChat: teamChat("agent:codex:acp:test"),
-          },
-          runtime,
-        );
-        expect(deliveries()).toEqual([]);
-        expect(deliverHarnessTeamChatReplyMock).not.toHaveBeenCalled();
-      });
+  });
     });
   });
 
