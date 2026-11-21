@@ -32,7 +32,7 @@ export async function readHarnessSessionStart(params: {
   if (resolved.kind === "refused") {
     throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", resolved.error);
   }
-  const { home } = resolved.target;
+  const { home, machine } = resolved.target;
   const [handOver, mcp] = await Promise.all([
     buildHarnessHandOver({ agentId, sessionKey: params.sessionKey }),
     harnessAgentSessionMcpServers({ cfg: params.cfg, sessionKey: params.sessionKey }),
@@ -43,6 +43,16 @@ export async function readHarnessSessionStart(params: {
     mcp.notices.length > 0
       ? `${handOver.systemPrompt}\n\n## MCP servers you were not given\n\n${mcp.notices.map((notice) => `- ${notice}`).join("\n")}`
       : handOver.systemPrompt;
+  if (machine) {
+    // On a paired computer the client finds the agent's folder there: no folder of this installation goes with it.
+    return {
+      additionalDirectories: [],
+      readOnly: resolved.target.row.readOnly,
+      computer: { name: machine.name, nodeId: machine.nodeId, reach: resolved.target.row.reach },
+      ...(mcp.servers.length > 0 ? { mcpServers: mcp.servers } : {}),
+      handOver: { text, hash: handOverHash(text) },
+    };
+  }
   return {
     ...(params.cwd ? {} : { cwd: handOver.cwd }),
     // Its home is open to it from any other folder: one inside it, or one a chat started in before it had a home.

@@ -119,17 +119,19 @@ export function harnessManagerIdentityBrief(managerName: string): string {
 }
 
 /**
- * That a harness's turn is its whole run. Roll 55 on mai: Claude Code put a
- * wait in the background, ended its turn to be told when it finished, and was
- * never woken. acpx ends the harness's process right after each turn, so
- * nothing can wake it. A harness in an arc reads this in `arc-harness` instead.
+ * That nothing wakes a harness when a background command finishes. Roll 55 on
+ * mai: Claude Code put a wait in the background, ended its turn to be told when
+ * it finished, and was never woken. Arc's client keeps the session open between
+ * turns (acpx ended the process after each), so the command survives, but only
+ * Arc's notices start a turn. A harness in an arc reads this in `arc-harness`
+ * instead.
  */
 export const HARNESS_TURN_ENDS_BRIEF =
-  "Your process ends with each turn, and any command you left running in the background ends with it, so its result never reaches you: " +
-  "wait for a long command inside the turn, by reading its output until it finishes. " +
-  "After a turn ends, only Arc's own notices reach you, such as a lock you wait for.";
+  "Your session stays open between turns, and so does a command you started in the background, but nothing tells you when it finishes: " +
+  "wait for a long command inside the turn, by reading its output until it finishes, or check on it at your next turn. " +
+  "A stop ends what your session runs. After a turn ends, only Arc's own notices reach you, such as a lock you wait for.";
 
-/** Who its manager is, and that a turn is its whole run: what a harness outside an arc is told. */
+/** Who its manager is, and that nothing wakes it after its turn: what a harness outside an arc is told. */
 export function harnessManagerBrief(managerName: string): string {
   return `${harnessManagerIdentityBrief(managerName)} ${HARNESS_TURN_ENDS_BRIEF}`;
 }
@@ -201,7 +203,7 @@ export function withKeyFileNotice(text: string, notice: string | undefined): str
  * is connected, since `arc-harness` speaks of the tools the connection
  * brings) is told who its
  * manager is and where to read the rest, in place of the lines the skill now
- * holds: how to report and that a turn is its whole run.
+ * holds: how to report and that nothing wakes it after its turn.
  */
 export function withHarnessFirstPromptBrief(
   task: string,

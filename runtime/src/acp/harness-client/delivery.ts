@@ -8,6 +8,11 @@
  * them once per process (Codex, Kimi Code, OpenCode, Pi), the session gets an adapter process of its own and they go
  * into that process's environment, the hand-over through the config variable its adapter reads (Codex's
  * `CODEX_CONFIG`). A harness whose definition gives no per-session way for the environment always has its own process.
+ *
+ * On a paired computer (`reach` set) the agent's reach reaches the harness too, as its definition says (decisions 16
+ * and 17: on this instance reach does not apply, since its container has no sandbox), and Claude Code reads only the
+ * project's settings there: a person's own `~/.claude/settings.json` `env` outranks the session's environment, and
+ * sent its requests elsewhere (2026-11-18, `engram/inbox/2026-11-18-harness-on-a-paired-computer.md`).
  */
 
 import type { HarnessDefinition, HarnessSettingDelivery } from "../../canon/harnesses/index.js";
@@ -31,6 +36,8 @@ export type HarnessSessionFacts = {
   env: Readonly<Record<string, string>>;
   /** Arc's own MCP and the servers the agent selected. A remote one goes only to a harness that takes HTTP servers. */
   mcpServers: readonly AcpRuntimeMcpServer[];
+  /** The agent's reach, for a session on a paired computer; absent on this instance, where reach does not apply. */
+  reach?: "folder" | "computer";
 };
 
 /** What the adapter advertised in `initialize` that the delivery depends on. */
@@ -43,11 +50,29 @@ export type HarnessSessionDelivery = {
   params: Record<string, unknown>;
   /** The mode the session is put in once it opens, for a harness whose read-only is a mode. */
   readOnlyMode?: string;
+  /** The mode its reach puts it in on a paired computer (Claude Code's `bypassPermissions` for `computer`). */
+  reachMode?: string;
 };
 
 export type HarnessSessionDeliveryResult =
   | { ok: true; delivery: HarnessSessionDelivery }
   | { ok: false; error: string };
+
+/** Where claude-agent-acp reads the Claude Code options of one session in `_meta`. */
+const CLAUDE_CODE_OPTIONS = "claudeCode.options";
+
+/** Whether the harness's adapter is claude-agent-acp, which takes Claude Code options per session. */
+function takesClaudeCodeOptions(definition: HarnessDefinition): boolean {
+  return definition.acp.sessionEnv?.field === `${CLAUDE_CODE_OPTIONS}.env`;
+}
+
+/** Whether an MCP server reaches this harness: stdio always, HTTP or SSE where it takes them, ACP where it serves one. */
+function takesMcpServer(definition: HarnessDefinition, server: AcpRuntimeMcpServer): boolean {
+  if (!("type" in server)) {
+    return true;
+  }
+  return server.type === "acp" ? definition.mcp.overAcp : definition.mcp.transports.includes(server.type);
+}
 
 /** Whether a session of this harness needs an adapter process of its own. */
 export function harnessNeedsOwnProcess(definition: HarnessDefinition): boolean {
@@ -100,6 +125,25 @@ function deliverSystemPrompt(params: {
   return undefined;
 }
 
+/** A reach's setting for the session, or its mode; undefined when the harness has no such setting. */
+function deliverSetting(
+  via: HarnessSettingDelivery | undefined,
+  out: { meta: Record<string, unknown> },
+): { mode?: string; delivered: boolean } {
+  if (via?.via === "acp-mode") {
+    return { mode: via.mode, delivered: true };
+  }
+  if (via?.via === "acp-meta" && via.value !== undefined) {
+    setPath(out.meta, via.field, via.value);
+    return { delivered: true };
+  }
+  if (via?.via === "claude-settings") {
+    setPath(out.meta, `${CLAUDE_CODE_OPTIONS}.settings.${via.path}`, via.value);
+    return { delivered: true };
+  }
+  return { delivered: false };
+}
+
 function deliverReadOnly(
   definition: HarnessDefinition,
   out: { meta: Record<string, unknown> },
@@ -127,9 +171,7 @@ export function deliverHarnessSession(params: {
   const out = {
     params: {
       cwd: facts.cwd,
-      mcpServers: facts.mcpServers.filter(
-        (server) => !("type" in server) || definition.mcp.transports.includes(server.type),
-      ),
+      mcpServers: facts.mcpServers.filter((server) => takesMcpServer(definition, server)),
     } as Record<string, unknown>,
     meta: {} as Record<string, unknown>,
     processEnv: {} as Record<string, string>,
@@ -157,11 +199,28 @@ export function deliverHarnessSession(params: {
     }
     readOnlyMode = readOnly.mode;
   }
+  let reachMode: string | undefined;
+  if (facts.reach) {
+    // The machine check let only a reach the harness can be given through (`machine-target.ts`).
+    const reach = deliverSetting(definition.reach[facts.reach], out);
+    reachMode = reach.mode;
+    if (facts.reach === "folder") {
+      deliverSetting(definition.reach.network, out);
+    }
+    if (takesClaudeCodeOptions(definition)) {
+      setPath(out.meta, `${CLAUDE_CODE_OPTIONS}.settingSources`, ["project"]);
+    }
+  }
   if (Object.keys(out.meta).length > 0) {
     out.params._meta = out.meta;
   }
   return {
     ok: true,
-    delivery: { processEnv: out.processEnv, params: out.params, ...(readOnlyMode ? { readOnlyMode } : {}) },
+    delivery: {
+      processEnv: out.processEnv,
+      params: out.params,
+      ...(readOnlyMode ? { readOnlyMode } : {}),
+      ...(reachMode ? { reachMode } : {}),
+    },
   };
 }

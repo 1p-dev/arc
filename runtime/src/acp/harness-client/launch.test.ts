@@ -72,6 +72,21 @@ describe("harnessAdapterLaunch", () => {
     }
   });
 
+  it("takes nothing of this installation's environment to a paired computer, only the session's own", () => {
+    const launch = harnessAdapterLaunch({
+      definition: CODEX_HARNESS,
+      cwd: "/home/sam/.player-one/agents/robin",
+      sessionEnv: { P1_SEAT_KEY: SECRET },
+      sourceEnv: { PATH: "/usr/local/sbin:/usr/bin", HOME: "/home/node", PLAYER_ONE_STATE_DIR: "/data/state" },
+      onComputer: true,
+    });
+    expect(launch.env.PATH).toBeUndefined();
+    expect(launch.env.HOME).toBeUndefined();
+    expect(launch.env.PLAYER_ONE_STATE_DIR).toBeUndefined();
+    expect(launch.env).toMatchObject({ P1_SEAT_KEY: SECRET, PLAYER_ONE_SHELL: "acp" });
+    expect([launch.command, ...launch.args].join(" ")).not.toContain(SECRET);
+  });
+
   it("adds the definition's compatibility flags", () => {
     expect(harnessAdapterLaunch({ definition: GEMINI_HARNESS, cwd: "/w", sourceEnv: {} }).env).toMatchObject({
       GEMINI_CLI_TRUST_WORKSPACE: "true",

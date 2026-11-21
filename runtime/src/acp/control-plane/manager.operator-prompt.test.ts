@@ -343,23 +343,6 @@ describe("ACP harness sessions and the host rules", () => {
     expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("first"), [acmePackage]), "second"]);
   });
 
-  it("carries it on the fresh-handle retry of an early acpx exit", async () => {
-    const runtime = useRuntime();
-    runtime.scripts.push(async function* () {
-      yield { type: "error" as const, message: "acpx exited with code 1" };
-    });
-    const manager = new AcpSessionManager();
-    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });
-
-    await turn(manager, "first");
-
-    expect(runtime.sent).toEqual([
-      prependHostRules(firstPromptLead("first"), [acmePackage]),
-      prependHostRules(firstPromptLead("first"), [acmePackage]),
-    ]);
-    expect(pending()).toBe(false);
-  });
-
   it("still delivers it when the gateway restarts between the spawn and the first turn", async () => {
     const runtime = useRuntime();
     await new AcpSessionManager().initializeSession({ cfg, sessionKey: KEY, agent: "codex", mode: "persistent" });

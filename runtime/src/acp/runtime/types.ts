@@ -37,7 +37,12 @@ export type AcpRuntimeHandle = {
  */
 export type AcpRuntimeMcpServer =
   | { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
-  | { type: "http"; name: string; url: string; headers: Array<{ name: string; value: string }> };
+  | { type: "http"; name: string; url: string; headers: Array<{ name: string; value: string }> }
+  /** One the client serves inside the ACP connection itself (MCP-over-ACP): Arc's own, on a paired computer. */
+  | { type: "acp"; name: string; serverId: string };
+
+/** The computer paired through Sidekick a harness agent's session runs on, and the agent's reach there. */
+export type AcpRuntimeComputer = { name: string; nodeId: string; reach: "folder" | "computer" };
 
 export type AcpRuntimeEnsureInput = {
   sessionKey: string;
@@ -57,6 +62,11 @@ export type AcpRuntimeEnsureInput = {
   readOnly?: boolean;
   /** The MCP servers the session's agent selected, beside Arc's own, which the backend adds itself. */
   mcpServers?: AcpRuntimeMcpServer[];
+  /**
+   * A harness agent's paired computer: its session runs there, in the agent's own folder on it, and takes no `cwd`
+   * of this installation. Absent: this installation.
+   */
+  computer?: AcpRuntimeComputer;
 };
 
 export type AcpRuntimeTurnAttachment = {

@@ -62,7 +62,14 @@ const configOptions = (model) => [
 
 function openSession(sessionId, params) {
   const env = params?._meta?.claudeCode?.options?.env ?? {};
-  sessions.set(sessionId, { env, cwd: params.cwd, model: "default", cancel: undefined, children: [] });
+  sessions.set(sessionId, {
+    env,
+    cwd: params.cwd,
+    mcpServers: params.mcpServers ?? [],
+    model: "default",
+    cancel: undefined,
+    children: [],
+  });
 }
 
 async function prompt(id, params) {
@@ -92,6 +99,28 @@ async function prompt(id, params) {
     update(params.sessionId, {
       sessionUpdate: "agent_message_chunk",
       content: { type: "text", text: `picked ${JSON.stringify(answer)}` },
+    });
+    send({ id, result: { stopReason: "end_turn" } });
+    return;
+  }
+  if (text.includes("#mcp")) {
+    // As claude-agent-acp does for a server of type acp: an MCP request relayed to the client (MCP 2026-07-28).
+    const served = session.mcpServers.find((server) => server.type === "acp");
+    const serverId = text.includes("#mcp-forged") ? "player-one:forged" : served?.serverId;
+    const answer = await askClient("mcp/message", {
+      serverId,
+      requestId: "m1",
+      method: "tools/list",
+      params: {
+        _meta: {
+          "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+          "io.modelcontextprotocol/clientCapabilities": {},
+        },
+      },
+    });
+    update(params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `mcp ${JSON.stringify(answer)}` },
     });
     send({ id, result: { stopReason: "end_turn" } });
     return;

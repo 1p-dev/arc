@@ -31,6 +31,7 @@ import type {
 } from "../runtime/types.js";
 import { classifyAgentCommand, describeAdapterFetchFailure } from "./adapter-source.js";
 import { arcMcpServersFor } from "./arc-mcp.js";
+import type { HarnessComputerDeps } from "./computer-session.js";
 import { deliverHarnessSession } from "./delivery.js";
 import { decodeHarnessHandle, encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { prepareHarnessOwnLogin } from "./launch.js";
@@ -62,6 +63,8 @@ export type ArcHarnessRuntimeDeps = {
   sharedProcessCwd?: () => string;
   cancelGraceMs?: number;
   idleMs?: number;
+  /** How a paired computer is reached (the gateway's node registry); none reaches no computer. */
+  computer?: HarnessComputerDeps;
 };
 
 function initError(message: string): AcpRuntimeError {
@@ -99,6 +102,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
         }),
       prepareOwnLogin: deps.prepareOwnLogin ?? ((definition) => prepareHarnessOwnLogin(definition)),
       sharedProcessCwd: deps.sharedProcessCwd ?? (() => resolvePlayerOneStateDir()),
+      ...(deps.computer ? { computer: deps.computer } : {}),
     };
   }
 
@@ -108,8 +112,9 @@ export class ArcHarnessRuntime implements AcpRuntime {
       throw initError("ACP session key is required.");
     }
     const definition = this.definitionOrThrow(input.agent);
-    const cwd = input.cwd?.trim();
-    if (!cwd) {
+    // On a paired computer the folder is the agent's own there, found when the session opens.
+    const cwd = input.computer ? "" : input.cwd?.trim();
+    if (!input.computer && !cwd) {
       // Never main's workspace: acpx fell back to it, and Codex read main's own AGENTS.md as its instructions (mai).
       throw initError(
         `${definition.displayName} needs a working folder for this session and none was given. Start it as a harness agent, in its home, or name a folder.`,
@@ -119,11 +124,12 @@ export class ArcHarnessRuntime implements AcpRuntime {
       sessionKey,
       definition,
       mode: input.mode,
-      cwd,
-      additionalDirectories: input.additionalDirectories ?? [],
+      cwd: cwd ?? "",
+      additionalDirectories: input.computer ? [] : (input.additionalDirectories ?? []),
       ...(input.systemPrompt ? { systemPrompt: input.systemPrompt } : {}),
       readOnly: input.readOnly === true,
       mcpServers: input.mcpServers ?? [],
+      ...(input.computer ? { computer: input.computer } : {}),
     };
     // A session its harness cannot be given (read-only where it has none) is refused now, not at its first turn.
     const deliverable = deliverHarnessSession({
@@ -171,6 +177,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
       if (image && attachment.mediaType.startsWith("image/")) {
         prompt.push({ type: "image", mimeType: attachment.mediaType, data: attachment.data });
       }
+    }
+    // A harness on a computer whose process took its environment at its start is told its key files in words.
+    const keyFiles = session.takeKeyFileNotice();
+    if (keyFiles) {
+      prompt.unshift({ type: "text", text: keyFiles });
     }
     session.markPrompted();
     yield* runHarnessTurn({
@@ -323,6 +334,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       current.cwd === plan.cwd &&
       current.mode === plan.mode &&
       current.readOnly === plan.readOnly &&
+      JSON.stringify(current.computer ?? null) === JSON.stringify(plan.computer ?? null) &&
       (resumeSessionId === undefined || resumeSessionId === session.acpSessionId)
     );
   }
@@ -333,18 +345,20 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const ids = session.acpSessionId
       ? { backendSessionId: session.acpSessionId, agentSessionId: session.acpSessionId }
       : {};
+    const cwd = session.workingFolder;
     const state: HarnessHandleState = {
       name: plan.sessionKey,
       agent: plan.definition.id,
-      cwd: plan.cwd,
+      cwd,
       mode: plan.mode,
       ...ids,
+      ...(plan.computer ? { computer: plan.computer } : {}),
     };
     return {
       sessionKey: plan.sessionKey,
       backend: ARC_ACP_BACKEND_ID,
       runtimeSessionName: encodeHarnessHandle(state),
-      cwd: plan.cwd,
+      ...(cwd ? { cwd } : {}),
       ...ids,
     };
   }
@@ -371,6 +385,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
         additionalDirectories: [],
         readOnly: false,
         mcpServers: [],
+        ...(state.computer ? { computer: state.computer } : {}),
       },
       deps: this.sessionDeps,
       ...(state.backendSessionId ? { resumeSessionId: state.backendSessionId } : {}),

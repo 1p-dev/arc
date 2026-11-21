@@ -1,0 +1,69 @@
+/**
+ * Whether a harness agent's session can run on the computer paired through Sidekick that its row names (plan
+ * `harness-agents`, decisions 10, 16 and 17), and with which reach. Pure: the computer's facts are read by the caller.
+ *
+ * The agent's own reach is the operator's yes: only the operator sets `computer` (lane C), and it runs the harness
+ * without its sandbox there. `folder` needs a sandbox the harness has on that computer (Claude Code's own, on Linux
+ * and macOS); a harness with none, or a computer that has none, refuses it with a sentence instead of running it
+ * unsandboxed. Windows is refused for now: every adapter starts through `npx`, which Windows starts through
+ * `cmd.exe`, and a Sidekick stream never runs a command through a shell (lane E's review, item 13).
+ */
+
+import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+
+/** The computer a harness agent runs on, as its start resolved it (lane C's `HarnessAgentMachine`), and its reach. */
+export type HarnessComputerPlan = { name: string; nodeId: string; reach: "folder" | "computer" };
+
+/** What the gateway knows about the computer now. */
+export type HarnessComputerFacts = { connected: boolean; platform?: string; displayName?: string };
+
+export type HarnessComputerVerdict = { ok: true; reach: "folder" | "computer" } | { ok: false; error: string };
+
+type Platform = "linux" | "macos" | "windows" | "unknown";
+
+function platformOf(value: string | undefined): Platform {
+  const text = (value ?? "").trim().toLowerCase();
+  if (/^(win32|windows)/u.test(text)) {
+    return "windows";
+  }
+  if (/^(darwin|mac)/u.test(text)) {
+    return "macos";
+  }
+  return text.startsWith("linux") ? "linux" : "unknown";
+}
+
+/** Where a harness's own sandbox runs: Claude Code's on Linux (bubblewrap) and macOS (Seatbelt). */
+const SANDBOXED_PLATFORMS: ReadonlySet<Platform> = new Set(["linux", "macos"]);
+
+export function checkHarnessComputer(params: {
+  definition: HarnessDefinition;
+  computer: HarnessComputerPlan;
+  facts: HarnessComputerFacts;
+  agentId: string;
+}): HarnessComputerVerdict {
+  const { definition, computer, facts, agentId } = params;
+  const name = facts.displayName?.trim() || computer.name;
+  if (!facts.connected) {
+    return {
+      ok: false,
+      error: `${name} is not connected now, so ${definition.displayName} cannot start there. Open Sidekick on it, then send again.`,
+    };
+  }
+  const platform = platformOf(facts.platform);
+  if (platform === "windows") {
+    return {
+      ok: false,
+      error: `${definition.displayName} cannot start on ${name} yet: on Windows its adapter starts through cmd.exe, which Sidekick never runs a harness through. Choose a Linux or macOS computer, or this installation, for ${agentId}.`,
+    };
+  }
+  if (computer.reach === "computer") {
+    return { ok: true, reach: "computer" };
+  }
+  if (definition.reach.folder && SANDBOXED_PLATFORMS.has(platform)) {
+    return { ok: true, reach: "folder" };
+  }
+  return {
+    ok: false,
+    error: `${agentId} has folder reach, and ${definition.displayName} has no sandbox on ${name} that could hold it to its folder, so it was not started there. The operator can give ${agentId} computer reach on its page, which runs it without a sandbox on that computer.`,
+  };
+}

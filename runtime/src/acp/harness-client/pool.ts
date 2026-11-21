@@ -35,16 +35,21 @@ export class HarnessConnectionPool {
     },
   ) {}
 
-  /** A connection for one session: the live shared one for `poolKey`, opened when there is none, or one of its own. */
+  /**
+   * A connection for one session: the live shared one for `poolKey`, opened when there is none, or one of its own.
+   * `transport` is the session's machine's (a paired computer's); none means this instance's.
+   */
   async connect(params: {
     definition: HarnessDefinition;
     poolKey?: string;
     launch: AcpLaunch;
+    transport?: AcpTransport;
   }): Promise<HarnessConnection> {
     const open = this.deps.open ?? HarnessConnection.open.bind(HarnessConnection);
+    const transport = params.transport ?? this.deps.transport;
     if (!params.poolKey) {
       const connection = await open({
-        transport: this.deps.transport,
+        transport,
         launch: params.launch,
         label: params.definition.id,
       });
@@ -64,7 +69,7 @@ export class HarnessConnectionPool {
       }
     }
     const entry: Entry = {
-      connection: open({ transport: this.deps.transport, launch: params.launch, label: params.definition.id }),
+      connection: open({ transport, launch: params.launch, label: params.definition.id }),
       sessions: 1,
     };
     this.shared.set(params.poolKey, entry);

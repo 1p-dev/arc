@@ -13,7 +13,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError, withAcpRuntimeErrorBoundary } from "../runtime/errors.js";
 import type { AcpRuntime, AcpRuntimeCapabilities, AcpRuntimeHandle } from "../runtime/types.js";
 import type { SessionAcpMeta } from "./manager.types.js";
-import { createUnsupportedControlError, isRecoverableAcpxExitMessage } from "./manager.utils.js";
+import { createUnsupportedControlError } from "./manager.utils.js";
 import type { CachedRuntimeState } from "./runtime-cache.js";
 import {
   buildRuntimeConfigOptionPairs,
@@ -283,121 +283,94 @@ export async function applyManagerRuntimeControls(params: {
     (capabilities.configOptionKeys ?? []).map((entry) => normalizeText(entry)).filter(Boolean) as string[],
   );
 
-  try {
-    await withAcpRuntimeErrorBoundary({
-      run: async () => {
-        if (runtimeMode) {
-          if (!capabilities.controls.includes("session/set_mode") || !params.runtime.setMode) {
-            throw createUnsupportedControlError({
-              backend,
-              control: "session/set_mode",
-            });
+  await withAcpRuntimeErrorBoundary({
+    run: async () => {
+      if (runtimeMode) {
+        if (!capabilities.controls.includes("session/set_mode") || !params.runtime.setMode) {
+          throw createUnsupportedControlError({
+            backend,
+            control: "session/set_mode",
+          });
+        }
+        try {
+          await params.runtime.setMode({
+            handle: params.handle,
+            mode: runtimeMode,
+          });
+        } catch (err) {
+          if (!defaultedMode || !isRefusedControl(err)) {
+            throw err;
+          }
+          log.warn("harness refused the platform's default mode; keeping its own", {
+            backend,
+            mode: runtimeMode,
+            error: err.message,
+          });
+        }
+      }
+
+      if (configOptions.length > 0) {
+        if (!capabilities.controls.includes("session/set_config_option") || !params.runtime.setConfigOption) {
+          throw createUnsupportedControlError({
+            backend,
+            control: "session/set_config_option",
+          });
+        }
+        for (const [key, value] of configOptions) {
+          if (advertisedKeys.size > 0 && !advertisedKeys.has(key)) {
+            if (key === "model") {
+              // Best-effort: the harness exposes no model control — keep its default
+              // rather than failing the turn.
+              log.info("harness exposes no model control; keeping its default", { backend });
+              currentModel = reportedBefore;
+              continue;
+            }
+            throw new AcpRuntimeError(
+              "ACP_BACKEND_UNSUPPORTED_CONTROL",
+              `ACP backend "${backend}" does not accept config key "${key}".`,
+            );
           }
           try {
-            await params.runtime.setMode({
+            await params.runtime.setConfigOption({
               handle: params.handle,
-              mode: runtimeMode,
+              key,
+              value,
             });
+            if (key === "model") {
+              modelApplied = true;
+            }
           } catch (err) {
-            if (!defaultedMode || !isRefusedControl(err)) {
-              throw err;
+            if (key === "model") {
+              currentModel = reportedBefore;
+              // The last net: the id was advertised (or no list was stated) and
+              // the harness still refused it. That must NOT fail the turn, so
+              // the harness keeps its default, and the log says so.
+              log.warn("harness rejected routed model; keeping its default", {
+                backend,
+                value,
+                error: err instanceof Error ? err.message : String(err),
+              });
+              continue;
             }
-            log.warn("harness refused the platform's default mode; keeping its own", {
-              backend,
-              mode: runtimeMode,
-              error: err.message,
-            });
-          }
-        }
-
-        if (configOptions.length > 0) {
-          if (!capabilities.controls.includes("session/set_config_option") || !params.runtime.setConfigOption) {
-            throw createUnsupportedControlError({
-              backend,
-              control: "session/set_config_option",
-            });
-          }
-          for (const [key, value] of configOptions) {
-            if (advertisedKeys.size > 0 && !advertisedKeys.has(key)) {
-              if (key === "model") {
-                // Best-effort: the harness exposes no model control — keep its default
-                // rather than failing the turn.
-                log.info("harness exposes no model control; keeping its default", { backend });
-                currentModel = reportedBefore;
-                continue;
-              }
-              throw new AcpRuntimeError(
-                "ACP_BACKEND_UNSUPPORTED_CONTROL",
-                `ACP backend "${backend}" does not accept config key "${key}".`,
-              );
-            }
-            try {
-              await params.runtime.setConfigOption({
-                handle: params.handle,
+            if (defaultedConfigKeys.has(key) && isRefusedControl(err)) {
+              // Not sent again while the controls stay the same: the
+              // signature below is stored as for an accepted one.
+              log.warn("harness refused the default for a config option; keeping its own", {
+                backend,
                 key,
                 value,
+                error: err.message,
               });
-              if (key === "model") {
-                modelApplied = true;
-              }
-            } catch (err) {
-              if (key === "model") {
-                currentModel = reportedBefore;
-                // The last net: the id was advertised (or no list was stated) and
-                // the harness still refused it. That must NOT fail the turn, so
-                // the harness keeps its default, and the log says so.
-                log.warn("harness rejected routed model; keeping its default", {
-                  backend,
-                  value,
-                  error: err instanceof Error ? err.message : String(err),
-                });
-                continue;
-              }
-              if (defaultedConfigKeys.has(key) && isRefusedControl(err)) {
-                // Not sent again while the controls stay the same: the
-                // signature below is stored as for an accepted one.
-                log.warn("harness refused the default for a config option; keeping its own", {
-                  backend,
-                  key,
-                  value,
-                  error: err.message,
-                });
-                continue;
-              }
-              throw err;
+              continue;
             }
+            throw err;
           }
         }
-      },
-      fallbackCode: "ACP_TURN_FAILED",
-      fallbackMessage: "Could not apply ACP runtime options before turn execution.",
-    });
-  } catch (error) {
-    // Dead-owner tolerance: with runtime isolation the detached acpx queue
-    // owner rarely survives between invocations (its transport-session cgroup
-    // is torn down), so pre-prompt control verbs can fail with a bare acpx
-    // exit even though the upcoming `prompt` will revive the session and
-    // re-apply recorded options itself. Failing the whole turn here turned a
-    // recoverable state into "acpx exited with code 1". Skip the controls for
-    // this turn (signature stays unset, so they are retried next turn) and
-    // let the prompt run. Deterministic failures (unsupported control/key,
-    // and a harness refusing a control the operator set, which the runtime
-    // types as ACP_BACKEND_UNSUPPORTED_CONTROL) still abort the turn.
-    const message = error instanceof Error ? error.message : String(error);
-    if (
-      error instanceof AcpRuntimeError &&
-      error.code !== "ACP_BACKEND_UNSUPPORTED_CONTROL" &&
-      isRecoverableAcpxExitMessage(message)
-    ) {
-      log.warn("skipping runtime controls for this turn after a recoverable acpx failure", {
-        backend,
-        sessionKey: params.sessionKey,
-        error: message,
-      });
-      return modelNotice ? { modelNotice } : {};
-    }
-    throw error;
-  }
+      }
+    },
+    fallbackCode: "ACP_TURN_FAILED",
+    fallbackMessage: "Could not apply ACP runtime options before turn execution.",
+  });
 
   if (cached) {
     cached.appliedControlSignature = signature;

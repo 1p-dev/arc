@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { CLAUDE_HARNESS, CODEX_HARNESS, KIMI_HARNESS, PI_HARNESS } from "../../canon/harnesses/index.js";
+import {
+  CLAUDE_HARNESS,
+  CODEX_HARNESS,
+  KIMI_HARNESS,
+  OPENCODE_HARNESS,
+  PI_HARNESS,
+} from "../../canon/harnesses/index.js";
 import { deliverHarnessSession, type HarnessSessionFacts, harnessNeedsOwnProcess } from "./delivery.js";
 
 const KEY = "eh-endpoint-key-value-do-not-leak"; // secret-scan-ok: a fixture, no real key
@@ -100,5 +106,45 @@ describe("deliverHarnessSession", () => {
     };
     const result = deliverHarnessSession({ definition: shared, facts: FACTS, support: SUPPORT });
     expect(result.ok).toBe(false);
+  });
+
+  describe("on a paired computer", () => {
+    const ARC_OVER_ACP = { type: "acp" as const, name: "player-one", serverId: "player-one:1" };
+
+    it("holds Claude Code to its folder by its own sandbox, and reads only the project's settings there", () => {
+      const delivery = deliver(CLAUDE_HARNESS, { ...FACTS, reach: "folder" });
+      expect(delivery.params).toMatchObject({
+        _meta: {
+          claudeCode: {
+            options: { settings: { sandbox: { enabled: true } }, settingSources: ["project"], env: FACTS.env },
+          },
+        },
+      });
+      expect(delivery.reachMode).toBeUndefined();
+    });
+
+    it("runs Claude Code asking for nothing with computer reach, which only the operator gives", () => {
+      const delivery = deliver(CLAUDE_HARNESS, { ...FACTS, reach: "computer" });
+      expect(delivery.reachMode).toBe("bypassPermissions");
+      expect(JSON.stringify(delivery.params)).not.toContain("sandbox");
+    });
+
+    it("keeps read-only's mode over a reach's for a harness whose read-only is a mode", () => {
+      const delivery = deliver(OPENCODE_HARNESS, {
+        ...FACTS,
+        readOnly: true,
+        reach: "computer",
+        systemPrompt: undefined,
+      });
+      expect(delivery.readOnlyMode).toBe("plan");
+      expect(delivery.reachMode).toBe("build");
+    });
+
+    it("gives Arc's MCP over ACP only to a harness that takes it, and never sends the settings rule on this instance", () => {
+      const facts = { ...FACTS, mcpServers: [ARC_OVER_ACP] };
+      expect(deliver(CLAUDE_HARNESS, { ...facts, reach: "folder" }).params.mcpServers).toEqual([ARC_OVER_ACP]);
+      expect(deliver(CODEX_HARNESS, { ...facts, reach: "computer" }).params.mcpServers).toEqual([]);
+      expect(JSON.stringify(deliver(CLAUDE_HARNESS).params)).not.toContain("settingSources");
+    });
   });
 });
