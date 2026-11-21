@@ -22,6 +22,7 @@ import type {
 import { upsertAcpSessionMetaAndKind } from "./harness-chat-kind.js";
 import { DEFAULT_HARNESS_ENDPOINT_DEPS, type HarnessEndpointDeps } from "./harness-endpoint.js";
 import type { AcpIdentityReconcileSummary } from "./identity-reconcile-policy.js";
+import type { HarnessSessionStart } from "./manager.hand-over-meta.js";
 
 export type AcpSessionResolution =
   | {
@@ -170,6 +171,11 @@ export type AcpSessionManagerDeps = {
   isInArc: (sessionKey: string) => Promise<boolean>;
   /** A harness session's endpoint key and the rule that decides it (`harness-endpoint.ts`). */
   harnessEndpoint: HarnessEndpointDeps;
+  /**
+   * What a harness agent's session starts with: its hand-over, extra folders and read-only flag
+   * (`manager.hand-over.ts`). Absent, the real one, loaded on a session's first start.
+   */
+  harnessSessionStart?: (params: { sessionKey: string; cwd: string | undefined }) => Promise<HarnessSessionStart>;
 };
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {

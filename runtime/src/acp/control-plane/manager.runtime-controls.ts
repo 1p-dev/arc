@@ -6,6 +6,7 @@ import {
   resolveHarnessRoute,
 } from "../../agents/harness-model.js";
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -215,7 +216,13 @@ export async function applyManagerRuntimeControls(params: {
   // refused control the session set aborts the turn.
   let defaultedMode = false;
   const defaultedConfigKeys = new Set<string>();
-  if (params.meta.agent === "codex") {
+  // The defaults a harness's definition names (`acp.defaultEffort`, `acp.linuxDefaultMode`): Codex's effort, high,
+  // the platform's resting effort for autonomous work unless the routed entry names one, and its no-inner-sandbox mode
+  // on Linux, since its own sandbox (bubblewrap) cannot start in a tenant's container (lane F, 21 Nov 2026). Effort is
+  // sent under its ACP category, which the backend maps to the adapter's own option id; it stays apart from the model
+  // id. An explicit per-session setting always wins.
+  const harnessAcp = harnessDefinitionOf(params.meta.agent)?.acp;
+  if (harnessAcp?.defaultEffort) {
     const extras = options.backendExtras ?? {};
     const hasExplicitEffort = ["thought_level", "reasoning_effort", "effort"].some(
       (key) => normalizeText(extras[key]) !== undefined,
@@ -223,32 +230,14 @@ export async function applyManagerRuntimeControls(params: {
     if (!hasExplicitEffort) {
       options = {
         ...options,
-        backendExtras: {
-          ...extras,
-          // The ACP effort category. The acpx backend sends it under the
-          // codex adapter's own option id (`reasoning_effort`); acpx itself
-          // renames it only for the legacy adapter. Keep effort separate from
-          // the model ID.
-          // The routed entry's own level when the operator wrote one; high,
-          // the platform's resting effort for autonomous work, otherwise.
-          thought_level: routedThinking ?? "high",
-        },
+        backendExtras: { ...extras, thought_level: routedThinking ?? harnessAcp.defaultEffort },
       };
       defaultedConfigKeys.add("thought_level");
     }
-    // Codex's own inner sandbox (bubblewrap) cannot run inside a tenant
-    // container: bwrap needs user/net-namespace privileges the unprivileged
-    // gateway user does not have and fails with "bwrap: loopback: Failed
-    // RTM_NEWADDR: Operation not permitted", after which codex silently
-    // degrades. The harness runs as the gateway user in its workspace, same
-    // principle as Claude Code's auto-approved permission mode, so default
-    // codex ACP sessions to the adapter's no-inner-sandbox mode. Linux-only:
-    // that is where tenants run, and elsewhere codex's own sandbox still adds
-    // value. An explicit per-session runtimeMode always wins.
-    if (!normalizeText(options.runtimeMode) && platform === "linux") {
-      options = { ...options, runtimeMode: "agent-full-access" };
-      defaultedMode = true;
-    }
+  }
+  if (harnessAcp?.linuxDefaultMode && !normalizeText(options.runtimeMode) && platform === "linux") {
+    options = { ...options, runtimeMode: harnessAcp.linuxDefaultMode };
+    defaultedMode = true;
   }
   // The signature is taken from the model ASKED for, so the advertised-model
   // check below runs once per handle (and again only when the ask changes).

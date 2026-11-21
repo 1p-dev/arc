@@ -38,6 +38,15 @@ export type AcpRuntimeEnsureInput = {
   resumeSessionId?: string;
   cwd?: string;
   env?: Record<string, string>;
+  /** Folders beyond `cwd` the session may use: a harness agent's home, when the session starts inside it. */
+  additionalDirectories?: string[];
+  /**
+   * The hand-over, for a backend that delivers a system prompt for this harness (`deliversSystemPrompt`): read by the
+   * harness at the session's first start; a resume keeps the first start's.
+   */
+  systemPrompt?: string;
+  /** The session reads and changes nothing: refused where the harness has no read-only it can be held to. */
+  readOnly?: boolean;
 };
 
 export type AcpRuntimeTurnAttachment = {
@@ -178,6 +187,12 @@ export interface AcpRuntime {
    * own login.
    */
   routesThroughEndpoint?(input: { agent: string }): boolean;
+
+  /**
+   * Whether the backend hands `agent` a system prompt per session (`AcpRuntimeEnsureInput.systemPrompt`). Absent or
+   * false, the hand-over goes at the head of the session's first prompt instead.
+   */
+  deliversSystemPrompt?(input: { agent: string }): boolean;
 
   cancel(input: { handle: AcpRuntimeHandle; reason?: string }): Promise<void>;
 

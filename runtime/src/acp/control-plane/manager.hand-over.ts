@@ -1,0 +1,42 @@
+/**
+ * What a harness agent's session starts with (plan `harness-agents`, decision 6; round contract 4): its hand-over,
+ * read fresh from its files at every start (`agents/agent-harness/hand-over.ts`), the extra folders it may use, and
+ * whether it is read-only. A session whose key's agent is no harness agent (a harness started by name, `agent:kimi:...`)
+ * starts with none of them and keeps today's first-prompt brief.
+ *
+ * The hand-over reaches the harness at the session's first start: in its system prompt where the backend delivers
+ * one for that harness, else at the head of its first prompt. A harness keeps the first start's prompt through every
+ * resume (lane F: Claude Code and Codex ignore a new one at load or resume), so the hash of what it was given is kept
+ * in the session's metadata, and a resume whose hand-over has changed since leads its next turn with the new one
+ * (`handOverPending`).
+ */
+
+import { buildHarnessHandOver } from "../../agents/agent-harness/hand-over.js";
+import { resolveHarnessAgentTarget } from "../../agents/agent-harness/start-target.js";
+import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { AcpRuntimeError } from "../runtime/errors.js";
+import { handOverHash, type HarnessSessionStart } from "./manager.hand-over-meta.js";
+
+export async function readHarnessSessionStart(params: {
+  sessionKey: string;
+  cwd: string | undefined;
+}): Promise<HarnessSessionStart> {
+  const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
+  const resolved = agentId ? resolveHarnessAgentTarget({ agentId }) : { kind: "none" as const };
+  if (resolved.kind === "none" || !agentId) {
+    return { additionalDirectories: [], readOnly: false };
+  }
+  if (resolved.kind === "refused") {
+    throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", resolved.error);
+  }
+  const { home } = resolved.target;
+  const handOver = await buildHarnessHandOver({ agentId, sessionKey: params.sessionKey });
+  const cwd = params.cwd ?? handOver.cwd;
+  return {
+    ...(params.cwd ? {} : { cwd: handOver.cwd }),
+    // Its home is open to it from any other folder: one inside it, or one a chat started in before it had a home.
+    additionalDirectories: cwd === home ? [] : [home],
+    readOnly: resolved.target.row.readOnly,
+    handOver: { text: handOver.systemPrompt, hash: handOverHash(handOver.systemPrompt) },
+  };
+}

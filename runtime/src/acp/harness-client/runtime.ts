@@ -1,0 +1,368 @@
+/**
+ * Arc's own ACP client as the manager's runtime backend, `arc` (plan `harness-agents`, part 4 and decision 9; round
+ * contract 5). It replaces acpx, which ran one process per turn and could carry neither a shared process, a system
+ * prompt per session nor a stream from another machine.
+ *
+ * Sessions stay open between turns on long-lived adapter processes (`pool.ts`); each turn is a `session/prompt` on
+ * the open session (`turn.ts`). The manager, the transcript, cancel-and-send and restart recovery stay as they were:
+ * this is the `AcpRuntime` they already drive. A handle the acpx backend persisted still decodes (`handle.ts`), so a
+ * chat started on acpx resumes here by its stored ACP session id.
+ */
+
+import { harnessEndpointArcModelName, harnessEndpointModelValue, harnessRoutesThroughEndpoint } from "../../agents/harnesses/index.js";
+import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
+import { AcpRuntimeError } from "../runtime/errors.js";
+import type {
+  AcpAgentSource,
+  AcpRuntime,
+  AcpRuntimeCapabilities,
+  AcpRuntimeDoctorReport,
+  AcpRuntimeEnsureInput,
+  AcpRuntimeEvent,
+  AcpRuntimeHandle,
+  AcpRuntimeStatus,
+  AcpRuntimeTurnInput,
+} from "../runtime/types.js";
+import { classifyAgentCommand, describeAdapterFetchFailure } from "./adapter-source.js";
+import { arcMcpServersFor } from "./arc-mcp.js";
+import { decodeHarnessHandle, encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
+import { prepareHarnessOwnLogin } from "./launch.js";
+import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
+import { HarnessMcpCredentialSockets } from "./mcp-credential-socket.js";
+import { HarnessConnectionPool } from "./pool.js";
+import { findConfigOption, sessionModels } from "./session-state.js";
+import type { AcpTransport } from "./transport.js";
+import { LocalProcessTransport } from "./transport-local.js";
+import { runHarnessTurn } from "./turn.js";
+import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
+
+export const ARC_ACP_BACKEND_ID = "arc";
+
+const CAPABILITIES: AcpRuntimeCapabilities = {
+  controls: ["session/set_mode", "session/set_config_option", "session/status"],
+};
+
+/** The ACP config option category effort is named by, as the manager sends it. */
+const EFFORT_CATEGORY = "thought_level";
+
+export type ArcHarnessRuntimeDeps = {
+  /** The harness definitions (`canon/harnesses/`); tests hand in their own. */
+  definitionOf?: (agent: string | undefined) => HarnessDefinition | undefined;
+  transport?: AcpTransport;
+  prepareOwnLogin?: LiveSessionDeps["prepareOwnLogin"];
+  sockets?: HarnessMcpCredentialSockets;
+  bridgePath?: string;
+  sharedProcessCwd?: () => string;
+  cancelGraceMs?: number;
+  idleMs?: number;
+};
+
+function initError(message: string): AcpRuntimeError {
+  return new AcpRuntimeError("ACP_SESSION_INIT_FAILED", message);
+}
+
+/** A catalogue or router ref (`<provider>/<id>`) as the bare id a harness takes; the harness's names come after. */
+function bareModel(value: string): string {
+  return value.includes("/") ? value.slice(value.lastIndexOf("/") + 1) : value;
+}
+
+export class ArcHarnessRuntime implements AcpRuntime {
+  private readonly sessions = new Map<string, HarnessLiveSession>();
+  private readonly pool: HarnessConnectionPool;
+  private readonly sockets: HarnessMcpCredentialSockets;
+  private readonly sessionDeps: LiveSessionDeps;
+  private readonly definitionOf: (agent: string | undefined) => HarnessDefinition | undefined;
+
+  constructor(private readonly deps: ArcHarnessRuntimeDeps = {}) {
+    this.definitionOf = deps.definitionOf ?? harnessDefinitionOf;
+    this.pool = new HarnessConnectionPool({
+      transport: deps.transport ?? new LocalProcessTransport(),
+      ...(deps.idleMs !== undefined ? { idleMs: deps.idleMs } : {}),
+    });
+    this.sockets = deps.sockets ?? new HarnessMcpCredentialSockets();
+    this.sessionDeps = {
+      connect: (params) => this.pool.connect(params),
+      release: (connection, poolKey) => this.pool.release(connection, poolKey),
+      arcMcpServers: (plan) =>
+        arcMcpServersFor({
+          sessionKey: plan.sessionKey,
+          definition: plan.definition,
+          sockets: this.sockets,
+          ...(deps.bridgePath ? { bridgePath: deps.bridgePath } : {}),
+        }),
+      prepareOwnLogin: deps.prepareOwnLogin ?? ((definition) => prepareHarnessOwnLogin(definition)),
+      sharedProcessCwd: deps.sharedProcessCwd ?? (() => resolvePlayerOneStateDir()),
+    };
+  }
+
+  async ensureSession(input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle> {
+    const sessionKey = input.sessionKey.trim();
+    if (!sessionKey) {
+      throw initError("ACP session key is required.");
+    }
+    const definition = this.definitionOrThrow(input.agent);
+    const cwd = input.cwd?.trim();
+    if (!cwd) {
+      // Never main's workspace: acpx fell back to it, and Codex read main's own AGENTS.md as its instructions (mai).
+      throw initError(
+        `${definition.displayName} needs a working folder for this session and none was given. Start it as a harness agent, in its home, or name a folder.`,
+      );
+    }
+    const plan: HarnessSessionPlan = {
+      sessionKey,
+      definition,
+      mode: input.mode,
+      cwd,
+      additionalDirectories: input.additionalDirectories ?? [],
+      ...(input.systemPrompt ? { systemPrompt: input.systemPrompt } : {}),
+      readOnly: input.readOnly === true,
+    };
+    const resumeSessionId = input.resumeSessionId?.trim() || undefined;
+    const existing = this.sessions.get(sessionKey);
+    if (existing && this.reusable(existing, plan, resumeSessionId)) {
+      return this.handleOf(existing);
+    }
+    if (existing) {
+      this.sessions.delete(sessionKey);
+      await existing.close().catch(() => {});
+    }
+    const session = await HarnessLiveSession.open({
+      plan,
+      deps: this.sessionDeps,
+      ...(resumeSessionId ? { resumeSessionId } : {}),
+    });
+    this.sessions.set(sessionKey, session);
+    return this.handleOf(session);
+  }
+
+  async *runTurn(input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
+    const session = await this.sessionFor(input.handle);
+    await session.ensureCurrent();
+    const image = (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
+    const prompt: unknown[] = input.text ? [{ type: "text", text: input.text }] : [];
+    for (const attachment of input.attachments ?? []) {
+      if (image && attachment.mediaType.startsWith("image/")) {
+        prompt.push({ type: "image", mimeType: attachment.mediaType, data: attachment.data });
+      }
+    }
+    yield* runHarnessTurn({
+      session,
+      prompt,
+      ...(input.signal ? { signal: input.signal } : {}),
+      ...(this.deps.cancelGraceMs !== undefined ? { cancelGraceMs: this.deps.cancelGraceMs } : {}),
+    });
+  }
+
+  getCapabilities(): AcpRuntimeCapabilities {
+    return CAPABILITIES;
+  }
+
+  async getStatus(input: { handle: AcpRuntimeHandle }): Promise<AcpRuntimeStatus> {
+    const session = this.sessions.get(input.handle.sessionKey);
+    if (!session) {
+      // The manager reads this as a handle to start again, which resumes the stored session.
+      return { summary: "status=no-session", details: { status: "no-session" } };
+    }
+    const { definition, sessionKey } = session.plan;
+    const access = readHarnessSessionEndpointAccess(sessionKey);
+    const arcName = (id: string) => harnessEndpointArcModelName(definition.id, access, id);
+    const models = sessionModels(session.sessionState);
+    const availableModels = [...new Set(models.available.map(arcName))];
+    const status = session.alive ? "alive" : "idle";
+    return {
+      summary: `status=${status} sessionId=${session.acpSessionId}`,
+      backendSessionId: session.acpSessionId,
+      agentSessionId: session.acpSessionId,
+      ...(availableModels.length > 0 ? { availableModels } : {}),
+      ...(models.current ? { currentModel: arcName(models.current) } : {}),
+      details: { status, ...(session.sessionState.currentModeId ? { mode: session.sessionState.currentModeId } : {}) },
+    };
+  }
+
+  async setMode(input: { handle: AcpRuntimeHandle; mode: string }): Promise<void> {
+    const mode = input.mode.trim();
+    const session = await this.currentSession(input.handle);
+    const readOnly = session.plan.definition.reach.readOnly;
+    if (session.plan.readOnly && readOnly?.via === "acp-mode" && mode !== readOnly.mode) {
+      throw new AcpRuntimeError(
+        "ACP_BACKEND_UNSUPPORTED_CONTROL",
+        `This ${session.plan.definition.displayName} session is read-only, so it stays in its ${readOnly.mode} mode.`,
+      );
+    }
+    await this.control(session, `session/set_mode for mode "${mode}"`, () =>
+      session.request("session/set_mode", { modeId: mode }),
+    );
+    session.recordMode(mode);
+  }
+
+  async setConfigOption(input: { handle: AcpRuntimeHandle; key: string; value: string }): Promise<void> {
+    const session = await this.currentSession(input.handle);
+    const { definition, sessionKey } = session.plan;
+    const key = input.key.trim();
+    const value =
+      key === "model"
+        ? harnessEndpointModelValue(definition.id, readHarnessSessionEndpointAccess(sessionKey), bareModel(input.value.trim()))
+        : input.value.trim();
+    // The manager names effort by its ACP category; the adapter knows the option by its own id
+    // (codex-acp's `reasoning_effort`, Claude Code's `effort`).
+    const configId =
+      findConfigOption(session.sessionState, key)?.id ??
+      (key === EFFORT_CATEGORY ? definition.acp.effortOptionId : undefined) ??
+      key;
+    const answer = await this.control(session, `session/set_config_option for "${configId}"="${value}"`, () =>
+      session.request("session/set_config_option", { configId, value }),
+    );
+    session.recordOption(configId, value, answer);
+  }
+
+  async describeAgent(input: { agent: string }): Promise<AcpAgentSource | undefined> {
+    const definition = this.definitionOf(input.agent);
+    return definition ? classifyAgentCommand(definition.acp.command) : undefined;
+  }
+
+  async agentCommand(input: { agent: string }): Promise<string | undefined> {
+    return this.definitionOf(input.agent)?.acp.command;
+  }
+
+  async explainAgentStartFailure(input: { agent: string; message: string }): Promise<string | undefined> {
+    const definition = this.definitionOf(input.agent);
+    return definition
+      ? describeAdapterFetchFailure({ harness: definition.id, command: definition.acp.command, text: input.message })
+      : undefined;
+  }
+
+  async doctor(): Promise<AcpRuntimeDoctorReport> {
+    return {
+      ok: true,
+      message: `Arc's ACP client is running (${this.sessions.size} open sessions, ${this.pool.size} adapter processes).`,
+    };
+  }
+
+  connectsPlayerOneMcp(input: { agent: string }): boolean {
+    return this.definitionOf(input.agent)?.mcp.arcMcp === true;
+  }
+
+  routesThroughEndpoint(input: { agent: string }): boolean {
+    return harnessRoutesThroughEndpoint(input.agent);
+  }
+
+  deliversSystemPrompt(input: { agent: string }): boolean {
+    const via = this.definitionOf(input.agent)?.systemPrompt.via;
+    return via !== undefined && via !== "first-prompt";
+  }
+
+  async cancel(input: { handle: AcpRuntimeHandle; reason?: string }): Promise<void> {
+    await this.sessions.get(input.handle.sessionKey)?.notify("session/cancel");
+  }
+
+  async close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void> {
+    const session = this.sessions.get(input.handle.sessionKey);
+    this.sessions.delete(input.handle.sessionKey);
+    await session?.close();
+    await this.sockets.close(input.handle.sessionKey);
+  }
+
+  /** Ends every session and adapter process: the gateway is stopping. */
+  async stop(): Promise<void> {
+    this.sessions.clear();
+    await this.pool.stopAll();
+    await this.sockets.closeAll();
+  }
+
+  private definitionOrThrow(agent: string): HarnessDefinition {
+    const definition = this.definitionOf(agent);
+    if (!definition) {
+      throw initError(`Arc runs no coding harness named "${agent}".`);
+    }
+    return definition;
+  }
+
+  private reusable(session: HarnessLiveSession, plan: HarnessSessionPlan, resumeSessionId: string | undefined): boolean {
+    const current = session.plan;
+    return (
+      current.definition.id === plan.definition.id &&
+      current.cwd === plan.cwd &&
+      current.mode === plan.mode &&
+      current.readOnly === plan.readOnly &&
+      (resumeSessionId === undefined || resumeSessionId === session.acpSessionId)
+    );
+  }
+
+  private handleOf(session: HarnessLiveSession): AcpRuntimeHandle {
+    const { plan } = session;
+    const state: HarnessHandleState = {
+      name: plan.sessionKey,
+      agent: plan.definition.id,
+      cwd: plan.cwd,
+      mode: plan.mode,
+      backendSessionId: session.acpSessionId,
+      agentSessionId: session.acpSessionId,
+    };
+    return {
+      sessionKey: plan.sessionKey,
+      backend: ARC_ACP_BACKEND_ID,
+      runtimeSessionName: encodeHarnessHandle(state),
+      cwd: plan.cwd,
+      backendSessionId: session.acpSessionId,
+      agentSessionId: session.acpSessionId,
+    };
+  }
+
+  /**
+   * The open session a handle names; one this runtime does not hold (it was closed, or the gateway started again
+   * since) is opened again from the handle, by its stored ACP session id.
+   */
+  private async sessionFor(handle: AcpRuntimeHandle): Promise<HarnessLiveSession> {
+    const existing = this.sessions.get(handle.sessionKey);
+    if (existing) {
+      return existing;
+    }
+    const state = decodeHarnessHandle(handle.runtimeSessionName);
+    if (!state) {
+      throw initError("The harness session's handle cannot be read, so it cannot be resumed.");
+    }
+    const session = await HarnessLiveSession.open({
+      plan: {
+        sessionKey: handle.sessionKey,
+        definition: this.definitionOrThrow(state.agent),
+        mode: state.mode,
+        cwd: state.cwd,
+        additionalDirectories: [],
+        readOnly: false,
+      },
+      deps: this.sessionDeps,
+      ...(state.backendSessionId ? { resumeSessionId: state.backendSessionId } : {}),
+    });
+    this.sessions.set(handle.sessionKey, session);
+    return session;
+  }
+
+  private async currentSession(handle: AcpRuntimeHandle): Promise<HarnessLiveSession> {
+    const session = await this.sessionFor(handle);
+    await session.ensureCurrent();
+    return session;
+  }
+
+  /** A control's answer; an adapter refusing it is typed as an unsupported control naming what it refused. */
+  private async control<T>(session: HarnessLiveSession, what: string, run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      const { definition } = session.plan;
+      if (isHarnessControlRejection(error)) {
+        throw new AcpRuntimeError(
+          "ACP_BACKEND_UNSUPPORTED_CONTROL",
+          `${definition.id} rejected ${what}: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        );
+      }
+      throw new AcpRuntimeError(
+        "ACP_TURN_FAILED",
+        describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }),
+        { cause: error },
+      );
+    }
+  }
+}

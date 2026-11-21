@@ -1,0 +1,106 @@
+/**
+ * What an open session's adapter has said about it: its config options (model, effort, mode and the rest) and its
+ * modes, from the `session/new`, `load` or `resume` answer and every `config_option_update` and `current_mode_update`
+ * since. Read for its models (the manager's model check), and to find an option's id by its ACP category. Pure.
+ */
+
+type Fields = Record<string, unknown>;
+
+function isFields(value: unknown): value is Fields {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+export type HarnessConfigOption = { id: string; category?: string; currentValue?: string; values: string[] };
+
+export type HarnessSessionState = {
+  configOptions: HarnessConfigOption[];
+  currentModeId?: string;
+  /** The older `models` field some adapters still send beside or instead of a model config option. */
+  legacyModels?: { current?: string; available: string[] };
+};
+
+function optionValues(options: unknown): string[] {
+  if (!Array.isArray(options)) {
+    return [];
+  }
+  return options.flatMap((entry: unknown) => {
+    if (!isFields(entry)) {
+      return [];
+    }
+    // A grouped select lists its values inside each group.
+    if (Array.isArray(entry.options)) {
+      return optionValues(entry.options);
+    }
+    const value = text(entry.value);
+    return value ? [value] : [];
+  });
+}
+
+export function readConfigOptions(value: unknown): HarnessConfigOption[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  return value.flatMap((entry: unknown) => {
+    const id = isFields(entry) ? text(entry.id) : undefined;
+    if (!id || !isFields(entry)) {
+      return [];
+    }
+    const category = text(entry.category);
+    const currentValue = text(entry.currentValue);
+    return [{ id, ...(category ? { category } : {}), ...(currentValue ? { currentValue } : {}), values: optionValues(entry.options) }];
+  });
+}
+
+/** The state an open, load or resume answer states. */
+export function sessionStateFromAnswer(answer: unknown): HarnessSessionState {
+  const fields = isFields(answer) ? answer : {};
+  const modes = isFields(fields.modes) ? fields.modes : undefined;
+  const models = isFields(fields.models) ? fields.models : undefined;
+  const legacyAvailable = Array.isArray(models?.availableModels)
+    ? models.availableModels.flatMap((model: unknown) => {
+        const id = isFields(model) ? text(model.modelId) : undefined;
+        return id ? [id] : [];
+      })
+    : [];
+  const currentModeId = text(modes?.currentModeId);
+  const currentModel = text(models?.currentModelId);
+  return {
+    configOptions: readConfigOptions(fields.configOptions) ?? [],
+    ...(currentModeId ? { currentModeId } : {}),
+    ...(models ? { legacyModels: { ...(currentModel ? { current: currentModel } : {}), available: legacyAvailable } } : {}),
+  };
+}
+
+/** The state after a `session/update` the session heard, or the same state when the update changes none of it. */
+export function sessionStateAfterUpdate(state: HarnessSessionState, update: unknown): HarnessSessionState {
+  if (!isFields(update)) {
+    return state;
+  }
+  if (update.sessionUpdate === "config_option_update") {
+    const configOptions = readConfigOptions(update.configOptions);
+    return configOptions ? { ...state, configOptions } : state;
+  }
+  if (update.sessionUpdate === "current_mode_update") {
+    const currentModeId = text(update.currentModeId);
+    return currentModeId ? { ...state, currentModeId } : state;
+  }
+  return state;
+}
+
+/** The option a key names: by its id, or by its ACP category (`model`, `thought_level`). */
+export function findConfigOption(state: HarnessSessionState, key: string): HarnessConfigOption | undefined {
+  return state.configOptions.find((option) => option.id === key) ?? state.configOptions.find((o) => o.category === key);
+}
+
+/** The models the session offers and the one it runs now, by the harness's own names. */
+export function sessionModels(state: HarnessSessionState): { available: string[]; current?: string } {
+  const option = findConfigOption(state, "model");
+  if (option) {
+    return { available: option.values, ...(option.currentValue ? { current: option.currentValue } : {}) };
+  }
+  return state.legacyModels ?? { available: [] };
+}
