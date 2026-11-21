@@ -272,5 +272,9 @@ export type HarnessDefinition = {
   /**
    * Fields believed but not yet seen through its ACP adapter, or absent because its way is not yet known (decision 23).
    */
-  unverified: readonly (keyof HarnessDefinition | `reach.${keyof HarnessReach}`)[];
+  unverified: readonly (
+    | keyof HarnessDefinition
+    | `reach.${keyof HarnessReach}`
+    | `acp.${"subagentSessions" | "subagentTools" | "ownTurns"}`
+  )[];
 };

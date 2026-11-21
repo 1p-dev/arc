@@ -73,5 +73,5 @@ export const CODEX_HARNESS = {
   },
   mcp: { arcMcp: "stdio-bridge", transports: ["http"], overAcp: false, quirks: ["approves-tools-by-name"] },
   skills: { user: "~/.agents/skills", project: ".agents/skills" },
-  unverified: ["reach.folder"],
+  unverified: ["reach.folder", "acp.subagentSessions", "acp.subagentTools"],
 } as const satisfies HarnessDefinition;

@@ -78,5 +78,5 @@ export const CLAUDE_HARNESS = {
   },
   mcp: { arcMcp: "over-acp", transports: ["http", "sse"], overAcp: true, quirks: ["scrubs-credential-env-names"] },
   skills: { user: "~/.claude/skills", project: ".claude/skills" },
-  unverified: ["reach.folder", "reach.network"],
+  unverified: ["reach.folder", "reach.network", "acp.subagentSessions"],
 } as const satisfies HarnessDefinition;
