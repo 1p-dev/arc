@@ -2,7 +2,7 @@
  * One of a coding harness's own subagents, kept as an Arc helper session of the harness chat that runs it (Frank,
  * 21 Nov: "they turn up as a list above the chat-input and have corresponding sessions in our system"). The ACP
  * client hands each one over as its adapter announces it (`acp/harness-client/subagent-sessions.ts`); this makes it
- * a session the way a helper is made (spawned by the harness chat, in its children, its project and its team), keeps
+ * a session as a helper is (spawned by the harness chat, in its children, its project and its team), keeps
  * its status where the helper list reads it (`status`, `startedAt`, `endedAt`), and fills its transcript live: its
  * brief and any later message to it as messages from the harness chat, then its thinking, text and steps as
  * `acp-turn-transcript.ts` makes them.
@@ -11,6 +11,7 @@
  * which the send paths refuse (`sessions/harness-subagent.ts`).
  */
 
+import crypto from "node:crypto";
 import type {
   HarnessSubagentRecorder,
   HarnessSubagentSink,
@@ -31,6 +32,7 @@ import { inheritSessionProjectId } from "../projects/store.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 import { harnessSubagentSessionKey } from "../sessions/harness-subagent.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
+import { projectSessionLineage, stampEntryLineage } from "../sessions/session-lineage-stamp.js";
 import { writeSpawnChatTitle } from "../sessions/spawn-chat-identity.js";
 import { callGateway } from "./call.js";
 
@@ -56,6 +58,8 @@ export type HarnessSubagentSessionDeps = {
   /** The chat at the top of the parent's team, and the parent's project, which a helper takes. */
   rootOf: (sessionKey: string) => string | undefined;
   inheritProject: (fromSessionKey: string, toSessionKey: string) => void;
+  /** The helper's place in its team, on the chat list's row (`sessions/session-lineage-stamp.ts`). */
+  projectLineage: typeof projectSessionLineage;
   now: () => number;
 };
 
@@ -83,6 +87,7 @@ const DEFAULT_DEPS: HarnessSubagentSessionDeps = {
   announce: announceExternalTurnTranscript,
   rootOf: resolveRootSessionKey,
   inheritProject: inheritSessionProjectId,
+  projectLineage: projectSessionLineage,
   now: () => Date.now(),
 };
 
@@ -129,16 +134,36 @@ export function recordHarnessSubagentSession(
 
   then(async () => {
     const title = params.title ?? params.description ?? "Subagent";
-    await deps.gateway({
-      method: "sessions.patch",
-      params: {
-        key: sessionKey,
-        spawnedBy: parentSessionKey,
-        rootSessionKey: deps.rootOf(parentSessionKey) ?? parentSessionKey,
-        ...(params.description ? { description: params.description } : {}),
+    // Written by the runtime itself, as the helper it is. Not through `sessions.patch`: a harness agent's key that is
+    // no ACP chat is refused there for every caller (`harness-permissions/session.ts`), since nothing may run a turn
+    // of it, and nothing does: the send paths refuse this session too (`sessions/harness-subagent.ts`).
+    let lineage: ReturnType<typeof stampEntryLineage> = null;
+    const entry = await deps.mutate({
+      storePath,
+      sessionKey,
+      mutate: (existing) => {
+        const next: SessionEntry = {
+          ...(existing ?? { sessionId: crypto.randomUUID(), updatedAt: deps.now(), spawnedBy: parentSessionKey }),
+          ...(params.description && !existing?.description ? { description: params.description } : {}),
+          harnessSubagent: { harness: params.harness, parentSessionKey },
+          status: "running",
+          startedAt: existing?.startedAt ?? deps.now(),
+          updatedAt: deps.now(),
+        };
+        if (!next.rootSessionKey) {
+          next.rootSessionKey = deps.rootOf(parentSessionKey) ?? parentSessionKey;
+        }
+        if (typeof next.spawnDepth !== "number") {
+          next.spawnDepth = (parent.entry?.spawnDepth ?? 0) + 1;
+        }
+        lineage = stampEntryLineage({ sessionKey, entry: next });
+        return next;
       },
-      timeoutMs: 10_000,
     });
+    if (!entry?.sessionId) {
+      throw new Error("the subagent's session was not made");
+    }
+    deps.projectLineage(sessionKey, lineage);
     await writeSpawnChatTitle({
       sessionKey,
       title,
@@ -153,23 +178,6 @@ export function recordHarnessSubagentSession(
         timeoutMs: 10_000,
       })
       .catch(() => undefined);
-    const entry = await deps.mutate({
-      storePath,
-      sessionKey,
-      mutate: (existing) =>
-        existing
-          ? {
-              ...existing,
-              harnessSubagent: { harness: params.harness, parentSessionKey },
-              status: "running",
-              startedAt: existing.startedAt ?? deps.now(),
-              updatedAt: deps.now(),
-            }
-          : undefined,
-    });
-    if (!entry?.sessionId) {
-      throw new Error("the subagent's session was not made");
-    }
     transcript = await deps.openTranscript({ sessionKey, entry, storePath, agentId });
     log.info(
       `evt=harness-subagent-session-made session=${sessionKey} parent=${parentSessionKey} harness=${params.harness}`,

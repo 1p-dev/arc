@@ -8,9 +8,9 @@
  * functions below plus the durable counter, so both are measured here against
  * the real store rather than argued in a comment.
  *
- * The 101st and the 1000th turn are named explicitly because 100 is
- * `TEAM_CHAT_MAX_CAUSAL_HOPS` and 20 was the cap that used to sit under it. A
- * test that stopped at 21 would pass against a build that had quietly kept
+ * The turn past `TEAM_CHAT_MAX_CAUSAL_HOPS` (500 since 2026-11-21, 100 before)
+ * and the 1000th are named explicitly, and 20 was the cap that used to sit under
+ * it. A test that stopped at 21 would pass against a build that had quietly kept
  * either number.
  */
 
@@ -104,10 +104,10 @@ describe("a conversation that never ends, against the real store", () => {
     harness.dispose();
   });
 
-  // THE RULING, MEASURED. 100 is `TEAM_CHAT_MAX_CAUSAL_HOPS`, which is what the
+  // THE RULING, MEASURED. `TEAM_CHAT_MAX_CAUSAL_HOPS` is what the
   // per-conversation turn cap used to be derived from, and 20 was the cap. A
-  // visitor's 101st and 1000th turn are admitted when nobody set a limit.
-  it("admits the 101st and the 1000th turn when no limit is set", async () => {
+  // visitor's turn past the bound and its 1000th are admitted when nobody set a limit.
+  it("admits the turn past the hop bound and the 1000th when no limit is set", async () => {
     await openTheLink(harness);
     const caps = getA2aOpenPublication(harness.publicationId)?.caps;
     expect(caps?.turnsPerConversation).toBeNull();
@@ -119,7 +119,7 @@ describe("a conversation that never ends, against the real store", () => {
       const verdict = await acceptA2aOpenTurn({ contextKey, publicationId: harness.publicationId });
       // The counter counts past every old ceiling, and nothing refuses.
       expect(verdict, `turn ${turn}`).toEqual({ accepted: true, conversationTurnsUsed: turn });
-      if (turn === 101) {
+      if (turn === TEAM_CHAT_MAX_CAUSAL_HOPS + 1) {
         expect(turn).toBeGreaterThan(TEAM_CHAT_MAX_CAUSAL_HOPS);
       }
     }

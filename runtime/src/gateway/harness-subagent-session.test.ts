@@ -38,6 +38,7 @@ function world() {
     announce: vi.fn(),
     rootOf: () => undefined,
     inheritProject: vi.fn(),
+    projectLineage: vi.fn(),
     now: () => (now += 10),
   };
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -56,19 +57,26 @@ describe("a harness subagent's session", () => {
 
     const key = harnessSubagentSessionKey(PARENT, "task-1") as string;
     expect(key).toMatch(/^agent:claude:subagent:harness-[0-9a-f]{24}$/);
-    expect(calls[0]).toEqual({
-      method: "sessions.patch",
-      params: expect.objectContaining({ key, spawnedBy: PARENT }),
+    // Written by the runtime itself: `sessions.patch` refuses a harness agent's non-ACP key to every caller.
+    expect(calls.find((call) => call.method === "sessions.patch" && call.params.key === key)).toBeUndefined();
+    expect(store.get(key)).toMatchObject({
+      sessionId: expect.any(String),
+      spawnedBy: PARENT,
+      reportsTo: PARENT,
+      rootSessionKey: PARENT,
+      harnessSubagent: { harness: "claude", parentSessionKey: PARENT },
+      status: "running",
+      startedAt: expect.any(Number),
+    });
+    expect(calls).toContainEqual({
+      method: "sessions.title.set",
+      params: expect.objectContaining({ sessionKey: key }),
     });
     expect(calls).toContainEqual({
       method: "sessions.patch",
       params: { key: PARENT, appendChildSessionKey: key },
     });
-    expect(store.get(key)).toMatchObject({
-      harnessSubagent: { harness: "claude", parentSessionKey: PARENT },
-      status: "running",
-      startedAt: expect.any(Number),
-    });
+    expect(deps.inheritProject).toHaveBeenCalledWith(PARENT, key);
   });
 
   it("fills its transcript from its brief, its text and its steps, and ends with its status and end time", async () => {
