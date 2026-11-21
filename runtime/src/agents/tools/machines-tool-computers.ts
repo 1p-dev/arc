@@ -7,6 +7,7 @@
  * of a computer that cannot be checked is refused rather than stored blind.
  */
 
+import { HARNESS_IDS, isHarnessId } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { computerForModel, pickPairedComputer } from "../../machines/paired.js";
 import type { MachineView } from "../../machines/service.js";
@@ -18,7 +19,6 @@ import {
   type MachineAddRequest,
 } from "../../machines/validate.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
-import { HARNESS_DISPLAY_NAMES } from "../harness-scope.js";
 import { ToolInputError } from "./common.js";
 
 const log = createSubsystemLogger("agents/machines");
@@ -62,10 +62,8 @@ export function readSeatKeyHarness(value: unknown): string | undefined {
     return undefined;
   }
   const name = readSetupName(value, "harness");
-  if (isMachineRefusal(name) || !Object.hasOwn(HARNESS_DISPLAY_NAMES, name)) {
-    throw new ToolInputError(
-      `harness must be one of ${Object.keys(HARNESS_DISPLAY_NAMES).join(", ")}: the coding harness the key is for.`,
-    );
+  if (isMachineRefusal(name) || !isHarnessId(name)) {
+    throw new ToolInputError(`harness must be one of ${HARNESS_IDS.join(", ")}: the coding harness the key is for.`);
   }
   return name;
 }

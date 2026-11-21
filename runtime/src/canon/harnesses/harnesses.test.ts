@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import { HARNESS_NAME_KEYS } from "../../catalog/catalogue-format.js";
+import {
+  HARNESS_IDS,
+  canonicalLoginHarnessOf,
+  ENDPOINT_HARNESS_IDS,
+  HARNESSES,
+  harnessAllowsVaultBinding,
+  harnessDefinition,
+  harnessDefinitionOf,
+  harnessDisplayName,
+  harnessIdOf,
+  harnessRoster,
+  isCanonicalLoginHarness,
+  isHarnessId,
+} from "./index.js";
+
+describe("one definition per harness", () => {
+  it("keys each definition by its own id", () => {
+    expect(Object.keys(HARNESSES)).toEqual([...HARNESS_IDS]);
+    for (const id of HARNESS_IDS) {
+      expect(harnessDefinition(id).id).toBe(id);
+    }
+  });
+
+  it("signs each harness in its one way", () => {
+    expect(Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].login.kind]))).toEqual({
+      claude: "canonical-oauth",
+      codex: "canonical-oauth",
+      kimi: "native-login",
+      opencode: "native-login",
+      pi: "native-login",
+      gemini: "vault-binding",
+    });
+    expect(HARNESS_IDS.filter(isCanonicalLoginHarness)).toEqual(["claude", "codex"]);
+  });
+
+  it("refuses a stale Vault binding for a harness on Arc's canonical login, and only for one", () => {
+    expect(harnessAllowsVaultBinding("claude")).toBe(false);
+    expect(harnessAllowsVaultBinding(" Codex ")).toBe(false);
+    for (const name of ["pi", "opencode", "gemini", "kimi", "custom", undefined]) {
+      expect(harnessAllowsVaultBinding(name)).toBe(true);
+    }
+  });
+
+  it("projects a canonical login only for a harness with a provider and a durable home", () => {
+    for (const id of HARNESS_IDS) {
+      const { home, login, provider } = HARNESSES[id];
+      expect(home).toMatch(/^\.[a-z]/u);
+      if (login.kind === "canonical-oauth") {
+        expect(provider).toBeTruthy();
+        expect(login.stateFolder).toBe(id);
+        expect(login.credentialFile).toBeTruthy();
+      } else {
+        expect(login.stateFolder).toBeUndefined();
+        expect(login.credentialFile).toBeUndefined();
+      }
+    }
+  });
+
+  it("gives no two harnesses one settings variable", () => {
+    const homes = HARNESS_IDS.map((id) => HARNESSES[id].settings.homeEnv).filter(Boolean);
+    expect(new Set(homes).size).toBe(homes.length);
+  });
+
+  it("fills Claude Code's small fast model from an alias it has", () => {
+    const slots = HARNESSES.claude.endpoint?.slots;
+    expect(slots && Object.keys(slots.aliases)).toContain(slots?.smallFast?.alias);
+  });
+
+  it("finds the harness on a provider's canonical login, and none for a provider without one", () => {
+    expect(canonicalLoginHarnessOf("anthropic")).toBe("claude");
+    expect(canonicalLoginHarnessOf("openai-codex")).toBe("codex");
+    expect(canonicalLoginHarnessOf("kimi")).toBeUndefined();
+    expect(canonicalLoginHarnessOf("google")).toBeUndefined();
+  });
+
+  it("lists the harnesses routed through Arc's endpoint in words a tool can say", () => {
+    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode", "pi"]);
+    expect(harnessRoster(["claude", "codex", "pi"])).toBe("claude (Claude Code), codex (Codex) or pi (Pi)");
+    expect(harnessRoster(["kimi", "opencode"], "ids")).toBe("kimi or opencode");
+  });
+
+  it("gives a session its own environment only where one adapter process can hold several", () => {
+    // Lane F's verification (21 Nov 2026): only Claude Code's adapter takes a key per session; the others read theirs,
+    // and their instructions, from the process, so a pool that shares one of their processes shares its key.
+    for (const id of HARNESS_IDS) {
+      const { acp, settings, systemPrompt } = HARNESSES[id];
+      if (acp.sessionEnv) {
+        expect(acp.process).toBe("shared");
+      }
+      if (systemPrompt.via === "config") {
+        expect(settings.configEnv).toBeTruthy();
+        expect(acp.process).toBe("per-session");
+      }
+    }
+    expect(HARNESS_IDS.filter((id) => HARNESSES[id].acp.process === "shared")).toEqual(["claude"]);
+  });
+
+  it("carries Arc's MCP over ACP only for a harness that takes it, and connects it only where servers are taken", () => {
+    expect(HARNESS_IDS.filter((id) => HARNESSES[id].mcp.overAcp)).toEqual(["claude"]);
+    for (const id of HARNESS_IDS) {
+      const { mcp } = HARNESSES[id];
+      if (mcp.arcMcp) {
+        expect(mcp.quirks).not.toContain("ignores-session-mcp-servers");
+      }
+    }
+  });
+
+  it("names models by exactly the catalogue's harness-name keys", () => {
+    // The catalogue's format imports nothing but Node built-ins (it runs under plain Node in the publish gate), so its
+    // vocabulary of `harnessNames` keys is a copy, pinned here both ways.
+    const keys = HARNESS_IDS.flatMap((id) => {
+      const { endpoint, models } = HARNESSES[id];
+      return [
+        ...(models.control.kind === "catalogue-name" ? [models.control.key] : []),
+        ...(endpoint?.models.kind === "catalogue-names" ? [endpoint.models.key] : []),
+      ];
+    });
+    expect([...new Set(keys)].toSorted()).toEqual([...HARNESS_NAME_KEYS].toSorted());
+  });
+
+  it("names a harness by its routing name however it is cased, and nothing else", () => {
+    expect(harnessIdOf(" Claude ")).toBe("claude");
+    expect(harnessIdOf("claude-code")).toBeUndefined();
+    expect(harnessIdOf("__proto__")).toBeUndefined();
+    expect(harnessIdOf("constructor")).toBeUndefined();
+    expect(harnessIdOf(undefined)).toBeUndefined();
+    expect(isHarnessId("Codex")).toBe(false);
+    expect(harnessDefinitionOf("toString")).toBeUndefined();
+    expect(harnessDisplayName("kimi")).toBe("Kimi Code");
+    expect(harnessDisplayName("cursor")).toBe("cursor");
+  });
+});

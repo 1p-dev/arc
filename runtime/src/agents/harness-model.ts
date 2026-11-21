@@ -1,4 +1,5 @@
 import type { AcpAgentSource } from "../acp/runtime/types.js";
+import { HARNESS_IDS, HARNESSES, harnessDefinitionOf } from "../canon/harnesses/index.js";
 import {
   curatedModelsForRole,
   curatedProviderAccount,
@@ -18,27 +19,19 @@ import { resolveRoute } from "./routing/router.js";
 const log = createSubsystemLogger("agents/harness-model");
 
 /**
- * Per coding harness: the provider its models come from. Whether that account draws on
- * a plan or bills per token is the catalogue's answer (harnessRunsOnPlan), never a list
- * kept here. Kimi Code's is Kimi Code's membership (`kimi`), whose accounts are all on a
- * plan. OpenCode and Pi are on no provider of their own: they run on whatever model and
- * accounts the operator gives them (a `harness:<name>` rule and the harness's own list).
+ * The harnesses with a provider of their own (`claude`, `codex`, `kimi`, `gemini`), from their definitions
+ * (`canon/harnesses/`). Whether that account draws on a plan or bills per token is the catalogue's answer
+ * (harnessRunsOnPlan), never a list kept here. Kimi Code's is Kimi Code's membership (`kimi`), whose accounts are all
+ * on a plan. OpenCode and Pi are on no provider of their own: they run on whatever model and accounts the operator
+ * gives them (a `harness:<name>` rule and the harness's own list).
  */
-const HARNESS_PROVIDER: Record<string, string> = {
-  claude: "anthropic",
-  codex: "openai-codex",
-  gemini: "google",
-  kimi: "kimi",
-};
-
-/** The harnesses whose own provider is known here (`claude`, `codex`, `gemini`, `kimi`). */
 export function knownHarnesses(): string[] {
-  return Object.keys(HARNESS_PROVIDER);
+  return HARNESS_IDS.filter((id) => HARNESSES[id].provider);
 }
 
 /** The provider a known harness's own models come from; undefined for a harness only an operator's rule routes. */
 export function harnessProviderOf(harness: string): string | undefined {
-  return HARNESS_PROVIDER[harness];
+  return harnessDefinitionOf(harness)?.provider;
 }
 
 /**
@@ -49,7 +42,7 @@ export function harnessProviderOf(harness: string): string | undefined {
  * (no silent spend) unless an operator routes it. Read from the catalogue in hand.
  */
 export function harnessRunsOnPlan(harness: string): boolean {
-  const provider = HARNESS_PROVIDER[harness];
+  const provider = harnessProviderOf(harness);
   const plan = provider ? curatedProviderAccount(provider)?.plan : undefined;
   return plan === "always" || (plan === "oauth" && resolveCanonicalCliHarness(harness) !== undefined);
 }
@@ -115,7 +108,7 @@ export function resolveHarnessRoute(harness: string, opts?: { cfg?: PlayerOneCon
     // 2. Catalogue auto-default — only for KNOWN harnesses, where we know the provider
     //    AND whether it's plan-billed. An unknown/future harness with no operator route
     //    falls through here to keep its own baked default (no guessing its provider).
-    const provider = HARNESS_PROVIDER[harness];
+    const provider = harnessProviderOf(harness);
     if (!provider) {
       return undefined;
     }

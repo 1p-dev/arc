@@ -9,8 +9,9 @@
  */
 
 import { BILLING_PHRASE_LABELS, isBillingPhrase, type BillingPhrase } from "../../canon/billing-phrase.js";
+import { ENDPOINT_HARNESS_IDS, harnessDisplayName, harnessRoster } from "../../canon/harnesses/index.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
-import { HARNESS_NAME_PATTERN, harnessDisplayName } from "../harness-scope.js";
+import { HARNESS_NAME_PATTERN } from "../harness-scope.js";
 import { askForAccess } from "./permission-request-tool.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
@@ -216,6 +217,9 @@ async function run(
   }
 }
 
+/** The harnesses a pool is kept for, as the tool's words name them. */
+const HARNESS_ROSTER = harnessRoster(ENDPOINT_HARNESS_IDS);
+
 export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
   const agentId = typeof ctx.agentId === "string" ? ctx.agentId.trim() : "";
   return {
@@ -223,7 +227,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
     label: "Harness account pools",
     ownerOnly: true,
     description:
-      "The accounts each coding harness may use (its pool), in the order it tries them, as Admin, Harnesses shows them: harness is the harness's routing name, claude (Claude Code), codex (Codex), kimi (Kimi Code), opencode (OpenCode) or pi (Pi). " +
+      `The accounts each coding harness may use (its pool), in the order it tries them, as Admin, Harnesses shows them: harness is the harness's routing name, ${HARNESS_ROSTER}. ` +
       "A harness's own family's plan accounts are in it by themselves (Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's, Kimi Code keys in Kimi Code's), a new sign-in too; anything else (a key that bills, another family's account) is in it only once added. OpenCode and Pi have no family: their lists start empty. " +
       "action=list (harness): the list with how each bills, where each stands (ready, cooling until, parked, signed-out, needs-ok) and whether the harness's models come from its provider, and the accounts that could be added. " +
       "action=add (harness, profileId, position: from 0, the end when left out; reason: one sentence for the card): an account that cannot bill goes in at once; one that can bill raises a card in this chat showing the account and how it bills, and goes in only on the operator's yes; never put one in any other way. " +
@@ -236,8 +240,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
         action: { type: "string", enum: [...ACTIONS], description: "What to do. Defaults to list." },
         harness: {
           type: "string",
-          description:
-            "The harness's routing name: claude (Claude Code), codex (Codex), kimi (Kimi Code), opencode (OpenCode) or pi (Pi).",
+          description: `The harness's routing name: ${HARNESS_ROSTER}.`,
         },
         profileId: { type: "string", description: "add, remove: the account's id, from action=list." },
         position: {
@@ -264,10 +267,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
       }
       const harness = typeof params.harness === "string" ? params.harness.trim().toLowerCase() : "";
       if (!HARNESS_NAME_PATTERN.test(harness)) {
-        return err(
-          "invalid_params",
-          "harness is the harness's routing name: claude (Claude Code), codex (Codex), kimi (Kimi Code), opencode (OpenCode) or pi (Pi).",
-        );
+        return err("invalid_params", `harness is the harness's routing name: ${HARNESS_ROSTER}.`);
       }
       try {
         return await run(action, ctx, agentId, harness, params);

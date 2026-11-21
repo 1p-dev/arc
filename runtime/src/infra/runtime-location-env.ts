@@ -1,3 +1,4 @@
+import { HARNESS_IDS, HARNESSES } from "../canon/harnesses/index.js";
 import { REQUIRED_EXTENSIONS_ENV } from "../plugins/operator-extensions/env.js";
 import { normalizeEnvVarKey } from "./host-env-security.js";
 
@@ -101,8 +102,13 @@ const HOST_ONLY_ENV_KEYS: ReadonlySet<string> = new Set([
   "PNPM_HOME",
   "BUN_INSTALL",
   "CLOUDSDK_PYTHON",
-  // Where a CLI the runtime drives keeps its credentials and config.
-  "CODEX_HOME",
+  // Where a CLI the runtime drives keeps its credentials and config. A coding
+  // harness's home (CODEX_HOME, CLAUDE_CONFIG_DIR, KIMI_CODE_HOME, ...) or its
+  // inline settings (OPENCODE_CONFIG_CONTENT) name the hooks and MCP servers it
+  // runs, so each harness's settings variables are the host's (`canon/harnesses/`).
+  ...HARNESS_IDS.flatMap((id) => [HARNESSES[id].settings.homeEnv, HARNESSES[id].settings.contentEnv]).filter(
+    (name): name is string => name !== undefined,
+  ),
   "GOOGLE_WORKSPACE_CLI_CONFIG_DIR",
   "RCLONE_CONFIG",
   "CLAWHUB_CONFIG_PATH",

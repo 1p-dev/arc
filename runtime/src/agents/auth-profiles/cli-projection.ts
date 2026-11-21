@@ -8,11 +8,12 @@
  */
 
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import type { CliHarness } from "../claude-cli-provision.js";
 import type { Logger } from "./account-identity.js";
 import type { AuthProfileStore as CoreAuthProfileStore } from "./types.js";
 
 export async function projectCliCredentials(
-  harness: "claude" | "codex",
+  harness: CliHarness,
   log: Logger,
   source: string,
   store?: CoreAuthProfileStore,

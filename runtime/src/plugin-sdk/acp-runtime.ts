@@ -40,3 +40,25 @@ export {
   readHarnessSessionEndpointAccess,
 } from "../seat-keys/harness-session-registry.js";
 export type { HarnessEndpointModels, HarnessSessionEndpointAccess } from "../seat-keys/harness-session-registry.js";
+// The coding harnesses' definitions (`canon/harnesses/`) and what each does with
+// them (`agents/harnesses/`): an ACP backend reads which harness a session runs,
+// how to start it and how to point it at Arc's endpoint here, never from a table
+// of its own.
+export {
+  CODEX_ACP_EFFORT_CONFIG_ID,
+  CODEX_ACP_VERSION,
+  HARNESS_IDS,
+  HARNESSES,
+  harnessAllowsVaultBinding,
+  harnessDefinitionOf,
+  harnessIdOf,
+} from "../canon/harnesses/index.js";
+export type { HarnessDefinition, HarnessId } from "../canon/harnesses/index.js";
+export {
+  harnessEndpointArcModelName,
+  harnessEndpointModelValue,
+  harnessEndpointSpawn,
+  harnessOwnLoginPreparation,
+  harnessRoutesThroughEndpoint,
+} from "../agents/harnesses/index.js";
+export type { HarnessEndpointSpawn } from "../agents/harnesses/index.js";

@@ -1,8 +1,9 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { HarnessEndpointModels } from "../../runtime-api.js";
-import { ENDPOINT_KEY_ENV, harnessEndpointHome, installEndpointHome, providerFolder } from "./endpoint-home.js";
+import { HARNESS_ENDPOINT_KEY_ENV, KIMI_HARNESS } from "../../canon/harnesses/index.js";
+import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
+import { harnessEndpointHome, installEndpointHome, providerFolder } from "./endpoint-home.js";
 import { qualifiedEndpointModels } from "./endpoint-models.js";
 
 /**
@@ -21,7 +22,7 @@ import { qualifiedEndpointModels } from "./endpoint-models.js";
  * model moves to another provider starts afresh in that provider's home.
  */
 
-const PROVIDER_ID = "arc";
+const PROVIDER_ID = KIMI_HARNESS.endpoint.settingsProvider;
 
 /** Kimi refuses a model with no context size; one the endpoint states none for is given this conservative one. */
 const FALLBACK_CONTEXT_WINDOW = 131_072;
@@ -45,7 +46,7 @@ export function renderKimiEndpointConfig(baseUrl: string, models: HarnessEndpoin
     `[providers.${PROVIDER_ID}]`,
     `type = "openai"`,
     `base_url = ${tomlString(baseUrl)}`,
-    `api_key_env = ${tomlString(ENDPOINT_KEY_ENV)}`,
+    `api_key_env = ${tomlString(HARNESS_ENDPOINT_KEY_ENV)}`,
   ];
   for (const model of served) {
     lines.push(
@@ -88,7 +89,7 @@ export const OLD_KIMI_PROXY_PROVIDERS: readonly string[] = ["player-one-proxy", 
  * before 4.0.38 wrote; it can go once no instance has one left.
  */
 export async function retireOldKimiProxyConfig(homeDir: string = os.homedir()): Promise<boolean> {
-  const file = path.join(homeDir, ".kimi-code", "config.toml");
+  const file = path.join(homeDir, KIMI_HARNESS.home, "config.toml");
   try {
     if (!(await fs.lstat(file)).isFile()) {
       return false;

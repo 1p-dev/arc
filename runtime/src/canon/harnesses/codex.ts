@@ -1,0 +1,72 @@
+import type { HarnessDefinition } from "./types.js";
+
+/**
+ * The codex-acp version Arc runs for Codex, on every install.
+ *
+ * codex-acp embeds Codex, and the models it offers are that Codex's. 1.13.1 is the first release on Codex 0.156.1 (its
+ * changelog: "update codex to 0.156.1", agentclientprotocol/codex-acp#541), and Codex rust-v0.156.1 is the first that
+ * offers the GPT-6 line ("Add GPT-6 Sol and Luna to the model catalog", openai/codex#47405). acpx's own range (^1.1.5)
+ * let npm exec keep whichever version its cache held first, which on mai offered only older models (old tracker #852).
+ * Raise it here, with the release that justifies it.
+ */
+export const CODEX_ACP_VERSION = "1.13.1";
+
+/**
+ * The id codex-acp gives its effort option. ACP names effort by its config option category, `thought_level`, and
+ * codex-acp advertises its effort option as `reasoning_effort` in that category (src/ModelConfigOption.ts,
+ * REASONING_EFFORT_CONFIG_ID), answering any id it does not know with JSON-RPC -32602 "Invalid params".
+ */
+export const CODEX_ACP_EFFORT_CONFIG_ID = "reasoning_effort";
+
+const ADAPTER = { package: "@agentclientprotocol/codex-acp", version: CODEX_ACP_VERSION } as const;
+
+/**
+ * Codex. Behind Arc's endpoint it speaks the Responses API to the OpenAI surface; it reads a provider only from its
+ * config file, so it gets a Codex home of Arc's (`CODEX_HOME`) naming the provider, and names models by the bare ids
+ * the endpoint lists. Arc's model control sends bare ids with any old `[effort]` suffix taken off, and effort is a
+ * config option of its own, `high` unless the session or its route names one.
+ *
+ * Verified on host.example.com on 21 Nov 2026 (lane F, codex-acp 1.13.1 with its bundled Codex 0.156.1). One app-server holds
+ * every session of an adapter, so its key, environment and instructions are the process's: the hand-over is
+ * `developer_instructions` in the process's `CODEX_CONFIG`, fixed at a session's first start, and codex-acp ignores
+ * every per-session field for it. Its modes are `read-only`, `agent` (workspace-write) and `agent-full-access`. Its own
+ * sandbox (bubblewrap) cannot start in a tenant's container, so only `agent-full-access` runs commands there, with
+ * network on; codex-acp turns network off in the other two whatever the config says, and its `read-only` only asks
+ * before a write, so it has no read-only flag. Extra folders become writable roots. Under an approval policy of never
+ * it runs an MCP tool only when approved by name, and it takes no MCP server over ACP. Approve-all must answer
+ * `allow_once`: its `allow_always` writes a rule into the home every session shares.
+ */
+export const CODEX_HARNESS = {
+  id: "codex",
+  displayName: "Codex",
+  logo: "/chatgpt-logo.png",
+  setupSkill: "codex-setup",
+  install: { npmPackage: "@openai/codex", binary: "codex", binaryPaths: ["/usr/local/bin/codex"] },
+  acp: {
+    command: `npx -y ${ADAPTER.package}@${ADAPTER.version}`,
+    adapter: ADAPTER,
+    effortOptionId: CODEX_ACP_EFFORT_CONFIG_ID,
+    defaultEffort: "high",
+    linuxDefaultMode: "agent-full-access",
+    process: "per-session",
+    bundledCli: { version: "0.156.1", overrideEnv: "CODEX_PATH" },
+    verifiedWith: "codex-acp 1.13.1, Codex 0.156.1",
+  },
+  home: ".codex",
+  login: { kind: "canonical-oauth", stateFolder: "codex", credentialFile: "auth.json" },
+  provider: "openai-codex",
+  endpoint: { surface: "openai", wire: "responses", settingsProvider: "p1", models: { kind: "served-id" } },
+  models: { control: { kind: "bare-without-effort" } },
+  settings: { homeEnv: "CODEX_HOME", configEnv: "CODEX_CONFIG" },
+  systemPrompt: { via: "config", key: "developer_instructions" },
+  systemPromptFirstStartOnly: true,
+  instructionFile: "AGENTS.md",
+  extraFolders: { via: "acp", field: "additionalDirectories" },
+  reach: {
+    folder: { via: "acp-mode", mode: "agent" },
+    computer: { via: "acp-mode", mode: "agent-full-access" },
+  },
+  mcp: { arcMcp: true, transports: ["http"], overAcp: false, quirks: ["approves-tools-by-name"] },
+  skills: { user: "~/.agents/skills", project: ".agents/skills" },
+  unverified: ["reach.folder"],
+} as const satisfies HarnessDefinition;

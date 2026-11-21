@@ -1,7 +1,8 @@
 import path from "node:path";
-import type { HarnessEndpointModels } from "../../runtime-api.js";
+import { CODEX_HARNESS, HARNESS_ENDPOINT_KEY_ENV } from "../../canon/harnesses/index.js";
+import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { CODEX_MODEL_CATALOG_FILE, readCodexBundledCatalogue, renderCodexModelCatalog } from "./codex-model-catalog.js";
-import { ENDPOINT_KEY_ENV, harnessEndpointHome, installEndpointHome } from "./endpoint-home.js";
+import { harnessEndpointHome, installEndpointHome } from "./endpoint-home.js";
 
 /**
  * Codex's own settings when its session goes through Arc's endpoint: a Codex home of Arc's (`CODEX_HOME`), whose
@@ -22,7 +23,7 @@ import { ENDPOINT_KEY_ENV, harnessEndpointHome, installEndpointHome } from "./en
  * own, with its window and efforts from its row (`model_catalog_json`, `codex-model-catalog.ts`).
  */
 
-const PROVIDER_ID = "p1";
+const PROVIDER_ID = CODEX_HARNESS.endpoint.settingsProvider;
 
 export function codexEndpointHome(stateDir?: string): string {
   return harnessEndpointHome("codex", stateDir);
@@ -46,7 +47,7 @@ export function renderCodexEndpointConfig(baseUrl: string, model?: string, catal
     `[model_providers.${PROVIDER_ID}]`,
     `name = "Arc"`,
     `base_url = ${tomlString(baseUrl)}`,
-    `env_key = ${tomlString(ENDPOINT_KEY_ENV)}`,
+    `env_key = ${tomlString(HARNESS_ENDPOINT_KEY_ENV)}`,
     `wire_api = "responses"`,
     "",
     "[analytics]",

@@ -5,13 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
+import { CODEX_ACP_VERSION } from "../../runtime-api.js";
 import {
   classifyAgentCommand,
   describeAdapterFetchFailure,
   parseAcpxStatusAgentCommand,
   parseNpmFetchFailure,
 } from "./agent-source.js";
-import { CODEX_ACP_VERSION } from "./mcp-agent-command.js";
 
 // What acpx reported when npx could not fetch an adapter, captured from acpx
 // 0.12.1 and npm 10 on 2026-09-25 (an unreachable registry, and a version the

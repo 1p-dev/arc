@@ -1,5 +1,5 @@
-import type { HarnessEndpointModels } from "../../runtime-api.js";
-import { ENDPOINT_KEY_ENV } from "./endpoint-home.js";
+import { HARNESS_ENDPOINT_KEY_ENV, OPENCODE_HARNESS } from "../../canon/harnesses/index.js";
+import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { qualifiedEndpointModels } from "./endpoint-models.js";
 
 /**
@@ -16,7 +16,7 @@ import { qualifiedEndpointModels } from "./endpoint-models.js";
  * left alone.
  */
 
-export const OPENCODE_PROVIDER_ID = "arc";
+const OPENCODE_PROVIDER_ID = OPENCODE_HARNESS.endpoint.settingsProvider;
 
 /** OpenCode counts what is left of the context from a model's limit; one the endpoint states none for gets this. */
 const FALLBACK_CONTEXT_WINDOW = 128_000;
@@ -34,7 +34,7 @@ export function renderOpencodeEndpointConfig(baseUrl: string, models: HarnessEnd
       [OPENCODE_PROVIDER_ID]: {
         npm: "@ai-sdk/openai-compatible",
         name: "Arc",
-        options: { baseURL: baseUrl, apiKey: `{env:${ENDPOINT_KEY_ENV}}` }, // secret-scan-ok: names the variable, holds no key
+        options: { baseURL: baseUrl, apiKey: `{env:${HARNESS_ENDPOINT_KEY_ENV}}` }, // secret-scan-ok: names the variable, holds no key
         models: Object.fromEntries(
           served.map((model) => [
             model.ref,
