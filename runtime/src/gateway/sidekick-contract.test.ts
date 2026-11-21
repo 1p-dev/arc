@@ -56,8 +56,10 @@ import {
   SIDEKICK_VAULT_SUBSTITUTE_CAP,
   SIDEKICK_VERBS,
   SIDEKICK_VERBS_BY_TOOL,
+  SIDEKICK_VERBS_NEEDING_FULL_ACCESS,
   SIDEKICK_WINDOWS_OWNER_CAP,
   sidekickLowestModeForVerb,
+  sidekickToolForVerb,
 } from "../infra/sidekick-contract.js";
 import {
   parseSidekickMode,
@@ -67,6 +69,7 @@ import {
   readSidekickToolsFromCaps,
   sidekickCapsAdmitShell,
 } from "../infra/sidekick-mode.js";
+import { SIDEKICK_PROCESS_STREAM_CAP } from "../infra/sidekick-process-stream.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import {
   DEVICE_HARDWARE_MAX_CHARS,
@@ -191,7 +194,14 @@ describe("the Sidekick contract", () => {
       "input.scroll",
       "input.drag",
     ]);
-    expect([...SIDEKICK_VERBS_BY_TOOL.shell]).toEqual(["shell.run", "shell.close"]);
+    expect([...SIDEKICK_VERBS_BY_TOOL.shell]).toEqual([
+      "shell.run",
+      "shell.close",
+      "process.stream.open",
+      "process.stream.write",
+      "process.stream.close",
+      "process.stream.kill",
+    ]);
     expect([...SIDEKICK_VERBS_BY_TOOL.files]).toEqual(["fs.list", "fs.stat", "fs.read", "fs.write"]);
   });
 
@@ -239,8 +249,29 @@ describe("the Sidekick contract", () => {
     }
   });
 
+  it("holds the process stream to Full access, beside the shell it is filed with", () => {
+    // The companion's `ModeGate::required_mode` and `CONTRACT_VERBS_NEEDING_FULL_ACCESS` in
+    // `core/crates/core/tests/contract.rs`: Change things with every box ticked is still refused them.
+    expect([...SIDEKICK_VERBS_NEEDING_FULL_ACCESS]).toEqual([
+      "process.stream.open",
+      "process.stream.write",
+      "process.stream.close",
+      "process.stream.kill",
+    ]);
+    for (const verb of SIDEKICK_VERBS_NEEDING_FULL_ACCESS) {
+      expect(sidekickToolForVerb(verb)).toBe("shell");
+      expect(sidekickLowestModeForVerb(verb)).toBe("full-access");
+    }
+    expect(SIDEKICK_PROCESS_STREAM_CAP).toBe("sidekick.process:stream");
+    expect(SIDEKICK_PROCESS_STREAM_CAP.startsWith(SIDEKICK_MODE_CAP_PREFIX)).toBe(false);
+  });
+
   it("needs Change things or Full access for a shell, and the tick decides", () => {
-    for (const verb of SIDEKICK_VERBS_BY_TOOL.shell) {
+    const shellVerbs = SIDEKICK_VERBS_BY_TOOL.shell.filter(
+      (verb) => !(SIDEKICK_VERBS_NEEDING_FULL_ACCESS as readonly string[]).includes(verb),
+    );
+    expect(shellVerbs).toEqual(["shell.run", "shell.close"]);
+    for (const verb of shellVerbs) {
       expect(sidekickLowestModeForVerb(verb)).toBe("control");
     }
     // The mode is only half the answer: in Change things the person has to have

@@ -1136,10 +1136,20 @@ export const nodeHandlers: GatewayRequestHandlers = {
         updateNodeCaps: (id: string, update: (caps: string[]) => string[]) =>
           context.nodeRegistry.updateCaps(id, update),
       };
-      await handleNodeEvent(nodeContext, nodeId, {
+      const outcome = await handleNodeEvent(nodeContext, nodeId, {
         event: p.event,
         payloadJSON,
       });
+      if (outcome?.refusal) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, outcome.refusal.message, {
+            details: { code: outcome.refusal.code },
+          }),
+        );
+        return;
+      }
       respond(true, { ok: true }, undefined);
     });
   },
