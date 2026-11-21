@@ -190,6 +190,13 @@ export type HarnessDefinition = {
      */
     subagentTools?: { metaField: string; names: readonly string[] };
     /**
+     * Its subagents as ACP sessions of their own, when Arc declares the `subagents` client capability: the shape its
+     * adapter sends them in (`rfd`: `subagent_update` naming the child's session and its state, the ACP subagents
+     * RFD; `spawned`: `subagent_spawned` and `subagent_state_update`), and where that was seen. Arc shows each as a
+     * helper session of the harness chat (`acp/harness-client/subagent-sessions.ts`). Absent: they stay steps.
+     */
+    subagentSessions?: { form: "rfd" | "spawned"; seen: string };
+    /**
      * How a turn the harness starts on its own, with no prompt of Arc's (a background task ending, a message from
      * another of its sessions, a timer of its own), ends and says what started it: the update that ends it and the
      * `_meta` key on that update holding the cause (`acp/harness-client/own-turn.ts`). Without it, such a turn ends

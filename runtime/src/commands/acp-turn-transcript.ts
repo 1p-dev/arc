@@ -49,6 +49,8 @@ export type AcpTurnTranscriptSink = {
   /** Send one live event for the turn's run. */
   emit: (event: AcpTurnAgentEvent) => void;
   now: () => number;
+  /** The Arc session of a subagent the harness names by its ACP session (`sessions/harness-subagent.ts`). */
+  subagentSessionKey?: (childSessionId: string) => string | undefined;
 };
 
 const TERMINAL_TOOL_STATUSES = new Set(["completed", "failed", "cancelled", "canceled", "error", "rejected"]);
@@ -85,7 +87,16 @@ const ASSISTANT_SHAPE = {
   },
 } as const;
 
-type OpenTool = { name: string; title: string; kind?: string; subagent?: boolean; input?: string; output?: string };
+type OpenTool = {
+  name: string;
+  title: string;
+  kind?: string;
+  subagent?: boolean;
+  input?: string;
+  output?: string;
+  /** The Arc session of the subagent it ran, which its step links to. */
+  sessionKey?: string;
+};
 
 /** The transcript name of a harness's own subagent step. */
 export const HARNESS_SUBAGENT_TOOL_NAME = "harness_subagent";
@@ -126,6 +137,7 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     const isError = FAILED_TOOL_STATUSES.has(status);
     wroteOutput = true;
     const input = tool.input ? (tool.subagent ? { brief: tool.input } : { input: tool.input }) : {};
+    const session = tool.sessionKey ? { sessionKey: tool.sessionKey } : {};
     sink.append({
       role: "assistant",
       content: [
@@ -133,7 +145,12 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
           type: "toolCall",
           id,
           name: tool.name,
-          arguments: { title: tool.title, ...(tool.kind && !tool.subagent ? { kind: tool.kind } : {}), ...input },
+          arguments: {
+            title: tool.title,
+            ...(tool.kind && !tool.subagent ? { kind: tool.kind } : {}),
+            ...input,
+            ...session,
+          },
         },
       ],
       ...ASSISTANT_SHAPE,
@@ -218,6 +235,9 @@ export function createAcpTurnTranscript(sink: AcpTurnTranscriptSink) {
     }
     if (event.output) {
       tool.output = event.output;
+    }
+    if (event.childSessionId) {
+      tool.sessionKey = sink.subagentSessionKey?.(event.childSessionId) ?? tool.sessionKey;
     }
     if (TERMINAL_TOOL_STATUSES.has(status)) {
       writeToolCall(id, tool, status, event.text?.trim() || `${title} (${status})`);

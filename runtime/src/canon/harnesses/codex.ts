@@ -54,6 +54,7 @@ export const CODEX_HARNESS = {
     // tool call naming its collaboration tool, the brief in `rawInput.prompt`, and the subagent's own updates on the
     // parent's session (codex-acp 1.13.1's source; not yet seen live).
     subagentTools: { metaField: "codex.collaboration.tool", names: ["spawnAgent"] },
+    subagentSessions: { form: "spawned", seen: "codex-acp 1.13.1 source (CodexSubagentEventRouter)" },
     verifiedWith: "codex-acp 1.13.1, Codex 0.156.1",
   },
   home: ".codex",

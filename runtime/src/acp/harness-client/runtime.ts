@@ -77,6 +77,8 @@ export type ArcHarnessRuntimeDeps = {
   relayMcp?: LiveSessionDeps["relayMcp"];
   /** Where a turn a harness starts on its own is recorded (`own-turn.ts`, the gateway's `harness-own-turn.ts`). */
   ownTurns?: LiveSessionDeps["ownTurns"];
+  /** Where a harness's own subagents are kept as sessions (`subagent-sessions.ts`, the gateway's `harness-subagent-session.ts`). */
+  subagents?: LiveSessionDeps["subagents"];
 };
 
 function initError(message: string): AcpRuntimeError {
@@ -126,6 +128,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.computer ? { computer: deps.computer } : {}),
       ...(deps.relayMcp ? { relayMcp: deps.relayMcp } : {}),
       ...(deps.ownTurns ? { ownTurns: deps.ownTurns } : {}),
+      ...(deps.subagents ? { subagents: deps.subagents } : {}),
       sessionOfProcess: (pid) => this.sessionOfProcess(pid),
     };
   }

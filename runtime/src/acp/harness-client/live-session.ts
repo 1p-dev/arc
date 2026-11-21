@@ -40,6 +40,7 @@ import { type HarnessOwnTurnRecorder, HarnessOwnTurns } from "./own-turn.js";
 import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
 import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
 import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnswer } from "./session-state.js";
+import { type HarnessSubagentRecorder, HarnessSubagentSessions } from "./subagent-sessions.js";
 import type { AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
 import { describeHarnessFailure } from "./turn-failure.js";
 
@@ -90,6 +91,8 @@ export type LiveSessionDeps = {
   ownTurns?: HarnessOwnTurnRecorder;
   /** Which of this gateway's harness sessions a process on this machine belongs to, for a peer's message. */
   sessionOfProcess?: (pid: number) => string | undefined;
+  /** Where the harness's own subagents are kept as sessions of their own (`subagent-sessions.ts`); none keeps none. */
+  subagents?: HarnessSubagentRecorder;
 };
 
 /** A turn's sink: what the session hears while a turn runs. */
@@ -108,8 +111,12 @@ export class HarnessLiveSession {
   private sink: TurnSink | undefined;
   /** Turns the harness starts on its own, between Arc's. */
   private readonly ownTurns: HarnessOwnTurns;
+  /** The harness's own subagents, as sessions of their own. */
+  private readonly subagents: HarnessSubagentSessions;
   /** While it opens (a load replays its history), what it hears is no turn. */
   private opening = false;
+  /** The folders its listener holds it to, which its subagents' approval prompts follow too. */
+  private listenFolders: readonly string[] | undefined;
   private lostReason: string | undefined;
   /** Whether it has had a prompt (or was opened from a stored id, which had): only such a session is ever resumed. */
   private prompted = false;
@@ -151,6 +158,12 @@ export class HarnessLiveSession {
       ...(deps.ownTurns ? { record: deps.ownTurns } : {}),
       // A process on a paired computer is no process of this machine's.
       ...(deps.sessionOfProcess && !plan.computer ? { sessionOfProcess: deps.sessionOfProcess } : {}),
+    });
+    this.subagents = new HarnessSubagentSessions({
+      parentSessionKey: plan.sessionKey,
+      definition: plan.definition,
+      ...(deps.subagents ? { record: deps.subagents } : {}),
+      rules: () => ({ readOnly: plan.readOnly, ...(this.listenFolders ? { folders: this.listenFolders } : {}) }),
     });
     this.serverPassword = plan.definition.acp.serverPasswordEnv ? randomBytes(24).toString("base64url") : undefined; // secret-scan-ok: made at run time, never written
   }
@@ -258,6 +271,7 @@ export class HarnessLiveSession {
    */
   async endProcesses(why: string): Promise<void> {
     this.ownTurns.end("closed");
+    this.subagents.closed();
     const opened = this.opened;
     if (!opened) {
       return;
@@ -290,6 +304,7 @@ export class HarnessLiveSession {
   /** Closes the session for good: its ACP session, and its own adapter process when it has one. */
   async close(): Promise<void> {
     this.ownTurns.end("closed");
+    this.subagents.closed();
     await this.computerSide?.release("closed");
     const pending = this.pending;
     this.pending = undefined;
@@ -521,11 +536,16 @@ export class HarnessLiveSession {
   }
 
   private listener(folders?: readonly string[]): SessionListener {
+    this.listenFolders = folders;
     return {
       readOnly: this.plan.readOnly,
       ...(folders ? { folders } : {}),
       update: (update) => {
         this.state = sessionStateAfterUpdate(this.state, update);
+        // A subagent's news is its own session's, never the turn's (`subagent-sessions.ts`); a replay is history.
+        if (!this.opening && this.subagents.heard(update, this.opened?.connection)) {
+          return;
+        }
         if (this.sink) {
           this.sink.update(update);
         } else if (!this.opening) {
@@ -536,6 +556,7 @@ export class HarnessLiveSession {
         this.lostReason = reason;
         this.leaveConnection();
         this.ownTurns.end("closed");
+        this.subagents.closed();
         this.sink?.lost(reason);
       },
     };

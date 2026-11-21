@@ -27,8 +27,10 @@ import {
   acpHarnessAgentLike,
   acpHarnessDisplayName,
   acpHarnessIdFromSessionKey,
+  harnessSubagentOfChat,
   isAcpSessionEnded,
 } from "@/lib/acp-harness";
+import { HarnessSubagentNotice } from "@/components/chat/HarnessSubagentNotice";
 import { useAdoptChatProject } from "@/hooks/useAdoptChatProject";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
 import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
@@ -1143,7 +1145,12 @@ export default function Dashboard() {
   const acpSessionGroup = useSessionGroup(acpChatSession ? (renderSessionKey ?? null) : null);
   const acpEnded =
     acpChatSession && isAcpSessionEnded({ sessionKey: renderSessionKey, group: acpSessionGroup });
-  const readOnlyTranscript = readOnlyEngramSession || acpEnded;
+  // A harness's own subagent is a helper session only its harness chat runs: no composer, and a notice
+  // pointing at that chat. Read from its row (runtime state), on the same cached group query.
+  const subagentShaped = Boolean(renderSessionKey?.includes(":subagent:"));
+  const subagentGroup = useSessionGroup(subagentShaped ? (renderSessionKey ?? null) : null);
+  const harnessSubagent = harnessSubagentOfChat({ sessionKey: renderSessionKey, group: subagentGroup });
+  const readOnlyTranscript = readOnlyEngramSession || acpEnded || harnessSubagent !== null;
 
   // Resolve the agent's named workspace for the right panel
   const [agentWorkspaceId, setAgentWorkspaceId] = useState<string | undefined>();
@@ -1232,9 +1239,14 @@ export default function Dashboard() {
           // harness children explain themselves and link back to the parent
           // chat (live ACP children get the ordinary composer instead).
           readOnlyNotice={
-            acpEnded && renderSessionKey
-              ? <AcpEndedNotice sessionKey={renderSessionKey} />
-              : undefined
+            harnessSubagent ? (
+              <HarnessSubagentNotice
+                harness={harnessSubagent.harness}
+                parentSessionKey={harnessSubagent.parentSessionKey}
+              />
+            ) : acpEnded && renderSessionKey ? (
+              <AcpEndedNotice sessionKey={renderSessionKey} />
+            ) : undefined
           }
           composerDraftId={composerDraftId}
           // The preview pane does not fit a 460 px panel, so the side panel

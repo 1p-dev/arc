@@ -76,6 +76,17 @@ function rawText(value: unknown): string {
   }
 }
 
+/** The subagent session a tool call operates on (the ACP subagents RFD's `{ type: "session", sessionId }` content). */
+function sessionReference(value: unknown): string | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const item = value.find(
+    (entry) => isFields(entry) && entry.type === "session" && typeof entry.sessionId === "string",
+  );
+  return item ? text((item as Fields).sessionId) || undefined : undefined;
+}
+
 /** The value at a dotted path of the update's `_meta` (`claudeCode.toolName`). */
 function metaAt(update: Fields, dotted: string): unknown {
   let at: unknown = update._meta;
@@ -106,6 +117,7 @@ function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: Harness
   const brief = subagent && isFields(update.rawInput) ? text(update.rawInput.prompt) : "";
   const input = brief || rawText(update.rawInput);
   const output = contentText(update.content) || (tag === "tool_call_update" ? rawText(update.rawOutput) : "");
+  const childSessionId = sessionReference(update.content);
   return {
     type: "tool_call",
     text: status ? `${title} (${status})` : title,
@@ -115,6 +127,7 @@ function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: Harness
     title,
     ...(kind ? { kind } : {}),
     ...(subagent ? { subagent: true } : {}),
+    ...(childSessionId ? { childSessionId } : {}),
     ...(input ? { input: capped(maskSecretShapes(input), HARNESS_STEP_INPUT_MAX_CHARS) } : {}),
     ...(output ? { output: capped(maskSecretShapes(output), HARNESS_STEP_OUTPUT_MAX_CHARS) } : {}),
   };
