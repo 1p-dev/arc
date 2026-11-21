@@ -1,5 +1,7 @@
 import type { HarnessDefinition } from "./types.js";
 
+const ADAPTER = { package: "@agentclientprotocol/claude-agent-acp", version: "^0.60.0" } as const;
+
 /**
  * Claude Code. Its ACP adapter (`@agentclientprotocol/claude-agent-acp`) serves many sessions from one process and
  * takes a folder, MCP servers, extra folders and settings per session; each session still runs its own Claude Code.
@@ -22,14 +24,15 @@ export const CLAUDE_HARNESS = {
   setupSkill: "claude-code-setup",
   install: { npmPackage: "@anthropic-ai/claude-code", binary: "claude", binaryPaths: ["/usr/local/bin/claude"] },
   acp: {
-    command: "npx -y @agentclientprotocol/claude-agent-acp@^0.60.0",
-    adapter: { package: "@agentclientprotocol/claude-agent-acp", version: "^0.60.0" },
+    command: `npx -y ${ADAPTER.package}@${ADAPTER.version}`,
+    adapter: ADAPTER,
   },
   login: { kind: "canonical-oauth", home: "~/.claude", stateFolder: "claude" },
   provider: "anthropic",
   endpoint: {
     surface: "anthropic",
     wire: "anthropic-messages",
+    env: { baseUrl: "ANTHROPIC_BASE_URL", token: "ANTHROPIC_AUTH_TOKEN" }, // secret-scan-ok: variable names, no value
     models: { kind: "catalogue-names", arc: "claude", harness: "claude-cli" },
     slots: {
       main: "ANTHROPIC_MODEL",

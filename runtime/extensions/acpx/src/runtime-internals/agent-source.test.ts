@@ -11,7 +11,7 @@ import {
   parseAcpxStatusAgentCommand,
   parseNpmFetchFailure,
 } from "./agent-source.js";
-import { CODEX_ACP_VERSION } from "./mcp-agent-command.js";
+import { CODEX_ACP_VERSION } from "../../runtime-api.js";
 
 // What acpx reported when npx could not fetch an adapter, captured from acpx
 // 0.12.1 and npm 10 on 2026-09-25 (an unreachable registry, and a version the

@@ -1,0 +1,140 @@
+import { HARNESSES, type HarnessDefinition, harnessIdOf } from "../../canon/harnesses/index.js";
+import type { HarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
+import { harnessBehaviour } from "./behaviour.js";
+import { type EndpointModelNaming, qualifiedModelNaming } from "./endpoint-models.js";
+import type { EndpointSettingsInput, HarnessBehaviour } from "./types.js";
+
+/**
+ * How each harness is pointed at Arc's model endpoint when its session goes through it, with the session's own
+ * endpoint key (`seat-keys/harness-session.ts`; the gateway decides which sessions do,
+ * `acp/control-plane/harness-endpoint.ts`). The surface a harness speaks and how it names models are facts of its
+ * definition (`canon/harnesses/<id>.ts`); the environment and settings files it reads them from are its behaviour
+ * (`agents/harnesses/<id>.ts`). A harness with neither keeps its own login.
+ *
+ * - Claude Code speaks Anthropic Messages to the strict surface, which forwards its requests untouched, and is handed
+ *   the ids the endpoint serves in the variables it reads its model and aliases from. The model Arc sets is
+ *   translated into Claude Code's alias for it behind a gateway (`harnessEndpointModelValue`: the adapter's `default`
+ *   is Sonnet on a sign-in, and Claude Code's own default model behind a gateway), and what it lists is read back
+ *   into Arc's names. Proven on a runner with the real Claude Code against a stand-in that serves only the 5.x ids
+ *   (2026-11-17). Any id it still names that the endpoint does not serve is served there as the session's model
+ *   (`gateway/harness-pool/model-id.ts`).
+ * - Codex speaks the Responses API to the OpenAI surface, from a Codex home of Arc's with that provider, the session's
+ *   model and a catalogue of the served models, and names models by the bare ids the endpoint lists.
+ * - Kimi Code, OpenCode and Pi bring no model list of their own for a provider they are given: each speaks chat
+ *   completions to the OpenAI surface, from settings of Arc's listing only the models the endpoint serves from the
+ *   session model's provider, by the qualified ids that surface takes (`endpoint-models.ts`).
+ *
+ * Gemini CLI speaks only Gemini's wire, which the endpoint does not serve yet; it stays on its Vault binding.
+ */
+
+type HarnessEndpoint = NonNullable<HarnessDefinition["endpoint"]>;
+
+/** The harness a session's agent names, when it goes through the endpoint: the surface it speaks and its settings. */
+function routedHarness(
+  agent: string | undefined,
+): { endpoint: HarnessEndpoint; settings: NonNullable<HarnessBehaviour["endpoint"]> } | undefined {
+  const id = harnessIdOf(agent);
+  const endpoint = id ? HARNESSES[id].endpoint : undefined;
+  const settings = id ? harnessBehaviour(id).endpoint : undefined;
+  return endpoint && settings ? { endpoint, settings } : undefined;
+}
+
+/**
+ * How Arc names a served model and how the harness does, for a harness that knows models behind the endpoint by other
+ * names than the ones Arc's model control sends; undefined for one whose names do not change.
+ */
+function modelNamingOf(endpoint: HarnessEndpoint): EndpointModelNaming | undefined {
+  const naming = endpoint.models;
+  if (naming.kind === "catalogue-names") {
+    return { arc: (model) => model.names[naming.arc], harness: (model) => model.names[naming.harness] };
+  }
+  if (naming.kind === "qualified") {
+    return qualifiedModelNaming(naming.prefixed && endpoint.settingsProvider ? `${endpoint.settingsProvider}/` : "");
+  }
+  return undefined;
+}
+
+export function harnessRoutesThroughEndpoint(agent: string | undefined): boolean {
+  return routedHarness(agent) !== undefined;
+}
+
+/** What readies the harness's own login for a session that goes through no endpoint, when it needs anything. */
+export function harnessOwnLoginPreparation(agent: string | undefined): (() => Promise<void>) | undefined {
+  const id = harnessIdOf(agent);
+  return id ? harnessBehaviour(id).ownLogin : undefined;
+}
+
+/** What one spawn of a routed session's harness is given: its environment, and the config to write first. */
+export type HarnessEndpointSpawn = {
+  environment: Record<string, string>;
+  install?: () => Promise<void>;
+};
+
+/**
+ * The session's endpoint settings for the harness about to be spawned, or undefined when it goes through no endpoint:
+ * a harness with no route there, a session with no endpoint key, or a surface the gateway did not hand over.
+ */
+export function harnessEndpointSpawn(
+  agent: string | undefined,
+  access: HarnessSessionEndpointAccess | undefined,
+): HarnessEndpointSpawn | undefined {
+  const routed = routedHarness(agent);
+  const baseUrl = routed && access ? access.endpoints[routed.endpoint.surface] : undefined;
+  if (!routed || !access || !baseUrl) {
+    return undefined;
+  }
+  const { environment, install } = routed.settings;
+  const input: EndpointSettingsInput = {
+    baseUrl,
+    token: access.token, // secret-scan-ok: hands the session's key on, no literal
+    ...(access.models ? { models: access.models } : {}),
+  };
+  return {
+    environment: environment(input),
+    ...(install ? { install: () => install(input) } : {}),
+  };
+}
+
+/**
+ * The model value to set on a routed session's harness: Arc's name for a model (`value`, in the catalogue's `arc`
+ * vocabulary for the harness, or the bare id) as the harness knows it behind the endpoint. Unchanged for a session that
+ * goes through no endpoint, a harness whose names do not change, and a model the catalogue has no such name for.
+ */
+export function harnessEndpointModelValue(
+  agent: string | undefined,
+  access: HarnessSessionEndpointAccess | undefined,
+  value: string,
+): string {
+  const routed = routedHarness(agent);
+  const names = routed ? modelNamingOf(routed.endpoint) : undefined;
+  const served = access?.models?.served;
+  if (!names || !served) {
+    return value;
+  }
+  const model = served.find((candidate) => names.arc(candidate) === value || candidate.id === value);
+  return (model && names.harness(model, access?.models?.provider)) ?? value;
+}
+
+/** Claude Code marks the 1M-context variant of a model it lists behind a gateway with this suffix (`opus[1m]`). */
+const CONTEXT_VARIANT_SUFFIX = /\[1m\]$/u;
+
+/**
+ * The reverse of `harnessEndpointModelValue`, for what a routed session's harness lists: its name for a model behind
+ * the endpoint (`sonnet`, `opus[1m]`) as Arc names it (`default`, `opus`). Unchanged when there is no such name.
+ */
+export function harnessEndpointArcModelName(
+  agent: string | undefined,
+  access: HarnessSessionEndpointAccess | undefined,
+  listed: string,
+): string {
+  const routed = routedHarness(agent);
+  const names = routed ? modelNamingOf(routed.endpoint) : undefined;
+  const served = access?.models?.served;
+  if (!names || !served) {
+    return listed;
+  }
+  const base = listed.replace(CONTEXT_VARIANT_SUFFIX, "");
+  const provider = access?.models?.provider;
+  const model = served.find((candidate) => names.harness(candidate, provider) === base || candidate.id === base);
+  return (model && names.arc(model)) ?? listed;
+}

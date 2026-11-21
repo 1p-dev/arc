@@ -18,6 +18,8 @@ export const CODEX_ACP_VERSION = "1.13.1";
  */
 export const CODEX_ACP_EFFORT_CONFIG_ID = "reasoning_effort";
 
+const ADAPTER = { package: "@agentclientprotocol/codex-acp", version: CODEX_ACP_VERSION } as const;
+
 /**
  * Codex. Behind Arc's endpoint it speaks the Responses API to the OpenAI surface; it reads a provider only from its
  * config file, so it gets a Codex home of Arc's (`CODEX_HOME`) naming the provider, and names models by the bare ids
@@ -37,15 +39,15 @@ export const CODEX_HARNESS = {
   setupSkill: "codex-setup",
   install: { npmPackage: "@openai/codex", binary: "codex", binaryPaths: ["/usr/local/bin/codex"] },
   acp: {
-    command: `npx -y @agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}`,
-    adapter: { package: "@agentclientprotocol/codex-acp", version: CODEX_ACP_VERSION },
+    command: `npx -y ${ADAPTER.package}@${ADAPTER.version}`,
+    adapter: ADAPTER,
     effortOptionId: CODEX_ACP_EFFORT_CONFIG_ID,
     defaultEffort: "high",
     linuxDefaultMode: "agent-full-access",
   },
   login: { kind: "canonical-oauth", home: "~/.codex", stateFolder: "codex" },
   provider: "openai-codex",
-  endpoint: { surface: "openai", wire: "responses", models: { kind: "served-id" } },
+  endpoint: { surface: "openai", wire: "responses", settingsProvider: "p1", models: { kind: "served-id" } },
   models: { control: "bare-without-effort" },
   settings: { homeEnv: "CODEX_HOME", defaultHome: "~/.codex" },
   systemPrompt: { via: "config", key: "developer_instructions" },

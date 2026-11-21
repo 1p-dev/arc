@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import type { HarnessEndpointModels } from "../../runtime-api.js";
+import { CODEX_HARNESS } from "../../canon/harnesses/index.js";
+import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { CODEX_BASE_INSTRUCTIONS } from "./codex-base-instructions.js";
-import { CODEX_ACP_VERSION } from "./mcp-agent-command.js";
 
 /**
  * The model catalogue a routed Codex reads (`model_catalog_json`, `codex-endpoint-home.ts`).
@@ -146,10 +146,11 @@ export function parseCodexCatalogue(text: string | undefined): CodexCatalogModel
 
 /** What the pinned codex-acp's Codex prints as its bundled catalogue; undefined when it cannot be run. */
 export function printCodexBundledCatalogue(): Promise<string | undefined> {
+  const { adapter } = CODEX_HARNESS.acp;
   return new Promise((resolve) => {
     execFile(
       process.platform === "win32" ? "npx.cmd" : "npx",
-      ["-y", `@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}`, "cli", "debug", "models", "--bundled"],
+      ["-y", `${adapter.package}@${adapter.version}`, "cli", "debug", "models", "--bundled"],
       // Long enough for a first install of the package the session itself runs next, which a kill could leave torn.
       { timeout: 180_000, maxBuffer: 32 * 1024 * 1024, shell: process.platform === "win32" },
       (error, stdout) => resolve(error ? undefined : stdout),

@@ -16,7 +16,12 @@ export const KIMI_HARNESS = {
   acp: { command: "kimi acp" },
   login: { kind: "native-login", home: "~/.kimi-code" },
   provider: "kimi",
-  endpoint: { surface: "openai", wire: "chat-completions", models: { kind: "qualified", prefix: "" } },
+  endpoint: {
+    surface: "openai",
+    wire: "chat-completions",
+    settingsProvider: "arc",
+    models: { kind: "qualified", prefixed: false },
+  },
   models: { control: "bare" },
   settings: { homeEnv: "KIMI_CODE_HOME", defaultHome: "~/.kimi-code" },
   systemPrompt: { via: "first-prompt" },

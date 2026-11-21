@@ -14,7 +14,12 @@ export const OPENCODE_HARNESS = {
   install: { npmPackage: "opencode-ai", binary: "opencode", binaryPaths: ["/usr/local/bin/opencode"] },
   acp: { command: "npx -y opencode-ai acp" },
   login: { kind: "native-login", home: "~/.config/opencode" },
-  endpoint: { surface: "openai", wire: "chat-completions", models: { kind: "qualified", prefix: "arc/" } },
+  endpoint: {
+    surface: "openai",
+    wire: "chat-completions",
+    settingsProvider: "arc",
+    models: { kind: "qualified", prefixed: true },
+  },
   models: { control: "bare" },
   settings: { contentEnv: "OPENCODE_CONFIG_CONTENT", defaultHome: "~/.config/opencode" },
   systemPrompt: { via: "first-prompt" },

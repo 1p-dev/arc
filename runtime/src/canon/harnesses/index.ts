@@ -13,7 +13,12 @@ import { OPENCODE_HARNESS } from "./opencode.js";
 import { PI_HARNESS } from "./pi.js";
 import { HARNESS_IDS, type HarnessDefinition, type HarnessId } from "./types.js";
 
-export { CODEX_ACP_EFFORT_CONFIG_ID, CODEX_ACP_VERSION } from "./codex.js";
+export { CLAUDE_HARNESS } from "./claude.js";
+export { CODEX_ACP_EFFORT_CONFIG_ID, CODEX_ACP_VERSION, CODEX_HARNESS } from "./codex.js";
+export { GEMINI_HARNESS } from "./gemini.js";
+export { KIMI_HARNESS } from "./kimi.js";
+export { OPENCODE_HARNESS } from "./opencode.js";
+export { PI_HARNESS } from "./pi.js";
 export { HARNESS_IDS, HARNESS_LOGIN_KINDS } from "./types.js";
 export type {
   HarnessDefinition,
@@ -63,6 +68,15 @@ export function harnessDefinition(id: HarnessId): HarnessDefinition {
 export function harnessDefinitionOf(value: string | undefined): HarnessDefinition | undefined {
   const id = harnessIdOf(value);
   return id ? HARNESSES[id] : undefined;
+}
+
+/**
+ * Whether a Vault binding may authenticate the harness a routing name names: any harness but one whose login is Arc's
+ * canonical OAuth account projected into it, and any agent command Arc does not define. A stale binding left for a
+ * canonical harness is refused, so the projected login is the only one it reads.
+ */
+export function harnessAllowsVaultBinding(value: string | undefined): boolean {
+  return harnessDefinitionOf(value)?.login.kind !== "canonical-oauth";
 }
 
 /** A harness's name as the pages say it; the name itself for one Arc does not define. */

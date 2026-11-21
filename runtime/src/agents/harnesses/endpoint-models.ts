@@ -1,4 +1,4 @@
-import type { HarnessEndpointModels } from "../../runtime-api.js";
+import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 
 /**
  * The models a harness that brings no model list of its own is told about behind Arc's endpoint (Kimi Code, OpenCode,

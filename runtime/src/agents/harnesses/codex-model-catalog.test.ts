@@ -13,7 +13,7 @@ import {
   renderCodexModelCatalog,
   resetCodexBundledCatalogueForTests,
 } from "./codex-model-catalog.js";
-import { CODEX_ACP_VERSION } from "./mcp-agent-command.js";
+import { CODEX_ACP_VERSION } from "../../canon/harnesses/index.js";
 
 // A routed Codex knows a model only from its catalogue: one newer than its release ran on fallback metadata, and the
 // warning ("Model metadata for `gpt-6.2-sol` not found. Defaulting to fallback metadata") reached the operator at the

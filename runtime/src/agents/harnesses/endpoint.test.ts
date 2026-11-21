@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { HARNESS_NAME_KEYS } from "../../../../src/catalog/catalogue-format.js";
-import {
-  CLAUDE_MODEL_NAMES,
-  harnessEndpointArcModelName,
-  harnessEndpointModelValue,
-  harnessEndpointSpawn,
-} from "./harness-endpoint.js";
+import { CLAUDE_HARNESS } from "../../canon/harnesses/index.js";
+import { HARNESS_NAME_KEYS } from "../../catalog/catalogue-format.js";
+import { harnessEndpointArcModelName, harnessEndpointModelValue, harnessEndpointSpawn } from "./endpoint.js";
 
 // What a routed Claude Code is told about models (roll 120 on mai, and a runner probe with Claude Code 2.1 behind a
 // 5.x-only stand-in, 2026-11-17): left to itself it runs its own release's default, which the endpoint does not serve.
@@ -75,8 +71,8 @@ describe("a routed Claude Code's models", () => {
   });
 
   it("reads the catalogue's own harness-name keys", () => {
-    expect(HARNESS_NAME_KEYS).toContain(CLAUDE_MODEL_NAMES.arc);
-    expect(HARNESS_NAME_KEYS).toContain(CLAUDE_MODEL_NAMES.endpoint);
+    expect(HARNESS_NAME_KEYS).toContain(CLAUDE_HARNESS.endpoint.models.arc);
+    expect(HARNESS_NAME_KEYS).toContain(CLAUDE_HARNESS.endpoint.models.harness);
   });
 
   it("leaves a session on its own login, and another harness, exactly as they are", () => {

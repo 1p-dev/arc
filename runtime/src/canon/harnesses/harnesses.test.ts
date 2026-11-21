@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   HARNESS_IDS,
-  HARNESS_LOGIN_KINDS,
   HARNESSES,
+  harnessAllowsVaultBinding,
   harnessDefinition,
   harnessDefinitionOf,
   harnessDisplayName,
@@ -18,9 +18,22 @@ describe("one definition per harness", () => {
     }
   });
 
-  it("gives every harness a known login kind", () => {
-    for (const id of HARNESS_IDS) {
-      expect(HARNESS_LOGIN_KINDS).toContain(HARNESSES[id].login.kind);
+  it("signs each harness in its one way", () => {
+    expect(Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].login.kind]))).toEqual({
+      claude: "canonical-oauth",
+      codex: "canonical-oauth",
+      kimi: "native-login",
+      opencode: "native-login",
+      pi: "native-login",
+      gemini: "vault-binding",
+    });
+  });
+
+  it("refuses a stale Vault binding for a harness on Arc's canonical login, and only for one", () => {
+    expect(harnessAllowsVaultBinding("claude")).toBe(false);
+    expect(harnessAllowsVaultBinding(" Codex ")).toBe(false);
+    for (const name of ["pi", "opencode", "gemini", "kimi", "custom", undefined]) {
+      expect(harnessAllowsVaultBinding(name)).toBe(true);
     }
   });
 

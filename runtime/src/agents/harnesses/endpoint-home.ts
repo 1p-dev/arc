@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { resolveStateDir } from "../../runtime-api.js";
-
-/**
- * The variable every routed harness reads the session's endpoint key from, named by its settings rather than written
- * into them: the same name the remote-seat recipes use (`codex-setup`, `kimi-setup`, ... "On another machine").
- */
-export const ENDPOINT_KEY_ENV = "P1_SEAT_KEY";
+import { resolveStateDir } from "../../config/paths.js";
 
 /**
  * The folder of Arc's own that a harness routed through Arc's endpoint reads its settings from (and keeps its sessions

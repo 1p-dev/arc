@@ -30,12 +30,13 @@ export type HarnessEndpointWire = "anthropic-messages" | "responses" | "chat-com
  * How a harness knows a model Arc's endpoint serves it.
  * - `catalogue-names`: by the catalogue's `harnessNames` entries (`arc` is the key Arc's model control names it by,
  *   `harness` the one the harness lists it by behind the endpoint).
- * - `qualified`: by `prefix` + `provider/model`, the qualified id the OpenAI surface takes.
+ * - `qualified`: by the qualified `provider/model` id the OpenAI surface takes, after its settings provider's id and a
+ *   slash when `prefixed` (OpenCode's `arc/openai/gpt-6`).
  * - `served-id`: by the bare id the endpoint lists.
  */
 export type HarnessEndpointModelNaming =
   | { kind: "catalogue-names"; arc: string; harness: string }
-  | { kind: "qualified"; prefix: string }
+  | { kind: "qualified"; prefixed: boolean }
   | { kind: "served-id" };
 
 /**
@@ -137,6 +138,13 @@ export type HarnessDefinition = {
   endpoint?: {
     surface: HarnessEndpointSurface;
     wire: HarnessEndpointWire;
+    /** The id Arc's provider has in the harness's own settings, for a harness that reads its provider from them. */
+    settingsProvider?: string;
+    /**
+     * The variables it reads the endpoint's address and key from, for a harness that reads them from its environment.
+     * One that reads them from its settings reads the key from `HARNESS_ENDPOINT_KEY_ENV`, which they name.
+     */
+    env?: { baseUrl: string; token: string };
     models: HarnessEndpointModelNaming;
     /** The model slots it reads from its environment. */
     slots?: HarnessModelSlots;
