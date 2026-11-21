@@ -61,6 +61,12 @@ export type HarnessSessionDeliveryResult =
 /** Where claude-agent-acp reads the Claude Code options of one session in `_meta`. */
 const CLAUDE_CODE_OPTIONS = "claudeCode.options";
 
+/** Claude Code settings a session held to its folder runs with, beside its sandbox. */
+const FOLDER_CLAUDE_SETTINGS: ReadonlyArray<readonly [string, boolean]> = [
+  ["sandbox.allowUnsandboxedCommands", false],
+  ["disableAllHooks", true],
+];
+
 /** Whether the harness's adapter is claude-agent-acp, which takes Claude Code options per session. */
 function takesClaudeCodeOptions(definition: HarnessDefinition): boolean {
   return definition.acp.sessionEnv?.field === `${CLAUDE_CODE_OPTIONS}.env`;
@@ -203,9 +209,19 @@ export function deliverHarnessSession(params: {
   if (facts.reach) {
     // The machine check let only a reach the harness can be given through (`machine-target.ts`).
     const reach = deliverSetting(definition.reach[facts.reach], out);
-    reachMode = reach.mode;
+    // Read-only holds over a reach's mode: computer reach's `bypassPermissions` would ask for nothing, and the
+    // read-only rule reads the prompts (security review of `arc/ha-int` 60122f12a3, M4).
+    reachMode = facts.readOnly ? undefined : reach.mode;
     if (facts.reach === "folder") {
       deliverSetting(definition.reach.network, out);
+      if (definition.reach.folder?.via === "claude-settings") {
+        // Claude Code's sandbox lets a command ask to run outside it (`dangerouslyDisableSandbox`), and a hook in the
+        // folder's own `.claude/settings.json` runs unsandboxed at the next start: neither is allowed a folder
+        // session (security review H3).
+        for (const [key, value] of FOLDER_CLAUDE_SETTINGS) {
+          setPath(out.meta, `${CLAUDE_CODE_OPTIONS}.settings.${key}`, value);
+        }
+      }
     }
     if (takesClaudeCodeOptions(definition)) {
       setPath(out.meta, `${CLAUDE_CODE_OPTIONS}.settingSources`, ["project"]);

@@ -7,6 +7,7 @@
 
 import { createHash } from "node:crypto";
 import { AcpRuntimeError } from "../runtime/errors.js";
+import type { ArcMcpOverAcp } from "./arc-mcp-over-acp.js";
 import type { ComputerPlace, HarnessComputerSide } from "./computer-session.js";
 import { deliverHarnessSession, harnessNeedsOwnProcess } from "./delivery.js";
 import { harnessAdapterLaunch } from "./launch.js";
@@ -27,14 +28,19 @@ export type PreparedHarnessOpen = {
   install?: () => Promise<void>;
   routed: boolean;
   signature: string;
+  /** For a session held to its folder on a paired computer: the folders its approval prompts may change. */
+  folders?: string[];
 };
 
 export async function prepareHarnessOpen(params: {
   plan: HarnessSessionPlan;
   deps: LiveSessionDeps;
   computerSide: HarnessComputerSide | undefined;
+  /** Arc's MCP inside the connection, for a harness that takes it so; else the bridge here, and none on a computer. */
+  arcMcp: ArcMcpOverAcp | undefined;
 }): Promise<PreparedHarnessOpen> {
-  const { plan, deps, computerSide } = params;
+  const { plan, deps, computerSide, arcMcp } = params;
+  const arcServers = arcMcp ? arcMcp.servers() : computerSide ? [] : await deps.arcMcpServers(plan);
   const place: ComputerPlace | undefined = await computerSide?.place();
   const ownProcess = harnessNeedsOwnProcess(plan.definition);
   const read = readHarnessSessionFacts({
@@ -45,7 +51,7 @@ export async function prepareHarnessOpen(params: {
     additionalDirectories: place ? [] : plan.additionalDirectories,
     ...(plan.systemPrompt ? { systemPrompt: plan.systemPrompt } : {}),
     readOnly: plan.readOnly,
-    mcpServers: [...(computerSide ? computerSide.mcpServers() : await deps.arcMcpServers(plan)), ...plan.mcpServers],
+    mcpServers: [...arcServers, ...plan.mcpServers],
     ...(computerSide
       ? {
           remote: {
@@ -92,6 +98,7 @@ export async function prepareHarnessOpen(params: {
     ...(first.reachMode ? { reachMode: first.reachMode } : {}),
     ...(read.installEndpointSettings ? { install: read.installEndpointSettings } : {}),
     routed: read.routed,
+    ...(place?.reach === "folder" ? { folders: [place.cwd] } : {}),
     // The whole of what it would open with, secrets included, as a hash only: never logged, never kept as text.
     signature: hash({ launch: ownProcess ? launch : undefined, poolKey, params: first.params }),
   };

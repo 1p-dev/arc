@@ -10,7 +10,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
-import { normalizeAgentId } from "../../routing/session-key.js";
+import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import type { SeatKeyEndReason } from "../../seat-keys/types.js";
 import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { everyLiveHarnessKeyFile, liveHarnessKeyFiles } from "../../vault/harness-key-file-registry.js";
@@ -195,6 +195,45 @@ export class AcpSessionManager {
       }
     }
     return cancelled;
+  }
+
+  /**
+   * Ends the open sessions of a harness agent whose settings were tightened (read-only on, computer reach dropped,
+   * another machine, a server taken away): a running turn is cut, and each session's runtime closes, so its next turn
+   * opens it again with the new settings and resumes it, its chat kept (orchestrator's ruling on the security review
+   * of `arc/ha-int` 60122f12a3, M8). Answers how many it ended. Never throws.
+   */
+  async endHarnessAgentSessions(params: { agentId: string; reason: string }): Promise<number> {
+    const agentId = params.agentId.trim().toLowerCase();
+    let ended = 0;
+    for (const { actorKey, state } of this.runtimeCache.snapshot()) {
+      if (parseAgentSessionKey(state.handle.sessionKey)?.agentId?.toLowerCase() !== agentId) {
+        continue;
+      }
+      this.activeTurnBySession
+        .get(actorKey)
+        ?.abortController.abort(makeAbortReason("manager_stop", "its settings were tightened"));
+      await this.actorQueue.run(actorKey, async () => {
+        const cached = this.runtimeCache.peek(actorKey);
+        if (!cached) {
+          return;
+        }
+        this.runtimeCache.clear(actorKey);
+        this.endHarnessSessionCredentials(cached.handle.sessionKey, params.reason);
+        try {
+          await cached.runtime.close({ handle: cached.handle, reason: params.reason });
+        } catch (error) {
+          logVerbose(`acp-manager: close after a tightening failed for ${cached.handle.sessionKey}: ${String(error)}`);
+        } finally {
+          this.endHarnessEndpointKey(cached.handle.sessionKey);
+        }
+        ended += 1;
+      });
+    }
+    if (ended > 0) {
+      log.info(`evt=harness-agent-sessions-ended agent=${agentId} reason=${params.reason} sessions=${ended}`);
+    }
+    return ended;
   }
 
   /**

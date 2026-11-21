@@ -57,9 +57,13 @@ export function registerRemoteKeyFileSink(params: {
       paths.set(name, path);
       return path;
     },
+    // Through the stream the key was written to, even after the session left it: on a shared adapter that stream
+    // lives on for its other sessions, and a key left there outlived a stop, a close and a withdrawn grant (security
+    // review of `arc/ha-int` 60122f12a3, M7). A stream that has ended took its keys with it.
     removeKey: async (name: string): Promise<boolean> => {
       paths.delete(name);
-      return current ? await current.removeKey(remoteKeyName(params.tag, name)) : false;
+      const target = current ?? last;
+      return target ? await target.removeKey(remoteKeyName(params.tag, name)) : false;
     },
   };
   let unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });
@@ -67,7 +71,12 @@ export function registerRemoteKeyFileSink(params: {
     environment: () => Object.fromEntries(paths),
     use: (keyFiles) => {
       if (keyFiles && last && keyFiles !== last) {
-        // A new stream holds none of the old one's files: registering again tells the Vault, which writes them anew.
+        // A new stream holds none of the old one's files: they leave the old one first (it may live on for other
+        // sessions), and registering again tells the Vault, which writes them anew on the new one.
+        const old = last;
+        for (const name of paths.keys()) {
+          void old.removeKey(remoteKeyName(params.tag, name)).catch(() => false);
+        }
         paths.clear();
         unregister();
         unregister = registerHarnessKeyFileSink({ sessionKey: params.sessionKey, recipient: params.recipient, sink });

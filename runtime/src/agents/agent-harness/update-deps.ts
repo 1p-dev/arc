@@ -14,5 +14,9 @@ export function defaultHarnessUpdateDeps(): HarnessUpdateDeps {
     getHarness: getAgentHarness,
     setHarness: setAgentHarness,
     announce: (agentId) => emitAgentsUpdated({ action: "harness_update", agentId }),
+    endSessions: async (agentId, reason) => {
+      const { getAcpSessionManager } = await import("../../acp/control-plane/manager.js");
+      return await getAcpSessionManager().endHarnessAgentSessions({ agentId, reason });
+    },
   };
 }
