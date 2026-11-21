@@ -1958,6 +1958,39 @@ export function setAgentCardAvatarRef(
 }
 
 /**
+ * Point an agent card at its picture made again, as the same picture at a new
+ * size (`migrations/2026-11-21-agent-pictures-full-size.ts`): the new
+ * reference and how it was encoded, and nothing else. Whoever chose the
+ * picture still did (`avatarSource` is not written, and the card's `updatedAt`
+ * does not move, so the operator's own choice is not made to look like a new
+ * edit), and it is refused unless the card is still filed under `source`, so a
+ * picture changed since is left as it is.
+ *
+ * @returns the card as it now is, or null when it is not an agent's card, the
+ * reference is not a stored picture's, or the card is no longer filed under
+ * `source`.
+ */
+export function remakeAgentCardAvatarRef(
+  contactId: string,
+  params: { avatarRef: string; source: ContactAvatarSource; pictureEncoding: number },
+): Contact | null {
+  const ref = localContactAvatarRef(params.avatarRef);
+  const current = getContact(contactId);
+  if (!ref || !current?.agentId || current.id !== contactId) {
+    return null;
+  }
+  const metadata = { ...current.metadata, [AGENT_CARD_PICTURE_ENCODING_KEY]: params.pictureEncoding };
+  const result = getDb()
+    .prepare("UPDATE contacts SET avatarRef = ?, metadata = ? WHERE id = ? AND avatarSource IS ?")
+    .run(...sqlParams(ref, JSON.stringify(metadata), contactId, params.source));
+  if (Number(result.changes) === 0) {
+    return null;
+  }
+  emitContactsChanged([contactId]);
+  return getContact(contactId);
+}
+
+/**
  * Clear an agent card's picture when `source` filed it: an imported agent's
  * peer withdrew its picture. A picture somebody else chose is left alone.
  *

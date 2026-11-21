@@ -5,6 +5,7 @@ import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import InstructionsEditor from "@/components/InstructionsEditor";
+import { SectionHeader } from "@/components/SectionHeader";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { defineAssist } from "@/site-assist/schema";
 import { AGENTS_ROUTE } from "./agents-routes";
@@ -16,12 +17,16 @@ const ALL_AGENTS_ASSIST_DEF = defineAssist({
     level: "full",
     notes:
       "The operator edits ALL-AGENTS.md here; agents can also write the same file directly, because " +
-      "every agent prompt carries its resolved path.",
+      "every agent prompt carries its resolved path. Below it, HARNESS-AGENTS.md (the practices every " +
+      "harness agent is handed) is edited the same way, and an agent writes that file directly too, in " +
+      "the same folder as the ALL-AGENTS.md path its prompt shows.",
   },
   summary:
     "Site-wide instructions. ALL-AGENTS.md is loaded into every agent's prompt on this Player One site, ahead " +
     "of the project file and the agent's own AGENTS.md. Every line costs recurring prompt tokens on " +
-    "every turn of every agent, so the file stays short and is consolidated rather than appended to.",
+    "every turn of every agent, so the file stays short and is consolidated rather than appended to. A second " +
+    "section, Instructions for every harness agent, holds HARNESS-AGENTS.md: the practices every harness " +
+    "agent is handed at the start of a session, after the site file. Blank is fine there: nothing is handed.",
   skills: ["ui-agents"],
   panel: {
     title: "All agents",
@@ -36,6 +41,13 @@ const ALL_AGENTS_ASSIST_DEF = defineAssist({
       prompt:
         "Read ALL-AGENTS.md and tell me whether every line still needs to apply to every agent on this " +
         "site, and what could be removed or moved to a narrower scope.",
+    },
+    {
+      id: "review-harness-practices",
+      label: "Review the harness practices",
+      prompt:
+        "Read the instructions for every harness agent (HARNESS-AGENTS.md) and tell me whether each line " +
+        "still earns its place, and what to change.",
     },
     {
       id: "add-site-rule",
@@ -77,11 +89,30 @@ export default function AllAgentsInstructions() {
         </div>
       }
     >
-      <InstructionsEditor
-        target={{ scope: "site" }}
-        surfaceLabel="Agents › All agents"
-        description="Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site, on every turn."
-      />
+      <div className="space-y-10">
+        <section aria-labelledby="all-agents-instructions-heading" className="space-y-4">
+          <SectionHeader headingId="all-agents-instructions-heading" title="Instructions for every agent" />
+          <InstructionsEditor
+            target={{ scope: "site" }}
+            surfaceLabel="Agents › All agents"
+            description="Instructions in ALL-AGENTS.md are loaded for every agent on this Player One site, on every turn."
+          />
+        </section>
+
+        <section aria-labelledby="harness-agents-instructions-heading" className="space-y-4">
+          <SectionHeader
+            headingId="harness-agents-instructions-heading"
+            title="Instructions for every harness agent"
+            description="The practices every harness agent is handed at the start of a session, after the instructions above. Blank is fine: a harness agent is then handed nothing from here."
+          />
+          <InstructionsEditor
+            target={{ scope: "harness" }}
+            surfaceLabel="Agents › All agents › Harness agents"
+            description="Instructions in HARNESS-AGENTS.md are handed to every harness agent on this Player One site, at the start of each session."
+            emptyText="Nothing here: harness agents are handed no shared practices. Saving text creates the file; saving it blank removes it."
+          />
+        </section>
+      </div>
     </PageShell>
   );
 }

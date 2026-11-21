@@ -36,7 +36,7 @@ import {
   writeA2aSharedAvatarSync,
 } from "../../a2a/profile/avatar-store.js";
 import { encodeA2aSharedPicture } from "../../a2a/profile/picture-encode.js";
-import { AGENT_PICTURE_ENCODING } from "../../agents/avatar-sizes.js";
+import { AGENT_PICTURE_ENCODING, AGENT_PICTURE_MAX_EDGE } from "../../agents/avatar-sizes.js";
 import {
   agentCardPictureDigestOf,
   agentCardPictureEncodingOf,
@@ -45,7 +45,7 @@ import {
 } from "./agent-card-names.js";
 import { ensureAgentCard, unnamedAgentCardName } from "./agent-card.js";
 import { contactAvatarKey } from "./contact-avatar-key.js";
-import { getContact, setAgentCardAvatarRef } from "./contacts.js";
+import { getContact, remakeAgentCardAvatarRef, setAgentCardAvatarRef } from "./contacts.js";
 import type { Contact, ContactAvatarSource } from "./types.js";
 
 export type AgentCardPictureResult =
@@ -85,7 +85,7 @@ export async function setAgentCardPicture(params: {
   if (params.unlessOperator && card.avatarSource === "operator") {
     return KEPT_OPERATOR;
   }
-  const encoded = await encodeA2aSharedPicture(params.bytes);
+  const encoded = await encodeA2aSharedPicture(params.bytes, AGENT_PICTURE_MAX_EDGE);
   if (!encoded.ok) {
     return {
       ok: false,
@@ -141,6 +141,34 @@ export function fileEncodedAgentCardPictureSync(params: {
       ...(params.digest ? { pictureDigest: params.digest } : {}),
       pictureEncoding: AGENT_PICTURE_ENCODING,
       unlessOperator: true,
+    }) !== null
+  );
+}
+
+/**
+ * The same picture, made again at the current encoding
+ * (`migrations/2026-11-21-agent-pictures-full-size.ts`), for a caller that
+ * cannot await: the picture has ALREADY been through `encodeA2aSharedPicture`.
+ * Unlike `fileEncodedAgentCardPictureSync` it files nobody's choice: whoever
+ * chose the card's picture (`source`, the operator included) still did, and it
+ * is refused unless the card is still filed under that source. True when the
+ * card now has it.
+ */
+export function remakeEncodedAgentCardPictureSync(params: {
+  contactId: string;
+  picture: { bytes: Buffer; type: A2aSharedAvatarType };
+  source: ContactAvatarSource;
+}): boolean {
+  const key = contactAvatarKey(params.contactId);
+  const stored = writeA2aSharedAvatarSync({ key, ...params.picture, version: null });
+  if (!stored) {
+    return false;
+  }
+  return (
+    remakeAgentCardAvatarRef(params.contactId, {
+      avatarRef: a2aSharedAvatarPath(key, stored.modifiedMs),
+      source: params.source,
+      pictureEncoding: AGENT_PICTURE_ENCODING,
     }) !== null
   );
 }

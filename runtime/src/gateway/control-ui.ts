@@ -4,8 +4,6 @@ import path from "node:path";
 import type { PlayerOneConfig } from "../config/config.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { isWithinDir } from "../infra/path-safety.js";
-import { openVerifiedFileSync } from "../infra/safe-open-sync.js";
-import { AVATAR_MAX_BYTES } from "../shared/avatar-policy.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { DEFAULT_ASSISTANT_IDENTITY, resolveAssistantIdentity } from "./assistant-identity.js";
 import { CONTROL_UI_BOOTSTRAP_CONFIG_PATH, type ControlUiBootstrapConfig } from "./control-ui-contract.js";
@@ -149,25 +147,28 @@ function respondControlUiAssetsUnavailable(res: ServerResponse, options?: { conf
   respondPlainText(res, 503, CONTROL_UI_ASSETS_MISSING_MESSAGE);
 }
 
-function respondHeadForFile(req: IncomingMessage, res: ServerResponse, filePath: string): boolean {
-  if (req.method !== "HEAD") {
-    return false;
-  }
-  res.statusCode = 200;
-  setStaticFileHeaders(res, filePath);
-  res.end();
-  return true;
-}
-
 function isValidAgentId(agentId: string): boolean {
   return /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(agentId);
 }
 
+/**
+ * `/avatar/<agentId>`, read without sign-in. It decides what the request is and
+ * answers the meta and the "no picture" cases itself; it never reads a picture
+ * file: a local one is handed to `serveLocalAvatar`, which is the same guard
+ * every other route that serves an agent's picture without sign-in goes through
+ * (`serveA2aSharedAvatar` with `outside`: the 250 px derivative, decoded before
+ * it is sent). This route used to send the kept file as it was, which became
+ * the full-size picture when pictures were kept at 1024 px.
+ */
 export function handleControlUiAvatarRequest(
   req: IncomingMessage,
   res: ServerResponse,
-  opts: { basePath?: string; resolveAvatar: (agentId: string) => ControlUiAvatarResolution },
-): boolean {
+  opts: {
+    basePath?: string;
+    resolveAvatar: (agentId: string) => ControlUiAvatarResolution;
+    serveLocalAvatar: (req: IncomingMessage, res: ServerResponse, agentId: string) => Promise<void>;
+  },
+): boolean | Promise<boolean> {
   const urlRaw = req.url;
   if (!urlRaw) {
     return false;
@@ -211,34 +212,7 @@ export function handleControlUiAvatarRequest(
     return true;
   }
 
-  const safeAvatar = resolveSafeAvatarFile(resolved.filePath);
-  if (!safeAvatar) {
-    respondControlUiNotFound(res);
-    return true;
-  }
-  try {
-    if (respondHeadForFile(req, res, safeAvatar.path)) {
-      return true;
-    }
-
-    serveResolvedFile(res, safeAvatar.path, fs.readFileSync(safeAvatar.fd));
-    return true;
-  } finally {
-    fs.closeSync(safeAvatar.fd);
-  }
-}
-
-function setStaticFileHeaders(res: ServerResponse, filePath: string) {
-  const ext = path.extname(filePath).toLowerCase();
-  res.setHeader("Content-Type", contentTypeForExt(ext));
-  // Avatars are replaced in place under the same URL, so they are always
-  // revalidated. (The bundle's own files go through serveControlUiFile.)
-  res.setHeader("Cache-Control", "no-cache");
-}
-
-function serveResolvedFile(res: ServerResponse, filePath: string, body: Buffer) {
-  setStaticFileHeaders(res, filePath);
-  res.end(body);
+  return opts.serveLocalAvatar(req, res, agentId).then(() => true);
 }
 
 type SafeControlUiFile = { path: string; fd: number; stat: fs.Stats };
@@ -367,18 +341,6 @@ function serveControlUiFile(
 function isExpectedSafePathError(error: unknown): boolean {
   const code = typeof error === "object" && error !== null && "code" in error ? String(error.code) : "";
   return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP";
-}
-
-function resolveSafeAvatarFile(filePath: string): { path: string; fd: number } | null {
-  const opened = openVerifiedFileSync({
-    filePath,
-    rejectPathSymlink: true,
-    maxBytes: AVATAR_MAX_BYTES,
-  });
-  if (!opened.ok) {
-    return null;
-  }
-  return { path: opened.path, fd: opened.fd };
 }
 
 function resolveSafeControlUiFile(

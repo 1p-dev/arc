@@ -16,10 +16,11 @@ function fail(respond: RespondFn, error: unknown): void {
 
 function readTarget(params: Record<string, unknown>): InstructionFileTarget {
   const scope = typeof params.scope === "string" ? params.scope.trim() : "";
-  if (scope !== "site" && scope !== "project") {
+  if (scope !== "site" && scope !== "project" && scope !== "harness") {
     throw new Error("invalid_instruction_scope");
   }
-  if (scope === "site") {
+  // The site file and the harness practices belong to no project.
+  if (scope === "site" || scope === "harness") {
     return { scope: scope as InstructionScope };
   }
   const projectId = typeof params.projectId === "string" ? params.projectId.trim() : "";

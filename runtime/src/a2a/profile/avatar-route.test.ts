@@ -22,6 +22,7 @@ import {
   pruneA2aSharedAvatarPreviews,
   removeA2aSharedAvatar,
   writeA2aSharedAvatar,
+  writeA2aSharedAvatarSync,
 } from "./avatar-store.js";
 
 const PNG = A2A_SHARED_AVATAR_TYPES[0];
@@ -113,6 +114,40 @@ describe("the imported picture on disk", () => {
     // Nothing was written anywhere: not in the directory, and not beside it.
     expect(fs.existsSync(directory) ? fs.readdirSync(directory) : []).toEqual([]);
     expect(fs.readdirSync(env.directory).filter((entry) => entry.includes("escape"))).toEqual([]);
+  });
+
+  it("writes through no link at the target: the link is replaced, and what it pointed at is untouched", async () => {
+    const directory = path.join(env.directory, "a2a", "shared-avatars");
+    fs.mkdirSync(directory, { recursive: true });
+    const victim = path.join(env.directory, "1p.json");
+    fs.writeFileSync(victim, "{}");
+
+    for (const [index, write] of [
+      async (key: string) => await writeA2aSharedAvatar({ key, bytes: BYTES, type: WEBP }),
+      (key: string) => writeA2aSharedAvatarSync({ key, bytes: BYTES, type: WEBP }),
+    ].entries()) {
+      const key = `acme-link-${index}`;
+      const target = path.join(directory, `${key}.webp`);
+      fs.symlinkSync(victim, target);
+
+      expect(await write(key), key).not.toBeNull();
+
+      expect(fs.readFileSync(victim, "utf8"), key).toBe("{}");
+      expect(fs.lstatSync(target).isSymbolicLink(), key).toBe(false);
+      expect(fs.readFileSync(target), key).toEqual(BYTES);
+    }
+  });
+
+  it("leaves no temporary file beside a picture it wrote, or after a write that fails", async () => {
+    await writeA2aSharedAvatar({ key: "acme-researcher", bytes: BYTES, type: WEBP });
+    const directory = path.join(env.directory, "a2a", "shared-avatars");
+    expect(fs.readdirSync(directory)).toEqual(["acme-researcher.webp"]);
+
+    // A directory where the file goes: the rename cannot replace it, the write fails, and no temporary file stays.
+    fs.rmSync(path.join(directory, "acme-researcher.webp"));
+    fs.mkdirSync(path.join(directory, "acme-researcher.webp"));
+    await expect(writeA2aSharedAvatar({ key: "acme-researcher", bytes: BYTES, type: WEBP })).rejects.toThrow();
+    expect(fs.readdirSync(directory).filter((name) => name.endsWith(".tmp"))).toEqual([]);
   });
 
   it("drops a preview nobody paired with, and keeps an imported agent's", async () => {
