@@ -9,10 +9,26 @@ import { McpToolError, type McpToolResult } from "../tool-definition.js";
  * `session-agent-tools.ts`), so an agent tool and its MCP form cannot drift.
  */
 
+/** Whether a JSON Schema says nothing but how it reads: `{}`, a tool's way of taking no arguments. */
+function saysNothing(schema: unknown): boolean {
+  return (
+    typeof schema === "object" &&
+    schema !== null &&
+    !Array.isArray(schema) &&
+    Object.keys(schema).every((key) => key === "title" || key === "description")
+  );
+}
+
 /** An agent tool's TypeBox schema as the MCP server's raw zod shape, so the two cannot drift apart. */
 export function zodShapeOf(schema: unknown): z.ZodRawShape {
   // Through JSON, which drops TypeBox's own symbol-keyed marks and leaves the plain JSON Schema.
-  const converted = z.fromJSONSchema(JSON.parse(JSON.stringify(schema)) as Parameters<typeof z.fromJSONSchema>[0]);
+  const json: unknown = JSON.parse(JSON.stringify(schema ?? {}));
+  // A tool that takes no arguments may say so with an empty schema (`workspace_list`'s `parameters: {}`), which zod
+  // reads as any value: it is an object with none (host.example.com, 21 Nov 2026, where the session MCP skipped the tool).
+  if (saysNothing(json)) {
+    return {};
+  }
+  const converted = z.fromJSONSchema(json as Parameters<typeof z.fromJSONSchema>[0]);
   if (!(converted instanceof z.ZodObject)) {
     throw new Error("an agent tool's arguments are not an object schema");
   }
