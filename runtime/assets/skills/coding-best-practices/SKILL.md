@@ -20,7 +20,7 @@ Agents who never saw your conversation will read and change this code, so write 
 - [ ] Is a memory or code-search source connected to it (`context_search({ action: "sources" })` lists this project's Fold sources; look for the repository's)? Search it before reading files cold. If a source you were told to use errors or finds nothing it should, stop and tell whoever started you, and go on only when they say so in so many words: never code blind.
 - [ ] Searched for code that already does this?
 - [ ] Know how it builds and tests, and where tests should run (its runners or CI, not always this machine)?
-- [ ] In your own branch or worktree, and know who else works in this area (your team, other coders), so you don't collide?
+- [ ] Up to date with the remote, in your own branch or worktree, and know who else works in this area (your team, other coders), so you don't collide?
 - [ ] Clear on what done means, and who reviews it?
 
 ## How to write it
