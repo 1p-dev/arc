@@ -78,5 +78,14 @@ export const CLAUDE_HARNESS = {
   },
   mcp: { arcMcp: "over-acp", transports: ["http", "sse"], overAcp: true, quirks: ["scrubs-credential-env-names"] },
   skills: { user: "~/.claude/skills", project: ".claude/skills" },
+  /**
+   * Arc's MCP reaches Claude Code over ACP, which the adapter serves to the CLI as an MCP 2026-07-28 HTTP endpoint that
+   * takes no `initialize` (the ACP SDK's `McpOverAcpHttpBridge`). Claude Code opens an HTTP server with `server/discover`
+   * unless its cached `tengu_mcp_protocol_negotiation_http` flag is false, and then sends a legacy `initialize`, which
+   * the endpoint answers 400 ("player-one failed to start … CLIENT_HTTP_NOT_IMPLEMENTED", mai, 21 Nov 2026: the gateway
+   * user's own `~/.claude.json` held that flag false; host.example.com's held no flags). `auto` makes it negotiate whatever its
+   * flags say (Claude Code 2.1.328: `MCP_PROTOCOL_NEGOTIATION` is `legacy` or `auto`).
+   */
+  spawnEnv: { MCP_PROTOCOL_NEGOTIATION: "auto" },
   unverified: ["reach.folder", "reach.network", "acp.subagentSessions"],
 } as const satisfies HarnessDefinition;

@@ -107,6 +107,24 @@ describe("harnessAdapterLaunch", () => {
       GEMINI_CLI_TRUST_WORKSPACE: "true",
     });
   });
+
+  // mai, 21 Nov 2026: the gateway user's ~/.claude.json held Claude Code's tengu_mcp_protocol_negotiation_http flag
+  // false, so Claude Code sent Arc's MCP-over-ACP endpoint a legacy initialize, which it answers 400, and Arc's MCP
+  // failed to start ("CLIENT_HTTP_NOT_IMPLEMENTED"). The adapter's environment reaches each CLI it starts.
+  it("has Claude Code negotiate MCP whatever its cached flags say, here and on a paired computer", () => {
+    for (const onComputer of [false, true]) {
+      const env = harnessAdapterLaunch({ definition: CLAUDE_HARNESS, cwd: "/w", sourceEnv: {}, onComputer }).env;
+      expect(env.MCP_PROTOCOL_NEGOTIATION).toBe("auto");
+    }
+    // The gateway's own environment cannot turn it back off.
+    expect(
+      harnessAdapterLaunch({
+        definition: CLAUDE_HARNESS,
+        cwd: "/w",
+        sourceEnv: { MCP_PROTOCOL_NEGOTIATION: "legacy" },
+      }).env.MCP_PROTOCOL_NEGOTIATION,
+    ).toBe("auto");
+  });
 });
 
 describe("prepareHarnessOwnLogin", () => {
