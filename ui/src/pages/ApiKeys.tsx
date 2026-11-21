@@ -124,9 +124,6 @@ export default function ApiKeys() {
   );
 
   const [keys, setKeys] = useState<ApiKeyRecord[] | null>(null);
-  // The operator's switch that lets agents make seat keys, as apikeys.list reports it.
-  const [seatKeysEnabled, setSeatKeysEnabled] = useState(false);
-  const [togglingSeatKeys, setTogglingSeatKeys] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -155,8 +152,8 @@ export default function ApiKeys() {
   const sortedKeys = useMemo(() => sortKeys(keys ?? []), [keys]);
   // Each key in its own section: a harness key opens no model endpoint and a
   // model key opens no harness surface, so neither list shows the other's.
-  // A seat key opens the model endpoints too, but an agent made it, so it is
-  // listed with its seat in its own section, not among the operator's keys.
+  // A machine seat key an older build made opened the model endpoints too, so
+  // the ended ones still listed show with their seat in a section of their own.
   const modelKeys = useMemo(() => sortedKeys.filter((k) => !isHarnessKey(k) && !isSeatKey(k)), [sortedKeys]);
   const seatKeys = useMemo(() => sortedKeys.filter(isSeatKey), [sortedKeys]);
   const harnessKeys = useMemo(() => sortedKeys.filter(isHarnessKey), [sortedKeys]);
@@ -169,9 +166,8 @@ export default function ApiKeys() {
     async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const ks = await gwCall<{ keys: ApiKeyRecord[]; seatKeys?: { enabled?: boolean } }>(gw, "apikeys.list");
+        const ks = await gwCall<{ keys: ApiKeyRecord[] }>(gw, "apikeys.list");
         setKeys(Array.isArray(ks.keys) ? ks.keys : []);
-        setSeatKeysEnabled(ks.seatKeys?.enabled === true);
         setError(null);
       } catch (e) {
         setError((e as Error).message);
@@ -231,30 +227,6 @@ export default function ApiKeys() {
       setRevoking(false);
     }
   }, [gw, revokeTarget, refresh]);
-
-  const toggleSeatKeys = useCallback(
-    async (enabled: boolean) => {
-      setTogglingSeatKeys(true);
-      try {
-        const res = await gwCall<{ enabled: boolean; ended?: number }>(gw, "apikeys.setSeatKeys", { enabled });
-        setSeatKeysEnabled(res.enabled === true);
-        const ended = res.ended ?? 0;
-        toast.success(
-          enabled
-            ? "Agents can now make seat keys."
-            : ended > 0
-              ? `Agents can no longer make seat keys. ${ended} seat key${ended === 1 ? "" : "s"} stopped working.`
-              : "Agents can no longer make seat keys.",
-        );
-        void refresh(true);
-      } catch (e) {
-        toast.error((e as Error).message);
-      } finally {
-        setTogglingSeatKeys(false);
-      }
-    },
-    [gw, refresh],
-  );
 
   const showSkeleton = useDelayedTrue(loading && keys === null && error === null, LOADER_DELAY_MS);
   const read: KeysReadState = {
@@ -351,9 +323,6 @@ export default function ApiKeys() {
 
             {read.loaded ? (
               <SeatKeysSection
-                enabled={seatKeysEnabled}
-                toggling={togglingSeatKeys}
-                onToggle={(enabled) => void toggleSeatKeys(enabled)}
                 keys={shownSeatKeys}
                 total={seatKeys.length}
                 query={query}

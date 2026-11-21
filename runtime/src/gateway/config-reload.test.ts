@@ -187,7 +187,7 @@ describe("buildGatewayReloadPlan", () => {
     expect(plan.hotReasons).toContain("gateway.channelHealthCheckMinutes");
   });
 
-  it("treats the seat-key switch as no-op: it is read on every request, so no restart cuts harnesses off", () => {
+  it("treats the old seat-key switch as no-op: nothing reads it, so changing it never restarts the gateway", () => {
     const plan = buildGatewayReloadPlan(["gateway.apiKeys.seatKeys"]);
     expect(plan.restartGateway).toBe(false);
     expect(plan.noopPaths).toContain("gateway.apiKeys.seatKeys");

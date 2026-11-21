@@ -496,11 +496,10 @@ export async function authorizeHttpGatewayConnect(
     requiredApiKeyScope?: ApiKeyScope | readonly ApiKeyScope[];
     allowGatewayAuth?: boolean;
     /**
-     * Which keys of the scope this route serves, when not all (the seat listener: seat keys only; `/mcp`: MCP keys
-     * and machine seat keys). Given the resolved record too, for a route whose rule reads its scopes. Set in code,
-     * never from a request.
+     * Which keys of the scope this route serves, when not all (the seat listener: harness session seat keys only).
+     * Set in code, never from a request.
      */
-    acceptApiKey?: (apiKeyId: string, record: ApiKeyRecord) => boolean;
+    acceptApiKey?: (apiKeyId: string) => boolean;
   },
 ): Promise<GatewayAuthResult> {
   const { requiredApiKeyScope, allowGatewayAuth = true, auth, acceptApiKey, ...gatewayParams } = params;
@@ -528,10 +527,7 @@ export async function authorizeHttpGatewayConnect(
       const record = resolveApiKeyByToken(presented);
       // A key the route does not serve (`acceptApiKey`) is refused here, before the reset and
       // the usage count, so it counts as a failure like any other wrong key.
-      if (
-        record?.scopes.some((scope) => acceptedScopes.includes(scope)) &&
-        (acceptApiKey?.(record.id, record) ?? true)
-      ) {
+      if (record?.scopes.some((scope) => acceptedScopes.includes(scope)) && (acceptApiKey?.(record.id) ?? true)) {
         gatewayParams.rateLimiter?.reset(clientIp, AUTH_RATE_LIMIT_SCOPE_API_KEY);
         try {
           touchApiKeyUsage(record.id);

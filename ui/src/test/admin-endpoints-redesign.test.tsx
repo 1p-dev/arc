@@ -55,7 +55,7 @@ vi.mock("@/gateway/hooks", () => ({
     httpBaseUrl: "https://mai.example.test",
     request: async (method: string) => {
       if (method === "endpoints.list") return { ok: true, payload: { endpoints: state.endpoints } };
-      if (method === "apikeys.list") return { ok: true, payload: { keys: state.keys, seatKeys: { enabled: false } } };
+      if (method === "apikeys.list") return { ok: true, payload: { keys: state.keys } };
       return { ok: true, payload: {} };
     },
     on: () => () => undefined,

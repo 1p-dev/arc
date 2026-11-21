@@ -8,10 +8,9 @@ import { defineMcpSessionTool, McpToolError, type McpToolErrorCode } from "../to
 /**
  * `manager_respond`: a harness session Player One started tells the session
  * that started it something, as a message from that harness session
- * (`sendHarnessSessionReport`); a harness on a seat key tells the seat's
- * holder, as a message from the harness on that machine. It takes no target:
- * the starter is the one the credential or the seat was bound to
- * (`session-actor.ts`). The other session tools are in `session-tools.ts`.
+ * (`sendHarnessSessionReport`). It takes no target: the starter is the one
+ * the credential was bound to (`session-actor.ts`). The other session tools
+ * are in `session-tools.ts`.
  */
 export const MANAGER_RESPOND_TOOL_NAME = "manager_respond";
 

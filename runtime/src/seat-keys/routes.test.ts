@@ -1,9 +1,11 @@
 /**
- * A seat key opens model calls and nothing else: the protocol proxies'
- * `completions` routes take it, and every other way into the installation
- * refuses it, a runtime connection (the gateway's own token, which the
- * key-management methods sit behind), the MCP route, the history reader and
- * the telephony line path. Each refusal carries nothing of the key.
+ * A harness session's seat key opens model calls and nothing else: the
+ * protocol proxies' `completions` routes take it, and every other way into the
+ * installation refuses it, a runtime connection (the gateway's own token,
+ * which the key-management methods sit behind), the MCP route, the history
+ * reader and the telephony line path. A machine seat key an older build left
+ * opens none of them, the completions routes included. Each refusal carries
+ * nothing of the key.
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -18,17 +20,14 @@ import {
 } from "../gateway/auth.js";
 import { authorizeGatewayRouteBearerRequestOrReply } from "../gateway/http-auth-helpers.js";
 import { LOCAL_RUNTIME_GATEWAY_HTTP_OPERATIONS } from "../gateway/local-runtime-capability.js";
-import { releaseLock } from "../locks/service.js";
+import { endHarnessSessionKey } from "./harness-session.js";
 import {
-  expectMade,
-  holderOf,
-  makeKey,
-  sessionOf,
+  HARNESS_SESSION,
+  harnessSessionKey,
   setUpSeatKeyWorld,
   settle,
-  takeSeat,
+  storeMachineSeatKey,
   tearDownSeatKeyWorld,
-  tokenOf,
 } from "./seat-keys.test-helpers.js";
 
 // The gateway's own credential in this test, never a real one.
@@ -91,8 +90,7 @@ let token = "";
 
 beforeEach(async () => {
   await setUpSeatKeyWorld();
-  await takeSeat(holderOf("lead"));
-  token = tokenOf(expectMade(await makeKey(sessionOf("lead")))); // secret-scan-ok: minted in a temp database
+  token = (await harnessSessionKey()).token; // secret-scan-ok: minted in a temp database
 });
 
 afterEach(async () => {
@@ -145,11 +143,18 @@ describe("a seat key on each way in", () => {
     expect(res.body).not.toContain(token);
   });
 
-  it("stops opening the completions routes once its seat ends, and the refusal says nothing of it", async () => {
-    await releaseLock(sessionOf("lead"), "machine:box");
+  it("stops opening the completions routes once its session ends, and the refusal says nothing of it", async () => {
+    await endHarnessSessionKey(HARNESS_SESSION, "released");
     await settle();
     const result = await viaKeyRoute(token, "completions");
     expect(result).toEqual({ ok: false, reason: "token_mismatch" });
+  });
+
+  it("is the only kind that opens them: a machine seat key an older build left is refused on every route", async () => {
+    const machine = await storeMachineSeatKey();
+    for (const scope of ["completions", MCP_SCOPES, "history.read"] as const) {
+      expect(await viaKeyRoute(machine.token, scope)).toEqual({ ok: false, reason: "token_mismatch" });
+    }
   });
 });
 
@@ -163,7 +168,7 @@ describe("the failure counter and a seat key that has ended", () => {
     const limit = limiter();
     try {
       const app = createApiKey({ name: "an app at the same address", scopes: ["completions"] });
-      await releaseLock(sessionOf("lead"), "machine:box");
+      await endHarnessSessionKey(HARNESS_SESSION, "released");
       await settle();
       for (let i = 0; i < 10; i += 1) {
         expect(await viaKeyRoute(token, "completions", limit)).toEqual({ ok: false, reason: "token_mismatch" });

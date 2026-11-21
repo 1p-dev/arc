@@ -24,8 +24,8 @@ export const LOCAL_MACHINE_NAME = "local";
 
 /**
  * The lock resource that holds a machine's seats. The canon owns the name
- * (`canon/machine-seat.ts`), which the seat keys read too; it is re-exported
- * here under the names this module's callers use.
+ * (`canon/machine-seat.ts`); it is re-exported here under the names this
+ * module's callers use.
  */
 export { MACHINE_SEAT_RESOURCE_PREFIX as MACHINE_SEAT_PREFIX, machineSeatResource } from "../canon/machine-seat.js";
 

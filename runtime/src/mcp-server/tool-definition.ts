@@ -86,8 +86,7 @@ export function defineMcpTool<Shape extends z.ZodRawShape>(tool: {
 
 /**
  * A tool for a harness session Player One started, called with its session
- * credential (`harness-session/`), or for a harness on a seat key
- * (`seat-actor.ts`), never with an MCP key. Such a caller sees these tools and
+ * credential (`harness-session/`), never with an MCP key. Such a caller sees these tools and
  * no others, and an MCP key never sees them: the server registers one list or
  * the other by who authenticated (`server.runtime.ts`). It holds no synthetic
  * gateway client, so it reaches no RPC; its tool calls the one runtime

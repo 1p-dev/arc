@@ -30,8 +30,8 @@
  * The operator-only judgements, each the existing central answer for its kind of consent, ask `isAppClient` first:
  *
  * - `gateway/server-methods/agent-config-writer.ts`: `isAgentConfigWriter` is true for an app, so it writes config
- *   only as an agent may, and `isOperatorCaller` false (exec approvals, signed requests, the seat-key switch,
- *   `apps.session.*`, `memory_accounts.copy_start`).
+ *   only as an agent may, and `isOperatorCaller` false (exec approvals, signed requests, `apps.session.*`,
+ *   `memory_accounts.copy_start`).
  * - `gateway/person-driven-connection.ts`: `personDrivenConnection` is false (sharing, joining, peer pairing, signing).
  * - `ui-cards/index.ts`: `isOperatorChatConnection` is false (a card's answer, its saved values, a Vault ticket).
  *

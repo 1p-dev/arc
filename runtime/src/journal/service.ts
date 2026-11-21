@@ -70,7 +70,7 @@ export type JournalAppendResult =
       at: number;
       duplicate: boolean;
       identity: JournalIdentity;
-      /** The task id it was filed under, as stored: a seat's is its own (`mcp-server/seat-actor.ts`). */
+      /** The task id it was filed under, as stored. */
       taskId: string | null;
       /** Its note was trimmed to fit, and this says so (`fields.ts`). */
       warning?: string;

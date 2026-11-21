@@ -1,48 +1,39 @@
 /**
- * The seat listener: the one place a harness on another machine reaches this
- * installation, through the reverse forward the `machines` tool's seat command
- * opens (`machines/seat-harness.ts`). Never the gateway's main port.
+ * The seat listener: where a coding harness the gateway runs on this machine as an ACP session calls the model
+ * endpoint with its session's seat key (`seat-keys/harness-session.ts`, the base URL that key is handed with). Never
+ * the gateway's main port.
  *
- * Why its own listener. Everything that comes through an ssh reverse forward
- * arrives from 127.0.0.1, with a loopback Host and no forwarding headers, so on
- * the main port every process on the server (another account there, a
- * prompt-injected harness, the server's whole network when its sshd has
- * `GatewayPorts yes`) would look like a local client: full access under auth
- * mode `none`, a forged user under `trusted-proxy`, no rate limit on guesses,
- * silent local pairing, local-admin routes. Marking sockets on the main
- * handler would leave every one of its stages to honour the mark. This
- * listener instead reaches nothing but the LLM endpoint's handler
- * (`protocol-proxy-http.ts`, its auth and its routes, shared), so nothing else
- * is reachable by construction:
+ * Why its own listener. A harness is a process on this machine, so everything it sends arrives from 127.0.0.1 with a
+ * loopback Host; on the main port it would look like a local client: full access under auth mode `none`, a forged
+ * user under `trusted-proxy`, no rate limit on guesses, silent local pairing, local-admin routes. Marking sockets on
+ * the main handler would leave every one of its stages to honour the mark. This listener instead reaches nothing but
+ * the LLM endpoint's handler (`protocol-proxy-http.ts`, its auth and its routes, shared), so nothing else is
+ * reachable by construction:
  *
- * - **Only the model routes a seat key opens** (`PROTOCOL_PROXY_ENDPOINTS`);
- *   any other path is 404, a WebSocket upgrade or CONNECT is answered 404 and
- *   closed, and with the endpoint switched off (`gateway.http.endpoints.proxy
+ * - **Only the model routes a seat key opens** (`PROTOCOL_PROXY_ENDPOINTS`); any other path is 404, a WebSocket
+ *   upgrade or CONNECT is answered 404 and closed, and with the endpoint switched off (`gateway.http.endpoints.proxy
  *   .enabled: false`) everything is 404.
- * - **Only a seat key its gate passes.** The endpoint handler never accepts the
- *   gateway's own credential, and here it is told in code to serve seat keys
- *   alone (`acceptApiKey`): no key, the gateway token, a password and an
- *   ordinary API key are 401, whatever the gateway's auth mode.
- * - **Nothing is local, trusted or exempt.** No trusted proxies, no real-IP
- *   fallback, its own rate limiter with the loopback exemption off, and every
- *   forwarding and identity header removed before the handler reads the
- *   request. A hostile account on the server can therefore spend the shared
- *   failure budget and lock the forward out for a while; it cannot guess a key.
- * - **127.0.0.1 only, plain http, a port the OS picks,** in the gateway
- *   process. It opens lazily, on the first `seat_key` that gives a key, and
- *   stays open for the life of the process; the main bind (loopback, lan,
- *   tailnet, custom) and TLS on the main port do not matter to it. `seat_key`
- *   refuses outside the gateway process (`isGatewayProcess`), where a
- *   listener would die with a CLI run and leave the command pointing nowhere.
- * - **Bounded:** at most `SEAT_LISTENER_LIMITS.maxConnections` connections,
- *   short header and request timeouts, and an `error` handler that logs, so
- *   one account cannot use up this process's file descriptors or crash it.
+ * - **Only a harness session's seat key its gate passes.** The endpoint handler never accepts the gateway's own
+ *   credential, and here it is told in code to serve those keys alone (`acceptApiKey`): no key, the gateway token, a
+ *   password, an ordinary API key and a machine seat key an older build made are 401, whatever the gateway's auth
+ *   mode.
+ * - **Nothing is local, trusted or exempt.** No trusted proxies, no real-IP fallback, its own rate limiter with the
+ *   loopback exemption off, and every forwarding and identity header removed before the handler reads the request.
+ *   Another process on this machine can therefore spend the shared failure budget and lock the listener out for a
+ *   while; it cannot guess a key.
+ * - **127.0.0.1 only, plain http, a port the OS picks,** in the gateway process. It opens lazily, on the first
+ *   harness session key made, and stays open for the life of the process; the main bind (loopback, lan, tailnet,
+ *   custom) and TLS on the main port do not matter to it. A key is made only in the gateway process
+ *   (`isGatewayProcess`), where the listener lives.
+ * - **Bounded:** at most `SEAT_LISTENER_LIMITS.maxConnections` connections, short header and request timeouts, and
+ *   an `error` handler that logs, so one process cannot use up this process's file descriptors or crash it.
  */
 
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { isHarnessSessionSeat } from "../seat-keys/harness-session-seat.js";
 import { readSeatKeyRow } from "../seat-keys/store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { createAuthRateLimiter, type AuthRateLimiter } from "./auth-rate-limit.js";
@@ -133,7 +124,7 @@ export function createSeatListenerHandler(deps: SeatListenerDeps) {
 const REFUSED_UPGRADE = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
 
 /**
- * Bounds on what one account on a server can hold open through the forward,
+ * Bounds on what one process on this machine can hold open on the listener,
  * so it cannot use up this process's file descriptors (the main port, the
  * outbound model calls and the databases share them). The timeouts are for
  * receiving a request; a streamed answer is not cut by them.
@@ -184,7 +175,11 @@ export async function seatListenerDeps(): Promise<SeatListenerDeps> {
     loadConfig,
     rateLimiter: createAuthRateLimiter({ exemptLoopback: false }),
     handleProxy: handleProtocolProxyHttpRequest,
-    isSeatKey: (apiKeyId) => readSeatKeyRow(apiKeyId) !== undefined,
+    // A harness session's key only: a machine seat key an older build made is refused here as well as at the gate.
+    isSeatKey: (apiKeyId) => {
+      const seat = readSeatKeyRow(apiKeyId);
+      return seat !== undefined && isHarnessSessionSeat(seat);
+    },
   };
 }
 

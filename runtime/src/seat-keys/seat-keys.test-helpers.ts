@@ -1,56 +1,39 @@
 /**
- * One world for the seat-key tests: a real 1p.db file (the key store, the lock
- * pool and `seat_keys` are all real), the lock service on a test clock, and the
- * seat keys wired as the gateway wires them (`startSeatKeys`). What stays fake
- * is what lives outside 1p.db: the config's switch, a halt on a session row,
- * an agent's principal, and the vault, which here is a map that records what
- * it was handed, so a test can say where the secret went and where it did not.
+ * One world for the seat-key tests: a real 1p.db file (the key store and `seat_keys` are real), one test clock, and the
+ * seat keys wired as the gateway wires them (`startSeatKeys`). What stays fake is what lives outside 1p.db: a halt on
+ * a session row, a deleted session, the harness a row runs, the session's project, and the vault, which here is a map
+ * an older build's machine seat key can have left an item in.
  */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { vi } from "vitest";
-import type { PlayerOneConfig } from "../config/types.player-one.js";
-import { setLockServiceDepsForTests } from "../locks/service-state.js";
-import { claimLock } from "../locks/service.js";
-import { startLockService, stopLockService } from "../locks/sweeper.js";
-import type { LockHolder } from "../locks/types.js";
-import { readLockClaim } from "../locks/validate.js";
+import { createApiKey, mintApiKeyId } from "../gateway/api-keys-store.js";
 import { setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { startSeatKeys } from "./boot.js";
-import type { SeatAgentStatus } from "./decide.js";
-import { setSeatKeyDepsForTests, type SeatKeySecret } from "./deps.js";
+import { setSeatKeyDepsForTests } from "./deps.js";
 import { drainSeatKeyVaultRemovals } from "./end.js";
+import { heldHarnessSessionKey, resetHarnessSessionKeysForTests } from "./harness-session-registry.js";
+import { ensureHarnessSessionKey } from "./harness-session.js";
 import { SessionStoreUnavailableError } from "./holder.js";
-import { makeSeatKey, type SeatKeyMade, type SeatKeyResult } from "./service.js";
+import { insertSeatKeyRow } from "./store.js";
 
 export const MIN = 60_000;
 export const START = Date.UTC(2026, 10, 12, 10, 0, 0);
-export const PUBLIC_URL = "https://one.example.test";
 export const PROJECT = "project-a";
-/** The vault write's deadline here: short, so a hung write is given up within a test. */
-export const VAULT_WRITE_MS = 150;
-
-export type FakeVaultItem = SeatKeySecret & { itemId: string };
+/** A harness session the gateway runs, and the harness its row runs. */
+export const HARNESS_SESSION = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
 
 export type SeatKeyWorld = {
-  switchOn: boolean;
-  /** Read the config from here instead of `switchOn`: a test that writes a real config file. */
-  config?: () => PlayerOneConfig;
   halts: Map<string, number>;
-  /** An agent's status here; absent is `local`. `unregistered` is a deleted agent. */
-  principals: Map<string, SeatAgentStatus>;
   /** Sessions whose row has been deleted. */
   deletedSessions: Set<string>;
   /** The harness a session's row runs (`acp.agent`), for a harness session's own seat. */
   acpAgents: Map<string, string>;
   projects: Map<string, string | undefined>;
-  vault: Map<string, FakeVaultItem>;
-  /** Every value the vault was handed, removed or not. */
-  vaultValues: string[];
-  /** Run inside the vault save, before it returns: a seat ending mid-make, a vault fault, a hang. */
-  duringSave?: (secret: SeatKeySecret) => Promise<void>;
+  /** Vault items by id: only an older build's machine seat key has one. */
+  vault: Map<string, { value: string }>;
   /** The session store cannot be read: every session read throws, as the strict reader's `unavailable` does. */
   sessionReadFails: boolean;
   scratch: string;
@@ -70,41 +53,26 @@ export function sessionOf(name: string, agentId = "main"): string {
   return `agent:${agentId}:${name}`;
 }
 
-export function holderOf(name: string, agentId = "main", arcTeam?: string): LockHolder {
-  return { sessionKey: sessionOf(name, agentId), agentId, ...(arcTeam ? { arcTeam } : {}) };
-}
-
 export async function setUpSeatKeyWorld(): Promise<SeatKeyWorld> {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "seat-keys-"));
   setPlayerOneDbPathForTests(path.join(scratch, "1p.db"));
-  let ids = 0;
   // One clock for everything, the key store's own expiry check included:
   // only Date is faked, so setImmediate and the write slot run as they do live.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(START);
   const w: SeatKeyWorld = {
-    switchOn: true,
     halts: new Map(),
-    principals: new Map(),
     deletedSessions: new Set(),
-    acpAgents: new Map(),
+    acpAgents: new Map([[HARNESS_SESSION, "claude"]]),
     sessionReadFails: false,
     projects: new Map(),
     vault: new Map(),
-    vaultValues: [],
     scratch,
     stop: () => {},
   };
   world = w;
-  setLockServiceDepsForTests({
-    now: () => Date.now(),
-    newId: () => `claim-${++ids}`,
-    deliver: async () => ({ deliveryId: "d", status: "queued" }),
-  });
-  let items = 0;
   setSeatKeyDepsForTests({
     now: () => Date.now(),
-    loadConfig: () => (w.config ? w.config() : ({ gateway: { apiKeys: { seatKeys: w.switchOn } } } as PlayerOneConfig)),
     session: (sessionKey) => {
       if (w.sessionReadFails) {
         throw new SessionStoreUnavailableError();
@@ -116,22 +84,11 @@ export async function setUpSeatKeyWorld(): Promise<SeatKeyWorld> {
         ...(w.acpAgents.has(sessionKey) ? { acpAgent: w.acpAgents.get(sessionKey) } : {}),
       };
     },
-    agentStatus: (agentId) => w.principals.get(agentId) ?? "local",
     projectOf: (sessionKey) => (w.projects.has(sessionKey) ? w.projects.get(sessionKey) : PROJECT),
-    saveSecret: async (secret) => {
-      w.vaultValues.push(secret.value);
-      await w.duringSave?.(secret);
-      const itemId = `item-${++items}`;
-      w.vault.set(itemId, { ...secret, itemId });
-      return { itemId };
-    },
     removeSecret: async (seat) => {
       w.vault.delete(seat.vaultItemId);
     },
-    publicBaseUrl: () => PUBLIC_URL,
-    vaultWriteMs: VAULT_WRITE_MS,
   });
-  await startLockService();
   w.stop = startSeatKeys();
   return w;
 }
@@ -141,9 +98,8 @@ export async function tearDownSeatKeyWorld(): Promise<void> {
   world = undefined;
   await drainSeatKeyVaultRemovals();
   w?.stop();
-  stopLockService();
+  resetHarnessSessionKeysForTests();
   setSeatKeyDepsForTests(null);
-  setLockServiceDepsForTests(null);
   setPlayerOneDbPathForTests(null);
   vi.useRealTimers();
   if (w) {
@@ -156,41 +112,59 @@ export function advance(ms: number): void {
   vi.setSystemTime(Date.now() + ms);
 }
 
-/** Take a seat (or any claim) for `holder` on `resource`. */
-export async function takeSeat(
-  holder: LockHolder,
-  resource = "machine:box",
-  over: Record<string, unknown> = {},
-  opts: { queue?: boolean } = {},
-) {
-  const input = readLockClaim({ resource, reason: "harness", kind: "shared", ttl_minutes: 60, ...over });
-  if ("error" in input) {
-    throw new Error(input.error);
+/** A harness session's endpoint key, as the gateway makes it at the session's start: its token and its id. */
+export async function harnessSessionKey(
+  sessionKey = HARNESS_SESSION,
+  harness = "claude",
+): Promise<{ token: string; keyId: string }> {
+  const access = await ensureHarnessSessionKey({
+    sessionKey,
+    harness,
+    deps: { listenerPort: async () => 4321, inGateway: () => true },
+  });
+  const held = heldHarnessSessionKey(sessionKey);
+  if (!access || !held) {
+    throw new Error("no harness session key was made");
   }
-  return claimLock(holder, input, { queue: opts.queue ?? false });
+  return { token: access.token, keyId: held.keyId }; // secret-scan-ok: a key minted in a temp database
 }
 
-export async function makeKey(sessionKey: string, resource = "machine:box", sandboxed = false): Promise<SeatKeyResult> {
-  return makeSeatKey({ sessionKey, sandboxed }, resource);
+/**
+ * A machine seat key as an older build left it: a live `seat_keys` row on `machine:<name>` with its claim, its
+ * completions key in the seat hash domain, and its secret in a vault item owned by the holder's agent. Nothing makes
+ * one any more; this is the row an upgrade finds.
+ */
+export async function storeMachineSeatKey(
+  params: { machine?: string; sessionKey?: string; agentId?: string } = {},
+): Promise<{ token: string; keyId: string; vaultItemId: string }> {
+  const keyId = mintApiKeyId();
+  const now = Date.now();
+  const expiresAt = now + 24 * 60 * MIN;
+  const { token } = createApiKey({
+    id: keyId,
+    name: `Seat key: ${params.machine ?? "box"}, for ${params.sessionKey ?? sessionOf("lead")}`,
+    scopes: ["completions"],
+    expiresAt,
+    hash: "seat",
+  });
+  const vaultItemId = `item-${keyId}`;
+  seatKeyWorld().vault.set(vaultItemId, { value: token });
+  await insertSeatKeyRow({
+    keyId,
+    claimId: `claim-${keyId}`,
+    resource: `machine:${params.machine ?? "box"}`,
+    sessionKey: params.sessionKey ?? sessionOf("lead"),
+    agentId: params.agentId ?? "main",
+    task: "build",
+    projectId: PROJECT,
+    vaultItemId,
+    createdAt: now,
+    expiresAt,
+  });
+  return { token, keyId, vaultItemId };
 }
 
-export function expectMade(result: SeatKeyResult): SeatKeyMade {
-  if (!result.ok) {
-    throw new Error(`expected a key, got ${result.error}: ${result.message}`);
-  }
-  return result;
-}
-
-/** The plaintext the vault holds for a made key: the one place it exists. */
-export function tokenOf(made: SeatKeyMade): string {
-  const item = seatKeyWorld().vault.get(made.vaultRef.id);
-  if (!item) {
-    throw new Error(`no vault item ${made.vaultRef.id}`);
-  }
-  return item.value;
-}
-
-/** Let the fire-and-forget ends (a refused request, a claim-ended listener) and the vault drain settle. */
+/** Let the fire-and-forget ends (a refused request) and the vault drain settle. */
 export async function settle(): Promise<void> {
   for (let i = 0; i < 5; i += 1) {
     await new Promise((resolve) => setImmediate(resolve));

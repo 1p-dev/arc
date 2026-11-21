@@ -152,7 +152,6 @@ describe("an Arc app's connection at the method gate", () => {
       "exec.approvals.set",
       "exec.approvals.get",
       "apikeys.create",
-      "apikeys.setSeatKeys",
       "secrets.resolve",
       "config.patch",
       "config.apply",

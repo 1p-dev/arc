@@ -6,16 +6,16 @@
  * in the arc and its project (Frank, 2026-11-17: "the endpoint [should] tell which harness is
  * running ... that way we can route for those harnesses exactly"). Nothing the harness sends
  * is read, so nothing it sends can name another harness's routing; a request whose key is not
- * a seat key resolves to nothing and the endpoint serves it as it always did.
+ * a harness session's seat key resolves to nothing and the endpoint serves it as it always did.
  *
  * Fails open: a read that cannot be made resolves to no harness, and the request is served by
  * the plain walk. A routing refinement never turns a request away.
  */
 
 import { harnessWaitOf } from "../../acp/harness-wait.js";
-import { HARNESS_SCOPE_PREFIX } from "../../agents/harness-scope.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { harnessOfSeat } from "../../seat-keys/harness-session-seat.js";
 import { readSeatKeyRow } from "../../seat-keys/store.js";
 import type { SeatKeyRow } from "../../seat-keys/types.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
@@ -27,10 +27,8 @@ export type HarnessCaller = {
   /** The session the key was issued to. */
   sessionKey: string;
   /**
-   * The harness the key serves, as the `harness:<name>` routing scope names it: the one a key on a machine was made
-   * for (`seat_key` with `harness`, for a harness on a server or a paired computer), else the harness its session runs
-   * (`acp.agent`: `claude`, `codex`, ...). Absent when neither names one, for instance a key on a machine made with no
-   * harness named: its pool is then the default one.
+   * The harness the key serves, as the `harness:<name>` routing scope names it: the harness its session runs
+   * (`acp.agent`: `claude`, `codex`, ...), else the one its seat names.
    */
   harness?: string;
   /** Where the session sits in the arc. */
@@ -59,27 +57,21 @@ export function resolveHarnessCaller(
   }
   try {
     const seat = deps.seatOf(keyId);
-    // A seat that ended names no session any more.
-    if (!seat || seat.endedAt !== undefined) {
+    // A seat that ended names no session any more. Only a harness session's key names a harness caller: a machine
+    // seat's key an older build made is refused at the gate, and names nobody here either.
+    const seatHarness = seat ? harnessOfSeat(seat)?.trim().toLowerCase() : undefined;
+    if (!seat || seat.endedAt !== undefined || !seatHarness) {
       return undefined;
     }
-    // The seat a harness session's key is recorded on names the harness too (`harness:<name>`), so a session row that
-    // cannot be read still leaves the key held to its harness's list.
-    const seatHarness = seat.resource.startsWith(HARNESS_SCOPE_PREFIX)
-      ? seat.resource.slice(HARNESS_SCOPE_PREFIX.length).trim().toLowerCase() || undefined
-      : undefined;
-    // A key made for a harness on a machine names it on its row: its holder is the starter, not a harness session.
-    const madeFor = seat.harness?.trim().toLowerCase() || undefined;
     let entry: SessionEntry | undefined;
     try {
       entry = deps.entryOf(seat.sessionKey);
     } catch (error) {
-      if (!seatHarness && !madeFor) {
-        throw error;
-      }
+      // The seat names the harness too (`harness:<name>`), so a session row that cannot be read still leaves the key
+      // held to its harness's list.
       log.warn(`evt=harness-caller-session-unread key=${keyId} error=${String(error)}`);
     }
-    const harness = madeFor || entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
+    const harness = entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
     const waiting = harnessWaitOf(seat.sessionKey, entry?.acp);
     const position = {
       ...(entry?.arcTeam ? { arcTeam: entry.arcTeam } : {}),

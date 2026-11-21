@@ -14,18 +14,14 @@ import {
   reissueApiKey,
   resolveApiKeyByToken,
 } from "../gateway/api-keys-store.js";
-import { releaseLock } from "../locks/service.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { endHarnessSessionKey } from "./harness-session.js";
 import {
-  expectMade,
-  holderOf,
-  makeKey,
-  sessionOf,
+  HARNESS_SESSION,
+  harnessSessionKey,
   setUpSeatKeyWorld,
   settle,
-  takeSeat,
   tearDownSeatKeyWorld,
-  tokenOf,
 } from "./seat-keys.test-helpers.js";
 
 beforeEach(async () => {
@@ -45,12 +41,10 @@ function oldImageLookup(token: string): unknown {
 
 describe("a seat key's stored hash", () => {
   it("is found by no old-style lookup, and by the new one only through the gate", async () => {
-    await takeSeat(holderOf("lead"));
-    const made = expectMade(await makeKey(sessionOf("lead")));
-    const secret = tokenOf(made); // secret-scan-ok: minted in a temp database
+    const { token: secret, keyId } = await harnessSessionKey(); // secret-scan-ok: minted in a temp database
     expect(oldImageLookup(secret)).toBeUndefined();
-    expect(resolveApiKeyByToken(secret)?.id).toBe(made.keyId);
-    await releaseLock(sessionOf("lead"), "machine:box");
+    expect(resolveApiKeyByToken(secret)?.id).toBe(keyId);
+    await endHarnessSessionKey(HARNESS_SESSION, "released");
     await settle();
     expect(resolveApiKeyByToken(secret)).toBeNull();
   });
@@ -69,11 +63,9 @@ describe("a seat key's stored hash", () => {
   });
 
   it("is known as a seat key's to the failure counter, live or ended, and nothing else is", async () => {
-    await takeSeat(holderOf("lead"));
-    const made = expectMade(await makeKey(sessionOf("lead")));
-    const secret = tokenOf(made); // secret-scan-ok: minted in a temp database
+    const { token: secret } = await harnessSessionKey(); // secret-scan-ok: minted in a temp database
     expect(isKnownSeatKeyToken(secret)).toBe(true);
-    await releaseLock(sessionOf("lead"), "machine:box");
+    await endHarnessSessionKey(HARNESS_SESSION, "released");
     await settle();
     expect(isKnownSeatKeyToken(secret)).toBe(true);
     expect(isKnownSeatKeyToken(`${secret}x`)).toBe(false);
@@ -81,9 +73,8 @@ describe("a seat key's stored hash", () => {
   });
 
   it("cannot be reissued into an ordinary hash by the store either", async () => {
-    await takeSeat(holderOf("lead"));
-    const made = expectMade(await makeKey(sessionOf("lead")));
-    expect(reissueApiKey(made.keyId)).toBeNull();
-    expect(resolveApiKeyByToken(tokenOf(made))?.id).toBe(made.keyId);
+    const { token, keyId } = await harnessSessionKey(); // secret-scan-ok: minted in a temp database
+    expect(reissueApiKey(keyId)).toBeNull();
+    expect(resolveApiKeyByToken(token)?.id).toBe(keyId);
   });
 });

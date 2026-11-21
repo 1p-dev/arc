@@ -8,7 +8,7 @@
  * Each such chat now ends as a stop ends it: its harness turn and every process
  * the turn started, a turn waiting behind it, its key files and its Player One
  * MCP credential (the ACP manager's `endSessionWork`, which logs
- * `evt=acp-session-ended` with the `why`), and the seat keys made for its seats.
+ * `evt=acp-session-ended` with the `why`), and the seat keys made for it.
  * A chat restored from the Trash gets none of it back: its next message resumes
  * its harness the normal way. A chat deleted for good is ended by the delete's
  * own cleanup, which also closes the harness's record
@@ -47,7 +47,7 @@ export async function endWorkOfGoneChats(sessionKeys: readonly string[], why: Ch
       log.warn(`evt=chat-work-end-failed session=${sessionKey} why=${why} error=${String(error)}`);
     }
     // Never throws (`seat-keys/end.ts`). Before the Trash releases the chat's
-    // claims, so the API keys page says the chat went, not that a seat was
+    // claims, so the key's row says the chat went, not that a seat was
     // given back; and it holds when that release cannot run.
     await endSeatKeysOfSession(sessionKey, "session-gone");
   }
@@ -57,7 +57,7 @@ export async function endWorkOfGoneChats(sessionKeys: readonly string[], why: Ch
  * An agent was removed: its chats are gone, and the harnesses they started have
  * nobody left to report to. Ends what this process holds for the agent's own
  * sessions and for every session below one of them, and the seat keys made for
- * the agent's seats. Answers the sessions it ended.
+ * the agent's sessions. Answers the sessions it ended.
  */
 export async function endWorkOfRemovedAgent(
   agentId: string,

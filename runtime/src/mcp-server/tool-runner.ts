@@ -162,7 +162,7 @@ export async function runMcpTool(params: {
   );
 }
 
-/** Runs one session tool, for a harness session Player One started or a harness on a seat key; see `answerToolCall`. */
+/** Runs one session tool, for a harness session Player One started; see `answerToolCall`. */
 export async function runMcpSessionTool(params: {
   tool: McpSessionToolDefinition;
   actor: McpSessionActor;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { formatMidTurnSteerText } from "../agents/steering.js";
 import {
+  buildHarnessSessionRemoteAuthor,
   buildMcpHarnessRemoteAuthor,
   buildRemoteAuthorModelMarker,
+  isHarnessSessionPeerId,
   isMcpHarnessPeerId,
   MCP_HARNESS_PEER_ID_PREFIX,
   mcpHarnessKeyId,
@@ -40,6 +42,17 @@ describe("a harness's author block", () => {
     expect(isMcpHarnessPeerId("@open")).toBe(false);
     expect(isMcpHarnessPeerId(MCP_HARNESS_PEER_ID_PREFIX)).toBe(false);
     expect(mcpHarnessKeyId("peer-1")).toBeUndefined();
+  });
+});
+
+describe("which harness peers have no operator delegation behind them", () => {
+  it("is a harness session, and a report an older build queued under a machine seat key, never an MCP key's harness", () => {
+    const session = buildHarnessSessionRemoteAuthor({ sessionKey: "agent:claude:acp:1", displayName: "Claude Code" });
+    expect(isHarnessSessionPeerId(session.peerId)).toBe(true);
+    // Queued before the upgrade that removed the seat key route, delivered after: still kept out of an owner turn.
+    expect(isHarnessSessionPeerId("mcp:seat:ak_old")).toBe(true);
+    expect(isHarnessSessionPeerId(HARNESS.peerId)).toBe(false);
+    expect(isHarnessSessionPeerId(undefined)).toBe(false);
   });
 });
 

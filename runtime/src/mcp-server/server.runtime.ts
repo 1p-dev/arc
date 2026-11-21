@@ -7,9 +7,8 @@ import { dispatchGatewayMethodAs } from "../gateway/server-plugins.js";
 import { VERSION } from "../version.js";
 import { buildApiKeyCaller, type McpPrincipal, toolsForScopes } from "./caller.js";
 import { readHarnessSkill } from "./harness-skill.js";
-import { harnessSessionInstructions, mcpServerInstructions, seatInstructions } from "./instructions.js";
+import { harnessSessionInstructions, mcpServerInstructions } from "./instructions.js";
 import { calledToolNames, listsTools } from "./json-rpc-body.js";
-import { seatActor } from "./seat-actor.js";
 import { harnessSessionActor, type McpSessionActor } from "./session-actor.js";
 import type { McpConnection, McpSessionToolDefinition } from "./tool-definition.js";
 import { runMcpSessionTool, runMcpTool } from "./tool-runner.js";
@@ -39,8 +38,7 @@ function readContactHandle(contactId: string): string | null {
  * `tools/list` shows exactly those and a call to any other tool is answered
  * "not found" by the SDK itself: a key gets the tools its scopes open, each
  * one or two in-process RPCs made as the harness (`dispatchGatewayMethodAs`);
- * a machine seat's key gets the session tools and nothing else
- * (`session-actor.ts`); a harness session's credential gets the session tools
+ * a harness session's credential gets the session tools
  * and its agent's own tools by its policy (`tools/session-agent-tools.ts`),
  * built only for a request that lists the tools or calls one of them, so a
  * `manager_respond` call costs no tool set.
@@ -57,9 +55,7 @@ export async function serveMcpRequest(params: {
   const server =
     principal.kind === "key"
       ? buildKeyServer(principal.key, origin)
-      : principal.kind === "seat"
-        ? buildSessionToolsServer(seatActor(principal.seat), seatInstructions())
-        : buildHarnessSessionServer(harnessSessionActor(principal.session), body);
+      : buildHarnessSessionServer(harnessSessionActor(principal.session), body);
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   res.on("close", () => {
     void transport.close();
@@ -94,7 +90,7 @@ function buildKeyServer(key: ApiKeyRecord, origin: string | null): McpServer {
   return server;
 }
 
-/** The session tools a harness session's credential has beside the five every session tool caller has: its own MCP servers. */
+/** The session tools a harness session's credential has beside the five shared session tools: its own MCP servers. */
 const HARNESS_SESSION_ONLY_TOOLS: readonly McpSessionToolDefinition[] = [SESSION_MCP_SERVERS_TOOL];
 
 const SESSION_TOOL_NAMES: ReadonlySet<string> = new Set(
@@ -108,7 +104,7 @@ function buildHarnessSessionServer(actor: McpSessionActor, body: unknown): McpSe
   return buildSessionToolsServer(actor, harnessSessionInstructions(), [...HARNESS_SESSION_ONLY_TOOLS, ...agentTools]);
 }
 
-/** The session tools, and any agent tools served beside them, for a harness session's credential or a machine seat's key. */
+/** The session tools, and any agent tools served beside them, for a harness session's credential. */
 function buildSessionToolsServer(
   actor: McpSessionActor,
   instructions: string,

@@ -91,7 +91,6 @@ const ADVERTISED = [
   "apikeys.reissue",
   "apikeys.revoke",
   "apikeys.setPreview",
-  "apikeys.setSeatKeys",
   "arc.approve",
   "arc.move",
   // A live arc for the operator's pages (arc-live/rpc.ts).

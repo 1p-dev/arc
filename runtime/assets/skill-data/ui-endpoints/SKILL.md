@@ -36,7 +36,7 @@ Use a model name from the endpoint's own model list. The `models` tool can help 
 
 ## Access keys (`/admin/api-keys`)
 
-Keys authorise external apps to use the endpoint. The operator creates and revokes them on the API keys page under Security; there is no agent action tool for this lifecycle. The one exception is the seat key below, which an agent has made for itself once the operator allows it.
+Keys authorise external apps to use the endpoint. The operator creates and revokes them on the API keys page under Security; there is no agent action tool for this lifecycle, and no agent can have a key made.
 
 The **LLM endpoint keys** section (with its count) has **New API key** at its right. Each row shows the key's name, **Expired** or **Revoked** beside it when it no longer works, then the start of the key (never the whole key), what it may do in words (**Calls models**, **Reads chat history**, **Phone line**), when it was made and expires, its requests and last use; at the right its spend over the last 30 days, and **Revoke** on every key still working. The header's filter, **Search API keys...**, narrows every list on both tabs by name, the start of the key or what it may do, and says when nothing matches.
 
@@ -45,14 +45,13 @@ The **LLM endpoint keys** section (with its count) has **New API key** at its ri
 - The full key is shown once after creation. The operator must copy it into the app's secure credential store before closing the dialog. Arc retains only safe metadata and cannot reveal the full key again.
 - Revocation cannot be undone. Create and distribute a replacement before revoking when uninterrupted access matters.
 
-## Seat keys made by agents (`/admin/api-keys`, below the keys)
+## Seat keys made by agents (`/admin/api-keys`, below the keys, only while there is one)
 
-A seat key is a model key an agent had made for a seat it holds on a machine, so a coding harness running on that machine calls this instance's models with no sign-in there. Agents make them only while the operator's switch, **Let agents make seat keys**, is on; it starts off. The key opens the LLM endpoints and nothing else, its secret goes straight into a Vault item owned by the agent (the agent hands it to a command and never reads it), and it stops working for good when its seat is given back, times out or is broken, when the agent is halted, after a day, or when the switch is turned off.
+An older version let an agent have a model key made for a seat it held on another machine, so a coding harness there could call this instance's models. That route is gone: a harness agent now runs on a paired computer through Sidekick, and agents make no keys. There is no switch for them any more.
 
-- Each row shows the machine, the agent and session holding the seat, its division (the arc division the holder was in, when it was in an arc) and task, when it was made and expires, and **Revoke**. An ended one says why it stopped.
-- Seat keys are not listed among the operator's own model keys, and none can be reissued: revoke it, and the agent has a new one made.
-- Turning the switch off stops every seat key at once. Only the operator changes it; an agent's config write that touches it is refused.
-- A coding harness Arc runs on this instance (Claude Code, Codex) has a model key of its own for its session, made by Arc, not by an agent, so it is not listed here and the switch does not govern it. It opens the LLM endpoints and nothing else, lasts the session, and stops when the session is closed or halted and when Arc restarts. The session and the account it is on are on Admin, Harnesses.
+- The section shows only while it has a key to list: the seat keys an older version made, each with its machine, the agent and session that held the seat, its division and task, when it was made, and why it ended. Each one still live when Arc started on the new version was ended then, shown as **Retired**, and none of them works. Each leaves the list a day after it ended, and then the section goes.
+- Seat keys are not listed among the operator's own model keys, and none can be reissued.
+- A coding harness Arc runs (Claude Code, Codex and the others) has a model key of its own for its session, made by Arc, not by an agent, so it is not listed here. It opens the LLM endpoints and nothing else, lasts the session, and stops when the session is closed or halted and when Arc restarts. The session and the account it is on are on Admin, Harnesses.
 - What a seat key spent is in the call log under its key, like any key.
 
 ## Harness access (MCP), the MCP tab (`/admin/api-keys/mcp`)

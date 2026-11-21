@@ -1,25 +1,17 @@
 /**
  * The `machines` tool's paired-computer parts: reading the computers this
  * installation has paired (`node.list`), showing a paired computer's record
- * with what its pairing and connection say of it now, turning an add's `node`
- * into the node id it is paired as, and reading the harness a seat key is for.
+ * with what its pairing and connection say of it now, and turning an add's `node`
+ * into the node id it is paired as.
  * The list answers without the computers when they cannot be read; an add
  * of a computer that cannot be checked is refused rather than stored blind.
  */
 
-import { HARNESS_IDS, isHarnessId } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { computerForModel, pickPairedComputer } from "../../machines/paired.js";
 import type { MachineView } from "../../machines/service.js";
-import {
-  isMachineRefusal,
-  readNodeId,
-  readSetupName,
-  type MachineAddInput,
-  type MachineAddRequest,
-} from "../../machines/validate.js";
+import { isMachineRefusal, readNodeId, type MachineAddInput, type MachineAddRequest } from "../../machines/validate.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
-import { ToolInputError } from "./common.js";
 
 const log = createSubsystemLogger("agents/machines");
 
@@ -54,18 +46,6 @@ export function withComputer<T extends object>(view: MachineView, shown: T, node
             note: "This installation has no paired computer with this node id: remove the record, and add the computer again once it is paired.",
           },
   };
-}
-
-/** The harness a seat key is for: one of the harnesses Arc knows, by its routing name, or none. */
-export function readSeatKeyHarness(value: unknown): string | undefined {
-  if (value === undefined || value === null || (typeof value === "string" && !value.trim())) {
-    return undefined;
-  }
-  const name = readSetupName(value, "harness");
-  if (isMachineRefusal(name) || !isHarnessId(name)) {
-    throw new ToolInputError(`harness must be one of ${HARNESS_IDS.join(", ")}: the coding harness the key is for.`);
-  }
-  return name;
 }
 
 /** An add as the store takes it: a paired computer named by `node` becomes the node id it is paired as. */

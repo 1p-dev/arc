@@ -6,9 +6,6 @@ import {
   JournalInput,
 } from "../../agents/tools/journal-tool.js";
 import { createLockTool, LOCK_TOOL_NAME, LockInput } from "../../agents/tools/lock-tool.js";
-import { JOURNAL_LIMITS } from "../../journal/fields.js";
-import { defaultJournalServiceDeps, type JournalServiceDeps } from "../../journal/service.js";
-import type { McpSessionActor } from "../session-actor.js";
 import type { McpSessionToolDefinition } from "../tool-definition.js";
 import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
 
@@ -23,13 +20,6 @@ import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
  * from its own row, and a claim is held in its name, exactly as for any
  * worker. Nothing here decides anything: the arguments are the agent tool's
  * own schema, converted for the MCP server, and the answer is its answer.
- *
- * A harness on a seat key (`seat-actor.ts`) has no session of its own here,
- * so it writes and holds as the seat's holder, the session that started it:
- * its entries are the holder's, with `who` naming the harness and its machine
- * (`journalDepsFor`) and filed under its own task id (`journalArgsFor`), and
- * its claims are the holder's claims, so it releases
- * what the holder may and nothing of anyone else's.
  *
  * `lock` has `wait`: a queued claim is granted, and a claim that times out
  * is ended, by a typed system entry to its session, which a harness's turn
@@ -53,47 +43,6 @@ const LOCK_DESCRIPTION =
   "Give a reason and the shortest ttl_minutes that covers the job, and release the moment the work is done. " +
   "When a lock you wait for is yours, when your claim times out, or when your wait_minutes run out, Player One tells you in a prompt tagged as its system notice, after your current turn ends, so do not poll: end your turn, or carry on with other work, and act on the notice when it comes.";
 
-/**
- * The journal's own deps, with the writer's `who` marked by the actor when it
- * acts as a session it is not (a seat, as its holder): the entry is the
- * holder's, in its branch and division, and its `who` says it came from the
- * harness on that machine. A field the server sets, so the note keeps all of
- * its length and nothing the harness writes can unmark it.
- */
-function journalDepsFor(actor: McpSessionActor): (() => JournalServiceDeps) | undefined {
-  const mark = actor.mark;
-  if (!mark) {
-    return undefined;
-  }
-  return () => {
-    const deps = defaultJournalServiceDeps();
-    return {
-      ...deps,
-      identify: (sessionKey: string) => {
-        const identity = deps.identify(sessionKey);
-        if (!identity) {
-          return null;
-        }
-        return { ...identity, who: mark.journalWho(identity.who).slice(0, JOURNAL_LIMITS.whoChars) };
-      },
-    };
-  };
-}
-
-/**
- * A write's arguments with its task id set by the actor when it acts as a
- * session it is not (a seat, as its holder): the harness's own task, so its
- * END does not close the holder's (T-dd36c09cff3d). A write with no task id,
- * or with one that is not text (the journal refuses it by name), is unchanged.
- */
-function journalArgsFor(actor: McpSessionActor, args: Record<string, unknown>): Record<string, unknown> {
-  const taskId = typeof args.taskId === "string" ? args.taskId.trim() : "";
-  if (!actor.mark || args.action !== "write" || !taskId) {
-    return args;
-  }
-  return { ...args, taskId: actor.mark.journalTaskId(taskId) };
-}
-
 export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
   name: JOURNAL_TOOL_NAME,
   description: JOURNAL_TOOL_DESCRIPTION,
@@ -102,12 +51,7 @@ export const SESSION_JOURNAL_TOOL: McpSessionToolDefinition = {
     const { actor } = ctx;
     actor.requireStanding(STANDING_REFUSAL);
     // No call id: an MCP call is not replayed, so each write is written.
-    return await answerOf(() =>
-      createJournalTool({ sessionKey: actor.sessionKey }, journalDepsFor(actor)).execute(
-        "",
-        journalArgsFor(actor, args),
-      ),
-    );
+    return await answerOf(() => createJournalTool({ sessionKey: actor.sessionKey }).execute("", args));
   },
 };
 

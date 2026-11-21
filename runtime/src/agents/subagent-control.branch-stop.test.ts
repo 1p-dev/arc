@@ -1591,10 +1591,9 @@ describe("a halt is on the row and in the tree", () => {
     expect(rowOf(MAIN)?.haltedAt).toBeUndefined();
   });
 
-  // A halt leaves lock claims held, so a seat key made for one of the branch's
-  // seats would go on working for a harness on another machine. The halt ends
-  // them, for every session it walked, the finished one it left as `done`
-  // included (private-repo/1p/plans/machines/PLAN.md).
+  // A harness session's endpoint key would go on working for its harness
+  // through a halt. The halt ends them, for every session it walked, the
+  // finished one it left as `done` included.
   it("ends the seat keys of every session it walked, and of none outside the branch", async () => {
     seedFinishedWorkerUnderManager();
     const keyOf = new Map<string, string>();
@@ -1603,12 +1602,12 @@ describe("a halt is on the row and in the tree", () => {
       createApiKey({ id: keyId, name: `seat ${index}`, scopes: ["completions"], expiresAt: Date.now() + 60_000 });
       await insertSeatKeyRow({
         keyId,
-        claimId: `claim-${index}`,
-        resource: `machine:box-${index}`,
+        claimId: `harness-session:${key}`,
+        resource: "harness:claude",
         sessionKey: key,
         agentId: "main",
         projectId: "project-a",
-        vaultItemId: `item-${index}`,
+        vaultItemId: "",
         createdAt: Date.now(),
         expiresAt: Date.now() + 60_000,
       });

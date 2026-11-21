@@ -6,8 +6,7 @@ import { mcpErrorOf, sessionSearchShape } from "./search-shape.js";
  * `context_search` for a coding harness: the agent tool itself, run as the
  * harness agent (`actor.agentId`) in its own session (`actor.sessionKey`), so
  * its project scope is that session's (harness agents plan, part 5; Frank,
- * D-4c33c7141a18: the harness "can search what its agent can search"). A seat
- * acts as its holder, in the holder's session. The search is the one
+ * D-4c33c7141a18: the harness "can search what its agent can search"). The search is the one
  * `search/harness-search.ts` runs for both MCP doors; this one's reach is the
  * agent's.
  *

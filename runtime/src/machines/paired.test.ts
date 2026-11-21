@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { NodeListNode } from "../shared/node-list-types.js";
-import { isPairedComputer, pairedComputerStanding, pickPairedComputer, readHardware } from "./paired.js";
+import { isPairedComputer, pickPairedComputer, readHardware } from "./paired.js";
 
 function node(over: Partial<NodeListNode>): NodeListNode {
   return {
@@ -66,17 +66,6 @@ describe("a paired computer", () => {
     expect(pickPairedComputer([], "Office PC")).toMatchObject({
       ok: false,
       message: expect.stringContaining("sidekick-setup"),
-    });
-  });
-
-  it("stands for a seat key only while it is paired, connected and runs a shell", () => {
-    expect(pairedComputerStanding([node({})], "a".repeat(64))).toMatchObject({ ok: true });
-    expect(pairedComputerStanding([node({})], "z".repeat(64))).toEqual({ ok: false, why: "not_paired" });
-    expect(pairedComputerStanding([node({ paired: false })], "a".repeat(64))).toEqual({ ok: false, why: "not_paired" });
-    expect(pairedComputerStanding([node({ connected: false })], "a".repeat(64))).toEqual({ ok: false, why: "offline" });
-    expect(pairedComputerStanding([node({ commands: ["system.run"] })], "a".repeat(64))).toEqual({
-      ok: false,
-      why: "not_a_computer",
     });
   });
 });

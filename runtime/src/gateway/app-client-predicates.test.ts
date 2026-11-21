@@ -55,7 +55,7 @@ describe("an Arc app's connection in the operator-only judgements", () => {
     expect(isOperatorCaller(client({ app: true }))).toBe(false);
   });
 
-  it("writes config only as an agent may: exec approvals, signed requests and the seat-key switch refuse it", () => {
+  it("writes config only as an agent may: exec approvals and signed requests refuse it", () => {
     expect(isAgentConfigWriter(client())).toBe(false);
     expect(isAgentConfigWriter(client({ app: true }))).toBe(true);
   });

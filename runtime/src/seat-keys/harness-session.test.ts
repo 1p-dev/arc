@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveApiKeyByToken } from "../gateway/api-keys-store.js";
 import { sweepSeatKeys } from "./boot.js";
-import { endAllSeatKeys } from "./end.js";
 import {
   harnessSessionModelOfKey,
   readHarnessSessionEndpointAccess,
@@ -17,7 +16,7 @@ import {
   setUpSeatKeyWorld,
   tearDownSeatKeyWorld,
 } from "./seat-keys.test-helpers.js";
-import { countLiveSeatKeys, listLiveSeatKeys, readSeatKeyRow } from "./store.js";
+import { listLiveSeatKeys, readSeatKeyRow } from "./store.js";
 
 /**
  * A harness session's own endpoint key (`harness-session.ts`): made by the gateway for a coding harness it runs on
@@ -71,8 +70,6 @@ describe("a harness session's endpoint key", () => {
       anthropic: "http://127.0.0.1:4321/proxy/anthropic",
       openai: "http://127.0.0.1:4321/proxy/openai/v1",
     });
-    // Nothing went to the vault: the token is in memory and the harness's environment only.
-    expect(seatKeyWorld().vaultValues).toEqual([]);
   });
 
   it("is the same key at every later start and turn of the session, and two starts at once make one", async () => {
@@ -144,19 +141,10 @@ describe("a harness session's endpoint key", () => {
     const keyId = keyIdOf(access.token);
     // A restart: the registry is memory.
     resetHarnessSessionKeysForTests();
-    await sweepSeatKeys({ atBoot: true });
+    await sweepSeatKeys();
 
     expect(readSeatKeyRow(keyId)).toMatchObject({ endReason: "seat-gone" });
     expect(resolveApiKeyByToken(access.token)).toBeNull();
-  });
-
-  it("is not governed by the operator's seat-key switch, nor counted against the machine seats' bounds", async () => {
-    const access = await ensure();
-    seatKeyWorld().switchOn = false;
-    await endAllSeatKeys("switch-off");
-
-    expect(resolveApiKeyByToken(access.token)).not.toBeNull();
-    expect(countLiveSeatKeys()).toBe(0);
   });
 
   it("is made again at a start close to its backstop, and the old one ends", async () => {

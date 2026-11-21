@@ -5,7 +5,7 @@ import { SESSION_CONTEXT_SEARCH_TOOL } from "./session-search.js";
 import { SESSION_TEAMMATE_SEND_TOOL } from "./session-teammate.js";
 
 /**
- * Every tool a harness session's credential or a seat key opens, in the order
+ * Every tool a harness session's credential opens, in the order
  * `tools/list` shows them: its report to whoever started it, Arc's journal and
  * locks, written and held as itself, its message to another session of its
  * arc, and the starter's agent's context_search.

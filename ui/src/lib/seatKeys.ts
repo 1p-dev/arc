@@ -1,7 +1,8 @@
 /**
- * Seat keys as the API keys page shows them: an API key an agent had made
- * for a seat it holds on a machine, so a coding harness there calls this
- * installation's models. Mirrors `SeatKeyView` in
+ * Seat keys as the API keys page shows them: an API key an agent had made,
+ * on an older build, for a seat it held on a machine, so a coding harness
+ * there called this installation's models. That route is gone, and the
+ * runtime ends every one (`retired`). Mirrors `SeatKeyView` in
  * runtime/src/seat-keys/view.ts, which `apikeys.list` attaches to each seat
  * key's record as `seat`.
  */
@@ -37,6 +38,7 @@ const END_REASON_LABELS: Record<string, string> = {
   failed: "not made",
   "session-gone": "chat deleted",
   "agent-not-local": "agent no longer local",
+  retired: "retired",
 };
 
 export function seatKeyEndLabel(reason: string | undefined): string {
@@ -50,6 +52,6 @@ export function seatKeyHolderLabel(seat: SeatKeyView): string {
   return `${seat.agentId} · ${tail}`;
 }
 
-/** The sentence beside the operator's switch: what turning it on allows. */
-export const SEAT_KEYS_SWITCH_SENTENCE =
-  "When this is on, an agent working on another machine can have a key made for its seat there, so a coding harness on that machine can use this installation's models. The key can only call models, is kept in the Vault where the agent cannot read it, and stops working when the seat ends, when the agent is halted, or after a day. Turning this off stops every seat key at once.";
+/** The section's sentence: what these keys were, and why none of them works. */
+export const SEAT_KEYS_RETIRED_SENTENCE =
+  "Keys agents had made for a seat on another machine, so a coding harness there could use your models. Agents no longer make them: a harness agent runs on a paired computer through Sidekick instead. None of these keys works any more, and each leaves this list a day after it ended.";

@@ -545,6 +545,18 @@ describe("a hostile request stores nothing", () => {
   });
 });
 
+describe("the seat key route is gone", () => {
+  it("seat_key is not an action: the schema and the tool refuse it, and no key is made", async () => {
+    await call({ action: "add", ...SERVER });
+    const tool = createMachinesTool({ sessionKey: "agent:main:main" });
+    expect(() => assertToolArguments(tool, { action: "seat_key", name: "runner-host", harness: "claude" })).toThrow();
+    await expect(toolFor(OPERATOR).execute("t", { action: "seat_key", name: "runner-host" })).rejects.toThrow(
+      /action must be one of list, get, add, update, remove/,
+    );
+    expect(getPlayerOneDb().prepare("SELECT COUNT(*) AS n FROM api_keys").get()).toEqual({ n: 0 });
+  });
+});
+
 describe("what reaches the log", () => {
   const records: string[] = [];
   let unregister: () => void = () => undefined;

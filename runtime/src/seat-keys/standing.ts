@@ -1,49 +1,44 @@
 /**
- * The check the gate calls on every request a seat key makes (`gate.ts`):
- * the operator's switch, the key's own expiry, its claim (held, shared, by its
- * own holder, not timed out), a halt on its holder, that the holder's session
- * still exists, and that its agent is still a local one here (not jailed,
- * deleted or a peer's), read live each time.
- * A definite no ends the key for good (`end.ts`), so the next request is
- * refused by the gate's one-row read without asking again. A read that fails
- * refuses this request and ends nothing: a harness is not cut off for good by
- * a storage hiccup, and is not let through by one either.
+ * The check the gate calls on every request a seat key makes (`gate.ts`), and the sweep's at boot and every minute
+ * (`boot.ts`). A harness session's key stands on its session and on this gateway holding its token
+ * (`harness-session-seat.ts`), read live each time. Every other seat key is a machine seat's an older build made, and
+ * that route is gone (harness agents plan, "Today's routes"): it never stands again, and is ended as `retired`.
+ * A definite no ends the key for good (`end.ts`), so the next request is refused by the gate's one-row read without
+ * asking again. A read that fails refuses this request and ends nothing: a harness is not cut off for good by a
+ * storage hiccup, and is not let through by one either.
  */
 
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { decideSeatKeyStanding, type SeatKeyStanding } from "./decide.js";
 import { seatKeyDeps } from "./deps.js";
-import { endAllSeatKeys, endSeatKey } from "./end.js";
+import { endSeatKey } from "./end.js";
 import { holdsHarnessSessionKey, releaseHarnessSessionKeyById } from "./harness-session-registry.js";
-import { decideHarnessSessionSeatStanding, isHarnessSessionSeat } from "./harness-session-seat.js";
-import { seatKeysAllowed } from "./switch.js";
+import {
+  decideHarnessSessionSeatStanding,
+  type HarnessSessionSeatStanding,
+  isHarnessSessionSeat,
+} from "./harness-session-seat.js";
 import type { SeatKeyRow } from "./types.js";
 
 const log = createSubsystemLogger("seat-keys");
 
+export type SeatKeyStanding = HarnessSessionSeatStanding;
+
 /** The verdict on one seat key at `now`, from live reads. Throws when a read fails. */
 export function readSeatKeyStanding(seat: SeatKeyRow, now: number): SeatKeyStanding {
-  const deps = seatKeyDeps();
-  const session = deps.session(seat.sessionKey);
-  if (isHarnessSessionSeat(seat)) {
-    // A harness session's own seat stands on the session and on this gateway holding its token, not on a claim.
-    return decideHarnessSessionSeatStanding({
-      seat,
-      now,
-      held: holdsHarnessSessionKey(seat.keyId),
-      sessionExists: session.exists,
-      haltedAt: session.haltedAt,
-      acpAgent: session.acpAgent,
-    });
+  if (!isHarnessSessionSeat(seat)) {
+    // Decided on the row alone, before any read: a machine seat's key is refused whatever its seat and holder say.
+    return seat.endedAt !== undefined
+      ? { stands: false, reason: seat.endReason ?? "seat-gone" }
+      : { stands: false, reason: "retired" };
   }
-  return decideSeatKeyStanding({
+  const session = seatKeyDeps().session(seat.sessionKey);
+  return decideHarnessSessionSeatStanding({
     seat,
     now,
-    switchOn: seatKeysAllowed(deps.loadConfig()),
-    claim: deps.claimsOn(seat.resource).find((row) => row.id === seat.claimId),
-    haltedAt: session.haltedAt,
+    held: holdsHarnessSessionKey(seat.keyId),
     sessionExists: session.exists,
-    agent: deps.agentStatus(seat.agentId),
+    haltedAt: session.haltedAt,
+    acpAgent: session.acpAgent,
   });
 }
 
@@ -63,11 +58,7 @@ export function checkSeatKeyStanding(seat: SeatKeyRow, now: number): boolean {
   if (isHarnessSessionSeat(seat)) {
     releaseHarnessSessionKeyById(seat.keyId);
   }
-  // The switch is the installation's, not this key's: seeing it off once ends
-  // every seat key, so none survives to work again if it is turned back on.
-  const ending =
-    verdict.reason === "switch-off" ? endAllSeatKeys("switch-off") : endSeatKey(seat.keyId, verdict.reason);
-  void ending.catch((error: unknown) => {
+  void endSeatKey(seat.keyId, verdict.reason).catch((error: unknown) => {
     log.warn(`evt=seat-key-end-failed key=${seat.keyId} error=${String(error)}`);
   });
   return false;

@@ -6,7 +6,6 @@
  * makes (`gate.ts`).
  */
 
-import { MACHINE_SEAT_RESOURCE_PREFIX } from "../canon/machine-seat.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
 import { isSeatKeyEndReason, type SeatKeyEndReason, type SeatKeyRow } from "./types.js";
 
@@ -18,8 +17,6 @@ type Row = {
   agent_id: string;
   arc_team: string | null;
   task: string | null;
-  /** Absent on a row read from a table made before the column (a test's own), which reads as none. */
-  harness?: string | null;
   project_id: string;
   vault_item_id: string;
   created_at: number;
@@ -38,7 +35,6 @@ function fromRow(row: Row): SeatKeyRow {
     agentId: row.agent_id,
     ...(row.arc_team === null ? {} : { arcTeam: row.arc_team }),
     ...(row.task === null ? {} : { task: row.task }),
-    ...(typeof row.harness === "string" && row.harness ? { harness: row.harness } : {}),
     projectId: row.project_id,
     vaultItemId: row.vault_item_id,
     createdAt: Number(row.created_at),
@@ -53,16 +49,16 @@ function fromRow(row: Row): SeatKeyRow {
   };
 }
 
-/** Record a key just made. Throws when the claim already has a live key (the unique index). */
+/** Record a key just made. Throws when the session already has a live key (the unique index on its claim id). */
 export async function insertSeatKeyRow(row: SeatKeyRow): Promise<void> {
   const db = getPlayerOneDb();
   await runPlayerOneDbWrite(() =>
     db
       .prepare(
         `INSERT INTO seat_keys
-           (key_id, claim_id, resource, session_key, agent_id, arc_team, task, harness, project_id, vault_item_id,
+           (key_id, claim_id, resource, session_key, agent_id, arc_team, task, project_id, vault_item_id,
             created_at, expires_at, ended_at, end_reason, vault_removed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
       )
       .run(
         row.keyId,
@@ -72,7 +68,6 @@ export async function insertSeatKeyRow(row: SeatKeyRow): Promise<void> {
         row.agentId,
         row.arcTeam ?? null,
         row.task ?? null,
-        row.harness ?? null,
         row.projectId,
         row.vaultItemId,
         row.createdAt,
@@ -100,54 +95,13 @@ export function hasSeatKeyRowForClaim(claimId: string): boolean {
   return getPlayerOneDb().prepare("SELECT 1 FROM seat_keys WHERE claim_id = ? LIMIT 1").get(claimId) !== undefined;
 }
 
-/** Name the vault item a key's secret went into, once it is there. */
-export async function setSeatKeyVaultItem(keyId: string, vaultItemId: string): Promise<void> {
-  const db = getPlayerOneDb();
-  await runPlayerOneDbWrite(() =>
-    db.prepare("UPDATE seat_keys SET vault_item_id = ? WHERE key_id = ?").run(vaultItemId, keyId),
-  );
-}
-
-/**
- * The installation's machine-seat bounds (`SEAT_KEY_LIMITS`) count the keys agents had made for machine seats only: a
- * harness session's own key (`harness-session-seat.ts`) is bounded by its session, and many harness sessions must not
- * use up what an agent may make for a server.
- */
-const MACHINE_SEAT_ONLY = `resource LIKE '${MACHINE_SEAT_RESOURCE_PREFIX}%'`;
-
-/** How many machine-seat keys are live across the installation. */
-export function countLiveSeatKeys(): number {
-  const row = getPlayerOneDb()
-    .prepare(`SELECT COUNT(*) AS n FROM seat_keys WHERE ended_at IS NULL AND ${MACHINE_SEAT_ONLY}`)
-    .get() as { n: number } | undefined;
-  return Number(row?.n ?? 0);
-}
-
-/** Machine-seat keys made across the installation since `since`, ended and failed ones included. */
-export function countAllSeatKeysMadeSince(since: number): number {
-  const row = getPlayerOneDb()
-    .prepare(`SELECT COUNT(*) AS n FROM seat_keys WHERE created_at > ? AND ${MACHINE_SEAT_ONLY}`)
-    .get(since) as { n: number } | undefined;
-  return Number(row?.n ?? 0);
-}
-
-/** Keys `sessionKey` has had made since `since`, ended ones included. */
-export function countSeatKeysMadeSince(sessionKey: string, since: number): number {
-  const row = getPlayerOneDb()
-    .prepare("SELECT COUNT(*) AS n FROM seat_keys WHERE session_key = ? AND created_at > ?")
-    .get(sessionKey, since) as { n: number } | undefined;
-  return Number(row?.n ?? 0);
-}
-
-/** Live keys, of one session, of one claim, or all of them. */
-export function listLiveSeatKeys(filter: { sessionKey?: string; claimId?: string } = {}): SeatKeyRow[] {
+/** Live keys, of one session or all of them. */
+export function listLiveSeatKeys(filter: { sessionKey?: string } = {}): SeatKeyRow[] {
   const db = getPlayerOneDb();
   const rows =
     filter.sessionKey !== undefined
       ? db.prepare("SELECT * FROM seat_keys WHERE session_key = ? AND ended_at IS NULL").all(filter.sessionKey)
-      : filter.claimId !== undefined
-        ? db.prepare("SELECT * FROM seat_keys WHERE claim_id = ? AND ended_at IS NULL").all(filter.claimId)
-        : db.prepare("SELECT * FROM seat_keys WHERE ended_at IS NULL").all();
+      : db.prepare("SELECT * FROM seat_keys WHERE ended_at IS NULL").all();
   return (rows as Row[]).map(fromRow);
 }
 
@@ -156,7 +110,10 @@ export function listSeatKeyRows(): SeatKeyRow[] {
   return (getPlayerOneDb().prepare("SELECT * FROM seat_keys ORDER BY created_at DESC").all() as Row[]).map(fromRow);
 }
 
-/** Ended keys whose vault item is still to be removed (a key that never got one has nothing to remove). */
+/**
+ * Ended keys whose vault item is still to be removed: only an older build's machine seat keys had one (a harness
+ * session's key never does).
+ */
 export function listSeatKeysAwaitingVaultRemoval(): SeatKeyRow[] {
   return (
     getPlayerOneDb()

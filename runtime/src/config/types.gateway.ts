@@ -408,11 +408,11 @@ export type GatewayToolsConfig = {
  */
 export type GatewayApiKeysConfig = {
   /**
-   * Whether an agent may have a key made for a seat it holds on a machine, so
-   * a coding harness there takes its inference from this installation's LLM
-   * endpoint (`seat-keys/`). The operator's switch, on Admin > API keys: off
-   * when absent, and only the operator changes it. While off no seat key is
-   * made and every one already made stops working.
+   * Read by nothing. It was the operator's switch that let agents have keys
+   * made for their seats on machines, a route that is gone (harness agents
+   * plan, "Today's routes"). Old configs carry it, and the schema is strict,
+   * so it is still accepted: refusing it would fail an old config's
+   * validation and stop the runtime starting.
    */
   seatKeys?: boolean;
 };

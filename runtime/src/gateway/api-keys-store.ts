@@ -344,9 +344,10 @@ export function revokeApiKey(id: string): boolean {
  * Resolves a presented bearer token to its key record. Fails closed: unknown,
  * wrong-prefix, revoked and expired tokens all return null, as does any
  * storage error — a lookup failure must never authenticate. A seat key
- * (`seat-keys/`) also returns null once its seat, its holder or the operator's
- * switch no longer allows it (`apiKeyStandsForRequest`): every route that
- * takes a key resolves it here, so that is checked on every request.
+ * (`seat-keys/`) also returns null once its harness session no longer allows
+ * it, and a machine seat's key an older build made always does
+ * (`apiKeyStandsForRequest`): every route that takes a key resolves it here, so
+ * that is checked on every request.
  */
 export function resolveApiKeyByToken(token: string): ApiKeyRecord | null {
   if (!token.startsWith(API_KEY_TOKEN_PREFIX)) {

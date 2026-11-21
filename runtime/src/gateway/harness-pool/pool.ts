@@ -58,7 +58,7 @@ export type PoolEnd =
   /**
    * Every account still in the walk rests, so the pool would have answered with the first reset, but an account that
    * refused the request for something that is not a limit is not resting: the pool is not out, and that refusal is the
-   * answer. Only this case, and only for a harness's model call: any other caller (a seat key with no harness, a token
+   * answer. Only this case, and only for a harness's model call: any other caller (one that names no harness, a token
    * count) keeps the pool's limit, as it had before. A passing throttle rests nothing, so the pool is not out and the
    * walk's last refusal (the throttle, which the harness rides out) stays the answer.
    */

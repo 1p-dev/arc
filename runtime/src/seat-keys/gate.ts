@@ -2,8 +2,8 @@
  * The per-request gate every API key passes (`gateway/api-keys-store.ts`, in
  * `resolveApiKeyByToken` and `resolveLiveApiKeyById`): a key that is not a
  * seat key stands; a seat key stands only while the check the gateway wired at
- * boot (`boot.ts`, `standing.ts`) says its seat, its holder and the operator's
- * switch still allow it.
+ * boot (`boot.ts`, `standing.ts`) says its harness session still allows it. A
+ * machine seat's key an older build made never does.
  *
  * Kept light on purpose: the key store is imported widely, so this module
  * reads one row of `seat_keys` and calls what was registered, and imports
@@ -18,7 +18,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { readSeatKeyRow } from "./store.js";
 import type { SeatKeyRow } from "./types.js";
 
-/** Whether a live seat key's seat still allows it, at `now`. May end the key as a side effect; never throws. */
+/** Whether a live seat key still stands, at `now`. May end the key as a side effect; never throws. */
 export type SeatKeyStandingCheck = (seat: SeatKeyRow, now: number) => boolean;
 
 type GateSlot = { check?: SeatKeyStandingCheck };

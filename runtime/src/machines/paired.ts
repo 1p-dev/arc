@@ -112,27 +112,3 @@ export function pickPairedComputer(nodes: readonly NodeListNode[], query: string
       : "No computer is paired with this installation yet: sidekick-setup says how to install Sidekick on one and pair it.",
   };
 }
-
-/** Where a paired computer's record stands against the nodes this installation knows, for `seat_key`. */
-export type PairedComputerStanding =
-  | { ok: true; node: NodeListNode }
-  | { ok: false; why: "not_paired" | "not_a_computer" | "offline" };
-
-export function pairedComputerStanding(nodes: readonly NodeListNode[], nodeId: string): PairedComputerStanding {
-  const node = nodes.find((candidate) => candidate.nodeId === nodeId);
-  if (!node || node.paired !== true) {
-    return { ok: false, why: "not_paired" };
-  }
-  if (isSidekickBrowserSurfaceNode(node)) {
-    return { ok: false, why: "not_a_computer" };
-  }
-  if (node.connected !== true) {
-    return { ok: false, why: "offline" };
-  }
-  return declaresShell(node) ? { ok: true, node } : { ok: false, why: "not_a_computer" };
-}
-
-/** The computer's name for a sentence: what its Sidekick line shows. */
-export function pairedComputerName(node: NodeListNode): string {
-  return shownName(node);
-}

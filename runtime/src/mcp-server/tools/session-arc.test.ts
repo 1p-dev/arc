@@ -141,7 +141,7 @@ describe("a harness session's journal on the MCP", () => {
     expect(entries[0]?.divisions).toContain(DIVISION);
   });
 
-  it("keeps a harness session's task id as given: only a seat's is scoped to its own task", async () => {
+  it("keeps a harness session's task id as given", async () => {
     const written = await call(SESSION_JOURNAL_TOOL, {
       action: "write",
       kind: "status",

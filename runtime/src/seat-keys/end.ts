@@ -8,15 +8,13 @@
  * control.ts`): the vault is reached through the remover the gateway wired at
  * boot (`boot.ts`). With none wired, or when a removal fails, the item waits
  * in `seat_keys` (`vault_removed_at` unset) for the next drain or boot. The
- * secret in it is already a revoked key by then.
+ * secret in it is already a revoked key by then. Only an older build's machine
+ * seat key has an item; a harness session's key has none to remove.
  */
 
 import { revokeApiKey } from "../gateway/api-keys-store.js";
-import type { LockRow } from "../locks/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { seatEndReasonOfClaim } from "./decide.js";
-import { isHarnessSessionSeat } from "./harness-session-seat.js";
 import { endSeatKeyRow, listLiveSeatKeys, listSeatKeysAwaitingVaultRemoval, markSeatKeyVaultRemoved } from "./store.js";
 import type { SeatKeyEndReason, SeatKeyRow } from "./types.js";
 
@@ -82,7 +80,7 @@ export async function endSeatKey(keyId: string, reason: SeatKeyEndReason, now: n
 /**
  * End every live key `select` lists. Never throws: a key it could not end is
  * logged, and the gate refuses it anyway on the next request, since the
- * reason it was being ended (its seat, a halt, the switch) is read there too.
+ * reason it was being ended (a halt, a deleted chat) is read there too.
  */
 async function endEach(scope: string, select: () => readonly SeatKeyRow[], reason: SeatKeyEndReason): Promise<number> {
   let ended = 0;
@@ -99,26 +97,12 @@ async function endEach(scope: string, select: () => readonly SeatKeyRow[], reaso
   return ended;
 }
 
-/** A claim ended in the pool (`locks/claim-ended.ts`): end the key made for it, if any. */
-export async function endSeatKeysOfClaim(claim: Pick<LockRow, "id" | "endReason">): Promise<number> {
-  return endEach("claim", () => listLiveSeatKeys({ claimId: claim.id }), seatEndReasonOfClaim(claim));
-}
-
-/** The session was halted, or its chat is gone (Trash, delete): end every key made for its seats. */
+/** The session was halted, or its chat is gone (Trash, delete): end every key made for it. */
 export async function endSeatKeysOfSession(sessionKey: string, reason: SeatKeyEndReason): Promise<number> {
   return endEach("session", () => listLiveSeatKeys({ sessionKey }), reason);
 }
 
-/** The agent was removed: end every key made for its sessions' seats. */
+/** The agent was removed: end every key made for its sessions. */
 export async function endSeatKeysOfAgent(agentId: string, reason: SeatKeyEndReason): Promise<number> {
   return endEach("agent", () => listLiveSeatKeys().filter((seat) => seat.agentId === agentId), reason);
-}
-
-/**
- * The operator's switch went off: end every key an agent had made for a seat. A harness session's own key is not one
- * (`harness-session-seat.ts`): the gateway makes it, as it makes the session's MCP credential, and the switch does
- * not govern it.
- */
-export async function endAllSeatKeys(reason: SeatKeyEndReason): Promise<number> {
-  return endEach("all", () => listLiveSeatKeys().filter((seat) => !isHarnessSessionSeat(seat)), reason);
 }

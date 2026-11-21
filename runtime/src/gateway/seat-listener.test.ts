@@ -1,11 +1,12 @@
 /**
- * The seat listener: what a harness on another machine reaches through the
- * seat command's reverse forward. Every request here arrives from 127.0.0.1,
- * as a forwarded one does, so each invariant is what keeps a process on the
- * server from passing for a local client: only the endpoint's model routes,
- * only a seat key its gate passes (whatever the gateway's auth mode), nothing
- * local, trusted or exempt from the rate limit, no identity header read, no
- * upgrade, and a loopback listener on a port the OS picks.
+ * The seat listener: where a harness the gateway runs on this machine calls the
+ * model endpoint with its session's seat key. Every request here arrives from
+ * 127.0.0.1, so each invariant is what keeps another process on this machine
+ * from passing for a local client: only the endpoint's model routes, only a
+ * harness session's seat key its gate passes (whatever the gateway's auth
+ * mode; never a machine seat key an older build made), nothing local, trusted
+ * or exempt from the rate limit, no identity header read, no upgrade, and a
+ * loopback listener on a port the OS picks.
  */
 
 import http from "node:http";
@@ -13,17 +14,14 @@ import net from "node:net";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
-import { releaseLock } from "../locks/service.js";
+import { endHarnessSessionKey } from "../seat-keys/harness-session.js";
 import {
-  expectMade,
-  holderOf,
-  makeKey,
-  sessionOf,
+  HARNESS_SESSION,
+  harnessSessionKey,
   setUpSeatKeyWorld,
   settle,
-  takeSeat,
+  storeMachineSeatKey,
   tearDownSeatKeyWorld,
-  tokenOf,
 } from "../seat-keys/seat-keys.test-helpers.js";
 import { createApiKey, listApiKeys } from "./api-keys-store.js";
 import {
@@ -71,10 +69,9 @@ function request(
   });
 }
 
-/** A seat key made for a held seat, and its token, as the harness presents it. */
+/** A harness session's seat key, as the harness presents it. */
 async function seatToken(): Promise<string> {
-  await takeSeat(holderOf("lead"), "machine:box");
-  return tokenOf(expectMade(await makeKey(sessionOf("lead"))));
+  return (await harnessSessionKey()).token;
 }
 
 const MODELS = "/proxy/openai/v1/models";
@@ -139,15 +136,23 @@ describe("the seat listener", () => {
     }
   });
 
-  it("serves a seat key its gate passes on the model routes, and stops serving it when the seat ends", async () => {
+  it("serves a seat key its gate passes on the model routes, and stops serving it when its session ends", async () => {
     const port = await open();
     const token = await seatToken(); // secret-scan-ok: minted in a temp database
     const served = await request(port, MODELS, { authorization: `Bearer ${token}` });
     // Past authentication: the model list, or the catalogue's own 503 in a world with no providers.
     expect([200, 503]).toContain(served.status);
-    await releaseLock(sessionOf("lead"), "machine:box");
+    await endHarnessSessionKey(HARNESS_SESSION, "released");
     await settle();
     expect((await request(port, MODELS, { authorization: `Bearer ${token}` })).status).toBe(401);
+  });
+
+  it("refuses a machine seat key an older build left live, by its kind as well as at its gate", async () => {
+    const port = await open();
+    const deps = await seatListenerDeps();
+    const machine = await storeMachineSeatKey(); // secret-scan-ok: minted in a temp database
+    expect(deps.isSeatKey(machine.keyId)).toBe(false);
+    expect((await request(port, MODELS, { authorization: `Bearer ${machine.token}` })).status).toBe(401);
   });
 
   it.each([

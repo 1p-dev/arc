@@ -35,11 +35,6 @@ import {
 import { scheduleGatewaySigusr1Restart } from "../../infra/restart.js";
 import { loadPlayerOnePlugins } from "../../plugins/loader.js";
 import {
-  changesSeatKeySwitch,
-  SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL,
-  SEAT_KEY_SWITCH_PATH,
-} from "../../seat-keys/switch.js";
-import {
   changedOperatorOnlySignedRequestPaths,
   SIGNED_REQUESTS_AGENT_WRITE_REFUSAL,
 } from "../../signed-requests/agent-write-guard.js";
@@ -233,32 +228,6 @@ function requireAgentLeavesSignedRequests(params: {
     errorShape(
       ErrorCodes.INVALID_REQUEST,
       `${params.methodName} refused: ${SIGNED_REQUESTS_AGENT_WRITE_REFUSAL} (${changed.join(", ")}).`,
-    ),
-  );
-  return false;
-}
-
-/**
- * Whether agents may make seat keys is the operator's switch
- * (`seat-keys/switch.ts`). An agent's write that changes it, or the
- * `gateway.apiKeys` block it lives in, is refused; the operator's is not.
- */
-function requireAgentLeavesSeatKeySwitch(params: {
-  client: GatewayClient | null | undefined;
-  methodName: string;
-  currentSource: PlayerOneConfig;
-  next: PlayerOneConfig;
-  respond: RespondFn;
-}): boolean {
-  if (!isAgentConfigWriter(params.client) || !changesSeatKeySwitch(params.currentSource, params.next)) {
-    return true;
-  }
-  params.respond(
-    false,
-    undefined,
-    errorShape(
-      ErrorCodes.INVALID_REQUEST,
-      `${params.methodName} refused: ${SEAT_KEY_SWITCH_AGENT_WRITE_REFUSAL} (${SEAT_KEY_SWITCH_PATH}).`,
     ),
   );
   return false;
@@ -559,17 +528,6 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (
-      !requireAgentLeavesSeatKeySwitch({
-        client,
-        methodName: "config.set",
-        currentSource: snapshot.config,
-        next: parsed.config,
-        respond,
-      })
-    ) {
-      return;
-    }
-    if (
       !requireOperatorMovesCronStore({
         client,
         methodName: "config.set",
@@ -671,17 +629,6 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     if (
       !requireAgentLeavesSignedRequests({
-        client,
-        methodName: "config.patch",
-        currentSource: snapshot.config,
-        next: validated.config,
-        respond,
-      })
-    ) {
-      return;
-    }
-    if (
-      !requireAgentLeavesSeatKeySwitch({
         client,
         methodName: "config.patch",
         currentSource: snapshot.config,
@@ -843,17 +790,6 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     if (
       !requireAgentLeavesSignedRequests({
-        client,
-        methodName: "config.apply",
-        currentSource: snapshot.config,
-        next: parsed.config,
-        respond,
-      })
-    ) {
-      return;
-    }
-    if (
-      !requireAgentLeavesSeatKeySwitch({
         client,
         methodName: "config.apply",
         currentSource: snapshot.config,

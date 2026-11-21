@@ -1,19 +1,18 @@
-import { Loader2 } from "lucide-react";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
 import { StateTag } from "@/components/api-keys/StateTag";
 import { KEYS_META_CLASS, KEYS_ROW_CLASS } from "@/components/api-keys/page-classes";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
-import { SEAT_KEYS_SWITCH_SENTENCE, seatKeyEndLabel, seatKeyHolderLabel, type SeatKeyView } from "@/lib/seatKeys";
+import { SEAT_KEYS_RETIRED_SENTENCE, seatKeyEndLabel, seatKeyHolderLabel, type SeatKeyView } from "@/lib/seatKeys";
 import { formatAhead, fullTime, keysCount, relTime } from "./key-format";
 import { KeyName, RevokeButton } from "./KeyRows";
 
 /**
- * Admin > API keys, the agent-made seat keys: the operator's switch that lets
- * agents make them, and the list of the ones they made, each with its machine,
- * its holder and its expiry, revocable like any key. A seat key is never
- * created or reissued here: the agent has it made, and its secret is kept in
- * the agent's vault item, which the page never sees.
+ * Admin > API keys, the machine seat keys an older build let agents make, for
+ * a coding harness on another machine. That route is gone: the runtime ends
+ * every one at its next sweep after the upgrade, and each stays listed for a
+ * day after it ended, with its machine, its holder and why it ended. The
+ * section shows only while there is one to list. A seat key is never created
+ * or reissued here.
  */
 
 export type SeatKeyRow = {
@@ -27,9 +26,6 @@ export type SeatKeyRow = {
 };
 
 type Props = {
-  enabled: boolean;
-  toggling: boolean;
-  onToggle: (enabled: boolean) => void;
   /** The seat keys the header filter lets through. */
   keys: SeatKeyRow[];
   /** Every seat key, for the count. */
@@ -88,8 +84,11 @@ function SeatKeyItem({ seatKey: key, onRevoke }: { seatKey: SeatKeyRow; onRevoke
   );
 }
 
-export function SeatKeysSection({ enabled, toggling, onToggle, keys, total, query, onRevoke }: Props) {
+export function SeatKeysSection({ keys, total, query, onRevoke }: Props) {
   const count = keysCount(true, query, total, keys.length, ["seat key", "seat keys"]);
+  if (total === 0) {
+    return null;
+  }
   return (
     <section aria-labelledby="seat-keys-heading" className="space-y-4" data-assist-surface="Admin › API keys › Seat keys">
       <SectionHeader
@@ -97,32 +96,10 @@ export function SeatKeysSection({ enabled, toggling, onToggle, keys, total, quer
         title="Seat keys made by agents"
         count={count ? <SectionCount {...count} /> : undefined}
         testId="seat-keys-header"
-        description="Keys an agent has had made for a seat it holds on another machine, so a coding harness there can use your models."
+        description={SEAT_KEYS_RETIRED_SENTENCE}
       />
 
-      <div className="flex items-start gap-3 rounded-xl bg-card px-4 py-3.5 shadow-surface sm:px-5">
-        <Switch
-          id="seat-keys-switch"
-          className="mt-0.5"
-          checked={enabled}
-          disabled={toggling}
-          onCheckedChange={(checked) => onToggle(checked)}
-          aria-describedby="seat-keys-switch-sentence"
-        />
-        <div className="min-w-0 flex-1">
-          <label htmlFor="seat-keys-switch" className="flex items-center gap-2 text-sm font-medium text-foreground">
-            Let agents make seat keys
-            {toggling && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-          </label>
-          <p id="seat-keys-switch-sentence" className="mt-0.5 text-xs text-muted-foreground">
-            {SEAT_KEYS_SWITCH_SENTENCE}
-          </p>
-        </div>
-      </div>
-
-      {total === 0 ? (
-        <p className="text-sm text-muted-foreground">No agent has had a seat key made.</p>
-      ) : keys.length === 0 ? (
+      {keys.length === 0 ? (
         <p className="text-sm text-muted-foreground">No seat key matches &ldquo;{query}&rdquo;.</p>
       ) : (
         <div className={SECTION_LIST_CLASS}>

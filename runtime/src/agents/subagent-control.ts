@@ -811,13 +811,10 @@ async function haltStoppedBranch(params: {
       nameOf,
     },
   });
-  // A halt takes the sessions out of the lock queues they wait in, but leaves
-  // their held claims as they are, so it ends the seat keys made for them
-  // here, for every session the halt walked, idle ones the halt left
-  // included: a harness on another machine stops with its starter
-  // (private-repo/1p/plans/machines/PLAN.md, "Inference, usage and the
-  // seat's key"). The gate also refuses a seat key while a halt stands on its
-  // holder, should this miss one.
+  // A halt ends the seat keys made for the sessions it walked, idle ones the
+  // halt left included: a harness session's endpoint key stops with its
+  // session. The gate also refuses a seat key while a halt stands on its
+  // session, should this miss one.
   for (const key of new Set([...result.halted, ...result.left, ...result.failed])) {
     await endSeatKeysOfSession(key, "halted");
   }

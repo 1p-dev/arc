@@ -548,7 +548,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "seat-keys/store.ts": {
     store: "1p.db",
     route: "slot",
-    note: "seat keys (seat_keys): every write is one statement through the slot, when an agent has a key made for a seat it holds, the key ends (its seat ended, its holder was halted, the switch went off, the operator revoked it, it lapsed) or its vault item is removed. Agent- and operator-paced; a model call only reads it.",
+    note: "seat keys (seat_keys): every write is one statement through the slot, when the gateway makes a harness session's endpoint key, a key ends (its session ended or was halted, its gateway is gone, the operator revoked it, it lapsed, or it is an older build's machine seat key, retired) or an older build's vault item is removed. Session- and operator-paced; a model call only reads it.",
   },
   "player-one-db/memory-accounts-schema.ts": {
     store: "1p.db",

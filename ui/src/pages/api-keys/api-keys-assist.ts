@@ -22,11 +22,11 @@ export const API_KEYS_ASSIST_DEF = defineAssist({
     "no longer works, then its safe prefix, what it may do (Calls models, Reads chat history or Phone line), when " +
     "it was made, when it expires, how many requests it has made and when it was last used, and at the right what " +
     "it has spent over the last 30 days in cost, tokens and calls, and Revoke. The full key is shown exactly once, " +
-    "at creation. Revoking one cuts off every app using it immediately. Below, 'Seat keys made by agents' holds " +
-    "the operator's switch, Let agents make seat keys, that lets an agent working on another machine have a key " +
-    "made for its seat there, and lists those keys with their machine, holder and expiry; each can be revoked, " +
-    "none is shown in full, and every one stops working when its seat ends, its agent is halted, after a day, or " +
-    "when the switch is turned off. A line at the foot links LLM Endpoints and Usage › API calls.",
+    "at creation. Revoking one cuts off every app using it immediately. Below, only while there is one to list, " +
+    "'Seat keys made by agents' lists the keys an older version let agents make for a seat on another machine, each " +
+    "with its machine, holder and why it ended. Agents no longer make them and none of them works: each is ended " +
+    "and leaves the list a day later. There is no switch for them any more. A line at the foot links LLM Endpoints " +
+    "and Usage › API calls.",
   context:
     "Requests and Spend deliberately count different things, and operators do ask why they disagree. Requests " +
     "counts every time the key was accepted, including listing the available models and calls a provider then " +

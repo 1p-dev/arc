@@ -42,7 +42,7 @@ type ReloadAction =
 const BASE_RELOAD_RULES: ReloadRule[] = [
   { prefix: "gateway.remote", kind: "none" },
   { prefix: "gateway.reload", kind: "none" },
-  // Read on every seat-key request and every making (`seat-keys/switch.ts`): no restart.
+  // Read by nothing now (`types.gateway.ts`, `seatKeys`): a change needs no restart.
   { prefix: "gateway.apiKeys", kind: "none" },
   {
     prefix: "gateway.channelHealthCheckMinutes",

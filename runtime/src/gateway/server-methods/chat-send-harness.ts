@@ -236,7 +236,7 @@ export async function sendHarnessSessionReport(
   params: {
     /**
      * Who speaks, from what authenticated the request (`mcp-server/session-actor.ts`): a harness session's own key,
-     * or a seat key's speaker key (`mcp:seat:ak_...`), never the starter's. The starter is where it goes.
+     * never the starter's. The starter is where it goes.
      */
     speaker: { starterSessionKey: string; speakerKey: string };
     displayName: string;

@@ -187,9 +187,9 @@ const CONTACTS_IN_NO_LIST = "listId NOT IN (SELECT id FROM contact_lists)";
 
 /**
  * API keys a backup carries: the customer's, never the runtime's own service
- * key, which the target's boot provisions for itself, and never a seat key: its
- * seat, holder and vault item stay on the source, and once carried it would be
- * an ordinary key the target's operator could reissue.
+ * key, which the target's boot provisions for itself, and never a seat key: a
+ * harness session's lasts only as long as the source's gateway holds it, and
+ * once carried it would be an ordinary key the target's operator could reissue.
  */
 export const API_KEYS_CARRIED = `name <> '${HISTORY_READ_SERVICE_KEY_NAME.replaceAll("'", "''")}' AND id NOT IN (SELECT key_id FROM seat_keys)`;
 
@@ -812,7 +812,7 @@ export const CENSUS: readonly CensusEntry[] = [
     "1p.db",
     "seat_keys",
     { owner: "leave" },
-    "Keys agents had made for seats on machines: they name the source's claims, sessions and vault items, and end with those seats. Their api_keys rows stay behind with them.",
+    "The endpoint keys of the source's harness sessions, which end with the gateway that holds them, and the ended machine seat keys an older build made. Their api_keys rows stay behind with them.",
   ),
   table(
     "1p.db",

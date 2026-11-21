@@ -4,11 +4,11 @@
  * the key alone, which session, harness, place in the arc and project each request is for (Frank, 2026-11-17: "the
  * endpoint [should] tell which harness is running"; `gateway/harness-pool/caller.ts`).
  *
- * It is a `seat_keys` row like a machine seat's, so everything that reads seat keys reads it as built: the seat
- * listener serves it, the pool resolves its caller, the heartbeat reads its last use, the API keys page lists it. What
- * differs is what it stands on. A machine seat stands on a lock claim the agent holds; a harness session's seat stands
- * on the session itself, and on the gateway still holding its token (`harness-session-registry.ts`), which only the
- * process that made it ever does. The rules are pure functions here; `harness-session.ts` makes and ends the keys.
+ * It is a `seat_keys` row, so the seat listener serves it, the pool resolves its caller, and the heartbeat reads its
+ * last use. It stands on the session itself, and on the gateway still holding its token (`harness-session-registry.ts`),
+ * which only the process that made it ever does. It is the only seat key that stands: the machine seat keys agents once
+ * had made (`machine:<name>`) are refused and ended as `retired` (`standing.ts`). The rules are pure functions here;
+ * `harness-session.ts` makes and ends the keys.
  */
 
 import { HARNESS_SCOPE_PREFIX, harnessRoutingScope } from "../agents/harness-scope.js";
@@ -90,8 +90,8 @@ export type HarnessSessionSeatStandingInput = {
 export type HarnessSessionSeatStanding = { stands: true } | { stands: false; reason: SeatKeyEndReason };
 
 /**
- * Whether a harness session's key may still authenticate. No switch: the gateway makes it, as it makes the session's
- * MCP credential, and no agent can ask for one.
+ * Whether a harness session's key may still authenticate. The gateway makes it, as it makes the session's MCP
+ * credential, and no agent can ask for one.
  */
 export function decideHarnessSessionSeatStanding(input: HarnessSessionSeatStandingInput): HarnessSessionSeatStanding {
   const { seat, now } = input;

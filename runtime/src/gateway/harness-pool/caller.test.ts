@@ -9,12 +9,12 @@ import { type HarnessCallerDeps, resolveHarnessCaller } from "./caller.js";
 function seat(over: Partial<SeatKeyRow> = {}): SeatKeyRow {
   return {
     keyId: "ak_seat1",
-    claimId: "claim-1",
-    resource: "machine:box",
+    claimId: "harness-session:agent:main:acp:claude-7",
+    resource: "harness:claude",
     sessionKey: "agent:main:acp:claude-7",
     agentId: "main",
     projectId: "project-a",
-    vaultItemId: "item-1",
+    vaultItemId: "",
     createdAt: 1,
     expiresAt: 2,
     ...over,
@@ -51,7 +51,7 @@ describe("resolving a request's harness from its key", () => {
   });
 
   it("resolves two keys to their own harnesses, so each is routed by its own rule", () => {
-    const rows = [seat(), seat({ keyId: "ak_seat2", sessionKey: "agent:main:acp:codex-3" })];
+    const rows = [seat(), seat({ keyId: "ak_seat2", resource: "harness:codex", sessionKey: "agent:main:acp:codex-3" })];
     const entries = {
       "agent:main:acp:claude-7": { acp: { agent: "claude" } as never },
       "agent:main:acp:codex-3": { acp: { agent: "codex" } as never },
@@ -70,9 +70,9 @@ describe("resolving a request's harness from its key", () => {
     expect(resolveHarnessCaller("ak_seat1", d)?.harness).toBe("codex");
   });
 
-  it("gives a key held by a session that is not a harness a caller with no harness, so it gets the default pool", () => {
+  it("holds a key whose session row names no harness yet to the harness its seat names", () => {
     const caller = resolveHarnessCaller("ak_seat1", deps([seat()], { "agent:main:acp:claude-7": {} }));
-    expect(caller?.harness).toBeUndefined();
+    expect(caller?.harness).toBe("claude");
     expect(caller?.sessionKey).toBe("agent:main:acp:claude-7");
   });
 
@@ -116,28 +116,12 @@ describe("resolving a request's harness from its key", () => {
   });
 });
 
-describe("a key made on a machine for a harness", () => {
-  it("names the harness it was made for, though its holder is the starter and runs no harness itself", () => {
-    const rows = [seat({ keyId: "ak_pc", resource: "machine:studio", sessionKey: "agent:main:main", harness: "Kimi" })];
-    expect(resolveHarnessCaller("ak_pc", deps(rows, { "agent:main:main": {} }))).toMatchObject({
-      sessionKey: "agent:main:main",
-      harness: "kimi",
-    });
-  });
-
-  it("stays held to its harness's list when the starter's row cannot be read", () => {
-    const rows = [seat({ keyId: "ak_pc", resource: "machine:studio", sessionKey: "agent:main:main", harness: "pi" })];
-    const unreadable: HarnessCallerDeps = {
-      seatOf: (keyId) => rows.find((row) => row.keyId === keyId),
-      entryOf: () => {
-        throw new Error("session store unavailable");
-      },
-    };
-    expect(resolveHarnessCaller("ak_pc", unreadable)?.harness).toBe("pi");
-  });
-
-  it("is served as a chat is when it was made with no harness named", () => {
-    const rows = [seat({ keyId: "ak_pc", resource: "machine:studio", sessionKey: "agent:main:main" })];
-    expect(resolveHarnessCaller("ak_pc", deps(rows, { "agent:main:main": {} }))?.harness).toBeUndefined();
+describe("a machine seat's key an older build made", () => {
+  it("names no caller, whatever harness its row recorded: the gate refuses it, and the pool serves it nothing", () => {
+    const rows = [
+      seat({ keyId: "ak_pc", resource: "machine:studio", sessionKey: "agent:main:main", vaultItemId: "item-1" }),
+    ];
+    const entries = { "agent:main:main": { acp: { agent: "claude" } as never } };
+    expect(resolveHarnessCaller("ak_pc", deps(rows, entries))).toBeUndefined();
   });
 });

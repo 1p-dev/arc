@@ -1,8 +1,8 @@
 /**
- * A seat key as the API keys page shows it beside its key (`apikeys.list`):
- * which machine, whose seat, for which team and task, and whether and why it
- * ended. Ids and names only; there is no secret here to leave out, since the
- * page never had one.
+ * A machine seat key as the API keys page shows it beside its key (`apikeys.list`): which machine, whose seat, for
+ * which team and task, and whether and why it ended. Only keys an older build made are shown, and each is ended
+ * (`standing.ts`, `retired`); a harness session's own key is not listed. Ids and names only; there is no secret here
+ * to leave out, since the page never had one.
  */
 
 import { machineNameOfSeat } from "../canon/machine-seat.js";
@@ -36,9 +36,9 @@ export function seatKeyView(seat: SeatKeyRow): SeatKeyView {
 
 /**
  * Whether a seat key is still listed on the API keys page: while it works, and
- * for `SEAT_KEY_LIMITS.listedAfterEndMs` after it stopped. An agent can have
- * many made over weeks, and the page would grow without end otherwise. Its
- * rows stay, so the call log keeps naming the key.
+ * for `SEAT_KEY_LIMITS.listedAfterEndMs` after it stopped, so the page says why
+ * it ended and then lets it go. Its rows stay, so the call log keeps naming
+ * the key.
  */
 export function seatKeyListed(
   seat: SeatKeyRow,

@@ -16,7 +16,7 @@ import { defineMcpSessionTool, McpToolError } from "../tool-definition.js";
  * `mcp_servers` for a harness agent's own session (harness agents plan,
  * decision 13: "a harness agent may add a server for itself, with Frank's yes
  * for any that needs a secret"). Served on a harness session's credential and
- * nowhere else (`server.runtime.ts`): a seat key's holder is an ordinary agent.
+ * nowhere else (`server.runtime.ts`).
  *
  * ITS OWN, AND NOBODY ELSE'S. The agent is the credential's (`actor.agentId`),
  * never an argument: the tool takes no agent to act for, and the card it may
