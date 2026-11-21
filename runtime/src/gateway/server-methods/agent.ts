@@ -57,6 +57,7 @@ import {
   parseAgentSessionKey,
 } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
+import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
 import {
   inputProvenanceAllowsCommands,
   normalizeInputProvenance,
@@ -1168,6 +1169,12 @@ export const agentHandlers: GatewayRequestHandlers = {
 
     if (requestedSessionKey) {
       const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(requestedSessionKey);
+      // A harness's own subagent runs only under the harness chat that started it (`harness-subagent-session.ts`).
+      const subagentRefusal = harnessSubagentSendRefusal(entry);
+      if (subagentRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, subagentRefusal));
+        return;
+      }
       const chatSend = chatHandlers["chat.send"];
       if (
         chatSend &&

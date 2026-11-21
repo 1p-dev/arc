@@ -50,9 +50,25 @@ const ownLogins: string[] = [];
 
 type OwnTurnRecord = { sessionKey: string; events: AcpRuntimeEvent[]; end?: HarnessOwnTurnEnd };
 const ownTurns: OwnTurnRecord[] = [];
+type SubagentRecord = {
+  params: Record<string, unknown>;
+  messages: string[];
+  events: AcpRuntimeEvent[];
+  statuses: string[];
+};
+const subagentRecords: SubagentRecord[] = [];
 
 function makeRuntime(definitions: Record<string, HarnessDefinition>, cancelGraceMs = 400): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
+    subagents: (params) => {
+      const record: SubagentRecord = { params, messages: [], events: [], statuses: [] };
+      subagentRecords.push(record);
+      return {
+        message: (text) => record.messages.push(text),
+        event: (event) => record.events.push(event),
+        status: (status) => record.statuses.push(status),
+      };
+    },
     ownTurns: ({ sessionKey }) => {
       const record: OwnTurnRecord = { sessionKey, events: [] };
       ownTurns.push(record);
@@ -94,6 +110,7 @@ function alive(pid: number): boolean {
 beforeEach(() => {
   ownLogins.length = 0;
   ownTurns.length = 0;
+  subagentRecords.length = 0;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-client-"));
   logPath = path.join(dir, "agent.jsonl");
   resetHarnessSessionKeysForTests();
@@ -660,5 +677,46 @@ describe("a turn the harness starts on its own", () => {
 
     expect(logged("session/load").map((entry) => entry.params.sessionId)).toEqual(["stored-9"]);
     expect(ownTurns).toEqual([]);
+  });
+});
+
+// Frank, 21 Nov: a harness's subagents "turn up as a list above the chat-input and have corresponding sessions in our
+// system". The client declares the capability only where the definition takes it, and routes each child's updates.
+describe("a harness's own subagents as sessions", () => {
+  it("are declared for a harness whose definition takes them, and kept, with their brief, text and end", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), pi: withFakeCommand(PI_HARNESS) });
+    const handle = await ensureOpen({
+      sessionKey: "agent:claude:acp:sub",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    const events = await turn(handle, "#subagent");
+
+    const declared = logged("initialize").map(
+      (entry) => (entry.params.clientCapabilities as Record<string, unknown>).subagents,
+    );
+    expect(declared).toEqual([{}]);
+    expect(subagentRecords).toHaveLength(1);
+    expect(subagentRecords[0]?.params).toMatchObject({
+      parentSessionKey: "agent:claude:acp:sub",
+      harness: "claude",
+      childSessionId: "task-1",
+      title: "Review",
+    });
+    expect(subagentRecords[0]?.messages).toEqual(["Read it."]);
+    expect(subagentRecords[0]?.events).toEqual([
+      { type: "text_delta", text: "Done reading.", stream: "output", tag: "agent_message_chunk" },
+    ]);
+    expect(subagentRecords[0]?.statuses).toEqual(["running", "done"]);
+    // The parent's turn keeps its own: the call that ran the child, naming its session, and its text.
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "tool_call", subagent: true, childSessionId: "task-1", output: "Report." }),
+    );
+    expect(events).not.toContainEqual(expect.objectContaining({ text: "Done reading." }));
+
+    const pi = await ensureOpen({ sessionKey: "agent:pi:acp:sub", agent: "pi", mode: "persistent", cwd: dir });
+    await turn(pi, "hello");
+    expect(logged("initialize").at(-1)?.params.clientCapabilities).not.toHaveProperty("subagents");
   });
 });

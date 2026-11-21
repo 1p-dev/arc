@@ -178,6 +178,7 @@ import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
 import { recordHarnessOwnTurn } from "./harness-own-turn.js";
+import { recordHarnessSubagentSession } from "./harness-subagent-session.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
@@ -2521,6 +2522,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           computer: harnessComputerDeps(nodeRegistry),
           // A turn a harness starts on its own is written in its chat (`harness-own-turn.ts`).
           ownTurns: (params) => recordHarnessOwnTurn(params),
+          // Its own subagents are helper sessions of its chat (`harness-subagent-session.ts`).
+          subagents: (params) => recordHarnessSubagentSession(params),
         }),
       );
   // Bind and start the already-constructed durable queue only after the runtime

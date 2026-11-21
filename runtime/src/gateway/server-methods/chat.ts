@@ -53,6 +53,7 @@ import {
 } from "../../process/command-queue.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
+import { harnessSubagentSendRefusal } from "../../sessions/harness-subagent.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import { placeJailedChatWebUploads } from "../../sessions/jailed-chat-web-uploads.js";
 import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-version.js";
@@ -1278,6 +1279,13 @@ export const chatHandlers: GatewayRequestHandlers = {
     });
     if (isEngramAgentId(sessionAgentId)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
+      return;
+    }
+    // A HARNESS'S OWN SUBAGENT runs only under the harness chat that started it
+    // (`gateway/harness-subagent-session.ts`): its session takes no message.
+    const subagentRefusal = harnessSubagentSendRefusal(entry);
+    if (subagentRefusal) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, subagentRefusal));
       return;
     }
     // A HARNESS AGENT'S NEW CHAT (agents/agent-harness/open-chat.ts): a person

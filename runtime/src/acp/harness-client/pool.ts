@@ -9,6 +9,7 @@
  */
 
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import { harnessClientCapabilities } from "./client-capabilities.js";
 import { HarnessConnection } from "./connection.js";
 import type { AcpLaunch, AcpTransport } from "./transport.js";
 
@@ -52,6 +53,7 @@ export class HarnessConnectionPool {
         transport,
         launch: params.launch,
         label: params.definition.id,
+        clientCapabilities: harnessClientCapabilities(params.definition),
       });
       this.own.add(connection);
       return connection;
@@ -69,7 +71,12 @@ export class HarnessConnectionPool {
       }
     }
     const entry: Entry = {
-      connection: open({ transport, launch: params.launch, label: params.definition.id }),
+      connection: open({
+        transport,
+        launch: params.launch,
+        label: params.definition.id,
+        clientCapabilities: harnessClientCapabilities(params.definition),
+      }),
       sessions: 1,
     };
     this.shared.set(params.poolKey, entry);

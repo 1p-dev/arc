@@ -20,6 +20,7 @@ import { canonicalSessionKeyForBroadcast } from "../gateway/session-utils.lookup
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
+import { harnessSubagentSessionKey } from "../sessions/harness-subagent.js";
 import { buildSystemEntryMessage, type InputSystemEntry } from "../sessions/system-entry.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
@@ -54,7 +55,7 @@ export function createAcpTurnTranscriptWriter(
 ) {
   type Opened = Awaited<ReturnType<typeof openExternalTurnSessionManager>>;
   let opened: Opened | undefined;
-  let lastSize: number | undefined;
+  let appender: GuardedTranscriptAppender | undefined;
   let writeFailed = false;
   let wroteAny = false;
   let wroteUserTurn = false;
@@ -71,13 +72,6 @@ export function createAcpTurnTranscriptWriter(
     // The writer pairs every call with its own result, so the guard adds none.
     allowSyntheticToolResults: false,
   };
-  const fileSize = (file: string): number | undefined => {
-    try {
-      return fsSync.statSync(file).size;
-    } catch {
-      return undefined;
-    }
-  };
   const fail = (what: string, error: unknown) => {
     writeFailed = true;
     log.warn(
@@ -85,23 +79,11 @@ export function createAcpTurnTranscriptWriter(
     );
   };
   const appendNow = async (message: Record<string, unknown>) => {
-    if (!opened || writeFailed) {
+    if (!appender || writeFailed) {
       return;
     }
-    const lock = await acquireSessionWriteLock({ sessionFile: opened.sessionFile });
-    try {
-      if (fileSize(opened.sessionFile) !== lastSize) {
-        // Another writer appended since this turn's last row: hang the next one off theirs.
-        opened = { ...opened, sessionManager: guardSessionManager(SessionManager.open(opened.sessionFile), guardOpts) };
-      }
-      opened.sessionManager.appendMessage(message as never);
-      // A new session's manager keeps a user row in memory until an assistant row exists.
-      flushSessionManagerWithoutAssistant(opened.sessionManager);
-      lastSize = fileSize(opened.sessionFile);
-      wroteAny = true;
-    } finally {
-      await lock.release();
-    }
+    await appender.append(message);
+    wroteAny = true;
   };
   const writer = createAcpTurnTranscript({
     append: (message) => {
@@ -113,6 +95,7 @@ export function createAcpTurnTranscriptWriter(
       }
     },
     now: () => Date.now(),
+    subagentSessionKey: (childSessionId) => harnessSubagentSessionKey(params.sessionKey, childSessionId),
   });
   const writeSystemRows = () => {
     for (const row of pendingSystemRows) {
@@ -135,7 +118,7 @@ export function createAcpTurnTranscriptWriter(
     async start(): Promise<void> {
       try {
         opened = await openExternalTurnSessionManager({ ...params, allowSyntheticToolResults: false });
-        lastSize = fileSize(opened.sessionFile);
+        appender = new GuardedTranscriptAppender(opened.sessionFile, opened.sessionManager, guardOpts);
       } catch (error) {
         fail("open", error);
         return;
@@ -197,6 +180,45 @@ export function createAcpTurnTranscriptWriter(
     finalText: () => writer.finalText(),
     hasOutput: () => writer.hasOutput(),
   };
+}
+
+/**
+ * Rows appended to a session's guarded transcript, each under the session's write lock: when another writer appended
+ * since this one's last row, the transcript is opened again, so the next row hangs off the real last entry.
+ */
+export class GuardedTranscriptAppender {
+  private lastSize: number | undefined;
+
+  constructor(
+    readonly sessionFile: string,
+    private sessionManager: SessionManager,
+    private readonly guardOpts: Parameters<typeof guardSessionManager>[1],
+  ) {
+    this.lastSize = fileSize(sessionFile);
+  }
+
+  async append(message: Record<string, unknown>): Promise<void> {
+    const lock = await acquireSessionWriteLock({ sessionFile: this.sessionFile });
+    try {
+      if (fileSize(this.sessionFile) !== this.lastSize) {
+        this.sessionManager = guardSessionManager(SessionManager.open(this.sessionFile), this.guardOpts);
+      }
+      this.sessionManager.appendMessage(message as never);
+      // A new session's manager keeps a user row in memory until an assistant row exists.
+      flushSessionManagerWithoutAssistant(this.sessionManager);
+      this.lastSize = fileSize(this.sessionFile);
+    } finally {
+      await lock.release();
+    }
+  }
+}
+
+function fileSize(file: string): number | undefined {
+  try {
+    return fsSync.statSync(file).size;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The user message an external turn writes: its text, stamped with the client's id and a card answer. */
