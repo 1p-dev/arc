@@ -21,6 +21,7 @@ import type { SeatKeyRow } from "../seat-keys/types.js";
 import { MCP_BUDGET } from "./budget.js";
 import { isHarnessKey, type McpPrincipal } from "./caller.js";
 import { HARNESS_SESSION_TOKEN_PREFIX, resolveHarnessSessionToken } from "./harness-session/credential.js";
+import { calledToolNames } from "./json-rpc-body.js";
 import { type McpSeatPrincipal, seatPrincipalOf } from "./seat-principal.js";
 
 const log = createSubsystemLogger("mcp");
@@ -102,17 +103,6 @@ function spend(limiter: AuthRateLimiter, keyId: string, scope: string): RateLimi
 function sendOverBudget(res: ServerResponse, retryAfterMs: number, message: string): void {
   res.setHeader("Retry-After", String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
   sendJson(res, 429, { error: { message, type: "rate_limited" } });
-}
-
-/** The tools a JSON-RPC body calls: one message, or each message of a batch. */
-function calledToolNames(body: unknown): string[] {
-  const messages = Array.isArray(body) ? body : [body];
-  return messages.flatMap((message) => {
-    const record = message && typeof message === "object" ? (message as Record<string, unknown>) : undefined;
-    const params =
-      record?.params && typeof record.params === "object" ? (record.params as Record<string, unknown>) : undefined;
-    return record?.method === "tools/call" && typeof params?.name === "string" ? [params.name] : [];
-  });
 }
 
 function gatewayNetworkConfig(): { trustedProxies: string[]; allowRealIpFallback: boolean } {
@@ -412,7 +402,8 @@ async function authenticateKey(
  * anywhere else, or through a proxy that names a client or itself, is refused
  * before it is looked at. A reverse proxy on this machine that forwards to the
  * loopback port and adds none of those headers cannot be told from a direct
- * call; the credential's narrow reach is what covers that case.
+ * call; what the credential reaches then is its agent's own policy, the
+ * ceiling of every harness tool (`tools/session-agent-tools.ts`).
  *
  * A live credential is never held back by the limiter: it is 32 random bytes
  * and needs no guard against guessing, and every harness on this machine

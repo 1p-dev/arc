@@ -10,6 +10,7 @@
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { harnessTurnOutsideRefusal, withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
 import {
@@ -124,6 +125,7 @@ import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
 import { isSkillsSnapshotStale, resolveAgentSkillsSnapshotForRun } from "../agents/skills/session-snapshot-policy.js";
 import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
+import { readTurnOrigin } from "../agents/turn-origin.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
 import { buildFallbackAttemptSummaries, buildFallbackReasonSummary } from "../auto-reply/fallback-state.js";
 import { extractModelDirective } from "../auto-reply/model.js";
@@ -1649,6 +1651,22 @@ async function agentCommandInternalAdmitted(
         if (agentPolicyError) {
           throw agentPolicyError;
         }
+        // Where this turn came from, read as an embedded run reads its own,
+        // refused when it is from outside, and held while the turn runs for
+        // the tools its session MCP serves (`acp/control-plane/harness-turn-origin.ts`).
+        const turnOrigin = readTurnOrigin({
+          sessionKey,
+          inputProvenance: opts.inputProvenance,
+          ...(systemEntries ? { inputSystemEntries: systemEntries } : {}),
+          trigger: "user",
+          senderIsOwner: opts.senderIsOwner,
+          ownerAuthoritySource: opts.ownerAuthoritySource,
+          messageChannel: opts.replyChannel ?? opts.channel,
+        });
+        const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin);
+        if (outsideRefusal) {
+          throw new Error(outsideRefusal);
+        }
 
         // A message from the session that started this harness is tagged as
         // its manager's, its start's directive included, so the harness acts
@@ -1706,41 +1724,46 @@ async function agentCommandInternalAdmitted(
         // Who this prompt is from, for a turn of the harness it cuts short:
         // the operator typing in the chat, or the session whose message it is.
         const sentBy = harnessPromptSender(opts);
-        await acpManager.runTurn({
-          cfg,
-          sessionKey,
-          text: timedPrompt,
-          // A notice waits for a running turn rather than cutting it, as a
-          // `wake` takes an agent's next turn: what the harness was given to
-          // do, by its manager or the operator, outranks the news.
-          mode: systemEntries ? "steer" : "prompt",
-          requestId: runId,
-          signal: opts.abortSignal,
-          ...(sentBy ? { sentBy } : {}),
-          skipTurn,
-          onEvent: (event) => {
-            if (event.type === "done") {
-              stopReason = event.stopReason;
-            }
-            turnTranscript.onEvent(event);
-          },
-          onTurnStart: () => turnTranscript.start(),
-          onTurnSettled: ({ failed, cancelled, supersededBy: cutBy }) => {
-            // A turn cut short on purpose (a newer message, Stop) is not an
-            // answer, and the harness may report its end or a failure as it
-            // stops: the sender hears from the turn that replaced it.
-            if (cancelled) {
-              turnCancelled = true;
-              supersededBy = cutBy;
-              teammateReply?.dispose();
-              restartRelay?.dispose();
-            }
-            return turnTranscript.settle({
-              interrupted: failed || cancelled || stopReason === "cancelled",
-              failed,
-            });
-          },
-        });
+        await acpManager.runTurn(
+          withHarnessTurnOrigin(
+            {
+              cfg,
+              sessionKey,
+              text: timedPrompt,
+              // A notice waits for a running turn rather than cutting it, as a
+              // `wake` takes an agent's next turn: what the harness was given to
+              // do, by its manager or the operator, outranks the news.
+              mode: systemEntries ? "steer" : "prompt",
+              requestId: runId,
+              signal: opts.abortSignal,
+              ...(sentBy ? { sentBy } : {}),
+              skipTurn,
+              onEvent: (event) => {
+                if (event.type === "done") {
+                  stopReason = event.stopReason;
+                }
+                turnTranscript.onEvent(event);
+              },
+              onTurnStart: () => turnTranscript.start(),
+              onTurnSettled: ({ failed, cancelled, supersededBy: cutBy }) => {
+                // A turn cut short on purpose (a newer message, Stop) is not an
+                // answer, and the harness may report its end or a failure as it
+                // stops: the sender hears from the turn that replaced it.
+                if (cancelled) {
+                  turnCancelled = true;
+                  supersededBy = cutBy;
+                  teammateReply?.dispose();
+                  restartRelay?.dispose();
+                }
+                return turnTranscript.settle({
+                  interrupted: failed || cancelled || stopReason === "cancelled",
+                  failed,
+                });
+              },
+            },
+            turnOrigin,
+          ),
+        );
         sessionEntry = turnTranscript.sessionEntry;
         // The harness itself reported a cancelled turn. A skipped notice took
         // no turn: its manager halted the harness and needs no word of the

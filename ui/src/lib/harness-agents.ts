@@ -1,0 +1,71 @@
+/**
+ * Harness agents, UI side: agents whose chats run on a coding harness (Claude
+ * Code, Codex). The roster row says so (`harness` on `agents.list`, from the
+ * runtime's `agent_harness` row), and its `executionKind` is `acp`.
+ *
+ * The roster is the one source. This module keeps the agent-to-harness map the
+ * agents monitor last loaded, so the pure helpers that read a chat key
+ * (`acp-harness.ts`) can tell `agent:robin:acp:<uuid>`, a chat of the agent
+ * robin on Claude Code, from `agent:claude:acp:<uuid>`, a chat of the harness
+ * itself. Until the roster answers, every key reads as before harness agents.
+ */
+
+export type AgentHarness = {
+  /** The harness's id, such as "claude" or "codex". */
+  id: string;
+  /** A machine's name, or null for this installation. */
+  machine: string | null;
+  /** "arc", Arc's own provider, or "own", the harness's own login. */
+  account: "arc" | "own";
+  /** "folder", its home and extra folders, or "computer", the sandbox off. */
+  reach: "folder" | "computer";
+  readOnly: boolean;
+  model: string | null;
+  models: string[];
+  mcpServers: string[];
+};
+
+const harnessByAgent = new Map<string, string>();
+
+/** The harness block as the roster sent it, or undefined for any other agent or a shape this build cannot read. */
+export function readAgentHarness(raw: unknown): AgentHarness | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const row = raw as Record<string, unknown>;
+  if (typeof row.id !== "string" || !row.id) return undefined;
+  if (row.account !== "arc" && row.account !== "own") return undefined;
+  if (row.reach !== "folder" && row.reach !== "computer") return undefined;
+  const names = (value: unknown) =>
+    Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  return {
+    id: row.id,
+    machine: typeof row.machine === "string" ? row.machine : null,
+    account: row.account,
+    reach: row.reach,
+    readOnly: row.readOnly === true,
+    model: typeof row.model === "string" ? row.model : null,
+    models: names(row.models),
+    mcpServers: names(row.mcpServers),
+  };
+}
+
+/** What the agents monitor loaded: every harness agent and the harness it runs on. */
+export function rememberHarnessAgents(agents: ReadonlyArray<{ id: string; harness?: AgentHarness }>): void {
+  harnessByAgent.clear();
+  for (const agent of agents) {
+    if (agent.harness) harnessByAgent.set(agent.id.toLowerCase(), agent.harness.id);
+  }
+}
+
+/** The harness an agent runs on, when the roster says it is a harness agent. */
+export function harnessOfAgent(agentId: string | null | undefined): string | undefined {
+  return agentId ? harnessByAgent.get(agentId.toLowerCase()) : undefined;
+}
+
+/**
+ * A new chat's key with an agent. A harness agent's chats are harness chats,
+ * keyed `agent:<id>:acp:<uuid>`, which the runtime opens on its harness when
+ * the person first writes into it; every other agent's are `agent:<id>:aa:<uuid>`.
+ */
+export function newChatSessionKey(agentId: string): string {
+  return `agent:${agentId}:${harnessOfAgent(agentId) ? "acp" : "aa"}:${crypto.randomUUID()}`;
+}

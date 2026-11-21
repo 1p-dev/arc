@@ -9,7 +9,7 @@ import {
 } from "../../search/harness-search.js";
 import { SEARCH_KINDS } from "../../search/sources/operator-reach.js";
 import { McpToolError } from "../tool-definition.js";
-import { zodShapeOf } from "./session-arc.js";
+import { zodShapeOf } from "./agent-tool-shape.js";
 
 /**
  * The arguments of the MCP server's two searches, cut from `context_search`'s

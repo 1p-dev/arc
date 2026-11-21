@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
 import type { AgentRegistryRecord } from "../agent-registry.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { createAgentsListTool } from "./agents-list-tool.js";
@@ -171,6 +173,30 @@ describe("agents_list detail", () => {
         domain: "travel",
       },
     ]);
+  });
+
+  // Plan `harness-agents`: the harness list a harness agent's page shows, for an agent to read.
+  it("reports a harness agent's harness and its settings, and nothing for any other agent", async () => {
+    closePlayerOneDb();
+    await setAgentHarness({ ...defaultAgentHarnessRow("wanda", "codex"), readOnly: true });
+    try {
+      const tool = createAgentsListTool({ agentSessionKey: "agent:main:aa:1" }, deps);
+      const payload = readJsonResult(await tool.execute("test", {}));
+      const [main, wanda] = payload.agents as Array<Record<string, unknown>>;
+      expect(main?.harness).toBeUndefined();
+      expect(wanda?.harness).toEqual({
+        id: "codex",
+        machine: null,
+        account: "arc",
+        reach: "folder",
+        readOnly: true,
+        model: null,
+        models: [],
+        mcpServers: [],
+      });
+    } finally {
+      closePlayerOneDb();
+    }
   });
 
   it("returns the full record when detail is set", async () => {

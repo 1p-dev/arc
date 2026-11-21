@@ -25,6 +25,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPanelsService } from "../../panels/service.js";
 import { parseAgentIdFromKey } from "../../sessions/session-files.js";
 import { seedAuthoritativeSessionTitle } from "../../sessions/session-title-authority.js";
+import type { HarnessCreator } from "../agent-harness/creation.js";
 import type { AgentSpec } from "../forge/agent-spec.js";
 import { createAgentFromSpec } from "../forge/create-agent-from-spec.js";
 import { systemAgentRefusal } from "../policy/system-agents.js";
@@ -50,6 +51,8 @@ export type CreateAgentFromSpecFn = (
     preferredId?: string;
     emitAction: string;
     projectIds?: string[];
+    /** Who creates, for a harness agent's gates (`agents/agent-harness/creation.ts`). */
+    creator?: HarnessCreator;
   },
 ) => Promise<
   | {
@@ -196,7 +199,16 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       profiles = [];
     }
 
-    respond(true, buildAgentsProfilesResponse({ profiles, detail, provisionSkills, toolsConfig, globalToolsConfig }));
+    respond(
+      true,
+      buildAgentsProfilesResponse({
+        profiles,
+        detail,
+        provisionSkills,
+        toolsConfig,
+        globalToolsConfig,
+      }),
+    );
   });
 
   api.registerGatewayMethod("agent.profile.update", async ({ params, respond }: any) => {
@@ -214,7 +226,10 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       return;
     }
     if (agentId === "engram") {
-      respond(false, { error: "protected_system_agent", message: "Engram's system profile is fixed." });
+      respond(false, {
+        error: "protected_system_agent",
+        message: "Engram's system profile is fixed.",
+      });
       return;
     }
 
@@ -278,7 +293,10 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       return;
     }
     if (agentId === "engram") {
-      respond(false, { error: "protected_system_agent", message: "Engram's system avatar is fixed." });
+      respond(false, {
+        error: "protected_system_agent",
+        message: "Engram's system avatar is fixed.",
+      });
       return;
     }
 
@@ -378,6 +396,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       domain: domainOverride,
       body: bodyOverride,
       projectIds,
+      harness,
     } = (params ?? {}) as {
       templateId?: string;
       agentId?: string;
@@ -386,6 +405,8 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       domain?: string;
       body?: string;
       projectIds?: string[];
+      /** A harness agent's harness block (`agents/agent-harness/creation.ts`), checked by agent_create. */
+      harness?: unknown;
     };
     if (!agentId) {
       respond(false, { error: "missing agentId" });
@@ -410,6 +431,7 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       description: description ?? undefined,
       roleBody: bodyOverride ?? undefined,
       sourceTemplateId: templateId || undefined,
+      ...(harness !== undefined && harness !== null ? { harness } : {}),
     };
     if (templateId) {
       const { getTemplate } = await import("../template-registry.js");
@@ -438,6 +460,8 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
         preferredId: agentId,
         emitAction: "create_from_template",
         projectIds,
+        // The page's own call: the operator makes the agent.
+        creator: { kind: "operator" },
       });
       if (!outcome.ok) {
         // `create_failed` relays the raw agent_create payload verbatim, so the
@@ -615,7 +639,10 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       api.logger.warn(
         `[forge.commit] missing fields: ${missing.join(", ")} for draft id=${(draft.id ?? "").trim()} title="${fTitle}" sandbox=${!!draft.sandbox}`,
       );
-      respond(false, { error: "missing_fields", message: `Required fields missing: ${missing.join(", ")}` });
+      respond(false, {
+        error: "missing_fields",
+        message: `Required fields missing: ${missing.join(", ")}`,
+      });
       return;
     }
 
@@ -714,7 +741,10 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     }
     const defaultAgentId = config?.agents?.default;
     if (agentId === defaultAgentId || agentId === "main") {
-      respond(false, { error: "cannot_delete_default", message: "Cannot delete the default agent." });
+      respond(false, {
+        error: "cannot_delete_default",
+        message: "Cannot delete the default agent.",
+      });
       return;
     }
 
@@ -734,7 +764,11 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
     });
     if (!report.registrationRemoved) {
       const prune = report.steps.find((s) => s.step === "registration_prune");
-      respond(false, { error: "registration_prune_failed", steps: report.steps, message: prune?.note });
+      respond(false, {
+        error: "registration_prune_failed",
+        steps: report.steps,
+        message: prune?.note,
+      });
       return;
     }
     respond(true, {

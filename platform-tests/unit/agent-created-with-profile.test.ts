@@ -76,7 +76,8 @@ vi.mock("../../runtime/src/config/mutate.js", async (importOriginal) => {
 
 import { fillGuessedAgentProfiles } from "../../runtime/src/agents/agent-profiles/fill.js";
 import { invalidateAgentProfileFactsCache } from "../../runtime/src/agents/agent-profiles/guess.js";
-import { WEB_INTERFACE_TOOLS } from "../../runtime/src/agents/agent-profiles/layers.js";
+import { HARNESS_WITHOUT_TOOLS, WEB_INTERFACE_TOOLS } from "../../runtime/src/agents/agent-profiles/layers.js";
+import { getAgentHarness } from "../../runtime/src/agents/agent-harness/store.js";
 import { resolveAgentProfileId, resolveAgentPromptBlocks } from "../../runtime/src/agents/agent-profiles/resolve.js";
 import { readAgentProfileRow, recordChosenAgentProfile } from "../../runtime/src/agents/agent-profiles/store.js";
 import { AGENT_PROFILES } from "../../runtime/src/agents/agent-profiles/table.js";
@@ -1056,5 +1057,53 @@ describe("an agent created with the coding profile", () => {
     expect(refused.created).toBeUndefined();
     expect(composed().agents.list.some((agent) => agent.id === "nope")).toBe(false);
     expect(readAgentProfileRow("nope")).toBeUndefined();
+  });
+});
+
+// Plan `harness-agents`, part 2: a harness agent made through agent_create
+// carries the harness profile, its row of agent_harness and a home with its
+// AGENTS.md, and keeps them across a restart.
+describe("an agent made with a harness block", () => {
+  async function createAs(creator: Parameters<typeof createAgentCreateTool>[0], params: Record<string, unknown>) {
+    const result = await createAgentCreateTool(creator).execute("call", { name: params.agentId, ...params });
+    return JSON.parse((result as { content: Array<{ text: string }> }).content[0]!.text);
+  }
+
+  it("by the operator is a harness agent: profile, harness row, tools and home, kept by a restart", async () => {
+    const made = await createAs(
+      { creator: { kind: "operator" } },
+      { agentId: "robin", name: "Robin", harness: { name: "codex", readOnly: true } },
+    );
+    expect(made).toMatchObject({ created: true, profile: "harness", harness: { harness: "codex", readOnly: true } });
+    const entry = entryOf("robin");
+    for (const name of HARNESS_WITHOUT_TOOLS) {
+      expect(entry.tools.alsoAllow ?? [], name).not.toContain(name);
+    }
+    expect(readAgentProfileRow("robin")).toMatchObject({ profile: "harness", provenance: "chosen" });
+    expect(getAgentHarness("robin")).toMatchObject({ harness: "codex", readOnly: true, account: "arc", reach: "folder" });
+    expect(fs.readFileSync(path.join(entry.workspace, "AGENTS.md"), "utf8")).toContain("# Robin");
+    expect(fs.existsSync(path.join(entry.workspace, "prompt-config.json"))).toBe(false);
+
+    await restart();
+
+    expect(readAgentProfileRow("robin")).toMatchObject({ profile: "harness", provenance: "chosen" });
+    expect(getAgentHarness("robin")).toMatchObject({ harness: "codex", readOnly: true });
+    for (const name of HARNESS_WITHOUT_TOOLS) {
+      expect(entryOf("robin").tools.alsoAllow ?? [], name).not.toContain(name);
+    }
+  });
+
+  // Hostile: an agent creator with no session and no turn to judge is refused.
+  it("by an agent with no session to judge makes nothing", async () => {
+    expect(await createAs({}, { agentId: "quill", name: "Quill", harness: { name: "claude" } })).toMatchObject({
+      error: "harness_creator_forbidden",
+    });
+    expect(composed().agents.list.some((agent) => agent.id === "quill")).toBe(false);
+  });
+
+  it("under a harness's own name is refused: those are Arc's", async () => {
+    expect(
+      await createAs({ creator: { kind: "operator" } }, { agentId: "codex", name: "Codex", harness: { name: "codex" } }),
+    ).toMatchObject({ error: "reserved_id" });
   });
 });

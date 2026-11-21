@@ -1,0 +1,60 @@
+import { z } from "zod";
+import { PlatformRefusalError } from "../../agents/tools/tool-refusal.js";
+import { McpToolError, type McpToolResult } from "../tool-definition.js";
+
+/**
+ * An agent tool as an MCP tool: its arguments and its answer, converted once
+ * here for every agent tool the session MCP serves (`session-arc.ts`'s
+ * `journal` and `lock`, and the tools served by policy,
+ * `session-agent-tools.ts`), so an agent tool and its MCP form cannot drift.
+ */
+
+/** An agent tool's TypeBox schema as the MCP server's raw zod shape, so the two cannot drift apart. */
+export function zodShapeOf(schema: unknown): z.ZodRawShape {
+  // Through JSON, which drops TypeBox's own symbol-keyed marks and leaves the plain JSON Schema.
+  const converted = z.fromJSONSchema(JSON.parse(JSON.stringify(schema)) as Parameters<typeof z.fromJSONSchema>[0]);
+  if (!(converted instanceof z.ZodObject)) {
+    throw new Error("an agent tool's arguments are not an object schema");
+  }
+  return converted.shape;
+}
+
+type AgentToolAnswer = { content?: Array<{ type: string; text?: string }>; details?: unknown; isError?: unknown };
+
+/**
+ * The agent tool's answer as an MCP result: its text, its details as the
+ * structured result, and a refusal it returns or throws as a tool error.
+ */
+export async function answerOf(run: () => Promise<unknown>): Promise<McpToolResult> {
+  let answer: AgentToolAnswer;
+  try {
+    answer = ((await run()) ?? {}) as AgentToolAnswer;
+  } catch (error) {
+    // A deliberate refusal (an argument the tool will not take, among others) says what to do instead.
+    if (error instanceof PlatformRefusalError) {
+      throw new McpToolError("invalid_argument", error.message);
+    }
+    throw error;
+  }
+  const details =
+    answer.details && typeof answer.details === "object" && !Array.isArray(answer.details)
+      ? (answer.details as Record<string, unknown>)
+      : undefined;
+  if (details?.status === "error") {
+    // `message` first; then `error` when it is a sentence (the team-chat tools
+    // refuse in `error`), never when it is a code (`journal_unavailable`).
+    const message =
+      typeof details.message === "string"
+        ? details.message
+        : typeof details.error === "string" && /\s/.test(details.error.trim())
+          ? details.error
+          : "The call was refused.";
+    throw new McpToolError(details.error === "journal_unavailable" ? "unavailable" : "invalid_argument", message);
+  }
+  const text = (answer.content ?? []).find((part) => part.type === "text")?.text ?? "";
+  // A tool that marks its own answer an error (`oc_vault`'s `errorResult`) is refused in its own words.
+  if (answer.isError === true) {
+    throw new McpToolError("invalid_argument", text || "The call was refused.");
+  }
+  return { text, ...(details ? { structured: details } : {}) };
+}

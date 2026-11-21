@@ -24,7 +24,10 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { harnessDefinition } from "../../canon/harnesses/index.js";
+import { relativeWithin } from "../../canon/paths.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 import { fitInstructionToPrompt } from "../../instructions/prompt-limit.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readMachine } from "../../machines/store.js";
 import { LOCAL_MACHINE_NAME } from "../../machines/types.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
@@ -35,6 +38,8 @@ import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
 import { harnessSessionBrief } from "./hand-over-session.js";
 import { HARNESS_HOME_ROLE_FILE } from "./home.js";
 import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-target.js";
+
+const log = createSubsystemLogger("agent-harness");
 
 export type HarnessHandOverInput = {
   agentId: string;
@@ -53,7 +58,15 @@ export type HarnessHandOverDeps = {
 };
 
 const DEFAULT_DEPS: HarnessHandOverDeps = {
-  machineNotes: (machine) => readMachine(machine)?.notes,
+  machineNotes: (machine) => {
+    try {
+      return readMachine(machine)?.notes;
+    } catch (error) {
+      // The notes are one section; a machines list that cannot be read leaves it out.
+      log.warn(`the notes of machine ${machine} could not be read for a hand-over: ${formatErrorMessage(error)}`);
+      return undefined;
+    }
+  },
   sessionPart: harnessSessionBrief,
   hostRules: (prompt) => prependHostRules(prompt, getOperatorExtensions().packages),
 };
@@ -90,14 +103,21 @@ export async function harnessAgentFirstPromptBrief(
   if (!agentId) {
     return undefined;
   }
-  const resolved = resolveHarnessAgentTarget({ agentId });
-  if (resolved.kind !== "target") {
+  // Asked on every harness session's first prompt: a read that fails leaves
+  // the prompt as it was rather than fail the session's start.
+  try {
+    const resolved = resolveHarnessAgentTarget({ agentId });
+    if (resolved.kind !== "target") {
+      return undefined;
+    }
+    const { home } = resolved.target;
+    const cwd = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry?.acp?.cwd;
+    const inHome = cwd && relativeWithin(home, cwd, { realpath: false }) ? cwd : home;
+    return await buildHarnessAgentBrief({ ...resolved.target, cwd: inHome }, params.sessionKey, deps);
+  } catch (error) {
+    log.warn(`evt=harness_hand_over_failed session=${params.sessionKey} error=${formatErrorMessage(error)}`);
     return undefined;
   }
-  const { home } = resolved.target;
-  const cwd = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry?.acp?.cwd;
-  const inHome = cwd && cwd.startsWith(`${home}${path.sep}`) ? cwd : home;
-  return await buildHarnessAgentBrief({ ...resolved.target, cwd: inHome }, params.sessionKey, deps);
 }
 
 function harnessTargetOrThrow(agentId: string, folder: string | undefined): HarnessAgentTarget {

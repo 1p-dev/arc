@@ -66,6 +66,14 @@ export function teamMemberAgentRefusal(agentId: string, facts: TeamAgentFacts): 
       `Whether ${agentId} is sandboxed cannot be read right now, so it was not added. Try again in a moment.`,
     );
   }
+  // A harness agent works through its harness, which takes part in no core
+  // team (plan `harness-agents`, part 2: teams are among what it is refused).
+  if (facts.profile(agentId) === "harness") {
+    return teamRefusal(
+      "team_agent_not_eligible",
+      `${agentId} runs on a coding harness and cannot be a team member: start it with teammate start, or message it, where the work needs it. Choose another agent.`,
+    );
+  }
   if (facts.profile(agentId) === CUSTOMER_FACING_PROFILE) {
     return teamRefusal(
       "team_agent_not_eligible",

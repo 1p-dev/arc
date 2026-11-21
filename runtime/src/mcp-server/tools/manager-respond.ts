@@ -20,6 +20,10 @@ const log = createSubsystemLogger("mcp");
 const STANDING_REFUSAL =
   "This session can no longer reach whoever started it: the session has ended, its starter changed, or its harness was switched off.";
 
+/** A chat nobody started (the operator opened it with this agent): there is no one for the report to go to. */
+const NO_STARTER_REFUSAL =
+  "Nobody started this session: it is a chat opened with you directly, so manager_respond has no one to report to. Answer in your reply; to message another agent, use teammate.";
+
 function refusalCode(reason: unknown): McpToolErrorCode {
   return reason === "not_found" || reason === "invalid_argument" ? reason : "unavailable";
 }
@@ -43,9 +47,13 @@ export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
   async run(ctx, args) {
     const { actor } = ctx;
     const displayName = actor.requireStanding(STANDING_REFUSAL);
+    const starterSessionKey = actor.starterSessionKey;
+    if (!starterSessionKey) {
+      throw new McpToolError("unavailable", NO_STARTER_REFUSAL);
+    }
     const outcome = await sendHarnessSessionReport(
       {
-        speaker: { speakerKey: actor.speakerKey, starterSessionKey: actor.starterSessionKey },
+        speaker: { speakerKey: actor.speakerKey, starterSessionKey },
         displayName,
         message: args.message,
         idempotencyKey: args.id ?? randomUUID(),

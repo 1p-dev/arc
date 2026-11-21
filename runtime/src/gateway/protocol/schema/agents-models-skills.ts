@@ -175,6 +175,22 @@ export const AgentSummarySchema = Type.Object(
      * message leaves this instance.
      */
     executionKind: Type.Optional(AgentExecutionKindSchema),
+    /** A harness agent's harness and its settings; absent for every other agent. */
+    harness: Type.Optional(
+      Type.Object(
+        {
+          id: NonEmptyString,
+          machine: Type.Union([NonEmptyString, Type.Null()]),
+          account: Type.Union([Type.Literal("arc"), Type.Literal("own")]),
+          reach: Type.Union([Type.Literal("folder"), Type.Literal("computer")]),
+          readOnly: Type.Boolean(),
+          model: Type.Union([NonEmptyString, Type.Null()]),
+          models: Type.Array(NonEmptyString),
+          mcpServers: Type.Array(NonEmptyString),
+        },
+        { additionalProperties: false },
+      ),
+    ),
   },
   { additionalProperties: false },
 );

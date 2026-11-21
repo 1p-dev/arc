@@ -184,7 +184,8 @@ const TeammateToolSchema = Type.Object({
   cwd: Type.Optional(
     Type.String({
       minLength: 1,
-      description: "start with harness only, and required there: the absolute path of the folder it works in.",
+      description:
+        "start only. With harness, required: the absolute path it works in. With a harness agent's agentId, optional: a folder in its home.",
     }),
   ),
   keys: Type.Optional(

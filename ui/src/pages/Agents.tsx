@@ -21,6 +21,7 @@ import { useAllTags, reorderTagsRpc } from "@/monitors/hooks";
 
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { AgentAvatarLock } from "@/components/AgentAvatarLock";
+import { AgentAvatarProviderBadge } from "@/components/AgentAvatarProviderBadge";
 import { GatewayContext } from "@/gateway/store";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
@@ -778,12 +779,13 @@ function ResolvedAgents() {
                 {/* Labels at the top left, mirroring the chat button at the top
                     right: the same row height, centred on it, in the same
                     dark glass, so the two corners balance. */}
-                {agent.isDefault || agent.sandbox ? (
+                {agent.isDefault || agent.sandbox || agent.harness ? (
                   <div className="absolute left-2 top-2 flex h-11 items-center gap-1.5 sm:h-9">
                     {agent.isDefault ? (
                       <span className="rounded-full border border-white/20 bg-black/40 px-2.5 py-1 text-[11px] font-medium leading-none text-white">Main</span>
                     ) : null}
                     {agent.sandbox ? <AgentAvatarLock size="lg" className="!static" /> : null}
+                    {agent.harness ? <AgentAvatarProviderBadge harness={agent.harness.id} size="lg" className="!static" /> : null}
                   </div>
                 ) : null}
                 {chatCapable ? <AgentChatButton

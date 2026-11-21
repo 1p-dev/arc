@@ -1281,12 +1281,13 @@ export const chatHandlers: GatewayRequestHandlers = {
     // A HARNESS AGENT'S NEW CHAT (agents/agent-harness/open-chat.ts): a person
     // writing into it gives it its ACP metadata before anything below reads the
     // entry, so it runs on its harness like any harness chat. Only a send with
-    // no declared provenance is a person's own.
+    // no declared provenance, on a connection that is not the runtime's own,
+    // is a person's own.
     const harnessChat = await openHarnessAgentChat({
       cfg: authorityCfg,
       sessionKey,
       readEntry: () => entry,
-      byPerson: p.systemInputProvenance === undefined,
+      byPerson: p.systemInputProvenance === undefined && client?.internal === undefined,
     });
     if (harnessChat.kind === "refused") {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));

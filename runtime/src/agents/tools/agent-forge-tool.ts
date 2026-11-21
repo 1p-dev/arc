@@ -35,6 +35,8 @@ function toolText(obj: unknown) {
 /** What the forge tool needs from its host; see apply-pack's refreshSkillIndex. */
 export type AgentForgeDeps = {
   refreshSkillIndex: (logger: { info: (m: string) => void; warn: (m: string) => void }) => Promise<unknown>;
+  /** The forging turn's run, for whether it may make a harness agent. */
+  runId?: string;
 };
 
 // `deps` is REQUIRED: without the refresh a forged agent's pack skills stay
@@ -79,6 +81,7 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         synthesisedDir?: string;
         profile?: unknown;
         tools?: unknown;
+        harness?: unknown;
       };
       const name = (p.name ?? "").trim();
       if (!name) {
@@ -106,6 +109,7 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         knowledge: Array.isArray(p.knowledge) ? p.knowledge : undefined,
         examplePrompts: Array.isArray(p.examplePrompts) ? p.examplePrompts : undefined,
         sourceTemplateId: p.pack?.trim() || undefined,
+        ...(p.harness !== undefined && p.harness !== null ? { harness: p.harness } : {}),
       };
 
       // PICK journey: a pack id fills the spec from the catalogue template
@@ -236,6 +240,7 @@ export function createAgentForgeTool(sessionKey: string | undefined, deps: Agent
         preferredId: spec.id,
         emitAction: "agent_forge",
         projectIds,
+        creator: { kind: "agent", sessionKey, runId: deps.runId },
       });
       if (!outcome.ok) {
         return toolText({

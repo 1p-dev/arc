@@ -1,5 +1,6 @@
 import type React from "react";
 import { acpHarnessAvatarUrl } from "@/lib/acp-harness";
+import { harnessOfAgent } from "@/lib/harness-agents";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import { generatedFacePath } from "@/lib/generated-face";
 import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
@@ -7,6 +8,8 @@ import { PERSON_AVATAR_DATA_URI } from "@/lib/person-avatar";
 type AgentLike = {
   id?: string;
   name?: string;
+  /** A harness agent's harness (`lib/harness-agents.ts`): its picture falls back to the harness's logo. */
+  harness?: { id: string } | null;
   identity?: { avatarUrl?: string; emoji?: string } | null;
   /**
    * A person from outside rather than an agent: a contact filed as a person,
@@ -60,7 +63,9 @@ export function getAgentAvatarFallback(agent: AgentLike): string {
   // mark. Static local map, zero RPC; an uploaded custom avatar on a real
   // embedded agent that happens to share the id still wins in
   // getAgentAvatarUrl -- only the fallback changes.
-  const harnessAvatar = acpHarnessAvatarUrl(agent.id);
+  // A harness agent falls back to its harness's logo by its harness, never by
+  // its id, so a Claude Code agent of any name has the Claude mark.
+  const harnessAvatar = acpHarnessAvatarUrl(agent.harness?.id ?? harnessOfAgent(agent.id) ?? agent.id);
   if (harnessAvatar) return harnessAvatar;
   // A path of ours, made a URL here for the same reason an uploaded one is.
   return resolveAvatarRef(generatedFacePath(agent.id || agent.name || "agent")) ?? "";

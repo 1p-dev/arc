@@ -75,7 +75,15 @@ export async function openHarnessAgentChat(
   if (!agentId) {
     return { kind: "none" };
   }
-  const resolved = resolveHarnessAgentTarget({ agentId });
+  // On every send, so a row that cannot be read costs no chat its turn: the
+  // session authority still refuses a harness agent's chat it cannot place.
+  let resolved: ReturnType<typeof resolveHarnessAgentTarget>;
+  try {
+    resolved = resolveHarnessAgentTarget({ agentId });
+  } catch (error) {
+    log.warn(`evt=harness_agent_chat_unreadable agent=${agentId} error=${formatErrorMessage(error)}`);
+    return { kind: "none" };
+  }
   if (resolved.kind === "none") {
     return { kind: "none" };
   }

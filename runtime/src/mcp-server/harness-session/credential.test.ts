@@ -47,7 +47,7 @@ describe("a harness session's MCP credential", () => {
     const verdict = resolveHarnessSessionToken(token);
     expect(verdict).toEqual({
       kind: "live",
-      principal: { credentialId, sessionKey: SESSION, starterSessionKey: STARTER, agent: "claude" },
+      principal: { credentialId, sessionKey: SESSION, agentId: "claude", starterSessionKey: STARTER, agent: "claude" },
     });
     // What the route hands the tools carries no secret.
     expect(JSON.stringify(verdict)).not.toContain(token);
@@ -71,6 +71,22 @@ describe("a harness session's MCP credential", () => {
 
     expect(resolveHarnessSessionToken(token).kind).toBe("live");
     expect(mint().minted).toBe(false);
+  });
+
+  it("is minted for a session nobody started, as its agent with no starter, and its agent is the key's, never a caller's", () => {
+    const opened = "agent:robin:acp:22222222-2222-4222-8222-222222222222";
+    const { credentialId } = mint({ sessionKey: opened, starterSessionKey: undefined });
+    expect(resolveHarnessSessionToken(tokenOf(opened))).toEqual({
+      kind: "live",
+      principal: { credentialId, sessionKey: opened, agentId: "robin", agent: "claude" },
+    });
+  });
+
+  it("is replaced when a session nobody started is given a starter", () => {
+    mint({ starterSessionKey: undefined });
+    const old = tokenOf();
+    expect(mint().minted).toBe(true);
+    expect(resolveHarnessSessionToken(old)).toEqual({ kind: "ended" });
   });
 
   it.each([

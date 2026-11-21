@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { resolvePlayerOneBundledContentDir } from "../canon/bundled-content-dir.js";
+import { harnessDefinition, type HarnessId } from "../canon/harnesses/index.js";
 
 /**
  * The skill a coding harness saves so it knows how to work with Player One: one
@@ -40,27 +41,41 @@ export type HarnessSkill = {
   sha256: string;
 };
 
+/** The Player One skill's file inside a harness's skills folder. */
+const SKILL_FILE = "player-one/SKILL.md";
+
 /**
- * Where each harness keeps a skill, from each one's own documentation
- * (2026-09-23): Claude Code `code.claude.com/docs/en/skills`, Codex
- * `learn.chatgpt.com/docs/build-skills`, Cursor `cursor.com/docs/skills`,
- * VS Code `code.visualstudio.com/docs/agent-customization/agent-skills`.
- * `.agents/skills` is the shared Agent Skills location that Codex, Cursor and
- * VS Code all read. The page's copy is pinned by `harness.ui-parity.test.ts`.
+ * Where each harness keeps a skill. A coding harness Arc runs reads its folders
+ * from its one definition (`canon/harnesses`, `skills`), so the two cannot
+ * drift; the MCP clients Arc does not run (Cursor, VS Code) and the shared
+ * Agent Skills location are named here, from each one's own documentation
+ * (2026-09-23): Cursor `cursor.com/docs/skills`, VS Code
+ * `code.visualstudio.com/docs/agent-customization/agent-skills`. `.agents/skills`
+ * is the shared location that Codex, Cursor and VS Code all read. The page's
+ * copy is pinned by `harness.ui-parity.test.ts`.
  */
+function harnessSkillLocation(id: HarnessId): { harness: string; user: string; project: string } {
+  const definition = harnessDefinition(id);
+  const folders = definition.skills;
+  if (!folders) {
+    throw new Error(`the ${id} harness's definition names no skills folders`);
+  }
+  return {
+    harness: definition.displayName,
+    user: `${folders.user}/${SKILL_FILE}`,
+    project: `${folders.project}/${SKILL_FILE}`,
+  };
+}
+
 export const HARNESS_SKILL_LOCATIONS: ReadonlyArray<{ harness: string; user: string; project: string }> = [
-  {
-    harness: "Claude Code",
-    user: "~/.claude/skills/player-one/SKILL.md",
-    project: ".claude/skills/player-one/SKILL.md",
-  },
-  { harness: "Codex", user: "~/.agents/skills/player-one/SKILL.md", project: ".agents/skills/player-one/SKILL.md" },
-  { harness: "Cursor", user: "~/.cursor/skills/player-one/SKILL.md", project: ".cursor/skills/player-one/SKILL.md" },
-  { harness: "VS Code", user: "~/.copilot/skills/player-one/SKILL.md", project: ".github/skills/player-one/SKILL.md" },
+  harnessSkillLocation("claude"),
+  harnessSkillLocation("codex"),
+  { harness: "Cursor", user: `~/.cursor/skills/${SKILL_FILE}`, project: `.cursor/skills/${SKILL_FILE}` },
+  { harness: "VS Code", user: `~/.copilot/skills/${SKILL_FILE}`, project: `.github/skills/${SKILL_FILE}` },
   {
     harness: "Any other harness that reads Agent Skills",
-    user: "~/.agents/skills/player-one/SKILL.md",
-    project: ".agents/skills/player-one/SKILL.md",
+    user: `~/.agents/skills/${SKILL_FILE}`,
+    project: `.agents/skills/${SKILL_FILE}`,
   },
 ];
 

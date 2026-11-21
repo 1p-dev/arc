@@ -4,6 +4,7 @@ import { APP_PLACES } from "../../../apps/types.js";
 import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-identity.js";
 import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../../sessions/public-chat-param.js";
+import { CREATABLE_HARNESSES } from "../../agent-harness/creatable.js";
 import { CREATABLE_AGENT_PROFILE_LIST } from "../../agent-profiles/choice.js";
 
 export const WorkspaceRefInput = {
@@ -827,6 +828,25 @@ const NEW_AGENT_TOOLS_PARAM = {
   },
 } as const;
 
+/**
+ * A harness agent (plan `harness-agents`, part 2): an agent whose chats run on
+ * a coding harness. Checked once in `agents/agent-harness/creation.ts`.
+ */
+const NEW_AGENT_HARNESS_PARAM = {
+  type: "object",
+  description:
+    "Makes the new agent a harness agent: its chats run on a coding harness, in its own home, with its AGENTS.md as its instructions. name is claude (Claude Code) or codex (Codex). account is arc (Arc's own provider, the default) or own (the harness's own login). readOnly makes it read-only where the harness has that. model is its default model and models the ones it may use, as provider/model; mcpServers names MCP servers from this installation's list to give it. Not with profile, tools, skills, preloadSkills or sandbox. computer reach and another machine are the operator's to set. Only an agent whose tools include coding harnesses, in a turn from inside this installation, makes one.",
+  properties: {
+    name: { type: "string", enum: [...CREATABLE_HARNESSES] },
+    account: { type: "string", enum: ["arc", "own"] },
+    readOnly: { type: "boolean" },
+    model: { type: "string" },
+    models: { type: "array", items: { type: "string" } },
+    mcpServers: { type: "array", items: { type: "string" } },
+  },
+  required: ["name"],
+} as const;
+
 export const AgentCreateInput = {
   type: "object",
   required: ["agentId", "name"],
@@ -899,6 +919,7 @@ export const AgentCreateInput = {
     },
     profile: NEW_AGENT_PROFILE_PARAM,
     tools: NEW_AGENT_TOOLS_PARAM,
+    harness: NEW_AGENT_HARNESS_PARAM,
   },
 } as const;
 
@@ -957,6 +978,7 @@ export const AgentForgeInput = {
     owner: { type: "string", description: "Agent id authorised to mutate this agent. Defaults to 'main'." },
     profile: NEW_AGENT_PROFILE_PARAM,
     tools: NEW_AGENT_TOOLS_PARAM,
+    harness: NEW_AGENT_HARNESS_PARAM,
     knowledge: {
       type: "array",
       description:

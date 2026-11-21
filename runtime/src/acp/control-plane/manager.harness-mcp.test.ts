@@ -87,6 +87,7 @@ let arcHarnessBrief: (skillPath: string) => string;
 let arcHarnessSkillPath: () => string;
 let harnessKeysBrief: (keys: ReadonlyArray<{ itemId: string; env: string; label: string }>) => string;
 let HARNESS_TURN_ENDS_BRIEF: string;
+let NO_MANAGER_MCP_BRIEF: string;
 
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 const KEY = "agent:claude:acp:55555555-5555-4555-8555-555555555555";
@@ -150,6 +151,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
       arcHarnessSkillPath,
       harnessKeysBrief,
       HARNESS_TURN_ENDS_BRIEF,
+      NO_MANAGER_MCP_BRIEF,
     } = await import("./harness-mcp.js"));
     hoisted.store.clear();
     hoisted.store.set(KEY, { spawnedBy: STARTER });
@@ -218,17 +220,24 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(seenAtTurn[1]).not.toBe(first);
   });
 
-  it("is never minted for a session with no starter, or a harness its backend does not connect", async () => {
+  it("is minted for a session with no starter, as its agent with no one to report to, and never for a harness its backend does not connect", async () => {
     const { seenAtEnsure } = createRuntime((agent) => agent === "claude");
     const manager = new AcpSessionManager();
-    const orphan = "agent:claude:acp:66666666-6666-4666-8666-666666666666";
+    // A chat the operator opened with a harness agent: nobody started it (harness agents plan, part 5).
+    const opened = "agent:claude:acp:66666666-6666-4666-8666-666666666666";
     const gemini = "agent:gemini:acp:77777777-7777-4777-8777-777777777777";
     hoisted.store.set(gemini, { spawnedBy: STARTER });
-    await manager.initializeSession({ cfg, sessionKey: orphan, agent: "claude", mode: "persistent" });
+    await manager.initializeSession({ cfg, sessionKey: opened, agent: "claude", mode: "persistent" });
     await manager.initializeSession({ cfg, sessionKey: gemini, agent: "gemini", mode: "persistent" });
 
-    expect(seenAtEnsure).toEqual([undefined, undefined]);
-    expect(tokenNow(orphan)).toBeUndefined();
+    expect(seenAtEnsure[0]).toMatch(/^eh_/);
+    expect(seenAtEnsure[1]).toBeUndefined();
+    const verdict = resolveHarnessSessionToken(tokenNow(opened) ?? "");
+    expect(verdict).toMatchObject({
+      kind: "live",
+      principal: { sessionKey: opened, agentId: "claude", agent: "claude" },
+    });
+    expect(verdict.kind === "live" ? verdict.principal.starterSessionKey : "none").toBeUndefined();
     expect(tokenNow(gemini)).toBeUndefined();
   });
 
@@ -654,7 +663,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     expect(sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("main")}\n\nfix the test`)).toBe(true);
   });
 
-  it("tells a session nobody started nothing about a manager", async () => {
+  it("tells a session nobody started that it has no manager to report to, that a turn is its whole run, and how to search", async () => {
     hoisted.store.set(KEY, {});
     const { sent } = createRuntime();
     const manager = new AcpSessionManager();
@@ -662,7 +671,10 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     await turn(manager, "fix the test");
 
     expect(sent[0]).not.toContain("Your manager is");
-    expect(sent[0]?.endsWith("\n\n---\n\nfix the test")).toBe(true);
+    expect(sent[0]).not.toContain("manager_respond");
+    expect(sent[0]?.endsWith(`\n\n---\n\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n\nfix the test`)).toBe(
+      true,
+    );
   });
 });
 

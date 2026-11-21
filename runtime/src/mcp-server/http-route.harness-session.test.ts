@@ -222,10 +222,12 @@ describe("a harness session's credential on /mcp", () => {
     await client.close();
   });
 
-  // Frank, D-4c33c7141a18: a harness searches what its agent can search; its agent is its starter's, not the harness's.
-  it("runs context_search as its starter's agent, in its starter's session", async () => {
+  // Frank, D-4c33c7141a18: a harness searches what its agent can search; its agent is the harness agent itself
+  // (harness agents plan, part 5), in its own session, whoever started it.
+  it("runs context_search as its own harness agent, in its own session", async () => {
     const starter = "agent:coder:main";
-    const client = await connect(mintFor("agent:claude:acp:search", starter));
+    const session = "agent:claude:acp:search";
+    const client = await connect(mintFor(session, starter));
     const result = await client.callTool({
       name: "context_search",
       arguments: { query: "where the seat key is checked" },
@@ -233,9 +235,21 @@ describe("a harness session's credential on /mcp", () => {
 
     expect(result.isError, JSON.stringify(result)).toBeFalsy();
     expect(searches).toHaveLength(1);
-    expect(searches[0]).toMatchObject({ agentId: "coder", sessionKey: starter, options: { senderIsOwner: false } });
+    expect(searches[0]).toMatchObject({ agentId: "claude", sessionKey: session, options: { senderIsOwner: false } });
     expect(searches[0]?.params.attach).toEqual([]);
     await client.close();
+  });
+
+  it("refuses manager_respond plainly for a chat nobody started, and reports nothing", async () => {
+    const opened = "agent:claude:acp:opened";
+    ensureHarnessSessionCredential({ sessionKey: opened, agent: "claude", url: origin });
+    const client = await connect(readHarnessSessionMcpAccess(opened)?.token ?? "");
+    const result = await client.callTool({ name: "manager_respond", arguments: { message: "Done." } });
+    await client.close();
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toContain("Nobody started this session");
+    expect(report).not.toHaveBeenCalled();
   });
 
   it("is never shown to a harness key, whatever its scopes", async () => {
