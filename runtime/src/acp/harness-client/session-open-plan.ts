@@ -36,11 +36,10 @@ export async function prepareHarnessOpen(params: {
   plan: HarnessSessionPlan;
   deps: LiveSessionDeps;
   computerSide: HarnessComputerSide | undefined;
-  /** Arc's MCP inside the connection, for a harness that takes it so; else the bridge here, and none on a computer. */
+  /** Arc's MCP inside the connection, for a harness that takes it so. */
   arcMcp: ArcMcpOverAcp | undefined;
 }): Promise<PreparedHarnessOpen> {
   const { plan, deps, computerSide, arcMcp } = params;
-  const arcServers = arcMcp ? arcMcp.servers() : computerSide ? [] : await deps.arcMcpServers(plan);
   const place: ComputerPlace | undefined = await computerSide?.place();
   const ownProcess = harnessNeedsOwnProcess(plan.definition);
   const read = readHarnessSessionFacts({
@@ -51,7 +50,7 @@ export async function prepareHarnessOpen(params: {
     additionalDirectories: place ? [] : plan.additionalDirectories,
     ...(plan.systemPrompt ? { systemPrompt: plan.systemPrompt } : {}),
     readOnly: plan.readOnly,
-    mcpServers: [...arcServers, ...plan.mcpServers],
+    mcpServers: plan.mcpServers,
     ...(computerSide
       ? {
           remote: {
@@ -65,7 +64,20 @@ export async function prepareHarnessOpen(params: {
   if (computerSide) {
     refuseOnComputer(plan, deps, read);
   }
-  const facts = place ? { ...read.facts, reach: place.reach } : read.facts;
+  // Arc's own MCP as the harness's route says, beside the servers the agent selected (`arc-mcp.ts`). On a computer only
+  // the one inside the ACP connection reaches it.
+  const arc = await deps.arcMcp({
+    plan,
+    // Its settings home is Arc's when Arc writes the endpoint settings it reads for this start.
+    onArcSettingsHome: read.installEndpointSettings !== undefined,
+    overAcp: arcMcp,
+  });
+  const facts = {
+    ...read.facts,
+    env: { ...read.facts.env, ...arc.env },
+    mcpServers: [...arc.servers, ...read.facts.mcpServers],
+    ...(place ? { reach: place.reach } : {}),
+  };
   const deliver = (support: { additionalDirectories: boolean; systemPrompt: boolean }) => {
     const result = deliverHarnessSession({ definition: plan.definition, facts, support });
     if (!result.ok) {

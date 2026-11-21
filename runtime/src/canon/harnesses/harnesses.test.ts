@@ -5,7 +5,9 @@ import {
   canonicalLoginHarnessOf,
   ENDPOINT_HARNESS_IDS,
   HARNESSES,
+  type HarnessId,
   harnessAllowsVaultBinding,
+  harnessArcMcpReaches,
   harnessDefinition,
   harnessDefinitionOf,
   harnessDisplayName,
@@ -97,14 +99,46 @@ describe("one definition per harness", () => {
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].acp.process === "shared")).toEqual(["claude"]);
   });
 
-  it("carries Arc's MCP over ACP only for a harness that takes it, and connects it only where servers are taken", () => {
+  it("gives each harness Arc's MCP by a route its adapter takes", () => {
     expect(HARNESS_IDS.filter((id) => HARNESSES[id].mcp.overAcp)).toEqual(["claude"]);
+    expect(Object.fromEntries(HARNESS_IDS.map((id) => [id, HARNESSES[id].mcp.arcMcp]))).toEqual({
+      claude: "over-acp",
+      codex: "stdio-bridge",
+      kimi: "http",
+      opencode: "http",
+      pi: "settings-home",
+      gemini: "none",
+    });
     for (const id of HARNESS_IDS) {
-      const { mcp } = HARNESSES[id];
-      if (mcp.arcMcp) {
-        expect(mcp.quirks).not.toContain("ignores-session-mcp-servers");
+      const definition = HARNESSES[id];
+      const { mcp } = definition;
+      if (mcp.arcMcp === "over-acp") {
+        expect(mcp.overAcp, id).toBe(true);
+      }
+      if (mcp.arcMcp === "http") {
+        expect(mcp.transports, id).toContain("http");
+      }
+      if (mcp.arcMcp === "over-acp" || mcp.arcMcp === "http" || mcp.arcMcp === "stdio-bridge") {
+        expect(mcp.quirks, id).not.toContain("ignores-session-mcp-servers");
+      }
+      if (mcp.arcMcp === "settings-home") {
+        // Its MCP config is a file in a settings home Arc writes: only a harness routed through Arc's endpoint has one.
+        expect(definition.endpoint?.settingsProvider, id).toBeTruthy();
+        expect(definition.settings.homeEnv, id).toBeTruthy();
       }
     }
+  });
+
+  it("lets only MCP over ACP reach a session on a paired computer, and a settings-home harness only on Arc's home", () => {
+    const reach = (id: HarnessId, where: { onComputer: boolean; onArcSettingsHome: boolean }) =>
+      harnessArcMcpReaches(HARNESSES[id], where);
+    const here = { onComputer: false, onArcSettingsHome: true };
+    const computer = { onComputer: true, onArcSettingsHome: true };
+    expect(HARNESS_IDS.filter((id) => reach(id, here))).toEqual(["claude", "codex", "kimi", "opencode", "pi"]);
+    expect(HARNESS_IDS.filter((id) => reach(id, computer))).toEqual(["claude"]);
+    // Pi on its own login reads the person's own folder, which Arc never writes.
+    expect(reach("pi", { onComputer: false, onArcSettingsHome: false })).toBe(false);
+    expect(reach("kimi", { onComputer: false, onArcSettingsHome: false })).toBe(true);
   });
 
   it("names models by exactly the catalogue's harness-name keys", () => {

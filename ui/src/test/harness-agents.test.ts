@@ -105,6 +105,15 @@ describe("a harness agent's page", () => {
     });
   });
 
+  it("shows where its sessions start: its home here, or its own folder on the paired computer", () => {
+    const home = (harness: AgentHarness) =>
+      harnessAgentSettingsRows(harness).find((row) => row.label === "Home")?.value;
+    expect(home({ ...CLAUDE_HARNESS, home: "/data/workspaces/claude" })).toBe("/data/workspaces/claude");
+    expect(home({ ...CLAUDE_HARNESS, machine: "runner-host" })).toBe("Its own folder on runner-host");
+    expect(readAgentHarness({ ...CLAUDE_HARNESS, home: "/data/workspaces/claude" })?.home).toBe("/data/workspaces/claude");
+    expect(readAgentHarness({ ...CLAUDE_HARNESS, home: 7 })).not.toHaveProperty("home");
+  });
+
   it("offers attachments and voice notes in its chats, and no spoken replies or calls, which need Arc's voice", () => {
     expect(composerControlsForAgent({ id: "robin", executionKind: "acp" })).toEqual({
       attachments: true,

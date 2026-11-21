@@ -354,6 +354,48 @@ describe("tryDispatchAcpReply", () => {
     expect(managerMocks.runTurn).not.toHaveBeenCalled();
   });
 
+  it("gives a scheduled job's run the harness only for a job whose maker could start it (review L10)", async () => {
+    setReadyAcpResolution();
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dispatch-acp-cron-"));
+    try {
+      const store = path.join(dir, "jobs.json");
+      const job = {
+        id: "operators-job",
+        name: "Morning tests",
+        enabled: true,
+        createdAtMs: 1,
+        updatedAtMs: 1,
+        schedule: { kind: "every", everyMs: 3_600_000 },
+        sessionTarget: "isolated",
+        wakeMode: "now",
+        payload: { kind: "agentTurn", message: "Ask the harness to run the tests" },
+        state: {},
+        writtenBy: "operator",
+      };
+      await fs.writeFile(store, JSON.stringify({ version: 1, jobs: [job] }), "utf8");
+      const cfg = { ...createAcpTestConfig(), cron: { store } } as PlayerOneConfig;
+      const fromRunOf = (jobId: string) =>
+        runDispatch({
+          bodyForAgent: "run the tests",
+          cfg,
+          ctxOverrides: {
+            InputProvenance: {
+              kind: "inter_session",
+              sourceSessionKey: `agent:main:cron:${jobId}:run:r1`,
+              origin: "operator",
+            },
+          },
+        });
+
+      await fromRunOf("gone-job");
+      expect(managerMocks.runTurn).not.toHaveBeenCalled();
+      await fromRunOf("operators-job");
+      expect(managerMocks.runTurn).toHaveBeenCalledTimes(1);
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("holds the operator's turn origin on the turn it gives the harness", async () => {
     setReadyAcpResolution();
     let seen: unknown;

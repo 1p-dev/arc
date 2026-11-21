@@ -1,8 +1,8 @@
 /**
  * The MCP credential of one harness session Player One started: a coding
- * harness (Claude Code, Codex) running as an ACP session, which reaches
- * Player One's `/mcp` with it to report to whoever started it
- * (`manager_respond`).
+ * harness (Claude Code, Codex, Kimi Code, OpenCode, Pi) running as an ACP
+ * session, which reaches Player One's `/mcp` with it to report to whoever
+ * started it (`manager_respond`) and to use its agent's own tools.
  *
  * WHAT IT IS. A bearer token bound to exactly one harness session, the
  * harness agent whose session it is, and the session that started it when one
@@ -23,20 +23,23 @@
  * every token, which is why the registry is memory only: nothing is written
  * to disk, a backup, a log or a session record.
  *
- * WHERE THE SECRET GOES. Only into the environment of the ACP process the
- * acpx plugin spawns for that session (`readHarnessSessionMcpAccess`). The
- * MCP proxy there removes it from the harness's environment and serves it on
- * a private socket to the stdio bridge the harness starts, which sends it as
- * the bearer header, so it is in no command line and in no MCP configuration
- * the harness keeps. Code running as the gateway's user can still reach the
- * socket or a process's environment; the agent's own policy bounds what that
+ * WHERE THE SECRET GOES. Wherever its harness's route takes it (the
+ * definition's `mcp.arcMcp`, read in one place by Arc's ACP client,
+ * `acp/harness-client/arc-mcp.ts`), never on a command line, in a log or to a
+ * paired computer: nowhere outside the gateway for Claude Code, which takes
+ * the MCP inside its ACP connection; a private socket its stdio bridge reads
+ * for Codex; the `Authorization` header of an HTTP server in the
+ * `session/new` of the session's own adapter process for Kimi Code and
+ * OpenCode; an owner-only file of the session's that Pi's own MCP config
+ * reads. Code running as the gateway's user can still reach the socket, the
+ * file or a harness process's memory; the agent's own policy bounds what that
  * reaches, and every harness on the host shares that user anyway (harness
  * agents plan, "Known limits"). The route takes it only from this machine,
  * directly. Logs name a credential by its id.
  *
- * Kept on a global singleton because the acpx plugin reads it through the
- * plugin SDK, which a build may bundle apart from the gateway's copy of this
- * module.
+ * Kept on a global singleton because a build may bundle a reader apart from
+ * the gateway's copy of this module (the acpx plugin read it through the
+ * plugin SDK).
  */
 
 import { createHash, randomBytes } from "node:crypto";

@@ -66,7 +66,7 @@ export const CODEX_HARNESS = {
     folder: { via: "acp-mode", mode: "agent" },
     computer: { via: "acp-mode", mode: "agent-full-access" },
   },
-  mcp: { arcMcp: true, transports: ["http"], overAcp: false, quirks: ["approves-tools-by-name"] },
+  mcp: { arcMcp: "stdio-bridge", transports: ["http"], overAcp: false, quirks: ["approves-tools-by-name"] },
   skills: { user: "~/.agents/skills", project: ".agents/skills" },
   unverified: ["reach.folder"],
 } as const satisfies HarnessDefinition;

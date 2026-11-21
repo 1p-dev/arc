@@ -1217,7 +1217,9 @@ export class AcpSessionManager {
             ? { pinnedModel: resolveRuntimeOptionsFromMeta(meta).model }
             : {}),
         });
-        connectedToPlayerOneMcp = credentials.connected;
+        // Holding a credential is not having the MCP: a harness whose route does not reach where the session runs
+        // (a paired computer, Pi on its own login) has none, and is told none.
+        connectedToPlayerOneMcp = credentials.connected && runtime.sessionHasPlayerOneMcp?.({ handle }) !== false;
         routedThroughEndpoint = credentials.routed;
         keyFileNotice = credentials.keyFileNotice;
         const { modelNotice, currentModel } = await this.applyRuntimeControls({

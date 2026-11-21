@@ -22,8 +22,9 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import { harnessSessionHasArcMcp } from "../../acp/harness-client/arc-mcp.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
-import { harnessDefinition } from "../../canon/harnesses/index.js";
+import { type HarnessId, harnessDefinition } from "../../canon/harnesses/index.js";
 import { relativeWithin } from "../../canon/paths.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { fitInstructionToPrompt } from "../../instructions/prompt-limit.js";
@@ -56,8 +57,18 @@ export type HarnessHandOver = { cwd: string; extraDirs: string[]; systemPrompt: 
 /** What the hand-over reads besides the agent's own files; the real ones unless a test gives its own. */
 export type HarnessHandOverDeps = {
   machineNotes: (machine: string) => string | undefined;
-  sessionPart: (params: { sessionKey: string; starterSessionKey?: string }) => Promise<string | undefined>;
+  sessionPart: (params: {
+    sessionKey: string;
+    starterSessionKey?: string;
+    /** Whether the session has Arc's MCP, which its lines about reporting follow. */
+    connected: boolean;
+  }) => Promise<string | undefined>;
   hostRules: (prompt: string) => string;
+  /**
+   * Whether the session has Arc's MCP where it runs (`acp/harness-client/arc-mcp.ts`): Kimi Code, OpenCode and Pi
+   * have none on a paired computer, nor Pi on its own login, so they are not told of tools they lack.
+   */
+  hasArcMcp: (params: { sessionKey: string; harness: HarnessId; onComputer: boolean }) => boolean;
 };
 
 const DEFAULT_DEPS: HarnessHandOverDeps = {
@@ -72,7 +83,14 @@ const DEFAULT_DEPS: HarnessHandOverDeps = {
   },
   sessionPart: harnessSessionBrief,
   hostRules: (prompt) => prependHostRules(prompt, getOperatorExtensions().packages),
+  hasArcMcp: ({ sessionKey, harness, onComputer }) =>
+    harnessSessionHasArcMcp({ sessionKey, definition: harnessDefinition(harness), onComputer }),
 };
+
+/** Whether the target's session has Arc's MCP. */
+function targetHasArcMcp(target: HarnessAgentTarget, sessionKey: string, deps: HarnessHandOverDeps): boolean {
+  return deps.hasArcMcp({ sessionKey, harness: target.harness, onComputer: target.machine !== null });
+}
 
 /** The whole hand-over, for a session's system prompt. */
 export async function buildHarnessHandOver(
@@ -80,9 +98,10 @@ export async function buildHarnessHandOver(
   deps: HarnessHandOverDeps = DEFAULT_DEPS,
 ): Promise<HarnessHandOver> {
   const target = harnessTargetOrThrow(input.agentId, input.cwdSubfolder);
+  const connected = targetHasArcMcp(target, input.sessionKey, deps);
   const [agentPart, sessionPart] = await Promise.all([
-    buildHarnessAgentBrief(target, input.sessionKey, deps),
-    deps.sessionPart({ sessionKey: input.sessionKey, starterSessionKey: input.starterSessionKey }),
+    buildHarnessAgentBrief(target, input.sessionKey, deps, connected),
+    deps.sessionPart({ sessionKey: input.sessionKey, starterSessionKey: input.starterSessionKey, connected }),
   ]);
   return {
     cwd: target.cwd,
@@ -117,7 +136,13 @@ export async function harnessAgentFirstPromptBrief(
     const { home } = resolved.target;
     const cwd = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry?.acp?.cwd;
     const inHome = cwd && relativeWithin(home, cwd, { realpath: false }) ? cwd : home;
-    return await buildHarnessAgentBrief({ ...resolved.target, cwd: inHome }, params.sessionKey, deps);
+    const target = { ...resolved.target, cwd: inHome };
+    return await buildHarnessAgentBrief(
+      target,
+      params.sessionKey,
+      deps,
+      targetHasArcMcp(target, params.sessionKey, deps),
+    );
   } catch (error) {
     log.warn(`evt=harness_hand_over_failed session=${params.sessionKey} error=${formatErrorMessage(error)}`);
     return undefined;
@@ -139,6 +164,7 @@ async function buildHarnessAgentBrief(
   target: HarnessAgentTarget,
   sessionKey: string,
   deps: HarnessHandOverDeps,
+  connected: boolean,
 ): Promise<string> {
   const harnessName = harnessDefinition(target.harness).displayName;
   const where =
@@ -167,7 +193,11 @@ async function buildHarnessAgentBrief(
       ...home,
       "When you move into a repository, read its own instruction files (such as AGENTS.md or CLAUDE.md) and follow them; Arc never writes those files for you.",
       "What your starter or the person writes to you comes after these instructions, and where the two differ, theirs wins.",
-      "Before each new step, search with `context_search` on the Player One MCP: it finds what this installation knows.",
+      ...(connected
+        ? [
+            "Before each new step, search with `context_search` on the Player One MCP: it finds what this installation knows.",
+          ]
+        : []),
     ].join("\n"),
     instructions,
     ...(role ? [role] : []),

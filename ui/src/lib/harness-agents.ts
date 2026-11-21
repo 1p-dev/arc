@@ -15,6 +15,8 @@ export type AgentHarness = {
   id: string;
   /** A machine's name, or null for this installation. */
   machine: string | null;
+  /** Its home on this installation, absolute, where its sessions start; absent when it runs on a paired computer. */
+  home?: string;
   /** "arc", Arc's own provider, or "own", the harness's own login. */
   account: "arc" | "own";
   /** "folder", its home and extra folders, or "computer", the sandbox off. */
@@ -39,6 +41,7 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
   return {
     id: row.id,
     machine: typeof row.machine === "string" ? row.machine : null,
+    ...(typeof row.home === "string" && row.home ? { home: row.home } : {}),
     account: row.account,
     reach: row.reach,
     readOnly: row.readOnly === true,

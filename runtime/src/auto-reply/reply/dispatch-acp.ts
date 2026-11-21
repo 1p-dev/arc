@@ -11,6 +11,7 @@ import {
   harnessTurnOutsideRefusal,
   resolveAcpAgentPolicyError,
   resolveAcpDispatchPolicyError,
+  scheduledHarnessTurnRefusal,
 } from "../../agents/harness-permissions/index.js";
 import { readTurnOrigin } from "../../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -272,6 +273,16 @@ export async function tryDispatchAcpReply(params: {
     const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin);
     if (outsideRefusal) {
       throw new Error(outsideRefusal);
+    }
+    // A scheduled job's turn (its run's message, a heartbeat jobs woke) drives it only on a maker who could start it.
+    const scheduledRefusal = await scheduledHarnessTurnRefusal({
+      sessionKey,
+      origin: turnOrigin,
+      inputProvenance: params.ctx.InputProvenance,
+      cfg: params.cfg,
+    });
+    if (scheduledRefusal) {
+      throw new Error(scheduledRefusal);
     }
     if (!params.ctx.MediaUnderstanding?.length) {
       try {

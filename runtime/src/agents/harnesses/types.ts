@@ -1,7 +1,16 @@
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 
-/** What a routed session's harness is pointed at: the endpoint surface's address, the session's key and its models. */
-export type EndpointSettingsInput = { baseUrl: string; token: string; models?: HarnessEndpointModels };
+/**
+ * What a routed session's harness is pointed at: the endpoint surface's address, the session's key and its models,
+ * and, for a harness that reads Arc's MCP from these settings (`mcp.arcMcp` `settings-home`), the loopback address of
+ * Arc's MCP when the session has a credential (the address only; the settings name the file the header is read from).
+ */
+export type EndpointSettingsInput = {
+  baseUrl: string;
+  token: string;
+  models?: HarnessEndpointModels;
+  arcMcpUrl?: string;
+};
 
 /**
  * What a harness does with its definition (`canon/harnesses/`): the part that is code, one file per harness here, read

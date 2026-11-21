@@ -897,7 +897,7 @@ export const PlayerOneSchema = z
           .optional(),
         apiKeys: z
           .object({
-            // Read by nothing; accepted because old configs carry it (`types.gateway.ts`).
+            // Read by nothing; accepted so older configs still load (`types.gateway.ts`).
             seatKeys: z.boolean().optional(),
           })
           .strict()

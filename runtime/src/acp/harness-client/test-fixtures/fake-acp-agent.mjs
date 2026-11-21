@@ -12,6 +12,8 @@ const logPath = process.argv[process.argv.indexOf("--log") + 1];
 const noClose = process.argv.includes("--no-close");
 // As Claude Code and Codex do: a session is kept (and so can be resumed, by any process) only once it has had a prompt.
 const strictResume = process.argv.includes("--strict-resume");
+// As a schema check can: `session/new` refused with an error that quotes the servers it was sent.
+const echoNewError = process.argv.includes("--echo-new-error");
 const promptedPath = `${logPath}.prompted`;
 function wasPrompted(sessionId) {
   return fs.existsSync(promptedPath) && fs.readFileSync(promptedPath, "utf8").split("\n").includes(sessionId);
@@ -185,6 +187,13 @@ function handle(message) {
       });
       return;
     case "session/new": {
+      if (echoNewError) {
+        send({
+          id,
+          error: { code: -32602, message: `Invalid params: mcpServers ${JSON.stringify(params.mcpServers)}` },
+        });
+        return;
+      }
       const sessionId = `s-${process.pid}-${nextSession++}`;
       openSession(sessionId, params);
       send({

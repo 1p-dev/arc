@@ -27,11 +27,12 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type { AcpRuntimeComputer, AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
 import { ArcMcpOverAcp, arcMcpGoesOverAcp } from "./arc-mcp-over-acp.js";
+import type { ArcMcpForSession } from "./arc-mcp.js";
 import { HarnessComputerSide, type HarnessComputerDeps } from "./computer-session.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
-import { type AcpStdioMcpServer, harnessNeedsOwnProcess } from "./delivery.js";
+import { harnessNeedsOwnProcess } from "./delivery.js";
 import type { relayArcMcpMessage } from "./mcp-over-acp.js";
-import { HARNESS_SESSION_TAG_ENV, harnessSessionTag } from "./session-facts.js";
+import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
 import { type PreparedHarnessOpen, prepareHarnessOpen } from "./session-open-plan.js";
 import { type HarnessSessionState, sessionStateAfterUpdate, sessionStateFromAnswer } from "./session-state.js";
 import type { AcpChannelKeyFiles, AcpLaunch, AcpTransport } from "./transport.js";
@@ -65,10 +66,14 @@ export type LiveSessionDeps = {
   /** The session left the connection (closed, or moved to another). */
   release(connection: HarnessConnection, poolKey: string | undefined): void;
   /**
-   * Arc's own MCP through the stdio bridge, when the session has a credential (`mcp-credential-socket.ts`): for a
-   * harness on this instance that cannot take it inside its ACP connection (Codex).
+   * Arc's own MCP for the session as its harness's route says (`arc-mcp.ts`): the servers its `session/new` lists and
+   * the variables its own process gets.
    */
-  arcMcpServers(plan: HarnessSessionPlan): Promise<AcpStdioMcpServer[]>;
+  arcMcp(params: {
+    plan: HarnessSessionPlan;
+    onArcSettingsHome: boolean;
+    overAcp: ArcMcpOverAcp | undefined;
+  }): Promise<ArcMcpForSession>;
   /** How Arc's MCP answers inside the connection (`arc-mcp-over-acp.ts`); the gateway's own route when absent. */
   relayMcp?: typeof relayArcMcpMessage;
   prepareOwnLogin(definition: HarnessDefinition): Promise<void>;
@@ -446,21 +451,23 @@ export class HarnessLiveSession {
       if (!prepared.poolKey) {
         await connection.stop().catch(() => {});
       }
+      // The adapter's answer may quote what it was sent, the session's credential in a header among it.
+      const scrub = (text: string) => withoutHarnessSessionSecrets(this.plan.sessionKey, text);
       if (params.resume && params.freshOnFailure) {
         // Prefer the recorded id, fresh on failure: the new session carries the hand-over in its own `session/new`.
         log.warn(
-          `evt=harness-session-resume-failed session=${this.plan.sessionKey} harness=${definition.id} fallback=fresh-session error=${JSON.stringify(String(error instanceof Error ? error.message : error).slice(0, 300))}`,
+          `evt=harness-session-resume-failed session=${this.plan.sessionKey} harness=${definition.id} fallback=fresh-session error=${JSON.stringify(scrub(String(error instanceof Error ? error.message : error)).slice(0, 300))}`,
         );
         this.sessionId = "";
         this.prompted = false;
         await this.openOnConnection({ resume: false, freshOnFailure: false });
         return;
       }
-      throw new AcpRuntimeError(
-        "ACP_SESSION_INIT_FAILED",
-        describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }),
-        { cause: error },
-      );
+      const failure = scrub(describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }));
+      // The raw answer is not kept as the cause, since whatever logs the cause would log what it quoted.
+      throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", failure, {
+        cause: new Error(scrub(error instanceof Error ? error.message : String(error))),
+      });
     }
     this.state = sessionStateFromAnswer(answer);
     this.lostReason = undefined;

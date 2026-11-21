@@ -5,10 +5,14 @@
  * report to it, or, for a harness in an arc, where to read the arc's basics.
  *
  * A session is connected when its backend connects that harness to Player
- * One's MCP (`AcpRuntime.connectsPlayerOneMcp`, which the acpx plugin answers
- * per harness), with a starter or without: a chat the operator opens with a
- * harness agent has none, and its credential acts as the agent all the same
- * (harness agents plan, part 5). The manager calls
+ * One's MCP (`AcpRuntime.connectsPlayerOneMcp`, which Arc's ACP client answers
+ * by the harness definition's route, `mcp.arcMcp`), with a starter or
+ * without: a chat the operator opens with a harness agent has none, and its
+ * credential acts as the agent all the same (harness agents plan, part 5).
+ * Holding a credential is not yet having the MCP: a harness whose route does
+ * not reach where the session runs (Kimi Code, OpenCode or Pi on a paired
+ * computer, Pi on its own login) has none there, and the backend says so
+ * (`AcpRuntime.sessionHasPlayerOneMcp`), so its first prompt says so too. The manager calls
  * `connectHarnessSessionMcp` before every start or resume of the session's
  * runtime and before every turn, and `disconnectHarnessSessionMcp` whenever
  * it lets the runtime go. So a credential lives exactly as long as the
@@ -39,7 +43,7 @@ const log = createSubsystemLogger("mcp");
  * are in the acp-router and harness setup skills.
  */
 export const MANAGER_RESPOND_BRIEF =
-  "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter. Before each new step, search with `context_search` on the same MCP.";
+  "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter. Write your start and your end in your journal with `journal` on the same MCP, and before each new step, search with `context_search` there.";
 
 /**
  * What a connected harness session nobody started is told in place of
@@ -49,6 +53,16 @@ export const MANAGER_RESPOND_BRIEF =
  */
 export const NO_MANAGER_MCP_BRIEF =
   "Nobody started this chat, so you have no manager to report to: answer in your reply. Before each new step, search with `context_search` on the Player One MCP, and message another agent with `teammate` there.";
+
+/**
+ * What a harness session without Player One's MCP is told in place of the
+ * lines about its tools: Kimi Code, OpenCode and Pi on a paired computer,
+ * where only a harness that takes the MCP inside its ACP connection has it
+ * (decision 11), Pi on its own login, and any session on a gateway serving
+ * TLS. Its reply is the one way it reports.
+ */
+export const NO_PLAYER_ONE_MCP_BRIEF =
+  "This session has no Player One MCP, so Arc's own tools are not yours here: put what you report in your reply, which reaches whoever you work for when your turn ends.";
 
 /**
  * The loopback address a harness on this machine reaches the MCP at, or
@@ -197,7 +211,8 @@ export function withKeyFileNotice(text: string, notice: string | undefined): str
  * the interim route until the ACP client puts it in the system prompt), then
  * by who its manager is when it has one, by the keys it reads as files when it
  * was started with any and, when it is connected, by the line that tells it
- * how to report.
+ * how to report, or, when it is not, by the one that says it reports in its
+ * reply (`NO_PLAYER_ONE_MCP_BRIEF`).
  *
  * A harness in an arc (`arcSkillPath`, given when its tree is an arc's and it
  * is connected, since `arc-harness` speaks of the tools the connection
@@ -225,9 +240,13 @@ export function withHarnessFirstPromptBrief(
         arcHarnessBrief(params.arcSkillPath),
       ]
     : params.managerName
-      ? [harnessManagerBrief(params.managerName), keys, params.connected ? MANAGER_RESPOND_BRIEF : undefined]
+      ? [
+          harnessManagerBrief(params.managerName),
+          keys,
+          params.connected ? MANAGER_RESPOND_BRIEF : NO_PLAYER_ONE_MCP_BRIEF,
+        ]
       : // No manager: a chat opened with the agent directly. A turn is still its whole run.
-        [HARNESS_TURN_ENDS_BRIEF, keys, params.connected ? NO_MANAGER_MCP_BRIEF : undefined];
+        [HARNESS_TURN_ENDS_BRIEF, keys, params.connected ? NO_MANAGER_MCP_BRIEF : NO_PLAYER_ONE_MCP_BRIEF];
   const lines = [handOver, ...lead].filter((line): line is string => Boolean(line));
   return lines.length > 0 ? `${lines.join("\n")}\n\n${task}` : task;
 }

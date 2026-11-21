@@ -29,8 +29,6 @@ describe("a harness turn resumed after a gateway restart", () => {
       parentSessionKey: MANAGER,
       childSessionKey: HARNESS,
       agentId: "lc-harness-55b",
-      emitStartNotice: false,
-      streamProgress: false,
       afterGatewayRestart: true,
       deps: { deliverSystemSessionInput: deliver },
     });

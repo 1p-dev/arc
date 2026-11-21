@@ -3,8 +3,13 @@ import { deriveSessionChatType } from "../sessions/session-key-utils.js";
 import { INTERNAL_MESSAGE_CHANNEL, isChatUiClient, isDeliverableMessageChannel } from "../utils/message-channel.js";
 import type { CronJob } from "./types.js";
 
-/** The session that created a job: the one it names, else the chat its callback goes to. */
-function creatingSessionOf(job: CronJob): string | undefined {
+/**
+ * The session that created a job, as the job records it: the one it names,
+ * else the chat its callback goes to. The origin its runs act as is read from
+ * it (`cronJobOrigin`), and so is the maker a harness rule asks about
+ * (`agents/harness-permissions/scheduled.ts`).
+ */
+export function cronJobCreatingSession(job: Pick<CronJob, "sessionKey" | "sessionTarget">): string | undefined {
   const named = job.sessionKey?.trim();
   if (named) {
     return named;
@@ -111,7 +116,7 @@ export function cronJobOrigin(
     isChannelOwner?: CronCreatorOptions["isChannelOwner"];
   },
 ): { decided: true; origin?: MessageOrigin } | { decided: false } {
-  const session = creatingSessionOf(job);
+  const session = cronJobCreatingSession(job);
   const creator = creatorAnswer(job.createdBy, { isChannelOwner: options.isChannelOwner, creatingSession: session });
   if (!creator.decided) {
     return { decided: false };

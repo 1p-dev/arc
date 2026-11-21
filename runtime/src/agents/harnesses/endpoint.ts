@@ -89,6 +89,8 @@ export type HarnessEndpointSpawn = {
 export function harnessEndpointSpawn(
   agent: string | undefined,
   access: HarnessSessionEndpointAccess | undefined,
+  /** The loopback address of Arc's MCP, for a harness whose settings carry it (`EndpointSettingsInput.arcMcpUrl`). */
+  arcMcpUrl?: string,
 ): HarnessEndpointSpawn | undefined {
   const routed = routedHarness(agent);
   const baseUrl = routed && access ? access.endpoints[routed.endpoint.surface] : undefined;
@@ -100,6 +102,7 @@ export function harnessEndpointSpawn(
     baseUrl,
     token: access.token, // secret-scan-ok: hands the session's key on, no literal
     ...(access.models ? { models: access.models } : {}),
+    ...(arcMcpUrl ? { arcMcpUrl } : {}),
   };
   return {
     environment: environment(input),

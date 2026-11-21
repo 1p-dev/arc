@@ -40,6 +40,13 @@ export type GatewayAgentRow = {
 export type GatewayAgentHarness = {
   id: string;
   machine: string | null;
+  /**
+   * Its home on this installation, absolute: where its sessions start, and
+   * where a folder a start names must be (`agents/agent-harness/start-target.ts`).
+   * Absent when `machine` names a computer paired through Sidekick: its
+   * sessions there start in a folder of its own on that computer.
+   */
+  home?: string;
   account: "arc" | "own";
   reach: "folder" | "computer";
   readOnly: boolean;

@@ -96,8 +96,28 @@ export type HarnessReach = {
  *   (Claude Code's `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` name rule, `docs/technical/subsystems/machines.md`).
  * - `approves-tools-by-name`: an MCP tool runs only when approved by name in its config
  *   (`mcp_servers.<server>.tools.<tool>.approval_mode = "approve"`), Codex's rule under an approval policy of never.
+ * - `ignores-session-mcp-servers`: its adapter accepts `session/new`'s `mcpServers` and never hands them on; the
+ *   harness reads MCP servers only from its own config (pi-acp 0.0.35 with Pi's `mcp.json`).
  */
 export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name" | "ignores-session-mcp-servers";
+
+/**
+ * How Arc's own MCP reaches a session of the harness (decision 12), with the session's `eh_` credential
+ * (`mcp-server/harness-session/credential.ts`), which never goes on a command line or into a log. Read by Arc's ACP
+ * client in one place (`acp/harness-client/arc-mcp.ts`).
+ * - `over-acp`: inside the ACP connection itself (`{ type: "acp" }`), so the credential never leaves the gateway.
+ * - `stdio-bridge`: a stdio server the harness starts, which reads the credential from a socket only the gateway's user
+ *   can enter (`mcp-credential-socket.ts`), for a harness that takes no MCP over ACP and keeps its MCP list where any
+ *   process can read it.
+ * - `http`: an HTTP server in `session/new`'s `mcpServers` at the gateway's loopback `/mcp`, the credential in its
+ *   `Authorization` header, held only by the session's own adapter process.
+ * - `settings-home`: an entry in the MCP config of the settings home Arc gives a session that goes through its endpoint
+ *   (Pi's `mcp.json`), whose header the harness reads from an owner-only file of the session's
+ *   (`mcp-credential-file.ts`). A session on the harness's own login, whose home is the person's, gets none.
+ * - `none`: it gets none.
+ * On a paired computer only `over-acp` reaches it: no key that opens Arc's tools goes to a computer (decision 11).
+ */
+export type HarnessArcMcpRoute = "over-acp" | "stdio-bridge" | "http" | "settings-home" | "none";
 
 /**
  * How a harness's ACP adapter holds sessions (lane F, 21 Nov 2026).
@@ -209,8 +229,8 @@ export type HarnessDefinition = {
   extraFolders?: HarnessSettingDelivery;
   reach: HarnessReach;
   mcp: {
-    /** Whether Arc's own MCP is connected to its sessions today. */
-    arcMcp: boolean;
+    /** How Arc's own MCP reaches its sessions. */
+    arcMcp: HarnessArcMcpRoute;
     /** The transports it takes in `session/new`'s `mcpServers` beside stdio, which ACP requires of every agent. */
     transports: readonly ("http" | "sse")[];
     /** Whether it takes an MCP server carried inside the ACP connection (`{ type: "acp" }`, decision 11). */

@@ -681,8 +681,6 @@ describe("agentCommand ACP runtime routing", () => {
         parentSessionKey: "agent:pip:main",
         childSessionKey: "agent:codex:acp:test",
         agentId: "codex",
-        emitStartNotice: false,
-        streamProgress: false,
       });
       try {
         await turn();
@@ -840,6 +838,52 @@ describe("agentCommand ACP runtime routing", () => {
           ).rejects.toThrow("came from somebody outside");
         }
         expect(runTurn).not.toHaveBeenCalled();
+      });
+    });
+
+    it("gives a scheduled job's run a turn only for a job whose maker could start the harness (review L10)", async () => {
+      await withAcpSessionEnvInfo(async ({ home, storePath }) => {
+        const runTurn = vi.fn(async (input: unknown) => await createRunTurnFromTextDeltas(["ok"])(input));
+        mockAcpManager({ runTurn });
+        const cronStore = path.join(home, "cron", "jobs.json");
+        fs.mkdirSync(path.dirname(cronStore), { recursive: true });
+        const scheduledJob = (id: string, extra: Record<string, unknown>) => ({
+          id,
+          name: id,
+          enabled: true,
+          createdAtMs: 1,
+          updatedAtMs: 1,
+          schedule: { kind: "every", everyMs: 3_600_000 },
+          sessionTarget: "isolated",
+          wakeMode: "now",
+          payload: { kind: "agentTurn", message: "Ask the harness to run the tests" },
+          state: {},
+          ...extra,
+        });
+        fs.writeFileSync(
+          cronStore,
+          JSON.stringify({ version: 1, jobs: [scheduledJob("operators-job", { writtenBy: "operator" })] }),
+        );
+        loadConfigSpy.mockReturnValue({ ...createAcpEnabledConfig(home, storePath), cron: { store: cronStore } });
+        const fromRunOf = (jobId: string) =>
+          agentCommand(
+            {
+              message: "Run the tests",
+              sessionKey: "agent:codex:acp:test",
+              deliver: false,
+              inputProvenance: {
+                kind: "inter_session",
+                sourceSessionKey: `agent:main:cron:${jobId}:run:r1`,
+                origin: "operator",
+              },
+            },
+            runtime,
+          );
+
+        await expect(fromRunOf("gone-job")).rejects.toThrow("could not be found to say who made it");
+        expect(runTurn).not.toHaveBeenCalled();
+        await fromRunOf("operators-job");
+        expect(runTurn).toHaveBeenCalledTimes(1);
       });
     });
 

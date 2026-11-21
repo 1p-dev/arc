@@ -283,6 +283,22 @@ describe("a harness session's credential on /mcp", () => {
     }
   });
 
+  // Kimi Code and OpenCode send it as an HTTP server's header, Pi from its own MCP config: the same `Bearer` header,
+  // the same door, refused the moment the session ends.
+  it.each(["kimi", "opencode", "pi"])(
+    "takes a %s session's credential in the header Arc gives it, and refuses it once the session ended",
+    async (agent) => {
+      const sessionKey = `agent:${agent}:acp:route`;
+      ensureHarnessSessionCredential({ sessionKey, starterSessionKey: STARTER, agent, url: origin });
+      const token = readHarnessSessionMcpAccess(sessionKey)?.token ?? ""; // secret-scan-ok: a test credential
+      const client = await connect(token);
+      expect((await client.listTools()).tools.map((tool) => tool.name)).toContain("manager_respond");
+      await client.close();
+      revokeHarnessSessionCredential(sessionKey);
+      expect(await initialize(token)).toBe(401);
+    },
+  );
+
   it("counts a session token nobody minted as a failed authentication, and never holds a live one back", async () => {
     const live = sessionToken(); // secret-scan-ok: a test credential
     for (let attempt = 0; attempt < MCP_BUDGET.failedAuthPerAddress; attempt += 1) {

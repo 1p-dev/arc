@@ -186,8 +186,10 @@ export type DiscordThreadBindingsConfig = {
    */
   spawnSubagentSessions?: boolean;
   /**
-   * Allow `/acp spawn` to auto-create + bind Discord threads for ACP
-   * sessions. Default: false (opt-in).
+   * Accepted so older configs still load; nothing reads it since `/acp spawn`
+   * and `sessions_spawn`'s ACP threads were removed (lane G of the harness
+   * agents round, 21 November 2026). The schema is strict, so refusing it
+   * would fail an old config's validation.
    */
   spawnAcpSessions?: boolean;
 };

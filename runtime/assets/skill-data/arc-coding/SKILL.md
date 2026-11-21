@@ -64,7 +64,7 @@ What is wanted comes from whoever asked. For code you add a brief of your own, i
 
 **A harness** is a harness agent started with `teammate` start in its area's worktree, which you make inside its home first:
 
-1. **Its home:** `oc_agents_list({ agentId: "<the harness agent>", detail: true })`; `detail.workspace` is the home's absolute path.
+1. **Its home:** `oc_agents_list({ agentId: "<the harness agent>" })`; its `harness.home` is the home's absolute path. The roster lists your project's agents only: for a harness agent it does not list, see below.
 2. **The worktree,** one per area, in a folder of the home named for the area: `git -C <the repository> worktree add <home>/<area folder> -b <its branch> <what it starts from>`.
 3. **The start,** with the folder relative to the home and your directive as `message`:
 
@@ -73,7 +73,9 @@ teammate({ action: "start", agentId: "claude", folder: "<area folder>", label: "
            title: "<a few words>", message: "<the directive>" })
 ```
 
-*Why: every session of a harness agent starts in its home, where its own instructions are, and `folder` takes only a folder inside it; a start naming `harness` or `cwd` is refused.* One harness agent serves several areas at once, each start a new chat of it in its own folder. A harness agent the operator set to a paired computer starts in its own folder on that computer and takes no `folder`: its brief names the repository and the branch, and it makes its worktree there itself.
+*Why: every session of a harness agent starts in its home, where its own instructions are, and `folder` takes only a folder inside it; a start naming `harness` or `cwd` is refused.* One harness agent serves several areas at once, each start a new chat of it in its own folder. A harness agent the operator set to a paired computer shows no `home` (its `harness.machine` names the computer), starts in its own folder on that computer and takes no `folder`: its brief names the repository and the branch, and it makes its worktree there itself.
+
+**A harness agent your roster does not list** (one outside your project) starts by its id all the same, and the start's answer says where: `home`, and `folder`, the absolute folder its session started in. So start it in its home with a first `message` asking it to wait for its directive, make the worktree in that `home` as in step 2, then send the directive with `teammate` send, naming the worktree's absolute path as the folder it works in. *Why: nothing you hold shows another project's agent's home before it starts, and a session's folder is fixed at its start.*
 
 It is your worker, in your division, in a chat under yours that the operator can open. Name a `model` only as for any start, from the model plan; its effort is its route's.
 
@@ -149,7 +151,7 @@ Starting a coder
 - [ ] Each memory space in the brief searched by you, and the thing it should hold found
 - [ ] The brief says where the rules are, which memory spaces to check and by what, what must pass, which lock to take and when, whether it pushes, and what comes to you first
 - [ ] A coding worker: started as any worker, as the coding agent, with `coders.md` and the repository's directive pinned beside its task and brief
-- [ ] A harness: one harness agent for the whole area, its worktree made in a folder of its home (`detail.workspace` from `oc_agents_list`), started with `teammate` with `agentId`, that folder as `folder`, a label, and simple instructions linking its task and brief, `coders.md` and the repository's directive (its first prompt sends it to `arc-harness`)
+- [ ] A harness: one harness agent for the whole area, its worktree made in a folder of its home (`harness.home` from `oc_agents_list`, or the start's answer for one outside your project), started with `teammate` with `agentId`, that folder as `folder`, a label, and simple instructions linking its task and brief, `coders.md` and the repository's directive (its first prompt sends it to `arc-harness`)
 - [ ] A deadline timer set
 
 A coder's result arrives

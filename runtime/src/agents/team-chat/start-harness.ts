@@ -96,8 +96,15 @@ function readText(value: unknown): string {
 
 const no = (answer: Answer) => ({ ok: false as const, answer });
 
-/** The harness agent a start names, and the folder inside its home it starts in. */
-type HarnessStartSubject = { agentId: string; harness: string; folder: string; start: string };
+/** The harness agent a start names, its home, and the folder it starts in (`start`, absolute; `folder`, as given). */
+type HarnessStartSubject = {
+  agentId: string;
+  harness: string;
+  folder: string;
+  home: string;
+  start: string;
+  machine: string | null;
+};
 
 function readSubject(
   args: Record<string, unknown>,
@@ -111,10 +118,19 @@ function readSubject(
   if (target.kind === "refused") {
     return no(refuse(target.error));
   }
-  return {
-    ok: true,
-    subject: { agentId: target.target.agentId, harness: target.target.harness, folder, start: target.target.cwd },
-  };
+  const { agentId: id, harness, home, cwd, machine } = target.target;
+  return { ok: true, subject: { agentId: id, harness, folder, home, start: cwd, machine: machine?.name ?? null } };
+}
+
+/**
+ * Where the session started, for the answer: its home and the folder, both
+ * absolute, so a manager whose own roster does not list the agent can make a
+ * worktree there and name it in a message. On a paired computer they are that
+ * computer's, which this installation does not know, so only the computer is
+ * named.
+ */
+function startedWhere(subject: HarnessStartSubject): Record<string, string> {
+  return subject.machine === null ? { home: subject.home, folder: subject.start } : { machine: subject.machine };
 }
 
 /** `teammate` start naming a harness agent; the tool has already required `message` and `title`. */
@@ -202,7 +218,6 @@ export async function startHarnessTeammate(
         task: readText(args.message),
         agentId: subject.agentId,
         ...(subject.folder ? { cwd: subject.folder } : {}),
-        inTree: true,
         ...(label ? { label } : {}),
         ...(readText(args.title) ? { title: readText(args.title) } : {}),
         ...(readText(args.description) ? { description: readText(args.description) } : {}),
@@ -236,6 +251,7 @@ export async function startHarnessTeammate(
       sessionKey: spawned.childSessionKey,
       agentId: subject.agentId,
       harness,
+      ...startedWhere(subject),
       ...(label ? { label } : {}),
       ...(placed.team ? { arcDivision: placed.team } : {}),
       ...(placed.role ? { role: placed.role } : {}),

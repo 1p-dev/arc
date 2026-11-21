@@ -25,6 +25,7 @@ import {
   harnessTurnOutsideRefusal,
   resolveAcpAgentPolicyError,
   resolveAcpDispatchPolicyError,
+  scheduledHarnessTurnRefusal,
 } from "../agents/harness-permissions/index.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
@@ -1670,6 +1671,17 @@ async function agentCommandInternalAdmitted(
         const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin);
         if (outsideRefusal) {
           throw new Error(outsideRefusal);
+        }
+        // A scheduled job's turn (a timer's callback, its run's message) drives it only on a maker who could start it.
+        const scheduledRefusal = await scheduledHarnessTurnRefusal({
+          sessionKey,
+          origin: turnOrigin,
+          inputProvenance: opts.inputProvenance,
+          systemEntries,
+          cfg,
+        });
+        if (scheduledRefusal) {
+          throw new Error(scheduledRefusal);
         }
 
         // A message from the session that started this harness is tagged as

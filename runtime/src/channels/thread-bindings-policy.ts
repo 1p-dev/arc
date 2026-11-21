@@ -11,7 +11,6 @@ type SessionThreadBindingsConfigShape = {
   idleHours?: unknown;
   maxAgeHours?: unknown;
   spawnSubagentSessions?: unknown;
-  spawnAcpSessions?: unknown;
 };
 
 type ChannelThreadBindingsContainerShape = {
@@ -19,7 +18,13 @@ type ChannelThreadBindingsContainerShape = {
   accounts?: Record<string, { threadBindings?: SessionThreadBindingsConfigShape } | undefined>;
 };
 
-export type ThreadBindingSpawnKind = "subagent" | "acp";
+/**
+ * What a spawn binds a thread for: a subagent. The ACP kind, and its
+ * `spawnAcpSessions` flag, went with `/acp spawn` and `sessions_spawn`'s ACP
+ * threads (lane G of the harness agents round, 21 November 2026); the flag
+ * stays in the channel schemas, read by nothing, so old configs still load.
+ */
+export type ThreadBindingSpawnKind = "subagent";
 
 export type ThreadBindingSpawnPolicy = {
   channel: string;
@@ -141,10 +146,6 @@ function resolveChannelThreadBindings(params: { cfg: PlayerOneConfig; channel: s
   };
 }
 
-function resolveSpawnFlagKey(kind: ThreadBindingSpawnKind): "spawnSubagentSessions" | "spawnAcpSessions" {
-  return kind === "subagent" ? "spawnSubagentSessions" : "spawnAcpSessions";
-}
-
 export function resolveThreadBindingSpawnPolicy(params: {
   cfg: PlayerOneConfig;
   channel: string;
@@ -163,8 +164,8 @@ export function resolveThreadBindingSpawnPolicy(params: {
     normalizeBoolean(root?.enabled) ??
     normalizeBoolean(params.cfg.session?.threadBindings?.enabled) ??
     true;
-  const spawnFlagKey = resolveSpawnFlagKey(params.kind);
-  const spawnEnabledRaw = normalizeBoolean(account?.[spawnFlagKey]) ?? normalizeBoolean(root?.[spawnFlagKey]);
+  const spawnEnabledRaw =
+    normalizeBoolean(account?.spawnSubagentSessions) ?? normalizeBoolean(root?.spawnSubagentSessions);
   const spawnEnabled =
     spawnEnabledRaw ?? (channel !== DISCORD_THREAD_BINDING_CHANNEL && channel !== MATRIX_THREAD_BINDING_CHANNEL);
   return {
@@ -228,16 +229,10 @@ export function formatThreadBindingSpawnDisabledError(params: {
   accountId: string;
   kind: ThreadBindingSpawnKind;
 }): string {
-  if (params.channel === DISCORD_THREAD_BINDING_CHANNEL && params.kind === "acp") {
-    return "Discord thread-bound ACP spawns are disabled for this account (set channels.discord.threadBindings.spawnAcpSessions=true to enable).";
-  }
-  if (params.channel === DISCORD_THREAD_BINDING_CHANNEL && params.kind === "subagent") {
+  if (params.channel === DISCORD_THREAD_BINDING_CHANNEL) {
     return "Discord thread-bound subagent spawns are disabled for this account (set channels.discord.threadBindings.spawnSubagentSessions=true to enable).";
   }
-  if (params.channel === MATRIX_THREAD_BINDING_CHANNEL && params.kind === "acp") {
-    return "Matrix thread-bound ACP spawns are disabled for this account (set channels.matrix.threadBindings.spawnAcpSessions=true to enable).";
-  }
-  if (params.channel === MATRIX_THREAD_BINDING_CHANNEL && params.kind === "subagent") {
+  if (params.channel === MATRIX_THREAD_BINDING_CHANNEL) {
     return "Matrix thread-bound subagent spawns are disabled for this account (set channels.matrix.threadBindings.spawnSubagentSessions=true to enable).";
   }
   return `Thread-bound ${params.kind} spawns are disabled for ${params.channel}.`;

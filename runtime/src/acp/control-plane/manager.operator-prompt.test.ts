@@ -7,11 +7,14 @@ import { HOST_RULES_FRAME } from "../../plugins/operator-extensions/first-prompt
 import type { OperatorExtension } from "../../plugins/operator-extensions/load.js";
 import { FIXTURE_HOST_RULES, writeHostRulesPackage } from "../../plugins/operator-extensions/package.test-fixtures.js";
 import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
-import { HARNESS_TURN_ENDS_BRIEF } from "./harness-mcp.js";
+import { HARNESS_TURN_ENDS_BRIEF, NO_PLAYER_ONE_MCP_BRIEF } from "./harness-mcp.js";
 
-/** A first prompt's brief for a session nobody started: a turn is its whole run (lane D, `withHarnessFirstPromptBrief`). */
+/**
+ * A first prompt's brief for a session nobody started, whose runtime connects no Player One MCP: a turn is its whole
+ * run (lane D, `withHarnessFirstPromptBrief`), and its reply is its report.
+ */
 function firstPromptLead(task: string): string {
-  return `${HARNESS_TURN_ENDS_BRIEF}\n\n${task}`;
+  return `${HARNESS_TURN_ENDS_BRIEF}\n${NO_PLAYER_ONE_MCP_BRIEF}\n\n${task}`;
 }
 
 /**

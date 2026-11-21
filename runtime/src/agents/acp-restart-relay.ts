@@ -42,8 +42,6 @@ export function startHarnessRestartRelay(params: {
     childSessionKey: params.sessionKey,
     // A manager may run several harnesses of one kind: its label tells them apart.
     agentId: params.entry?.label?.trim() || params.agentId,
-    emitStartNotice: false,
-    streamProgress: false,
     afterGatewayRestart: restart.data?.resumedBy === undefined,
   });
 }

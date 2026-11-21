@@ -21,6 +21,7 @@ export { OPENCODE_HARNESS } from "./opencode.js";
 export { PI_HARNESS } from "./pi.js";
 export { HARNESS_IDS, HARNESS_LOGIN_KINDS } from "./types.js";
 export type {
+  HarnessArcMcpRoute,
   HarnessDefinition,
   HarnessEndpointModelNaming,
   HarnessEndpointSurface,
@@ -74,6 +75,29 @@ export function harnessRoster(ids: readonly HarnessId[], form: "names" | "ids" =
  * settings rather than written into them; also the name the remote-seat recipes use.
  */
 export const HARNESS_ENDPOINT_KEY_ENV = "P1_SEAT_KEY";
+
+/**
+ * The variable that holds the path of a session's owner-only file with the `Authorization` header a `settings-home`
+ * harness sends to Arc's MCP (Pi's `mcp.json` reads it with `!cat`), named by the settings, never holding the value.
+ */
+export const HARNESS_ARC_MCP_AUTH_FILE_ENV = "P1_ARC_MCP_AUTH_FILE";
+
+/**
+ * Whether Arc's own MCP reaches a session of the harness where it runs (`HarnessArcMcpRoute`): on a paired computer
+ * only inside its ACP connection, since no key that opens Arc's tools goes to a computer (decision 11); a harness that
+ * takes it from Arc's settings home only when the session runs on that home, through Arc's endpoint; any other route
+ * on this installation.
+ */
+export function harnessArcMcpReaches(
+  definition: HarnessDefinition,
+  where: { onComputer: boolean; onArcSettingsHome: boolean },
+): boolean {
+  const route = definition.mcp.arcMcp;
+  if (where.onComputer) {
+    return route === "over-acp";
+  }
+  return route === "settings-home" ? where.onArcSettingsHome : route !== "none";
+}
 
 /** True for a built-in harness's routing name, exactly as spelled. */
 export function isHarnessId(value: unknown): value is HarnessId {
