@@ -51,11 +51,12 @@ export const CODEX_HARNESS = {
     linuxDefaultMode: "agent-full-access",
     process: "per-session",
     bundledCli: { version: "0.156.1", overrideEnv: "CODEX_PATH" },
-    // For a client that declares no `subagents` capability, as Arc's does, codex-acp sends a subagent's start as a
-    // tool call naming its collaboration tool, the brief in `rawInput.prompt`, and the subagent's own updates on the
-    // parent's session (codex-acp 1.13.1's source; not yet seen live).
+    // A subagent's start is a tool call naming its collaboration tool, the brief in `rawInput.prompt` (live on host.example.com,
+    // 21 Nov 2026). No `subagentSessions`: codex-acp 1.13.1 has a `subagent_spawned` form, but with the capability
+    // declared, Codex 0.156.1's multi-agent tools (v1) never announced the child, and its updates were held for an
+    // announcement that never came, so the subagent's work vanished from the chat (live, 21 Nov). Without it they
+    // reach the parent's session, as steps of the parent.
     subagentTools: { metaField: "codex.collaboration.tool", names: ["spawnAgent"] },
-    subagentSessions: { form: "spawned", seen: "codex-acp 1.13.1 source (CodexSubagentEventRouter)" },
     verifiedWith: "codex-acp 1.13.1, Codex 0.156.1",
   },
   home: ".codex",
@@ -74,5 +75,5 @@ export const CODEX_HARNESS = {
   },
   mcp: { arcMcp: "stdio-bridge", transports: ["http"], overAcp: false, quirks: ["approves-tools-by-name"] },
   skills: { user: "~/.agents/skills", project: ".agents/skills" },
-  unverified: ["reach.folder", "acp.subagentSessions", "acp.subagentTools"],
+  unverified: ["reach.folder"],
 } as const satisfies HarnessDefinition;

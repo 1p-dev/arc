@@ -130,14 +130,23 @@ async function prompt(id, params) {
     return;
   }
   if (text.includes("#subagent")) {
-    // As claude-agent-acp does in the ACP subagents RFD form: the child announced on the parent, its brief and its
-    // own text on the child's session, its end on the parent, then the parent's call naming the child's session.
+    // As claude-agent-acp does in the ACP subagents RFD form: the child announced on the parent; the launch's call
+    // hidden, its brief sent as messages (the parent's outgoing view, the child's incoming one); the child's own text
+    // on its session; its end on the parent; its report back to the parent as a message.
     const parent = params.sessionId;
     update(parent, {
       sessionUpdate: "subagent_update",
       sessionId: "task-1",
       title: "Review",
       state: { state: "running" },
+    });
+    update(parent, {
+      sessionUpdate: "session_message",
+      messageId: "toolu_1",
+      senderSessionId: parent,
+      recipientSessionId: "task-1",
+      recipientMessageId: "toolu_1",
+      content: [{ type: "text", text: "Read it." }],
     });
     update("task-1", {
       sessionUpdate: "session_message",
@@ -153,16 +162,12 @@ async function prompt(id, params) {
       state: { state: "idle", stopReason: "end_turn" },
     });
     update(parent, {
-      sessionUpdate: "tool_call_update",
-      toolCallId: "toolu_1",
-      status: "completed",
-      title: "Review",
-      kind: "think",
-      _meta: { claudeCode: { toolName: "Agent" } },
-      content: [
-        { type: "content", content: { type: "text", text: "Report." } },
-        { type: "session", sessionId: "task-1" },
-      ],
+      sessionUpdate: "session_message",
+      messageId: "toolu_2",
+      senderSessionId: "task-1",
+      recipientSessionId: parent,
+      senderMessageId: "toolu_2",
+      content: [{ type: "text", text: "Report." }],
     });
     update(parent, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all done" } });
     send({ id, result: { stopReason: "end_turn" } });

@@ -21,7 +21,7 @@ function world() {
       ({ cfg: {}, storePath: "/store", sessionKey: PARENT, entry: { sessionId: "p1", updatedAt: 1 } }) as never,
     gateway: vi.fn(async (request: { method: string; params?: Record<string, unknown> }) => {
       calls.push({ method: request.method, params: request.params ?? {} });
-      const key = String(request.params?.key ?? "");
+      const key = typeof request.params?.key === "string" ? request.params.key : "";
       if (request.method === "sessions.patch" && !store.has(key)) {
         store.set(key, { sessionId: `s-${store.size}`, updatedAt: now, ...(request.params as object) } as SessionEntry);
       }
@@ -49,7 +49,13 @@ describe("a harness subagent's session", () => {
   it("is made as a helper of the harness chat: spawned by it, in its children, marked and running", async () => {
     const { store, calls, deps, settle } = world();
     const sink = recordHarnessSubagentSession(
-      { parentSessionKey: PARENT, harness: "claude", childSessionId: "task-1", title: "Review the parser" },
+      {
+        parentSessionKey: PARENT,
+        harness: "claude",
+        childSessionId: "task-1",
+        title: "Review the parser",
+        description: "general-purpose",
+      },
       deps,
     );
     expect(sink).toBeDefined();
@@ -59,11 +65,16 @@ describe("a harness subagent's session", () => {
     expect(key).toMatch(/^agent:claude:subagent:harness-[0-9a-f]{24}$/);
     // Written by the runtime itself: `sessions.patch` refuses a harness agent's non-ACP key to every caller.
     expect(calls.find((call) => call.method === "sessions.patch" && call.params.key === key)).toBeUndefined();
-    expect(store.get(key)).toMatchObject({
+    // Exactly the fields a helper made through sessions.patch carries (its spawner, place and description), and the
+    // subagent's own mark and status: nothing else is written on this path.
+    expect(store.get(key)).toEqual({
       sessionId: expect.any(String),
+      updatedAt: expect.any(Number),
       spawnedBy: PARENT,
       reportsTo: PARENT,
       rootSessionKey: PARENT,
+      spawnDepth: 1,
+      description: "general-purpose",
       harnessSubagent: { harness: "claude", parentSessionKey: PARENT },
       status: "running",
       startedAt: expect.any(Number),
