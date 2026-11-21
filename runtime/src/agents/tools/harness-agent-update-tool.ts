@@ -34,7 +34,11 @@ export function createHarnessAgentUpdateTool(ctx: { sessionKey?: string; runId?:
           type: "object",
           description: "The settings to change; any left out keep their value.",
           properties: {
-            name: { type: "string", enum: [...CREATABLE_HARNESSES], description: "Only its own harness: to use another harness, make a new agent." },
+            name: {
+              type: "string",
+              enum: [...CREATABLE_HARNESSES],
+              description: "Only its own harness: to use another harness, make a new agent.",
+            },
             account: { type: "string", enum: ["arc", "own"] },
             reach: { type: "string", enum: ["folder", "computer"] },
             readOnly: { type: "boolean" },
