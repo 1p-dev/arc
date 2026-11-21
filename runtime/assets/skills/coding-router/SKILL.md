@@ -1,6 +1,6 @@
 ---
 name: coding-router
-description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness (Claude Code or Codex through acp-router) for the operator to choose, or, when they are away, chosen for them without a question, with its heavy work on a remote machine with memory (a paired computer or a server, through machines). Anything bigger than a small script gets a git repository before a coder starts, named in its brief, and follow-on work goes to a warm coding session on the same repository before a new one. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
+description: "Decides how a coding request gets done: write code, build an app or script, implement a feature, refactor, debug, fix a failing test or build. Bounded or mechanical work goes to the coder agent inline with the claudeish, codexish or geminish method; advanced or multi-file work is offered to a harness agent (Claude Code, Codex and the others, started with teammate through acp-router) for the operator to choose, or, when they are away, chosen for them without a question, with its heavy work on a remote machine with memory (a paired computer, through machines). Anything bigger than a small script gets a git repository before a coder starts, named in its brief, and follow-on work goes to a warm coding session on the same repository before a new one. Also says how to show the web or HTML output a build made (file tab, hosting, dev server) and which setup skill installs a missing harness. Read before any coding request."
 metadata:
   player-one:
     emoji: "🧰"
@@ -37,11 +37,11 @@ The platform's value is that everything lives in one place — your context, mem
 - **Action:** **notify the user, then let them pick.** Ask with a card from the `one-tap` recipe with a short, plain-language message: this is advanced work, a specialised coding harness (Claude Code or Codex) will likely do it better than the in-platform loop, and here are the options. Wait for the choice — do not auto-launch, unless they are away (below).
 
   Offer these options:
-  - **Claude Code** → launch via `acp-router` (`agentId: "claude"`).
-  - **Codex** → launch via `acp-router` (`agentId: "codex"`).
+  - **Claude Code** → start the harness agent `claude` (`acp-router`), or one made on Claude Code that fits the work.
+  - **Codex** → start the harness agent `codex` (`acp-router`), or one made on Codex.
   - **Stay inline** → proceed here with `claudeish` / `codexish` craft and a coding-scoped worker (Step 3). Honour this if the user prefers to keep it in-platform.
 
-  Where a chosen harness runs is a second choice: one of the operator's own computers paired through Sidekick, a server they have added, or this machine. Recommend a remote machine with memory for its heavy work (full suites, builds, browsers, big installs never run in this instance's own container: `machines`, Heavy work), and help them set one up when they have none. Load `machines` before you launch one; it lists the machines, says how to take a seat, and has you ask, the first time, where to run it. A harness on another machine runs through this installation's LLM endpoint with a key made for the seat and the harness (`machines-sidekick` for a paired computer, `machines-ssh` for a server), never its own login or a raw provider key; that needs the operator's switch **Let agents make seat keys** on **Admin > API keys**, and when it is off, ask the operator to turn it on rather than looking for another key.
+  Where a chosen harness runs is a second choice: this machine, or one of the operator's own computers paired through Sidekick, which a harness agent runs on once the operator sets that computer as its machine on the agent's page (a server they added becomes one by running Sidekick). Recommend a remote machine with memory for its heavy work (full suites, builds, browsers, big installs never run in this instance's own container: `machines`, Heavy work), and help them set one up when they have none. Load `machines` before you start one; it lists the machines, says how to take a seat, and has you ask, the first time, where to run it. On a paired computer the harness calls this installation's model endpoint with a key Arc makes for its session, never its own login or a raw provider key (`machines-sidekick`).
 
   Frame it as a recommendation the user can override, not a refusal. Example wording: *"This is a sizeable, multi-part change. A dedicated coding tool like Claude Code or Codex will usually do this better than me working in chat — want me to hand it to one, or shall I take it on here?"*
 
@@ -92,19 +92,17 @@ teammate({
 
 For a persisted job task, use the coordinator's atomic `task_spawn_worker` path instead. It owns task claim, worker creation and lifecycle delivery; do not replace it with a generic teammate chat.
 
-## Step 4 — A harness runs on its OWN provider's models — the platform now picks it for you
+## Step 4 — A harness runs on its harness's own models, which the platform picks
 
-This is the opposite of Step 3. An external harness (Claude Code, Codex, Gemini) does **not** use Arc's model router or `taskType` for its turns — it runs on **its own provider's models only**, via the connected account. You cannot make Claude Code use a GPT or Gemini model. And its built-in default is often wrong for coding (e.g. the Codex adapter's default is a `gpt-*-codex` variant that ChatGPT-subscription accounts *reject*).
+This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCode, Pi) does **not** use Arc's model router or `taskType` for its turns: it runs models of the family its harness can call, through Arc's endpoint or its own login. You cannot make Claude Code use a GPT or Gemini model, and a harness's built-in default is often wrong for coding (the Codex adapter's default is a `gpt-*-codex` variant that ChatGPT-subscription accounts reject).
 
-**On the Arc ACP runtime path (`oc_sessions_spawn runtime:"acp"` — the default in
-`acp-router`), the runtime now resolves and injects the harness model automatically. You do
-NOT pass `--model`.** It picks (see `config-routing` → "Coding-harness model selection"):
+**So do not pass a model when you start one.** The session takes the harness agent's own default model when its settings name one, else what routing picks for it (`config-routing`, "Coding-harness model selection"):
 
-- the **catalogue's recommended coding model** for the harness's provider, for subscription-billed harnesses (Claude Code, Codex), translated to the harness's own ID (a bare Codex model ID plus a separate high-reasoning option, or Claude `opus`);
-- an **operator override** via a `scope=harness:<name>` routing rule always wins;
-- if the harness rejects the id, it falls back to the harness's own default (best-effort).
+- an **operator rule** on `scope=harness:<name>` first;
+- else the **catalogue's recommended coding model** for the harness's provider, for subscription-billed harnesses (Claude Code, Codex), translated to the harness's own id (a bare Codex model id plus a separate high-reasoning option, or Claude `opus`);
+- if the harness rejects the id, it falls back to its own default.
 
-So for the normal ACP path: **just spawn it** — don't hardcode or set a model. To change a running session's model, use the chat's model picker or `/acp model`, which Arc sends to the adapter as an ACP config option. A harness can only use models its **connected account** has. Do not encode Codex reasoning effort in the model ID; current adapters expose it as a separate session option.
+To change a running session's model, use the chat's model picker or `/acp model`, which Arc sends to the adapter as an ACP config option. A harness can only use models its account has. Do not encode Codex reasoning effort in the model id; current adapters take it as a separate session option.
 
 ## Harness setup is one-time — record it ready, don't re-run it
 
@@ -124,9 +122,9 @@ A harness's setup **persists per instance**: the CLI (in the tools directory sho
 | When you... | Read |
 |---|---|
 | Choose where a harness or heavy work runs (a paired computer, a server or this machine), take a seat, see what is running where | `machines` |
-| Install, run or test a harness on the operator's own computer, PC, Mac or Linux server paired through Sidekick | `machines-sidekick` |
-| Add a server, or start a harness on one with the seat's key | `machines-ssh` |
-| Launch an external harness (Claude Code, Codex, Gemini, …) | `acp-router` |
+| Run a harness agent on the operator's own computer, PC, Mac or Linux server paired through Sidekick | `machines-sidekick` |
+| Add a server, or run work on one over ssh | `machines-ssh` |
+| Start a harness agent (Claude Code, Codex, Kimi Code, OpenCode, Pi), or make one | `acp-router` |
 | Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` / `pi-setup` |
 | Connect the operator's own OpenCode Desktop app to Arc (models, MCP), not a harness Arc starts | `opencode-desktop-connect` |
 | Want the Claude Code working method on Arc | `claudeish` |

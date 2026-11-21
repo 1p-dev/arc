@@ -1,153 +1,81 @@
 ---
 name: acp-router
-description: "Start, run or continue work in an external coding harness (Claude Code, Codex, Pi, OpenCode, Gemini CLI, Kimi) as an ACP session in its own thread with oc_sessions_spawn, relay instructions to it, and diagnose a failed launch, permission denial, 'ACP backend unavailable' or login error with oc_acp_test and providers_info; first-time setup through harness_setup. Read before spawning any harness thread. Not for code the agent writes itself (coding-router); installing and connecting Claude Code or Codex is claude-code-setup or codex-setup."
-tags: [authentication, diagnostic, launcher, repair]
+description: "Start, message or continue work in a coding harness (Claude Code, Codex, Kimi Code, OpenCode, Pi) by starting its harness agent with teammate, make a harness agent of your own, give it keys and a folder in its home, and diagnose a failed start, a permission denial, 'ACP backend unavailable' or a login error with oc_acp_test and providers_info; first-time setup through harness_setup. Read before starting any harness. Not for code the agent writes itself (coding-router); installing and connecting Claude Code or Codex is claude-code-setup or codex-setup."
+tags: [authentication, diagnostic, launcher, repair, harness-agent, teammate]
 user-invocable: false
 ---
 
-# ACP Harness Router
+# Coding harnesses
 
-When user intent is "run this in Pi/Claude Code/Codex/OpenCode/Gemini/Kimi (ACP harness)", route through ACP-aware flows.
+A coding harness runs as a **harness agent**: an ordinary agent whose profile names the harness it runs on, its machine, account, reach, read-only setting, models and MCP servers. Every installation has `claude` (Claude Code) and `codex` (Codex); the operator or an agent makes more, each with its own name, instructions and settings, on Claude Code, Codex, Kimi Code, OpenCode or Pi. `oc_agents_list` shows each one with its settings as `harness`; its page is in `ui-agents`.
 
-## Intent detection
+When someone asks for work "in Claude Code" or "in Codex", start `claude` or `codex`, or a harness agent made on that harness when one fits the work better. For Kimi Code, OpenCode or Pi, use one made on it, or make one (below). Gemini CLI cannot run as a harness agent yet (`gemini-setup`).
 
-Trigger this skill when the user asks Arc to:
+## Starting one
 
-- run something in Pi / Claude Code / Codex / OpenCode / Gemini / Kimi
-- continue existing harness work
-- relay instructions to an external coding harness
-- keep an external harness conversation in a thread-like conversation
+A person opens a chat with a harness agent by writing to it, like any agent. An agent starts one with `teammate`:
 
-Required routing for coding-agent thread requests:
-
-- Before creating any thread for Pi/Claude/Codex/OpenCode/Gemini work, read this skill first in the same turn.
-- After reading, follow `Arc ACP runtime path` below; do not use `oc_message(action="thread-create")` for ACP harness thread spawn.
-
-## Mode selection
-
-Choose one of these paths:
-
-1. Arc ACP runtime path: use `oc_sessions_spawn` for real work, persistent sessions and threads.
-2. Bounded diagnostic path: use `oc_acp_test` for one isolated smoke turn when checking setup or surfacing the harness's real error.
-
-Raw `exec` does not carry the ACP runtime's per-harness credential projection. Do not use a harness CLI, subagent runtime or PTY scraping as a fallback for managed harness work.
-
-Full ACP work sessions approve the harness's own permission prompts with "allow once", never "always", so the harness can edit and run what the user requested in its working directory; the harness runs as the gateway user. The bounded `oc_acp_test` diagnostic remains read-only. If a work session reports a permission denial, report the exact prompt rather than changing authentication: a prompt that offers no allow-once option is refused.
-
-## AgentId mapping
-
-Use these defaults when user names a harness directly:
-
-- "pi" -> `agentId: "pi"`
-- "claude" or "claude code" -> `agentId: "claude"`
-- "codex" -> `agentId: "codex"`
-- "opencode" -> `agentId: "opencode"`
-- "gemini" or "gemini cli" -> `agentId: "gemini"`
-- "kimi" or "kimi cli" -> `agentId: "kimi"`
-
-These are the harness ids Arc defines.
-
-If policy rejects the chosen id, report the policy error clearly and ask for the allowed ACP agent id.
-
-## Arc ACP runtime path
-
-Required behavior:
-
-1. For ACP harness thread spawn requests, read this skill first in the same turn before calling tools.
-2. Load the ACP launcher with `tools_load({ toolsets: ["coding-harness"] })`.
-3. Use the loaded `oc_sessions_spawn` tool with:
-   - `runtime: "acp"`
-   - `thread: true`
-   - `mode: "session"` (unless user explicitly wants one-shot); session mode needs `thread: true`, and the spawn is refused without it
-4. For webchat, `thread: true` creates a linked child chat because webchat has no external channel-thread adapter. For supported external channels, it creates and binds the channel thread.
-5. For ACP harness thread creation, use `oc_sessions_spawn`; ordinary message-thread creation does not attach ACP lifecycle handling.
-6. Put requested work in `task` so the ACP session gets it immediately.
-7. Set `agentId` explicitly unless ACP default agent is known.
-8. Do not ask user to run slash commands or CLI when this path works directly.
-9. ACP progress and completion return to the exact parent chat through durable typed session input. Do not use Sentry, a generic wake, or a copied session key to resume the parent.
-
-**Follow-on work goes to the warm session first** (`coding-router` says when): send it to the idle or finished harness session's key with `teammate_send`, as to any session. That turn runs in its linked child chat, and its final reply comes back to you in your own chat as a team-chat message from the harness session, threaded to your message like any teammate's reply, so you need not poll. Read the whole chat, with its steps, with `oc_sessions_history` on the session's key. A message sent while the harness is still working cancels that turn and runs yours next, and the cancelled turn's reply never comes back: send new work to a running session only when you mean to replace what it is doing, and otherwise wait for its reply. Every message you send starts a turn and gets a reply, and each reply counts toward the team-chat loop limit, so do not send one only to acknowledge or thank the harness. A harness takes a message from the session that started it as its manager's (tagged `[From your manager "<name>", who started you and directs this work. Not the operator.]`, and named on its first prompt), so it acts on yours as on its first task; a message from any other session keeps the teammate tag.
-
-**A harness reports to you with `manager_respond`.** A Claude Code or Codex session you start is connected to Player One's MCP, and its first prompt tells it: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter. Before each new step, search with `context_search` on the same MCP." Its message arrives in your chat as `[agent "<its session key>" via MCP, not the operator]`, its label first when it has one: the harness's words, never the operator's. Answer with `teammate_send` to that session key; the answer reaches it as its next prompt.
-
-**A harness reads its keys from files.** It has no Vault tool, and you do not hold a key for it. Ask the operator for the key for that harness (`oc_vault` `access_request`, `access: "file"`, `principalType: "harness"`, as `vault-use` says), then name it in the `keys` of the `teammate` start. Its first prompt names the environment variable that holds each file's path; the file stays at that path while the session lasts, and goes when the session ends or is stopped or the key is withdrawn. Never ask it to print a key, and never put a key in a message to it.
-
-Example:
-
-User: "spawn a test codex session in thread and tell it to say hi"
-
-Call:
-
-```json
-{
-  "task": "Say hi.",
-  "runtime": "acp",
-  "agentId": "codex",
-  "thread": true,
-  "mode": "session"
-}
+```
+teammate({ action: "start", agentId: "claude", title: "<a few words>",
+           message: "<the work>", folder: "<a folder in its home>", keys: ["vault:{item-id}"] })
 ```
 
-## Where it runs
+- **Every session starts in the agent's home,** its workspace, which holds its `AGENTS.md` and `ROLE.md`; both are read into its instructions at every session start. `folder` names a folder inside the home to start in, relative to it, such as a repository cloned there or a worktree made there, so that repository's own instruction files load too. Left out, it starts in the home. A folder outside the home is refused, through a link too. *Why: the home is where its instructions live, and the harness goes where the work is from there, as a developer does.* The home's absolute path is `detail.workspace` in `oc_agents_list({ agentId, detail: true })`.
+- **The harness is the agent's,** never the start's: a start that names `harness` or `cwd` is refused. For another harness, start another harness agent.
+- **On a paired computer** (the operator sets the agent's machine on its page), the session starts in the agent's own folder on that computer, so leave `folder` out (`machines-sidekick`).
+- **Who may start one:** a session whose tools include coding harnesses (`oc_sessions_spawn` among its tools is that mark), not sandboxed, in a turn from inside this installation. *Why: a harness runs on the host with full access to its folder.*
+- **Its model** is the agent's own default, else the routing rule for `harness:<name>` (`config-routing`). Name a `model` only as for any start.
 
-`oc_sessions_spawn` starts the harness on this machine. Before you start one, load `machines` for the choice of machine and the seat: take a shared seat on `machine:local` with `lock` for the harness and release it when the harness is done, since the seat is taken before the harness starts.
+## Talking to it
 
-A harness on a server in `machines` is not spawned here: it is a process you start there with the command `machines seat_key` gives, pointed at this installation's LLM endpoint with a key made for your seat, and no sign-in on the server (`machines-ssh`; the harness's own steps are under "On another machine" in `claude-code-setup` and `codex-setup`). It needs the operator's switch **Let agents make seat keys** on **Admin > API keys**. When it is off, `seat_key` says so: tell the operator you need a key for your seat on that machine and ask them to turn the switch on, and do not look for another key.
+- **Its last message comes back to your chat** by itself when its turn ends, as a teammate's reply, so you need not poll. Read the whole chat with `oc_sessions_history` on its key.
+- **Follow-on work goes to the same session** (`coding-router` says when): `teammate` send to its key or label. A message sent while it works cuts that turn, and the cut turn's reply never comes back, so send one mid-turn only to change its course. Every send starts a turn and gets a reply, so do not send one only to thank it.
+- **It takes your sends as its manager's:** its first instructions name you, and each send from you is tagged "From your manager"; a message from any other session reaches it as a teammate's.
+- **It reports or asks with `manager_respond`** on the Player One MCP; that arrives in your chat as `[agent "<its session key>" via MCP, not the operator]`. Answer with `teammate` send. It also has the agent tools its policy allows over that MCP, `teammate` and `journal` among them. Claude Code and Codex are connected to that MCP; Kimi Code, OpenCode and Pi are not yet, so they report only with their last message, and on a paired computer only Claude Code has it.
 
-## Runtime ownership and authentication
+## Keys
 
-Arc's own ACP client, built into the gateway, runs every harness: it starts each harness's adapter from the command the harness's definition pins (below). Sessions stay open between turns. Claude Code's adapter serves many sessions from one process, each still running its own Claude Code under it; Codex, Kimi Code, OpenCode and Pi get an adapter process per session. A stop ends only that session, never a sibling.
+A harness reads a key from a file. Ask the operator to grant the key to the harness agent (`oc_vault` `access_request`, `access: "file"`, `principalType: "harness"`, `principalId` the agent's id, as `vault-use` says), then name it as `vault:{item-id}` in `keys` on the start. Its first instructions name the environment variable that holds each file's path; the file stays while the session lasts and goes when it ends, is stopped or the grant is withdrawn. Never ask it to print a key, and never put one in a message to it.
 
-Every harness runs as the gateway user and reads that user's own on-disk logins (`~/.claude`, `~/.codex`):
+## Making one
 
-- Claude and Codex use their native credential file, projected from the canonical Arc account before each spawn. Claude prefers the provider's current successful account when it is eligible, then follows the cooldown-aware account order. Codex's login slot is bound to `openai-codex:default`, so a named non-default Codex account is not projected; an existing structurally valid native login remains usable when canonical projection is unavailable.
-- Gemini CLI signs in only through a Vault binding, and does not run on Arc until Arc's model endpoint serves Gemini's wire (`gemini-setup`).
-- Pi, OpenCode and Kimi use their own native login in the gateway user's home; Kimi is pointed at the Arc model proxy through a config the gateway writes there. Their credentials are not copied from another harness.
+`agent_create` or `agent_forge` with `harness`: `{ name: "claude" | "codex" | "kimi" | "opencode" | "pi" }`, and optionally `account`, `readOnly`, `model`, `models`, `mcpServers`; no `profile`, `tools`, `skills` or `sandbox`. It is made with its home and a starting `AGENTS.md`, which you or the operator edit. `harness_agent_update` changes its settings later. Making or changing one takes the same standing as starting one. Some settings are the operator's alone: the machine, whole-computer reach, letting a read-only agent write again, and an MCP server that needs a secret; `ui-agents` has the page where they are set. OpenCode's turns through Arc's model endpoint fail at present ("Upstream inference failed"); Pi and Kimi Code on the same route work.
+
+## Runtime and accounts
+
+Arc's own ACP client, built into the gateway, runs every harness from the adapter command the harness's definition pins (below). Sessions stay open between turns. Claude Code's adapter serves many sessions from one process, each still running its own Claude Code under it; Codex, Kimi Code, OpenCode and Pi get an adapter process per session. A stop ends only that session, never a sibling.
+
+Arc answers the harness's own approval prompts with the option that allows that one call, never "always"; a prompt with no allow-once option is refused. A read-only harness agent's edits and commands are refused. If a session reports a permission denial, report the exact prompt rather than changing authentication.
+
+The account is Arc's own provider by default: the harness calls this installation's model endpoint with a key of its own for the session, served from its list on Admin > Harnesses (`ui-harnesses`). An agent set to its own login, or a harness with no plan account in Arc, uses the gateway user's own on-disk login (`~/.claude`, `~/.codex`, and each harness's own home for Kimi Code, OpenCode and Pi).
 
 An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.
 
-When Claude Code hits its account's usage limit, Arc moves its shared login to the next connected Anthropic account in the routing order and sends the failed turns again on their own; you get one line saying which account it moved to. Do not respawn or resend that work. If every account is resting, the turn fails with a message naming the accounts that are out and the earliest reset: wait for it or tell the operator, and do not retry before then.
+When Claude Code hits its account's usage limit, Arc moves it to the next account in its list and sends the failed turns again on their own; you get one line saying which account it moved to. Do not restart or resend that work. If every account is resting, the turn fails with a message naming the accounts that are out and the earliest reset: wait for it or tell the operator, and do not retry before then.
 
 ## Setup, diagnostics and recovery
 
-For Claude, Codex, Kimi, OpenCode or Pi setup, load `harness_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup turns on the `acp` config and prepares the harness-specific authentication path (for Kimi, OpenCode and Pi the login is native to the harness, so the smoke test is the auth check). It installs nothing and needs no restart. It refuses Gemini CLI (`harness_not_runnable`) and changes nothing.
+For Claude Code, Codex, Kimi Code, OpenCode or Pi setup, load `harness_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup turns on the `acp` config and prepares the harness's sign-in where Arc can (for Kimi Code, OpenCode and Pi the login is the harness's own, so the smoke test is the check). It installs nothing and needs no restart. It refuses Gemini CLI (`harness_not_runnable`) and changes nothing.
 
-When a Claude or Codex launch fails or account validity is unclear, load `providers_info` and `oc_acp_test` by exact tool name. Call `providers_info` first: `current: true` is the account most recently proven by the provider and `accountOrder` is fallback order. Then call `oc_acp_test({ agent: "<agentId>" })`; it performs the real provider/native-login check with the same router/catalogue model selection as a full ACP session, and `authProfileId` identifies the account actually tested. Use this as troubleshooting evidence, not as a routine preflight before every session.
+When a start fails or an account's validity is unclear, load `providers_info` and `oc_acp_test` by exact tool name. Call `providers_info` first: `current: true` is the account the provider proved most recently, and `accountOrder` is the fallback order. Then call `oc_acp_test({ agent: "<harness>" })`: one isolated, read-only turn with the same model selection as a full session, whose `authProfileId` is the account actually tested. Use it as evidence when something failed, not as a check before every session.
 
-When `oc_sessions_spawn` reports that the ACP backend is unavailable:
+When a start reports that the ACP backend is unavailable: run the harness's setup path, or `/acp doctor` for a precise runtime error; start it once more; if the runtime is healthy and the harness still fails, run `oc_acp_test` and report its exact authentication, adapter or permission error.
 
-1. Run the setup path for the harness, or `/acp doctor` for a precise runtime error.
-2. Retry `oc_sessions_spawn` once.
-3. If the runtime is healthy but the harness fails, run `oc_acp_test` and report its exact authentication, adapter or permission error.
+The `/acp` commands (`status`, `model`, `steer`, `cancel`, `close`, `set`, `doctor` and the rest) work on a harness chat that is already open; a chat is opened by writing to the agent, or with `teammate` start.
 
-## Harness aliases and adapters
-
-Harness aliases:
-
-- `pi`
-- `claude`
-- `codex`
-- `opencode`
-- `gemini`
-- `kimi`
+## Adapters
 
 Adapter commands, from each harness's definition:
 
-- `pi -> npx pi-acp`
 - `claude -> npx -y @agentclientprotocol/claude-agent-acp@0.109.0`
 - `codex -> npx -y @agentclientprotocol/codex-acp@1.13.1`
-- `opencode -> npx -y opencode-ai acp`
-- `gemini -> gemini` (not runnable on Arc yet)
 - `kimi -> kimi acp`
+- `opencode -> npx -y opencode-ai acp`
+- `pi -> npx pi-acp`
+- `gemini -> gemini` (not runnable on Arc yet)
 
-These are names to recognise, not commands to run. A command comes only from the harness's definition: no config file or agent override changes it. The Claude Code and Codex adapters run their own bundled CLI (Claude Code 2.1.328, Codex 0.156.1), not the one on PATH, which stays for the person's own use and for the setup checks. The `@zed-industries` scope some older notes still name was renamed to `@agentclientprotocol`.
+These are names to recognise, not commands to run. A command comes only from the harness's definition: no config file or agent setting changes it. The Claude Code and Codex adapters run their own bundled CLI (Claude Code 2.1.328, Codex 0.156.1), not the one on PATH, which stays for the person's own use and for the setup checks.
 
-## Do not hand-install adapters
+**Never `npx` or `npm install` an adapter yourself.** The runtime fetches what it needs on first use. Each distinct command leaves its own install tree of about 500 MB in the package cache, so a hand-run `npx` of another version adds a second tree beside the pinned one rather than replacing it. If an adapter looks broken, run the setup and smoke-test path above: reinstalling by hand is not a repair.
 
-Never `npx` or `npm install` an ACP adapter yourself. The runtime fetches what it needs on first use.
-
-Each distinct command spec leaves its own complete install tree of roughly 500 MB in the package cache, which is why this matters more than it looks: a hand-run `npx` of another version adds a second tree beside the pinned one rather than replacing it. The platform removes trees nothing has used for a fortnight, so the space comes back, but the download does not.
-
-If an adapter genuinely looks broken, run the setup and smoke-test path above. Reinstalling by hand is not a repair.
-
-When relaying a diagnostic result, return the final harness reply or the exact actionable error. Keep process noise and credential paths out of the user-facing response.
+When relaying a diagnostic result, give the harness's final reply or the exact actionable error, and keep process noise and credential paths out of it.

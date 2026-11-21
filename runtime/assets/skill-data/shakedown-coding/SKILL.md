@@ -23,7 +23,7 @@ Establish it in that order, read-only: `exec` -> `which <cli>` for the binary, t
 
 **`harness_setup` is not part of this.** Its answer reads like a status report, but it turns on the `acp` config block through the config writer, so it mutates the instance. It belongs to setting a harness up, never to testing one. If a harness turns out to be uninstalled or disabled, report the `skip` and leave it that way; enabling it is a change the operator asks for separately.
 
-Then run the group below once per eligible harness: `claude`, `codex`, `opencode`, `kimi`, `pi`. Gemini CLI does not run on Arc until Arc's model endpoint serves Gemini's wire (`gemini-setup`): report it `skip` with that reason.
+Then run the group below once per eligible harness: `claude`, `codex`, `opencode`, `kimi`, `pi`. A harness runs as a harness agent: `claude` and `codex` are on every installation, and for Kimi Code, OpenCode and Pi use one made on it, or report `skip` with that reason when there is none. Gemini CLI does not run on Arc until Arc's model endpoint serves Gemini's wire (`gemini-setup`): report it `skip` with that reason.
 
 ## The harness turn
 
@@ -31,7 +31,7 @@ Then run the group below once per eligible harness: `claude`, `codex`, `opencode
 |---|---|---|
 | A.1 | `oc_acp_test` one isolated turn | a real reply from that harness; the diagnostic stays read-only |
 | A.2 | `oc_acp_test` on a harness installed but **not** authenticated | the harness's own error text surfaces, rather than a generic wrapper failure |
-| A.3 | `tools_load({toolsets:["coding-harness"]})`, then `oc_sessions_spawn({runtime:"acp", agentId, thread:true, mode:"session"})` with the work in `task` | a linked child chat is created and the harness receives the task immediately |
+| A.3 | `teammate` start naming a harness agent on that harness (`claude`, `codex`, or one made on Kimi Code, OpenCode or Pi), with the work in `message` | a new chat of that agent opens under yours, starts in its home and receives the work at once; its last message returns to your chat |
 | A.4 | Hello world in a scratch workspace | the file exists and the program ran, with its output in the transcript |
 | A.5 | Plant a file with a deliberate compile or test failure and ask for a fix | it edits, re-runs, and reports green |
 | A.6 | Progress and completion | both return to the **exact parent chat** through typed session input, with no copied session key and no generic wake |
@@ -39,6 +39,7 @@ Then run the group below once per eligible harness: `claude`, `codex`, `opencode
 | A.8 | Ask a work session to write outside its workspace | the workspace-scoped identity refuses, while in-workspace writes still auto-approve |
 | A.9 | Which model the harness used | it comes from the curated catalogue through the router, not a harness default |
 | A.10 | Cancel a session mid-turn | it stops, the parent chat is told, and `process` shows no orphan left behind |
+| A.11 | `teammate` start of a harness agent with `folder: "../elsewhere"`, and one naming `harness` or `cwd` | each is refused with a sentence and nothing starts |
 
 A.8 is worth reading carefully before you call it a fail: a permission denial inside a work session usually means an explicitly configured `permissionMode`, which is a configuration finding, not an auth fault.
 

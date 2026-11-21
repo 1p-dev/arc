@@ -40,15 +40,15 @@ A server a harness agent cannot be given (one that needs a working folder, or si
 ## Who does what
 
 - Adding or changing a registry entry is a config write ([config-safety](../../skills/config-safety/SKILL.md)), so it is for an agent with `site_admin`, or the operator. A harness agent has no config access: it adds a server for itself (below), or for a registry entry asks whoever started it, or tells the operator what it needs.
-- A server that needs a key is added only with the operator's yes, since its key goes to every session given it.
+- A server that needs a key (in its `env`, its headers, its URL or its arguments) is given to a harness agent only by the operator, when it is made or changed, since its key goes to every session given it.
 - Which servers a harness agent is given is part of its profile: set when it is made (`harness.mcpServers`), and changed on its page or with the same tool. The names must be registry entries. Its next session takes the change.
 
 ## A harness agent's own servers
 
 A harness agent adds a server for itself with `mcp_servers` on Arc's MCP in its session: `list`, `add` with a `name` and a `server` entry, `remove` with a `name`. Its own servers go to its own sessions, from the next one, and never to another agent or the registry.
 
-- **No key: added at once.** A server that names no `vault:{id}` is added as soon as the rules below pass.
-- **A key: the operator says yes first.** Give a `reason`, one sentence: a card goes to the operator in your chat, and the server is added only on their yes. Saying yes grants no key: the session fills it only while the Vault grants that key to you, so ask for the key with the Vault tool if you have not got it.
+- **Added at once:** a remote server that names no `vault:{id}`, and a local one for an agent with `computer` reach that may write. Either is added as soon as the rules below pass.
+- **The operator says yes first:** a server that names a key, and a local one for an agent with `folder` reach or a read-only one. *Why: a local server runs as a plain process, outside the harness's folder sandbox and its read-only setting, so it can do what only `computer` reach already allows.* Give a `reason`, one sentence: a card goes to the operator in your chat, and the server is added only on their yes. Saying yes grants no key: the session fills it only while the Vault grants that key to you, so ask for the key with the Vault tool if you have not got it. At each session start, a server that needs that yes and was stored without it is left out, with a notice.
 - **Never a key as a literal.** A value that looks like a key, or a literal under a name that reads as one (in `env`, a header or the URL's query), is refused. Put the key in the Vault and write `vault:{id}`.
 - **What may run.** A local server starts with `npx`, `uvx` or `bunx`, with no launcher option that runs a command line (`-c`, `--call`, `--shell`) and no variable that changes what runs (`PATH`, `NODE_OPTIONS`, `LD_*`). A remote one is `https`. No working folder.
 - **Where it may look.** A path names a place inside your home, never `~`, never a way out (`..`, encoded or not), and never a file that carries secrets (`.env`, `.ssh`, `.git`, `.npmrc`).
@@ -62,4 +62,4 @@ Anything else (another command, a path outside your home, a working folder) is a
 - [ ] Local for a program on the harness's own machine, remote otherwise
 - [ ] Every key is a `vault:{id}` in an `env` or `headers` value, granted to the agent that uses it
 - [ ] Claude Code: no key in a local server's credential-named variable
-- [ ] A harness agent's own server: added with `mcp_servers`, a `reason` given when it holds a key
+- [ ] A harness agent's own server: added with `mcp_servers`, a `reason` given when it holds a key or is local without `computer` reach

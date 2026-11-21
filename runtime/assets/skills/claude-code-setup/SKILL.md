@@ -1,6 +1,6 @@
 ---
 name: claude-code-setup
-description: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, turn on ACP with harness_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), pointed at this installation's LLM endpoint with the seat's key, which needs the operator's switch Let agents make seat keys. For install, set up, connect, not-authenticated or headless claude --print requests; launching sessions on a working harness is acp-router. Sibling of codex-setup."
+description: "Install and set up Claude Code on this instance as a coding harness: install the claude CLI without sudo, turn on ACP with harness_setup, connect the operator's Claude account with their permission, verify with oc_acp_test; then run it headless with claude --print (permission mode, streaming through cli_mirror, model choice). Also what Claude Code needs on one of the operator's own computers paired through Sidekick (Linux or macOS), where a harness agent the operator set to that computer runs it with no sign-in there. For install, set up, connect, not-authenticated or headless claude --print requests; starting a harness agent on a working harness is acp-router. Sibling of codex-setup."
 metadata:
   player-one:
     emoji: "🧰"
@@ -90,7 +90,7 @@ Drive Claude Code with `claude --print` (no PTY). The flags below are **confirme
   Use `acceptEdits`.
 - **`--output-format stream-json` requires `--verbose`** (else the CLI errors). Add
   **`--include-partial-messages`** for live token streaming.
-- **In chat (ACP runtime), the platform picks the model for you.** On the `oc_sessions_spawn runtime:"acp"` path the runtime resolves the recommended Anthropic coding model from the catalogue and sets it on the session as Claude Code's tier (`opus`), at high reasoning — operator-overridable via a `scope=harness:claude` routing rule (see `config-routing` → "Coding-harness model selection"). Don't set `--model` there.
+- **A harness agent's session gets its model from the platform.** It takes the agent's own default model when its settings name one, else the recommended Anthropic coding model from the catalogue as Claude Code's tier (`opus`), at high reasoning, which a `scope=harness:claude` routing rule overrides (see `config-routing` → "Coding-harness model selection"). Don't set `--model` there.
 - **Direct-CLI verify path only — pick the model from the catalogue, not from memory.**
   `claude --print` defaults to **Sonnet** (weaker for hard coding), and model ids go stale —
   so resolve the **recommended Anthropic coding model from the curated catalogue**
@@ -109,52 +109,25 @@ cli_mirror({ command: "cd $HOME/.1p/workspaces/main/<app> && claude --print --mo
 - **One-shot, no files** (a quick question): plain `claude --print` (text) is fine; no
   streaming needed.
 
-The same task can also run through the ACP runtime (`coding-router` → `acp-router`, `agentId: "claude"`), which approves Claude Code's own permission prompts with "allow once" and takes no raw `--model`: change a session's model with the chat's model picker or `/acp model`.
-
-## On another machine
-
-Everything above is for this machine. On a server in `machines` (`machines-ssh`), Claude Code signs in to nothing: it is pointed at this installation's LLM endpoint with the key made for your seat there, so the operator's Claude account serves it without leaving this installation.
-
-- **The operator's switch must be on:** **Let agents make seat keys** on **Admin > API keys** (`gateway.apiKeys.seatKeys`). When it is off, `machines seat_key` answers `switch_off`: tell the operator that to run Claude Code on that machine you need a key for your seat there, and ask them to turn the switch on, which lets agents make a key that works only while they hold a seat and for a day at most. Do not look for another key.
-- **Install it there,** sudo-free, through `machines get`'s command. Commands over ssh do not read the account's profile, so set `PATH` in each one. Without Node 18 or later, put one in `~/.local` first:
-
-```
-'mkdir -p ~/.local && cd ~/.local && v=v22.19.0; a=$(uname -m | sed "s/x86_64/x64/; s/aarch64/arm64/"); f=node-$v-linux-$a.tar.xz; curl -fsSLO https://nodejs.org/dist/$v/$f && curl -fsSL https://nodejs.org/dist/$v/SHASUMS256.txt | grep " $f\$" | sha256sum -c - && tar -xJf $f && rm $f && ln -sfn node-$v-linux-$a node'
-'export PATH="$HOME/.local/node/bin:$PATH"; npm i -g --no-fund --no-audit @anthropic-ai/claude-code && claude --version'
-```
-
-- **Start it** with the command `machines seat_key` gives, after taking the seat. Your command for the server makes a working folder for the task and runs `claude -p` there, with the endpoint's strict Anthropic surface and the seat key as its token. The prompt goes straight after `-p`, because `--allowedTools` takes every word after it:
-
-```
-'export PATH="$HOME/.local/node/bin:$PATH"; mkdir -p ~/work/<task> && cd ~/work/<task> && ANTHROPIC_BASE_URL="$P1_ENDPOINT/proxy/anthropic" ANTHROPIC_AUTH_TOKEN="$P1_SEAT_KEY" CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 claude -p "<the task>" --model <id> --permission-mode acceptEdits --allowedTools "Bash(npm test:*)"'
-```
-
-- **The model** is a plain Anthropic id from the endpoint's own list (the ids `GET /proxy/anthropic/v1/models` names): the catalogue's coding pick for real work, the smallest for a quick check.
-- **Add `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`** beside the token: it keeps the token from its tools' commands, and needs bubblewrap (`command -v bwrap`). No bwrap, or Claude Code refuses to start ("bubblewrap is required…"): do not run it on a seat key, since without the scrub its Bash tool sees the key.
-- **When it is done,** give the seat back (`lock` release): the key stops at once. Ending the command ends Claude Code on the server, at once on a clean close, after a network break once the server notices (`machines-ssh`).
+The same task can also go to a harness agent on Claude Code (`acp-router`: `teammate` start with `agentId: "claude"`), which approves Claude Code's own permission prompts with "allow once" and takes no raw `--model`: change a session's model with the chat's model picker or `/acp model`.
 
 ## On a paired computer
 
-On one of the operator's own computers paired through Sidekick, Claude Code signs in to nothing either: it calls this installation's public endpoint with your seat's key, served from Claude Code's list on Admin > Harnesses. `machines-sidekick` has the flow (the computer, the seat, `machines seat_key` with `harness: "claude"`, the run and its end); this is Claude Code's part of it.
+Claude Code runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer, which only the operator sets, on the agent's page (`ui-agents`). Arc starts Claude Code's adapter there over Sidekick and speaks to it as to one on this machine, so it signs in to nothing there: it calls this installation's public endpoint with a key Arc makes for its session, and its Player One tools travel inside the connection. `machines-sidekick` has the flow; this is Claude Code's part of it. A server reached over ssh runs it the same way once Sidekick runs there, paired as a computer.
 
-- **The operator's switch:** seat keys need **Let agents make seat keys** on **Admin > API keys**; when it is off, ask the operator as `machines-sidekick` says.
-- **Install it, with the person's ok,** by Anthropic's installer for that system: on a Mac, Linux or WSL, `curl -fsSL https://claude.ai/install.sh | bash` (into `~/.local/bin`); in PowerShell on Windows, `irm https://claude.ai/install.ps1 | iex`, which puts it in `%USERPROFILE%\.local\bin`. On Windows Claude Code needs Git for Windows for its shell tool. `claude --version` checks it.
-- **It reads everything from its environment,** so it all goes in the exec's `env`, leaving the person's `~/.claude` as it is; the token outranks a saved sign-in. `connect.exec.env` already has `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`; add:
-  - `ANTHROPIC_MODEL`: a plain Anthropic id the endpoint lists (`GET <publicEndpoints.anthropic>/v1/models` with the key as a bearer token).
-  - `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_SMALL_FAST_MODEL`: the listed id of each family, or the main model for a family the list does not have. *Why: Claude Code picks these for subagents, and its defaults are ids the endpoint does not serve.*
-- **Run it** in a folder for the task, stdin closed (`machines-sidekick`): `claude -p "<the task>" --setting-sources project --permission-mode acceptEdits`, the prompt straight after `-p` as above. *Why `--setting-sources project`: an `env` block in the person's `~/.claude/settings.json` outranks the process environment and would send the run to their own endpoint and account.*
-- **The scrub** needs bubblewrap: no `bwrap`, no Claude Code on a seat key. On Windows it and the deny are unproven. It forces `acceptEdits` to default: name every tool needed on `--allowedTools`.
-- **Its Player One MCP:** add `mcp.claudeCode` as it is. Only that server loads, not the repo's `.mcp.json` ones. Bash never sees the key, but hooks, `apiKeyHelper` and repo scripts a hook runs DO: only the operator's own repositories. First turn: stream-json must show player-one `connected`, or stop and report.
+- **The computer runs Linux or macOS,** its Sidekick connection is in Full access, and it has Node 18 or later with `npx` on its PATH: the adapter is fetched through `npx` and brings its own Claude Code, so nothing else needs installing. Windows is refused for now.
+- **Its reach decides its sandbox.** With `folder` reach it runs in Claude Code's own sandbox, which on Linux needs bubblewrap (`command -v bwrap`); with `computer` reach, the operator's yes, it runs without one.
+- **It reads only the project's settings there,** so an `env` block in the person's own `~/.claude/settings.json` cannot send its requests to their own endpoint and account.
+- **Hooks, `apiKeyHelper` and scripts a hook runs see its model key,** so it works only in the operator's own repositories there.
 
 ## After setup
 
-- Use Claude Code in chat via the streaming `claude --print` recipe above, or route
-  through `coding-router` → `acp-router` (`agentId: "claude"`).
+- Use Claude Code in chat via the streaming `claude --print` recipe above, or start the harness agent `claude`, or one made on Claude Code (`acp-router`).
 - It survives restarts — no need to redo this unless they disconnect their account.
 - For the *working method* once it's running, see `claudeish`.
 - A Claude Code session Arc starts is connected to Player One's MCP and told on its first prompt: "To report to whoever started you, or ask them something, call `manager_respond` on the Player One MCP. Use it for results and real blockers, not progress chatter. Before each new step, search with `context_search` on the same MCP." Nothing to set up; `acp-router` says how its starter answers.
 - A Claude Code session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds a Claude sign-in (or another plan account) for it, with a key of its own for that session, and keeps that for the session's life: Arc keeps the session on one account, and at that account's limit moves it to the next or waits for the reset, as the routing rule for scope `harness:claude` says (`onLimit`, Admin, Harnesses). The accounts it may use are its own list (Admin, Harnesses, or the `harness_pools` tool): Claude sign-ins are in it by themselves, and a key that bills per token only when the operator puts it there; the list's order is the order they are tried in. With no plan account in Arc, Claude Code uses its own login, as before. Nothing to set up; `oc_acp_test` still checks its own login.
-- A key it needs reaches it as a file, not as text: the operator grants the key to the harness (`vault-use`), the `teammate` start names it in `keys`, and the first prompt names the environment variable that holds the file's path. The file stays at that path while the session lasts. Nothing to set up here.
+- A key it needs reaches it as a file, not as text: the operator grants the key to the harness agent (`vault-use`), the `teammate` start names it in `keys`, and the first prompt names the environment variable that holds the file's path. The file stays at that path while the session lasts. Nothing to set up here.
 
 ## Do not
 
@@ -167,8 +140,7 @@ On one of the operator's own computers paired through Sidekick, Claude Code sign
 | When you... | Read |
 |---|---|
 | Decide whether a coding job belongs here at all | `coding-router` |
-| Launch Claude Code once it's set up | `acp-router` |
-| Run it on a server in `machines`, with the seat's key | `machines-ssh` |
-| Run it on one of the operator's own computers paired through Sidekick | `machines-sidekick` |
+| Start a harness agent on Claude Code once it's set up | `acp-router` |
+| Run it on one of the operator's own computers paired through Sidekick, or on a server running Sidekick | `machines-sidekick` |
 | Work *like* Claude Code (method/craft) | `claudeish` |
 | Understand persistent installs | `toolbox` |

@@ -1,6 +1,6 @@
 ---
 name: opencode-setup
-description: "Install and set up OpenCode as a coding harness on this instance: the opencode CLI, ACP turned on with harness_setup, and either accounts and a model the operator picks for it on Admin, Harnesses, which run it through Arc's own endpoint, or a provider login of its own; verify. Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), through this installation's LLM endpoint with the seat's key. For install, set up, connect or headless opencode run requests; launching sessions on a working harness is acp-router. Sibling of pi-setup; the same setup for Claude Code is claude-code-setup, for Codex codex-setup."
+description: "Install and set up OpenCode as a coding harness on this instance: the opencode CLI, ACP turned on with harness_setup, and either accounts and a model the operator picks for it on Admin, Harnesses, which run it through Arc's own endpoint, or a provider login of its own; verify. Also what OpenCode needs on one of the operator's own computers paired through Sidekick (Linux or macOS), where a harness agent the operator set to that computer runs it. For install, set up, connect or headless opencode run requests; starting a harness agent on a working harness is acp-router. Sibling of pi-setup; the same setup for Claude Code is claude-code-setup, for Codex codex-setup."
 metadata:
   player-one:
     emoji: "⌥"
@@ -57,43 +57,23 @@ Or with OpenCode's own login: `opencode auth login` for the provider they pick, 
 
 ### 4. Verify
 
-- **Through Arc:** start a one-line session (`acp-router`, `agentId: "opencode"`) and check it answers. On **Admin, Harnesses, OpenCode** the session shows on its account. `oc_acp_test` checks only OpenCode's own login, so it fails for an OpenCode that has none even when sessions run through Arc.
+- **Through Arc:** start a one-line session of a harness agent on OpenCode (`acp-router`; make one with `harness: { name: "opencode" }` when there is none) and check it answers. Its turns through Arc's endpoint fail at present ("Upstream inference failed"), while Pi and Kimi Code on the same route work; report that rather than changing accounts. On **Admin, Harnesses, OpenCode** the session shows on its account. `oc_acp_test` checks only OpenCode's own login, so it fails for an OpenCode that has none even when sessions run through Arc.
 - **On its own login:** `oc_acp_test({ agent: "opencode" })`. PASS is `ok: true`, a normal model reply; an auth error means no valid login, so redo step 3.
 
 ## After setup
 
 - An OpenCode session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds an account for it in OpenCode's list for the provider its model comes from, with a key of its own for that session, and keeps that for the session's life. Arc hands it an inline config (`OPENCODE_CONFIG_CONTENT`, which outranks a project's own `opencode.json` for what it sets) with one provider, the models the endpoint serves from that provider, the session's model as its model and its small model (the one it titles a session with), and every other provider off, so its `task` subagents run on those models too. At an account's limit Arc moves the session to the next or waits for the reset, as the rule's `onLimit` says. With no such account, OpenCode uses its own login, as before. The operator's own OpenCode settings and logins are left alone.
 - A key that bills reaches OpenCode only from its list, with the operator's yes for it.
-- Route OpenCode work through `coding-router` → `acp-router` (`agentId: "opencode"`). Its adapter command is `npx -y opencode-ai acp`, from OpenCode's definition in Arc.
-
-## On another machine
-
-On a server in `machines` (`machines-ssh`), OpenCode signs in to nothing: it is pointed at this installation's LLM endpoint with the key made for your seat there.
-
-- **The operator's switch must be on:** **Let agents make seat keys** on **Admin > API keys** (`gateway.apiKeys.seatKeys`). When it is off, `machines seat_key` answers `switch_off`: tell the operator you need a key for your seat on that machine and ask them to turn the switch on. Do not look for another key.
-- **Install it there** sudo-free with `PATH` set in each command (Node 18 or later first, as `claude-code-setup` "On another machine" shows): `'export PATH="$HOME/.local/node/bin:$PATH"; npm i -g --no-fund --no-audit opencode-ai && opencode --version'`.
-- **Choose the model** from the endpoint's own list (`GET /proxy/openai/v1/models`): a qualified `provider/model` id, the catalogue's coding pick for real work.
-- **Give it the config Arc gives a local session,** in `OPENCODE_CONFIG_CONTENT`, with `P1_SEAT_KEY="$P1_SEAT_KEY"` beside it (the command `machines seat_key` gives). OpenCode substitutes `{env:...}` when it reads the config, so the key is in no file:
-
-```json
-{ "model": "arc/<provider/model>", "small_model": "arc/<provider/model>", "enabled_providers": ["arc"],
-  "autoupdate": false, "share": "disabled",
-  "provider": { "arc": { "npm": "@ai-sdk/openai-compatible", "name": "Arc",
-    "options": { "baseURL": "<$P1_ENDPOINT>/proxy/openai/v1", "apiKey": "{env:P1_SEAT_KEY}" },
-    "models": { "<provider/model>": { "limit": { "context": <its context>, "output": <its output limit> } } } } } }
-```
-
-  The endpoint's port is the seat's own on each run, so put the run's `$P1_ENDPOINT` in it as you start OpenCode. Then `opencode run "<the task>"` in a working folder for the task runs it once.
-- **When it is done,** give the seat back (`lock` release): the key stops at once.
+- OpenCode work goes to a harness agent on OpenCode, started with `teammate` (`coding-router`, `acp-router`). Its adapter command is `npx -y opencode-ai acp`, from OpenCode's definition in Arc.
 
 ## On a paired computer
 
-On one of the operator's own computers paired through Sidekick, OpenCode signs in to nothing either: it calls this installation's public endpoint with your seat's key, served from OpenCode's list on Admin > Harnesses. `machines-sidekick` has the flow (the computer, the seat, `machines seat_key` with `harness: "opencode"`, the run and its end); this is OpenCode's part of it.
+OpenCode runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer, which only the operator sets, on the agent's page (`ui-agents`). Arc starts its adapter there over Sidekick (`npx -y opencode-ai acp`, which fetches OpenCode itself, so the computer needs Node 18 or later with `npx` on its PATH) and speaks to it as to one on this machine. `machines-sidekick` has the flow; this is OpenCode's part of it. A server reached over ssh runs it the same way once Sidekick runs there, paired as a computer.
 
-- **The operator's switch:** seat keys need **Let agents make seat keys** on **Admin > API keys**; when it is off, ask the operator as `machines-sidekick` says.
-- **Install it, with the person's ok:** on a Mac or Linux, OpenCode's installer, `curl -fsSL https://opencode.ai/install | bash`, which puts `opencode` in `~/.opencode/bin`; anywhere with Node, Windows included, `npm i -g opencode-ai`. `opencode --version` checks it.
-- **Give it its config in `OPENCODE_CONFIG_CONTENT`** in the exec's `env`: the JSON "On another machine" shows, with `baseURL` set to the answer's `publicEndpoints.openai`. Nothing is written on the computer, and `enabled_providers` keeps it to Arc whatever the person's own `~/.config/opencode` holds. OpenCode reads the key from `P1_SEAT_KEY`, which the exec's `env` sets.
-- **Run it** in a folder for the task, stdin closed (`machines-sidekick`): `opencode run "<the task>"`.
+- **Through Arc's endpoint** it calls this installation's public address with a key Arc makes for its session, its config carried in its environment, so nothing is written on the computer and the person's own `~/.config/opencode` is left as it is. Its turns through Arc's endpoint fail at present ("Upstream inference failed"), here as on this installation; on its own login there (`opencode auth login`, by the person) it runs.
+- **The computer runs Linux or macOS** and its Sidekick connection is in Full access; Windows is refused for now.
+- **It runs there only with `computer` reach,** the operator's yes, since OpenCode has no sandbox Arc can hold to a folder on that computer: with `folder` reach it is refused there.
+- **It has no Player One MCP there,** nor on this installation yet: it reports with its last message only.
 
 ## Do not
 
@@ -106,9 +86,8 @@ On one of the operator's own computers paired through Sidekick, OpenCode signs i
 | When you... | Read |
 |---|---|
 | Decide whether a coding job belongs here at all | `coding-router` |
-| Launch OpenCode once it's set up | `acp-router` |
+| Start or make a harness agent on OpenCode once it's set up | `acp-router` |
 | Put accounts in its list, or choose its model and what it does at a limit | `ui-harnesses` |
-| Run it on a server in `machines`, with the seat's key | `machines-ssh` |
-| Run it on one of the operator's own computers paired through Sidekick | `machines-sidekick` |
+| Run it on one of the operator's own computers paired through Sidekick, or on a server running Sidekick | `machines-sidekick` |
 | Connect the operator's own OpenCode Desktop app to Arc instead | `opencode-desktop-connect` |
 | Understand persistent installs | `toolbox` |

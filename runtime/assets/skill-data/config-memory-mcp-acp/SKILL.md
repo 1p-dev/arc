@@ -39,7 +39,7 @@ acp.enabled                               -- global feature gate (default off)
 acp.dispatch.enabled (default true)       -- gate for ACP turn execution
 acp.backend                               -- not needed: the only backend is "arc" (an old "acpx" is read as "arc")
 acp.defaultAgent                          -- fallback agent id when no explicit target
-acp.allowedAgents[]                       -- allowlist of ACP-target agent ids
+acp.allowedAgents[]                       -- allowlist of harnesses (claude, codex, kimi, opencode, pi); every harness agent on one is allowed
 acp.maxConcurrentSessions
 acp.stream.coalesceIdleMs                 -- idle flush window for streamed text
 acp.stream.maxChunkChars                  -- chunk size before split
@@ -79,7 +79,9 @@ site_admin({
 
 (Exact shape depends on the adapter -- check before writing.)
 
-### Enable ACP for a restricted agent set
+### Enable ACP for some harnesses only
+
+`allowedAgents` names harnesses, not agents: a harness agent may run when the harness its profile names is in the list, and an empty list allows them all.
 
 ```
 site_admin({
@@ -87,8 +89,7 @@ site_admin({
   section: "acp",
   updates: {
     enabled: true,
-    allowedAgents: ["coder", "sysadmin"],
-    defaultAgent: "coder"
+    allowedAgents: ["claude", "codex"]
   }
 })
 ```
