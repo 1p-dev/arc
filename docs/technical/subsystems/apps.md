@@ -72,6 +72,8 @@ Files come from the app's checked real folder (`resolveAppDir`, inside its `root
 
 Every response carries (`app-csp.ts`): `Content-Security-Policy: sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`, and `Access-Control-Allow-Origin: *` (an opaque document's module scripts load cross-origin; the files are readable by whoever holds the address, and no credential rides those requests). `base-uri` and `form-action` are not covered by `default-src`, so they are closed by name beside the design's list.
 
+The policy bounds what an app loads and takes away its own network calls; it does not keep data in. A frame can still navigate itself to any address with data in it, use a meta refresh or prompt the browser's DNS prefetch, so whatever an app can read it can send out. What bounds an app is its credential's scopes and the method fence, and no later layer may rely on `connect-src` to keep data in.
+
 ## The frame protocol
 
 One contract the runtime and the UI both keep:
