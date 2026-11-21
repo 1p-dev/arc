@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { A2aTestKeys } from "../../a2a/a2a.test-helpers.js";
 import { loadA2aInstanceIdentity } from "../../a2a/identity.js";
 import { deliverPassiveRemoteInput } from "../../agents/session-input/passive-remote-input.js";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { setShareTransportForTests } from "../client.js";
 import { emitSharesChanged, onSharesChanged } from "../events.js";
 import { resetShareFilesHooksForTests, setShareFilesHooks } from "../files-hooks.js";
@@ -272,7 +273,7 @@ describe("words never gain authority", () => {
       v: 1,
       messageId: randomUUID(),
       text: "x",
-      chain: { id: "c", hop: 101 },
+      chain: { id: "c", hop: TEAM_CHAT_MAX_CAUSAL_HOPS + 1 },
       rosterNumber: 1,
       sentAt: 1,
     });

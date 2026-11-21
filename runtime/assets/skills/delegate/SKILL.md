@@ -84,7 +84,7 @@ Stateful repairs are where this bites -- logins, pairings, connected services, a
 
 ## How far one exchange can go
 
-One causal chain carries at most **100** accepted waking sends, whether the teammate is on this instance or on another one it is connected to. Every accepted `teammate` result tells you how many are left (`hopsRemaining`, `maxHops`), so you never have to count.
+One causal chain carries at most **500** accepted waking sends, whether the teammate is on this instance or on another one it is connected to. Every accepted `teammate` result tells you how many are left (`hopsRemaining`, `maxHops`), so you never have to count.
 
 A message from a person starts a fresh chain. Agents answering agents is what the bound is for.
 

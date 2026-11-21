@@ -7,7 +7,8 @@
 // be refused, and nothing else would ever go red.
 //
 // Written after the bound moved from 28 to 100 on the operator's ruling of
-// 2026-09-20, which is exactly the kind of change that leaves prose behind.
+// 2026-09-20, which is exactly the kind of change that leaves prose behind
+// (and moved again, to 500, on 2026-11-21).
 
 import fs from "node:fs";
 import path from "node:path";

@@ -38,11 +38,13 @@ export const TEAM_CHAT_SYNC_WAIT_MAX_SECONDS = 30;
  * instance is bounded exactly where a local one is and an operator has one
  * answer to learn.
  *
- * Raised from 28 on the operator's ruling, 2026-09-20: "actually change
- * teammate to 100 also". The bound exists to stop agents answering agents for
- * ever, not to ration ordinary work, and 28 was stopping real exchanges.
+ * Raised from 28 to 100 on the operator's ruling, 2026-09-20 ("actually
+ * change teammate to 100 also"), and to 500 on Frank's, 2026-11-21, once a
+ * busy turn's steered messages and a harness's turns were counted on their
+ * chain (`team-chat-turn-chain.ts`). The bound exists to stop agents answering
+ * agents for ever, not to ration ordinary work.
  */
-export const TEAM_CHAT_MAX_CAUSAL_HOPS = 100;
+export const TEAM_CHAT_MAX_CAUSAL_HOPS = 500;
 export const TEAM_CHAT_GUIDANCE_SYSTEM_ENTRY_TYPE = "team-chat-guidance" as const;
 
 /**
