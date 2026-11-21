@@ -551,14 +551,16 @@ describe("agent tool allowlists", () => {
   });
 
   describe("ACP coding harness", () => {
-    it("keeps ACP launch permission separate from Player One-agent messaging", () => {
+    // `oc_sessions_spawn` in an agent's tools is the mark of "may start harness agents", read by the harness rules
+    // alone (the orchestrator, 21 Nov 2026); the toolset that loaded it went with sessions_spawn's ACP route.
+    it("keeps the mark of who may start harness agents separate from Player One-agent messaging", () => {
       expect(TOOLS_ACP_HARNESS).toEqual(["oc_sessions_spawn"]);
       expect(MAIN_EXTRA_TOOLS).toContain("oc_sessions_spawn");
       expect(COORDINATOR_TOOLS).toContain("oc_sessions_spawn");
       expect(WORKER_TOOLS).toContain("oc_sessions_spawn");
       expect(SUPPORT_TOOLS).not.toContain("oc_sessions_spawn");
       expect(SANDBOX_BUILTINS).not.toContain("oc_sessions_spawn");
-      expect(getToolset("coding-harness")?.tools).toEqual(["oc_sessions_spawn"]);
+      expect(getToolset("coding-harness")).toBeUndefined();
     });
   });
 
