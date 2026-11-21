@@ -1,0 +1,74 @@
+import { useEffect, useRef } from "react";
+import { connectApp, judgeReady } from "./app-bridge-handshake";
+
+/**
+ * The only way an Arc app is framed (never `UrlPreviewPane`, whose sandbox keeps the site's origin). The attribute is
+ * exactly `allow-scripts allow-downloads`: the document's origin is opaque, so the app's code never runs on the
+ * origin that holds the operator's key and has no storage. The runtime sends the same policy as a header; either one
+ * alone is enough, and together they are an intersection. `referrerPolicy="no-referrer"` keeps the instance's address
+ * from reaching another site.
+ *
+ * The component owns one frame's handshake: it listens for the app's `ready`, decides with `judgeReady`, hands over
+ * one port through `onPort`, and reports a fault when the frame loads a second time (a document the app navigated its
+ * own frame to is not the app and never receives a port), when the frame is found not to be opaque, or when it asks
+ * for a second port. The page then closes the app's connection: it closes with the frame.
+ */
+
+export const APP_FRAME_SANDBOX = "allow-scripts allow-downloads";
+
+export type AppFrameFault = "left" | "lost-sandbox" | "second-ready";
+
+export type AppFrameProps = {
+  src: string;
+  instanceId: string;
+  /** The app's title, for the frame's accessible name. */
+  title: string;
+  onPort: (port: MessagePort) => void;
+  onFault: (fault: AppFrameFault) => void;
+  className?: string;
+};
+
+export function AppFrame({ src, instanceId, title, onPort, onFault, className }: AppFrameProps) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const loadsRef = useRef(0);
+  const latest = useRef({ onPort, onFault });
+  latest.current = { onPort, onFault };
+
+  useEffect(() => {
+    let accepted = false;
+    let faulted = false;
+    loadsRef.current = 0;
+    const onMessage = (event: MessageEvent) => {
+      if (faulted) return;
+      const frameWindow = frameRef.current?.contentWindow ?? null;
+      const verdict = judgeReady({ event, frameWindow, instanceId, accepted });
+      if (verdict.kind === "refuse") {
+        faulted = true;
+        latest.current.onFault(verdict.reason);
+        return;
+      }
+      if (verdict.kind !== "accept" || !frameWindow) return;
+      accepted = true;
+      latest.current.onPort(connectApp(frameWindow, instanceId));
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [instanceId, src]);
+
+  return (
+    <iframe
+      key={`${instanceId}:${src}`}
+      ref={frameRef}
+      title={title}
+      src={src}
+      sandbox={APP_FRAME_SANDBOX}
+      referrerPolicy="no-referrer"
+      className={className ?? "h-full w-full border-0 bg-background"}
+      onLoad={() => {
+        loadsRef.current += 1;
+        // The second load is a document the app navigated its own frame to: it gets no port.
+        if (loadsRef.current > 1) latest.current.onFault("left");
+      }}
+    />
+  );
+}
