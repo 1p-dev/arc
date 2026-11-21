@@ -26,7 +26,7 @@ const BRIDGE_FILE = "harness-mcp-bridge.mjs";
 export function harnessMcpBridgePath(moduleUrl: string = import.meta.url): string {
   const dir = path.dirname(fileURLToPath(moduleUrl));
   const candidates = [path.join(dir, BRIDGE_FILE), path.join(dir, "..", BRIDGE_FILE)];
-  return candidates.find((candidate) => fs.existsSync(candidate)) ?? (candidates[0] as string);
+  return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
 }
 
 export async function arcMcpServersFor(params: {

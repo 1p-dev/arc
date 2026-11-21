@@ -9,7 +9,11 @@
  * chat started on acpx resumes here by its stored ACP session id.
  */
 
-import { harnessEndpointArcModelName, harnessEndpointModelValue, harnessRoutesThroughEndpoint } from "../../agents/harnesses/index.js";
+import {
+  harnessEndpointArcModelName,
+  harnessEndpointModelValue,
+  harnessRoutesThroughEndpoint,
+} from "../../agents/harnesses/index.js";
 import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
@@ -33,10 +37,10 @@ import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } fro
 import { HarnessMcpCredentialSockets } from "./mcp-credential-socket.js";
 import { HarnessConnectionPool } from "./pool.js";
 import { findConfigOption, sessionModels } from "./session-state.js";
-import type { AcpTransport } from "./transport.js";
 import { LocalProcessTransport } from "./transport-local.js";
-import { runHarnessTurn } from "./turn.js";
+import type { AcpTransport } from "./transport.js";
 import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
+import { runHarnessTurn } from "./turn.js";
 
 export const ARC_ACP_BACKEND_ID = "arc";
 
@@ -118,6 +122,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       additionalDirectories: input.additionalDirectories ?? [],
       ...(input.systemPrompt ? { systemPrompt: input.systemPrompt } : {}),
       readOnly: input.readOnly === true,
+      mcpServers: input.mcpServers ?? [],
     };
     const resumeSessionId = input.resumeSessionId?.trim() || undefined;
     const existing = this.sessions.get(sessionKey);
@@ -140,7 +145,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
   async *runTurn(input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
     const session = await this.sessionFor(input.handle);
     await session.ensureCurrent();
-    const image = (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
+    const image =
+      (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
     const prompt: unknown[] = input.text ? [{ type: "text", text: input.text }] : [];
     for (const attachment of input.attachments ?? []) {
       if (image && attachment.mediaType.startsWith("image/")) {
@@ -203,7 +209,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const key = input.key.trim();
     const value =
       key === "model"
-        ? harnessEndpointModelValue(definition.id, readHarnessSessionEndpointAccess(sessionKey), bareModel(input.value.trim()))
+        ? harnessEndpointModelValue(
+            definition.id,
+            readHarnessSessionEndpointAccess(sessionKey),
+            bareModel(input.value.trim()),
+          )
         : input.value.trim();
     // The manager names effort by its ACP category; the adapter knows the option by its own id
     // (codex-acp's `reasoning_effort`, Claude Code's `effort`).
@@ -279,7 +289,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
     return definition;
   }
 
-  private reusable(session: HarnessLiveSession, plan: HarnessSessionPlan, resumeSessionId: string | undefined): boolean {
+  private reusable(
+    session: HarnessLiveSession,
+    plan: HarnessSessionPlan,
+    resumeSessionId: string | undefined,
+  ): boolean {
     const current = session.plan;
     return (
       current.definition.id === plan.definition.id &&
@@ -331,6 +345,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
         cwd: state.cwd,
         additionalDirectories: [],
         readOnly: false,
+        mcpServers: [],
       },
       deps: this.sessionDeps,
       ...(state.backendSessionId ? { resumeSessionId: state.backendSessionId } : {}),

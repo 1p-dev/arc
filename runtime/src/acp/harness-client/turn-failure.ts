@@ -45,7 +45,7 @@ export function describeHarnessAuthFailure(params: {
 }): string | undefined {
   const underlying = firstAuthLine(params.texts);
   return underlying
-    ? `${params.harness} is not authenticated — run the harness setup (oc_acpx_setup + account connect), then retry. Underlying error: ${redactSensitiveText(underlying)}`
+    ? `${params.harness} is not authenticated — run harness_setup and connect its account, then retry. Underlying error: ${redactSensitiveText(underlying)}`
     : undefined;
 }
 
@@ -64,7 +64,9 @@ function codexUsageNotice(data: unknown): string | undefined {
 
 /** Whether the adapter refused a control (set mode, set a config option) as one it lacks or a value it does not know. */
 export function isHarnessControlRejection(error: unknown): boolean {
-  return error instanceof HarnessRequestError && error.rpcCode !== undefined && CONTROL_REJECTION_CODES.has(error.rpcCode);
+  return (
+    error instanceof HarnessRequestError && error.rpcCode !== undefined && CONTROL_REJECTION_CODES.has(error.rpcCode)
+  );
 }
 
 /**
@@ -80,7 +82,9 @@ export function describeHarnessFailure(params: { harness: string; command: strin
     return auth;
   }
   const fetch = [stderr, message]
-    .map((text) => (text ? describeAdapterFetchFailure({ harness: params.harness, command: params.command, text }) : undefined))
+    .map((text) =>
+      text ? describeAdapterFetchFailure({ harness: params.harness, command: params.command, text }) : undefined,
+    )
     .find(Boolean);
   if (fetch) {
     return fetch;
@@ -89,7 +93,11 @@ export function describeHarnessFailure(params: { harness: string; command: strin
   if (usage && !message.includes(usage)) {
     return `${message}: ${usage}`;
   }
-  const lastStderrLine = stderr?.split(/\r?\n/).filter((line) => line.trim()).at(-1)?.trim();
+  const lastStderrLine = stderr
+    ?.split(/\r?\n/)
+    .filter((line) => line.trim())
+    .at(-1)
+    ?.trim();
   // What the harness printed is shown to people; a credential it printed by mistake is masked first.
   return lastStderrLine
     ? `${message} (last harness output: ${redactSensitiveText(lastStderrLine.slice(0, MAX_UNDERLYING_CHARS))})`

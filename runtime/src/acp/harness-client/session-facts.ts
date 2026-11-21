@@ -6,14 +6,15 @@
  */
 
 import { createHash } from "node:crypto";
-import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { harnessEndpointSpawn } from "../../agents/harnesses/index.js";
+import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import {
   harnessSessionGoesThroughEndpoint,
   readHarnessSessionEndpointAccess,
 } from "../../seat-keys/harness-session-registry.js";
 import { readHarnessKeyFileEnvironment } from "../../vault/harness-key-file-registry.js";
-import type { AcpStdioMcpServer, HarnessSessionFacts } from "./delivery.js";
+import type { AcpRuntimeMcpServer } from "../runtime/types.js";
+import type { HarnessSessionFacts } from "./delivery.js";
 
 /**
  * The variable every process of a session carries, with a tag of its key, so the session's own processes can be found
@@ -44,7 +45,7 @@ export function readHarnessSessionFacts(params: {
   additionalDirectories: readonly string[];
   systemPrompt?: string;
   readOnly: boolean;
-  mcpServers: readonly AcpStdioMcpServer[];
+  mcpServers: readonly AcpRuntimeMcpServer[];
 }): HarnessSessionRead {
   const endpoint = harnessEndpointSpawn(params.definition.id, readHarnessSessionEndpointAccess(params.sessionKey));
   const keyFiles = Object.entries(readHarnessKeyFileEnvironment(params.sessionKey)).filter(([name]) =>

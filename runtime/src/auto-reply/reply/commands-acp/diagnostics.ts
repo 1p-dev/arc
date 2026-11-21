@@ -13,6 +13,7 @@ import {
   ACP_INSTALL_USAGE,
   ACP_SESSIONS_USAGE,
   formatAcpCapabilitiesText,
+  isBuiltInAcpBackend,
   resolveAcpInstallCommandHint,
   resolveConfiguredAcpBackendId,
   stopWithText,
@@ -96,9 +97,8 @@ export async function handleAcpDoctorAction(
     lines.push("healthy: no");
     lines.push(formatAcpRuntimeErrorText(acpError));
     lines.push(`next: ${installHint}`);
-    lines.push(`next: 1p config set plugins.entries.${backendId}.enabled true`);
-    if (backendId.toLowerCase() === "acpx") {
-      lines.push("next: verify acpx is installed (`acpx --help`).");
+    if (!isBuiltInAcpBackend(backendId)) {
+      lines.push(`next: 1p config set plugins.entries.${backendId}.enabled true`);
     }
     return stopWithText(lines.join("\n"));
   }

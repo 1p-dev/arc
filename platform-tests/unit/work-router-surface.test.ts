@@ -234,8 +234,8 @@ describe("work router surface", () => {
     const coding = skill("skills/coding-router");
     expect(coding).toContain("**When the user has said they are away or offline**");
     expect(coding).toContain("Pick the default yourself: a harness whose setup skill's NOTES record it as installed and verified on this instance");
-    // oc_acpx_setup enables acpx in config, so it is no check to run for someone who is away.
-    expect(coding).not.toContain("NOTES, or `oc_acpx_setup`)");
+    // harness_setup writes config, so it is no check to run for someone who is away.
+    expect(coding).not.toContain("NOTES, or `harness_setup`)");
     expect(coding).toContain("Say which you chose and why");
 
     // A specialist agent gets DELEGATE (work-router's Step 0); a job keeps its rule.

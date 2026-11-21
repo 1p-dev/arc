@@ -61,7 +61,15 @@ function standIn(): http.Server {
       const event = (type: string, data: Record<string, unknown>) =>
         res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
       event("message_start", {
-        message: { id: "msg_1", type: "message", role: "assistant", model: body.model, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 1 } },
+        message: {
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          model: body.model,
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 10, output_tokens: 1 },
+        },
       });
       event("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
       event("content_block_delta", { index: 0, delta: { type: "text_delta", text: reply } });
@@ -73,7 +81,15 @@ function standIn(): http.Server {
     }
     res.writeHead(200, { "content-type": "application/json" });
     res.end(
-      JSON.stringify({ id: "msg_1", type: "message", role: "assistant", model: body.model, content: [{ type: "text", text: reply }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 2 } }),
+      JSON.stringify({
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: body.model,
+        content: [{ type: "text", text: reply }],
+        stop_reason: "end_turn",
+        usage: { input_tokens: 10, output_tokens: 2 },
+      }),
     );
   });
 }
@@ -108,7 +124,12 @@ describeLive("the real Claude Code adapter on Arc's client", () => {
 
   async function open(name: string, key: string, canary: string): Promise<AcpRuntimeHandle> {
     const sessionKey = `agent:claude:acp:live-${name}`;
-    holdHarnessSessionKey({ keyId: `k-${name}`, sessionKey, harness: "claude", access: { token: key, endpoints: { anthropic: baseUrl } } });
+    holdHarnessSessionKey({
+      keyId: `k-${name}`,
+      sessionKey,
+      harness: "claude",
+      access: { token: key, endpoints: { anthropic: baseUrl } },
+    });
     const cwd = path.join(dir, name);
     fs.mkdirSync(cwd, { recursive: true });
     return await runtime.ensureSession({
@@ -134,7 +155,9 @@ describeLive("the real Claude Code adapter on Arc's client", () => {
     expect(seen.some((request) => request.keyFp === fp("live-key-a") && request.system.includes("ZEBRA"))).toBe(false);
 
     const stop = new AbortController();
-    const stuck = drain(runtime.runTurn({ handle: a, text: "SLOW please", mode: "prompt", requestId: "a2", signal: stop.signal }));
+    const stuck = drain(
+      runtime.runTurn({ handle: a, text: "SLOW please", mode: "prompt", requestId: "a2", signal: stop.signal }),
+    );
     await new Promise((resolve) => setTimeout(resolve, 3_000));
     stop.abort();
     expect((await stuck).at(-1)).toMatchObject({ type: "done", stopReason: "cancelled" });

@@ -30,7 +30,11 @@ let runtime: ArcHarnessRuntime;
 type Logged = { pid: number; argv: string[]; method: string; params: Record<string, unknown> };
 
 function logged(): Logged[] {
-  return fs.readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line) as Logged);
+  return fs
+    .readFileSync(logPath, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as Logged);
 }
 
 function definitionWith(acp: Partial<HarnessDefinition["acp"]>): HarnessDefinition {
@@ -55,7 +59,12 @@ function keyed(sessionKey: string): string {
     harness: "claude",
     access: { token: ENDPOINT_KEY, endpoints: { anthropic: "http://127.0.0.1:9/anthropic" } }, // secret-scan-ok: the fixture above
   });
-  ensureHarnessSessionCredential({ sessionKey, starterSessionKey: "agent:main:main", agent: "claude", url: "http://127.0.0.1:1/mcp" });
+  ensureHarnessSessionCredential({
+    sessionKey,
+    starterSessionKey: "agent:main:main",
+    agent: "claude",
+    url: "http://127.0.0.1:1/mcp",
+  });
   return readHarnessSessionMcpAccess(sessionKey)?.token as string;
 }
 
@@ -100,7 +109,12 @@ describe("a harness session's key and MCP credential", () => {
     });
     const sessionKey = "agent:claude:acp:hostile";
     const credential = keyed(sessionKey); // secret-scan-ok: a minted test credential
-    const handle: AcpRuntimeHandle = await runtime.ensureSession({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
+    const handle: AcpRuntimeHandle = await runtime.ensureSession({
+      sessionKey,
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
     await drain(runtime.runTurn({ handle, text: "hello", mode: "prompt", requestId: "r1" }));
     // A key made again changes the session's facts: the next turn reopens it with them.
     holdHarnessSessionKey({
@@ -110,7 +124,9 @@ describe("a harness session's key and MCP credential", () => {
       access: { token: `${ENDPOINT_KEY}-2`, endpoints: { anthropic: "http://127.0.0.1:9/anthropic" } }, // secret-scan-ok: the fixture above
     });
     const stop = new AbortController();
-    const turn = drain(runtime.runTurn({ handle, text: "#hang", mode: "prompt", requestId: "r2", signal: stop.signal }));
+    const turn = drain(
+      runtime.runTurn({ handle, text: "#hang", mode: "prompt", requestId: "r2", signal: stop.signal }),
+    );
     await new Promise((resolve) => setTimeout(resolve, 150));
     stop.abort();
     await turn;
@@ -122,7 +138,7 @@ describe("a harness session's key and MCP credential", () => {
         expect(entry.argv.join(" ")).not.toContain(secret);
       }
       expect(records.join("\n")).not.toContain(secret);
-      const adapter = entries[0]?.pid as number;
+      const adapter = entries[0].pid;
       expect(procText(adapter, "environ")).not.toContain(secret);
       expect(procText(adapter, "cmdline")).not.toContain(secret);
     }

@@ -21,9 +21,9 @@ Each harness is its own eligibility test with three parts: the CLI installed, th
 
 Establish it in that order, read-only: `exec` -> `which <cli>` for the binary, then `oc_acp_test` for the other two in one go, because an unauthenticated harness surfaces its own error there (A.2).
 
-**`oc_acpx_setup` is not part of this.** Its name reads like a status call, but it enables the acpx runtime and writes the config block, so it mutates the instance. It belongs to setting a harness up, never to testing one. If a harness turns out to be uninstalled or disabled, report the `skip` and leave it that way; enabling it is a change the operator asks for separately.
+**`harness_setup` is not part of this.** Its answer reads like a status report, but it turns on the `acp` config block through the config writer, so it mutates the instance. It belongs to setting a harness up, never to testing one. If a harness turns out to be uninstalled or disabled, report the `skip` and leave it that way; enabling it is a change the operator asks for separately.
 
-Then run the group below once per eligible harness: `claude`, `codex`, `gemini`, `opencode`, `kimi`, `pi`.
+Then run the group below once per eligible harness: `claude`, `codex`, `opencode`, `kimi`, `pi`. Gemini CLI does not run on Arc until Arc's model endpoint serves Gemini's wire (`gemini-setup`): report it `skip` with that reason.
 
 ## The harness turn
 
@@ -79,4 +79,4 @@ A.8 is worth reading carefully before you call it a fail: a permission denial in
 
 - **The CLI works by hand but not through the platform** is credential projection, every time. Compare the environment and home directory the runtime gave the child against the one your manual run used.
 - **A harness that hangs** is usually waiting on an auth prompt you cannot see. `oc_acp_test` surfaces the real error where a full session swallows it, so drop to the bounded diagnostic before concluding anything.
-- **Never fall back to raw `acpx`, a harness CLI, a subagent runtime or PTY scraping** to get a green result. It proves nothing about the path under test and hides the fault.
+- **Never fall back to a harness CLI, a subagent runtime or PTY scraping** to get a green result. It proves nothing about the path under test and hides the fault.

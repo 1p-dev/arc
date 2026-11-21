@@ -362,32 +362,11 @@ describe("applyPluginAutoEnable", () => {
     expect(result.config.plugins?.entries?.["minimax-portal-auth"]).toBeUndefined();
   });
 
-  it("auto-enables acpx plugin when ACP is configured", () => {
-    const result = applyPluginAutoEnable({
-      config: {
-        acp: {
-          enabled: true,
-        },
-      },
-      env: {},
-    });
+  it("enables no plugin for ACP, whose client is part of the gateway", () => {
+    const result = applyPluginAutoEnable({ config: { acp: { enabled: true, backend: "acpx" } }, env: {} });
 
-    expect(result.config.plugins?.entries?.acpx?.enabled).toBe(true);
-    expect(result.changes.join("\n")).toContain("ACP runtime configured, enabled automatically.");
-  });
-
-  it("does not auto-enable acpx when a different ACP backend is configured", () => {
-    const result = applyPluginAutoEnable({
-      config: {
-        acp: {
-          enabled: true,
-          backend: "custom-runtime",
-        },
-      },
-      env: {},
-    });
-
-    expect(result.config.plugins?.entries?.acpx?.enabled).toBeUndefined();
+    expect(result.config.plugins?.entries?.acpx).toBeUndefined();
+    expect(result.changes.join("\n")).not.toContain("ACP runtime configured");
   });
 
   it("skips when plugins are globally disabled", () => {

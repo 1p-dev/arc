@@ -1,6 +1,6 @@
 // Each harness's setup skill tells an agent how to install it, in words a shell runs. The package and binary are the
 // canon's (`index.ts`); this fails when a skill names another, so an install line never drifts from what the runtime
-// checks for (`oc_acpx_setup`) and starts (`acp.command`).
+// checks for (`harness_setup`) and starts (`acp.command`).
 
 import fs from "node:fs";
 import path from "node:path";

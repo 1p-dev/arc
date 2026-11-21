@@ -270,19 +270,10 @@ RUN npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}" \
     && CHROMIUM_PATH=$(find /home/node/.cache/ms-playwright -name "chrome" -path "*/chrome-linux64/*" | head -1) \
     && ln -sf "$CHROMIUM_PATH" /usr/bin/chromium
 
-# Install acpx -- the single ACP runtime backend that drives every coding harness
-# (Claude Code, Codex, Gemini, ...). The PRIMARY copy is plugin-local: the runtime
-# build stages acpx into dist/extensions/acpx/node_modules at build time
-# (stageRuntimeDependencies in extensions/acpx/package.json, version pinned by its
-# dependencies.acpx entry -- the single source of truth), so the runtime ensure step
-# no-ops with no registry egress. This global copy is a PATH-visible fallback for
-# user shells and harness setup flows: baked HERE, BEFORE the PLAYER_ONE_TOOLS npm-prefix
-# redirect below, so it survives the redirect and needs no sudo. The per-harness
-# CLIs (claude / codex / gemini) are NOT baked -- the <harness>-setup skills install
-# them ON DEMAND into the persistent /data/state/tools area (so users bring their
-# own, on their own subscription). Keep this version aligned with the
-# extensions/acpx dependencies.acpx pin. See the bundled skills + acp-router.
-RUN npm install -g acpx@0.12.1 && npm cache clean --force
+# No ACP runtime is baked: Arc's own ACP client is part of the runtime (runtime/src/acp/harness-client/) and starts
+# each harness's adapter from the version its definition pins (runtime/src/canon/harnesses/), fetched by npx on first
+# use. acpx was installed here until 21 Nov 2026. The per-harness CLIs (claude / codex / ...) are NOT baked -- the
+# <harness>-setup skills install them ON DEMAND into the persistent /data/state/tools area.
 
 # Install mcporter (MCP CLI) so agents can call MCP servers like Context7 over
 # HTTP with no first-run install or PATH/hash flakiness. Baked into /usr/local

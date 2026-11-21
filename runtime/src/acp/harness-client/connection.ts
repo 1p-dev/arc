@@ -123,7 +123,9 @@ export class HarnessConnection {
     });
     return {
       outcome:
-        decision.outcome === "selected" ? { outcome: "selected", optionId: decision.optionId } : { outcome: "cancelled" },
+        decision.outcome === "selected"
+          ? { outcome: "selected", optionId: decision.optionId }
+          : { outcome: "cancelled" },
     };
   }
 
@@ -200,7 +202,7 @@ export class HarnessConnection {
     if (reason !== "stopped") {
       log.info(`evt=harness-connection-ended harness=${this.label} why=${JSON.stringify(reason)}`);
     }
-    for (const listener of [...this.listeners.values()]) {
+    for (const listener of this.listeners.values()) {
       listener.lost(reason);
     }
     this.listeners.clear();

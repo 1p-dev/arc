@@ -31,6 +31,14 @@ export type AcpRuntimeHandle = {
   agentSessionId?: string;
 };
 
+/**
+ * An MCP server for a session, in ACP's form: a local (stdio) one, or a remote one over HTTP. Its values may be
+ * secrets filled from the Vault: a backend hands them to the harness in `session/new` and nowhere else.
+ */
+export type AcpRuntimeMcpServer =
+  | { name: string; command: string; args: string[]; env: Array<{ name: string; value: string }> }
+  | { type: "http"; name: string; url: string; headers: Array<{ name: string; value: string }> };
+
 export type AcpRuntimeEnsureInput = {
   sessionKey: string;
   agent: string;
@@ -47,6 +55,8 @@ export type AcpRuntimeEnsureInput = {
   systemPrompt?: string;
   /** The session reads and changes nothing: refused where the harness has no read-only it can be held to. */
   readOnly?: boolean;
+  /** The MCP servers the session's agent selected, beside Arc's own, which the backend adds itself. */
+  mcpServers?: AcpRuntimeMcpServer[];
 };
 
 export type AcpRuntimeTurnAttachment = {

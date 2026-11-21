@@ -1,55 +1,29 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../../config/config.js";
-import { resolveAcpInstallCommandHint, resolveConfiguredAcpBackendId } from "./install-hints.js";
-
-const tempDirs: string[] = [];
+import { isBuiltInAcpBackend, resolveAcpInstallCommandHint, resolveConfiguredAcpBackendId } from "./install-hints.js";
 
 function withAcpConfig(acp: PlayerOneConfig["acp"]): PlayerOneConfig {
   return { acp } as PlayerOneConfig;
 }
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  for (const dir of tempDirs.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
 describe("ACP install hints", () => {
   it("prefers explicit runtime install command", () => {
-    const cfg = withAcpConfig({
-      runtime: { installCommand: "pnpm 1p plugins install acpx" },
-    });
-    expect(resolveAcpInstallCommandHint(cfg)).toBe("pnpm 1p plugins install acpx");
+    const cfg = withAcpConfig({ runtime: { installCommand: "pnpm 1p plugins install something" } });
+    expect(resolveAcpInstallCommandHint(cfg)).toBe("pnpm 1p plugins install something");
   });
 
-  it("uses local acpx extension path when present", () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "acp-install-hint-"));
-    tempDirs.push(tempRoot);
-    fs.mkdirSync(path.join(tempRoot, "extensions", "acpx"), { recursive: true });
-    vi.spyOn(process, "cwd").mockReturnValue(tempRoot);
-
-    const cfg = withAcpConfig({ backend: "acpx" });
-    const hint = resolveAcpInstallCommandHint(cfg);
-    expect(hint).toContain("1p plugins install ");
-    expect(hint).toContain(path.join("extensions", "acpx"));
+  it("names Arc's own client when the config names no backend, or the retired acpx, and has nothing to install", () => {
+    for (const cfg of [withAcpConfig({}), withAcpConfig({ backend: "acpx" }), withAcpConfig({ backend: "ACPX" })]) {
+      expect(resolveConfiguredAcpBackendId(cfg)).toBe("arc");
+      expect(resolveAcpInstallCommandHint(cfg)).toContain("Nothing to install");
+    }
+    expect(isBuiltInAcpBackend("arc")).toBe(true);
   });
 
-  it("falls back to scoped install hint for acpx when local extension is absent", () => {
-    const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "acp-install-hint-"));
-    tempDirs.push(tempRoot);
-    vi.spyOn(process, "cwd").mockReturnValue(tempRoot);
-
-    const cfg = withAcpConfig({ backend: "acpx" });
-    expect(resolveAcpInstallCommandHint(cfg)).toBe("1p plugins install acpx");
-  });
-
-  it("returns generic plugin hint for non-acpx backend", () => {
+  it("returns the generic plugin hint for any other backend", () => {
     const cfg = withAcpConfig({ backend: "custom-backend" });
     expect(resolveConfiguredAcpBackendId(cfg)).toBe("custom-backend");
+    expect(isBuiltInAcpBackend("custom-backend")).toBe(false);
     expect(resolveAcpInstallCommandHint(cfg)).toContain('ACP backend "custom-backend"');
   });
 });

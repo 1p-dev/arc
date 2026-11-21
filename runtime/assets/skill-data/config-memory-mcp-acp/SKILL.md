@@ -37,7 +37,7 @@ A remote server with `auth: "instance-signature"` and `destination: "<id>"` is b
 ```
 acp.enabled                               -- global feature gate (default off)
 acp.dispatch.enabled (default true)       -- gate for ACP turn execution
-acp.backend                               -- default backend id (e.g. "acpx"); must match registered backend
+acp.backend                               -- not needed: the only backend is "arc" (an old "acpx" is read as "arc")
 acp.defaultAgent                          -- fallback agent id when no explicit target
 acp.allowedAgents[]                       -- allowlist of ACP-target agent ids
 acp.maxConcurrentSessions
@@ -57,9 +57,9 @@ acp.runtime.installCommand                -- operator-facing install/setup comma
 
 ACP commands stay available but turn execution is blocked. Useful when you want operators to see ACP status without it actively running.
 
-### `backend` must be registered
+### `backend` is not needed
 
-If `acp.backend` doesn't match a known backend (typically `"acpx"`), all ACP runs fail. Verify the backend is registered before turning ACP on.
+The gateway's only ACP backend is `arc`, Arc's own ACP client, registered when the gateway starts. Leave `acp.backend` out; an old config's `"acpx"` is read as `arc`, and `harness_setup` removes the key.
 
 ## Common writes
 
@@ -87,7 +87,6 @@ site_admin({
   section: "acp",
   updates: {
     enabled: true,
-    backend: "acpx",
     allowedAgents: ["coder", "sysadmin"],
     defaultAgent: "coder"
   }
@@ -96,9 +95,9 @@ site_admin({
 
 ## Restart impact
 
-MCP server additions are typically hot. ACP toggle restarts the ACP supervisor.
+MCP server additions are typically hot. Turning ACP on needs no restart: Arc's ACP client is registered when the gateway starts.
 
 ## Failure modes
 
-- **`acp.backend` typo.** All ACP turns fail. Default to `acpx` and confirm registration.
+- **A leftover `acp.backend`.** Not needed: leave it out, or `"arc"`. An old `"acpx"` is read as `arc`.
 - **MCP server with wrong transport shape.** Adapter rejects; the server doesn't load. Other servers still work.

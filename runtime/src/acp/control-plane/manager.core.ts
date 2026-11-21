@@ -683,7 +683,7 @@ export class AcpSessionManager {
       let start: HarnessSessionStart;
       const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
       try {
-        start = await this.harnessSessionStart({ sessionKey, cwd: requestedCwd });
+        start = await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: requestedCwd });
         handle = await withAcpRuntimeErrorBoundary({
           run: async () =>
             await runtime.ensureSession({
@@ -1237,7 +1237,9 @@ export class AcpSessionManager {
           const task = withKeyFileNotice(input.text, keyFileNotice);
           // A harness agent's hand-over that has not reached it, or changed since, leads the turn; it carries the
           // host rules and the session's brief itself, so the older first-prompt brief is for other sessions only.
-          const handOver = handOverPending ? (await this.harnessSessionStart({ sessionKey, cwd: resolveAcpSessionCwd(meta) })).handOver : undefined;
+          const handOver = handOverPending
+            ? (await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: resolveAcpSessionCwd(meta) })).handOver
+            : undefined;
           handOverDelivered = handOver?.hash;
           for await (const event of runtime.runTurn({
             handle,
@@ -1408,7 +1410,9 @@ export class AcpSessionManager {
           // session is closed so the resend opens it again, by its id, on a process that reads the new login.
           if (runtime && handle) {
             await runtime.close({ handle, reason: "login-switched" }).catch((closeError: unknown) => {
-              logVerbose(`acp-manager: close before a login-switch resend failed for ${sessionKey}: ${String(closeError)}`);
+              logVerbose(
+                `acp-manager: close before a login-switch resend failed for ${sessionKey}: ${String(closeError)}`,
+              );
             });
             this.clearCachedRuntimeState(sessionKey);
           }
@@ -1936,7 +1940,7 @@ export class AcpSessionManager {
     const previousIdentity = resolveSessionIdentityFromMeta(previousMeta);
     const persistedResumeSessionId =
       mode === "persistent" ? resolveRuntimeResumeSessionId(previousIdentity) : undefined;
-    const start = await this.harnessSessionStart({ sessionKey: params.sessionKey, cwd });
+    const start = await this.harnessSessionStart({ cfg: params.cfg, sessionKey: params.sessionKey, cwd });
     const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
     const ensureSession = async (resumeSessionId?: string) =>
       await withAcpRuntimeErrorBoundary({
@@ -2641,7 +2645,11 @@ export class AcpSessionManager {
   }
 
   /** What a harness agent's session starts with (`manager.hand-over.ts`); nothing for any other session. */
-  private async harnessSessionStart(params: { sessionKey: string; cwd: string | undefined }): Promise<HarnessSessionStart> {
+  private async harnessSessionStart(params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    cwd: string | undefined;
+  }): Promise<HarnessSessionStart> {
     if (this.deps.harnessSessionStart) {
       return await this.deps.harnessSessionStart(params);
     }

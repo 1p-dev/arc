@@ -100,7 +100,7 @@ afterEach(async () => {
 describe("resolvePluginSkillDirs", () => {
   it.each([
     {
-      name: "keeps acpx plugin skills when ACP is enabled",
+      name: "keeps every enabled plugin's skills when ACP is enabled",
       acpEnabled: true,
       expectedDirs: ({ acpxRoot, helperRoot }: { acpxRoot: string; helperRoot: string }) => [
         path.resolve(acpxRoot, "skills"),
@@ -108,9 +108,13 @@ describe("resolvePluginSkillDirs", () => {
       ],
     },
     {
-      name: "skips acpx plugin skills when ACP is disabled",
+      // The acpx plugin's skills were dropped with ACP off; no plugin is ACP's now, so ACP off drops none.
+      name: "keeps them when ACP is disabled too",
       acpEnabled: false,
-      expectedDirs: ({ helperRoot }: { acpxRoot: string; helperRoot: string }) => [path.resolve(helperRoot, "skills")],
+      expectedDirs: ({ acpxRoot, helperRoot }: { acpxRoot: string; helperRoot: string }) => [
+        path.resolve(acpxRoot, "skills"),
+        path.resolve(helperRoot, "skills"),
+      ],
     },
   ])("$name", async ({ acpEnabled, expectedDirs }) => {
     const { workspaceDir, acpxRoot, helperRoot } = await setupAcpxAndHelperRegistry();

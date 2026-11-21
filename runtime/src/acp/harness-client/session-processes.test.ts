@@ -44,13 +44,20 @@ describe("one session's processes under a shared adapter", () => {
 
   it("ends only the session's tree", async () => {
     const endTree = vi.fn(async (pid: number) => [pid, pid + 1]);
-    const ended = await endTaggedProcesses({ rootPid: 10, tag: TAG, graceMs: 10, deps: { ...deps(fakeProc(table)), endTree } });
+    const ended = await endTaggedProcesses({
+      rootPid: 10,
+      tag: TAG,
+      graceMs: 10,
+      deps: { ...deps(fakeProc(table)), endTree },
+    });
     expect(endTree).toHaveBeenCalledTimes(1);
     expect(endTree).toHaveBeenCalledWith(11, { graceMs: 10 });
     expect(ended).toBe(2);
   });
 
   it("ends nothing off Linux, where the processes cannot be told apart", () => {
-    expect(findTaggedProcesses({ rootPid: 10, tag: TAG, deps: { ...deps(fakeProc(table)), platform: "darwin" } })).toEqual([]);
+    expect(
+      findTaggedProcesses({ rootPid: 10, tag: TAG, deps: { ...deps(fakeProc(table)), platform: "darwin" } }),
+    ).toEqual([]);
   });
 });

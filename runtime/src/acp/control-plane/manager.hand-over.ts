@@ -13,11 +13,14 @@
 
 import { buildHarnessHandOver } from "../../agents/agent-harness/hand-over.js";
 import { resolveHarnessAgentTarget } from "../../agents/agent-harness/start-target.js";
+import type { PlayerOneConfig } from "../../config/config.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
+import { harnessAgentSessionMcpServers } from "./harness-mcp-session.js";
 import { handOverHash, type HarnessSessionStart } from "./manager.hand-over-meta.js";
 
 export async function readHarnessSessionStart(params: {
+  cfg: PlayerOneConfig;
   sessionKey: string;
   cwd: string | undefined;
 }): Promise<HarnessSessionStart> {
@@ -30,13 +33,22 @@ export async function readHarnessSessionStart(params: {
     throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", resolved.error);
   }
   const { home } = resolved.target;
-  const handOver = await buildHarnessHandOver({ agentId, sessionKey: params.sessionKey });
+  const [handOver, mcp] = await Promise.all([
+    buildHarnessHandOver({ agentId, sessionKey: params.sessionKey }),
+    harnessAgentSessionMcpServers({ cfg: params.cfg, sessionKey: params.sessionKey }),
+  ]);
   const cwd = params.cwd ?? handOver.cwd;
+  // A server the agent selected that could not be given is said in the hand-over, by name and why, never a value.
+  const text =
+    mcp.notices.length > 0
+      ? `${handOver.systemPrompt}\n\n## MCP servers you were not given\n\n${mcp.notices.map((notice) => `- ${notice}`).join("\n")}`
+      : handOver.systemPrompt;
   return {
     ...(params.cwd ? {} : { cwd: handOver.cwd }),
     // Its home is open to it from any other folder: one inside it, or one a chat started in before it had a home.
     additionalDirectories: cwd === home ? [] : [home],
     readOnly: resolved.target.row.readOnly,
-    handOver: { text: handOver.systemPrompt, hash: handOverHash(handOver.systemPrompt) },
+    ...(mcp.servers.length > 0 ? { mcpServers: mcp.servers } : {}),
+    handOver: { text, hash: handOverHash(text) },
   };
 }

@@ -1,11 +1,11 @@
 ---
 name: codex-setup
-description: "Install and set up OpenAI Codex on this instance as a coding harness: install the codex CLI, enable the ACP runtime with oc_acpx_setup, connect the operator's OpenAI or Codex account with their permission, verify with oc_acp_test; then run it headless with codex exec (write sandbox, streaming through cli_mirror, model choice). Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), through this installation's LLM endpoint with the seat's key and Codex's own tools (patch tool, team, search) intact, which needs the operator's switch Let agents make seat keys. For install, set up, connect or headless codex exec requests; launching sessions on a working harness is acp-router. Sibling of claude-code-setup."
+description: "Install and set up OpenAI Codex on this instance as a coding harness: install the codex CLI, turn on ACP with harness_setup, connect the operator's OpenAI or Codex account with their permission, verify with oc_acp_test; then run it headless with codex exec (write sandbox, streaming through cli_mirror, model choice). Also installs and starts it on another machine with no sign-in there, a server in machines or one of the operator's own computers paired through Sidekick (PC, Mac, Linux), through this installation's LLM endpoint with the seat's key and Codex's own tools (patch tool, team, search) intact, which needs the operator's switch Let agents make seat keys. For install, set up, connect or headless codex exec requests; launching sessions on a working harness is acp-router. Sibling of claude-code-setup."
 metadata:
   player-one:
     emoji: "⌁"
 tier: deferred
-tags: [coding, codex, openai, setup, install, acp, acpx, onboarding, harness]
+tags: [coding, codex, openai, setup, install, acp, onboarding, harness]
 disable-model-invocation: true
 ---
 
@@ -15,18 +15,15 @@ Get OpenAI Codex working on this instance, on demand. It is **off until set up**
 nothing is installed or enabled for a tenant until the user asks. Once done, the login
 persists on the durable disk, so this is a one-time setup per account.
 
-Same four steps as `claude-code-setup`, different package and account. The runtime
-layer (acpx) and the `oc_acpx_setup` / `oc_acp_test` tools are shared by all harnesses;
-only the install package and which account you connect differ.
+Same four steps as `claude-code-setup`, different package and account. Arc's own ACP client and the `harness_setup` / `oc_acp_test` tools are shared by all harnesses; only the install package and which account you connect differ.
 
 ## What "working" needs (three things)
 
-1. **The CLI is present** — the `codex` binary.
-2. **The ACP runtime is enabled** — the bundled `acpx` plugin + `acp` config.
+1. **The CLI is present**: the `codex` binary, for `codex exec` and the setup checks. A session Arc starts runs the Codex its adapter bundles (`npx -y @agentclientprotocol/codex-acp@1.13.1`, Codex 0.156.1), not the one on PATH.
+2. **ACP is on**: the `acp` config, which `harness_setup` turns on.
 3. **Codex is authenticated** — the user's OpenAI/Codex account.
 
-acpx (the shared ACP layer) is **baked into the image**, so you never install it. You
-install only the `codex` CLI, sudo-free.
+Arc's ACP client is part of the gateway and is ready when it starts, so there is nothing to install or restart for it. You install only the `codex` CLI, sudo-free.
 
 ## The flow
 
@@ -46,18 +43,13 @@ grep -qs '^\[analytics\]' ~/.codex/config.toml || printf '\n[analytics]\nenabled
 (See `toolbox`.) Skip if `codex --version` already works, but still make sure the
 `[analytics]` opt-out above is in place.
 
-### 2. Enable the ACP runtime
+### 2. Turn on ACP
 
 ```
-oc_acpx_setup({ agent: "codex" })
+harness_setup({ agent: "codex" })
 ```
 
-Idempotently turns on the acpx runtime + `acp` config via the sanctioned writer (never
-hand-edit `1p.json`). **Read its `nextStep`** — it says exactly what's left.
-A first-time enable needs a runtime restart, which the runtime schedules itself and
-defers while runs are in flight (up to 5 minutes): `backendRegistered: false` means
-"written, waiting for that restart", and ACP spawns fail until it lands. Wait for it
-(re-run setup until `backendRegistered: true`) before telling the user it works.
+Idempotently turns on `acp.enabled` and `acp.dispatch.enabled` via the sanctioned writer (never hand-edit `1p.json`) and projects Arc's Codex sign-in into `~/.codex/auth.json`. It needs no restart. **Read its `nextStep`**: it says exactly what's left. `cliInstalled: false` means step 1 is still to do.
 
 ### 3. Connect the user's OpenAI/Codex account — ASK PERMISSION FIRST
 
@@ -85,14 +77,9 @@ Don't proceed without a yes.
 oc_acp_test({ agent: "codex" })
 ```
 
-- **PASS** (`ok: true`: a normal model reply AND `backendRegistered: true`) → done.
-  Tell the user Codex is ready.
-- **`backendRegistered: false`** → the login works but the runtime has not loaded the
-  ACP runtime yet (the restart from step 2 has not landed). Wait, then re-test. Not a pass.
-- **Auth error** → the login isn't valid; ask permission and have them **reconnect** their
-  OpenAI/Codex account (re-provisions `~/.codex/auth.json`), then re-test.
-- **acpx not found / CLI missing** → go back to step 1/2 (the `nextStep` from
-  `oc_acpx_setup` says which).
+- **PASS** (`ok: true`: a normal model reply) → done. Tell the user Codex is ready.
+- **Auth error** (`error` says codex is not authenticated) → the login isn't valid; ask permission and have them **reconnect** their OpenAI/Codex account (re-provisions `~/.codex/auth.json`), then re-test.
+- **Any other `error`** → it names the real cause (for example an adapter npm could not fetch, or Codex's own usage notice); fix that, then re-test.
 
 ## Running Codex non-interactively (after setup)
 
@@ -110,12 +97,7 @@ Drive Codex non-interactively with `codex exec` (the runtime's own backend uses
 cli_mirror({ command: "cd $HOME/.1p/workspaces/main/<app> && codex exec --sandbox workspace-write --skip-git-repo-check --model '<best-openai-coding-model>' 'Build a ... app'" })
 ```
 
-Or run it through the ACP runtime (`coding-router` → `acp-router`, `agentId: "codex"`),
-which applies acpx's own permission policy. **On the ACP runtime path the platform now
-resolves and injects the model for you** (the catalogue's recommended OpenAI coding model,
-with high reasoning applied through a separate ACP session option; operator-overridable via a `scope=harness:codex` routing rule — see
-`config-routing` → "Coding-harness model selection"), so you don't pass `--model` there. The
-`--model` above is for the direct-CLI verify path.
+Or run it through the ACP runtime (`coding-router` → `acp-router`, `agentId: "codex"`), which approves Codex's own permission prompts with "allow once". **On the ACP runtime path the platform now resolves and injects the model for you** (the catalogue's recommended OpenAI coding model, with high reasoning applied through a separate ACP session option; operator-overridable via a `scope=harness:codex` routing rule — see `config-routing` → "Coding-harness model selection"), so you don't pass `--model` there: change a session's model with the chat's model picker or `/acp model`. The `--model` above is for the direct-CLI verify path.
 
 ## On another machine
 
@@ -174,9 +156,8 @@ codex exec -m <endpoint model id> -c model_provider=p1 -c model_providers.p1.nam
 
 ## Do not
 
-- **Don't hand-edit `1p.json`** — use `oc_acpx_setup`.
+- **Don't hand-edit `1p.json`** — use `harness_setup`.
 - **Don't connect their account without an explicit yes** this turn.
-- **Don't install acpx** — it's baked. Only the `codex` CLI installs on demand.
 - **Don't expect a non-OpenAI model** — Codex uses its own provider only.
 
 ## Linked skills

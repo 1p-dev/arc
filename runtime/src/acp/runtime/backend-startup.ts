@@ -3,12 +3,13 @@
  * failing.
  *
  * At boot the gateway resumes the runs a restart cut short, and starts
- * draining queued input, before plugin services start; acpx registers its
- * backend when its service starts, and is ready once it has probed its binary.
- * On roll 55 on mai a coding harness's resume ran 1.4 s before acpx
- * registered, failed with "ACP runtime backend is not configured", and was
- * never tried again, since a restart's continuation is consumed when it is
- * claimed. So the gateway opens this window before that recovery and says when
+ * draining queued input, before plugin services start; a backend a plugin
+ * registers appears only when its service starts. On roll 55 on mai a coding
+ * harness's resume ran 1.4 s before acpx (then a plugin) registered, failed
+ * with "ACP runtime backend is not configured", and was never tried again,
+ * since a restart's continuation is consumed when it is claimed. Arc's own
+ * client (`arc`) is core and registers before the recovery, so it never waits
+ * here; the window stays for a backend a plugin brings. So the gateway opens this window before that recovery and says when
  * plugin services have started, and an ACP turn that meets a missing or
  * not-yet-ready backend meanwhile waits for it, up to a bound. Ordinary agent
  * turns never come here, and outside a boot nothing waits.

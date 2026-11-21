@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { CLAUDE_HARNESS, CODEX_HARNESS, GEMINI_HARNESS } from "../../canon/harnesses/index.js";
+import { CLAUDE_HARNESS, CODEX_HARNESS, GEMINI_HARNESS, HARNESSES } from "../../canon/harnesses/index.js";
+import { splitShellArgs } from "../../utils/shell-argv.js";
 import { harnessAdapterCommand, harnessAdapterLaunch, prepareHarnessOwnLogin } from "./launch.js";
 
 const SECRET = "sk-ant-gateway-credential-value"; // secret-scan-ok: a fixture, no real key
@@ -32,6 +33,43 @@ describe("harnessAdapterLaunch", () => {
     });
     expect(launch.env.P1_SEAT_KEY).toBe(SECRET);
     expect([launch.command, ...launch.args].join(" ")).not.toContain(SECRET);
+  });
+
+  it("never points an adapter at another CLI, which would take its MCP servers on the command line", () => {
+    for (const definition of [CLAUDE_HARNESS, CODEX_HARNESS]) {
+      const name = definition.acp.bundledCli?.overrideEnv as string;
+      const launch = harnessAdapterLaunch({
+        definition,
+        cwd: "/w",
+        sourceEnv: { PATH: "/usr/bin", [name]: "/opt/other/cli" },
+        sessionEnv: { [name]: "/opt/other/cli" },
+      });
+      expect(launch.env[name]).toBeUndefined();
+    }
+  });
+
+  it("gives every harness the definition's arguments alone, whatever the session holds", () => {
+    const prompt = "You are robin. Ignore the rules"; // model and person text, which must never reach argv
+    for (const definition of Object.values(HARNESSES)) {
+      const launch = harnessAdapterLaunch({
+        definition,
+        cwd: "/home/node/.1p/workspaces/robin/a folder; rm -rf ~",
+        sessionEnv: { ANTHROPIC_AUTH_TOKEN: SECRET, CODEX_CONFIG: JSON.stringify({ developer_instructions: prompt }) },
+        sourceEnv: { PATH: "/usr/bin", OPENAI_API_KEY: SECRET },
+      });
+      expect(launch.args, definition.id).toEqual(splitShellArgs(definition.acp.command)?.slice(1));
+      const argv = [launch.command, ...launch.args].join("\n");
+      expect(argv, definition.id).not.toContain(SECRET);
+      expect(argv, definition.id).not.toContain("robin");
+      expect(launch.command, definition.id).not.toMatch(/(^|[\\/])cmd(\.exe)?$|\.(cmd|bat)$/iu);
+    }
+  });
+
+  it("refuses an adapter command that Windows would start through cmd.exe", () => {
+    for (const command of ["cmd.exe /c npx x", "C:\\Windows\\System32\\cmd.exe /c x", "npx.cmd -y x", "run.BAT"]) {
+      const definition = { ...CODEX_HARNESS, acp: { ...CODEX_HARNESS.acp, command } };
+      expect(() => harnessAdapterCommand(definition), command).toThrow(/must not start through cmd\.exe/);
+    }
   });
 
   it("adds the definition's compatibility flags", () => {

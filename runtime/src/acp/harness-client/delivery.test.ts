@@ -9,7 +9,14 @@ const FACTS: HarnessSessionFacts = {
   systemPrompt: "You are robin.",
   readOnly: false,
   env: { ANTHROPIC_AUTH_TOKEN: KEY, P1_KEY_FILE_GH: "/run/keys/gh", PLAYER_ONE_HARNESS_SESSION: "tag" },
-  mcpServers: [{ name: "player-one", command: "/usr/bin/node", args: ["bridge.mjs", "/tmp/p1mcp-x/s", "http://127.0.0.1:1/mcp"], env: [] }],
+  mcpServers: [
+    {
+      name: "player-one",
+      command: "/usr/bin/node",
+      args: ["bridge.mjs", "/tmp/p1mcp-x/s", "http://127.0.0.1:1/mcp"],
+      env: [],
+    },
+  ],
 };
 const SUPPORT = { additionalDirectories: true, systemPrompt: true };
 
@@ -41,7 +48,9 @@ describe("deliverHarnessSession", () => {
       facts: FACTS,
       support: { additionalDirectories: false, systemPrompt: false },
     });
-    expect(result.ok && result.delivery.params).toMatchObject({ _meta: { systemPrompt: { append: "You are robin." } } });
+    expect(result.ok && result.delivery.params).toMatchObject({
+      _meta: { systemPrompt: { append: "You are robin." } },
+    });
     expect(result.ok && result.delivery.params.additionalDirectories).toBeUndefined();
   });
 
@@ -81,7 +90,14 @@ describe("deliverHarnessSession", () => {
   });
 
   it("refuses a config hand-over for a harness whose process is shared, which would give every session one prompt", () => {
-    const shared = { ...CODEX_HARNESS, acp: { ...CODEX_HARNESS.acp, process: "shared" as const, sessionEnv: { via: "acp-meta" as const, field: "x.env" } } };
+    const shared = {
+      ...CODEX_HARNESS,
+      acp: {
+        ...CODEX_HARNESS.acp,
+        process: "shared" as const,
+        sessionEnv: { via: "acp-meta" as const, field: "x.env" },
+      },
+    };
     const result = deliverHarnessSession({ definition: shared, facts: FACTS, support: SUPPORT });
     expect(result.ok).toBe(false);
   });

@@ -3,7 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CLAUDE_HARNESS, CODEX_HARNESS, type HarnessDefinition, KIMI_HARNESS } from "../../canon/harnesses/index.js";
+import {
+  CLAUDE_HARNESS,
+  CODEX_HARNESS,
+  type HarnessDefinition,
+  KIMI_HARNESS,
+  PI_HARNESS,
+} from "../../canon/harnesses/index.js";
 import {
   ensureHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
@@ -32,7 +38,10 @@ function logged(method?: string): Logged[] {
 }
 
 function withFakeCommand(definition: HarnessDefinition, extra = ""): HarnessDefinition {
-  return { ...definition, acp: { ...definition.acp, command: `${process.execPath} ${FAKE_AGENT} --log ${logPath} ${extra}`.trim() } };
+  return {
+    ...definition,
+    acp: { ...definition.acp, command: `${process.execPath} ${FAKE_AGENT} --log ${logPath} ${extra}`.trim() },
+  };
 }
 
 const ownLogins: string[] = [];
@@ -58,7 +67,9 @@ async function collect(events: AsyncIterable<AcpRuntimeEvent>): Promise<AcpRunti
 }
 
 async function turn(handle: AcpRuntimeHandle, text: string, signal?: AbortSignal): Promise<AcpRuntimeEvent[]> {
-  return await collect(runtime.runTurn({ handle, text, mode: "prompt", requestId: "r", ...(signal ? { signal } : {}) }));
+  return await collect(
+    runtime.runTurn({ handle, text, mode: "prompt", requestId: "r", ...(signal ? { signal } : {}) }),
+  );
 }
 
 function alive(pid: number): boolean {
@@ -86,9 +97,18 @@ afterEach(async () => {
 describe("Arc's ACP client as the arc backend", () => {
   it("opens a session in the folder it is given and streams a turn's thought, tool call and text", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
-    const handle = await runtime.ensureSession({ sessionKey: "agent:claude:acp:one", agent: "claude", mode: "persistent", cwd: dir });
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:claude:acp:one",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
     expect(handle.backend).toBe("arc");
-    expect(decodeHarnessHandle(handle.runtimeSessionName)).toMatchObject({ agent: "claude", cwd: dir, backendSessionId: handle.backendSessionId });
+    expect(decodeHarnessHandle(handle.runtimeSessionName)).toMatchObject({
+      agent: "claude",
+      cwd: dir,
+      backendSessionId: handle.backendSessionId,
+    });
     const events = await turn(handle, "hello");
     expect(events).toEqual([
       { type: "text_delta", text: "thinking", stream: "thought", tag: "agent_thought_chunk" },
@@ -101,7 +121,9 @@ describe("Arc's ACP client as the arc backend", () => {
 
   it("refuses a session with no folder rather than fall back to main's workspace", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
-    await expect(runtime.ensureSession({ sessionKey: "agent:claude:acp:x", agent: "claude", mode: "persistent" })).rejects.toMatchObject({
+    await expect(
+      runtime.ensureSession({ sessionKey: "agent:claude:acp:x", agent: "claude", mode: "persistent" }),
+    ).rejects.toMatchObject({
       code: "ACP_SESSION_INIT_FAILED",
     });
     expect(logged()).toEqual([]);
@@ -138,8 +160,9 @@ describe("Arc's ACP client as the arc backend", () => {
       access: { token: ENDPOINT_KEY, endpoints: { anthropic: "http://127.0.0.1:9/anthropic" } }, // secret-scan-ok: the fixture above
     });
     await runtime.ensureSession({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
-    const opened = logged("session/new")[0] as Logged;
-    const env = (opened.params._meta as { claudeCode: { options: { env: Record<string, string> } } }).claudeCode.options.env;
+    const opened = logged("session/new")[0];
+    const env = (opened.params._meta as { claudeCode: { options: { env: Record<string, string> } } }).claudeCode.options
+      .env;
     expect(env.ANTHROPIC_AUTH_TOKEN).toBe(ENDPOINT_KEY);
     expect(opened.argv.join(" ")).not.toContain(ENDPOINT_KEY);
     if (process.platform === "linux") {
@@ -151,9 +174,18 @@ describe("Arc's ACP client as the arc backend", () => {
   it("names Arc's MCP as the bridge, its socket and the loopback address, with no credential in the list", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
     const sessionKey = "agent:claude:acp:mcp";
-    ensureHarnessSessionCredential({ sessionKey, starterSessionKey: "agent:main:main", agent: "claude", url: "http://127.0.0.1:18789/mcp" });
+    ensureHarnessSessionCredential({
+      sessionKey,
+      starterSessionKey: "agent:main:main",
+      agent: "claude",
+      url: "http://127.0.0.1:18789/mcp",
+    });
     await runtime.ensureSession({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
-    const servers = (logged("session/new")[0] as Logged).params.mcpServers as Array<{ name: string; args: string[]; env: unknown[] }>;
+    const servers = logged("session/new")[0].params.mcpServers as Array<{
+      name: string;
+      args: string[];
+      env: unknown[];
+    }>;
     expect(servers).toHaveLength(1);
     expect(servers[0]?.name).toBe("player-one");
     expect(servers[0]?.args.at(-1)).toBe("http://127.0.0.1:18789/mcp");
@@ -163,23 +195,53 @@ describe("Arc's ACP client as the arc backend", () => {
 
   it("approves a tool call with allow-once and never the always option", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
-    const handle = await runtime.ensureSession({ sessionKey: "agent:claude:acp:perm", agent: "claude", mode: "persistent", cwd: dir });
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:claude:acp:perm",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
     const events = await turn(handle, "#permission");
-    expect(events).toContainEqual(expect.objectContaining({ type: "text_delta", text: 'picked {"outcome":{"outcome":"selected","optionId":"once"}}' }));
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "text_delta",
+        text: 'picked {"outcome":{"outcome":"selected","optionId":"once"}}',
+      }),
+    );
   });
 
   it("refuses an edit in a read-only session", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
-    const handle = await runtime.ensureSession({ sessionKey: "agent:claude:acp:ro", agent: "claude", mode: "persistent", cwd: dir, readOnly: true });
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:claude:acp:ro",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+      readOnly: true,
+    });
     const events = await turn(handle, "#permission");
-    expect(events).toContainEqual(expect.objectContaining({ text: 'picked {"outcome":{"outcome":"selected","optionId":"no"}}' }));
+    expect(events).toContainEqual(
+      expect.objectContaining({ text: 'picked {"outcome":{"outcome":"selected","optionId":"no"}}' }),
+    );
   });
 
   it("stops one session's turn and leaves a sibling session in the same adapter running", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
-    const a = await runtime.ensureSession({ sessionKey: "agent:claude:acp:sa", agent: "claude", mode: "persistent", cwd: dir });
-    const b = await runtime.ensureSession({ sessionKey: "agent:claude:acp:sb", agent: "claude", mode: "persistent", cwd: dir });
-    const childOfB = (await turn(b, "#spawn-child")).find((event) => event.type === "text_delta" && event.text.startsWith("child "));
+    const a = await runtime.ensureSession({
+      sessionKey: "agent:claude:acp:sa",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    const b = await runtime.ensureSession({
+      sessionKey: "agent:claude:acp:sb",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    const childOfB = (await turn(b, "#spawn-child")).find(
+      (event) => event.type === "text_delta" && event.text.startsWith("child "),
+    );
     const pid = Number((childOfB as { text: string }).text.split(" ")[1]);
     expect(alive(pid)).toBe(true);
     const stop = new AbortController();
@@ -195,8 +257,15 @@ describe("Arc's ACP client as the arc backend", () => {
 
   it("lets a stopped turn go after the grace when the harness does not answer the cancel, and ends that session's processes", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) }, 200);
-    const handle = await runtime.ensureSession({ sessionKey: "agent:claude:acp:hard", agent: "claude", mode: "persistent", cwd: dir });
-    const child = (await turn(handle, "#spawn-child")).find((event) => event.type === "text_delta" && event.text.startsWith("child "));
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:claude:acp:hard",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
+    const child = (await turn(handle, "#spawn-child")).find(
+      (event) => event.type === "text_delta" && event.text.startsWith("child "),
+    );
     const pid = Number((child as { text: string }).text.split(" ")[1]);
     const stop = new AbortController();
     const running = turn(handle, "#hang-hard", stop.signal);
@@ -222,13 +291,24 @@ describe("Arc's ACP client as the arc backend", () => {
     expect(handle.backendSessionId).toBe("stored-1");
     expect(logged("session/resume").map((entry) => entry.params.sessionId)).toEqual(["stored-1"]);
     await expect(
-      runtime.ensureSession({ sessionKey: "agent:claude:acp:gone", agent: "claude", mode: "persistent", cwd: dir, resumeSessionId: "missing-1" }),
+      runtime.ensureSession({
+        sessionKey: "agent:claude:acp:gone",
+        agent: "claude",
+        mode: "persistent",
+        cwd: dir,
+        resumeSessionId: "missing-1",
+      }),
     ).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED" });
   });
 
   it("opens the session again on a new adapter after the old one crashed, by its id", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
-    const handle = await runtime.ensureSession({ sessionKey: "agent:claude:acp:crash", agent: "claude", mode: "persistent", cwd: dir });
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:claude:acp:crash",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
     const crashed = await turn(handle, "#crash");
     expect(crashed.at(-1)).toMatchObject({ type: "error", code: "ACP_TURN_FAILED" });
     expect((await turn(handle, "hello")).at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
@@ -238,7 +318,12 @@ describe("Arc's ACP client as the arc backend", () => {
 
   it("says a harness that is not signed in plainly", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
-    const handle = await runtime.ensureSession({ sessionKey: "agent:claude:acp:auth", agent: "claude", mode: "persistent", cwd: dir });
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:claude:acp:auth",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
     const last = (await turn(handle, "#auth")).at(-1);
     expect(last).toMatchObject({ type: "error" });
     expect((last as { message: string }).message).toContain("claude is not authenticated");
@@ -246,19 +331,34 @@ describe("Arc's ACP client as the arc backend", () => {
 
   it("sets a model by the harness's own option and reports it, and types a refused mode as an unsupported control", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
-    const handle = await runtime.ensureSession({ sessionKey: "agent:claude:acp:ctl", agent: "claude", mode: "persistent", cwd: dir });
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:claude:acp:ctl",
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+    });
     await runtime.setConfigOption({ handle, key: "model", value: "anthropic/sonnet" });
     expect(logged("session/set_config_option").at(-1)?.params).toMatchObject({ configId: "model", value: "sonnet" });
-    expect(await runtime.getStatus({ handle })).toMatchObject({ currentModel: "sonnet", availableModels: ["default", "sonnet"] });
+    expect(await runtime.getStatus({ handle })).toMatchObject({
+      currentModel: "sonnet",
+      availableModels: ["default", "sonnet"],
+    });
     await runtime.setConfigOption({ handle, key: "thought_level", value: "low" });
     expect(logged("session/set_config_option").at(-1)?.params).toMatchObject({ configId: "effort", value: "low" });
-    await expect(runtime.setMode({ handle, mode: "bad" })).rejects.toMatchObject({ code: "ACP_BACKEND_UNSUPPORTED_CONTROL" });
+    await expect(runtime.setMode({ handle, mode: "bad" })).rejects.toMatchObject({
+      code: "ACP_BACKEND_UNSUPPORTED_CONTROL",
+    });
   });
 
   it("closes a per-session harness's process with its session", async () => {
     runtime = makeRuntime({ codex: withFakeCommand(CODEX_HARNESS) });
-    const handle = await runtime.ensureSession({ sessionKey: "agent:codex:acp:close", agent: "codex", mode: "persistent", cwd: dir });
-    const pid = (logged("session/new")[0] as Logged).pid;
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:codex:acp:close",
+      agent: "codex",
+      mode: "persistent",
+      cwd: dir,
+    });
+    const pid = logged("session/new")[0].pid;
     await runtime.close({ handle, reason: "test" });
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(alive(pid)).toBe(false);
@@ -268,7 +368,12 @@ describe("Arc's ACP client as the arc backend", () => {
   it("sends the session's MCP list again when it opens again, so a resumed session keeps Arc's MCP", async () => {
     runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
     const sessionKey = "agent:claude:acp:mcp-resume";
-    ensureHarnessSessionCredential({ sessionKey, starterSessionKey: "agent:main:main", agent: "claude", url: "http://127.0.0.1:18789/mcp" });
+    ensureHarnessSessionCredential({
+      sessionKey,
+      starterSessionKey: "agent:main:main",
+      agent: "claude",
+      url: "http://127.0.0.1:18789/mcp",
+    });
     const handle = await runtime.ensureSession({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
     await turn(handle, "#crash");
     await turn(handle, "hello");
@@ -288,16 +393,76 @@ describe("Arc's ACP client as the arc backend", () => {
 
   it("holds a read-only session of a harness whose read-only is a mode in that mode, and refuses to leave it", async () => {
     runtime = makeRuntime({ kimi: withFakeCommand(KIMI_HARNESS) });
-    const handle = await runtime.ensureSession({ sessionKey: "agent:kimi:acp:ro", agent: "kimi", mode: "persistent", cwd: dir, readOnly: true });
+    const handle = await runtime.ensureSession({
+      sessionKey: "agent:kimi:acp:ro",
+      agent: "kimi",
+      mode: "persistent",
+      cwd: dir,
+      readOnly: true,
+    });
     expect(logged("session/set_mode").map((entry) => entry.params.modeId)).toEqual(["plan"]);
-    await expect(runtime.setMode({ handle, mode: "yolo" })).rejects.toMatchObject({ code: "ACP_BACKEND_UNSUPPORTED_CONTROL" });
+    await expect(runtime.setMode({ handle, mode: "yolo" })).rejects.toMatchObject({
+      code: "ACP_BACKEND_UNSUPPORTED_CONTROL",
+    });
   });
 
   it("refuses a read-only session of a harness with no read-only it can be held to, before starting anything", async () => {
     runtime = makeRuntime({ codex: withFakeCommand(CODEX_HARNESS) });
     await expect(
-      runtime.ensureSession({ sessionKey: "agent:codex:acp:ro", agent: "codex", mode: "persistent", cwd: dir, readOnly: true }),
+      runtime.ensureSession({
+        sessionKey: "agent:codex:acp:ro",
+        agent: "codex",
+        mode: "persistent",
+        cwd: dir,
+        readOnly: true,
+      }),
     ).rejects.toMatchObject({ code: "ACP_SESSION_INIT_FAILED" });
     expect(logged()).toEqual([]);
+  });
+
+  it("sends the servers the agent selected beside Arc's own, again at a reopen, and a remote one only to a harness that takes HTTP", async () => {
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), pi: withFakeCommand(PI_HARNESS) });
+    const selected = [
+      {
+        name: "files",
+        command: "/usr/bin/files-mcp",
+        args: [],
+        env: [{ name: "FILES_TOKEN", value: "filled-from-vault" }],
+      }, // secret-scan-ok: a fixture
+      { type: "http" as const, name: "remote", url: "https://mcp.example.com/mcp", headers: [] },
+    ];
+    const sessionKey = "agent:claude:acp:selected";
+    ensureHarnessSessionCredential({
+      sessionKey,
+      starterSessionKey: "agent:main:main",
+      agent: "claude",
+      url: "http://127.0.0.1:18789/mcp",
+    });
+    const handle = await runtime.ensureSession({
+      sessionKey,
+      agent: "claude",
+      mode: "persistent",
+      cwd: dir,
+      mcpServers: selected,
+    });
+    const names = (method: string) =>
+      (logged(method).at(-1)?.params.mcpServers as Array<{ name: string }> | undefined)?.map((server) => server.name);
+    expect(names("session/new")).toEqual(["player-one", "files", "remote"]);
+    await turn(handle, "#crash");
+    await turn(handle, "hello");
+    expect(names("session/resume")).toEqual(["player-one", "files", "remote"]);
+    // The value travels in the request alone, never on the adapter's command line.
+    for (const entry of logged()) {
+      expect(entry.argv.join(" ")).not.toContain("filled-from-vault");
+    }
+
+    await runtime.ensureSession({
+      sessionKey: "agent:pi:acp:selected",
+      agent: "pi",
+      mode: "persistent",
+      cwd: dir,
+      mcpServers: selected,
+    });
+    expect(names("session/new")).toEqual(["files"]);
   });
 });
