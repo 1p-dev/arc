@@ -4,4 +4,12 @@ Each folder here is one Arc app that ships with Arc, read only: an `index.html`,
 
 An operator or agent changes one by copying it into a project (`apps.copy`, or the `apps` tool's `copy`). Apps here are Arc's own. A copy in a project is that project's app.
 
-An open app reaches the gateway as the person who opened it, through a short-lived credential of its own, with read and write and nothing that answers a consent. `sdk.js` here is the script every served app page loads (`__sdk.js`). The manifest, the registry and how an app is served are described in `docs/technical/subsystems/apps.md`.
+An open app reaches the gateway as the person who opened it, through a short-lived credential of its own, with read and write and nothing that answers a consent.
+
+`sdk.js` is not an app: it is the Player One SDK the runtime serves into every app's page as `__sdk.js`, after the `player-one-app-instance` meta. It is a plain script with no build step. An app calls `PlayerOne.connect()` and then `request`, `on` and `onStatus`, over a port the hosting page relays to the app's own gateway connection; the frame protocol is described at the top of the file, and the web UI's `ui/src/components/apps/app-frame-protocol.ts` holds the same names (a test runs the SDK against them).
+
+Apps here:
+
+- `arc-live`: one arc as it runs, its tree of chats (`arc.tree`) and what waits in it (`arc.waiting`), read again on `arc.changed`.
+
+The manifest, the registry and how an app is served are described in `docs/technical/subsystems/apps.md`.

@@ -1,0 +1,103 @@
+import { describe, expect, it, vi } from "vitest";
+import { APP_CONNECTED, APP_INSTANCE_META, APP_PORT_KINDS, APP_READY, APP_STATUSES } from "./app-frame-protocol";
+
+/**
+ * The frame SDK (`runtime/assets/apps/sdk.js`) and this page speak one protocol and cannot import each other, so the
+ * SDK is run here, in a window of its own, against the page's names: what it posts and what it answers to.
+ */
+
+const SDK = Object.values(
+  import.meta.glob<string>("../../../../runtime/assets/apps/sdk.js", { query: "?raw", import: "default", eager: true }),
+);
+
+const ID = "9".repeat(32);
+
+type Listener = (event: unknown) => void;
+
+function runSdk(options: { framed?: boolean; meta?: string | null } = {}) {
+  const parent = { postMessage: vi.fn() };
+  const listeners = new Set<Listener>();
+  const win: Record<string, unknown> = {
+    addEventListener: (type: string, fn: Listener) => type === "message" && listeners.add(fn),
+    removeEventListener: (type: string, fn: Listener) => type === "message" && listeners.delete(fn),
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clearTimeout: (timer: ReturnType<typeof setTimeout>) => clearTimeout(timer),
+  };
+  win.parent = options.framed === false ? win : parent;
+  const meta = options.meta === undefined ? ID : options.meta;
+  const doc = {
+    querySelector: (selector: string) =>
+      selector === `meta[name="${APP_INSTANCE_META}"]` && meta !== null ? { getAttribute: () => meta } : null,
+  };
+  new Function("window", "document", SDK[0])(win, doc);
+  const port = { postMessage: vi.fn(), onmessage: null as null | ((event: { data: unknown }) => void) };
+  const message = (event: unknown) => [...listeners].forEach((fn) => fn(event));
+  const playerOne = win.PlayerOne as { connect: () => Promise<Gateway>; instanceId: string };
+  return { parent, port, message, playerOne, listeners };
+}
+
+type Gateway = {
+  request: (method: string, params?: unknown) => Promise<{ ok: boolean; payload?: unknown; error?: unknown }>;
+  on: (event: string, fn: (payload: unknown) => void) => () => void;
+  onStatus: (fn: (status: string) => void) => () => void;
+  status: string;
+};
+
+describe("the frame SDK speaks the page's frame protocol", () => {
+  it("is found", () => {
+    expect(SDK).toHaveLength(1);
+  });
+
+  it("reads its instance from the page's meta and posts one ready, to any origin, when it loads", () => {
+    const sdk = runSdk();
+    expect(sdk.playerOne.instanceId).toBe(ID);
+    expect(sdk.parent.postMessage).toHaveBeenCalledTimes(1);
+    expect(sdk.parent.postMessage).toHaveBeenCalledWith({ type: APP_READY, instanceId: ID }, "*");
+  });
+
+  it("takes its port only from its parent, for its own instance, once", async () => {
+    const sdk = runSdk();
+    const connected = sdk.playerOne.connect();
+    sdk.message({ source: { other: true }, data: { type: APP_CONNECTED, instanceId: ID }, ports: [sdk.port] });
+    sdk.message({ source: sdk.parent, data: { type: APP_CONNECTED, instanceId: "1".repeat(32) }, ports: [sdk.port] });
+    sdk.message({ source: sdk.parent, data: { type: APP_READY, instanceId: ID }, ports: [sdk.port] });
+    sdk.message({ source: sdk.parent, data: { type: APP_CONNECTED, instanceId: ID }, ports: [] });
+    expect(sdk.port.onmessage).toBeNull();
+    sdk.message({ source: sdk.parent, data: { type: APP_CONNECTED, instanceId: ID }, ports: [sdk.port] });
+    const gw = await connected;
+    expect(sdk.port.onmessage).toBeTypeOf("function");
+    expect(sdk.listeners.size).toBe(0);
+    await expect(sdk.playerOne.connect()).resolves.toBe(gw);
+  });
+
+  it("sends requests and reads answers, events and statuses in the page's port kinds", async () => {
+    const sdk = runSdk();
+    sdk.message({ source: sdk.parent, data: { type: APP_CONNECTED, instanceId: ID }, ports: [sdk.port] });
+    const gw = await sdk.playerOne.connect();
+    const answer = gw.request("arc.tree", { sessionKey: "agent:main:main" });
+    const req = sdk.port.postMessage.mock.calls[0][0] as { t: string; id: string; method: string; params: unknown };
+    expect(req).toEqual({ t: APP_PORT_KINDS.req, id: req.id, method: "arc.tree", params: { sessionKey: "agent:main:main" } });
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.res, id: req.id, ok: true, payload: { ok: true } } });
+    await expect(answer).resolves.toEqual({ ok: true, payload: { ok: true }, error: undefined });
+
+    const seen: unknown[] = [];
+    const off = gw.on("arc.changed", (payload) => seen.push(payload));
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.evt, event: "arc.changed", payload: { what: "session" }, seq: 2 } });
+    off();
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.evt, event: "arc.changed", payload: { what: "division" } } });
+    expect(seen).toEqual([{ what: "session" }]);
+
+    const statuses: string[] = [];
+    gw.onStatus((status) => statuses.push(status));
+    for (const status of APP_STATUSES) sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.status, status } });
+    expect(statuses).toEqual([...APP_STATUSES]);
+    expect(gw.status).toBe(APP_STATUSES[APP_STATUSES.length - 1]);
+  });
+
+  it("does not ask for a port when it is not framed or the page names no instance, and says so to connect", async () => {
+    for (const sdk of [runSdk({ framed: false }), runSdk({ meta: null })]) {
+      expect(sdk.parent.postMessage).not.toHaveBeenCalled();
+      await expect(sdk.playerOne.connect()).rejects.toThrow(/not open as an app/);
+    }
+  });
+});

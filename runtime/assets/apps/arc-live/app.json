@@ -1,0 +1,7 @@
+{
+  "name": "arc-live",
+  "title": "Live arc",
+  "description": "An arc as it runs: its tree of chats, each one's latest note, and what waits for an answer.",
+  "places": ["page"],
+  "version": "1.0.0"
+}
