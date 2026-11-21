@@ -1,0 +1,128 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { playerOneWorkspaceDir } from "../../canon/paths.js";
+import { resolveAllAgentsFilePath } from "../../instructions/store.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { buildHarnessHandOver, harnessAgentFirstPromptBrief, type HarnessHandOverDeps } from "./hand-over.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
+
+/**
+ * The hand-over a harness agent's harness reads at every session start (round
+ * contract 4): its own files, read fresh on every call, the site's, the
+ * machine's notes, how to search, and in words that the starter's extras win
+ * and that a repository's own files are read on moving into one.
+ */
+
+const KEY = "agent:robin:acp:4f1c";
+let scratch = "";
+const saved: Record<string, string | undefined> = {};
+
+const deps: HarnessHandOverDeps = {
+  machineNotes: (machine) => (machine === "local" ? "Builds run on the runner, never here." : undefined),
+  sessionPart: async ({ starterSessionKey }) =>
+    starterSessionKey ? `Your manager is ${starterSessionKey}.` : undefined,
+  hostRules: (prompt) => `HOST RULES\n\n${prompt}`,
+};
+
+function home(): string {
+  return playerOneWorkspaceDir("robin");
+}
+
+beforeEach(async () => {
+  scratch = fs.mkdtempSync(path.join(os.tmpdir(), "harness-hand-over-"));
+  for (const key of ["PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR"]) {
+    saved[key] = process.env[key];
+  }
+  process.env.PLAYER_ONE_HOME = path.join(scratch, "home");
+  process.env.PLAYER_ONE_STATE_DIR = path.join(scratch, "state");
+  fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
+  closePlayerOneDb();
+  await setAgentHarness(defaultAgentHarnessRow("robin", "claude"));
+  fs.mkdirSync(home(), { recursive: true });
+  fs.writeFileSync(path.join(home(), "AGENTS.md"), "# Robin\n\nAnswer in haiku.\n");
+});
+
+afterEach(() => {
+  closePlayerOneDb();
+  for (const [key, value] of Object.entries(saved)) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+describe("a harness agent's hand-over", () => {
+  it("carries who it is, its home, its files, the site's, the machine's notes and how to search, led by the host rules", async () => {
+    fs.writeFileSync(path.join(home(), "ROLE.md"), "Reviews the parser.\n");
+    fs.writeFileSync(resolveAllAgentsFilePath(), "Every agent writes British English.\n");
+    const handOver = await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps);
+    expect(handOver.cwd).toBe(home());
+    expect(handOver.extraDirs).toEqual([]);
+    const prompt = handOver.systemPrompt;
+    expect(prompt.startsWith("HOST RULES")).toBe(true);
+    expect(prompt).toContain("You are robin, an Arc agent running on Claude Code");
+    expect(prompt).toContain(`Your home is \`${home()}\``);
+    expect(prompt).toContain("Answer in haiku.");
+    expect(prompt).toContain("Reviews the parser.");
+    expect(prompt).toContain("Every agent writes British English.");
+    expect(prompt).toContain("Builds run on the runner, never here.");
+    expect(prompt).toContain("`context_search` on the Player One MCP");
+    expect(prompt).toContain("where the two differ, theirs wins");
+    expect(prompt).toContain("read its own instruction files");
+  });
+
+  it("is read fresh: an edit to AGENTS.md reaches the next session, and a removed ROLE.md leaves it", async () => {
+    fs.writeFileSync(path.join(home(), "ROLE.md"), "First role.\n");
+    expect((await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt).toContain(
+      "First role.",
+    );
+    fs.writeFileSync(path.join(home(), "AGENTS.md"), "# Robin\n\nAnswer in prose now.\n");
+    fs.rmSync(path.join(home(), "ROLE.md"));
+    const next = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(next).toContain("Answer in prose now.");
+    expect(next).not.toContain("Answer in haiku.");
+    expect(next).not.toContain("First role.");
+    expect(next).not.toContain("ROLE.md — Your role");
+  });
+
+  it("starts in a folder inside its home when one is named, with the home as an extra folder", async () => {
+    fs.mkdirSync(path.join(home(), "repos", "site"), { recursive: true });
+    const handOver = await buildHarnessHandOver(
+      { agentId: "robin", sessionKey: KEY, cwdSubfolder: "repos/site" },
+      deps,
+    );
+    expect(handOver.cwd).toBe(path.join(home(), "repos", "site"));
+    expect(handOver.extraDirs).toEqual([home()]);
+    expect(handOver.systemPrompt).toContain(`This session starts in \`${handOver.cwd}\``);
+  });
+
+  it("names its manager when it has a starter, and no manager line when nobody started it", async () => {
+    const started = await buildHarnessHandOver(
+      { agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" },
+      deps,
+    );
+    expect(started.systemPrompt).toContain("Your manager is agent:main:main.");
+    const opened = await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps);
+    expect(opened.systemPrompt).not.toContain("Your manager is");
+  });
+
+  it("refuses a folder out of its home, and an agent that is no harness agent", async () => {
+    await expect(
+      buildHarnessHandOver({ agentId: "robin", sessionKey: KEY, cwdSubfolder: "../kit" }, deps),
+    ).rejects.toThrow(/inside the agent's home/);
+    await expect(buildHarnessHandOver({ agentId: "scout", sessionKey: KEY }, deps)).rejects.toThrow(/no harness agent/);
+  });
+
+  it("gives today's first prompt the agent's part alone, and nothing for another agent's session", async () => {
+    const brief = await harnessAgentFirstPromptBrief({ sessionKey: KEY }, deps);
+    expect(brief).toContain("Answer in haiku.");
+    expect(brief).not.toContain("HOST RULES");
+    expect(await harnessAgentFirstPromptBrief({ sessionKey: "agent:claude:acp:4f1c" }, deps)).toBeUndefined();
+    expect(await harnessAgentFirstPromptBrief({ sessionKey: "agent:main:main" }, deps)).toBeUndefined();
+  });
+});

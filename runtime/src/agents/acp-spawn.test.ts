@@ -14,9 +14,12 @@ import {
   type SessionBindingRecord,
 } from "../infra/outbound/session-binding-service.js";
 import * as heartbeatWake from "../infra/sentry-wake.js";
+import { closePlayerOneDb } from "../player-one-db/database.js";
 import * as projectsStore from "../projects/store.js";
 import * as acpSpawnCwd from "./acp-spawn-cwd.js";
 import * as acpSpawnParentStream from "./acp-spawn-parent-stream.js";
+import { harnessAgentHome } from "./agent-harness/start-target.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "./agent-harness/store.js";
 
 function createDefaultSpawnConfig(): PlayerOneConfig {
   return {
@@ -1548,5 +1551,56 @@ describe("spawnAcpDirect", () => {
       (request) => request.method === "sessions.patch" && request.params?.label === null,
     );
     expect(releasePatch?.params?.key).toBe(createPatch?.params?.key);
+  });
+
+  // Plan `harness-agents`: a harness agent's chat is keyed by its own id and
+  // runs on the harness its row names, in its home (round contract 3).
+  describe("a harness agent", () => {
+    afterEach(() => {
+      closePlayerOneDb();
+    });
+
+    it("is started under its own id, on its row's harness, in its home", async () => {
+      closePlayerOneDb();
+      await setAgentHarness(defaultAgentHarnessRow("robin", "codex"));
+      const result = await spawnAcpDirect(
+        { task: "Do the parser", agentId: "robin", inTree: true },
+        { agentSessionKey: "agent:main:main" },
+      );
+      expect(result.status).toBe("accepted");
+      expect(result.childSessionKey).toMatch(/^agent:robin:acp:/);
+      expect(hoisted.initializeSessionMock).toHaveBeenCalledWith(
+        expect.objectContaining({ sessionKey: result.childSessionKey, agent: "codex", cwd: harnessAgentHome("robin") }),
+      );
+    });
+
+    it("is not started from a sandboxed session", async () => {
+      closePlayerOneDb();
+      await setAgentHarness(defaultAgentHarnessRow("robin", "codex"));
+      const result = await spawnAcpDirect(
+        { task: "Do the parser", agentId: "robin", inTree: true },
+        { agentSessionKey: "agent:main:main", sandboxed: true },
+      );
+      expect(result.status).toBe("forbidden");
+      expect(hoisted.callGatewayMock).not.toHaveBeenCalled();
+      expect(hoisted.initializeSessionMock).not.toHaveBeenCalled();
+    });
+
+    it("is not started in a folder out of its home, nor on a harness the policy does not allow", async () => {
+      closePlayerOneDb();
+      await setAgentHarness(defaultAgentHarnessRow("robin", "codex"));
+      await setAgentHarness(defaultAgentHarnessRow("quill", "claude"));
+      const outside = await spawnAcpDirect(
+        { task: "Do the parser", agentId: "robin", inTree: true, cwd: "/etc" },
+        { agentSessionKey: "agent:main:main" },
+      );
+      expect(outside).toMatchObject({ status: "error", error: expect.stringContaining("inside the agent's home") });
+      const notAllowed = await spawnAcpDirect(
+        { task: "Do the parser", agentId: "quill", inTree: true },
+        { agentSessionKey: "agent:main:main" },
+      );
+      expect(notAllowed).toMatchObject({ status: "forbidden", error: expect.stringContaining('"claude"') });
+      expect(hoisted.initializeSessionMock).not.toHaveBeenCalled();
+    });
   });
 });
