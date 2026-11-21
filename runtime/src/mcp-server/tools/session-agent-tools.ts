@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { teamChatChainOfHarnessTurn } from "../../agents/acp-teammate-reply.js";
-import { harnessToolDoorLimits } from "../../agents/harness-permissions/index.js";
+import { getAgentHarness } from "../../agents/agent-harness/store.js";
+import {
+  harnessSessionHasPolicy,
+  harnessToolDoorLimits,
+  harnessToolServed,
+} from "../../agents/harness-permissions/index.js";
 import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
 import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
@@ -61,6 +66,8 @@ export type SessionAgentToolDeps = {
   chainOf: (sessionKey: string) => TeamChatCausalChain | undefined;
   /** The harness's own Vault tool, served in place of the agent's (`harness-session/vault-tool.ts`). */
   vaultTool: (cfg: PlayerOneConfig, sessionKey: string) => AnyAgentTool | null;
+  /** The agent's `agent_harness` row (`agent-harness/store.ts`); the store's own when left out. */
+  harnessOf?: (agentId: string) => { readOnly: boolean } | undefined;
 };
 
 const DEFAULT_DEPS: SessionAgentToolDeps = {
@@ -117,6 +124,12 @@ export function buildSessionAgentTools(
 ): McpSessionToolDefinition[] {
   const cfg = deps.loadConfig();
   const sessionKey = actor.sessionKey;
+  // Only a harness agent's own row gives a harness session a policy (`harness-permissions/tools.ts`, review M6).
+  const row = (deps.harnessOf ?? getAgentHarness)(actor.agentId);
+  if (!harnessSessionHasPolicy(row)) {
+    log.info(`evt=mcp_agent_tools_refused ${actor.logId} type=not_a_harness_agent session=${sessionKey}`);
+    return [];
+  }
   const turn = actor.turn();
   const chain = deps.chainOf(sessionKey);
   // What a harness is never served, and as whom, are the harness rules' (`harness-permissions/tools.ts`).
@@ -139,12 +152,15 @@ export function buildSessionAgentTools(
     log.info(`evt=mcp_agent_tools_refused ${actor.logId} type=${door.error.type} session=${sessionKey}`);
     return [];
   }
-  // The policy decides whether the Vault is served; what is served is the harness's own form of it.
-  const tools = door.tools.flatMap((tool) =>
-    tool.name === VAULT_TOOL_NAME
-      ? [deps.vaultTool(cfg, sessionKey)].filter((own): own is AnyAgentTool => Boolean(own))
-      : [tool],
-  );
+  // The policy decides whether the Vault is served; what is served is the harness's own form of it. A read-only
+  // agent is served only reads (`harness-permissions/tools.ts`, review M4).
+  const tools = door.tools
+    .filter((tool) => harnessToolServed(tool.name, row))
+    .flatMap((tool) =>
+      tool.name === VAULT_TOOL_NAME
+        ? [deps.vaultTool(cfg, sessionKey)].filter((own): own is AnyAgentTool => Boolean(own))
+        : [tool],
+    );
   return tools.flatMap((tool): McpSessionToolDefinition[] => {
     const inputSchema = shapeOf(tool);
     if (!inputSchema) {

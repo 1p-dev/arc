@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import {
   listAgentOwnMcpServers,
   OPERATOR_APPROVAL_PREFIX,
@@ -24,10 +25,13 @@ import { defineMcpSessionTool, McpToolError } from "../tool-definition.js";
  * which only its sessions are given; the registry (`mcp.servers`) stays the
  * operator's and agent admins'.
  *
- * A KEY GOES TO THE OPERATOR FIRST. A server that names no Vault key is added
- * at once, once the one check passes (`checkOwnMcpServer`); one that names a
- * `vault:{id}` is put to the operator on a permission card in this chat and
- * added only on their yes, exactly as the card shows it. A literal key is never
+ * A KEY, OR A COMMAND OUTSIDE THE SANDBOX, GOES TO THE OPERATOR FIRST
+ * (`agents/harness-permissions/mcp-servers.ts`). A server that names a
+ * `vault:{id}`, and a local one for an agent without `computer` reach or a
+ * read-only one (it would run outside the harness's folder sandbox and its
+ * read-only setting), is put to the operator on a permission card in this
+ * chat and added only on their yes, exactly as the card shows it; any other
+ * server is added at once, once the one check passes (`checkOwnMcpServer`). A literal key is never
  * taken: it belongs in the Vault. Only a turn that may reach the operator's
  * own machines asks (`askForAccess`), so a contact's or another instance's
  * message cannot have the harness ask on its behalf.
@@ -39,7 +43,7 @@ const STANDING_REFUSAL =
 const DESCRIPTION =
   "Your own MCP servers, which only your sessions are given, from your next session. list shows them and the registry servers you are given. " +
   "add takes name and server: a local server is { command, args, env } started with npx, uvx or bunx, a remote one { url (https), headers }. " +
-  "A key is never written in: use a Vault reference, vault:{id}, as an env or header value, and give a reason, since a server that holds a key waits for the operator's yes on a card. " +
+  "A key is never written in: use a Vault reference, vault:{id}, as an env or header value. A server that holds a key, and a local one unless you have computer reach and may write, waits for the operator's yes on a card: give a reason. " +
   "Paths name only places inside your home. remove takes name. Prefer a CLI when one does the job.";
 
 export const SESSION_MCP_SERVERS_TOOL = defineMcpSessionTool({
@@ -58,7 +62,7 @@ export const SESSION_MCP_SERVERS_TOOL = defineMcpSessionTool({
       .min(1)
       .max(500)
       .optional()
-      .describe("add, for a server that holds a key: why you need it, one sentence the operator reads on the card."),
+      .describe("add, for a server that waits for the operator: why you need it, one sentence they read on the card."),
   },
   async run(ctx, args) {
     const { actor } = ctx;
@@ -93,7 +97,11 @@ export const SESSION_MCP_SERVERS_TOOL = defineMcpSessionTool({
     if (!checked.ok) {
       throw new McpToolError("invalid_argument", `Not added: ${checked.reason}.`);
     }
-    if (!ownMcpServerNeedsOperator(checked.vaultItems)) {
+    // A key, or a local server for an agent without computer reach or a read-only one, waits for the operator
+    // (`harness-permissions/mcp-servers.ts`). An agent with no harness row is refused by the check above.
+    const row = getAgentHarness(agentId);
+    const reach = { reach: row?.reach ?? "folder", readOnly: row?.readOnly ?? true } as const;
+    if (!ownMcpServerNeedsOperator(checked, reach)) {
       await putAgentOwnMcpServer({ agentId, name: checked.name, entry: checked.entry, approval: "none" });
       return {
         text: `Added ${checked.name} to your own servers. Your next session is given it.`,
@@ -103,7 +111,7 @@ export const SESSION_MCP_SERVERS_TOOL = defineMcpSessionTool({
     if (!args.reason) {
       throw new McpToolError(
         "invalid_argument",
-        "Not asked: a server that holds a key waits for the operator's yes, so give a reason, one sentence they read on the card.",
+        "Not asked: this server waits for the operator's yes (it holds a key, or it runs a command and you have no computer reach or are read-only), so give a reason, one sentence they read on the card.",
       );
     }
     const turn = actor.turn();
@@ -122,7 +130,7 @@ export const SESSION_MCP_SERVERS_TOOL = defineMcpSessionTool({
       throw new McpToolError("unavailable", asked.message);
     }
     return {
-      text: `${asked.message} It asks to add ${checked.name}, which holds a Vault key, to your own servers.`,
+      text: `${asked.message} It asks to add ${checked.name} to your own servers.`,
       structured: {
         status: "pending_operator_approval",
         name: checked.name,

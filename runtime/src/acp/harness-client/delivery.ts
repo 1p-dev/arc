@@ -15,6 +15,7 @@
  * sent its requests elsewhere (2026-11-18, `engram/inbox/2026-11-18-harness-on-a-paired-computer.md`).
  */
 
+import { harnessReachModeApplies } from "../../agents/harness-permissions/index.js";
 import type { HarnessDefinition, HarnessSettingDelivery } from "../../canon/harnesses/index.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
 
@@ -203,7 +204,8 @@ export function deliverHarnessSession(params: {
   if (facts.reach) {
     // The machine check let only a reach the harness can be given through (`agents/harness-permissions/computer.ts`).
     const reach = deliverSetting(definition.reach[facts.reach], out);
-    reachMode = reach.mode;
+    // A read-only session never runs in its reach's mode (`harness-permissions/computer.ts`).
+    reachMode = harnessReachModeApplies({ readOnly: facts.readOnly === true }) ? reach.mode : undefined;
     if (facts.reach === "folder") {
       deliverSetting(definition.reach.network, out);
     }

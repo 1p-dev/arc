@@ -14,6 +14,7 @@ import { isToolReachableBySandboxAgent } from "../agents/sandbox/reachability.js
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { isToolAllowedByPolicyName } from "../agents/tool-policy-match.js";
 import { applyToolPolicyPipeline, buildDefaultToolPolicyPipelineSteps } from "../agents/tool-policy-pipeline.js";
+import { normalizeToolName } from "../agents/tool-policy-shared.js";
 import {
   applyOwnerOnlyToolPolicy,
   collectExplicitAllowlist,
@@ -331,18 +332,25 @@ function buildDoorTools(input: AgentToolDoorInput, policy: EffectivePolicy): Any
  * entry silently failed to deny it, which is the direction that costs
  * something. The security audit normalises this same field (`security/audit.ts`),
  * so the two surfaces agree about what the operator's config says.
+ *
+ * Both sides are compared as the policy names a tool (`normalizeToolName`): the
+ * runtime registers core tools as `oc_<name>`, so a raw comparison let
+ * `oc_sessions_spawn` and `oc_sessions_send` past a deny of `sessions_spawn`
+ * and `sessions_send` (security review of arc/ha-int, M5).
  */
 function withoutDeniedNames(input: AgentToolDoorInput, agentId: string, tools: AnyAgentTool[]): AnyAgentTool[] {
   const gatewayToolsCfg = input.cfg.gateway?.tools;
-  const gatewayToolsAllow = new Set(normalizeConfiguredToolNames(gatewayToolsCfg?.allow));
-  const defaultGatewayDeny: string[] = DEFAULT_GATEWAY_HTTP_TOOL_DENY.filter((name) => !gatewayToolsAllow.has(name));
+  const gatewayToolsAllow = new Set(normalizeConfiguredToolNames(gatewayToolsCfg?.allow).map(normalizeToolName));
+  const defaultGatewayDeny: string[] = DEFAULT_GATEWAY_HTTP_TOOL_DENY.map(normalizeToolName).filter(
+    (name) => !gatewayToolsAllow.has(name),
+  );
   const denied = new Set([
     ...defaultGatewayDeny,
-    ...normalizeConfiguredToolNames(gatewayToolsCfg?.deny),
-    ...(input.deny ?? []).map((name) => name.trim().toLowerCase()),
+    ...normalizeConfiguredToolNames(gatewayToolsCfg?.deny).map(normalizeToolName),
+    ...(input.deny ?? []).map(normalizeToolName),
   ]);
   const underCeiling = agentAllowlistCeiling(input, agentId);
-  return tools.filter((tool) => !denied.has(tool.name.trim().toLowerCase()) && underCeiling(tool.name));
+  return tools.filter((tool) => !denied.has(normalizeToolName(tool.name)) && underCeiling(tool.name));
 }
 
 /**

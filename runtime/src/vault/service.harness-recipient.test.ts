@@ -177,6 +177,40 @@ describe("a harness recipient in the Vault service", () => {
     );
   });
 
+  // Security review of arc/ha-int, L15: an agent made later under a deleted harness agent's id inherits nothing.
+  it("forgets every grant to a deleted harness agent, and no other recipient's", async () => {
+    const item = await newItem();
+    const other = await newItem("Other token");
+    for (const id of [item.id, other.id]) {
+      for (const existing of store.listGrants(id)) {
+        await service.revokeGrant(operatorContext(), existing.id);
+      }
+    }
+    const robin = { ...harnessTarget, principalId: "robin" };
+    await service.grantItem(operatorContext(), {
+      itemId: item.id,
+      ...robin,
+      actions: ["discover", "use"],
+    });
+    await service.grantItem(operatorContext(), {
+      itemId: other.id,
+      ...robin,
+      actions: ["discover"],
+    });
+    await service.grantItem(operatorContext(), {
+      itemId: item.id,
+      ...harnessTarget,
+      actions: ["discover", "use"],
+    });
+
+    expect(await service.forgetHarnessRecipient(" Robin ")).toBe(2);
+
+    expect(store.listGrantsForPrincipal("harness", "robin")).toEqual([]);
+    expect(store.listGrantsForPrincipal("harness", "claude")).toHaveLength(1);
+    expect(store.listGrants(other.id).filter((entry) => entry.principalId === "robin")).toEqual([]);
+    expect(await service.forgetHarnessRecipient("robin")).toBe(0);
+  });
+
   it("hands a harness agent's MCP server a value only for an item it holds use on, as itself", async () => {
     const item = await newItem();
     for (const existing of store.listGrants(item.id)) {

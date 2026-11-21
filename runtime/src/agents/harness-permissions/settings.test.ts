@@ -57,15 +57,31 @@ describe("what an agent may not widen", () => {
 });
 
 describe("an agent's own MCP server and the operator's yes", () => {
-  it("needs the yes only when it names a Vault key", () => {
-    expect(ownMcpServerNeedsOperator([])).toBe(false);
-    expect(ownMcpServerNeedsOperator(["item-1"])).toBe(true);
+  const writable = { reach: "computer", readOnly: false } as const;
+  const remote = { kind: "remote", vaultItems: [] } as const;
+  const local = { kind: "local", vaultItems: [] } as const;
+
+  it("needs the yes for a Vault key, whatever the agent", () => {
+    expect(ownMcpServerNeedsOperator({ kind: "remote", vaultItems: ["item-1"] }, writable)).toBe(true);
+    expect(ownMcpServerNeedsOperator(remote, writable)).toBe(false);
   });
 
-  it("runs with a key only on a recorded operator's yes, whatever wrote the row", () => {
-    expect(ownMcpServerMayRun({ vaultItems: [], approval: "none" })).toBe(true);
-    expect(ownMcpServerMayRun({ vaultItems: ["item-1"], approval: "operator:req-1" })).toBe(true);
-    expect(ownMcpServerMayRun({ vaultItems: ["item-1"], approval: "none" })).toBe(false);
-    expect(ownMcpServerMayRun({ vaultItems: ["item-1"], approval: "agent:operator:req-1" })).toBe(false);
+  // Security review of arc/ha-int, H2.
+  it("needs the yes for a local server unless the agent has computer reach and may write", () => {
+    expect(ownMcpServerNeedsOperator(local, writable)).toBe(false);
+    expect(ownMcpServerNeedsOperator(local, { reach: "folder", readOnly: false })).toBe(true);
+    expect(ownMcpServerNeedsOperator(local, { reach: "computer", readOnly: true })).toBe(true);
+    expect(ownMcpServerNeedsOperator(remote, { reach: "folder", readOnly: true })).toBe(false);
+  });
+
+  it("runs one that needs the yes only on a recorded operator's yes, whatever wrote the row", () => {
+    const folder = { reach: "folder", readOnly: false } as const;
+    expect(ownMcpServerMayRun({ ...remote, approval: "none" }, folder)).toBe(true);
+    expect(ownMcpServerMayRun({ ...local, approval: "none" }, folder)).toBe(false);
+    expect(ownMcpServerMayRun({ ...local, approval: "operator:req-1" }, folder)).toBe(true);
+    expect(ownMcpServerMayRun({ kind: "remote", vaultItems: ["item-1"], approval: "none" }, writable)).toBe(false);
+    expect(
+      ownMcpServerMayRun({ kind: "remote", vaultItems: ["item-1"], approval: "agent:operator:req-1" }, writable),
+    ).toBe(false);
   });
 });

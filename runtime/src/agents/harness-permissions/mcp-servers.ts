@@ -6,15 +6,24 @@
  *   (`mcpServerNeedsSecret`): an agent changing a harness agent's servers may
  *   not add one (`settings.ts`), and the page marks it operator-only.
  * - A server an agent adds for itself is only a harness agent's
- *   (`mayHaveOwnMcpServers`), and one that names a Vault key needs the
- *   operator's yes on a card first (`ownMcpServerNeedsOperator`), and at each
- *   session start it runs only with that yes recorded (`ownMcpServerMayRun`).
+ *   (`mayHaveOwnMcpServers`). One that names a Vault key needs the operator's
+ *   yes on a card first, and so does a local one (a command it runs) for an
+ *   agent without `computer` reach or a read-only one, since such a server runs
+ *   as a plain process outside the harness's folder sandbox and its read-only
+ *   setting (security review of arc/ha-int, H2; the orchestrator's ruling:
+ *   only an agent with `computer` reach, writable, already runs any command
+ *   with the same rights). At each session start an own server runs only with
+ *   that yes recorded where it needs one (`ownMcpServerMayRun`).
+ * - Creation and change hold a registry server to the same rule
+ *   (`mcpServerNeedsSecret`), which reads a secret in its `url` and `args` as
+ *   an agent's own server's check does (review, M9).
  *
  * What an entry may contain (launchers, arguments, paths, hosts) is the entry
  * checker's (`config/agent-mcp-server-check.ts`), the one validation every door
  * already runs.
  */
 
+import { mcpServerCarriesCredential } from "../../config/agent-mcp-server-check.js";
 import { OPERATOR_APPROVAL_PREFIX } from "../harness-mcp-own-store.js";
 
 /**
@@ -31,7 +40,8 @@ export function mcpServerNeedsSecret(server: Readonly<Record<string, unknown>> |
     filled(server.env) ||
     filled(server.headers) ||
     server.auth !== undefined ||
-    JSON.stringify(server).includes("vault:")
+    JSON.stringify(server).includes("vault:") ||
+    mcpServerCarriesCredential(server)
   );
 }
 
@@ -43,12 +53,25 @@ export function mayHaveOwnMcpServers<T extends string>(harness: T | undefined): 
   return harness !== undefined && harness !== "";
 }
 
-/** A server an agent adds for itself waits for the operator's yes when it names a Vault key. */
-export function ownMcpServerNeedsOperator(vaultItems: readonly string[]): boolean {
-  return vaultItems.length > 0;
+/** What decides whether an own server needs the operator: what it is, and the agent's reach and read-only. */
+export type OwnMcpServerFacts = { kind: "local" | "remote"; vaultItems: readonly string[] };
+export type OwnMcpServerAgent = { reach: "folder" | "computer"; readOnly: boolean };
+
+/**
+ * A server an agent adds for itself waits for the operator's yes when it names a Vault key, or when it is local
+ * and the agent has no `computer` reach or is read-only.
+ */
+export function ownMcpServerNeedsOperator(server: OwnMcpServerFacts, agent: OwnMcpServerAgent): boolean {
+  if (server.vaultItems.length > 0) {
+    return true;
+  }
+  return server.kind === "local" && (agent.reach !== "computer" || agent.readOnly);
 }
 
-/** Whether an own server runs at a session's start: one with a key only on the operator's recorded yes. */
-export function ownMcpServerMayRun(server: { vaultItems: readonly string[]; approval: string }): boolean {
-  return !ownMcpServerNeedsOperator(server.vaultItems) || server.approval.startsWith(OPERATOR_APPROVAL_PREFIX);
+/** Whether an own server runs at a session's start: one that needs the operator only on their recorded yes. */
+export function ownMcpServerMayRun(
+  server: OwnMcpServerFacts & { approval: string },
+  agent: OwnMcpServerAgent,
+): boolean {
+  return !ownMcpServerNeedsOperator(server, agent) || server.approval.startsWith(OPERATOR_APPROVAL_PREFIX);
 }

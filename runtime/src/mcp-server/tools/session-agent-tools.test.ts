@@ -62,6 +62,7 @@ function depsWith(tools: AnyAgentTool[], overrides: Partial<SessionAgentToolDeps
     sandboxed: () => false,
     chainOf: () => undefined,
     vaultTool: () => null,
+    harnessOf: () => ({ readOnly: false }),
     ...overrides,
   };
   return { deps, doors };
@@ -147,6 +148,36 @@ describe("the agent tools a harness session is served", () => {
 
     const none = buildSessionAgentTools(actorFor(operatorTurn), RESERVED, depsWith([agentTool("oc_vault")]).deps);
     expect(none).toEqual([]);
+  });
+});
+
+// Security review of arc/ha-int, M6 and M4.
+describe("the policy and the read-only setting a harness session is served by", () => {
+  it("serves nothing, and opens no door, for a session whose agent is no harness agent", () => {
+    // An ordinary agent that took a harness's name (the seed was skipped) lends no policy.
+    const { deps, doors } = depsWith([agentTool("agents_list")], { harnessOf: () => undefined });
+    expect(buildSessionAgentTools(actorFor(operatorTurn), RESERVED, deps)).toEqual([]);
+    expect(doors).toEqual([]);
+  });
+
+  it("serves a read-only agent only reads, under any spelling, and nothing that writes, starts or sends", () => {
+    const { deps } = depsWith(
+      [
+        agentTool("workspace_read_file"),
+        agentTool("oc_sessions_list"),
+        agentTool("workspace_write_file"),
+        agentTool("workspace_delete_file"),
+        agentTool("teammate"),
+        agentTool("apps"),
+        agentTool("tool_create"),
+        agentTool("oc_sessions_delete"),
+      ],
+      { harnessOf: () => ({ readOnly: true }) },
+    );
+    expect(buildSessionAgentTools(actorFor(operatorTurn), RESERVED, deps).map((tool) => tool.name)).toEqual([
+      "workspace_read_file",
+      "oc_sessions_list",
+    ]);
   });
 });
 

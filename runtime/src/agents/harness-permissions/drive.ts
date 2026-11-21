@@ -7,11 +7,15 @@
  * origin may not reach the operator's own machines may not give it work
  * either: a contact's, another instance's (an outside harness on an API key
  * included) and an unstamped one are refused, however they reached the
- * session, before the harness sees them. The line is the paired-device rule's
- * (`originReachesOperatorDevices`): the operator's own turns and this
- * installation's own hooks, scheduled jobs and API clients (the local CLI's
- * `agentCommand` among them) pass, since the operator set each of them up. It
- * is the floor every door that delivers a harness's prompt meets
+ * session, before the harness sees them. The operator's own turns and this
+ * installation's own hooks and API clients (the local CLI's `agentCommand`
+ * among them) pass, since the operator set each of them up. A scheduled job's
+ * turn carries its creator's standing (`cron/creator-owner.ts`,
+ * `scheduledRunOrigin`: the operator's when the operator made it), so it
+ * passes exactly when its creator's own turn would; a job that records no
+ * creator reaches the harness as `cron` and is refused (the orchestrator's
+ * ruling on review finding L10, 21 Nov 2026). It is the floor every door that
+ * delivers a harness's prompt meets
  * (`commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`), with the turn's
  * origin as `acp/control-plane/harness-turn-origin.ts` records it.
  *
@@ -32,28 +36,31 @@
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey } from "../../routing/session-key.js";
-import { isInsideOrigin, originReachesOperatorDevices, type TurnOrigin } from "../../sessions/message-origin.js";
+import { isInsideOrigin, type MessageOrigin, type TurnOrigin } from "../../sessions/message-origin.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { describeOperatorDeviceDenial, resolveOperatorDeviceDenial } from "../tools/policy/operator-devices.js";
 
 const log = createSubsystemLogger("acp");
 
+/** The origins that may give a harness work: the operator's own, and what the operator set up (hooks, API clients). */
+const DRIVING_ORIGINS: ReadonlySet<MessageOrigin> = new Set(["operator", "hook", "api"]);
+
 /**
  * The refusal for a turn that may not drive a harness, or undefined when it
- * may (`originReachesOperatorDevices`). Logged once here, where the turn is
- * refused.
+ * may. Logged once here, where the turn is refused.
  */
 export function harnessTurnOutsideRefusal(sessionKey: string, origin: TurnOrigin): string | undefined {
-  if (originReachesOperatorDevices(origin.origin)) {
+  if (origin.origin !== undefined && DRIVING_ORIGINS.has(origin.origin)) {
     return undefined;
   }
   log.info(
     `evt=harness-turn-refused reason=outside origin=${origin.origin ?? "none"} passedOn=${origin.passedOn} session=${sessionKey}`,
   );
   return (
-    "A coding harness runs on this machine with full access to its folder, so only the operator's own turns and " +
-    "this installation's own jobs, hooks and API clients may give it work. This message came from somebody " +
-    "outside, so the harness was not given it."
+    "A coding harness runs on this machine with full access to its folder, so only the operator's own turns, " +
+    "this installation's own hooks and API clients, and a scheduled job whose maker could start it may give it " +
+    "work. This message came from somebody outside, or from a job that records no maker, so the harness was not " +
+    "given it."
   );
 }
 

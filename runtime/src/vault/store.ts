@@ -1694,6 +1694,14 @@ export class VaultStore {
     return rows.map((row) => this.#grantFromRow(row));
   }
 
+  /** Every grant to one principal, across items, oldest first. */
+  listGrantsForPrincipal(principalType: string, principalId: string): VaultGrant[] {
+    const rows = this.#db
+      .prepare("SELECT * FROM vault_grants WHERE principal_type = ? AND principal_id = ? ORDER BY created_at, id")
+      .all(principalType, principalId) as GrantRow[];
+    return rows.map((row) => this.#grantFromRow(row));
+  }
+
   removeGrant(id: string, actor?: VaultActorRef): boolean {
     const grant = this.getGrant(id);
     if (!grant) {

@@ -38,7 +38,8 @@ let directory = "";
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "mcp-own-servers-"));
   setPlayerOneDbPathForTests(join(directory, "1p.db"));
-  await setAgentHarness(defaultAgentHarnessRow("robin", "codex"));
+  // Computer reach and writable: the one kind of agent whose keyless local server needs no card (H2's ruling).
+  await setAgentHarness({ ...defaultAgentHarnessRow("robin", "codex"), reach: "computer" });
   askForAccess.mockReset();
   askForAccess.mockResolvedValue({
     ok: true,
@@ -122,6 +123,43 @@ describe("mcp_servers adds a server for the agent itself", () => {
     expect((await call({ action: "remove", name: "docs" })).structured).toEqual({ status: "removed", name: "docs" });
     expect((await call({ action: "remove", name: "docs" })).structured).toEqual({ status: "absent", name: "docs" });
     expect(listAgentOwnMcpServers("robin").map((server) => server.name)).toEqual(["linear"]);
+  });
+});
+
+// Security review of arc/ha-int, H2: a local server runs as a plain process, outside the harness's folder sandbox
+// and its read-only setting, so for an agent without computer reach, or a read-only one, the operator says yes first.
+describe("mcp_servers puts a local server to the operator for an agent the sandbox holds", () => {
+  it.each([
+    ["folder reach", { reach: "folder" as const, readOnly: false }],
+    ["read-only, with computer reach", { reach: "computer" as const, readOnly: true }],
+    ["read-only, with folder reach", { reach: "folder" as const, readOnly: true }],
+  ])("a %s agent's local server waits for the operator, and nothing is written", async (_name, settings) => {
+    await setAgentHarness({ ...defaultAgentHarnessRow("robin", "claude"), ...settings });
+    await expect(call({ action: "add", name: "docs", server: LOCAL })).rejects.toThrow(/give a reason/u);
+    const result = await call({
+      action: "add",
+      name: "docs",
+      server: LOCAL,
+      reason: "It reads the docs.",
+    });
+    expect(result.structured).toMatchObject({
+      status: "pending_operator_approval",
+      name: "docs",
+    });
+    expect(askForAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        change: { kind: "mcp-server", name: "docs", serverKind: "local", server: LOCAL },
+      }),
+    );
+    expect(listAgentOwnMcpServers("robin")).toEqual([]);
+  });
+
+  it("adds a keyless remote server at once for a folder-reach agent: it runs no command here", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("robin", "claude"));
+    const remote = { url: "https://mcp.example.com/mcp" };
+    const result = await call({ action: "add", name: "docs", server: remote });
+    expect(result.structured).toEqual({ status: "added", name: "docs", kind: "remote" });
+    expect(askForAccess).not.toHaveBeenCalled();
   });
 });
 

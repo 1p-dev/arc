@@ -47,7 +47,12 @@ let directory = "";
 beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), "harness-mcp-session-"));
   setPlayerOneDbPathForTests(join(directory, "1p.db"));
-  await setAgentHarness({ ...defaultAgentHarnessRow("robin", "codex"), mcpServers: ["github"] });
+  // Computer reach and writable: its keyless local servers run without a card (H2's ruling).
+  await setAgentHarness({
+    ...defaultAgentHarnessRow("robin", "codex"),
+    reach: "computer",
+    mcpServers: ["github"],
+  });
   filled.mockClear();
 });
 
@@ -88,8 +93,28 @@ describe("a harness agent's session MCP servers", () => {
     ]);
 
     expect(result.servers.map((server) => server.name)).toEqual(["github"]);
-    expect(result.notices).toEqual([expect.stringContaining("the operator has not said yes to")]);
+    expect(result.notices).toEqual([expect.stringContaining("it waits for the operator's yes")]);
     expect(filled).not.toHaveBeenCalled();
+  });
+
+  // Security review of arc/ha-int, H2: a local server stored without a card (before this rule, or by any writer)
+  // runs for a folder-reach or read-only agent only on the operator's recorded yes.
+  it.each([
+    ["folder reach", { reach: "folder" as const, readOnly: false }],
+    ["read-only", { reach: "computer" as const, readOnly: true }],
+  ])("leaves out a %s agent's local server the operator did not say yes to", async (_name, settings) => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("robin", "codex"),
+      ...settings,
+      mcpServers: ["github"],
+    });
+    const notes = { command: "npx", args: ["notes-mcp"] };
+    const result = await serversFor(() => [own("notes", notes)]);
+    expect(result.servers.map((server) => server.name)).toEqual(["github"]);
+    expect(result.notices).toEqual([expect.stringContaining("Your own MCP server notes was left out")]);
+
+    const approved = await serversFor(() => [own("notes", notes, "operator:r2")]);
+    expect(approved.servers.map((server) => server.name)).toEqual(["github", "notes"]);
   });
 
   it("checks each own row again, so one an older rule let in is left out", async () => {
@@ -112,7 +137,7 @@ describe("a harness agent's session MCP servers", () => {
   });
 
   it("gives its own servers with no registry selection, and nothing to an agent that is no harness agent", async () => {
-    await setAgentHarness(defaultAgentHarnessRow("robin", "codex"));
+    await setAgentHarness({ ...defaultAgentHarnessRow("robin", "codex"), reach: "computer" });
     const ownOnly = await serversFor(() => [own("notes", { command: "npx", args: ["notes-mcp"] })]);
     expect(ownOnly.servers.map((server) => server.name)).toEqual(["notes"]);
 

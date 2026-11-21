@@ -25,6 +25,11 @@ const projects = vi.hoisted(() => ({ failLinks: false }));
 // The agents here have no workspace row, and the real removal of one reaches
 // for Fold and the sync state; what is under test is that it is called, and
 // what the others do when it throws.
+// The Vault's own forgetting is tested where it lives (`vault/service.harness-recipient.test.ts`); here, that the
+// removal asks it for the agent, as a harness recipient (security review of arc/ha-int, L15).
+const vault = vi.hoisted(() => ({ forgetHarnessRecipient: vi.fn(async (_id: string) => 0) }));
+vi.mock("../../vault/runtime.js", () => ({ getVaultService: async () => vault }));
+
 vi.mock("../../workspaces/manager.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   forgetAgentWorkspaces: workspaces.forgetAgentWorkspaces,
@@ -128,6 +133,7 @@ describe("the one removal of everything stored about an agent", () => {
     expect(failed(report)).toEqual([]);
     expect(describeRemovalFailures(report)).toBeUndefined();
     expect(workspaces.forgetAgentWorkspaces.mock.calls).toEqual([["scout"]]);
+    expect(vault.forgetHarnessRecipient).toHaveBeenCalledWith("scout");
     expect(storedRecordLeftovers("scout")).toEqual([]);
     expect(storedRecordLeftovers("nova")).toEqual(novaBefore);
   });

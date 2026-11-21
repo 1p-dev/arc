@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  ADMIN_SCOPE,
   authorizeOperatorScopesForMethod,
   isGatewayMethodClassified,
+  READ_SCOPE,
   resolveLeastPrivilegeOperatorScopesForMethod,
+  resolveRequiredOperatorScopeForMethod,
+  WRITE_SCOPE,
 } from "./method-scopes.js";
 import { listGatewayMethods } from "./server-methods-list.js";
 import { coreGatewayHandlers } from "./server-methods.js";
@@ -337,6 +341,17 @@ describe("operator scope authorization", () => {
       });
       expect(authorizeOperatorScopesForMethod(method, ["operator.admin"]), method).toEqual({ allowed: true });
     }
+  });
+
+  // Security review of arc/ha-int, H1: both set a harness agent's block as the operator (computer reach, the
+  // machine, read-only off), so a write connection, an Arc app's included, is refused, as for agents.update.
+  it("keeps setting a harness agent's block, and making one from a template, to the operator", () => {
+    for (const method of ["agent.harness.set", "agent.createFromTemplate"]) {
+      expect(resolveRequiredOperatorScopeForMethod(method), method).toBe(ADMIN_SCOPE);
+      expect(authorizeOperatorScopesForMethod(method, [READ_SCOPE, WRITE_SCOPE]).allowed, method).toBe(false);
+      expect(authorizeOperatorScopesForMethod(method, [ADMIN_SCOPE]).allowed, method).toBe(true);
+    }
+    expect(resolveRequiredOperatorScopeForMethod("agent.harness.get")).toBe(WRITE_SCOPE);
   });
 
   it("requires approvals scope for approval methods", () => {

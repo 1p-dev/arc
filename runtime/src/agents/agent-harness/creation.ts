@@ -32,6 +32,7 @@ import {
   harnessCreatorRefusal,
   type HarnessPermissionRefusal,
   harnessSettingRefusal,
+  mcpServerNeedsSecret,
 } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import type { AgentHarnessRow } from "./store.js";
@@ -286,13 +287,25 @@ export async function planHarnessCreation(
     return forbidden;
   }
   const cfg = deps.config();
+  const mcpServers = normalizeConfiguredMcpServers(cfg.mcp?.servers);
   const parsed = parseHarnessBlock(input.harness, {
     creator,
-    mcpServers: normalizeConfiguredMcpServers(cfg.mcp?.servers),
+    mcpServers,
     readMachine: deps.readMachine,
   });
   if (!parsed.ok) {
     return parsed;
+  }
+  // A server that needs a secret is the operator's to give, at creation as on a change (review of arc/ha-int, M9).
+  for (const name of parsed.row.mcpServers) {
+    const refused = harnessSettingRefusal(creator, {
+      field: "mcpServer",
+      name,
+      operatorOnly: mcpServerNeedsSecret(mcpServers[name]),
+    });
+    if (refused) {
+      return refused;
+    }
   }
   return { ok: true, plan: { row: parsed.row, profilePlan: planProfiledCreation({ profile: "harness", deny: [] }) } };
 }

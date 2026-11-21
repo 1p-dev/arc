@@ -65,6 +65,9 @@ vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
         tool("connections", { ownerOnly: true }),
         tool("oc_vault"),
         tool("oc_vault_manage"),
+        // The runtime's own spellings of core tools (`createPlayerOneTools` renames them `oc_<name>`).
+        tool("oc_sessions_send"),
+        tool("oc_browser"),
       ];
     },
   };
@@ -96,6 +99,30 @@ describe("the agent tool door, as a harness's session MCP opens it", () => {
     expect(names(door)).not.toContain("sessions_spawn");
     expect(names(door)).not.toContain("cron");
     expect(names(door)).not.toContain("web_fetch");
+  });
+
+  // Security review of arc/ha-int, M5: the runtime registers core tools as `oc_<name>`, so a raw comparison let
+  // them past a deny of their plain names, here and on /tools/invoke alike.
+  it("never serves a denied tool under its oc_ spelling, from either side", () => {
+    const cfg = {
+      agents: { list: [{ id: "claude", tools: { allow: ["*"] } }] },
+    } as unknown as PlayerOneConfig;
+    const plainDeny = openAgentToolDoor({
+      cfg,
+      sessionKey: HARNESS,
+      deny: ["browser", "oc_vault"],
+    });
+    expect(names(plainDeny)).not.toContain("oc_browser");
+    expect(names(plainDeny)).not.toContain("oc_vault");
+    // The HTTP door's own list names sessions_send; the tool is registered as oc_sessions_send.
+    expect(names(openAgentToolDoor({ cfg, sessionKey: HARNESS }))).not.toContain("oc_sessions_send");
+    const prefixedDeny = openAgentToolDoor({
+      cfg,
+      sessionKey: HARNESS,
+      deny: ["oc_web_fetch", "OC_Cron"],
+    });
+    expect(names(prefixedDeny)).not.toContain("web_fetch");
+    expect(names(prefixedDeny)).not.toContain("cron");
   });
 
   it("matches the deny list by name in any case and spacing", () => {

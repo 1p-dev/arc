@@ -266,6 +266,32 @@ function remoteRefusal(server: Record<string, unknown>): string | undefined {
   });
 }
 
+/**
+ * Whether a server entry carries a credential in its `url` (userinfo, a credential-named query key, a token's
+ * shape) or its `args` (a token's shape), by the rules an agent's own server is refused by. The harness rules read
+ * a registry server that does as the operator's to give (`agents/harness-permissions/mcp-servers.ts`).
+ */
+export function mcpServerCarriesCredential(server: Readonly<Record<string, unknown>>): boolean {
+  if (typeof server.url === "string") {
+    if (holdsCredentialShape(server.url)) {
+      return true;
+    }
+    try {
+      const url = new URL(server.url);
+      const credentialQuery = [...url.searchParams.keys()].some(
+        (name) => claudeCodeScrubsEnvName(name) || CREDENTIAL_HEADERS.has(name.toLowerCase()),
+      );
+      if (url.username || url.password || credentialQuery) {
+        return true;
+      }
+    } catch {
+      // Not a URL: nothing in it reads as a credential beyond its shape, checked above.
+    }
+  }
+  const args = Array.isArray(server.args) ? server.args : [];
+  return args.some((arg) => typeof arg === "string" && holdsCredentialShape(arg));
+}
+
 /** An agent's own MCP server, checked; see the header for what is refused and why. */
 export function checkAgentMcpServer(input: {
   name: unknown;

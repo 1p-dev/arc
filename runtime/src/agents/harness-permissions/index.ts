@@ -49,11 +49,15 @@
  * - `commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`: the switches,
  *   the allowed list and `harnessTurnOutsideRefusal`, where a harness's
  *   prompt is delivered.
+ * - `auto-reply/reply/commands-acp/lifecycle.ts`: the dispatch switch, for
+ *   `/acp steer`.
  * - `agents/team-chat/target.ts`: `harnessTargetRefusal`, for every send.
  * - `gateway/harness-heartbeat.ts`: the dispatch switch.
  * - `acp/harness-client/connection.ts`: `decideHarnessPermission`.
  * - `acp/harness-client/computer-session.ts`: `checkHarnessComputer`.
- * - `mcp-server/tools/session-agent-tools.ts`: `harnessToolDoorLimits`.
+ * - `mcp-server/tools/session-agent-tools.ts`: `harnessSessionHasPolicy`,
+ *   `harnessToolDoorLimits`, `harnessToolServed`.
+ * - `acp/harness-client/delivery.ts`: `harnessReachModeApplies`.
  * - `mcp-server/harness-session/standing.ts`: the switches and the harness
  *   an agent runs on, at every use of a session's credential.
  * - `mcp-server/tools/session-mcp-servers.ts`, `agents/harness-mcp-own.ts`,
@@ -75,6 +79,7 @@
 export { decideHarnessPermission, type PermissionDecision, type PermissionOptionView } from "./approvals.js";
 export {
   checkHarnessComputer,
+  harnessReachModeApplies,
   type HarnessComputerFacts,
   type HarnessComputerPlan,
   type HarnessComputerVerdict,
@@ -84,6 +89,8 @@ export {
   mayHaveOwnMcpServers,
   mcpServerNeedsSecret,
   OWN_MCP_SERVERS_REFUSAL,
+  type OwnMcpServerAgent,
+  type OwnMcpServerFacts,
   ownMcpServerMayRun,
   ownMcpServerNeedsOperator,
 } from "./mcp-servers.js";
@@ -113,4 +120,9 @@ export {
   sessionMayStartHarness,
   type SpawnAcpSandboxMode,
 } from "./start.js";
-export { HARNESS_SESSION_MCP_TOOL_DENY, harnessToolDoorLimits } from "./tools.js";
+export {
+  HARNESS_SESSION_MCP_TOOL_DENY,
+  harnessSessionHasPolicy,
+  harnessToolDoorLimits,
+  harnessToolServed,
+} from "./tools.js";

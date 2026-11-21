@@ -98,6 +98,7 @@ import {
   writeGuessedAgentProfiles,
 } from "../agent-profiles/store.js";
 import { AGENT_PROFILES, type AgentProfileId } from "../agent-profiles/table.js";
+import { removeAllAgentOwnMcpServers } from "../harness-mcp-own-store.js";
 import type { ToolGroup } from "../tools/policy/agent-groups.js";
 import type { SectionWrittenAtCreation } from "./plugin-state-sections.js";
 
@@ -202,6 +203,16 @@ export async function settleNewAgentRecord(agentId: string, given: NewAgentRecor
 
 /** Step 2b: the harness agent's row, or the removal of one an earlier agent of the id left. */
 async function settleHarnessRow(agentId: string, given: NewAgentRecord, notes: string[]): Promise<void> {
+  if (!given.keepsStoredRecord) {
+    // A new agent of the id is given none of an earlier one's own MCP servers (security review, L15).
+    try {
+      removeAllAgentOwnMcpServers(agentId);
+    } catch (error) {
+      log.warn(
+        `the own MCP servers an earlier agent ${agentId} may have left could not be removed: ${formatErrorMessage(error)}`,
+      );
+    }
+  }
   if (given.harness) {
     try {
       await setAgentHarness({ ...given.harness, agentId });

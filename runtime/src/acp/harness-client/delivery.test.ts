@@ -129,7 +129,7 @@ describe("deliverHarnessSession", () => {
       expect(JSON.stringify(delivery.params)).not.toContain("sandbox");
     });
 
-    it("keeps read-only's mode over a reach's for a harness whose read-only is a mode", () => {
+    it("keeps read-only's mode, and no reach mode, for a harness whose read-only is a mode", () => {
       const delivery = deliver(OPENCODE_HARNESS, {
         ...FACTS,
         readOnly: true,
@@ -137,7 +137,20 @@ describe("deliverHarnessSession", () => {
         systemPrompt: undefined,
       });
       expect(delivery.readOnlyMode).toBe("plan");
-      expect(delivery.reachMode).toBe("build");
+      expect(delivery.reachMode).toBeUndefined();
+    });
+
+    // Security review of arc/ha-int, M4: bypassPermissions asks for nothing, so no prompt would reach read-only.
+    it("never runs a read-only Claude Code in bypassPermissions, even with computer reach", () => {
+      const delivery = deliver(CLAUDE_HARNESS, { ...FACTS, readOnly: true, reach: "computer" });
+      expect(delivery.reachMode).toBeUndefined();
+      expect(delivery.params).toMatchObject({
+        _meta: {
+          claudeCode: {
+            options: { disallowedTools: ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"] },
+          },
+        },
+      });
     });
 
     it("gives Arc's MCP over ACP only to a harness that takes it, and never sends the settings rule on this instance", () => {

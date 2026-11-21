@@ -67,3 +67,12 @@ export function checkHarnessComputer(params: {
     error: `${agentId} has folder reach, and ${definition.displayName} has no sandbox on ${name} that could hold it to its folder, so it was not started there. The operator can give ${agentId} computer reach on its page, which runs it without a sandbox on that computer.`,
   };
 }
+
+/**
+ * Whether a session on a computer runs in its reach's own mode (Claude Code's `bypassPermissions` for `computer`
+ * reach, which asks for nothing). Never for a read-only session: no prompt would then reach the read-only rule,
+ * so its read-only setting alone governs it (security review of arc/ha-int, M4).
+ */
+export function harnessReachModeApplies(session: { readOnly: boolean }): boolean {
+  return !session.readOnly;
+}

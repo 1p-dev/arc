@@ -945,6 +945,29 @@ export class VaultService {
     this.#audit(context, "revoke", "allowed", grant.itemId);
   }
 
+  /**
+   * Remove every grant to a harness agent as a recipient, when the agent of that id is deleted, so a new agent
+   * made under the same id never inherits them (security review of arc/ha-int, L15). The deletion is the
+   * operator's act (`agents/agent-record/remove.ts`), so the record names the operator. Answers how many went.
+   */
+  async forgetHarnessRecipient(recipientId: string): Promise<number> {
+    const id = recipientId.trim().toLowerCase();
+    if (!id) {
+      return 0;
+    }
+    const grants = this.#store.listGrantsForPrincipal("harness", id);
+    for (const grant of grants) {
+      this.#store.removeGrant(grant.id, {
+        principalType: "operator",
+        principalId: "agent-removal",
+      });
+      await this.#refreshIndexedItem(grant.itemId);
+      this.#leases.invalidateItem(grant.itemId);
+      this.#useSessions.invalidateItem(grant.itemId);
+    }
+    return grants.length;
+  }
+
   async listItemGrants(context: VaultAuthorizationContext, itemId: string): Promise<VaultGrant[]> {
     const item = await this.#managedItemOrDeny(itemId, context, "grant_list");
     const grants = this.#store.listGrants(item.id);

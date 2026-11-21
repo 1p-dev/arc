@@ -68,6 +68,8 @@ export const STORED_PLACES = [
   "harness_row",
   /** Its own MCP servers (1p.db `agent_mcp_servers`), when it is a harness agent that added any. */
   "own_mcp_servers",
+  /** The Vault's grants to it as a harness recipient, so a new agent of the id is given none of them. */
+  "vault_harness_grants",
   /** Its memberships of teams (1p.db). */
   "team_memberships",
   /** Its tool override, owner, title, preload list and usage count (plugin-state.json). */
@@ -165,6 +167,12 @@ export async function removeAgentRecord(
   // A new agent of the id is given none of them.
   await attempt("own_mcp_servers", () => {
     removeAllAgentOwnMcpServers(agentId);
+  });
+  // A new agent of the id is a stranger to the Vault (security review of arc/ha-int, L15).
+  await attempt("vault_harness_grants", async () => {
+    const { getVaultService } = await import("../../vault/runtime.js");
+    const removed = await (await getVaultService()).forgetHarnessRecipient(agentId);
+    return removed > 0 ? `${removed} removed` : "no entry";
   });
   // A new agent of the id must not join its predecessor's teams, and a member
   // that reported to it reports to nobody rather than to a stranger. Through

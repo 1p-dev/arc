@@ -89,6 +89,30 @@ describe("the harness block", () => {
     });
   });
 
+  // Security review of arc/ha-int, M9: a server that needs a secret is the operator's to give, at creation too,
+  // a secret in its url or args included.
+  it("refuses an agent creator a registry server that needs a secret, and lets the operator give it", async () => {
+    const servers = {
+      github: { command: "gh-mcp" },
+      envKey: { command: "x-mcp", env: { TOKEN: "plain" } }, // secret-scan-ok: a test entry
+      queryKey: { url: "https://mcp.example.com/sse?api_key=abc123" }, // secret-scan-ok: a test entry
+      userinfo: { url: "https://sam:pw@mcp.example.com/sse" }, // secret-scan-ok: a test entry
+      // A GitHub token's shape, built here so no token is written in the source.
+      argToken: { command: "x-mcp", args: ["--token", `ghp_${"0123456789abcdefghij".repeat(2)}AB`] },
+    };
+    const using = deps({ config: () => ({ mcp: { servers } }) as unknown as PlayerOneConfig });
+    for (const name of ["envKey", "queryKey", "userinfo", "argToken"]) {
+      const made = await plan({ name: "claude", mcpServers: ["github", name] }, AGENT, using);
+      expect(made, name).toMatchObject({ ok: false, error: "harness_mcp_server_operator" });
+      expect(await plan({ name: "claude", mcpServers: [name] }, { kind: "operator" }, using), name).toMatchObject({
+        ok: true,
+      });
+    }
+    expect(await plan({ name: "claude", mcpServers: ["github"] }, AGENT, using)).toMatchObject({
+      ok: true,
+    });
+  });
+
   // Lane F verified them through Arc's provider (decision 23); the orchestrator made them creatable on 21 Nov.
   it.each(["kimi", "opencode", "pi"])("makes a harness agent on %s", async (name) => {
     expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, account: "arc" } } });

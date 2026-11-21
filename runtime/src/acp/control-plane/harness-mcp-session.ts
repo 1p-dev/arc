@@ -77,10 +77,11 @@ export async function harnessAgentSessionMcpServers(params: {
     const checked = checkAgentMcpServer({ name: server.name, server: server.entry, home, registryNames });
     if (!checked.ok) {
       ownNotices.push(`Your own MCP server ${server.name} was left out: ${checked.reason}.`);
-    } else if (!ownMcpServerMayRun({ vaultItems: checked.vaultItems, approval: server.approval })) {
-      // A key reaches an own server only through the operator's yes, whatever wrote the row (`harness-permissions`).
+    } else if (!ownMcpServerMayRun({ ...checked, approval: server.approval }, row)) {
+      // A key, or a command run outside the harness's sandbox, reaches an own server only through the operator's
+      // yes, whatever wrote the row (`harness-permissions/mcp-servers.ts`).
       ownNotices.push(
-        `Your own MCP server ${server.name} was left out: it holds a Vault key the operator has not said yes to.`,
+        `Your own MCP server ${server.name} was left out: it waits for the operator's yes, which it does not have.`,
       );
     } else {
       kept.push({ name: checked.name, entry: checked.entry });

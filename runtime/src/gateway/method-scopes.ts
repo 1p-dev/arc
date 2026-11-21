@@ -713,13 +713,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // tightening or loosening any of them is a separate decision, not a
     // cutover side effect.
     "agent.avatar.upload",
-    "agent.createFromTemplate",
     "agent.delete",
     "agent.forge.commit",
     // A harness agent's settings on its page (agents/agent-harness/rpc.ts),
-    // registered beside the family: the operator's reads and writes.
+    // registered beside the family: the operator's read. Its write is admin.
     "agent.harness.get",
-    "agent.harness.set",
     "agent.profile.update",
     "agent.sandbox.list",
     "agent.templates.get",
@@ -1039,6 +1037,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "channels.logout",
     "agents.create",
     "agents.update",
+    // Both set a harness agent's block as the operator, as agents.create and
+    // agents.update do, so they take the same scope: an app's credential or a
+    // write connection is never the operator here (security review of
+    // arc/ha-int, H1).
+    "agent.createFromTemplate",
+    "agent.harness.set",
     "agents.delete",
     // Model Router mutations gate like sessions.patch (model choice is
     // owner/admin territory).

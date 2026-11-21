@@ -46,9 +46,18 @@ describe("nobody outside drives a harness", () => {
 
   it.each([
     ["the local CLI, which states the owner and no authority source (an API client)", { senderIsOwner: true }],
-    ["a scheduled job the operator set up", { trigger: "cron" }],
     ["an app on the API", { inputProvenance: { kind: "external_user", sourceChannel: "openai-http" } }],
-  ] as const)("takes %s, as the paired-device rule does", (_name, facts) => {
+    [
+      "a scheduled job the operator made, which carries the operator's standing",
+      {
+        inputProvenance: {
+          kind: "inter_session",
+          sourceSessionKey: "cron:job-1",
+          origin: "operator",
+        },
+      },
+    ],
+  ] as const)("takes %s", (_name, facts) => {
     expect(harnessTurnOutsideRefusal(HARNESS, originOf(facts as Parameters<typeof readTurnOrigin>[0]))).toBeUndefined();
   });
 
@@ -67,6 +76,20 @@ describe("nobody outside drives a harness", () => {
     const origin = originOf(facts as Parameters<typeof readTurnOrigin>[0]);
     const refusal = harnessTurnOutsideRefusal(HARNESS, origin);
     expect(refusal).toContain("came from somebody outside");
+  });
+
+  // The orchestrator's ruling on review finding L10: a job's turn may drive a harness only on its maker's standing.
+  it("refuses a scheduled job's turn that records no maker", () => {
+    const refusal = harnessTurnOutsideRefusal(HARNESS, originOf({ trigger: "cron" }));
+    expect(refusal).toContain("from a job that records no maker");
+    expect(harnessTurnOutsideRefusal(HARNESS, { origin: "cron", passedOn: false })).toBeDefined();
+  });
+
+  it("refuses a scheduled job a contact made", () => {
+    const origin = originOf({
+      inputProvenance: { kind: "inter_session", sourceSessionKey: "cron:job-2", origin: "contact" },
+    });
+    expect(harnessTurnOutsideRefusal(HARNESS, origin)).toContain("came from somebody outside");
   });
 
   it("refuses a turn nothing stamped", () => {
