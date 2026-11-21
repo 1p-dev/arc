@@ -257,7 +257,8 @@ describe("teammate tool", () => {
   // and from 4,900 for move and its under (moving a session in an arc, 2026-11-17),
   // and from 5,150 for reparent, and from 5,250 for the move and reparent lines
   // that name what each is for (agents never found `move`, 2026-11-17),
-  // and from 5,350 for keys (the Vault items a coding harness reads as files, 2026-11-17).
+  // and from 5,350 for keys (the Vault items a coding harness reads as files, 2026-11-17);
+  // harness and cwd went with the harness agents (2026-11-21), and folder took cwd's place.
   it("sends the model at most 5,550 characters of description, the tool's and its parameters' together", () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const props = (tool.parameters as { properties: Record<string, { description?: string }> }).properties;
@@ -268,25 +269,43 @@ describe("teammate tool", () => {
     expect(total).toBeLessThanOrEqual(5550);
   });
 
-  it("takes the keys a harness reads as files on a start, and on nothing else", async () => {
+  it("takes the keys a harness agent reads as files on its start, and on nothing else", async () => {
     const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
     const properties = (tool.parameters as { properties?: Record<string, unknown> }).properties;
     expect(properties).toHaveProperty("keys");
+    expect(properties).toHaveProperty("folder");
 
-    const withoutHarness = await tool.execute("call-1", {
+    const withoutHarnessAgent = await tool.execute("call-1", {
       action: "start",
       title: "Docs",
       message: "Write them.",
       keys: ["vault:{item-1}"],
     });
-    expect((withoutHarness.details as { error?: string }).error).toContain("keys go with harness");
+    expect((withoutHarnessAgent.details as { error?: string }).error).toContain(
+      "folder and keys go with a harness agent's agentId",
+    );
     const onSend = await tool.execute("call-2", {
       action: "send",
       agentId: "main",
       message: "Hello",
       keys: ["vault:{item-1}"],
     });
-    expect((onSend.details as { error?: string }).error).toContain("does not accept harness, cwd or keys");
+    expect((onSend.details as { error?: string }).error).toContain("does not accept folder or keys");
+  });
+
+  // The routes before harness agents (plan `harness-agents`, "Today's routes"): a harness named at the start, in a
+  // folder anywhere. A harness is an agent of its own now, started by its id in its home.
+  it("starts nothing for a start that names a harness or a cwd, and says to start the harness agent", async () => {
+    const tool = createTeammateTool({ agentSessionKey: "agent:main:main", config });
+    const properties = (tool.parameters as { properties?: Record<string, unknown> }).properties;
+    expect(properties).not.toHaveProperty("harness");
+    expect(properties).not.toHaveProperty("cwd");
+    for (const extra of [{ harness: "claude", cwd: "/work/repo" }, { harness: "codex" }, { cwd: "/work/repo" }]) {
+      const answer = await tool.execute("call-3", { action: "start", title: "Fix", message: "Fix it.", ...extra });
+      expect((answer.details as { error?: string }).error, JSON.stringify(extra)).toContain(
+        "a coding harness is an agent of its own, started by its agentId",
+      );
+    }
   });
 
   it("advertises label targeting for send", () => {

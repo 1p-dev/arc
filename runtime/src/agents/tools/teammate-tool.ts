@@ -173,26 +173,19 @@ const TeammateToolSchema = Type.Object({
       description: "move and reparent: its new manager, by sessionKey or label; left out, you.",
     }),
   ),
-  harness: Type.Optional(
+  folder: Type.Optional(
     Type.String({
       minLength: 1,
-      maxLength: 64,
+      maxLength: 512,
       description:
-        "start only. A coding harness to start as your worker, such as claude or codex, in place of agentId: message is its directive, and it reports back to you.",
-    }),
-  ),
-  cwd: Type.Optional(
-    Type.String({
-      minLength: 1,
-      description:
-        "start only. With harness, required: the absolute path it works in. With a harness agent's agentId, optional: a folder in its home.",
+        "start of a harness agent only: the folder it starts in, relative to its home, such as a repository or worktree made there. Left out, its home.",
     }),
   ),
   keys: Type.Optional(
     Type.Array(Type.String({ minLength: 1, maxLength: 220 }), {
       maxItems: 8,
       description:
-        "start with harness only: Vault items it reads as files, each vault:{id}, each granted to the harness first (vault-use says how). You never get the key.",
+        "start of a harness agent only: Vault items it reads as files, each vault:{id}, each granted to that agent first (vault-use says how). You never get the key.",
     }),
   ),
   among: Type.Optional(
@@ -202,6 +195,13 @@ const TeammateToolSchema = Type.Object({
     }),
   ),
 });
+
+/**
+ * What a start that still names a harness, or a folder anywhere, is told: a coding harness is an agent of its own
+ * now (plan `harness-agents`, decision 2), started by its id, in its home.
+ */
+const HARNESS_START_MOVED =
+  "teammate start takes no harness or cwd: a coding harness is an agent of its own, started by its agentId (claude and codex are there already; oc_agents_list shows every harness agent), in its home or in folder, a folder inside it. Nothing was started.";
 
 /** Whether a start's `agentId` names a harness agent, whose start is a harness's (plan `harness-agents`, decision 2). */
 function namesHarnessAgent(agentId: unknown): boolean {
@@ -254,25 +254,31 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // `label` on start names the new session (arc: a position is a label,
         // given in the call that creates it). It used to be refused here with a
         // pointer to set-label; the title still names the chat in a list.
-        if (input.harness !== undefined || namesHarnessAgent(input.agentId)) {
-          // A coding harness as a worker in the tree, or a harness agent, whose
-          // harness is configured on it (team-chat/start-harness.ts).
+        if (input.harness !== undefined || input.cwd !== undefined) {
+          // The routes before harness agents: a harness is now an agent of its own, started by its id.
+          return jsonResult({ status: "error", error: HARNESS_START_MOVED });
+        }
+        if (namesHarnessAgent(input.agentId)) {
+          // A harness agent, whose harness is configured on it (team-chat/start-harness.ts).
           return jsonResult(await startHarnessTeammate(input, options ?? {}));
         }
-        if (input.cwd !== undefined) {
-          return jsonResult({ status: "error", error: "cwd goes with harness: the folder a harness works in." });
-        }
-        if (input.keys !== undefined) {
+        if (input.folder !== undefined || input.keys !== undefined) {
           return jsonResult({
             status: "error",
-            error: "keys go with harness: the Vault items a harness reads as files.",
+            error:
+              "folder and keys go with a harness agent's agentId: the folder in its home it starts in, and the Vault items it reads as files.",
           });
         }
-      } else if (input.harness !== undefined || input.cwd !== undefined || input.keys !== undefined) {
+      } else if (
+        input.harness !== undefined ||
+        input.cwd !== undefined ||
+        input.folder !== undefined ||
+        input.keys !== undefined
+      ) {
         // Only a start makes a harness; an existing one is reached by its key or label.
         return jsonResult({
           status: "error",
-          error: `${String(action)} does not accept harness, cwd or keys: they start a harness, with action=start.`,
+          error: `${String(action)} does not accept folder or keys: they start a harness agent, with action=start.`,
         });
       } else if (action === "wait" && !namesARemoteTeammate(input.agentId)) {
         // ONLY FOR AN AGENT ON ANOTHER INSTANCE. The runtime also has a wait for

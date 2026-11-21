@@ -58,25 +58,45 @@ function setup(overrides: Partial<StartHarnessDeps> = {}) {
   return { deps, written, spawned };
 }
 
+/** A start of the seeded `claude` harness agent, in a worktree it made in its home. */
 const START = {
   action: "start",
-  harness: "claude",
-  cwd: "/work/shop-api/.worktrees/parser",
+  agentId: "claude",
+  folder: "worktrees/parser",
   label: "ui-parser",
   title: "Parser rewrite",
   message: "Read /work/arc/teams/team-ui/tasks/parser.md first, then do it.",
 };
 
-beforeEach(() => {
+let scratch = "";
+let savedHome: string | undefined;
+
+beforeEach(async () => {
   gate.routable = true;
   gate.agentsMayAsk = true;
   gate.grant = false;
+  scratch = fs.mkdtempSync(path.join(os.tmpdir(), "harness-agent-start-"));
+  savedHome = process.env.PLAYER_ONE_HOME;
+  process.env.PLAYER_ONE_HOME = path.join(scratch, "home");
+  closePlayerOneDb();
+  await setAgentHarness(defaultAgentHarnessRow("claude", "claude"));
+  await setAgentHarness(defaultAgentHarnessRow("robin", "codex"));
+});
+
+afterEach(() => {
+  closePlayerOneDb();
+  if (savedHome === undefined) {
+    delete process.env.PLAYER_ONE_HOME;
+  } else {
+    process.env.PLAYER_ONE_HOME = savedHome;
+  }
+  fs.rmSync(scratch, { recursive: true, force: true });
 });
 
 /** The options a manager's turn hands the tool. */
 const TURN = { agentSessionKey: MANAGER, runId: "run-0", config: {} };
 
-describe("teammate start with harness: keys", () => {
+describe("teammate start of a harness agent: keys", () => {
   const KEY = { itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "deploy token" };
 
   it("records the keys on the new session, reports each variable and never a value", async () => {
@@ -100,8 +120,13 @@ describe("teammate start with harness: keys", () => {
       expect.objectContaining({ keys: ["vault:{item-1}"], harness: "claude", starterKey: MANAGER }),
     );
     expect(written).toEqual([{ sessionKey: HARNESS_KEY, keys: [KEY] }]);
-    // The audit row of the start carries the folder, after the session exists.
-    expect(record).toHaveBeenCalledWith({ keys: [KEY], harness: "claude", cwd: START.cwd, starterKey: MANAGER });
+    // The audit row of the start carries the folder it starts in, after the session exists.
+    expect(record).toHaveBeenCalledWith({
+      keys: [KEY],
+      harness: "claude",
+      cwd: path.join(playerOneWorkspaceDir("claude"), START.folder),
+      starterKey: MANAGER,
+    });
     expect(answer).toMatchObject({
       status: "accepted",
       keys: [{ item: "vault:{item-1}", env: "P1_KEY_FILE_DEPLOY_TOKEN" }],
@@ -147,8 +172,8 @@ describe("teammate start with harness: keys", () => {
   });
 });
 
-describe("teammate start with harness", () => {
-  it("starts the harness as a worker in the manager's team, in its folder, with its directive", async () => {
+describe("teammate start of a harness agent", () => {
+  it("starts the harness agent as a worker in the manager's team, in its folder, with its directive", async () => {
     const { deps, written, spawned } = setup();
 
     const answer = await startHarnessTeammate(START, TURN, deps);
@@ -156,6 +181,7 @@ describe("teammate start with harness", () => {
     expect(answer).toMatchObject({
       status: "accepted",
       sessionKey: HARNESS_KEY,
+      agentId: "claude",
       harness: "claude",
       label: "ui-parser",
       arcDivision: "team-ui",
@@ -163,7 +189,7 @@ describe("teammate start with harness", () => {
     });
     expect(spawned[0]?.params).toMatchObject({
       agentId: "claude",
-      cwd: START.cwd,
+      cwd: START.folder,
       inTree: true,
       task: START.message,
       label: "ui-parser",
@@ -173,15 +199,13 @@ describe("teammate start with harness", () => {
     expect(written).toEqual([{ sessionKey: HARNESS_KEY, team: "team-ui", role: "worker" }]);
   });
 
-  it("refuses what only Player One's own agents take, a manager's role and a start with no folder", async () => {
+  it("refuses what only Player One's own agents take and a manager's role", async () => {
     for (const [extra, says] of [
-      [{ agentId: "coder" }, "agentId does not go with harness"],
-      [{ skills: ["coding-best-practices"] }, "skills does not go with harness"],
-      [{ tools: ["exec"] }, "tools does not go with harness"],
-      [{ auto: true }, "auto does not go with harness"],
-      [{ pinnedFiles: ["brief.md"] }, "pinnedFiles does not go with harness"],
+      [{ skills: ["coding-best-practices"] }, "skills does not go with a harness agent"],
+      [{ tools: ["exec"] }, "tools does not go with a harness agent"],
+      [{ auto: true }, "auto does not go with a harness agent"],
+      [{ pinnedFiles: ["brief.md"] }, "pinnedFiles does not go with a harness agent"],
       [{ role: "manager" }, "A harness is a worker"],
-      [{ cwd: undefined }, "cwd is required with harness"],
       // A new division is led by the session started for it, which a harness cannot be.
       [{ arcDivision: "team-new1" }, "which a harness cannot be"],
       [{ arcDivision: "team-new1", role: "worker" }, "a division is led by the session started for it"],
@@ -259,26 +283,6 @@ describe("the model a harness is started on", () => {
 // its harness configured on the agent; every gate of a harness start holds.
 describe("teammate start naming a harness agent", () => {
   const AGENT_START = { action: "start", agentId: "robin", title: "Parser rewrite", message: "Do the parser." };
-  let scratch = "";
-  let savedHome: string | undefined;
-
-  beforeEach(async () => {
-    scratch = fs.mkdtempSync(path.join(os.tmpdir(), "harness-agent-start-"));
-    savedHome = process.env.PLAYER_ONE_HOME;
-    process.env.PLAYER_ONE_HOME = path.join(scratch, "home");
-    closePlayerOneDb();
-    await setAgentHarness(defaultAgentHarnessRow("robin", "codex"));
-  });
-
-  afterEach(() => {
-    closePlayerOneDb();
-    if (savedHome === undefined) {
-      delete process.env.PLAYER_ONE_HOME;
-    } else {
-      process.env.PLAYER_ONE_HOME = savedHome;
-    }
-    fs.rmSync(scratch, { recursive: true, force: true });
-  });
 
   it("starts the agent by its id, on its own harness, in its home or a folder inside it", async () => {
     const { deps, spawned } = setup();
@@ -287,7 +291,7 @@ describe("teammate start naming a harness agent", () => {
     expect(spawned[0]?.params).toMatchObject({ agentId: "robin", inTree: true });
     expect(spawned[0]?.params.cwd).toBeUndefined();
 
-    await startHarnessTeammate({ ...AGENT_START, cwd: "repos/site" }, TURN, deps);
+    await startHarnessTeammate({ ...AGENT_START, folder: "repos/site" }, TURN, deps);
     expect(spawned[1]?.params).toMatchObject({ agentId: "robin", cwd: "repos/site" });
   });
 
@@ -299,19 +303,10 @@ describe("teammate start naming a harness agent", () => {
     expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ harness: "robin" }));
   });
 
-  it("refuses a harness beside the agent: the agent's harness is its own", async () => {
-    const { deps, spawned } = setup();
-    expect(await startHarnessTeammate({ ...AGENT_START, harness: "claude" }, TURN, deps)).toMatchObject({
-      status: "error",
-      error: expect.stringContaining("configured on the agent"),
-    });
-    expect(spawned).toEqual([]);
-  });
-
   it("refuses a folder out of the agent's home, and starts nothing", async () => {
     const { deps, spawned } = setup();
-    for (const cwd of ["../kit", "/etc", path.join(path.dirname(playerOneWorkspaceDir("robin")), "kit")]) {
-      expect(await startHarnessTeammate({ ...AGENT_START, cwd }, TURN, deps)).toMatchObject({
+    for (const folder of ["../kit", "/etc", path.join(path.dirname(playerOneWorkspaceDir("robin")), "kit")]) {
+      expect(await startHarnessTeammate({ ...AGENT_START, folder }, TURN, deps)).toMatchObject({
         status: "error",
         error: expect.stringContaining("inside the agent's home"),
       });

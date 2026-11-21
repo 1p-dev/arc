@@ -24,37 +24,32 @@ import {
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
- * `teammate` start with `harness`: a coding harness (Claude Code, Codex and
- * the others acpx runs) started as a worker in the tree, given a workspace
- * (`cwd`) and a directive (`message`), and judged by its result (private-repo
- * coding-harness section 05, "Started in the tree"; Arc for coding, "Harness
- * workers").
+ * `teammate` start of a HARNESS AGENT (plan `harness-agents`, decision 2): an
+ * agent that runs on a coding harness (Claude Code, Codex, Kimi Code, OpenCode,
+ * Pi), started by naming it (`agentId`) as a worker in the tree, given a
+ * directive (`message`), and judged by its result. Its harness is configured on
+ * the agent, never chosen at the start, and it starts in its home, or in the
+ * folder `folder` names inside it (`agent-harness/start-target.ts`), such as a
+ * repository or worktree it made there.
  *
- * It is the same door as `sessions_spawn` with `runtime: "acp"`
- * (`acp-spawn.ts`), never a second one: the harness is a persistent chat under
- * its starter, with the starter's project, reached by its label with
+ * The spawn is the one ACP start (`acp-spawn.ts`): the harness is a persistent
+ * chat under its starter, with the starter's project, reached by its label with
  * `teammate` send, reporting with `manager_respond` and returning its last
  * message to the starter when its turn ends, and stopped by `oc_subagents`
  * kill like any session below. What this adds is the arc's: its place in a
  * team, recorded inside the spawn's rollback.
  *
- * A harness runs on this machine with full access to its folder, so only a
- * turn from inside the installation starts one, and only an agent whose tools
- * include coding harnesses. A model named for it is a pin on the harness, so
- * it is allowed as a teammate start's is: the manager's arc brief counts as
- * being told (`tools/teammate-outside-routing.ts`, through the one gate,
+ * Who may start one is the harness rules' (`agents/harness-permissions/`): a
+ * turn from inside the installation, by an agent whose tools include coding
+ * harnesses. A model named for it is a pin on the harness, so it is allowed as
+ * a teammate start's is: the manager's arc brief counts as being told
+ * (`tools/teammate-outside-routing.ts`, through the one gate,
  * `agents/agent-model-choice.ts`), and the pin writer's own check decides
  * (`agents/model-pin-approval.ts`).
- *
- * A HARNESS AGENT is started by naming it (`agentId`; plan `harness-agents`,
- * decision 2): its harness is configured on the agent, so `harness` does not
- * go with it, and it starts in its home, or in the folder `cwd` names inside
- * it (`agent-harness/start-target.ts`). Every gate above holds for it.
  */
 
-/** What a start beside `harness` cannot take, and why, in the sentence the refusal gives. */
+/** What a harness agent's start cannot take, and why, in the sentence the refusal gives. */
 const NOT_FOR_A_HARNESS: Record<string, string> = {
-  agentId: "harness names the program it runs",
   skills: "a harness loads no Arc skills; name what it must read in message",
   tools: "a harness brings its own tools",
   auto: "a harness's model is its harness route's, or the one you name with model",
@@ -101,56 +96,28 @@ function readText(value: unknown): string {
 
 const no = (answer: Answer) => ({ ok: false as const, answer });
 
-/** What the start names: a harness agent by its id, or a harness by its name with the folder it works in. */
-type HarnessStartSubject =
-  | { kind: "agent"; agentId: string; harness: string; cwd: string | undefined }
-  | { kind: "harness"; harness: string; cwd: string };
+/** The harness agent a start names, and the folder inside its home it starts in. */
+type HarnessStartSubject = { agentId: string; harness: string; folder: string; start: string };
 
 function readSubject(
   args: Record<string, unknown>,
 ): { ok: true; subject: HarnessStartSubject } | { ok: false; answer: Answer } {
   const agentId = readText(args.agentId);
-  const harness = readText(args.harness);
-  const cwd = readText(args.cwd);
-  if (agentId) {
-    const target = resolveHarnessAgentTarget({ agentId, folder: cwd || undefined });
-    if (target.kind === "none") {
-      // An ordinary agent beside a harness: the harness names the program, as before harness agents.
-      return no(
-        refuse(
-          args.harness !== undefined
-            ? `agentId does not go with harness: ${NOT_FOR_A_HARNESS.agentId}. Nothing was started.`
-            : `${agentId} runs on no coding harness, so start it without cwd or keys. Nothing was started.`,
-        ),
-      );
-    }
-    if (args.harness !== undefined) {
-      return no(
-        refuse(
-          `harness does not go with agentId: ${agentId}'s harness is configured on the agent, so name the agent alone. Nothing was started.`,
-        ),
-      );
-    }
-    if (target.kind === "refused") {
-      return no(refuse(target.error));
-    }
-    return {
-      ok: true,
-      subject: { kind: "agent", agentId: target.target.agentId, harness: target.target.harness, cwd },
-    };
+  const folder = readText(args.folder);
+  const target = resolveHarnessAgentTarget({ agentId, folder: folder || undefined });
+  if (target.kind === "none") {
+    return no(refuse(`${agentId} runs on no coding harness, so start it without folder or keys. Nothing was started.`));
   }
-  if (!harness) {
-    return no(refuse("harness names the coding harness to start, such as claude or codex."));
+  if (target.kind === "refused") {
+    return no(refuse(target.error));
   }
-  if (!cwd) {
-    return no(
-      refuse("cwd is required with harness: the absolute path of the folder it works in, such as its worktree."),
-    );
-  }
-  return { ok: true, subject: { kind: "harness", harness, cwd } };
+  return {
+    ok: true,
+    subject: { agentId: target.target.agentId, harness: target.target.harness, folder, start: target.target.cwd },
+  };
 }
 
-/** `teammate` start with `harness`, or naming a harness agent; the tool has already required `message` and `title`. */
+/** `teammate` start naming a harness agent; the tool has already required `message` and `title`. */
 export async function startHarnessTeammate(
   args: Record<string, unknown>,
   options: AgentChatRuntimeOptions,
@@ -162,16 +129,10 @@ export async function startHarnessTeammate(
   }
   const { subject } = read;
   const harness = subject.harness;
-  const cwd = subject.cwd;
   const starterKey = readText(options.agentSessionKey);
   for (const [field, why] of Object.entries(NOT_FOR_A_HARNESS)) {
-    if (field === "agentId" && subject.kind === "agent") {
-      continue;
-    }
     if (args[field] !== undefined) {
-      return refuse(
-        `${field} does not go with ${subject.kind === "agent" ? "a harness agent" : "harness"}: ${why}. Nothing was started.`,
-      );
+      return refuse(`${field} does not go with a harness agent: ${why}. Nothing was started.`);
     }
   }
   const runId = options.operatorDeviceTurn?.runId ?? options.runId;
@@ -216,10 +177,10 @@ export async function startHarnessTeammate(
     record: recordHarnessKeyStart,
   };
   if (args.keys !== undefined) {
-    // A harness agent is its own Vault recipient, by its id (lane D); a bare harness by its name.
+    // A harness agent is its own Vault recipient, by its id (lane D).
     keys = await keyDeps.resolve({
       keys: args.keys,
-      harness: subject.kind === "agent" ? subject.agentId : harness,
+      harness: subject.agentId,
       starterKey,
       config: cfg,
     });
@@ -239,8 +200,8 @@ export async function startHarnessTeammate(
     const spawned = await deps.spawn(
       {
         task: readText(args.message),
-        agentId: subject.kind === "agent" ? subject.agentId : harness,
-        ...(cwd ? { cwd } : {}),
+        agentId: subject.agentId,
+        ...(subject.folder ? { cwd: subject.folder } : {}),
         inTree: true,
         ...(label ? { label } : {}),
         ...(readText(args.title) ? { title: readText(args.title) } : {}),
@@ -266,12 +227,14 @@ export async function startHarnessTeammate(
     }
     if (harnessKeys.length > 0) {
       // The durable audit row of the start, once the harness is on its way.
-      await keyDeps.record?.({ keys: harnessKeys, harness, cwd: cwd ?? "", starterKey }).catch(() => undefined);
+      await keyDeps
+        .record?.({ keys: harnessKeys, harness: subject.agentId, cwd: subject.start, starterKey })
+        .catch(() => undefined);
     }
     return {
       status: "accepted",
       sessionKey: spawned.childSessionKey,
-      ...(subject.kind === "agent" ? { agentId: subject.agentId } : {}),
+      agentId: subject.agentId,
       harness,
       ...(label ? { label } : {}),
       ...(placed.team ? { arcDivision: placed.team } : {}),
