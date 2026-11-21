@@ -155,6 +155,36 @@ describe("tool-policy-pipeline", () => {
     expect(warnings[0]).not.toContain("agent.tools.staleName.remove");
   });
 
+  test("says nothing of owner-only names for a caller that is never the owner, and still names an unknown one", () => {
+    const warnings: string[] = [];
+    applyToolPolicyPipeline({
+      // oxlint-disable-next-line typescript/no-explicit-any
+      tools: [{ name: "read" }] as any,
+      toolMeta: () => undefined,
+      warn: (msg) => warnings.push(msg),
+      steps: [
+        {
+          policy: { allow: ["read", "connections", "channel_pairing"] },
+          label: "tools.profile (coding)",
+          stripPluginOnlyAllowlist: true,
+        },
+        {
+          policy: { allow: ["read", "connections", "no_such_tool_anywhere"] },
+          label: "agents.claude.tools.allow",
+          stripPluginOnlyAllowlist: true,
+        },
+      ],
+      ownerOnlyToolsDropped: true,
+      // A coding harness's session MCP, built at every request (host.example.com, 21 Nov 2026).
+      ownerOnlyExpected: true,
+    });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(
+      "agents.claude.tools.allow allowlist contains unknown entries (no_such_tool_anywhere)",
+    );
+    expect(warnings.join("\n")).not.toContain("owner-only");
+  });
+
   test("reads ownerOnlyToolsDropped rather than assuming it", () => {
     const warnings: string[] = [];
     applyToolPolicyPipeline({

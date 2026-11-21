@@ -27,9 +27,13 @@ vi.mock("./session-utils.js", async (importOriginal) => ({
   }),
 }));
 
+const warned = vi.hoisted(() => [] as string[]);
+
 vi.mock("../logger.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../logger.js")>()),
-  logWarn: () => {},
+  logWarn: (message: string) => {
+    warned.push(message);
+  },
 }));
 
 vi.mock("../plugins/tools.js", async (importOriginal) => ({
@@ -133,6 +137,19 @@ describe("the agent tool door, as a harness's session MCP opens it", () => {
     expect(names(openAgentToolDoor({ cfg, sessionKey: HARNESS }))).toContain("connections");
     const notOwner = openAgentToolDoor({ cfg, sessionKey: HARNESS, turn: { senderIsOwner: false } });
     expect(names(notOwner)).not.toContain("connections");
+  });
+
+  // host.example.com, 21 Nov 2026: every harness turn logged two "owner-only tools not built for this run" lines, for the
+  // global tools.profile and the seeded agent's allowlist, though a session MCP is never the owner.
+  it("says nothing of the owner-only tools a harness's session MCP never gets", () => {
+    const cfg = {
+      tools: { allow: ["read", "connections", "import_plan"] },
+      agents: { list: [{ id: "claude", tools: { allow: ["read", "connections", "import_plan"] } }] },
+    } as unknown as PlayerOneConfig;
+    warned.length = 0;
+    const notOwner = openAgentToolDoor({ cfg, sessionKey: HARNESS, turn: { senderIsOwner: false } });
+    expect(names(notOwner)).not.toContain("connections");
+    expect(warned.filter((message) => message.includes("owner-only"))).toEqual([]);
   });
 
   it("builds the tools for the turn it was given: its run, its origin, its sandbox and its exchange", () => {
