@@ -147,7 +147,7 @@ describe("cron createdBy", () => {
     const portable = await withService(storePath, async (cron) => {
       const made = await cron.add({ ...addInput("made"), makerSessionKey: "agent:helper:main" });
       await cron.update(made.id, { sessionKey: "agent:main:main" });
-      return (await cron.list({ includeDisabled: true }))[0] as CronJob;
+      return (await cron.list({ includeDisabled: true }))[0];
     });
     const [stored] = await readStoredJobs(storePath);
     // The patch moved where it runs, and not who made it.

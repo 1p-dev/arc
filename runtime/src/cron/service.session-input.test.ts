@@ -72,7 +72,7 @@ describe("cron session callbacks", () => {
 
     await executeJobCore(state, stamped);
     await executeJobCore(state, createJob(1));
-    const data = deliver.mock.calls.map(([request]) => request.data as Record<string, unknown>);
+    const data = deliver.mock.calls.map(([request]) => request.data);
     expect(data[0]).toMatchObject({ timerId: "timer-1", makerSessionKey: "agent:main:aa:project-chat" });
     expect(data[1]).not.toHaveProperty("makerSessionKey");
   });
