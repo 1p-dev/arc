@@ -1,0 +1,172 @@
+#!/usr/bin/env node
+// A stand-in ACP adapter for the client's tests: JSON-RPC lines over stdio, many sessions in one process, and a few
+// behaviours chosen by the prompt's text. Every request it receives is appended to the log named by `--log`, with its
+// pid and argv, so a test can read what reached it and what did not. Like claude-agent-acp, a session's
+// `_meta.claudeCode.options.env` reaches the processes it starts for that session, and nothing else does. A behaviour
+// is asked for with a `#word` in the prompt (`#hang`, `#crash`), so ordinary words never trigger one.
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import { createInterface } from "node:readline";
+
+const logPath = process.argv[process.argv.indexOf("--log") + 1];
+const noClose = process.argv.includes("--no-close");
+const sessions = new Map();
+const pendingClient = new Map();
+let nextSession = 1;
+let nextClientId = 1;
+
+function log(entry) {
+  fs.appendFileSync(logPath, `${JSON.stringify({ pid: process.pid, argv: process.argv, ...entry })}\n`);
+}
+function send(message) {
+  process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+}
+function update(sessionId, update) {
+  send({ method: "session/update", params: { sessionId, update } });
+}
+function askClient(method, params) {
+  const id = `c${nextClientId++}`;
+  send({ id, method, params });
+  return new Promise((resolve) => pendingClient.set(id, resolve));
+}
+const configOptions = (model) => [
+  { id: "model", name: "Model", category: "model", type: "select", currentValue: model, options: [{ value: "default", name: "Default" }, { value: "sonnet", name: "Sonnet" }] },
+  { id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: "medium", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }] },
+];
+
+function openSession(sessionId, params) {
+  const env = params?._meta?.claudeCode?.options?.env ?? {};
+  sessions.set(sessionId, { env, cwd: params.cwd, model: "default", cancel: undefined, children: [] });
+}
+
+async function prompt(id, params) {
+  const session = sessions.get(params.sessionId);
+  const text = params.prompt?.find((block) => block.type === "text")?.text ?? "";
+  if (!session) {
+    send({ id, error: { code: -32002, message: `no session ${params.sessionId}` } });
+    return;
+  }
+  if (text.includes("#crash")) {
+    process.exit(3);
+  }
+  if (text.includes("#auth")) {
+    send({ id, error: { code: -32000, message: "Authentication required" } });
+    return;
+  }
+  if (text.includes("#permission")) {
+    const answer = await askClient("session/request_permission", {
+      sessionId: params.sessionId,
+      toolCall: { toolCallId: "t1", title: "Write file", kind: text.includes("#read") ? "read" : "edit" },
+      options: [
+        { optionId: "always", name: "Always", kind: "allow_always" },
+        { optionId: "once", name: "Once", kind: "allow_once" },
+        { optionId: "no", name: "No", kind: "reject_once" },
+      ],
+    });
+    update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `picked ${JSON.stringify(answer)}` } });
+    send({ id, result: { stopReason: "end_turn" } });
+    return;
+  }
+  if (text.includes("#spawn-child")) {
+    const child = spawn("sleep", ["300"], { env: { ...process.env, ...session.env }, stdio: "ignore" });
+    session.children.push(child);
+    update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `child ${child.pid}` } });
+    send({ id, result: { stopReason: "end_turn" } });
+    return;
+  }
+  update(params.sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } });
+  update(params.sessionId, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read file", kind: "read", status: "pending" });
+  update(params.sessionId, { sessionUpdate: "some_future_update", whatever: true });
+  if (text.includes("#hang")) {
+    update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
+    await new Promise((resolve) => {
+      session.cancel = text.includes("#hang-hard") ? () => {} : resolve;
+    });
+    send({ id, result: { stopReason: "cancelled" } });
+    return;
+  }
+  update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `echo: ${text}` } });
+  send({ id, result: { stopReason: "end_turn" } });
+}
+
+function handle(message) {
+  if (message.id !== undefined && !message.method) {
+    pendingClient.get(message.id)?.(message.result ?? message.error);
+    pendingClient.delete(message.id);
+    return;
+  }
+  const { id, method, params } = message;
+  log({ method, params });
+  switch (method) {
+    case "initialize":
+      send({
+        id,
+        result: {
+          protocolVersion: 1,
+          agentInfo: { name: "fake-acp-agent", version: "1.0.0" },
+          agentCapabilities: {
+            loadSession: true,
+            promptCapabilities: { image: true },
+            sessionCapabilities: { resume: {}, additionalDirectories: {}, systemPrompt: {}, ...(noClose ? {} : { close: {} }) },
+          },
+        },
+      });
+      return;
+    case "session/new": {
+      const sessionId = `s-${process.pid}-${nextSession++}`;
+      openSession(sessionId, params);
+      send({ id, result: { sessionId, configOptions: configOptions("default"), modes: { currentModeId: "auto", availableModes: [] } } });
+      return;
+    }
+    case "session/resume":
+    case "session/load":
+      if (String(params.sessionId).startsWith("missing")) {
+        send({ id, error: { code: -32002, message: "Resource not found" } });
+        return;
+      }
+      openSession(params.sessionId, params);
+      send({ id, result: { configOptions: configOptions("default") } });
+      return;
+    case "session/set_mode":
+      if (params.modeId === "bad") {
+        send({ id, error: { code: -32602, message: "Invalid params" } });
+        return;
+      }
+      send({ id, result: {} });
+      return;
+    case "session/set_config_option": {
+      const session = sessions.get(params.sessionId);
+      if (session && params.configId === "model") {
+        session.model = params.value;
+      }
+      send({ id, result: { configOptions: configOptions(session?.model ?? "default") } });
+      return;
+    }
+    case "session/prompt":
+      void prompt(id, params);
+      return;
+    case "session/cancel":
+      sessions.get(params.sessionId)?.cancel?.();
+      return;
+    case "session/close": {
+      const session = sessions.get(params.sessionId);
+      for (const child of session?.children ?? []) {
+        child.kill("SIGKILL");
+      }
+      sessions.delete(params.sessionId);
+      send({ id, result: {} });
+      return;
+    }
+    default:
+      if (id !== undefined) {
+        send({ id, error: { code: -32601, message: "Method not found" } });
+      }
+  }
+}
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  if (line.trim()) {
+    handle(JSON.parse(line));
+  }
+});
+process.stdin.on("end", () => process.exit(0));

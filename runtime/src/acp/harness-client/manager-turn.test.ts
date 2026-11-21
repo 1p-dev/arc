@@ -1,0 +1,182 @@
+// A harness session end to end through the manager on Arc's own client: the manager starts it, hands it the
+// hand-over, runs a turn and a second one on the same open session, and the client speaks ACP to a stand-in adapter
+// over a real process. Milestone 1 of the harness agents round.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CLAUDE_HARNESS, type HarnessDefinition, KIMI_HARNESS } from "../../canon/harnesses/index.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionAcpMeta } from "../../config/sessions/types.js";
+import { AcpSessionManager } from "../control-plane/manager.js";
+import { handOverHash, type HarnessSessionStart } from "../control-plane/manager.hand-over-meta.js";
+import type { AcpSessionManagerDeps } from "../control-plane/manager.types.js";
+import type { AcpRuntimeEvent } from "../runtime/types.js";
+import { ArcHarnessRuntime } from "./runtime.js";
+
+const FAKE_AGENT = path.join(path.dirname(fileURLToPath(import.meta.url)), "test-fixtures", "fake-acp-agent.mjs");
+const KEY = "agent:robin:acp:11111111-2222-3333-4444-555555555555";
+const cfg: PlayerOneConfig = { acp: { enabled: true, backend: "arc", dispatch: { enabled: true } } };
+const HAND_OVER = "# You are robin, an Arc agent running on Claude Code";
+
+let dir: string;
+let logPath: string;
+let runtime: ArcHarnessRuntime;
+
+function logged(method: string): Array<{ pid: number; params: Record<string, unknown> }> {
+  return fs
+    .readFileSync(logPath, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as { pid: number; method: string; params: Record<string, unknown> })
+    .filter((entry) => entry.method === method);
+}
+
+function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
+  let meta: SessionAcpMeta | undefined = initial;
+  const entry = () => ({
+    cfg,
+    storePath: "/state/sessions.json",
+    sessionKey: KEY,
+    storeSessionKey: KEY,
+    ...(meta ? { acp: meta } : {}),
+    entry: { sessionId: "s1", updatedAt: Date.now(), ...(meta ? { acp: meta } : {}) },
+  });
+  const deps: AcpSessionManagerDeps = {
+    listAcpSessions: vi.fn(async () => []),
+    readSessionEntry: vi.fn(() => entry()),
+    upsertSessionMeta: vi.fn(async (params: { mutate: (current: SessionAcpMeta | undefined, e: unknown) => SessionAcpMeta | null | undefined }) => {
+      const next = params.mutate(meta, entry());
+      if (next) {
+        meta = next;
+      }
+      return next ? { ...entry(), acp: next } : null;
+    }) as never,
+    requireRuntimeBackend: vi.fn(() => ({ id: "arc", runtime })),
+    failOverHarnessLogin: vi.fn(async () => null),
+    isInArc: vi.fn(async () => false),
+    harnessEndpoint: {
+      hasRoutingAccount: vi.fn(async () => false),
+      wasRouted: vi.fn(async () => false),
+      servedModels: vi.fn(async () => undefined),
+      ensureKey: vi.fn(async () => false),
+      endKey: vi.fn(async () => {}),
+    } as never,
+    harnessSessionStart: vi.fn(async () => start),
+  };
+  return { manager: new AcpSessionManager(deps), meta: () => meta };
+}
+
+async function runTurn(manager: AcpSessionManager, text: string): Promise<AcpRuntimeEvent[]> {
+  const events: AcpRuntimeEvent[] = [];
+  await manager.runTurn({ cfg, sessionKey: KEY, text, mode: "prompt", requestId: `r-${text}`, onEvent: (event) => void events.push(event) });
+  return events;
+}
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-manager-"));
+  logPath = path.join(dir, "agent.jsonl");
+  const definition: HarnessDefinition = {
+    ...CLAUDE_HARNESS,
+    acp: { ...CLAUDE_HARNESS.acp, command: `${process.execPath} ${FAKE_AGENT} --log ${logPath}` },
+  };
+  const firstPrompt: HarnessDefinition = {
+    ...KIMI_HARNESS,
+    acp: { ...KIMI_HARNESS.acp, command: `${process.execPath} ${FAKE_AGENT} --log ${logPath}` },
+  };
+  runtime = new ArcHarnessRuntime({
+    definitionOf: (agent) => (agent === "claude" ? definition : agent === "kimi" ? firstPrompt : undefined),
+    prepareOwnLogin: async () => {},
+    sharedProcessCwd: () => dir,
+  });
+});
+
+afterEach(async () => {
+  await runtime.stop();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe("a harness agent's session through the manager on Arc's client", () => {
+  it("starts in its home with the hand-over as its system prompt, and keeps one open session across turns", async () => {
+    const home = path.join(dir, "robin");
+    fs.mkdirSync(home);
+    const { manager, meta } = managerOn({
+      cwd: home,
+      additionalDirectories: [],
+      readOnly: false,
+      handOver: { text: HAND_OVER, hash: handOverHash(HAND_OVER) },
+    });
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    expect(meta()).toMatchObject({ backend: "arc", cwd: home, handOverHash: handOverHash(HAND_OVER) });
+    expect(meta()?.handOverPending).toBeUndefined();
+    const opened = logged("session/new");
+    expect(opened).toHaveLength(1);
+    expect(opened[0]?.params).toMatchObject({
+      cwd: home,
+      systemPrompt: { mode: "append", content: [{ type: "text", text: HAND_OVER }] },
+    });
+
+    const first = await runTurn(manager, "hello");
+    expect(first).toContainEqual(expect.objectContaining({ type: "text_delta", text: "echo: hello" }));
+    const second = await runTurn(manager, "again");
+    expect(second).toContainEqual(expect.objectContaining({ type: "text_delta", text: "echo: again" }));
+    // One adapter, one session, both turns: the hand-over did not ride a prompt.
+    expect(logged("initialize")).toHaveLength(1);
+    expect(logged("session/new")).toHaveLength(1);
+    const prompts = logged("session/prompt").map((entry) => JSON.stringify(entry.params.prompt));
+    expect(prompts).toHaveLength(2);
+    expect(prompts.some((prompt) => prompt.includes(HAND_OVER))).toBe(false);
+    expect(meta()?.state).toBe("idle");
+  });
+
+  it("leads the first turn after a resume with the hand-over when it changed since the session started, once", async () => {
+    const home = path.join(dir, "robin");
+    fs.mkdirSync(home);
+    const changed = `${HAND_OVER}\n\nA new line in ROLE.md.`;
+    const { manager, meta } = managerOn(
+      { additionalDirectories: [], readOnly: false, handOver: { text: changed, hash: handOverHash(changed) } },
+      {
+        backend: "arc",
+        agent: "claude",
+        runtimeSessionName: "arc:v1:stale",
+        identity: { state: "resolved", acpxSessionId: "stored-1", source: "status", lastUpdatedAt: Date.now() },
+        mode: "persistent",
+        cwd: home,
+        state: "idle",
+        lastActivityAt: Date.now(),
+        handOverHash: handOverHash(HAND_OVER),
+      },
+    );
+    await runTurn(manager, "first");
+    expect(logged("session/resume").map((entry) => entry.params.sessionId)).toEqual(["stored-1"]);
+    const prompts = () => logged("session/prompt").map((entry) => JSON.stringify(entry.params.prompt));
+    expect(prompts()[0]).toContain("Your instructions have changed since this session started");
+    expect(prompts()[0]).toContain("A new line in ROLE.md.");
+    expect(meta()).toMatchObject({ handOverHash: handOverHash(changed) });
+    expect(meta()?.handOverPending).toBeUndefined();
+    await runTurn(manager, "second");
+    expect(prompts()[1]).not.toContain("Your instructions have changed");
+  });
+
+  it("puts the hand-over at the head of the first prompt for a harness that takes no system prompt", async () => {
+    const home = path.join(dir, "kim");
+    fs.mkdirSync(home);
+    const { manager, meta } = managerOn({
+      cwd: home,
+      additionalDirectories: [],
+      readOnly: false,
+      handOver: { text: HAND_OVER, hash: handOverHash(HAND_OVER) },
+    });
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "kimi", mode: "persistent" });
+    expect(meta()?.handOverPending).toBe(true);
+    expect(logged("session/new")[0]?.params.systemPrompt).toBeUndefined();
+    await runTurn(manager, "go");
+    const prompt = JSON.stringify(logged("session/prompt")[0]?.params.prompt);
+    expect(prompt.indexOf(HAND_OVER)).toBeGreaterThanOrEqual(0);
+    expect(prompt.indexOf(HAND_OVER)).toBeLessThan(prompt.indexOf("go"));
+    expect(meta()?.handOverPending).toBeUndefined();
+    expect(meta()?.handOverHash).toBe(handOverHash(HAND_OVER));
+  });
+});

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
+import { startArcHarnessBackend } from "../acp/harness-client/backend.js";
 import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
@@ -2505,6 +2506,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // ACP turn waits for its backend instead of failing (roll 55 on mai). Said
   // started after the sidecars, below.
   const acpBackendsStarted = minimalTestGateway ? undefined : holdAcpBackendsForStartup();
+  // Arc's own ACP client is core: registered here, before the recovery, so a harness turn a restart cut short finds it.
+  const stopArcHarnessBackend = minimalTestGateway ? undefined : startArcHarnessBackend();
   // Bind and start the already-constructed durable queue only after the runtime
   // request context exists. Its per-chat queue survives restarts; the late-bound
   // subagent runtime supplies the ordinary queued-turn fallback.
@@ -2930,6 +2933,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     },
     foldUnindexedSweepStop: stopFoldUnindexedSweep,
     sessionInputStop: () => {
+      void stopArcHarnessBackend?.();
       stopIdleCompaction?.();
       stopLockService();
       stopSeatKeys?.();

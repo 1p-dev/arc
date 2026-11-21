@@ -123,6 +123,15 @@ export type SessionAcpMeta = {
    * otherwise, and always absent when no host rule can be read.
    */
   operatorPromptPending?: true;
+  /**
+   * A hash of the hand-over this harness agent's session was last given (`acp/control-plane/manager.hand-over.ts`):
+   * in its system prompt at its first start, or at the head of a turn. A harness keeps its first start's prompt
+   * through every resume, so a resume compares the hand-over its files make now with this. Absent for a session whose
+   * agent is no harness agent.
+   */
+  handOverHash?: string;
+  /** The next turn leads with the hand-over: it has not reached the harness yet, or it changed since it did. */
+  handOverPending?: true;
 };
 
 export type AcpSessionRuntimeOptions = {

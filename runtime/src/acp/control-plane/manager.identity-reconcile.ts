@@ -12,6 +12,7 @@ import {
 import type { AcpRuntime, AcpRuntimeHandle, AcpRuntimeStatus } from "../runtime/types.js";
 import type { SessionAcpMeta, SessionEntry } from "./manager.types.js";
 import { hasLegacyAcpIdentityProjection } from "./manager.utils.js";
+import { carryHandOver } from "./manager.hand-over-meta.js";
 import { carryOperatorPromptPending } from "./operator-prompt.js";
 
 function withCurrentModel(currentModel: string | undefined): { currentModel?: string } {
@@ -117,6 +118,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
     ...(params.meta.lastError ? { lastError: params.meta.lastError } : {}),
     ...withCurrentModel(reportedModel ?? params.meta.currentModel),
     ...carryOperatorPromptPending(params.meta),
+    ...carryHandOver(params.meta),
   };
   if (!identityEquals(currentIdentity, nextIdentity)) {
     const currentAgentSessionId = currentIdentity?.agentSessionId ?? "<none>";
@@ -157,6 +159,7 @@ export async function reconcileManagerRuntimeSessionIdentifiers(params: {
         ...withCurrentModel(reportedModel ?? base.currentModel),
         ...carryHarnessWait(base),
         ...carryOperatorPromptPending(base),
+        ...carryHandOver(base),
       };
     },
   });

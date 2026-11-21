@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+import { CLAUDE_HARNESS, CODEX_HARNESS, KIMI_HARNESS, PI_HARNESS } from "../../canon/harnesses/index.js";
+import { deliverHarnessSession, type HarnessSessionFacts, harnessNeedsOwnProcess } from "./delivery.js";
+
+const KEY = "eh-endpoint-key-value-do-not-leak"; // secret-scan-ok: a fixture, no real key
+const FACTS: HarnessSessionFacts = {
+  cwd: "/home/node/.1p/workspaces/robin/app",
+  additionalDirectories: ["/home/node/.1p/workspaces/robin"],
+  systemPrompt: "You are robin.",
+  readOnly: false,
+  env: { ANTHROPIC_AUTH_TOKEN: KEY, P1_KEY_FILE_GH: "/run/keys/gh", PLAYER_ONE_HARNESS_SESSION: "tag" },
+  mcpServers: [{ name: "player-one", command: "/usr/bin/node", args: ["bridge.mjs", "/tmp/p1mcp-x/s", "http://127.0.0.1:1/mcp"], env: [] }],
+};
+const SUPPORT = { additionalDirectories: true, systemPrompt: true };
+
+function deliver(definition: Parameters<typeof deliverHarnessSession>[0]["definition"], facts = FACTS) {
+  const result = deliverHarnessSession({ definition, facts, support: SUPPORT });
+  if (!result.ok) {
+    throw new Error(result.error);
+  }
+  return result.delivery;
+}
+
+describe("deliverHarnessSession", () => {
+  it("shares Claude Code's adapter and gives each session its own environment in session/new, never in the process", () => {
+    expect(harnessNeedsOwnProcess(CLAUDE_HARNESS)).toBe(false);
+    const delivery = deliver(CLAUDE_HARNESS);
+    expect(delivery.processEnv).toEqual({});
+    expect(delivery.params).toMatchObject({
+      cwd: FACTS.cwd,
+      additionalDirectories: FACTS.additionalDirectories,
+      mcpServers: FACTS.mcpServers,
+      systemPrompt: { mode: "append", content: [{ type: "text", text: "You are robin." }] },
+      _meta: { claudeCode: { options: { env: FACTS.env } } },
+    });
+  });
+
+  it("puts Claude Code's hand-over in its older _meta form when the adapter does not advertise the field", () => {
+    const result = deliverHarnessSession({
+      definition: CLAUDE_HARNESS,
+      facts: FACTS,
+      support: { additionalDirectories: false, systemPrompt: false },
+    });
+    expect(result.ok && result.delivery.params).toMatchObject({ _meta: { systemPrompt: { append: "You are robin." } } });
+    expect(result.ok && result.delivery.params.additionalDirectories).toBeUndefined();
+  });
+
+  it("removes Claude Code's writing tools for a read-only session, since its plan mode still writes under approve-all", () => {
+    const delivery = deliver(CLAUDE_HARNESS, { ...FACTS, readOnly: true });
+    expect(delivery.params).toMatchObject({
+      _meta: { claudeCode: { options: { disallowedTools: ["Write", "Edit", "MultiEdit", "NotebookEdit", "Bash"] } } },
+    });
+    expect(delivery.readOnlyMode).toBeUndefined();
+  });
+
+  it("gives Codex a process of its own, its instructions in CODEX_CONFIG and its key in that process alone", () => {
+    expect(harnessNeedsOwnProcess(CODEX_HARNESS)).toBe(true);
+    const delivery = deliver(CODEX_HARNESS);
+    expect(delivery.processEnv).toMatchObject(FACTS.env);
+    expect(JSON.parse(delivery.processEnv.CODEX_CONFIG ?? "{}")).toEqual({ developer_instructions: "You are robin." });
+    expect(delivery.params._meta).toBeUndefined();
+    expect(JSON.stringify(delivery.params)).not.toContain(KEY);
+  });
+
+  it("refuses a read-only session of a harness with no read-only it can be held to, with a sentence", () => {
+    for (const definition of [CODEX_HARNESS, PI_HARNESS]) {
+      const result = deliverHarnessSession({ definition, facts: { ...FACTS, readOnly: true }, support: SUPPORT });
+      expect(result.ok).toBe(false);
+      expect(!result.ok && result.error).toContain("read-only");
+    }
+  });
+
+  it("holds Kimi Code read-only by its plan mode", () => {
+    expect(deliver(KIMI_HARNESS, { ...FACTS, readOnly: true, systemPrompt: undefined }).readOnlyMode).toBe("plan");
+  });
+
+  it("leaves a first-prompt harness's hand-over out of session/new", () => {
+    const delivery = deliver(KIMI_HARNESS);
+    expect(delivery.params.systemPrompt).toBeUndefined();
+    expect(JSON.stringify(delivery)).not.toContain("You are robin.");
+  });
+
+  it("refuses a config hand-over for a harness whose process is shared, which would give every session one prompt", () => {
+    const shared = { ...CODEX_HARNESS, acp: { ...CODEX_HARNESS.acp, process: "shared" as const, sessionEnv: { via: "acp-meta" as const, field: "x.env" } } };
+    const result = deliverHarnessSession({ definition: shared, facts: FACTS, support: SUPPORT });
+    expect(result.ok).toBe(false);
+  });
+});

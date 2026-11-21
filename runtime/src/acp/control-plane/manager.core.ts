@@ -57,6 +57,13 @@ import {
   resolveAcpIdentityLastActiveAt,
   resolveAcpIdentityReconcileOutcome,
 } from "./identity-reconcile-policy.js";
+import {
+  carryHandOver,
+  handOverLead,
+  handOverOnOpen,
+  type HarnessSessionStart,
+  harnessEnsureInputs,
+} from "./manager.hand-over-meta.js";
 import { reconcileManagerRuntimeSessionIdentifiers } from "./manager.identity-reconcile.js";
 import { applyManagerRuntimeControls, resolveManagerRuntimeCapabilities } from "./manager.runtime-controls.js";
 import {
@@ -673,7 +680,10 @@ export class AcpSessionManager {
         ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
       });
       let handle: AcpRuntimeHandle;
+      let start: HarnessSessionStart;
+      const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
       try {
+        start = await this.harnessSessionStart({ sessionKey, cwd: requestedCwd });
         handle = await withAcpRuntimeErrorBoundary({
           run: async () =>
             await runtime.ensureSession({
@@ -681,7 +691,7 @@ export class AcpSessionManager {
               agent,
               mode: input.mode,
               resumeSessionId: input.resumeSessionId,
-              cwd: requestedCwd,
+              ...harnessEnsureInputs({ start, cwd: requestedCwd, delivered }),
             }),
           fallbackCode: "ACP_SESSION_INIT_FAILED",
           fallbackMessage: "Could not initialize ACP session runtime.",
@@ -691,7 +701,7 @@ export class AcpSessionManager {
         this.endHarnessEndpointKey(sessionKey);
         throw error;
       }
-      const effectiveCwd = normalizeText(handle.cwd) ?? requestedCwd;
+      const effectiveCwd = normalizeText(handle.cwd) ?? requestedCwd ?? start.cwd;
       const effectiveRuntimeOptions = normalizeRuntimeOptions({
         ...initialRuntimeOptions,
         ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
@@ -722,10 +732,13 @@ export class AcpSessionManager {
         cwd: effectiveCwd,
         state: "idle",
         lastActivityAt: Date.now(),
-        ...operatorPromptOnInit({
-          resumed: Boolean(input.resumeSessionId?.trim()),
-          packages: getOperatorExtensions().packages,
-        }),
+        // A harness agent's hand-over carries the host rules and the session's brief itself.
+        ...(start.handOver
+          ? handOverOnOpen({ start, delivered, resumed: Boolean(input.resumeSessionId?.trim()), previous: undefined })
+          : operatorPromptOnInit({
+              resumed: Boolean(input.resumeSessionId?.trim()),
+              packages: getOperatorExtensions().packages,
+            })),
       };
       try {
         const persisted = await this.writeSessionMeta({
@@ -1116,6 +1129,8 @@ export class AcpSessionManager {
       const resolvedMeta = requireReadySessionMeta(resolution);
       const operatorPackages = getOperatorExtensions().packages;
       let carriesOperatorPrompt = false;
+      let handOverPending = false;
+      let handOverDelivered: string | undefined;
       let connectedToPlayerOneMcp = false;
       let routedThroughEndpoint = false;
       let keyFileNotice: string | undefined;
@@ -1145,6 +1160,7 @@ export class AcpSessionManager {
         // after the ensure, which marks a resume that fell back to another
         // harness session.
         carriesOperatorPrompt = meta.operatorPromptPending === true;
+        handOverPending = meta.handOverPending === true;
         // A connected session's first turn is also told how to report to
         // whoever started it (`harness-mcp.ts`).
         const credentials = await this.beginHarnessSessionCredentials({
@@ -1218,19 +1234,26 @@ export class AcpSessionManager {
           const arcSkill = carriesOperatorPrompt
             ? await this.harnessArcSkillOf(sessionKey, connectedToPlayerOneMcp)
             : {};
+          const task = withKeyFileNotice(input.text, keyFileNotice);
+          // A harness agent's hand-over that has not reached it, or changed since, leads the turn; it carries the
+          // host rules and the session's brief itself, so the older first-prompt brief is for other sessions only.
+          const handOver = handOverPending ? (await this.harnessSessionStart({ sessionKey, cwd: resolveAcpSessionCwd(meta) })).handOver : undefined;
+          handOverDelivered = handOver?.hash;
           for await (const event of runtime.runTurn({
             handle,
-            text: carriesOperatorPrompt
-              ? prependHostRules(
-                  withHarnessFirstPromptBrief(withKeyFileNotice(input.text, keyFileNotice), {
-                    managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
-                    connected: connectedToPlayerOneMcp,
-                    keys: this.harnessKeysOf(input.cfg, sessionKey),
-                    ...arcSkill,
-                  }),
-                  operatorPackages,
-                )
-              : withKeyFileNotice(input.text, keyFileNotice),
+            text: handOver
+              ? `${handOverLead({ text: handOver.text, replacesEarlier: Boolean(meta.handOverHash) })}\n\n${task}`
+              : carriesOperatorPrompt
+                ? prependHostRules(
+                    withHarnessFirstPromptBrief(task, {
+                      managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
+                      connected: connectedToPlayerOneMcp,
+                      keys: this.harnessKeysOf(input.cfg, sessionKey),
+                      ...arcSkill,
+                    }),
+                    operatorPackages,
+                  )
+                : task,
             attachments: input.attachments,
             mode: input.mode,
             requestId: input.requestId,
@@ -1344,6 +1367,7 @@ export class AcpSessionManager {
             delivered: sawRuntimeEvent,
             packages: operatorPackages,
           }),
+          ...(handOverDelivered && sawRuntimeEvent ? { handOverDelivered } : {}),
         });
         return;
       } catch (error) {
@@ -1356,8 +1380,8 @@ export class AcpSessionManager {
         });
         // The harness's account hit its usage limit: its login moves to the
         // next account and this turn is sent again, or it stops saying no
-        // account is left. The same handle serves: each prompt starts the
-        // harness afresh, and it reads the login as it starts. A harness that
+        // account is left. The session is opened again for the resend (below),
+        // so its harness reads the new login as it starts. A harness that
         // goes through Arc's endpoint has no login to move: the endpoint's pool
         // already moved it, or answered when it is back (`harness-pool/`).
         const loginFailover =
@@ -1380,6 +1404,14 @@ export class AcpSessionManager {
           loginSwitchResends += 1;
           skipPostTurnCleanup = true;
           logVerbose(`acp-manager: resending ${sessionKey} after its harness login moved to another account`);
+          // A harness reads its login as its process starts, and a session's process now outlives its turn: the
+          // session is closed so the resend opens it again, by its id, on a process that reads the new login.
+          if (runtime && handle) {
+            await runtime.close({ handle, reason: "login-switched" }).catch((closeError: unknown) => {
+              logVerbose(`acp-manager: close before a login-switch resend failed for ${sessionKey}: ${String(closeError)}`);
+            });
+            this.clearCachedRuntimeState(sessionKey);
+          }
           continue;
         }
         if (loginFailover?.kind === "stop") {
@@ -1418,6 +1450,7 @@ export class AcpSessionManager {
             delivered: sawTurnOutput,
             packages: operatorPackages,
           }),
+          ...(handOverDelivered && sawTurnOutput ? { handOverDelivered } : {}),
         });
         throw acpError;
       } finally {
@@ -1903,6 +1936,8 @@ export class AcpSessionManager {
     const previousIdentity = resolveSessionIdentityFromMeta(previousMeta);
     const persistedResumeSessionId =
       mode === "persistent" ? resolveRuntimeResumeSessionId(previousIdentity) : undefined;
+    const start = await this.harnessSessionStart({ sessionKey: params.sessionKey, cwd });
+    const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
     const ensureSession = async (resumeSessionId?: string) =>
       await withAcpRuntimeErrorBoundary({
         run: async () =>
@@ -1911,7 +1946,7 @@ export class AcpSessionManager {
             agent,
             mode,
             ...(resumeSessionId ? { resumeSessionId } : {}),
-            cwd,
+            ...harnessEnsureInputs({ start, cwd, delivered }),
           }),
         fallbackCode: "ACP_SESSION_INIT_FAILED",
         fallbackMessage: "Could not initialize ACP session runtime.",
@@ -1944,7 +1979,7 @@ export class AcpSessionManager {
     }
 
     const now = Date.now();
-    const effectiveCwd = normalizeText(ensured.cwd) ?? cwd;
+    const effectiveCwd = normalizeText(ensured.cwd) ?? cwd ?? start.cwd;
     const nextRuntimeOptions = normalizeRuntimeOptions({
       ...runtimeOptions,
       ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
@@ -1975,15 +2010,24 @@ export class AcpSessionManager {
       state: previousMeta.state,
       lastActivityAt: now,
       ...(previousMeta.lastError ? { lastError: previousMeta.lastError } : {}),
-      ...operatorPromptOnEnsure({
-        previous: previousMeta,
-        failedResumeSessionId,
-        ensured,
-        packages: getOperatorExtensions().packages,
-      }),
+      ...(start.handOver
+        ? handOverOnOpen({
+            start,
+            delivered,
+            resumed: persistedResumeSessionId !== undefined && failedResumeSessionId === undefined,
+            previous: previousMeta,
+          })
+        : operatorPromptOnEnsure({
+            previous: previousMeta,
+            failedResumeSessionId,
+            ensured,
+            packages: getOperatorExtensions().packages,
+          })),
     };
     const shouldPersistMeta =
       previousMeta.operatorPromptPending !== nextMeta.operatorPromptPending ||
+      previousMeta.handOverPending !== nextMeta.handOverPending ||
+      previousMeta.handOverHash !== nextMeta.handOverHash ||
       previousMeta.backend !== nextMeta.backend ||
       previousMeta.runtimeSessionName !== nextMeta.runtimeSessionName ||
       !identityEquals(previousIdentity, nextIdentity) ||
@@ -2102,6 +2146,7 @@ export class AcpSessionManager {
           ...(base.currentModel ? { currentModel: base.currentModel } : {}),
           ...carryHarnessWait(base),
           ...carryOperatorPromptPending(base),
+          ...carryHandOver(base),
         };
       },
       failOnError: true,
@@ -2280,6 +2325,8 @@ export class AcpSessionManager {
     operatorPromptPending?: boolean;
     /** A cancel: whoever stopped the session does not want it sent on at the reset it waited for. */
     endWait?: boolean;
+    /** The hash of a hand-over this turn delivered: it is no longer pending. */
+    handOverDelivered?: string;
   }): Promise<void> {
     await this.writeSessionMeta({
       cfg: params.cfg,
@@ -2309,6 +2356,7 @@ export class AcpSessionManager {
           ...(base.currentModel ? { currentModel: base.currentModel } : {}),
           ...(params.state === "running" || params.endWait ? {} : carryHarnessWait(base)),
           ...operatorPromptPendingField(params.operatorPromptPending ?? base.operatorPromptPending),
+          ...(params.handOverDelivered ? { handOverHash: params.handOverDelivered } : carryHandOver(base)),
         };
         if (params.lastError?.trim()) {
           next.lastError = params.lastError.trim();
@@ -2590,6 +2638,14 @@ export class AcpSessionManager {
       );
       return {};
     }
+  }
+
+  /** What a harness agent's session starts with (`manager.hand-over.ts`); nothing for any other session. */
+  private async harnessSessionStart(params: { sessionKey: string; cwd: string | undefined }): Promise<HarnessSessionStart> {
+    if (this.deps.harnessSessionStart) {
+      return await this.deps.harnessSessionStart(params);
+    }
+    return await (await import("./manager.hand-over.js")).readHarnessSessionStart(params);
   }
 
   /** Connects the session to Player One's MCP when it should be; see `connectHarnessSessionMcp`. */
