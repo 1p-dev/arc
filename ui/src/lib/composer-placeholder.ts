@@ -12,13 +12,13 @@ import { PASSTHROUGH_AGENT_ID } from "@/lib/agent-project-policy";
 export function composerPlaceholder(params: {
   forge: boolean;
   flowEdit: boolean;
-  /** The coding harness's display name, when this is a harness chat. */
-  acpHarnessName?: string | null;
+  /** Who a harness chat talks to (`harnessChatAddressee`): its harness agent's name, else its harness's. */
+  harnessChatName?: string | null;
   agent: { id: string; name?: string } | undefined;
 }): string {
   if (params.forge) return "Write to the forge...";
   if (params.flowEdit) return "Edit this flow...";
-  if (params.acpHarnessName) return `Message ${params.acpHarnessName}...`;
+  if (params.harnessChatName) return `Message ${params.harnessChatName}...`;
   // Passthrough is a bare relay to the model rather than an agent, and its own
   // id means nothing to the operator; the greeting already names the model.
   if (params.agent?.id === PASSTHROUGH_AGENT_ID) return "Write here...";

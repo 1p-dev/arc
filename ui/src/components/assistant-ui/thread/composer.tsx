@@ -9,7 +9,7 @@ import { ComposerPrimitive, AttachmentPrimitive } from "@assistant-ui/react";
 import { ComposerTextInput } from "./composer-input";
 import { useAui, useAuiState } from "@assistant-ui/store";
 import { cn } from "@/lib/utils";
-import { isAcpHarnessSession, isRemoteAgent } from "@/lib/agent-detail-policy";
+import { isRemoteAgent } from "@/lib/agent-detail-policy";
 import { BelowComposerRow } from "@/components/chat/BelowComposerRow";
 import { Progress } from "@/components/ui/progress";
 import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ModelEffortPicker } from "@/components/chat/model-picker/ModelEffortPicker";
 import { useModelEffortState } from "@/hooks/useModelEffortState";
+import { useIsHarnessChat } from "@/lib/harness-chat";
 import { type HarnessChatModels, useHarnessChatModels } from "@/lib/harness-chat-models";
 import { requestModelSelection } from "@/lib/selectModelEvent";
 import { ComposerModelControlsReveal } from "@/components/chat/ComposerModelControlsReveal";
@@ -1011,7 +1012,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // A chat with a coding harness, new or open, picks among its harness's
   // models (lib/harness-chat-models.ts); until they are read it is in the
   // harness's state with none, so Arc's routing never gates its sends.
-  const harnessChat = isAcpHarnessSession(composerSessionKey);
+  const harnessChat = useIsHarnessChat(composerSessionKey);
   const { models: harnessModels, refresh: refreshHarnessModels } = useHarnessChatModels(composerSessionKey);
   const harnessModelState = harnessChat ? (harnessModels ?? HARNESS_MODELS_UNREAD) : null;
   const modelState = useModelEffortState(harnessModelState);
@@ -1603,7 +1604,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                     : "translate-y-0 opacity-100",
                 )}
               >
-                <SlashCommandPalette />
+                <SlashCommandPalette harnessChat={harnessChat} />
                 {uploadProgress.active && (
                   <div className="px-4 pt-1 pb-2">
                     <div className="mb-1 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">

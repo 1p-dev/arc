@@ -43,6 +43,8 @@ export type SessionIndexRow = {
   teamChatDisplay?: string | null;
   /** A coding harness's own chat (one it started through MCP, or its `mcp` chat with an agent): every message shows. */
   harnessChat?: boolean;
+  /** Set by the runtime on a chat that runs on a coding harness over ACP (`persistent` or `oneshot`), else null. */
+  harnessMode?: string | null;
 };
 
 type SessionIndexEntryRecord = {

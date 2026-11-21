@@ -17,14 +17,15 @@ export const PINNED_ITEMS_SECTION: ChatSettingsSection = {
       id: "items",
       label: "Pinned",
       component: lazyWithRetry(() => import("./PinnedItemsPage")),
-      // Every chat can hold pinned items; a read-only chat shows them and changes none.
-      appliesTo: () => true,
+      // Every chat Arc runs can hold pinned items; a read-only chat shows them and changes none. A harness takes no
+      // pins (lib/harness-agent-features.ts), so its chat has none.
+      appliesTo: (chat) => !chat.harnessChat,
     },
     {
       id: "add",
       label: "Add",
       component: lazyWithRetry(() => import("./AddPinnedItemPage")),
-      appliesTo: (chat) => !chat.readOnly,
+      appliesTo: (chat) => !chat.readOnly && !chat.harnessChat,
     },
   ],
 };

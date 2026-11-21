@@ -8,35 +8,19 @@
  * list the picker shows). An accepted change writes the session's model where the ACP control plane reads it
  * (`acp.runtimeOptions.model`, as `/acp model` does), and its next turn sends it to the harness
  * (`session/set_config_option`, `manager.runtime-controls.ts`). It also writes the chat's pin as any chat's
- * (`providerOverride`/`modelOverride`), which the picker and the chat's read-backs show; the two are written here
- * together. Clearing it (`model: null`) puts the session back on the agent's default model.
+ * (`providerOverride`/`modelOverride`), which the picker and the chat's read-backs show; the two are written together
+ * (`agents/harness-chat-model/write.ts`). Clearing it (`model: null`) puts the session back on the agent's default.
  */
 
-import {
-  harnessChatModelRef,
-  harnessChatModelRefusal,
-  harnessChatModels,
-} from "../agents/harness-chat-model/chat-models.js";
+import { harnessChatModels } from "../agents/harness-chat-model/chat-models.js";
+import { writeHarnessChatModel } from "../agents/harness-chat-model/write.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { ModelInitiatedBy, SessionEntry } from "../config/sessions/types.js";
-import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 
 export type HarnessChatModelPatch =
   | { kind: "not-harness" }
   | { kind: "applied" }
   | { kind: "refused"; message: string };
-
-/** The session's own model, where the ACP control plane reads it; none puts it back on its harness's route. */
-function setSessionModel(entry: SessionEntry, ref: string | undefined): void {
-  const acp = entry.acp;
-  if (!acp) {
-    return;
-  }
-  const { runtimeOptions: options, ...meta } = acp;
-  const { model: _previous, ...rest } = options ?? {};
-  const runtimeOptions = ref ? { ...rest, model: ref } : rest;
-  entry.acp = Object.keys(runtimeOptions).length > 0 ? { ...meta, runtimeOptions } : meta;
-}
 
 export async function applyHarnessChatModelPatch(
   params: {
@@ -58,23 +42,11 @@ export async function applyHarnessChatModelPatch(
   if (!models) {
     return { kind: "not-harness" };
   }
-  const actor = params.initiatedBy ? { initiatedBy: params.initiatedBy } : {};
-  if (params.model === null) {
-    applyModelOverrideToSessionEntry({ entry: next, selection: { isDefault: true }, ...actor });
-    setSessionModel(next, models.agentDefault);
-    return { kind: "applied" };
-  }
-  const ref = harnessChatModelRef(models, params.model);
-  const refusal = harnessChatModelRefusal(models, ref);
-  if (refusal) {
-    return { kind: "refused", message: refusal };
-  }
-  const slash = ref.indexOf("/");
-  applyModelOverrideToSessionEntry({
-    entry: next,
-    selection: { provider: ref.slice(0, slash), model: ref.slice(slash + 1) },
-    ...actor,
+  const outcome = writeHarnessChatModel({
+    next,
+    models,
+    model: params.model,
+    ...(params.initiatedBy ? { initiatedBy: params.initiatedBy } : {}),
   });
-  setSessionModel(next, ref);
-  return { kind: "applied" };
+  return outcome.kind === "refused" ? outcome : { kind: "applied" };
 }
