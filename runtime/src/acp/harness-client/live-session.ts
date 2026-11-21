@@ -1,13 +1,22 @@
 /**
- * One open harness session on a live connection: how it opens (`session/new`, or `session/resume` or `session/load`
- * of the ACP session id the manager stored), how it keeps current, and how it ends.
+ * One harness session on a live connection: how it opens (`session/new`, or `session/resume` or `session/load` of the
+ * ACP session id the manager stored), how it keeps current, and how it ends.
+ *
+ * A new session opens at its first turn, not when the manager ensures it: by then the turn has settled the session's
+ * endpoint key, model and key files, so it opens once with all of them (host.example.com, 21 Nov: a session opened at the
+ * ensure was opened again at its first turn for the key made meanwhile, and that reopen resumed a session nobody had
+ * prompted, which Claude Code and Codex refuse). A session the manager resumes by its stored id opens at once, so a
+ * resume that fails reaches the manager, which falls back to a fresh session and sends the hand-over again.
  *
  * It keeps current before every turn (`ensureCurrent`). When its adapter has gone it opens again on a new one, from
  * the same ACP session id. When its own facts changed since it opened (a key file written after a stop, an endpoint
  * key made again), it opens again with the new ones: on a shared adapter by resuming the same session with new
  * parameters (Claude Code's adapter rebuilds that session's own process when they differ and leaves its siblings
- * alone), on one of its own by starting the process again. After any reopen the mode and options it was set to are
- * set again, since an adapter may load a session back on its defaults (Codex's model and mode, lane F).
+ * alone), on one of its own by starting the process again. A session that has had no prompt yet is never resumed: it
+ * opens fresh, since an adapter keeps no session it was never prompted in. A resume that fails opens a fresh session
+ * in its place, the hand-over in it, and says so in the log (the risk list's "prefer the recorded id, fresh on
+ * failure"). After any reopen the mode and options it was set to are set again, since an adapter may load a session
+ * back on its defaults (Codex's model and mode, lane F).
  *
  * A stop ends only this session (`endProcesses`): its own adapter process, or, on a shared adapter, its ACP session
  * and the processes that carry its tag. Never a sibling's.
@@ -72,6 +81,8 @@ export class HarnessLiveSession {
   private state: HarnessSessionState = { configOptions: [] };
   private sink: TurnSink | undefined;
   private lostReason: string | undefined;
+  /** Whether it has had a prompt (or was opened from a stored id, which had): only such a session is ever resumed. */
+  private prompted = false;
   /** The mode and options set on it, set again after any reopen. */
   private readonly applied = { mode: undefined as string | undefined, options: new Map<string, string>() };
 
@@ -82,15 +93,31 @@ export class HarnessLiveSession {
     private sessionId: string,
   ) {}
 
-  /** Opens the session: a new one, or the stored one again when `resumeSessionId` is given. */
+  /**
+   * The session: the stored one opened again at once when `resumeSessionId` is given (a failure throws, for the
+   * manager's fallback), or a new one that opens at its first turn.
+   */
   static async open(params: {
     plan: HarnessSessionPlan;
     deps: LiveSessionDeps;
     resumeSessionId?: string;
   }): Promise<HarnessLiveSession> {
     const session = new HarnessLiveSession(params.plan, params.deps, params.resumeSessionId ?? "");
-    await session.openOnConnection({ resume: Boolean(params.resumeSessionId) });
+    if (params.resumeSessionId) {
+      session.prompted = true;
+      await session.openOnConnection({ resume: true, freshOnFailure: false });
+    }
     return session;
+  }
+
+  /** Whether it has opened at least once. */
+  get started(): boolean {
+    return this.opened !== undefined || this.sessionId !== "";
+  }
+
+  /** A turn is about to prompt it: from now on it is resumed, never opened fresh. */
+  markPrompted(): void {
+    this.prompted = true;
   }
 
   get acpSessionId(): string {
@@ -110,10 +137,15 @@ export class HarnessLiveSession {
     return Boolean(this.opened?.connection.alive) && this.lostReason === undefined;
   }
 
-  /** Before a turn: opens again on a new adapter when it went, or with new facts when they changed. */
+  /** Before a turn: opens it the first time, again on a new adapter when it went, or with new facts when they changed. */
   async ensureCurrent(): Promise<void> {
+    if (!this.started) {
+      await this.openOnConnection({ resume: false, freshOnFailure: false });
+      return;
+    }
     if (!this.alive) {
-      await this.reopen("adapter-gone");
+      // Not open: its adapter went, or an earlier reopen failed and left it closed.
+      await this.reopen(this.opened ? "adapter-gone" : "not-open");
       return;
     }
     const next = await this.prepare();
@@ -224,19 +256,34 @@ export class HarnessLiveSession {
 
   private async reopen(why: string): Promise<void> {
     const previous = this.opened;
+    // Only a session that has been prompted is resumed: an adapter keeps no session it was never prompted in.
+    const resume = this.sessionId !== "" && this.prompted;
     if (previous) {
       // A session of its own starts again with the new facts; a shared adapter keeps running for the others.
       if (harnessNeedsOwnProcess(this.plan.definition)) {
         this.detach(previous);
         await previous.connection.stop().catch(() => {});
       } else {
+        if (!resume) {
+          await this.closeOnAdapter(previous.connection);
+        }
         this.detach(previous);
       }
     }
+    if (!resume) {
+      this.sessionId = "";
+    }
     log.info(
-      `evt=harness-session-reopen session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why}`,
+      `evt=harness-session-reopen session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why} resume=${resume}`,
     );
-    await this.openOnConnection({ resume: this.sessionId !== "" });
+    await this.openOnConnection({ resume, freshOnFailure: true });
+  }
+
+  /** Closes this session on a shared adapter that keeps running, when the adapter can close one. Never throws. */
+  private async closeOnAdapter(connection: HarnessConnection): Promise<void> {
+    if (this.sessionId && connection.alive && connection.hasSessionCapability("close")) {
+      await connection.request("session/close", { sessionId: this.sessionId }).catch(() => undefined);
+    }
   }
 
   /** The session's launch, pool key and `session/new` fields as its facts read now. */
@@ -296,7 +343,7 @@ export class HarnessLiveSession {
     };
   }
 
-  private async openOnConnection(params: { resume: boolean }): Promise<void> {
+  private async openOnConnection(params: { resume: boolean; freshOnFailure: boolean }): Promise<void> {
     const prepared = await this.prepare();
     const { definition } = this.plan;
     if (!prepared.routed) {
@@ -329,6 +376,16 @@ export class HarnessLiveSession {
       this.deps.release(connection, prepared.poolKey);
       if (!prepared.poolKey) {
         await connection.stop().catch(() => {});
+      }
+      if (params.resume && params.freshOnFailure) {
+        // Prefer the recorded id, fresh on failure: the new session carries the hand-over in its own `session/new`.
+        log.warn(
+          `evt=harness-session-resume-failed session=${this.plan.sessionKey} harness=${definition.id} fallback=fresh-session error=${JSON.stringify(String(error instanceof Error ? error.message : error).slice(0, 300))}`,
+        );
+        this.sessionId = "";
+        this.prompted = false;
+        await this.openOnConnection({ resume: false, freshOnFailure: false });
+        return;
       }
       throw new AcpRuntimeError(
         "ACP_SESSION_INIT_FAILED",

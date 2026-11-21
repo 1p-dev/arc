@@ -31,6 +31,7 @@ import type {
 } from "../runtime/types.js";
 import { classifyAgentCommand, describeAdapterFetchFailure } from "./adapter-source.js";
 import { arcMcpServersFor } from "./arc-mcp.js";
+import { deliverHarnessSession } from "./delivery.js";
 import { decodeHarnessHandle, encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { prepareHarnessOwnLogin } from "./launch.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
@@ -124,6 +125,15 @@ export class ArcHarnessRuntime implements AcpRuntime {
       readOnly: input.readOnly === true,
       mcpServers: input.mcpServers ?? [],
     };
+    // A session its harness cannot be given (read-only where it has none) is refused now, not at its first turn.
+    const deliverable = deliverHarnessSession({
+      definition,
+      facts: { ...plan, env: {}, mcpServers: [] },
+      support: { additionalDirectories: false, systemPrompt: false },
+    });
+    if (!deliverable.ok) {
+      throw initError(deliverable.error);
+    }
     const resumeSessionId = input.resumeSessionId?.trim() || undefined;
     const existing = this.sessions.get(sessionKey);
     if (existing && this.reusable(existing, plan, resumeSessionId)) {
@@ -142,6 +152,15 @@ export class ArcHarnessRuntime implements AcpRuntime {
     return this.handleOf(session);
   }
 
+  /**
+   * Opens a session now rather than at its first turn, and answers its handle with the session's id: for a caller
+   * that needs the adapter's answer before any turn (a probe, a test).
+   */
+  async open(handle: AcpRuntimeHandle): Promise<AcpRuntimeHandle> {
+    const session = await this.currentSession(handle);
+    return this.handleOf(session);
+  }
+
   async *runTurn(input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent> {
     const session = await this.sessionFor(input.handle);
     await session.ensureCurrent();
@@ -153,6 +172,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
         prompt.push({ type: "image", mimeType: attachment.mediaType, data: attachment.data });
       }
     }
+    session.markPrompted();
     yield* runHarnessTurn({
       session,
       prompt,
@@ -177,10 +197,13 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const models = sessionModels(session.sessionState);
     const availableModels = [...new Set(models.available.map(arcName))];
     const status = session.alive ? "alive" : "idle";
+    // A session that has not opened yet (it opens at its first turn) has no id to report.
+    const ids = session.acpSessionId
+      ? { backendSessionId: session.acpSessionId, agentSessionId: session.acpSessionId }
+      : {};
     return {
-      summary: `status=${status} sessionId=${session.acpSessionId}`,
-      backendSessionId: session.acpSessionId,
-      agentSessionId: session.acpSessionId,
+      summary: `status=${status}${session.acpSessionId ? ` sessionId=${session.acpSessionId}` : ""}`,
+      ...ids,
       ...(availableModels.length > 0 ? { availableModels } : {}),
       ...(models.current ? { currentModel: arcName(models.current) } : {}),
       details: { status, ...(session.sessionState.currentModeId ? { mode: session.sessionState.currentModeId } : {}) },
@@ -306,21 +329,23 @@ export class ArcHarnessRuntime implements AcpRuntime {
 
   private handleOf(session: HarnessLiveSession): AcpRuntimeHandle {
     const { plan } = session;
+    // A new session opens at its first turn, so its handle carries no id until then; the manager reads it after.
+    const ids = session.acpSessionId
+      ? { backendSessionId: session.acpSessionId, agentSessionId: session.acpSessionId }
+      : {};
     const state: HarnessHandleState = {
       name: plan.sessionKey,
       agent: plan.definition.id,
       cwd: plan.cwd,
       mode: plan.mode,
-      backendSessionId: session.acpSessionId,
-      agentSessionId: session.acpSessionId,
+      ...ids,
     };
     return {
       sessionKey: plan.sessionKey,
       backend: ARC_ACP_BACKEND_ID,
       runtimeSessionName: encodeHarnessHandle(state),
       cwd: plan.cwd,
-      backendSessionId: session.acpSessionId,
-      agentSessionId: session.acpSessionId,
+      ...ids,
     };
   }
 

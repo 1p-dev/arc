@@ -602,3 +602,40 @@ describe("legacy migrate controlUi.allowedOrigins seed (issue #29385)", () => {
     ]);
   });
 });
+
+describe("legacy migrate the deleted acpx plugin", () => {
+  // host.example.com, 21 Nov 2026: every start warned "plugins.entries.acpx: plugin removed" after acpx was deleted.
+  const stored = {
+    plugins: {
+      allow: ["acpx", "telegram"],
+      deny: ["acpx"],
+      entries: { acpx: { enabled: true, config: { permissionMode: "approve-all" } }, telegram: { enabled: true } },
+    },
+  };
+
+  it("is flagged on load, so the boot runs the migration, and not flagged once it has", () => {
+    expect(findLegacyConfigIssues(stored).map((issue) => issue.path)).toEqual(
+      expect.arrayContaining(["plugins.entries.acpx", "plugins.allow", "plugins.deny"]),
+    );
+    expect(findLegacyConfigIssues(migrateLegacyConfig(stored).config)).toEqual([]);
+  });
+
+  it("drops its entry and its name in the allow and deny lists, and keeps every other plugin's", () => {
+    const res = migrateLegacyConfig(structuredClone(stored));
+    expect(res.config?.plugins?.entries).toEqual({ telegram: { enabled: true } });
+    expect(res.config?.plugins?.allow).toEqual(["telegram"]);
+    expect(res.config?.plugins?.deny).toEqual([]);
+    expect(res.changes).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("Removed plugins.entries.acpx"),
+        expect.stringContaining("Removed acpx from plugins.allow"),
+        expect.stringContaining("Removed acpx from plugins.deny"),
+      ]),
+    );
+  });
+
+  it("changes nothing for a config that never named it", () => {
+    const res = migrateLegacyConfig({ plugins: { allow: ["telegram"], entries: { telegram: { enabled: true } } } });
+    expect(res.changes.filter((change) => change.includes("acpx"))).toEqual([]);
+  });
+});

@@ -15,7 +15,7 @@ import {
   resetHarnessSessionCredentialsForTests,
 } from "../../mcp-server/harness-session/credential.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
-import type { AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
+import type { AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
 import { ArcHarnessRuntime } from "./runtime.js";
 
 const FAKE_AGENT = path.join(path.dirname(fileURLToPath(import.meta.url)), "test-fixtures", "fake-acp-agent.mjs");
@@ -99,6 +99,11 @@ function procText(pid: number, file: "environ" | "cmdline"): string {
   return process.platform === "linux" ? fs.readFileSync(`/proc/${pid}/${file}`, "utf8") : "";
 }
 
+/** Ensures a session and opens it now, as a turn would, so the adapter's answer is there to read. */
+async function ensureOpen(input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle> {
+  return await runtime.open(await runtime.ensureSession(input));
+}
+
 describe("a harness session's key and MCP credential", () => {
   it("never reach a command line, a log line or the shared adapter's own environment, through a turn, a reopen and a stop", async () => {
     runtime = new ArcHarnessRuntime({
@@ -109,7 +114,7 @@ describe("a harness session's key and MCP credential", () => {
     });
     const sessionKey = "agent:claude:acp:hostile";
     const credential = keyed(sessionKey); // secret-scan-ok: a minted test credential
-    const handle: AcpRuntimeHandle = await runtime.ensureSession({
+    const handle: AcpRuntimeHandle = await ensureOpen({
       sessionKey,
       agent: "claude",
       mode: "persistent",
@@ -154,7 +159,7 @@ describe("a harness session's key and MCP credential", () => {
     });
     const sessionKey = "agent:claude:acp:own";
     keyed(sessionKey);
-    await runtime.ensureSession({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
+    await ensureOpen({ sessionKey, agent: "claude", mode: "persistent", cwd: dir });
     const opened = logged().find((entry) => entry.method === "session/new") as Logged;
     expect(JSON.stringify(opened.params)).not.toContain(ENDPOINT_KEY);
     expect(procText(opened.pid, "cmdline")).not.toContain(ENDPOINT_KEY);

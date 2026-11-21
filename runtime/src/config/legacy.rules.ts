@@ -1,4 +1,5 @@
 import type { LegacyConfigRule } from "./legacy.shared.js";
+import { RETIRED_ACPX_NOTE, RETIRED_ACPX_PLUGIN_ID } from "./retired-acpx-plugin.js";
 import { RETIRED_MEDIA_KEYS_NOTE, retiredMediaBlockKeys, retiredProviderImageKeys } from "./retired-media-keys.js";
 import {
   hasMemorySearch,
@@ -364,4 +365,33 @@ export const LEGACY_CONFIG_RULES: LegacyConfigRule[] = [
     message:
       "top-level heartbeat is not a valid config path; use agents.defaults.heartbeat (cadence/target/model settings) or channels.defaults.heartbeat (showOk/showAlerts/useIndicator).",
   },
+  // The acpx plugin was deleted when Arc's own ACP client took over every harness session (harness agents round,
+  // 21 Nov 2026). Its entry and its name in the allow and deny lists only warned at every start; the boot drops them.
+  // Accepted on load, so no reader refuses a config for it before the boot has rewritten the file.
+  {
+    path: ["plugins", "entries", RETIRED_ACPX_PLUGIN_ID],
+    message: `plugins.entries.${RETIRED_ACPX_PLUGIN_ID} was removed with its plugin (${RETIRED_ACPX_NOTE}) and is removed automatically on load.`,
+    acceptOnLoad: (root: Record<string, unknown>) => {
+      const entries = getRecord(getRecord(root.plugins)?.entries);
+      if (!entries || !(RETIRED_ACPX_PLUGIN_ID in entries)) {
+        return [];
+      }
+      delete entries[RETIRED_ACPX_PLUGIN_ID];
+      return [["plugins", "entries", RETIRED_ACPX_PLUGIN_ID]];
+    },
+  },
+  ...(["allow", "deny"] as const).map((list) => ({
+    path: ["plugins", list],
+    message: `plugins.${list} names ${RETIRED_ACPX_PLUGIN_ID}, removed with its plugin (${RETIRED_ACPX_NOTE}); the name is removed automatically on load.`,
+    match: (value: unknown) => Array.isArray(value) && value.includes(RETIRED_ACPX_PLUGIN_ID),
+    // The list stays, without the name: the write sets the whole list, so there is no path to unset.
+    acceptOnLoad: (root: Record<string, unknown>) => {
+      const plugins = getRecord(root.plugins);
+      const names = plugins?.[list];
+      if (plugins && Array.isArray(names)) {
+        plugins[list] = names.filter((name) => name !== RETIRED_ACPX_PLUGIN_ID);
+      }
+      return [];
+    },
+  })),
 ];
