@@ -1,0 +1,126 @@
+import type { ResponseFrame } from "@/gateway/types";
+import { APP_HOST_ERRORS, type AppPortMessage, type AppPortRequest } from "./app-frame-protocol";
+
+/**
+ * The relay between an app's port and the app's own gateway connection, the one way the frame reaches the gateway.
+ *
+ * It takes the app's transport and nothing else: it has no handle on the page's own connection, so a request can
+ * never fall back to it. Two kinds of request are answered here and never sent: `connect` (the connection is the
+ * host's, made once with the app's credential) and `apps.session.*` (an app never mints or renews a credential;
+ * the runtime refuses them for an app client too). Everything else is the runtime's to allow or refuse, against
+ * the app's own credential and scopes.
+ *
+ * Whatever arrives on the port is the app's, so it is read here once: a malformed request is answered, or dropped
+ * when it has no id to answer.
+ */
+
+export type PortLike = {
+  postMessage: (message: AppPortMessage) => void;
+  onmessage: ((event: MessageEvent) => void) | null;
+  close: () => void;
+};
+
+export type AppTransport = {
+  request: (method: string, params: Record<string, unknown>) => Promise<ResponseFrame>;
+};
+
+/** How many requests one app may have waiting at once. */
+export const APP_MAX_IN_FLIGHT = 64;
+const MAX_ID_CHARS = 128;
+const MAX_METHOD_CHARS = 200;
+
+/** `connect` and `apps.session.*` are never relayed, however they are spelt. */
+export function isRefusedAppMethod(method: string): boolean {
+  const name = method.trim().toLowerCase();
+  return name === "connect" || name === "apps.session" || name.startsWith("apps.session.");
+}
+
+type Read = { ok: true; req: AppPortRequest } | { ok: false; id?: string | number; message: string };
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+/** A request from the port, or why it is not one. */
+export function readPortRequest(data: unknown): Read | null {
+  if (!isPlainObject(data) || data.t !== "req") return null;
+  const { id, method, params } = data;
+  const idOk = (typeof id === "string" && id.length > 0 && id.length <= MAX_ID_CHARS) || (typeof id === "number" && Number.isFinite(id));
+  if (!idOk) return { ok: false, message: "A request needs an id: a short string or a number." };
+  const answerId = id as string | number;
+  if (typeof method !== "string" || method.trim().length === 0 || method.length > MAX_METHOD_CHARS) {
+    return { ok: false, id: answerId, message: "A request needs a method name." };
+  }
+  if (params !== undefined && !isPlainObject(params)) {
+    return { ok: false, id: answerId, message: "A request's params must be an object." };
+  }
+  return { ok: true, req: { t: "req", id: answerId, method, ...(params ? { params } : {}) } };
+}
+
+export type AppRelay = { send: (message: AppPortMessage) => void; close: () => void };
+
+export function relayAppPort(port: PortLike, transport: AppTransport): AppRelay {
+  let closed = false;
+  let inFlight = 0;
+
+  const send = (message: AppPortMessage) => {
+    if (closed) return;
+    try {
+      port.postMessage(message);
+    } catch {
+      /* a payload the port cannot carry is dropped; its request times out in the frame */
+    }
+  };
+
+  const refuse = (id: string | number, code: string, message: string) =>
+    send({ t: "res", id, ok: false, error: { code, message } });
+
+  const relay = (req: AppPortRequest) => {
+    if (isRefusedAppMethod(req.method)) {
+      return refuse(req.id, APP_HOST_ERRORS.notAllowed, `${req.method} is not open to an app.`);
+    }
+    if (inFlight >= APP_MAX_IN_FLIGHT) {
+      return refuse(req.id, APP_HOST_ERRORS.tooManyRequests, `An app may have ${APP_MAX_IN_FLIGHT} requests waiting at once.`);
+    }
+    inFlight += 1;
+    transport
+      .request(req.method, req.params ?? {})
+      .then(
+        (res) => {
+          const error = res.error ? { code: res.error.code, message: res.error.message } : undefined;
+          send({ t: "res", id: req.id, ok: res.ok, payload: res.payload, ...(error ? { error } : {}) });
+        },
+        (error: unknown) => {
+          const reason = (error as { reason?: unknown })?.reason;
+          refuse(req.id, typeof reason === "string" ? reason : "unavailable", error instanceof Error ? error.message : "No answer.");
+        },
+      )
+      .finally(() => {
+        inFlight -= 1;
+      });
+  };
+
+  port.onmessage = (event: MessageEvent) => {
+    if (closed) return;
+    const read = readPortRequest(event.data);
+    if (!read) return;
+    if (!read.ok) {
+      if (read.id !== undefined) refuse(read.id, APP_HOST_ERRORS.invalidRequest, read.message);
+      return;
+    }
+    relay(read.req);
+  };
+
+  return {
+    send,
+    close() {
+      if (closed) return;
+      closed = true;
+      port.onmessage = null;
+      try {
+        port.close();
+      } catch {
+        /* already closed */
+      }
+    },
+  };
+}
