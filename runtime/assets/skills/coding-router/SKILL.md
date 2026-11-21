@@ -49,7 +49,14 @@ The platform's value is that everything lives in one place — your context, mem
 
 **Unsure which tier?** If a task looks bounded but you discover mid-way it's sprawling (more files, design calls, cross-cutting), stop and re-classify upward — surface the harness option then. Cheap to escalate, expensive to deliver a half-built mess from the wrong tool.
 
-**Either tier: code bigger than a small script lives in a git repository before a coder starts,** so it has history, review and a way back, and other agents can work on it. Use the operator's own repository or one already indexed here (`context_search({ action: "sources" })` lists this project's Fold sources), or offer to create one, rather than letting code pile up in loose workspace files. Name the repository and the branch or worktree in the coder's brief, or in a harness's prompt.
+**Either tier: code bigger than a small script lives in a git repository before a coder starts,** so it has history, review and a way back, and other agents can work on it. Use the operator's own repository or one already indexed here (`context_search({ action: "sources" })` lists this project's Fold sources), or offer to create one, rather than letting code pile up in loose workspace files. Name the repository and the branch or worktree in the coder's brief, or in a harness's prompt. Many people asking for code have never used one, so offer it in their words, not git's: a repository keeps every version of the code, so you can see what changed, undo a mistake and let several helpers work on it at once without getting in each other's way.
+
+**The repository, before the coder starts.** Settle these once when you route the work, so the coder is not left asking:
+
+- **In sync:** the coder starts from the branch brought up to date with its remote, the way the repository's rules say (pull, rebase), so the work is not built on a stale tree and does not collide at the push.
+- **Pushed when finished,** if allowed, so remote agents can take part (`coding-best-practices`).
+- **One worktree per agent** when several agents or threads work on one repository at once, unless its rules say otherwise, so their edits never mix in one folder. A lone agent needs none.
+- **No `AGENTS.md`:** when the repository will be worked on again (a project, not a one-off fix in someone else's code), suggest one, once, in plain words (a short guide in the project that every helper reads first): the rules any agent there needs (how it builds and tests, where tests run, branch and commit rules), and as it grows a `dev-skills/` folder for how to work on it and runbooks for operating it. Write it only on a yes, and save the answer to memory with the repository's name, so nobody asks again.
 
 **Web or HTML output? Inspect the SHAPE before you show it — the wrong method breaks it.** After any coding work (especially a harness build) produces web output, look at what was actually created, then pick the method by shape:
 

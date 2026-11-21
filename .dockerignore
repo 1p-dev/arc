@@ -121,6 +121,11 @@ runtime/vendor/
 !runtime/assets/flow-catalogue/**
 !runtime/assets/version-updates/
 !runtime/assets/version-updates/**
+# Arc's own apps (served at /__files__/app_<id>/) and the cards' recipes, both read at run time.
+!runtime/assets/apps/
+!runtime/assets/apps/**
+!runtime/assets/ui-cards/
+!runtime/assets/ui-cards/**
 
 # node_modules is reinstalled inside the image, so a vendored copy is never
 # needed in the build context -- and some vendored ones carry broken pnpm

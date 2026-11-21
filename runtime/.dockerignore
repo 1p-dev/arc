@@ -88,6 +88,10 @@ assets/*
 !assets/flow-catalogue/**
 !assets/version-updates/
 !assets/version-updates/**
+!assets/apps/
+!assets/apps/**
+!assets/ui-cards/
+!assets/ui-cards/**
 Peekaboo/
 Swabble/
 Core/
