@@ -1,6 +1,5 @@
 import { Type } from "@sinclair/typebox";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
-import { ACP_SPAWN_MODES, ACP_SPAWN_STREAM_TARGETS, spawnAcpDirect } from "../acp-spawn.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import type { SpawnedToolContext } from "../spawned-context.js";
@@ -14,7 +13,13 @@ import {
 } from "./compaction-settings-param.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 
-const SESSIONS_SPAWN_RUNTIMES = ["subagent", "acp"] as const;
+/**
+ * What a call that still names the ACP route is told (plan `harness-agents`, "Today's routes"): a coding harness is an
+ * agent of its own, started with `teammate` start by its id, and a chat with it resumes itself.
+ */
+const HARNESS_START_MOVED =
+  'sessions_spawn starts no coding harness: a harness is an agent of its own, started with teammate(action="start", agentId) (claude and codex are there already; oc_agents_list shows every harness agent), and its chats keep their own history. Nothing was started.';
+
 const SESSIONS_SPAWN_SANDBOX_MODES = ["inherit", "require"] as const;
 const UNSUPPORTED_SESSIONS_SPAWN_PARAM_KEYS = [
   "target",
@@ -74,17 +79,9 @@ const SessionsSpawnToolSchema = Type.Object({
     }),
   ),
   label: Type.Optional(Type.String()),
-  runtime: optionalStringEnum(SESSIONS_SPAWN_RUNTIMES),
   agentId: Type.Optional(Type.String()),
-  resumeSessionId: Type.Optional(
-    Type.String({
-      description:
-        'Resume an existing agent session by its ID (e.g. a Codex session UUID from ~/.codex/sessions/). Requires runtime="acp". The agent replays conversation history via session/load instead of starting fresh.',
-    }),
-  ),
   model: Type.Optional(Type.String()),
   thinking: Type.Optional(Type.String()),
-  cwd: Type.Optional(Type.String()),
   runTimeoutSeconds: Type.Optional(Type.Number({ minimum: 0 })),
   // Back-compat: older callers used timeoutSeconds for this tool.
   timeoutSeconds: Type.Optional(Type.Number({ minimum: 0 })),
@@ -92,8 +89,7 @@ const SessionsSpawnToolSchema = Type.Object({
   mode: optionalStringEnum(SUBAGENT_SPAWN_MODES),
   cleanup: optionalStringEnum(["delete", "keep"] as const),
   sandbox: optionalStringEnum(SESSIONS_SPAWN_SANDBOX_MODES),
-  streamTo: optionalStringEnum(ACP_SPAWN_STREAM_TARGETS),
-  compaction: compactionSettingsParameter('runtime="subagent" only.'),
+  compaction: compactionSettingsParameter(),
 
   // Inline attachments (snapshot-by-value).
   // NOTE: Attachment contents are redacted from transcript persistence by sanitizeToolCallInputs.
@@ -139,7 +135,7 @@ export function createSessionsSpawnTool(
     label: "Sessions",
     name: "sessions_spawn",
     description:
-      'Start an ACP coding-harness session with runtime="acp". The runtime="subagent" path is deprecated compatibility: use teammate(action=start) for a new Arc agent chat and update durable notes, memory, prompts, or skills that name sessions_spawn.',
+      "Deprecated compatibility: starts a legacy helper session. Use teammate(action=start) for a new Arc agent chat, and for a coding harness start its harness agent with teammate(action=start, agentId); update durable notes, memory, prompts, or skills that name sessions_spawn.",
     parameters: SessionsSpawnToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields (compaction-settings-param.ts).
     prepareArguments: normalizeCompactionArgument,
@@ -158,26 +154,25 @@ export function createSessionsSpawnTool(
           'sessions_spawn does not take "sessionKey": the new session\'s key is made for it and returned as childSessionKey. Remove sessionKey.',
         );
       }
+      if ((params.runtime !== undefined && params.runtime !== "subagent") || Object.hasOwn(params, "resumeSessionId")) {
+        return jsonResult({ status: "error", error: HARNESS_START_MOVED });
+      }
       const task = readStringParam(params, "task", { required: true });
       const title = readStringParam(params, "title");
       const description = readStringParam(params, "description");
       const label = typeof params.label === "string" ? params.label.trim() : "";
-      const runtime = params.runtime === "acp" ? "acp" : "subagent";
       const deprecationWarning =
         "DEPRECATED: runtime=subagent uses the legacy sessions_spawn path. Use teammate(action=start) and update any durable notes, memory, prompts, or skills that named sessions_spawn.";
       const legacyResult = (result: Record<string, unknown>) => jsonResult({ ...result, deprecationWarning });
       const requestedAgentId = readStringParam(params, "agentId");
-      const resumeSessionId = readStringParam(params, "resumeSessionId");
       const modelOverride = readStringParam(params, "model");
       // taskType is the required, agent-facing classification; the capability
       // route it implies is derived here (fail-open -> undefined = default model).
       const routeRole = routeRoleForTaskType(readStringParam(params, "taskType"));
       const thinkingOverrideRaw = readStringParam(params, "thinking");
-      const cwd = readStringParam(params, "cwd");
       const mode = params.mode === "run" || params.mode === "session" ? params.mode : undefined;
       const cleanup = params.cleanup === "keep" || params.cleanup === "delete" ? params.cleanup : "keep";
       const sandbox = params.sandbox === "require" ? "require" : "inherit";
-      const streamTo = params.streamTo === "parent" ? "parent" : undefined;
       // Back-compat: older callers used timeoutSeconds for this tool.
       const timeoutSecondsCandidate =
         typeof params.runTimeoutSeconds === "number"
@@ -199,66 +194,9 @@ export function createSessionsSpawnTool(
           }>)
         : undefined;
 
-      // Silently drop streamTo for non-ACP runtimes instead of erroring.
-      // Coordinator LLMs set streamTo:"parent" without specifying runtime:"acp";
-      // the hard error killed the entire task delegation.
-      const effectiveStreamTo = streamTo && runtime === "acp" ? streamTo : undefined;
-
-      if (resumeSessionId && runtime !== "acp") {
-        return legacyResult({
-          status: "error",
-          error: `resumeSessionId is only supported for runtime=acp; got runtime=${runtime}`,
-        });
-      }
-
-      // A harness over ACP keeps its own context and compacts it itself.
-      if (params.compaction !== undefined && runtime === "acp") {
-        return jsonResult({
-          status: "error",
-          error: "compaction is for runtime=subagent: an ACP harness compacts its own context. Remove compaction.",
-        });
-      }
       const compaction = readCompactionSettingsParam(params.compaction);
       if (!compaction.ok) {
         return legacyResult({ status: "error", error: compaction.message });
-      }
-
-      if (runtime === "acp") {
-        if (Array.isArray(attachments) && attachments.length > 0) {
-          return jsonResult({
-            status: "error",
-            error: "attachments are currently unsupported for runtime=acp; use runtime=subagent or remove attachments",
-          });
-        }
-        // taskType/routeRole is NOT honored for runtime=acp: an external harness
-        // (Claude Code, Codex, …) runs its own model via ACP, so there is no
-        // runtime model to route. taskType is still required (consistent schema)
-        // but only takes effect for runtime=subagent below.
-        const result = await spawnAcpDirect(
-          {
-            task,
-            label: label || undefined,
-            title,
-            description,
-            agentId: requestedAgentId,
-            resumeSessionId,
-            cwd,
-            mode: mode && ACP_SPAWN_MODES.includes(mode) ? mode : undefined,
-            thread,
-            sandbox,
-            streamTo: effectiveStreamTo,
-          },
-          {
-            agentSessionKey: opts?.agentSessionKey,
-            agentChannel: opts?.agentChannel,
-            agentAccountId: opts?.agentAccountId,
-            agentTo: opts?.agentTo,
-            agentThreadId: opts?.agentThreadId,
-            sandboxed: opts?.sandboxed,
-            operatorDeviceTurn: opts?.operatorDeviceTurn,
-          },
-        );
-        return jsonResult(result);
       }
 
       const result = await spawnSubagentDirect(
@@ -310,7 +248,7 @@ export function createSessionsSpawnTool(
         },
       );
 
-      return runtime === "subagent" ? legacyResult(result) : jsonResult(result);
+      return legacyResult(result);
     },
   };
 }

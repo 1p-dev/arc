@@ -185,7 +185,7 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
   {
     name: "oc_sessions_spawn",
     description:
-      'Start an ACP coding-harness session with runtime="acp". For Arc agent chats use teammate(action=start). The legacy subagent runtime is compatibility-only.',
+      "Deprecated compatibility: starts a legacy helper session. For an Arc agent chat or a coding harness use teammate(action=start); a harness is an agent of its own, started by its agentId.",
   },
   { name: "oc_subagents", description: "List, kill, or steer spawned sub-agents" },
   { name: "oc_tts", description: "Convert text to speech" },

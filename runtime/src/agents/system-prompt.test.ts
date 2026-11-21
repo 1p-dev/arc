@@ -251,55 +251,38 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).not.toContain("- canvas:");
   });
 
-  it("documents ACP sessions_spawn agent targeting requirements", () => {
-    const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/player-one",
-      toolNames: ["sessions_spawn"],
-    });
+  // Plan `harness-agents`: a coding harness is an agent of its own, started with teammate by its id.
+  const HARNESS_LINE = 'For requests like "do this in Claude Code or Codex", start a harness agent';
 
-    expect(prompt).toContain("sessions_spawn");
-    expect(prompt).toContain("Set `agentId` explicitly unless `acp.defaultAgent` is configured");
-    expect(prompt).toContain("do not route ACP harness requests through `subagents`/`agents_list`");
-  });
-
-  it("guides harness requests to ACP thread-bound spawns", () => {
+  it("guides harness requests to a harness agent's start, never sessions_spawn", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/player-one",
       toolNames: ["sessions_spawn", "subagents", "agents_list", "exec"],
     });
 
-    expect(prompt).toContain('For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent');
-    expect(prompt).toContain(
-      'On Discord, default ACP harness requests to thread-bound persistent sessions (`thread: true`, `mode: "session"`)',
-    );
-    expect(prompt).toContain(
-      "do not route ACP harness requests through `subagents`/`agents_list` or local PTY exec flows",
-    );
-    expect(prompt).toContain(
-      'do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single thread creation path',
-    );
+    expect(prompt).toContain(HARNESS_LINE);
+    expect(prompt).toContain("never `sessions_spawn` or a local exec of the harness's CLI");
+    expect(prompt).not.toContain('runtime: "acp"');
+    expect(prompt).not.toContain("acp.defaultAgent");
   });
 
-  it("omits ACP harness guidance when ACP is disabled", () => {
+  it("omits harness guidance when ACP is disabled", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/player-one",
       toolNames: ["sessions_spawn", "subagents", "agents_list", "exec"],
       acpEnabled: false,
     });
 
-    expect(prompt).not.toContain(
-      'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent',
-    );
-    expect(prompt).not.toContain("Set `agentId` explicitly unless `acp.defaultAgent` is configured");
+    expect(prompt).not.toContain(HARNESS_LINE);
     expect(prompt).toContain(
-      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Arc agent chat.',
+      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Arc agent chat or a harness agent.',
     );
     expect(prompt).toContain(
       "- agents_list: Authoritative roster of Arc agents available for teammate messaging and task dispatch, with a one-line description each. Call before concluding an agent does not exist",
     );
   });
 
-  it("omits ACP harness spawn guidance for sandboxed sessions and shows ACP block note", () => {
+  it("omits harness start guidance for sandboxed sessions and shows the block note", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/player-one",
       toolNames: ["sessions_spawn", "subagents", "agents_list", "exec"],
@@ -308,15 +291,10 @@ describe("buildAgentSystemPrompt", () => {
       },
     });
 
-    expect(prompt).not.toContain("Set `agentId` explicitly unless `acp.defaultAgent` is configured");
-    expect(prompt).not.toContain(
-      'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent',
-    );
-    expect(prompt).not.toContain(
-      'do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single thread creation path',
-    );
+    expect(prompt).not.toContain(HARNESS_LINE);
+    expect(prompt).toContain("Harness agents cannot be started from this sandbox.");
     expect(prompt).toContain(
-      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Arc agent chat.',
+      '- sessions_spawn: Deprecated compatibility tool. Use teammate(action="start") for an Arc agent chat or a harness agent.',
     );
     expect(prompt).not.toContain('Use `runtime: "subagent"` instead.');
   });
@@ -731,12 +709,9 @@ describe("buildSubagentSystemPrompt", () => {
     expect(prompt).toContain(
       "Returned sends are injected into this chat automatically. Do not scan or poll unless something looks wrong.",
     );
-    expect(prompt).toContain("sessions_spawn");
-    expect(prompt).toContain('runtime: "acp"');
-    expect(prompt).toContain("For ACP harness sessions (codex/claudecode/gemini)");
-    expect(prompt).toContain("set `agentId` unless `acp.defaultAgent` is configured");
-    expect(prompt).toContain("Do not ask users to run slash commands or CLI");
-    expect(prompt).toContain("Do not use `exec` (`1p ...`, `acpx ...`)");
+    expect(prompt).toContain("A coding harness (Claude Code, Codex and the others) is a harness agent");
+    expect(prompt).toContain("Do not use `sessions_spawn` or `exec` (`1p ...`, a harness's CLI) to start a harness.");
+    expect(prompt).not.toContain('runtime: "acp"');
     expect(prompt).toContain("Never wait for or infer an automatic completion reply");
     expect(prompt).toContain("spawned by the main agent");
     expect(prompt).toContain("reported to the main agent");
@@ -745,7 +720,7 @@ describe("buildSubagentSystemPrompt", () => {
     expect(prompt).toContain("instead of full-file `cat`");
   });
 
-  it("omits ACP spawning guidance when ACP is disabled", () => {
+  it("omits harness guidance when ACP is disabled", () => {
     const prompt = buildSubagentSystemPrompt({
       childSessionKey: "agent:main:subagent:abc",
       task: "research task",
@@ -754,9 +729,7 @@ describe("buildSubagentSystemPrompt", () => {
       acpEnabled: false,
     });
 
-    expect(prompt).not.toContain('runtime: "acp"');
-    expect(prompt).not.toContain("For ACP harness sessions (codex/claudecode/gemini)");
-    expect(prompt).not.toContain("set `agentId` unless `acp.defaultAgent` is configured");
+    expect(prompt).not.toContain("A coding harness (Claude Code, Codex and the others) is a harness agent");
     expect(prompt).toContain("You CAN start a new specialist chat");
     expect(prompt).not.toContain("sessions_spawn");
   });

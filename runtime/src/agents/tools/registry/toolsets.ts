@@ -27,7 +27,6 @@ import {
   TOOLS_PROJECT_ADMIN,
   TOOLS_TEAMS,
   TOOLS_TEAM_ADMIN,
-  TOOLS_ACP_HARNESS,
   TOOLS_IMPORT_EXPORT,
 } from "../policy/agent-tool-groups.js";
 import { TEAMMATE_SEND_TOOL_NAME } from "../policy/teammate-tools.js";
@@ -216,13 +215,6 @@ const TOOLSET_LIST: readonly Toolset[] = [
     label: "Teammate messaging",
     description: "Start or message an exact teammate session, or read the mailbox audit view.",
     tools: [...TOOLS_COMMUNICATION],
-  },
-  {
-    id: "coding-harness",
-    label: "ACP coding harness",
-    description:
-      'Load sessions_spawn for a Claude Code, Codex, Gemini or other ACP harness session. Use runtime="acp". Arc agent chats use teammate instead.',
-    tools: [...TOOLS_ACP_HARNESS],
   },
   {
     id: "operator",

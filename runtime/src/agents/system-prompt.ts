@@ -237,9 +237,8 @@ export function buildAgentSystemPrompt(params: {
     teammate: "Start a new agent chat or send to an exact existing agent session",
     agent_chat: "Deprecated compatibility alias; use teammate",
     oc_agent_chat: "Deprecated compatibility alias; use teammate",
-    sessions_spawn: acpSpawnRuntimeEnabled
-      ? 'Start an ACP coding session with runtime="acp". For Arc agents use teammate; runtime="subagent" is deprecated compatibility.'
-      : 'Deprecated compatibility tool. Use teammate(action="start") for an Arc agent chat.',
+    sessions_spawn:
+      'Deprecated compatibility tool. Use teammate(action="start") for an Arc agent chat or a harness agent.',
     subagents: "List, steer, or kill sub-agent runs for this requester session",
     session_status:
       "Show a /status-equivalent status card (usage + time + Reasoning/Verbose/Elevated); use for model-use questions (📊 session_status); optional per-session model override",
@@ -415,10 +414,7 @@ export function buildAgentSystemPrompt(params: {
     "For a complex or long task, start a suitable agent chat with teammate and give it a self-contained substantive brief.",
     ...(acpHarnessSpawnAllowed
       ? [
-          'For requests like "do this in codex/claude code/gemini", treat it as ACP harness intent and call `sessions_spawn` with `runtime: "acp"`.',
-          'On Discord, default ACP harness requests to thread-bound persistent sessions (`thread: true`, `mode: "session"`) unless the user asks otherwise.',
-          "Set `agentId` explicitly unless `acp.defaultAgent` is configured, and do not route ACP harness requests through `subagents`/`agents_list` or local PTY exec flows.",
-          'For ACP harness thread spawns, do not call `message` with `action=thread-create`; use `sessions_spawn` (`runtime: "acp"`, `thread: true`) as the single thread creation path.',
+          'For requests like "do this in Claude Code or Codex", start a harness agent: `teammate` with `action: "start"` and its `agentId` (`claude` and `codex` are there already; `agents_list` shows the others, each with its `harness`), never `sessions_spawn` or a local exec of the harness\'s CLI.',
         ]
       : []),
     "Do not poll `subagents list` / `sessions_list` in a loop; only check status on-demand (for intervention, debugging, or when explicitly asked).",
@@ -459,7 +455,7 @@ export function buildAgentSystemPrompt(params: {
           "Some tools may be unavailable due to sandbox policy.",
           "Sub-agents stay sandboxed (no elevated/host access). Need outside-sandbox read/write? Don't spawn; ask first.",
           hasSessionsSpawn && acpEnabled
-            ? 'ACP harness sessions are blocked from this sandbox. Ask a non-sandboxed parent or the operator to start the harness; do not use the legacy runtime="subagent" path as a substitute.'
+            ? "Harness agents cannot be started from this sandbox. Ask a non-sandboxed parent or the operator to start the harness agent; do not use the legacy sessions_spawn path as a substitute."
             : "",
           params.sandboxInfo.containerWorkspaceDir
             ? `Sandbox container workdir: ${sanitizeForPromptLiteral(params.sandboxInfo.containerWorkspaceDir)}`

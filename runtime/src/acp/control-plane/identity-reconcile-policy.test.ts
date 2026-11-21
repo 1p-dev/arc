@@ -91,7 +91,7 @@ describe("classifyAcpIdentityReconcileFailure", () => {
       classifyAcpIdentityReconcileFailure(
         new AcpRuntimeError(
           "ACP_SESSION_INIT_FAILED",
-          "ACP metadata is missing for agent:claude:acp:1. Recreate this ACP session with /acp spawn.",
+          "ACP metadata is missing for agent:claude:acp:1. Open a new chat with the harness agent.",
         ),
       ),
     ).toBe("session_meta_missing");

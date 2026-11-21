@@ -8,7 +8,7 @@ function resolveAcpRuntimeErrorNextStep(error: AcpRuntimeError): string | undefi
     return "Enable `acp.dispatch.enabled=true` to allow thread-message ACP turns.";
   }
   if (error.code === "ACP_SESSION_INIT_FAILED") {
-    return "If this session is stale, recreate it with `/acp spawn` and rebind the thread.";
+    return "If this session is stale, open a new chat with the harness agent.";
   }
   if (error.code === "ACP_INVALID_RUNTIME_OPTION") {
     return "Use `/acp status` to inspect options and pass valid values.";

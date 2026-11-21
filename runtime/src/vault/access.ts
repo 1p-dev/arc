@@ -106,7 +106,13 @@ export function resolveVaultProjectId(
  * harness recipient, so a `harness` grant can never reach one, and its own
  * `agent` grants never reach its harness sessions.
  */
-export const resolveVaultHarnessId: typeof harnessRecipientOf = harnessRecipientOf;
+export function resolveVaultHarnessId(
+  config: AgentConfig | undefined,
+  value: string,
+  harnessOf?: (agentId: string) => string,
+): string | undefined {
+  return harnessRecipientOf(config, value, harnessOf);
+}
 
 /** Resolve an exact configured agent ID or one unambiguous exact display name. */
 export function resolveConfiguredVaultAgentId(config: AgentConfig | undefined, value: string): string | undefined {

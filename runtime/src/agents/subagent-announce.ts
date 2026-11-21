@@ -1112,11 +1112,8 @@ export function buildSubagentSystemPrompt(params: {
       "Coordinate returned messages and synthesize the results before reporting back.",
       ...(acpEnabled
         ? [
-            'For ACP harness sessions (codex/claudecode/gemini), use `sessions_spawn` with `runtime: "acp"` (set `agentId` unless `acp.defaultAgent` is configured).',
-            "`agents_list` applies to Player One agents targeted by `teammate`; ACP harness ids are controlled by `acp.allowedAgents`.",
-            "Do not ask users to run slash commands or CLI when `sessions_spawn` can do it directly.",
-            "Do not use `exec` (`1p ...`, `acpx ...`) to spawn ACP sessions.",
-            "ACP sessions continue in their bound thread; this is separate from Arc agent messaging.",
+            "A coding harness (Claude Code, Codex and the others) is a harness agent: start it with `teammate` start naming its `agentId`, as any agent; `agents_list` shows each one's `harness`.",
+            "Do not use `sessions_spawn` or `exec` (`1p ...`, a harness's CLI) to start a harness.",
           ]
         : []),
       "",

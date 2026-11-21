@@ -78,7 +78,7 @@ export const NATIVE_TOOL_SUMMARIES: Readonly<Record<string, string>> = {
   oc_subagents:
     "Lists, kills or steers the subagents this session spawned; also sets this session's status line and compacts its own context. For managing subagent work already started; job workers are listed with worker_list.",
   oc_sessions_spawn:
-    "Starts an ACP coding-harness session (Claude Code, Codex, Gemini) with runtime acp. For a new Arc agent chat use teammate start; the subagent runtime is deprecated compatibility.",
+    "Starts a legacy helper session, deprecated compatibility. For a new Arc agent chat, or a coding harness (a harness agent, named by its agentId), use teammate start.",
   oc_sessions_list:
     "Lists the sessions below you, your own tree, one line each with its state; scope instance lists every session you may see. Filters by agent, kind, recency, time or stored title, paged by cursor. Transcript contents: context_search.",
   oc_sessions_history:

@@ -1,20 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { toAcpRuntimeErrorText } from "../../../acp/runtime/error-text.js";
 import type { AcpRuntimeError } from "../../../acp/runtime/errors.js";
-import type { AcpRuntimeSessionMode } from "../../../acp/runtime/types.js";
-import {
-  DISCORD_THREAD_BINDING_CHANNEL,
-  MATRIX_THREAD_BINDING_CHANNEL,
-} from "../../../channels/thread-bindings-policy.js";
 import type { AcpSessionRuntimeOptions } from "../../../config/sessions/types.js";
-import { normalizeAgentId } from "../../../routing/session-key.js";
 import type { CommandHandlerResult, HandleCommandsParams } from "../commands-types.js";
-import { resolveAcpCommandChannel, resolveAcpCommandThreadId } from "./context.js";
 export { isBuiltInAcpBackend, resolveAcpInstallCommandHint, resolveConfiguredAcpBackendId } from "./install-hints.js";
 
 export const COMMAND = "/acp";
-export const ACP_SPAWN_USAGE =
-  "Usage: /acp spawn [harness-id] [--mode persistent|oneshot] [--thread auto|here|off] [--cwd <path>] [--label <label>].";
 export const ACP_STEER_USAGE = "Usage: /acp steer [--session <session-key|session-id|session-label>] <instruction>";
 export const ACP_SET_MODE_USAGE = "Usage: /acp set-mode <mode> [session-key|session-id|session-label]";
 export const ACP_SET_USAGE = "Usage: /acp set <key> <value> [session-key|session-id|session-label]";
@@ -31,7 +22,6 @@ export const ACP_STEER_OUTPUT_LIMIT = 800;
 export { SESSION_ID_RE } from "../../../sessions/session-id.js";
 
 export type AcpAction =
-  | "spawn"
   | "cancel"
   | "steer"
   | "close"
@@ -47,16 +37,6 @@ export type AcpAction =
   | "doctor"
   | "install"
   | "help";
-
-export type AcpSpawnThreadMode = "auto" | "here" | "off";
-
-export type ParsedSpawnInput = {
-  agentId: string;
-  mode: AcpRuntimeSessionMode;
-  thread: AcpSpawnThreadMode;
-  cwd?: string;
-  label?: string;
-};
 
 export type ParsedSteerInput = {
   sessionToken?: string;
@@ -86,7 +66,6 @@ export function stopWithText(text: string): CommandHandlerResult {
 export function resolveAcpAction(tokens: string[]): AcpAction {
   const action = tokens[0]?.trim().toLowerCase();
   if (
-    action === "spawn" ||
     action === "cancel" ||
     action === "steer" ||
     action === "close" ||
@@ -161,128 +140,6 @@ function normalizeAcpOptionToken(raw: string): string {
     return token;
   }
   return `--${token.slice(dashPrefix.length)}`;
-}
-
-function resolveDefaultSpawnThreadMode(params: HandleCommandsParams): AcpSpawnThreadMode {
-  const channel = resolveAcpCommandChannel(params);
-  if (channel !== DISCORD_THREAD_BINDING_CHANNEL && channel !== MATRIX_THREAD_BINDING_CHANNEL) {
-    return "off";
-  }
-  const currentThreadId = resolveAcpCommandThreadId(params);
-  return currentThreadId ? "here" : "auto";
-}
-
-export function parseSpawnInput(
-  params: HandleCommandsParams,
-  tokens: string[],
-): { ok: true; value: ParsedSpawnInput } | { ok: false; error: string } {
-  const normalizedTokens = tokens.map((token) => normalizeAcpOptionToken(token));
-  let mode: AcpRuntimeSessionMode = "persistent";
-  let thread = resolveDefaultSpawnThreadMode(params);
-  let cwd: string | undefined;
-  let label: string | undefined;
-  let rawAgentId: string | undefined;
-
-  for (let i = 0; i < normalizedTokens.length; ) {
-    const token = normalizedTokens[i] ?? "";
-
-    const modeOption = readOptionValue({ tokens: normalizedTokens, index: i, flag: "--mode" });
-    if (modeOption.matched) {
-      if (modeOption.error) {
-        return { ok: false, error: `${modeOption.error}. ${ACP_SPAWN_USAGE}` };
-      }
-      const raw = modeOption.value?.trim().toLowerCase();
-      if (raw !== "persistent" && raw !== "oneshot") {
-        return {
-          ok: false,
-          error: `Invalid --mode value "${modeOption.value}". Use persistent or oneshot.`,
-        };
-      }
-      mode = raw;
-      i = modeOption.nextIndex;
-      continue;
-    }
-
-    const threadOption = readOptionValue({
-      tokens: normalizedTokens,
-      index: i,
-      flag: "--thread",
-    });
-    if (threadOption.matched) {
-      if (threadOption.error) {
-        return { ok: false, error: `${threadOption.error}. ${ACP_SPAWN_USAGE}` };
-      }
-      const raw = threadOption.value?.trim().toLowerCase();
-      if (raw !== "auto" && raw !== "here" && raw !== "off") {
-        return {
-          ok: false,
-          error: `Invalid --thread value "${threadOption.value}". Use auto, here, or off.`,
-        };
-      }
-      thread = raw;
-      i = threadOption.nextIndex;
-      continue;
-    }
-
-    const cwdOption = readOptionValue({ tokens: normalizedTokens, index: i, flag: "--cwd" });
-    if (cwdOption.matched) {
-      if (cwdOption.error) {
-        return { ok: false, error: `${cwdOption.error}. ${ACP_SPAWN_USAGE}` };
-      }
-      cwd = cwdOption.value?.trim();
-      i = cwdOption.nextIndex;
-      continue;
-    }
-
-    const labelOption = readOptionValue({ tokens: normalizedTokens, index: i, flag: "--label" });
-    if (labelOption.matched) {
-      if (labelOption.error) {
-        return { ok: false, error: `${labelOption.error}. ${ACP_SPAWN_USAGE}` };
-      }
-      label = labelOption.value?.trim();
-      i = labelOption.nextIndex;
-      continue;
-    }
-
-    if (token.startsWith("--")) {
-      return {
-        ok: false,
-        error: `Unknown option: ${token}. ${ACP_SPAWN_USAGE}`,
-      };
-    }
-
-    if (!rawAgentId) {
-      rawAgentId = token.trim();
-      i += 1;
-      continue;
-    }
-
-    return {
-      ok: false,
-      error: `Unexpected argument: ${token}. ${ACP_SPAWN_USAGE}`,
-    };
-  }
-
-  const fallbackAgent = params.cfg.acp?.defaultAgent?.trim() || "";
-  const selectedAgent = (rawAgentId?.trim() || fallbackAgent).trim();
-  if (!selectedAgent) {
-    return {
-      ok: false,
-      error: `ACP target harness id is required. Pass an ACP harness id (for example codex) or configure acp.defaultAgent. ${ACP_SPAWN_USAGE}`,
-    };
-  }
-  const normalizedAgentId = normalizeAgentId(selectedAgent);
-
-  return {
-    ok: true,
-    value: {
-      agentId: normalizedAgentId,
-      mode,
-      thread,
-      cwd,
-      label: label || undefined,
-    },
-  };
 }
 
 export function parseSteerInput(
@@ -398,7 +255,6 @@ export function resolveAcpHelpText(): string {
   return [
     "ACP commands:",
     "-----",
-    "/acp spawn [harness-id] [--mode persistent|oneshot] [--thread auto|here|off] [--cwd <path>] [--label <label>]",
     "/acp cancel [session-key|session-id|session-label]",
     "/acp steer [--session <session-key|session-id|session-label>] <instruction>",
     "/acp close [session-key|session-id|session-label]",
@@ -415,7 +271,7 @@ export function resolveAcpHelpText(): string {
     "/acp sessions",
     "",
     "Notes:",
-    "- /acp spawn harness-id is an ACP runtime harness alias (for example codex), not an Arc agents.list id.",
+    "- A harness agent's chat is opened by writing to it, and an agent starts one with teammate start.",
     "- /focus and /unfocus also work with ACP session keys.",
     "- ACP dispatch of normal thread messages is controlled by acp.dispatch.enabled.",
   ].join("\n");

@@ -65,25 +65,36 @@ describe("the harness block", () => {
     }
   });
 
+  // Claude Code has a read-only setting; Codex has none since lane F found its read-only sandbox writes under approve-all.
   it("takes its settings: own login, read-only, its models and MCP servers from this installation", async () => {
     const made = await plan({
-      name: "codex",
+      name: "claude",
       account: "own",
       readOnly: true,
-      model: "openai/gpt-5.5",
-      models: ["openai/gpt-5.5", "openai/gpt-5.5-mini"],
+      model: "anthropic/claude-sonnet-5-5",
+      models: ["anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5"],
       mcpServers: ["github"],
     });
     expect(made).toMatchObject({
       ok: true,
       plan: {
-        row: { harness: "codex", account: "own", readOnly: true, model: "openai/gpt-5.5", mcpServers: ["github"] },
+        row: {
+          harness: "claude",
+          account: "own",
+          readOnly: true,
+          model: "anthropic/claude-sonnet-5-5",
+          mcpServers: ["github"],
+        },
       },
     });
   });
 
+  // Lane F verified them through Arc's provider (decision 23); the orchestrator made them creatable on 21 Nov.
+  it.each(["kimi", "opencode", "pi"])("makes a harness agent on %s", async (name) => {
+    expect(await plan({ name })).toMatchObject({ ok: true, plan: { row: { harness: name, account: "arc" } } });
+  });
+
   it.each([
-    ["a harness not built in yet", { name: "kimi" }, "unknown_harness"],
     ["Gemini CLI, which cannot use Arc's endpoint", { name: "gemini" }, "unknown_harness"],
     ["no harness", { account: "arc" }, "unknown_harness"],
     [

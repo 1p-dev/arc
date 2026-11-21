@@ -1,12 +1,7 @@
 import { logVerbose } from "../../globals.js";
 import { requireGatewayClientScopeForInternalChannel } from "./command-gates.js";
 import { handleAcpDoctorAction, handleAcpInstallAction, handleAcpSessionsAction } from "./commands-acp/diagnostics.js";
-import {
-  handleAcpCancelAction,
-  handleAcpCloseAction,
-  handleAcpSpawnAction,
-  handleAcpSteerAction,
-} from "./commands-acp/lifecycle.js";
+import { handleAcpCancelAction, handleAcpCloseAction, handleAcpSteerAction } from "./commands-acp/lifecycle.js";
 import {
   handleAcpCwdAction,
   handleAcpModelAction,
@@ -23,7 +18,6 @@ import type { CommandHandler, CommandHandlerResult, HandleCommandsParams } from 
 type AcpActionHandler = (params: HandleCommandsParams, tokens: string[]) => Promise<CommandHandlerResult>;
 
 const ACP_ACTION_HANDLERS: Record<Exclude<AcpAction, "help">, AcpActionHandler> = {
-  spawn: handleAcpSpawnAction,
   cancel: handleAcpCancelAction,
   steer: handleAcpSteerAction,
   close: handleAcpCloseAction,
@@ -41,7 +35,6 @@ const ACP_ACTION_HANDLERS: Record<Exclude<AcpAction, "help">, AcpActionHandler> 
 };
 
 const ACP_MUTATING_ACTIONS = new Set<AcpAction>([
-  "spawn",
   "cancel",
   "steer",
   "close",
