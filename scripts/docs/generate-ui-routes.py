@@ -60,6 +60,7 @@ DESCRIPTIONS: dict[str, str] = {
     "/workspaces": "Workspaces: browse and edit files, upload, and connect cloud storage.",
     "/manage/contacts": "The contacts directory.",
     "/manage/teams": "The teams in the project on screen (every team in All projects or with Projects off), one row a team, with New team.",
+    "/apps": "Every Arc app, one row each: Arc's own and those of the project on screen (every project's in All projects), with where each comes from, Open for Arc's own apps, an On the menu switch, and a note on a project's app that it needs approval before it can open.",
     # Admin
     "/admin": "The Admin landing page and a directory of every page under it.",
     "/admin/resources": "Live machine health: memory, CPU, storage, pressure and processes.",

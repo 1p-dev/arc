@@ -606,7 +606,7 @@ describe("the nav", () => {
     const blocks = document.querySelectorAll<HTMLElement>("[data-sidebar-navigation-children]");
     expect(blocks).toHaveLength(1);
     expect([...blocks[0].querySelectorAll<HTMLElement>("[data-sidebar-navigation-row]")].map((row) => row.textContent?.trim()))
-      .toEqual(["Agents", "Teams", "Project", "Memories", "Files", "Contacts"]);
+      .toEqual(["Agents", "Teams", "Project", "Memories", "Files", "Contacts", "Apps"]);
   });
 
   it("selects the Dashboard row on its own page, and gives it the section tone on a child's page (B65)", () => {

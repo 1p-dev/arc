@@ -78,6 +78,16 @@ Every response carries (`app-csp.ts`): `Content-Security-Policy: sandbox allow-s
 
 The policy bounds what an app loads and takes away its own network calls; it does not keep data in. A frame can still navigate itself to any address with data in it, use a meta refresh or prompt the browser's DNS prefetch, so whatever an app can read it can send out. What bounds an app is its credential's scopes and the method fence, and no later layer may rely on `connect-src` to keep data in.
 
+## The Apps page
+
+Manage > Apps (`/apps`, `ui/src/pages/Apps.tsx`, rows in `ui/src/components/apps/AppListRow.tsx`) is the operator's list of apps (21 Nov 2026). It reads `apps.list` for Arc's own apps and the project on screen's (every project's in All projects; the Default Project when Projects is off) and `apps.placements` for which are on the menu, and reads both again on `apps.changed`. Each row names its source (Arc's own, or the project), and:
+
+- an Arc app whose manifest lists `page` has Open (`/apps/arc/<name>`) and an On the menu switch, which is `apps.place` or `apps.unplace` with `place: "page"` and nothing else, so another place keeps the app. A refusal (`place_full`) puts the switch back and shows the runtime's sentence;
+- a project's app has neither, only a note that it needs approval and that approving is not available yet: its menu row would not show either (`readPlacedAppPages` takes Arc's own only), so a switch would say something false. Layer 3 gives it both;
+- an app that does not read shows its problems and no controls.
+
+There is no editor and no add or copy form: agents write apps with the `apps` tool. The switch is the tool's `place` and `unplace`, the list its `list` and `placements`; Open has no tool, the stated boundary above (only the operator's page opens an app).
+
 ## The frame protocol
 
 One contract the runtime and the UI both keep:
