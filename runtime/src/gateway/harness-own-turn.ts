@@ -1,7 +1,7 @@
 /**
  * A turn a coding harness started on its own, written into its chat as a prompted turn is (Frank, 21 Nov: Arc must
  * never have a turn it does not show). The ACP client hands over what the session said between Arc's prompts
- * (`acp/harness-client/own-turn.ts`); this streams it live under a run of its own and, when it ends, writes it:
+ * (`acp/harness-client/own-turn.ts`); this keeps it and, when it ends, writes it, and the chat reads it then:
  *
  * - what started it first, when the harness said: a message from another of its sessions (Claude Code's own
  *   messaging) as a message from that session, the line Arc's chats show for an incoming agent message, under the
@@ -11,6 +11,9 @@
  *
  * Nothing is sent anywhere: the turn's text stays in its chat, as every harness turn's does. A chat in the Trash, or
  * one with no row, records nothing.
+ *
+ * It is not streamed live as a run: a run Arc did not start would be counted in flight (`gateway/active-runs.ts`),
+ * resumed after a restart as if Arc had started it, and offered a Stop that stops nothing Arc holds.
  */
 
 import crypto from "node:crypto";
@@ -19,9 +22,7 @@ import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import type { AcpRuntimeEvent } from "../acp/runtime/types.js";
 import { harnessDefinitionOf } from "../canon/harnesses/index.js";
-import { createAcpTurnTranscript } from "../commands/acp-turn-transcript.js";
 import { createAcpTurnTranscriptWriter } from "../commands/acp-turn-writer.js";
-import { clearAgentRunContext, emitAgentEvent, registerAgentRunContext } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
@@ -98,15 +99,7 @@ export function recordHarnessOwnTurn(
   }
   const harnessName = harnessDefinitionOf(params.harness)?.displayName ?? params.harness;
   const runId = deps.newRunId();
-  const startedAt = Date.now();
-  registerAgentRunContext(runId, { sessionKey });
-  emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "start", startedAt } });
-  // Streamed live now; written whole at the end, behind what started it, which only the end names.
-  const live = createAcpTurnTranscript({
-    append: () => {},
-    emit: (event) => emitAgentEvent({ runId, stream: event.stream, data: event.data }),
-    now: () => Date.now(),
-  });
+  // Written whole at the end, behind what started it, which only the end names.
   const events: AcpRuntimeEvent[] = [];
   let ended = false;
 
@@ -138,7 +131,6 @@ export function recordHarnessOwnTurn(
         return;
       }
       events.push(event);
-      live.onEvent(event);
     },
     end(end) {
       if (ended) {
@@ -146,16 +138,11 @@ export function recordHarnessOwnTurn(
       }
       ended = true;
       const interrupted = end.reason === "prompt" || end.reason === "closed";
-      void write(end.cause, interrupted)
-        .catch((error: unknown) => {
-          log.warn(
-            `evt=harness-own-turn-write-failed session=${sessionKey} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
-          );
-        })
-        .finally(() => {
-          emitAgentEvent({ runId, stream: "lifecycle", data: { phase: "end", startedAt, endedAt: Date.now() } });
-          clearAgentRunContext(runId);
-        });
+      void write(end.cause, interrupted).catch((error: unknown) => {
+        log.warn(
+          `evt=harness-own-turn-write-failed session=${sessionKey} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+        );
+      });
     },
   };
 }
