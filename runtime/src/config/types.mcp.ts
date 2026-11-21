@@ -23,3 +23,10 @@ export type McpConfig = {
   /** Named MCP server definitions managed by Player One. */
   servers?: Record<string, McpServerConfig>;
 };
+
+/**
+ * What a registry entry is, read from its shape (`config/mcp-selection.ts`,
+ * `mcpServerKind`): `local` runs a command where its user runs (stdio), and
+ * must be installed there; `remote` is reached at a url.
+ */
+export type McpServerKind = "local" | "remote";
