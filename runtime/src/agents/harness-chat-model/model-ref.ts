@@ -37,8 +37,10 @@ function plainName(definition: NamingFacts, name: string): string {
   let plain = name;
   const naming = definition.endpoint?.models;
   const settingsProvider = definition.endpoint?.settingsProvider;
-  if (naming?.kind === "qualified" && naming.prefixed && settingsProvider && plain.startsWith(`${settingsProvider}/`)) {
-    plain = plain.slice(settingsProvider.length + 1);
+  const prefixed = naming?.kind === "qualified" && naming.prefixed;
+  const [head, ...rest] = plain.split("/");
+  if (prefixed && settingsProvider && head === settingsProvider && rest.length > 0) {
+    plain = rest.join("/");
   }
   if (definition.models.control.kind === "bare-without-effort") {
     plain = plain.replace(/\[[^\]]+\]\s*$/u, "");
