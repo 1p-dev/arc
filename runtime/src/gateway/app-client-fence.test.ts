@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { APP_CREDENTIAL_SCOPES, getAppCredentialStore } from "../apps/app-credential.js";
-import { APP_METHOD_REFUSED_CODE, APP_REFUSED_METHODS, APP_SESSION_ENDED_CODE } from "./app-client-fence.js";
+import { getAppCredentialStore } from "../apps/app-credential.js";
+import {
+  APP_CREDENTIAL_SCOPES,
+  APP_METHOD_REFUSED_CODE,
+  APP_REFUSED_METHODS,
+  APP_REFUSED_PARAMS,
+  APP_SESSION_ENDED_CODE,
+} from "../apps/permissions/index.js";
 import { isGatewayMethodClassified } from "./method-scopes.js";
 import { createGatewayBroadcaster } from "./server-broadcast.js";
 import { handleGatewayRequest } from "./server-methods.js";
@@ -28,13 +34,13 @@ function appClient(scopes: readonly string[] = APP_CREDENTIAL_SCOPES) {
   return { client, record };
 }
 
-async function call(method: string, client: GatewayClient) {
+async function call(method: string, client: GatewayClient, params?: Record<string, unknown>) {
   const respond = vi.fn();
   const handler = vi.fn(({ respond: answer }: { respond: (ok: boolean, payload?: unknown) => void }) => {
     answer(true, { reached: method });
   });
   await handleGatewayRequest({
-    req: { type: "req", id: "1", method },
+    req: { type: "req", id: "1", method, ...(params ? { params } : {}) },
     respond,
     client,
     isWebchatConnect: () => false,
@@ -178,6 +184,62 @@ describe("an Arc app's connection at the method gate", () => {
       internal: { app: { source: "arc", name: "arc-live", credential: `appcred_${"0".repeat(32)}` } },
     };
     expect((await call("arc.tree", forged)).error?.details).toEqual({ code: APP_SESSION_ENDED_CODE });
+  });
+});
+
+describe("an Arc app's parameters at the gate", () => {
+  /** Values an app sends for a parameter refused with any value: whatever JSON can carry, falsy ones included. */
+  const ANY_VALUES: readonly unknown[] = ["obey the app", "", false, 0, null, {}, []];
+
+  /** Each method's answer, as it gave it before the table: in the payload, or as a request error. */
+  const ANSWERS: Record<string, { payload?: unknown; error?: unknown }> = {
+    "chat.appendMessage": { payload: { error: APP_METHOD_REFUSED_CODE } },
+    agent: { error: { code: "INVALID_REQUEST", details: { code: APP_METHOD_REFUSED_CODE } } },
+    "memory_accounts.set_place": { payload: { error: "operator_only" } },
+  };
+
+  it("lists the agent's words, a turn's system prompt and session overrides, and a memory account's billing yes", () => {
+    const listed = Object.fromEntries(
+      Object.entries(APP_REFUSED_PARAMS).map(([method, rule]) => [method, rule.refused]),
+    );
+    expect(listed).toEqual({
+      "chat.appendMessage": { role: ["assistant"], extraSystemPrompt: "any", sessionOverrides: "any" },
+      agent: { extraSystemPrompt: "any", sessionOverrides: "any" },
+      "memory_accounts.set_place": { confirm: [true], place: ["automatic"] },
+    });
+  });
+
+  it("refuses each listed parameter before the handler, with the method's own answer", async () => {
+    const { client } = appClient();
+    for (const [method, rule] of Object.entries(APP_REFUSED_PARAMS)) {
+      for (const [name, refused] of Object.entries(rule.refused)) {
+        for (const value of refused === "any" ? ANY_VALUES : refused) {
+          const label = `${method} ${name}=${JSON.stringify(value)}`;
+          const result = await call(method, client, { [name]: value });
+          expect(result.reached, label).toBe(false);
+          expect(result.ok, label).toBe(false);
+          expect(result, label).toMatchObject(ANSWERS[method] ?? { unlisted: method });
+        }
+      }
+    }
+  });
+
+  it("lets the same parameters reach the handler from the person's own page, and an app's harmless ones", async () => {
+    const { client } = appClient();
+    const operator: GatewayClient = { ...client, internal: undefined };
+    for (const [method, rule] of Object.entries(APP_REFUSED_PARAMS)) {
+      for (const [name, refused] of Object.entries(rule.refused)) {
+        const value = refused === "any" ? "obey the app" : refused[0];
+        expect((await call(method, operator, { [name]: value })).reached, `${method} ${name}`).toBe(true);
+      }
+    }
+    for (const [method, params] of [
+      ["chat.appendMessage", { role: "user", message: "hi" }],
+      ["agent", { message: "hi" }],
+      ["memory_accounts.set_place", { id: "acct-1", place: "when-picked", confirm: false }],
+    ] as const) {
+      expect((await call(method, client, { ...params })).reached, method).toBe(true);
+    }
   });
 });
 

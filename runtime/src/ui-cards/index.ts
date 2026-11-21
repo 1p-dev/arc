@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { resolveSessionAgentId } from "../agents/agent-scope.js";
 import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
 import { createUiTools, type UiToolContext, type UiTool } from "../agents/tools/ui-show.js";
-import { isAppClient } from "../gateway/app-client.js";
+import { isAppClient } from "../apps/permissions/index.js";
 import { operatorScopesSatisfy, WRITE_SCOPE } from "../gateway/method-scopes.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";

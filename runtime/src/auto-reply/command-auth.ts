@@ -561,7 +561,7 @@ export function resolveCommandAuthorization(params: {
       scopes: isInternalMessageChannel(ctx.Provider) ? ctx.GatewayClientScopes : undefined,
       senderIsOwner: senderIsOwnerByIdentity || ownerAllowAll,
       trustedRunAuthority: senderIsOwnerByTrustedRunAuthority,
-      // An Arc app's message is never the owner's, a wildcard owner list included (`gateway/app-client.ts`).
+      // An Arc app's message is never the owner's, a wildcard owner list included (`apps/permissions/`).
       fromApp: ctx.SenderIsApp === true,
     },
   });

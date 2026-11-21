@@ -25,7 +25,7 @@
  * agent that can execute shell as the operator IS the operator.
  */
 
-import { isAppClient, type AppMarkedClient } from "./app-client.js";
+import { isAppClient, type AppMarkedClient } from "../apps/permissions/index.js";
 import { GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 
 const PERSON_CLIENT_MODES = new Set<string>([GATEWAY_CLIENT_MODES.UI, GATEWAY_CLIENT_MODES.WEBCHAT]);

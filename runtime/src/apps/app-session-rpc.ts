@@ -12,12 +12,12 @@
  *
  * Both are WRITE, and both are the operator's own connection only (`isOperatorCaller`), from a paired device: an
  * agent's tool, the runtime's backend client, an app's own connection and a connection with no device are refused
- * (`operator_only`), and the app fence refuses them on an app connection before this (`gateway/app-client-fence.ts`).
- * So every credential names the device that minted it, and only that device renews it. Malformed parameters are a request error; a refusal about
- * the app is an answer, as the other `apps.*` methods give it.
+ * (`operator_only`): `isOperatorCaller` answers no for an app, and the gate refuses an app both methods before this
+ * (`apps/permissions/`). So every credential names the device that minted it, and only that device renews it.
+ * Malformed parameters are a request error; a refusal about the app is an answer, as the other `apps.*` methods give
+ * it.
  */
 
-import { isAppClient } from "../gateway/app-client.js";
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import type { GatewayRequestHandlers, RespondFn } from "../gateway/server-methods/types.js";
@@ -75,7 +75,7 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
     [APPS_SESSION_MINT_METHOD]: async ({ params, respond, client }) => {
       // The operator's page is always a paired device, so a credential always names the device that may renew it.
       const deviceId = client?.connect?.device?.id;
-      if (!isOperatorCaller(client) || isAppClient(client) || !deviceId) {
+      if (!isOperatorCaller(client) || !deviceId) {
         return operatorOnly(respond, APPS_SESSION_MINT_METHOD);
       }
       const ref = readAppRef(params);
@@ -121,7 +121,7 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
       }
     },
     [APPS_SESSION_RENEW_METHOD]: async ({ params, respond, client }) => {
-      if (!isOperatorCaller(client) || isAppClient(client)) {
+      if (!isOperatorCaller(client)) {
         return operatorOnly(respond, APPS_SESSION_RENEW_METHOD);
       }
       const credential = params && typeof params === "object" ? (params as { credential?: unknown }).credential : undefined;

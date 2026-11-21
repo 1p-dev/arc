@@ -12,7 +12,7 @@
  * - NOT A WALL AGAINST SENDING DATA OUT. The frame can still navigate itself to any address with data in it, use a
  *   meta refresh, or prompt the browser's DNS prefetch, and none of that is closed here. So nothing an app reads is
  *   kept in by this policy, and no later layer may rely on it to: what bounds an app is its credential's scopes and
- *   the method fence (`gateway/app-client-fence.ts`).
+ *   the method fence (`apps/permissions/`).
  * - `Access-Control-Allow-Origin: *`: an opaque document's module scripts reach this origin cross-origin. The files
  *   are readable by anyone holding the instance address already, and no credential rides these requests.
  * - `no-referrer`, so the instance id never reaches another site; `no-store`; `nosniff`.

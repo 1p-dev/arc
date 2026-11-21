@@ -76,7 +76,7 @@ export type GatewayClient = {
     engramAdmission?: object;
     /**
      * Server-issued only. The connection authenticated with an Arc app's credential (`apps/app-credential.ts`): the
-     * app it is, and the credential every call checks is still live (`gateway/app-client-fence.ts`).
+     * app it is, and the credential every call checks is still live (`apps/permissions/`).
      */
     app?: AppConnectionMark;
   };
