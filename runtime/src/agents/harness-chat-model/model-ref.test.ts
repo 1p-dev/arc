@@ -27,8 +27,9 @@ function servedOf(...models: Array<ReturnType<typeof fixtureModel>>) {
 describe("a harness's model name, as a catalogue ref", () => {
   it("reads a served model by its id, its name in the harness's vocabularies, or its ref", () => {
     const model = named();
+    const served = servedOf(model, small());
     for (const name of [...Object.values(model.row.harnessNames ?? {}), model.id, model.ref]) {
-      expect(harnessModelRefOf({ definition: claude, name, served: servedOf(model, small()), providers: [] }), name).toEqual({
+      expect(harnessModelRefOf({ definition: claude, name, served, providers: [] }), name).toEqual({
         provider: model.provider,
         model: model.id,
       });
@@ -59,7 +60,8 @@ describe("a harness's model name, as a catalogue ref", () => {
 
   it("takes an old effort suffix off a name, for a harness whose model control does", () => {
     const model = small();
-    expect(harnessModelRefOf({ definition: harnessDefinition("codex"), name: `${model.id}[high]`, providers: [model.provider] })).toEqual({
+    const definition = harnessDefinition("codex");
+    expect(harnessModelRefOf({ definition, name: `${model.id}[high]`, providers: [model.provider] })).toEqual({
       provider: model.provider,
       model: model.id,
     });

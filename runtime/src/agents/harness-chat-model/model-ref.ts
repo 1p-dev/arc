@@ -19,7 +19,7 @@ export type HarnessModelRef = { provider: string; model: string };
 
 type NamingFacts = Pick<HarnessDefinition, "models" | "endpoint">;
 
-/** The catalogue vocabularies the harness's names are in: Arc's model control's, and the one it uses behind the endpoint. */
+/** The catalogue vocabularies its names are in: Arc's model control's, and the one it uses behind the endpoint. */
 function vocabularies(definition: NamingFacts): string[] {
   const keys: string[] = [];
   if (definition.models.control.kind === "catalogue-name") {
@@ -32,7 +32,7 @@ function vocabularies(definition: NamingFacts): string[] {
   return keys;
 }
 
-/** The name as the catalogue spells it: its settings provider's prefix off a qualified name, an old effort suffix off. */
+/** The name as the catalogue spells it: a qualified name's settings-provider prefix off, an old effort suffix off. */
 function plainName(definition: NamingFacts, name: string): string {
   let plain = name;
   const naming = definition.endpoint?.models;
