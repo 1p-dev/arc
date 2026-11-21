@@ -546,7 +546,7 @@ describe("Fold Sources service", () => {
       foldProjectId: FOLD_PROJECT_ID,
       slug: "launch-notes",
       credentialRef: CAPTURED_REF,
-      memory: { account: "fold-cloud:1", everyProject: true, access: "use" },
+      memory: { space: "launch-notes", account: "fold-cloud:1" },
       custom: true,
       updatedAt: "2026-11-15T00:00:00.000Z",
     });

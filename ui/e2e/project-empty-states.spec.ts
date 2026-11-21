@@ -18,7 +18,7 @@ const GARDEN = "project-garden";
 
 const PAGES = [
   { page: "agents", title: "No agents in this project", row: ["New agent", "Add existing…"], many: "agents", one: "agent", item: "Scout", id: "scout", locked: null },
-  { page: "memories", title: "No memories in this project", row: ["New Memory Space", "Add existing…"], many: "Memory Spaces", one: "Memory Space", item: "Recipes", id: "recipes", locked: "scout-notes" },
+  { page: "memories", title: "No memories in this project", row: ["New Memory Space", "Add existing…"], many: "Memory Spaces", one: "Memory Space", item: "Recipes", id: "mem-recipes", locked: "mem-scout-notes" },
   { page: "jobs", title: "No jobs in this project", row: ["Add existing…"], many: "jobs", one: "job", item: "Quarterly report", id: "job-report", locked: null, moves: true },
   { page: "workspaces", title: "No workspaces in this project", row: ["New workspace", "Add existing…"], many: "Workspaces", one: "Workspace", item: "Handbook", id: "handbook", locked: "scout-ws" },
 ] as const;

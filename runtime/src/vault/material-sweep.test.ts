@@ -719,7 +719,8 @@ linuxOnly("how many directories one run removes", () => {
     expect(fs.readdirSync(root)).toHaveLength(10);
     // At most 2 x the cap held, plus the root being read and the one being opened; all twelve would be at least 12.
     expect(peak - before).toBeLessThanOrEqual(2 * 2 + 3);
-    expect(open()).toBe(before);
+    // None leaked. The count is the whole worker's, so another file's handle closing meanwhile can lower it (35 to 31 on a loaded runner, 2026-11-21).
+    expect(open()).toBeLessThanOrEqual(before);
   });
 
   it("does not count a directory that is kept against the cap", async () => {

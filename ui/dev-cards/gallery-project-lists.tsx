@@ -78,6 +78,8 @@ const AGENTS = [
 function memorySystem(slug: string, title: string, extra: Record<string, unknown>) {
   return {
     slug,
+    // Its registry id, the one project links name it by; kept unlike the slug so a slug used for it shows.
+    memory_id: `mem-${slug}`,
     workspace_path: `/workspaces/${slug}`,
     system_root: `/workspaces/${slug}/memory`,
     audience: "internal",
@@ -180,7 +182,7 @@ type Kind = "agent" | "memory" | "workspace" | "job";
 /** The project links: each kind's members of each project. Everything starts in the Default Project. */
 const LINKS: Record<Kind, Map<string, Set<string>>> = {
   agent: new Map([[DEFAULT_PROJECT_ID, new Set(["main", "scout"])]]),
-  memory: new Map([[DEFAULT_PROJECT_ID, new Set(WITH_ACCOUNTS ? ["recipes", "press-kit"] : ["recipes"])]]),
+  memory: new Map([[DEFAULT_PROJECT_ID, new Set(WITH_ACCOUNTS ? ["mem-recipes", "mem-press-kit"] : ["mem-recipes"])]]),
   workspace: new Map([[DEFAULT_PROJECT_ID, new Set(["handbook"])]]),
   job: new Map([[DEFAULT_PROJECT_ID, new Set(["job-report"])]]),
 };

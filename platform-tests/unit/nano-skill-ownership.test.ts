@@ -47,7 +47,7 @@ describe("nano skill ownership", () => {
     expect(skillLearning).toContain("review every attached notes section before editing");
     expect(skillLearning).toContain("Each entry is future-facing guidance that would belong in the skill body if it were editable");
     expect(skillLearning).not.toContain("Intentionally separate observation");
-    expect(skillLearning).toContain("Do not ask for separate confirmation merely to persist the correction");
+    expect(skillLearning).toContain("without asking separately to persist the correction");
     expect(skillLearning).not.toContain("should I update it?");
     for (const routedSkill of [loop, memory, saving, skillLearning]) {
       expect(routedSkill).not.toContain("Bundled/system, managed, role and child");
