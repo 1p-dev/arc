@@ -10,6 +10,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "agent_create",
       "agent_delete",
       "agent_profile_update",
+      "harness_agent_update",
       "agent_forge",
       "forge_pack_open",
       "site_admin",
@@ -41,14 +42,6 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     "label": "Inline audio reply",
     "tools": [
       "audio_say",
-    ],
-  },
-  {
-    "description": "Load sessions_spawn for a Claude Code, Codex, Gemini or other ACP harness session. Use runtime="acp". Arc agent chats use teammate instead.",
-    "id": "coding-harness",
-    "label": "ACP coding harness",
-    "tools": [
-      "oc_sessions_spawn",
     ],
   },
   {

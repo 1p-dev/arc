@@ -129,7 +129,7 @@ exports[`tool catalogue: the built-in mirror as data > advertises exactly the pi
     "parameters": null,
   },
   {
-    "description": "Start an ACP coding-harness session with runtime="acp". For Arc agent chats use teammate(action=start). The legacy subagent runtime is compatibility-only.",
+    "description": "Deprecated compatibility: starts a legacy helper session. For an Arc agent chat or a coding harness use teammate(action=start); a harness is an agent of its own, started by its agentId.",
     "label": null,
     "name": "oc_sessions_spawn",
     "parameters": null,

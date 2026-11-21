@@ -1486,7 +1486,10 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
             "type": "string",
             "enum": [
               "claude",
-              "codex"
+              "codex",
+              "kimi",
+              "opencode",
+              "pi"
             ]
           },
           "account": {
@@ -1613,7 +1616,10 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
             "type": "string",
             "enum": [
               "claude",
-              "codex"
+              "codex",
+              "kimi",
+              "opencode",
+              "pi"
             ]
           },
           "account": {
