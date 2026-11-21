@@ -8,6 +8,7 @@ import {
   APPS_SESSION_RENEW_METHOD,
   createAppSessionHandlers,
 } from "./app-session-rpc.js";
+import { PROJECT_A } from "./apps.test-helpers.js";
 import type { AppEntry, AppRef } from "./types.js";
 
 const LIVE: AppRef = { source: "arc", name: "arc-live" };
@@ -82,7 +83,8 @@ describe("apps.session.mint and apps.session.renew", () => {
 
   it("opens only Arc's own apps until a project's app can be approved once, and asks the registry nothing", async () => {
     const { call, sessions, getApp } = setup();
-    const ref = { source: "project", projectId: "p1", name: "arc-live" };
+    // A well-formed project id: readProjectId takes the UUID shape only, so "p1" or "proj-a" never reach the rule.
+    const ref = { source: "project", projectId: PROJECT_A, name: "arc-live" };
     expect((await call(APPS_SESSION_MINT_METHOD, ref)).payload).toMatchObject({ ok: false, code: "not_approved" });
     expect(getApp).not.toHaveBeenCalled();
     expect(sessions.size()).toBe(0);
