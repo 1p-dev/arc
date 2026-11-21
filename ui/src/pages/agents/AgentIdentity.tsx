@@ -9,6 +9,7 @@ import type { AgentEntry } from "@/monitors/agents";
 import { AgentTagsEditor } from "./AgentTagsEditor";
 import { AvatarEditable } from "./AvatarEditable";
 import { EditableName } from "./EditableName";
+import { HarnessRunsOnLine } from "./harness/HarnessRunsOnLine";
 
 export interface AgentIdentityProps {
   agent: AgentEntry;
@@ -19,6 +20,8 @@ export interface AgentIdentityProps {
   gw: GatewayClient;
   isEngram: boolean;
   access: { editableIdentity: boolean; showTagsEditor: boolean; showChat: boolean };
+  /** The harness agent's page policy (`lib/harness-agent-features.ts`); null for any other agent. */
+  harnessNote?: string | null;
   nameEdit: {
     editing: boolean;
     draft: string;
@@ -42,7 +45,7 @@ export interface AgentIdentityProps {
  * name and picture are kept is said once, on the Info files' line below. Drawn on the Info tab only, as that tab's title block; every other tab
  * opens straight under the menus (operator, 2026-11-11).
  */
-export function AgentIdentity({ agent, name, avatarUrl, emoji, color, gw, isEngram, access, nameEdit, tags }: AgentIdentityProps) {
+export function AgentIdentity({ agent, name, avatarUrl, emoji, color, gw, isEngram, access, harnessNote, nameEdit, tags }: AgentIdentityProps) {
   const fallback = name[0]?.toUpperCase() ?? "?";
   // The chat button takes the picture's bottom-right corner, so a sandboxed
   // agent's lock moves to the bottom-left while it is there.
@@ -100,6 +103,9 @@ export function AgentIdentity({ agent, name, avatarUrl, emoji, color, gw, isEngr
         </div>
         {agent.profile?.strengths ? (
           <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{agent.profile.strengths}</p>
+        ) : null}
+        {agent.harness && harnessNote ? (
+          <HarnessRunsOnLine agentId={agent.id} harness={agent.harness} note={harnessNote} />
         ) : null}
         {access.showTagsEditor ? (
           <AgentTagsEditor
