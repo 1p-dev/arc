@@ -17,6 +17,7 @@ import { onAgentEvent } from "../infra/agent-events.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { GatewayDrainingError, markGatewayDraining, resetAllLanes } from "../process/command-queue.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { MCP_HARNESS_CHANNEL } from "../sessions/remote-author.js";
 import { isTypedSystemEntry, readSystemEntryType } from "../sessions/system-entry-reader.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { agentCommand } from "./agent.js";
@@ -839,6 +840,31 @@ describe("agentCommand ACP runtime routing", () => {
           ).rejects.toThrow("came from somebody outside");
         }
         expect(runTurn).not.toHaveBeenCalled();
+      });
+    });
+
+    it("takes the operator's own harness on an owner-flagged MCP key, and refuses a key without the flag", async () => {
+      await withAcpSessionEnv(async () => {
+        const runTurn = vi.fn(async (input: unknown) => await createRunTurnFromTextDeltas(["ok"])(input));
+        mockAcpManager({ runTurn });
+        const fromKey = (owner: boolean) =>
+          agentCommand(
+            {
+              message: "Carry on with the parser",
+              sessionKey: "agent:codex:acp:test",
+              deliver: false,
+              // As the `agent` method states a harness key's turn the durable queue dispatches.
+              inputProvenance: { kind: "remote_peer", sourceChannel: MCP_HARNESS_CHANNEL } as never,
+              senderIsOwner: owner,
+              ownerAuthoritySource: owner ? "delegated" : "none",
+            },
+            runtime,
+          );
+
+        await fromKey(true);
+        expect(runTurn).toHaveBeenCalledTimes(1);
+        await expect(fromKey(false)).rejects.toThrow("came from somebody outside");
+        expect(runTurn).toHaveBeenCalledTimes(1);
       });
     });
 

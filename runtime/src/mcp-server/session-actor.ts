@@ -1,5 +1,4 @@
 import { readHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
-import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import type { TurnOrigin } from "../sessions/message-origin.js";
 import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
 import { requireHarnessSessionStanding } from "./tools/session-standing.js";
@@ -10,8 +9,9 @@ import { requireHarnessSessionStanding } from "./tools/session-standing.js";
  * `journal`, `lock`, `teammate_send` and `context_search` have one
  * implementation each.
  *
- * - A harness session Player One started (`harness-session/`) acts as its own
- *   session and reports to its starter (`harnessSessionActor`, here).
+ * - A harness session (`harness-session/`) acts as its own agent in its own
+ *   session, and reports to its starter when it has one (`harnessSessionActor`,
+ *   here).
  * - A harness on a paired computer or a server, on the seat key its starter
  *   had made (`seat-actor.ts`), acts as the seat's holder, which is also the
  *   chat it reports to, and marks everything it writes as the harness's.
@@ -24,11 +24,12 @@ export type McpSessionActor = {
   logId: string;
   /** The session its journal entries, lock claims and messages are written and held as. */
   sessionKey: string;
-  /** The one chat `manager_respond` reaches. */
-  starterSessionKey: string;
+  /** The one chat `manager_respond` reaches; absent when nobody started the session (a chat the operator opened). */
+  starterSessionKey?: string;
   /**
-   * The starter's agent: `context_search` searches as it, in the starter's
-   * project, so a harness finds what that agent can find and no more.
+   * The agent it acts as: `context_search` searches as it, in `sessionKey`,
+   * so a harness finds what its agent can find and no more. A harness
+   * session's own agent; a seat's holder's.
    */
   agentId: string;
   /**
@@ -69,14 +70,14 @@ export type McpSessionActor = {
   };
 };
 
-/** The actor for a harness session Player One started: itself, reporting to its starter. */
+/** The actor for a harness session: its own agent, in its own session, reporting to its starter when it has one. */
 export function harnessSessionActor(session: HarnessSessionPrincipal): McpSessionActor {
   return {
     logId: `credential=${session.credentialId}`,
     sessionKey: session.sessionKey,
-    starterSessionKey: session.starterSessionKey,
-    // The starter's agent, not the harness's own: `agent:claude:acp:...` names the harness.
-    agentId: resolveAgentIdFromSessionKey(session.starterSessionKey),
+    ...(session.starterSessionKey ? { starterSessionKey: session.starterSessionKey } : {}),
+    // The harness agent itself (harness agents plan, part 5), as the credential was bound to it.
+    agentId: session.agentId,
     speakerKey: session.sessionKey,
     requireStanding: (refusal) => requireHarnessSessionStanding(session, refusal),
     turn: () => readHarnessTurnOrigin(session.sessionKey),

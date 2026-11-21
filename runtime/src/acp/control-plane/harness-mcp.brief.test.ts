@@ -6,7 +6,12 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { MANAGER_RESPOND_BRIEF, withHarnessFirstPromptBrief } from "./harness-mcp.js";
+import {
+  HARNESS_TURN_ENDS_BRIEF,
+  MANAGER_RESPOND_BRIEF,
+  NO_MANAGER_MCP_BRIEF,
+  withHarnessFirstPromptBrief,
+} from "./harness-mcp.js";
 
 const HAND_OVER = "You are Robin. Your home is /home/node/.1p/workspaces/robin; read its AGENTS.md.";
 const KEY = { itemId: "item-1", env: "P1_KEY_FILE_DEPLOY_TOKEN", label: "Deploy token" };
@@ -38,10 +43,14 @@ describe("a harness session's first prompt", () => {
     expect(prompt).toContain("arc-harness/SKILL.md");
   });
 
-  it("is the hand-over alone ahead of the task for a chat with no manager", () => {
+  it("leads a chat with no manager too, ahead of that a turn is its whole run and that it has no one to report to", () => {
+    expect(
+      withHarnessFirstPromptBrief("Hello.", { handOver: HAND_OVER, managerName: undefined, connected: true }),
+    ).toBe(`${HAND_OVER}\n${HARNESS_TURN_ENDS_BRIEF}\n${NO_MANAGER_MCP_BRIEF}\n\nHello.`);
+    // Not connected: nothing about the MCP's tools.
     expect(
       withHarnessFirstPromptBrief("Hello.", { handOver: HAND_OVER, managerName: undefined, connected: false }),
-    ).toBe(`${HAND_OVER}\n\nHello.`);
+    ).toBe(`${HAND_OVER}\n${HARNESS_TURN_ENDS_BRIEF}\n\nHello.`);
   });
 
   it("is unchanged without one, and a blank one counts as none", () => {

@@ -66,6 +66,7 @@ const { SESSION_JOURNAL_TOOL, SESSION_LOCK_TOOL } = await import("./session-arc.
 const session: HarnessSessionPrincipal = {
   credentialId: "hs_test",
   sessionKey: HARNESS,
+  agentId: "claude",
   starterSessionKey: MANAGER,
   agent: "claude",
 };

@@ -9,6 +9,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest } from "../../agents/turn-origin.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { MCP_HARNESS_CHANNEL } from "../../sessions/remote-author.js";
 
 vi.mock("../../sessions/session-origin.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../sessions/session-origin.js")>()),
@@ -114,6 +115,14 @@ describe("nobody outside drives a harness", () => {
       inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", origin: "operator" },
     });
     expect(harnessTurnOutsideRefusal(HARNESS, origin)).toBeUndefined();
+  });
+
+  it("takes the operator's own harness on an owner-flagged MCP key, and refuses one without the flag", () => {
+    const peer = { inputProvenance: { kind: "remote_peer" as const, sourceChannel: MCP_HARNESS_CHANNEL } };
+    const delegated = originOf({ ...peer, senderIsOwner: true, ownerAuthoritySource: "delegated" });
+    const plain = originOf({ ...peer, senderIsOwner: false, ownerAuthoritySource: "none" });
+    expect(harnessTurnOutsideRefusal(HARNESS, delegated)).toBeUndefined();
+    expect(harnessTurnOutsideRefusal(HARNESS, plain)).toContain("came from somebody outside");
   });
 
   it.each([

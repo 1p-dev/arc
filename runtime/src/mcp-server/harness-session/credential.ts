@@ -4,11 +4,14 @@
  * Player One's `/mcp` with it to report to whoever started it
  * (`manager_respond`).
  *
- * WHAT IT IS. A bearer token bound to exactly one harness session and the
- * session that started it, as they were when it was minted. It opens one tool
- * and identifies one session; nothing it carries names anything else. That
- * narrow reach, not a short life, is what makes a leaked one harmless
- * (operator, 2026-11-13: "it might be coding for days").
+ * WHAT IT IS. A bearer token bound to exactly one harness session, the
+ * harness agent whose session it is, and the session that started it when one
+ * did (a chat the operator opens with a harness agent has no starter), as they
+ * were when it was minted. It identifies one session and acts as that agent,
+ * with the agent's own tools by its policy (`tools/session-agent-tools.ts`);
+ * nothing it carries names anything else. It is taken only from this machine,
+ * directly (`http-route.ts`), and the agent's policy is the ceiling of what a
+ * leaked one could do (operator, 2026-11-13: "it might be coding for days").
  *
  * HOW LONG IT LIVES. As long as Player One keeps that harness session's
  * runtime: minted before the runtime is started or resumed, given to every
@@ -26,8 +29,10 @@
  * a private socket to the stdio bridge the harness starts, which sends it as
  * the bearer header, so it is in no command line and in no MCP configuration
  * the harness keeps. Code running as the gateway's user can still reach the
- * socket or a process's environment; the narrow reach covers that. The route
- * takes it only from this machine, directly. Logs name a credential by its id.
+ * socket or a process's environment; the agent's own policy bounds what that
+ * reaches, and every harness on the host shares that user anyway (harness
+ * agents plan, "Known limits"). The route takes it only from this machine,
+ * directly. Logs name a credential by its id.
  *
  * Kept on a global singleton because the acpx plugin reads it through the
  * plugin SDK, which a build may bundle apart from the gateway's copy of this
@@ -35,6 +40,7 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 
 /** Every harness session token starts with this; an API key's starts `ek_`, so neither is mistaken for the other. */
@@ -48,11 +54,13 @@ const ENDED_TOKEN_MEMORY_MAX = 4096;
 export type HarnessSessionPrincipal = {
   /** The credential's own id (`hs_...`), for logs and budgets; never the secret. */
   credentialId: string;
-  /** The harness session (`agent:claude:acp:<uuid>`). */
+  /** The harness session (`agent:<agentId>:acp:<uuid>`). */
   sessionKey: string;
-  /** The session that started it, the only one `manager_respond` reaches. */
-  starterSessionKey: string;
-  /** The harness (`claude`, `codex`). */
+  /** The harness agent whose session it is, which it acts as (`claude`, or one of the operator's own). */
+  agentId: string;
+  /** The session that started it, the only one `manager_respond` reaches; absent for a chat nobody started. */
+  starterSessionKey?: string;
+  /** The harness it runs on (`claude`, `codex`): the session's `acp.agent`. */
   agent: string;
 };
 
@@ -101,21 +109,25 @@ function endEntry(entry: Entry, now: number): void {
 
 /**
  * The session's credential, minted when it has none or when the one it has
- * was bound to another starter, harness or address (the old one is revoked in
- * the same step). Answers whether this call minted, and the credential's id.
+ * was bound to another agent, starter, harness or address (the old one is
+ * revoked in the same step). Answers whether this call minted, and the
+ * credential's id. The agent is the session key's own, never a caller's word.
  */
 export function ensureHarnessSessionCredential(input: {
   sessionKey: string;
-  starterSessionKey: string;
+  starterSessionKey?: string;
   agent: string;
   url: string;
   now?: number;
 }): { credentialId: string; minted: boolean } {
   const now = input.now ?? Date.now();
+  const agentId = resolveAgentIdFromSessionKey(input.sessionKey);
+  const starterSessionKey = input.starterSessionKey?.trim() || undefined;
   const current = registry.bySession.get(sessionSlot(input.sessionKey));
   if (
     current &&
-    current.starterSessionKey === input.starterSessionKey &&
+    current.agentId === agentId &&
+    current.starterSessionKey === starterSessionKey &&
     current.agent === input.agent &&
     current.url === input.url
   ) {
@@ -128,7 +140,8 @@ export function ensureHarnessSessionCredential(input: {
   const entry: Entry = {
     credentialId: `hs_${randomBytes(9).toString("base64url")}`,
     sessionKey: input.sessionKey,
-    starterSessionKey: input.starterSessionKey,
+    agentId,
+    ...(starterSessionKey ? { starterSessionKey } : {}),
     agent: input.agent,
     url: input.url,
     token,
@@ -195,8 +208,11 @@ export function resolveHarnessSessionToken(
   const hash = hashToken(token);
   const entry = registry.byHash.get(hash);
   if (entry) {
-    const { credentialId, sessionKey, starterSessionKey, agent } = entry;
-    return { kind: "live", principal: { credentialId, sessionKey, starterSessionKey, agent } };
+    const { credentialId, sessionKey, agentId, starterSessionKey, agent } = entry;
+    return {
+      kind: "live",
+      principal: { credentialId, sessionKey, agentId, ...(starterSessionKey ? { starterSessionKey } : {}), agent },
+    };
   }
   return registry.ended.has(hash) ? { kind: "ended" } : { kind: "unknown" };
 }

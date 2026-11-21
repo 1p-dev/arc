@@ -9,9 +9,14 @@ const STARTER = "agent:main:main";
 const PRINCIPAL: HarnessSessionPrincipal = {
   credentialId: "hs_test",
   sessionKey: SESSION,
+  agentId: "claude",
   starterSessionKey: STARTER,
   agent: "claude",
 };
+
+/** The harness each agent runs on, as its record says: the seeded `claude`, and one of the operator's own. */
+const HARNESS_OF: Record<string, string> = { claude: "claude", robin: "claude" };
+const harnessOf = (agentId: string) => HARNESS_OF[agentId] ?? agentId;
 
 function entry(fields: Partial<SessionEntry> = {}): SessionEntry {
   return {
@@ -30,8 +35,12 @@ function entry(fields: Partial<SessionEntry> = {}): SessionEntry {
   } as SessionEntry;
 }
 
-function standing(found: SessionEntry | undefined, cfg: PlayerOneConfig = {}) {
-  return readHarnessSessionStanding(PRINCIPAL, { readEntry: () => found, loadConfig: () => cfg });
+function standing(
+  found: SessionEntry | undefined,
+  cfg: PlayerOneConfig = {},
+  principal: HarnessSessionPrincipal = PRINCIPAL,
+) {
+  return readHarnessSessionStanding(principal, { readEntry: () => found, loadConfig: () => cfg, harnessOf });
 }
 
 describe("whether a harness session's credential still stands", () => {
@@ -67,6 +76,38 @@ describe("whether a harness session's credential still stands", () => {
     ["its harness is off the allowed list", { acp: { allowedAgents: ["codex"] } }],
   ])("does not stand when %s", (_label, cfg) => {
     expect(standing(entry(), cfg as PlayerOneConfig)).toEqual({ ok: false, reason: "harness_off" });
+  });
+
+  it("stands for a chat nobody started, as its agent, and stops when it is given a starter", () => {
+    const opened: HarnessSessionPrincipal = {
+      credentialId: "hs_open",
+      sessionKey: SESSION,
+      agentId: "claude",
+      agent: "claude",
+    };
+    expect(standing(entry({ spawnedBy: undefined }), {}, opened)).toEqual({ ok: true, displayName: SESSION });
+    expect(standing(entry(), {}, opened)).toEqual({ ok: false, reason: "starter_changed" });
+  });
+
+  it("stands for a harness agent of the operator's own, on its harness", () => {
+    const robin = "agent:robin:acp:44444444-4444-4444-8444-444444444444";
+    const principal: HarnessSessionPrincipal = {
+      credentialId: "hs_r",
+      sessionKey: robin,
+      agentId: "robin",
+      agent: "claude",
+    };
+    expect(standing(entry({ spawnedBy: undefined }), {}, principal).ok).toBe(true);
+    // The allowed list names harnesses: robin is allowed when its harness is.
+    expect(
+      standing(entry({ spawnedBy: undefined }), { acp: { allowedAgents: ["claude"] } } as PlayerOneConfig, principal)
+        .ok,
+    ).toBe(true);
+  });
+
+  it("does not stand once its agent no longer runs on the session's harness", () => {
+    const moved: HarnessSessionPrincipal = { ...PRINCIPAL, agentId: "nobody-now" };
+    expect(standing(entry(), {}, moved)).toEqual({ ok: false, reason: "harness_off" });
   });
 
   it("takes a dashboard's parent as the starter when nothing spawned it", () => {

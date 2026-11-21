@@ -402,7 +402,8 @@ async function authenticateKey(
  * anywhere else, or through a proxy that names a client or itself, is refused
  * before it is looked at. A reverse proxy on this machine that forwards to the
  * loopback port and adds none of those headers cannot be told from a direct
- * call; the credential's narrow reach is what covers that case.
+ * call; what the credential reaches then is its agent's own policy, the
+ * ceiling of every harness tool (`tools/session-agent-tools.ts`).
  *
  * A live credential is never held back by the limiter: it is 32 random bytes
  * and needs no guard against guessing, and every harness on this machine
