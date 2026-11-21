@@ -807,6 +807,19 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     expect(readHarnessSessionMcpAccess(sessionKey)).toBeUndefined();
   });
 
+  // host.example.com, 21 Nov: every new chat on Arc's account failed its start, as its key was refused for a session whose row
+  // its first message had not written yet.
+  it("starts a new chat on Arc's account whose key cannot be made yet, and makes the key at its first turn", async () => {
+    const { manager, harnessEndpoint } = await routedManager({ account: "arc" });
+    harnessEndpoint.ensureKey.mockResolvedValueOnce(false);
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "one");
+
+    expect(steps).toContain("runtime-ensure");
+    expect(harnessEndpoint.ensureKey).toHaveBeenCalledTimes(2);
+    expect(steps.filter((step) => step === "key")).toEqual(["key"]);
+  });
+
   it("starts a harness agent on its own login there, even when Arc holds an account for it", async () => {
     const { manager, harnessEndpoint } = await routedManager({ account: "own" });
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });

@@ -313,6 +313,42 @@ describe("a session of a harness agent on Arc's account", () => {
     );
   });
 
+  // host.example.com, 21 Nov: a new chat's first message starts its session before the chat's row is written, and a key for a
+  // session with no row is refused (`session-gone`), so every new chat on Arc's account failed its start.
+  it("starts routed when Arc can serve it and its key cannot be made yet, and makes the key at its first turn", async () => {
+    const start = deps({ ensured: false });
+    expect(await arcStart(start, { pinnedModel: "anthropic/claude-opus-5-5" })).toBe(true);
+    expect(harnessSessionGoesThroughEndpoint(PI_SESSION)).toBe(true);
+
+    const firstTurn = deps({ wasRouted: false });
+    expect(
+      await routeHarnessSession({
+        cfg,
+        sessionKey: PI_SESSION,
+        agent: "pi",
+        runtime: routing,
+        deps: firstTurn,
+        account: "arc",
+        pinnedModel: "anthropic/claude-opus-5-5",
+      }),
+    ).toBe(true);
+    expect(firstTurn.ensureKey).toHaveBeenCalledWith({ sessionKey: PI_SESSION, harness: "pi", models: SERVED });
+  });
+
+  it("refuses a turn of a routed session whose key cannot be made, keeping its route, rather than run with no login", async () => {
+    expect(await arcStart(deps())).toBe(true);
+    const turn = routeHarnessSession({
+      cfg,
+      sessionKey: PI_SESSION,
+      agent: "pi",
+      runtime: routing,
+      deps: deps({ ensured: false }),
+      account: "arc",
+    });
+    await expect(turn).rejects.toThrow(/no endpoint key could be made.*Try again in a moment\./u);
+    expect(harnessSessionGoesThroughEndpoint(PI_SESSION)).toBe(true);
+  });
+
   it("fails at a later turn of a session that never went through Arc, rather than run it on its own login", async () => {
     const d = deps({ wasRouted: false });
     await expect(

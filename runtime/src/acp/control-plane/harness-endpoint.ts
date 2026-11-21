@@ -100,8 +100,11 @@ type RouteHarnessSessionParams = {
 /** Why a session does not go through the endpoint, and what to do about it, in words for the person. */
 type Unrouted = { why: string; fix: string };
 
-/** The route, and for a session that does not go through the endpoint, why not. */
-type RouteDecision = { routed: true } | ({ routed: false } & Unrouted);
+/**
+ * The route, and for a session that does not go through the endpoint, why not. A routed session of Arc's account whose
+ * turn finds no key is refused that turn (`refused`), keeping its route, rather than run with no login at all.
+ */
+type RouteDecision = { routed: true; refused?: Unrouted } | ({ routed: false } & Unrouted);
 
 const TRY_AGAIN = "Try again in a moment.";
 
@@ -128,11 +131,12 @@ export async function routeHarnessSession(params: RouteHarnessSessionParams): Pr
   } finally {
     recordHarnessSessionRoute(params.sessionKey, routed);
   }
-  if (decision && !decision.routed && params.account === "arc") {
+  const refusal = decision?.routed ? decision.refused : decision;
+  if (refusal && params.account === "arc") {
     log.info(`evt=harness-endpoint-arc-account-unrouted session=${params.sessionKey} harness=${params.agent}`);
     throw new AcpRuntimeError(
       "ACP_SESSION_INIT_FAILED",
-      `This agent runs ${named(params.agent)} on Arc's account, and ${decision.why}, so it was not started on ${named(params.agent)}'s own login. ${decision.fix}`,
+      `This agent runs ${named(params.agent)} on Arc's account, and ${refusal.why}, so it was not started on ${named(params.agent)}'s own login. ${refusal.fix}`,
     );
   }
   return routed;
@@ -176,7 +180,12 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
               fix: "Add one to that list, or choose another model in the agent's settings.",
             };
     } else {
-      routes = heldHarnessSessionKey(sessionKey) !== undefined || (await deps.wasRouted(sessionKey));
+      // Routed when it holds a key, has had one, or its start here decided so (a start of Arc's account whose key waits
+      // for its first turn).
+      routes =
+        heldHarnessSessionKey(sessionKey) !== undefined ||
+        harnessSessionGoesThroughEndpoint(sessionKey) ||
+        (await deps.wasRouted(sessionKey));
       reason = { why: "this chat's session started on its own login", fix: "Start a new chat." };
     }
   } catch (error) {
@@ -216,9 +225,17 @@ async function decideHarnessSessionRoute(params: RouteHarnessSessionParams): Pro
     return await unrouted(reason);
   }
   const keyed = await deps.ensureKey({ sessionKey, harness, ...(models ? { models } : {}) });
-  // A start with no key keeps its own login for that start. A session already routed keeps its route when no key can be
-  // made this time: its processes get neither the endpoint nor its harness's own login, and its next turn asks again.
-  return keyed || !params.starting
-    ? { routed: true }
-    : { routed: false, why: "no endpoint key could be made for its session just now", fix: TRY_AGAIN };
+  if (keyed) {
+    return { routed: true };
+  }
+  const noKey = { why: "no endpoint key could be made for its session just now", fix: TRY_AGAIN };
+  if (params.starting) {
+    // A start of Arc's account that Arc can serve is routed, and its key is made at its first turn: a new chat's first
+    // message starts its session before the chat's row is written, and a key for a session with no row is refused
+    // (host.example.com, 21 Nov, `session-gone`). Any other start with no key keeps its own login for that start.
+    return params.account === "arc" ? { routed: true } : { routed: false, ...noKey };
+  }
+  // A session already routed keeps its route when no key can be made this time: its processes get neither the endpoint
+  // nor its harness's own login, and its next turn asks again. One of Arc's account is refused this turn, saying so.
+  return params.account === "arc" ? { routed: true, refused: noKey } : { routed: true };
 }
