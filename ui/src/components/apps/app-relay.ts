@@ -35,7 +35,8 @@ export function isRefusedAppMethod(method: string): boolean {
   return name === "connect" || name === "apps.session" || name.startsWith("apps.session.");
 }
 
-type Read = { ok: true; req: AppPortRequest } | { ok: false; id?: string | number; message: string };
+/** Told apart with `in`: the UI compiles without strictNullChecks, where a boolean discriminant does not narrow. */
+type Read = { req: AppPortRequest } | { refuse: { id?: string | number; message: string } };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -45,15 +46,17 @@ export function readPortRequest(data: unknown): Read | null {
   if (!isPlainObject(data) || data.t !== "req") return null;
   const { id, method, params } = data;
   const idOk = (typeof id === "string" && id.length > 0 && id.length <= MAX_ID_CHARS) || (typeof id === "number" && Number.isFinite(id));
-  if (!idOk) return { ok: false, message: "A request needs an id: a short string or a number." };
+  if (!idOk) return { refuse: { message: "A request needs an id: a short string or a number." } };
   const answerId = id as string | number;
   if (typeof method !== "string" || method.trim().length === 0 || method.length > MAX_METHOD_CHARS) {
-    return { ok: false, id: answerId, message: "A request needs a method name." };
+    return { refuse: { id: answerId, message: "A request needs a method name." } };
   }
   if (params !== undefined && !isPlainObject(params)) {
-    return { ok: false, id: answerId, message: "A request's params must be an object." };
+    return { refuse: { id: answerId, message: "A request's params must be an object." } };
   }
-  return { ok: true, req: { t: "req", id: answerId, method, ...(params ? { params } : {}) } };
+  const req: AppPortRequest = { t: "req", id: answerId, method };
+  if (params !== undefined) req.params = params as Record<string, unknown>;
+  return { req };
 }
 
 export type AppRelay = { send: (message: AppPortMessage) => void; close: () => void };
@@ -103,8 +106,8 @@ export function relayAppPort(port: PortLike, transport: AppTransport): AppRelay 
     if (closed) return;
     const read = readPortRequest(event.data);
     if (!read) return;
-    if (!read.ok) {
-      if (read.id !== undefined) refuse(read.id, APP_HOST_ERRORS.invalidRequest, read.message);
+    if ("refuse" in read) {
+      if (read.refuse.id !== undefined) refuse(read.refuse.id, APP_HOST_ERRORS.invalidRequest, read.refuse.message);
       return;
     }
     relay(read.req);
