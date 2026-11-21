@@ -1,0 +1,187 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GatewayRequestError } from "@/gateway/requestError";
+import type { ResponseFrame } from "@/gateway/types";
+import { createAppConnectionHost } from "./app-connection-host";
+import type { AppPortMessage, AppStatus } from "./app-frame-protocol";
+import type { PortLike } from "./app-relay";
+import type { AppSocket, AppSocketOptions } from "./app-socket";
+import { APPS_SESSION_RENEW, type AppSession } from "./app-session";
+
+const MINUTE = 60_000;
+const T0 = 1_800_000_000_000;
+const CREDENTIAL = "appcred_" + "c".repeat(32);
+const SESSION: AppSession = {
+  credential: CREDENTIAL,
+  instanceId: "d".repeat(32),
+  src: `/__files__/app_${"d".repeat(32)}/`,
+  expiresAt: T0 + 15 * MINUTE,
+};
+
+function fakeSocket() {
+  let options: AppSocketOptions | null = null;
+  const socket = {
+    status: "connecting" as AppStatus,
+    request: vi.fn(async (): Promise<ResponseFrame> => ({ type: "res", id: "x", ok: true, payload: { ok: true } })),
+    close: vi.fn(() => options?.onStatus("disconnected", { final: true, reason: "closed" })),
+  };
+  return {
+    socket,
+    open: (given: AppSocketOptions): AppSocket => {
+      options = given;
+      return socket;
+    },
+    options: () => options as AppSocketOptions,
+  };
+}
+
+function fakePort() {
+  const sent: AppPortMessage[] = [];
+  const port: PortLike & { sent: AppPortMessage[]; closed: boolean; deliver: (data: unknown) => void } = {
+    sent,
+    closed: false,
+    onmessage: null,
+    postMessage: (message) => sent.push(message),
+    close() {
+      port.closed = true;
+    },
+    deliver(data) {
+      port.onmessage?.({ data } as MessageEvent);
+    },
+  };
+  return port;
+}
+
+function setup(uiAnswer: () => Promise<ResponseFrame> = async () => ({ type: "res", id: "r", ok: true, payload: { expiresAt: Date.now() + 15 * MINUTE } })) {
+  const fake = fakeSocket();
+  const uiRequest = vi.fn(uiAnswer);
+  const onEnded = vi.fn();
+  const host = createAppConnectionHost({ session: SESSION, socketUrl: "wss://arc.example.com/ws", uiRequest, onEnded, openSocket: fake.open });
+  return { ...fake, uiRequest, onEnded, host };
+}
+
+/** Lets a renewal's answer arrive: it is a promise chain, not a timer. */
+async function settle() {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(T0);
+});
+afterEach(() => vi.useRealTimers());
+
+describe("the host that holds an open app's connection", () => {
+  it("opens the app's own connection with the app's credential on the page's gateway address", () => {
+    const h = setup();
+    expect(h.options()).toMatchObject({ url: "wss://arc.example.com/ws", credential: CREDENTIAL });
+  });
+
+  it("relays the frame's requests on the app's connection only: the page's own connection sees none of them", async () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    expect(port.sent).toEqual([{ t: "status", status: "connecting" }]);
+    port.deliver({ t: "req", id: "1", method: "arc.waiting", params: { sessionKey: "agent:main:main" } });
+    port.deliver({ t: "req", id: "2", method: "connect", params: {} });
+    port.deliver({ t: "req", id: "3", method: "apps.session.mint", params: { source: "arc", name: "arc-live" } });
+    port.deliver({ t: "req", id: "4", method: "apps.session.renew", params: { credential: CREDENTIAL } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.socket.request).toHaveBeenCalledTimes(1);
+    expect(h.socket.request).toHaveBeenCalledWith("arc.waiting", { sessionKey: "agent:main:main" });
+    expect(h.uiRequest).not.toHaveBeenCalled();
+    expect(port.sent.filter((m) => m.t === "res").map((m) => [m.t === "res" && m.id, m.t === "res" && m.ok])).toEqual([
+      ["2", false],
+      ["3", false],
+      ["4", false],
+      ["1", true],
+    ]);
+    expect(JSON.stringify(port.sent)).not.toContain(CREDENTIAL);
+  });
+
+  it("passes the connection's status and events to the frame", () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    h.options().onStatus("connected", { final: false });
+    h.options().onEvent("arc.changed", { what: "journal" }, 9);
+    expect(port.sent.slice(1)).toEqual([
+      { t: "status", status: "connected" },
+      { t: "evt", event: "arc.changed", payload: { what: "journal" }, seq: 9 },
+    ]);
+  });
+
+  it("takes one port per frame: a second is closed unanswered", () => {
+    const h = setup();
+    const first = fakePort();
+    const second = fakePort();
+    h.host.attachPort(first);
+    h.host.attachPort(second);
+    expect(second.closed).toBe(true);
+    expect(second.sent).toEqual([]);
+    expect(first.closed).toBe(false);
+  });
+
+  it("renews the credential at two-thirds of its lifetime on the page's own connection, and again after", async () => {
+    const h = setup();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE - 1);
+    expect(h.uiRequest).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.uiRequest).toHaveBeenCalledTimes(1);
+    expect(h.uiRequest).toHaveBeenCalledWith(APPS_SESSION_RENEW, { credential: CREDENTIAL });
+    await settle();
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(h.uiRequest).toHaveBeenCalledTimes(2);
+    expect(h.onEnded).not.toHaveBeenCalled();
+  });
+
+  it("ends the app and closes its connection and port when a renewal is refused", async () => {
+    const h = setup(async () => ({ type: "res", id: "r", ok: true, payload: { ok: false, code: "unknown", message: "That session has ended." } }));
+    const port = fakePort();
+    h.host.attachPort(port);
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    await settle();
+    expect(h.onEnded).toHaveBeenCalledWith("That session has ended.");
+    expect(h.socket.close).toHaveBeenCalled();
+    expect(port.closed).toBe(true);
+    expect(port.sent.at(-1)).toEqual({ t: "status", status: "disconnected" });
+  });
+
+  it("asks again when the page's own connection gave no answer, while the credential still has time", async () => {
+    let calls = 0;
+    const h = setup(async () => {
+      calls += 1;
+      if (calls === 1) throw new GatewayRequestError("Not connected", "not_connected");
+      return { type: "res", id: "r", ok: true, payload: { expiresAt: Date.now() + 15 * MINUTE } };
+    });
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    expect(h.uiRequest).toHaveBeenCalledTimes(1);
+    await settle();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(h.uiRequest).toHaveBeenCalledTimes(2);
+    expect(h.onEnded).not.toHaveBeenCalled();
+  });
+
+  it("ends the app when its connection ends for good", () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    h.options().onStatus("disconnected", { final: true, reason: "app credential revoked" });
+    expect(h.onEnded).toHaveBeenCalledWith("app credential revoked");
+    expect(port.closed).toBe(true);
+  });
+
+  it("closes with the frame: the connection, the port and the renewal all stop", async () => {
+    const h = setup();
+    const port = fakePort();
+    h.host.attachPort(port);
+    h.host.dispose();
+    expect(h.socket.close).toHaveBeenCalledTimes(1);
+    expect(port.closed).toBe(true);
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(h.uiRequest).not.toHaveBeenCalled();
+    expect(h.onEnded).not.toHaveBeenCalled();
+    const late = fakePort();
+    h.host.attachPort(late);
+    expect(late.closed).toBe(true);
+  });
+});
