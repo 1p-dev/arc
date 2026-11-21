@@ -63,6 +63,7 @@ On **yes**:
 
 - A Kimi session Arc starts on this machine calls its models through Arc's own endpoint when, as it starts, Arc holds an account for it in Kimi Code's list for the provider its model comes from, with a key of its own for that session, and keeps that for the session's life. Its model is the routing rule for scope `harness:kimi`, else the catalogue's Kimi Code coding model. Arc gives it a Kimi home of its own for the provider its model comes from (`KIMI_CODE_HOME`, inside the state folder, so its sessions persist) whose config lists only the models the endpoint serves from that provider, the session's model as the default, so its subagents run on it too. At an account's limit Arc moves the session to the next or waits for the reset, as the rule's `onLimit` says (Admin, Harnesses). With no such account, Kimi uses its own login in `~/.kimi-code`, as before; a config an older build of Arc wrote there, naming only Arc's old proxy, is removed first.
 - Kimi work goes to a harness agent on Kimi Code, started with `teammate` (`coding-router`, `acp-router`). Its adapter command is `kimi acp`, from Kimi Code's definition in Arc.
+- **It has the Player One MCP on this machine:** Arc gives each session an HTTP server at the gateway's own `/mcp`, with a key of that session's alone in its header, so it reports with `manager_respond`, keeps its journal with `journal`, searches with `context_search` and messages other agents with `teammate`, as its agent's tool policy allows (`acp-router`).
 
 ## On a paired computer
 
@@ -72,7 +73,7 @@ Kimi Code runs on one of the operator's own computers paired through Sidekick as
 - **Install it there, with the person's ok,** by Moonshot's installer, `curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash`, which puts `kimi` in `~/.kimi-code/bin`, or `npm i -g @moonshot-ai/kimi-code` where Node is. It must be on the PATH of the account Sidekick runs as (`machines-sidekick`). `kimi --version` checks it.
 - **The computer runs Linux or macOS** and its Sidekick connection is in Full access; Windows is refused for now.
 - **It runs there only with `computer` reach,** the operator's yes, since Kimi Code has no sandbox Arc can hold to a folder on that computer: with `folder` reach it is refused there.
-- **It has no Player One MCP there,** nor on this installation yet: it reports with its last message only.
+- **It has no Player One MCP there,** since no key that opens Arc's tools goes to a computer and it cannot take Arc's MCP inside its ACP connection: it reports in its reply, which reaches whoever started it when its turn ends.
 
 ## Do not
 
