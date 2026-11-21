@@ -248,6 +248,12 @@ export type RunEmbeddedPiAgentParams = {
    * A message with provenance carries its origin there (`sessions/message-origin.ts`).
    */
   messageOrigin?: MessageOrigin;
+  /**
+   * The scheduled job whose run this is, by id, set by the scheduler's run and
+   * never by a hook's: the turn carries it, and so does every message it sends
+   * (`sessions/turn-scheduled-jobs.ts`).
+   */
+  scheduledJob?: string;
   teamChat?: TeamChatRunContext;
   streamParams?: AgentStreamParams;
   ownerNumbers?: string[];

@@ -1206,6 +1206,8 @@ export interface SessionGroupMemberRow {
    * when the harness session ended and its runtime metadata was cleared. A
    * dead queue owner still carries this block -- prompts revive the session,
    * so presence (not state) is the liveness signal. */
+  /** One of a coding harness's own subagents, run by the harness chat `parentSessionKey` names: it takes no message. */
+  harnessSubagent?: { harness: string; parentSessionKey: string };
   acp?: {
     agent: string;
     mode: "persistent" | "oneshot";

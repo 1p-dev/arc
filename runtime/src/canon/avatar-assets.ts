@@ -1,10 +1,12 @@
 /**
  * Canon fact: WHERE the bundled avatar assets are.
  *
- * Two sets, one tree. `assets/avatars/` holds the per-agent avatars a core
+ * Three sets, one tree. `assets/avatars/` holds the per-agent avatars a core
  * agent is provisioned with (`coder.webp`, `engram.png`, the reveal sound);
  * `assets/avatars/pool/` holds the spare-avatar pool an operator picks from,
- * plus the `index.json` the `avatar_browse` tool reads. They are copied into
+ * plus the `index.json` the `avatar_browse` tool reads; `assets/avatars/harnesses/`
+ * holds the copies of the harnesses' marks a harness agent's first picture is
+ * made from (`agents/agent-harness/picture.ts`). They are copied into
  * `dist/` by both build lines, because the image ships `dist/` and nothing else.
  *
  * ONE fact, one resolver. Until 2026-08-29 the answer to "where are they" was

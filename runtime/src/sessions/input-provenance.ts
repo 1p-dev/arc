@@ -15,6 +15,7 @@ import {
   normalizeTeamChatRemoteAuthor,
   type TeamChatRemoteAuthor,
 } from "./remote-author.js";
+import { normalizeScheduledJobs, scheduledJobsStamp } from "./turn-scheduled-jobs.js";
 
 /**
  * Where a turn's input came from, as the one vocabulary every reader compares
@@ -95,6 +96,13 @@ export type InputProvenance = {
    * so a stored turn replays with it.
    */
   origin?: MessageOrigin;
+  /**
+   * The scheduled jobs the message was sent on behalf of, by id: the sending
+   * turn's (`sessions/turn-scheduled-jobs.ts`), copied as `origin` is. It only
+   * ever adds jobs whose maker a harness rule judges, so a caller stating one
+   * can only be refused more.
+   */
+  scheduledJobs?: string[];
 };
 
 /**
@@ -151,6 +159,7 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
         ? normalizeHttpApiApp(record.app)
         : undefined,
     ...(isMessageOrigin(record.origin) ? { origin: record.origin } : {}),
+    ...scheduledJobsStamp(normalizeScheduledJobs(record.scheduledJobs)),
   };
 }
 

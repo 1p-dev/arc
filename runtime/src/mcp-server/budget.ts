@@ -31,8 +31,8 @@ export const MCP_BUDGET = {
    * attention, and a memory search spends the Fold embedding quota. Keyed by
    * tool name, counted in the same window. A harness session Player One
    * started is counted by its session key (`manager_respond`, which starts a
-   * turn in its starter's chat, and `teammate_send`, which starts one in
-   * another session's).
+   * turn in its starter's chat, and `teammate`, or `teammate_send` in its
+   * place, which starts one in another session's).
    */
   toolCallsPerKey: {
     chat_start: 20,

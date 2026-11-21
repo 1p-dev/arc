@@ -116,6 +116,19 @@ export function teammateToolOfSession(params: {
   }
 }
 
+/**
+ * The tool a coding harness replies with: `teammate`, served on its session MCP whenever its agent's policy gives it,
+ * wherever its chat sits, and `teammate_send` only for a policy that holds it in teammate's place. Its session MCP
+ * serves the same one alone (`mcp-server/tools/session-agent-tools.ts`).
+ */
+export function harnessTeammateTool(agentId: string): TeamChatReplyTool {
+  try {
+    return holdsTeammateSendInstead(readAgentToolPolicySync(agentId)) ? TEAMMATE_SEND_TOOL_NAME : TEAMMATE_TOOL_NAME;
+  } catch {
+    return TEAMMATE_TOOL_NAME;
+  }
+}
+
 /** The tool the receiver of a team message replies with. */
 export function teamChatReplyTool(
   teamChat: Pick<TeamChatRecord, "toAgentId" | "toSessionKey"> | undefined,

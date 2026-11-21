@@ -6,6 +6,13 @@ import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import { clearConfigCache, clearConfigSnapshotCache } from "../../config/io.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import {
+  createProject,
+  DEFAULT_PROJECT_ID,
+  deleteProjectLink,
+  getProjectLink,
+  projectMembershipSet,
+} from "../../projects/store.js";
 import { HARNESS_WITHOUT_TOOLS } from "../agent-profiles/layers.js";
 import { readAgentProfileRow, recordChosenAgentProfile, recordGuessedAgentProfile } from "../agent-profiles/store.js";
 import { systemAgentRefusal } from "../policy/system-agents.js";
@@ -97,6 +104,20 @@ describe("the seeded harness agents", () => {
     expect(lines.filter((line) => line.startsWith("WARN"))).toEqual([]);
   });
 
+  // Frank, 21 Nov 2026: they join every project the way General does, once.
+  it("join every project there is when first seeded, and not again when they come back", async () => {
+    const testing = createProject({ name: "Testing" });
+    expect(projectMembershipSet(testing.id, "agent").has("codex")).toBe(false);
+    await settleSeededHarnessAgent(CODEX, playerOneWorkspaceDir("codex"), log);
+    expect(getProjectLink(testing.id, "agent", "codex")?.access).toBe("use");
+    expect(projectMembershipSet(DEFAULT_PROJECT_ID, "agent").has("codex")).toBe(true);
+
+    // The project removes it; the agent's registration goes missing for a boot and it comes back.
+    expect(deleteProjectLink(testing.id, "agent", "codex")).toBe(true);
+    await settleSeededHarnessAgent(CODEX, playerOneWorkspaceDir("codex"), log);
+    expect(projectMembershipSet(testing.id, "agent").has("codex")).toBe(false);
+  });
+
   it("coming back keep the operator's harness row, tool override and instructions", async () => {
     await recordChosenAgentProfile({ agentId: "codex", profile: "harness" });
     await setAgentHarness({ ...defaultAgentHarnessRow("codex", "codex"), account: "own", model: "gpt-5.5" });
@@ -111,15 +132,17 @@ describe("the seeded harness agents", () => {
     expect(fs.readFileSync(path.join(playerOneWorkspaceDir("codex"), "AGENTS.md"), "utf8")).toBe("# Quill\n");
   });
 
-  it("get a missing harness row back on a later boot", async () => {
+  it("get a missing harness row back on a later boot, and are kept as the seeded agent, picture and all", async () => {
     await recordChosenAgentProfile({ agentId: "claude", profile: "harness" });
-    await checkRegisteredSeed(CLAUDE, log);
+    expect(await checkRegisteredSeed(CLAUDE, log)).toBe(true);
     expect(getAgentHarness("claude")).toEqual(defaultAgentHarnessRow("claude", "claude"));
+    expect(await checkRegisteredSeed(CLAUDE, log)).toBe(true);
   });
 
-  it("leave an ordinary agent of the id as it is, and say so", async () => {
+  // The boot keeps a seeded agent's picture only when this is true (`registry/provision.ts`).
+  it("leave an ordinary agent of the id as it is, its picture included, and say so", async () => {
     await recordGuessedAgentProfile({ agentId: "claude", profile: "worker" });
-    await checkRegisteredSeed(CLAUDE, log);
+    expect(await checkRegisteredSeed(CLAUDE, log)).toBe(false);
     expect(getAgentHarness("claude")).toBeUndefined();
     expect(readAgentProfileRow("claude")).toMatchObject({ profile: "worker" });
     expect(lines).toEqual([expect.stringContaining("evt=seeded-harness-id-taken agent=claude")]);

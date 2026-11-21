@@ -33,6 +33,7 @@ import { LOCAL_MACHINE_NAME } from "../../machines/types.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { resolveAgentName } from "../agent-name.js";
 import { harnessSessionHasArcMcp } from "../harness-permissions/index.js";
 import {
   buildPersistentInstructionsSection,
@@ -69,6 +70,8 @@ export type HarnessHandOverDeps = {
    * have none on a paired computer, nor Pi on its own login, so they are not told of tools they lack.
    */
   hasArcMcp: (params: { sessionKey: string; harness: HarnessId; onComputer: boolean }) => boolean;
+  /** The agent's name, as every reader shows it (`agents/agent-name.ts`); the agent's own unless a test gives one. */
+  agentName?: (agentId: string) => string;
 };
 
 const DEFAULT_DEPS: HarnessHandOverDeps = {
@@ -85,6 +88,7 @@ const DEFAULT_DEPS: HarnessHandOverDeps = {
   hostRules: (prompt) => prependHostRules(prompt, getOperatorExtensions().packages),
   hasArcMcp: ({ sessionKey, harness, onComputer }) =>
     harnessSessionHasArcMcp({ sessionKey, definition: harnessDefinition(harness), onComputer }),
+  agentName: (agentId) => resolveAgentName({}, agentId),
 };
 
 /** Whether the target's session has Arc's MCP. */
@@ -167,6 +171,7 @@ async function buildHarnessAgentBrief(
   connected: boolean,
 ): Promise<string> {
   const harnessName = harnessDefinition(target.harness).displayName;
+  const name = (deps.agentName ?? DEFAULT_DEPS.agentName)?.(target.agentId) ?? target.agentId;
   const where =
     target.cwd === target.home
       ? "This session starts there."
@@ -188,8 +193,15 @@ async function buildHarnessAgentBrief(
   const notes = deps.machineNotes(target.row.machine ?? LOCAL_MACHINE_NAME)?.trim();
   return joinPromptFileBlocks([
     [
-      `# You are ${target.agentId}, an Arc agent running on ${harnessName}`,
+      `# You are ${name}, an Arc agent running on ${harnessName}`,
       "",
+      // Who it is in Arc, and how it reaches the rest of Arc (Frank, 21 Nov: "teammate needs to be something they use").
+      // Its harness's own messaging between its sessions stays its own (Frank, 21 Nov), so the line names both.
+      `This session is one of your chats in Arc, as agent \`${target.agentId}\`.${
+        connected
+          ? " You reach Arc's other agents and chats with `teammate` on the Player One MCP; your harness's own messaging, where it has one, reaches only its own sessions."
+          : ""
+      }`,
       ...home,
       "When you move into a repository, read its own instruction files (such as AGENTS.md or CLAUDE.md) and follow them; Arc never writes those files for you.",
       "What your starter or the person writes to you comes after these instructions, and where the two differ, theirs wins.",

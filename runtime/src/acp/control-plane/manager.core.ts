@@ -5,6 +5,7 @@ import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 import { withTimeout } from "../../infra/timeout.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessSessionStarter } from "../../mcp-server/harness-session/standing.js";
@@ -304,7 +305,11 @@ export class AcpSessionManager {
     return { turnCut };
   }
 
-  /** The session's runtime closes and its handle goes, for work that ended (`endSessionWork`). Never throws. */
+  /**
+   * The session's runtime closes and its handle goes, for work that ended (`endSessionWork`). Never throws. A close
+   * that fails leaves the harness's adapter running until the runtime stops with the gateway, which ends every adapter
+   * it holds, so it is a warning, said with its session (review N3).
+   */
   private async closeRuntimeForWorkEnd(actorKey: string, why: string): Promise<void> {
     const cached = this.runtimeCache.peek(actorKey);
     if (!cached) {
@@ -314,7 +319,9 @@ export class AcpSessionManager {
     try {
       await cached.runtime.close({ handle: cached.handle, reason: why });
     } catch (error) {
-      logVerbose(`acp-manager: close after the work ended failed for ${cached.handle.sessionKey}: ${String(error)}`);
+      log.warn(
+        `evt=acp-session-close-failed session=${cached.handle.sessionKey} why=${why} error=${JSON.stringify(formatErrorMessage(error))}`,
+      );
     }
   }
 

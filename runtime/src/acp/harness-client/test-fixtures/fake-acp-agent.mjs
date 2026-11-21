@@ -10,6 +10,8 @@ import { createInterface } from "node:readline";
 
 const logPath = process.argv[process.argv.indexOf("--log") + 1];
 const noClose = process.argv.includes("--no-close");
+// As an adapter without `session/resume`: a stored session opens again by `session/load`, which replays its history.
+const noResume = process.argv.includes("--no-resume");
 // As Claude Code and Codex do: a session is kept (and so can be resumed, by any process) only once it has had a prompt.
 const strictResume = process.argv.includes("--strict-resume");
 // As a schema check can: `session/new` refused with an error that quotes the servers it was sent.
@@ -127,6 +129,65 @@ async function prompt(id, params) {
     send({ id, result: { stopReason: "end_turn" } });
     return;
   }
+  if (text.includes("#subagent")) {
+    // As claude-agent-acp does in the ACP subagents RFD form: the child announced on the parent, its brief and its
+    // own text on the child's session, its end on the parent, then the parent's call naming the child's session.
+    const parent = params.sessionId;
+    update(parent, {
+      sessionUpdate: "subagent_update",
+      sessionId: "task-1",
+      title: "Review",
+      state: { state: "running" },
+    });
+    update("task-1", {
+      sessionUpdate: "session_message",
+      messageId: "toolu_1",
+      senderSessionId: parent,
+      recipientSessionId: "task-1",
+      content: [{ type: "text", text: "Read it." }],
+    });
+    update("task-1", { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Done reading." } });
+    update(parent, {
+      sessionUpdate: "subagent_update",
+      sessionId: "task-1",
+      state: { state: "idle", stopReason: "end_turn" },
+    });
+    update(parent, {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "toolu_1",
+      status: "completed",
+      title: "Review",
+      kind: "think",
+      _meta: { claudeCode: { toolName: "Agent" } },
+      content: [
+        { type: "content", content: { type: "text", text: "Report." } },
+        { type: "session", sessionId: "task-1" },
+      ],
+    });
+    update(parent, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "all done" } });
+    send({ id, result: { stopReason: "end_turn" } });
+    return;
+  }
+  if (text.includes("#own-turn")) {
+    // As Claude Code does when a peer session's message reaches an idle session: after the prompt has answered, a
+    // turn of its own, with no prompt open, ended by its result's usage, which carries the cost and the origin.
+    send({ id, result: { stopReason: "end_turn" } });
+    setTimeout(() => {
+      update(params.sessionId, { sessionUpdate: "session_info_update", title: "A title, no turn" });
+      update(params.sessionId, {
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "Hello back!" },
+      });
+      update(params.sessionId, {
+        sessionUpdate: "usage_update",
+        used: 10,
+        size: 200,
+        cost: { amount: 0.01, currency: "USD" },
+        _meta: { "_claude/origin": { kind: "peer", from: "claude-fd", name: "claude-fd", body: "Hi there" } },
+      });
+    }, 30);
+    return;
+  }
   if (text.includes("#spawn-child")) {
     const child = spawn("sleep", ["300"], { env: { ...process.env, ...session.env }, stdio: "ignore" });
     session.children.push(child);
@@ -177,7 +238,7 @@ function handle(message) {
             loadSession: true,
             promptCapabilities: { image: true },
             sessionCapabilities: {
-              resume: {},
+              ...(noResume ? {} : { resume: {} }),
               additionalDirectories: {},
               systemPrompt: {},
               ...(noClose ? {} : { close: {} }),
@@ -213,6 +274,17 @@ function handle(message) {
         return;
       }
       openSession(params.sessionId, params);
+      if (method === "session/load") {
+        // A load replays the session's history before it answers, as the adapters do.
+        update(params.sessionId, {
+          sessionUpdate: "user_message_chunk",
+          content: { type: "text", text: "earlier ask" },
+        });
+        update(params.sessionId, {
+          sessionUpdate: "agent_message_chunk",
+          content: { type: "text", text: "earlier answer" },
+        });
+      }
       send({ id, result: { configOptions: configOptions("default") } });
       return;
     case "session/set_mode":

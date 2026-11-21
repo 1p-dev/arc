@@ -154,7 +154,7 @@ async function initialize(token: string, headers: Record<string, string> = {}): 
 }
 
 describe("a harness session's credential on /mcp", () => {
-  it("sees manager_respond, journal, lock, teammate_send, context_search and mcp_servers and nothing else, and is told what they are for", async () => {
+  it("sees manager_respond, journal, lock, context_search and mcp_servers and nothing else, and is told what they are for", async () => {
     const client = await connect(sessionToken());
     const { tools } = await client.listTools();
 
@@ -162,19 +162,18 @@ describe("a harness session's credential on /mcp", () => {
       "manager_respond",
       "journal",
       "lock",
-      "teammate_send",
       "context_search",
       "mcp_servers",
     ]);
     // Its own MCP servers: what to do, a name, a server and a reason, and never an agent to act for.
-    expect(Object.keys(tools[5]?.inputSchema.properties ?? {}).toSorted()).toEqual([
+    expect(Object.keys(tools[4]?.inputSchema.properties ?? {}).toSorted()).toEqual([
       "action",
       "name",
       "reason",
       "server",
     ]);
     // The search's arguments are the agent tool's own, without the defaults actions, public chats or attach.
-    const searchProperties = (tools[4]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;
+    const searchProperties = (tools[3]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;
     expect(Object.keys(searchProperties)).toEqual(
       expect.arrayContaining(["brief", "query", "keywords", "sources", "raw", "source", "path", "lines"]),
     );
@@ -190,14 +189,8 @@ describe("a harness session's credential on /mcp", () => {
     const lockProperties = (tools[2]?.inputSchema.properties ?? {}) as Record<string, { enum?: unknown }>;
     expect(lockProperties.action?.enum).toEqual(["claim", "wait", "release", "status"]);
     expect(Object.keys(lockProperties)).not.toContain("on_expire");
-    // The message to another session names its target by key or by label, and takes no agent, no instance and no action.
-    expect(Object.keys(tools[3]?.inputSchema.properties ?? {}).toSorted()).toEqual([
-      "id",
-      "label",
-      "message",
-      "replyTo",
-      "sessionKey",
-    ]);
+    // It messages others with its agent's own `teammate`, served by policy beside these (`session-agent-tools.ts`).
+    expect(tools.map((tool) => tool.name)).not.toContain("teammate_send");
     expect(client.getInstructions()).toBe(harnessSessionInstructions());
     await client.close();
     expect(dispatch).not.toHaveBeenCalled();

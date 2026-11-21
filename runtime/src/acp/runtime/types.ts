@@ -146,6 +146,14 @@ export type AcpRuntimeEvent =
       title?: string;
       /** ACP's tool kind (`read`, `edit`, `execute`, `search`, `fetch`, `think`, `other` ...), when the harness names one. */
       kind?: string;
+      /** The call is one of the harness's own subagents (`acp.subagentTools`); `input` is then its brief. */
+      subagent?: boolean;
+      /** The ACP session of the subagent the call ran or speaks to, when the adapter names it. */
+      childSessionId?: string;
+      /** What the step was called with, as text, capped and with known secret shapes masked. */
+      input?: string;
+      /** What the step reported, as text, capped and masked the same way. */
+      output?: string;
     }
   | {
       type: "done";

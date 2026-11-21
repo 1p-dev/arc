@@ -11,8 +11,14 @@
  * operator changed are its own.
  *
  * A seeded agent first seeded gets the agents page's "Harnesses" tag
- * (`tag.ts`), once: one coming back with its harness row is not tagged again,
- * so a person who took the tag off keeps it off.
+ * (`tag.ts`) and joins every project (`projects.ts`), once: one coming back
+ * with its harness row is not tagged or joined again, so a person who took the
+ * tag off, or a project that removed it, keeps it that way.
+ *
+ * Its picture is its harness's logo (`picture.ts`), kept on every boot by
+ * `ensureCoreAgents` the way a core agent's follows its built-in asset: set
+ * when the card has none or an older copy of the logo, and never over one the
+ * operator chose.
  *
  * An agent of the id that is already registered and was never a harness agent
  * (somebody's own `claude`, made before this build) is left as it is, and said
@@ -27,6 +33,7 @@ import { readAgentProfileRow } from "../agent-profiles/store.js";
 import { settleNewAgentRecord } from "../agent-record/settle.js";
 import type { ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { defaultHarnessInstructions, seedHarnessHome } from "./home.js";
+import { joinEveryProject } from "./projects.js";
 import type { SeededHarnessAgent } from "./seeded.js";
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "./store.js";
 import { giveHarnessAgentTag, HARNESS_AGENT_TAG } from "./tag.js";
@@ -97,27 +104,38 @@ export async function settleSeededHarnessAgent(
     } catch (error) {
       log.warn(`agent-harness: ${seed.agentId} was not tagged ${HARNESS_AGENT_TAG}: ${formatErrorMessage(error)}`);
     }
+    try {
+      const joined = joinEveryProject(seed.agentId);
+      if (joined > 0) {
+        log.info(`agent-harness: ${seed.agentId} joined ${joined} project(s), as General is in every project`);
+      }
+    } catch (error) {
+      log.warn(`agent-harness: ${seed.agentId} did not join every project: ${formatErrorMessage(error)}`);
+    }
   }
 }
 
 /**
  * Every boot, for a seed that was already registered: a seeded agent whose
  * harness row went missing gets its default one back, and an agent of the id
- * that is no harness agent is named in the log.
+ * that is no harness agent is named in the log. True when the agent is the
+ * seeded harness agent, so the boot keeps its picture (`picture.ts`); false
+ * for an ordinary agent of the id, whose picture is its own, or when its row
+ * could not be read.
  */
-export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLogger): Promise<void> {
+export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLogger): Promise<boolean> {
   const ownRow = readOwnProfileRow(seed.agentId, log);
   if (ownRow === null) {
-    return;
+    return false;
   }
   if (!(ownRow?.provenance === "chosen" && ownRow.profile === "harness")) {
     log.info(
       `agent-harness: evt=seeded-harness-id-taken agent=${seed.agentId}: registered as an ordinary agent, so it is not made a harness agent`,
     );
-    return;
+    return false;
   }
   if (readOwnHarness(seed.agentId, log)) {
-    return;
+    return true;
   }
   try {
     await setAgentHarness(defaultAgentHarnessRow(seed.agentId, seed.harness));
@@ -125,6 +143,7 @@ export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLog
   } catch (error) {
     log.warn(`agent-harness: ${seed.agentId}'s harness row could not be restored: ${formatErrorMessage(error)}`);
   }
+  return true;
 }
 
 /** Its profile row, undefined when it has none, or null when the read failed (logged). */

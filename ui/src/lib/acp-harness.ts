@@ -136,3 +136,27 @@ export function isAcpSessionEnded(params: {
   if (member.acp.mode === "oneshot" && member.acp.state !== "running") return true;
   return false;
 }
+
+/**
+ * The harness subagent a chat is, read from its own row in the session group (runtime state the gateway sets on the
+ * session it made for the subagent, `harnessSubagent`), or null for any other chat. Only its parent runs it, so it
+ * takes no message.
+ */
+export function harnessSubagentOfChat(params: {
+  sessionKey: string | null | undefined;
+  group: { activeKey?: string; members: SessionGroupMemberRow[] } | null | undefined;
+}): { harness: string; parentSessionKey: string } | null {
+  const group = params.group;
+  if (!group || !params.sessionKey) return null;
+  const activeKey = group.activeKey ?? params.sessionKey;
+  return group.members.find((row) => row.key === activeKey)?.harnessSubagent ?? null;
+}
+
+/** The notice where a harness subagent's composer would be, before its link to the main chat. */
+export function harnessSubagentNoticeText(harness: string): { lead: string; link: string; tail: string } {
+  return {
+    lead: `${acpHarnessDisplayName(harness)} doesn't let you chat with its subagents directly. To change what this one is doing, message `,
+    link: "the main chat",
+    tail: ".",
+  };
+}

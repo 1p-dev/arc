@@ -659,7 +659,7 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
     // missing, `cron.add` accepted `createdBy`, `normalizeCronJobCreate`
     // trimmed it, and the store then wrote `"createdBy": null` (0.3.205 N2).
     ...(input.createdBy ? { createdBy: input.createdBy } : {}),
-    // The session that made it: the runtime's stamp, which `cron.add` takes only from its own backend (`cron/maker-stamp.ts`).
+    // The session that made it: the runtime's stamp, which `cron.add` takes only from its own backend (`agents/harness-permissions/job-maker.ts`).
     ...(typeof input.makerSessionKey === "string" && input.makerSessionKey.trim()
       ? { makerSessionKey: input.makerSessionKey.trim() }
       : {}),
@@ -723,7 +723,7 @@ export function applyJobPatch(
       delete job.writtenBy;
     }
   }
-  // The gateway states it on an edit that reshapes the job (`cron/maker-stamp.ts`): set, or present and empty to clear.
+  // The gateway states it on an edit that reshapes the job (`agents/harness-permissions/job-maker.ts`): set, or present and empty to clear.
   if ("makerSessionKey" in patch) {
     const maker = typeof patch.makerSessionKey === "string" ? patch.makerSessionKey.trim() : "";
     if (maker) {

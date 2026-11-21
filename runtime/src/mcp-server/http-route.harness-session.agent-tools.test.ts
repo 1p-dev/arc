@@ -195,7 +195,7 @@ describe("a harness session's credential with its agent's own tools", () => {
     const names = (await client.listTools()).tools.map((tool) => tool.name);
     await client.close();
 
-    expect(names.slice(0, 5)).toEqual(["manager_respond", "journal", "lock", "teammate_send", "context_search"]);
+    expect(names.slice(0, 4)).toEqual(["manager_respond", "journal", "lock", "context_search"]);
     expect(names).toEqual(expect.arrayContaining(["agents_list", "save_memory"]));
     for (const denied of [
       "sessions_spawn",

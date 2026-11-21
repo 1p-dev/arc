@@ -14,10 +14,16 @@ import { playerOneWorkspaceDir } from "../../runtime/src/canon/paths.js";
 import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
 import { findA2aSharedAvatar } from "../../runtime/src/a2a/profile/avatar-store.js";
 import { resolveAvatarAssetsDir } from "../../runtime/src/canon/avatar-assets.js";
-import { readAgentCardName } from "../../runtime/src/flowdown/runtime/agent-card-names.js";
+import {
+  agentCardPictureDigestOf,
+  agentPictureDigest,
+  readAgentCardName,
+} from "../../runtime/src/flowdown/runtime/agent-card-names.js";
+import { harnessLogoAsset } from "../../runtime/src/agents/agent-harness/picture.js";
+import { SEEDED_HARNESS_AGENTS } from "../../runtime/src/agents/agent-harness/seeded.js";
 import { setContactAvatarByOperator } from "../../runtime/src/flowdown/runtime/contact-avatar.js";
 import { contactAvatarKey } from "../../runtime/src/flowdown/runtime/contact-avatar-key.js";
-import { getContact } from "../../runtime/src/flowdown/runtime/contacts.js";
+import { clearAgentCardAvatarRef, getContact, updateContact } from "../../runtime/src/flowdown/runtime/contacts.js";
 import {
   closeOrchestrationDb,
   setOrchestrationDbPathForTests,
@@ -425,6 +431,41 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     expect(again.lines.some((l) => l.includes("'coordinator' picture set"))).toBe(false);
     expect(cardPicture("coordinator")?.modifiedMs).toBe(operators?.modifiedMs);
     expect(getContact(contactId)?.avatarSource).toBe("operator");
+  });
+
+  // Frank, 21 Nov 2026: a harness agent's picture is "a regular avatar", made from its harness's logo.
+  it("gives the seeded harness agents their harness's logo, keeps it the way a core agent's is, and never over the operator's", async () => {
+    await ensureCoreAgents(makeLogger());
+    for (const seed of SEEDED_HARNESS_AGENTS) {
+      const logo = fs.readFileSync(path.join(resolveAvatarAssetsDir(), harnessLogoAsset(seed.harness) ?? ""));
+      const held = getContact(readAgentCardName(seed.agentId)?.contactId ?? "");
+      expect(cardPicture(seed.agentId), `${seed.agentId} has no card picture`).toBeTruthy();
+      expect(held?.avatarSource).toBe("platform");
+      expect(agentCardPictureDigestOf(held?.metadata)).toBe(agentPictureDigest(logo));
+    }
+
+    // A seeded agent from before this build, with no picture, gets one on the next boot.
+    const codexCard = readAgentCardName("codex")?.contactId ?? "";
+    expect(clearAgentCardAvatarRef(codexCard, "platform")).toBe(true);
+    updateContact(codexCard, { metadata: {} });
+    const claude = cardPicture("claude");
+    const again = makeLogger();
+    await ensureCoreAgents(again);
+    expect(cardPicture("codex"), "codex was not given its picture back").toBeTruthy();
+    expect(again.lines.some((l) => l.includes("'codex' picture set from its built-in asset"))).toBe(true);
+    expect(cardPicture("claude")?.modifiedMs).toBe(claude?.modifiedMs);
+
+    // The operator chooses another for Claude Code; the boot keeps it.
+    const claudeCard = readAgentCardName("claude")?.contactId ?? "";
+    const chosen = await setContactAvatarByOperator({
+      contactId: claudeCard,
+      image: `data:image/png;base64,${ONE_PIXEL_PNG_BASE64}`,
+    });
+    expect(chosen.ok).toBe(true);
+    const operators = cardPicture("claude");
+    await ensureCoreAgents(makeLogger());
+    expect(cardPicture("claude")?.modifiedMs).toBe(operators?.modifiedMs);
+    expect(getContact(claudeCard)?.avatarSource).toBe("operator");
   });
 
   it("converges on an override the version migration KEPT that names a tool the template already grants", async () => {

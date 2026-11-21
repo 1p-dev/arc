@@ -795,6 +795,9 @@ export async function runCronIsolatedAgentTurn(params: {
             // own (outside) when that is unknown.
             messageOrigin:
               params.messageOrigin ?? params.job.payload.origin ?? scheduledRunOrigin(params.job, params.cfg) ?? "cron",
+            // A scheduled job's run carries its job, whatever session it runs in (a job bound to a chat runs under that
+            // chat's key), so what it sends a coding harness is judged by the job's maker (the review of lane G, N1).
+            ...(params.messageOrigin === "hook" ? {} : { scheduledJob: params.job.id }),
             // Cron runs execute inside the runtime process and need the same
             // explicit subagent late-binding as other runtime-owned runners.
             allowGatewaySubagentBinding: true,

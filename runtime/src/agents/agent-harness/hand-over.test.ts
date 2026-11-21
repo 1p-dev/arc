@@ -26,6 +26,7 @@ const deps: HarnessHandOverDeps = {
     starterSessionKey ? `Your manager is ${starterSessionKey}.${connected ? "" : " No MCP."}` : undefined,
   hostRules: (prompt) => `HOST RULES\n\n${prompt}`,
   hasArcMcp: () => true,
+  agentName: (agentId) => (agentId === "robin" ? "Robin" : agentId),
 };
 
 function home(): string {
@@ -67,7 +68,7 @@ describe("a harness agent's hand-over", () => {
     expect(handOver.extraDirs).toEqual([]);
     const prompt = handOver.systemPrompt;
     expect(prompt.startsWith("HOST RULES")).toBe(true);
-    expect(prompt).toContain("You are robin, an Arc agent running on Claude Code");
+    expect(prompt).toContain("You are Robin, an Arc agent running on Claude Code");
     expect(prompt).toContain(`Your home is \`${home()}\``);
     expect(prompt).toContain("Answer in haiku.");
     expect(prompt).toContain("Reviews the parser.");
@@ -76,6 +77,15 @@ describe("a harness agent's hand-over", () => {
     expect(prompt).toContain("`context_search` on the Player One MCP");
     expect(prompt).toContain("where the two differ, theirs wins");
     expect(prompt).toContain("read its own instruction files");
+  });
+
+  // Frank, 21 Nov: two Claude Code chats of one agent, asked to greet each other, used Claude Code's own messaging
+  // and named each other by its session names. Arc's own messaging is `teammate`; the harness's stays its own.
+  it("tells the session whose chat it is and how it reaches Arc's agents and chats, leaving its harness's own messaging to it", async () => {
+    const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
+    expect(prompt).toContain("This session is one of your chats in Arc, as agent `robin`.");
+    expect(prompt).toContain("You reach Arc's other agents and chats with `teammate` on the Player One MCP");
+    expect(prompt).toContain("your harness's own messaging, where it has one, reaches only its own sessions");
   });
 
   it("is read fresh: an edit to AGENTS.md reaches the next session, and a removed ROLE.md leaves it", async () => {
@@ -144,6 +154,8 @@ describe("a harness agent's hand-over", () => {
       without,
     );
     expect(handOver.systemPrompt).not.toContain("context_search");
+    expect(handOver.systemPrompt).not.toContain("`teammate`");
+    expect(handOver.systemPrompt).toContain("This session is one of your chats in Arc, as agent `robin`.");
     expect(handOver.systemPrompt).toContain("Your manager is agent:main:main. No MCP.");
     expect(asked).toEqual([{ harness: "kimi", onComputer: false }]);
   });

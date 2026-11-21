@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
 import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneConfig } from "../config/config.js";
 import {
   createManualFoldSource,
@@ -667,6 +668,29 @@ describe("1p.db Projects store", () => {
 
     expect(deleteProjectLink(project.id, "agent", "general")).toBe(true);
     expect(projectMembershipSet(project.id, "agent").has("general")).toBe(false);
+  });
+
+  // Frank, 21 Nov 2026: the seeded harness agents join every project the way General does.
+  it("seeds the seeded harness agents into new projects as ordinary removable members with use access", async () => {
+    // Somebody's own ordinary `codex`, made before harness agents, has no harness row: it is not added.
+    expect(projectMembershipSet(createProject({ name: "Before" }).id, "agent").has("codex")).toBe(false);
+    await setAgentHarness(defaultAgentHarnessRow("claude", "claude"));
+    await setAgentHarness(defaultAgentHarnessRow("codex", "codex"));
+    // A harness agent somebody made is not.
+    await setAgentHarness(defaultAgentHarnessRow("robin", "claude"));
+    const project = createProject({ name: "Harnesses start here" });
+    expect(projectMembershipSet(project.id, "agent").has("robin")).toBe(false);
+
+    for (const agentId of ["claude", "codex"]) {
+      expect(projectMembershipSet(project.id, "agent").has(agentId), agentId).toBe(true);
+      expect(getProjectLink(project.id, "agent", agentId)?.access, agentId).toBe("use");
+      expect(listLinksForProject(project.id, "agent")).toContainEqual(
+        expect.objectContaining({ entityId: agentId, mutable: true }),
+      );
+    }
+    expect(deleteProjectLink(project.id, "agent", "claude")).toBe(true);
+    expect(projectMembershipSet(project.id, "agent").has("claude")).toBe(false);
+    expect(projectMembershipSet(project.id, "agent").has("codex")).toBe(true);
   });
 
   it("keeps other memberships and defaults true orphans when deleting a project", () => {

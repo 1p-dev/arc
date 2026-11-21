@@ -79,11 +79,14 @@ export function resolveAcpSpawnStreamLogPath(params: {
 }
 
 /**
- * Watches a harness run for the session that started or messaged it, and
- * tells that session how it ended: its final message when it completes, the
- * failure when it fails, and a timeout when it never ends. An external harness
- * cannot call Player One's tools, so this is how its answer reaches its
- * starter. Nothing reaches the parent before the run ends: the progress
+ * Watches a harness run for the session that started it, and
+ * tells that session how it ended: the failure when it fails, a timeout when it
+ * never ends, and, for a harness without Arc's MCP, its final message when it
+ * completes. A harness with the MCP answers with `teammate` or
+ * `manager_respond`, as any agent does, so nothing is sent for it when it
+ * completes (Frank, 21 Nov: "there should be no auto reply ofc, agents decide
+ * who they reply to"); what the runtime itself has to say, a failure or a
+ * timeout, still reaches the starter as its entry. Nothing reaches the parent before the run ends: the progress
  * snippets, stall notices and start notice that `sessions_spawn`'s
  * `streamTo: "parent"` turned on went with that route (lane G of the harness
  * agents round, 21 November 2026).
@@ -96,16 +99,13 @@ export function startAcpSpawnParentStreamRelay(params: {
   /** Where the relay's diagnostics log goes, beside the child's transcript (`resolveAcpSpawnStreamLogPath`). */
   logPath?: string;
   maxRelayLifetimeMs?: number;
-  /** Set when the run answers a teammate's team-chat message to a harness
-   * session (acp-teammate-reply.ts) rather than a spawn's task: the harness's
-   * answer is then handed to this, which sends it as a team-chat message, and
-   * the relay writes no completion entry of its own for it. It resolves to
-   * the entry to write when the answer was not delivered, else nothing. A
-   * failure, and a turn that wrote no answer, still reach the parent as
-   * entries. */
-  deliverReply?: (text: string) => Promise<string | undefined>;
   /** The run is the turn a boot resumed after a gateway restart cut it short: its end and its failure say so. */
   afterGatewayRestart?: boolean;
+  /**
+   * Whether the harness answers for itself, asked when its run ends: true when its session holds Arc's MCP
+   * (`harnessSessionHasArcMcp`). Then a completed run sends nothing; otherwise its final message is brought.
+   */
+  reportsItself?: () => boolean;
   /** Called once when the relay ends, whether the run finished, failed or was cancelled. */
   onDispose?: () => void;
   deps?: {
@@ -308,6 +308,11 @@ export function startAcpSpawnParentStreamRelay(params: {
       return;
     }
     if (phase === "end") {
+      if (params.reportsItself?.() === true) {
+        logEvent("end_left_to_harness");
+        dispose();
+        return;
+      }
       const startedAt = toFiniteNumber((event.data as { startedAt?: unknown } | undefined)?.startedAt);
       const endedAt = toFiniteNumber((event.data as { endedAt?: unknown } | undefined)?.endedAt);
       const durationMs = startedAt != null && endedAt != null && endedAt >= startedAt ? endedAt - startedAt : undefined;
@@ -316,30 +321,12 @@ export function startAcpSpawnParentStreamRelay(params: {
         durationMs != null
           ? `${relayLabel} run${resumedNote} completed in ${Math.max(1, Math.round(durationMs / 1000))}s.`
           : `${relayLabel} run${resumedNote} completed.`;
-      // Deliver the harness's answer itself, newlines intact — the parent has
-      // no other way to receive it (an external harness cannot call our tools).
+      // A harness without Arc's MCP cannot send its answer: it is brought, newlines intact.
       const answer = finalText.trim();
       const truncatedNote = finalTextTruncated ? "\n\n…(final message truncated)" : "";
-      if (params.deliverReply && answer) {
-        logEvent("team_chat_reply", { chars: answer.length });
-        void params
-          .deliverReply(`${answer}${truncatedNote}`)
-          .then((notice) => {
-            if (notice) {
-              emit(notice, `${contextPrefix}:done`, "complete");
-            }
-          })
-          .catch((error) => {
-            logEvent("team_chat_reply_error", { error: error instanceof Error ? error.message : String(error) });
-          });
-        dispose();
-        return;
-      }
-      const completionText = params.deliverReply
-        ? `${relayLabel} finished your team chat message without a written reply.`
-        : answer
-          ? `${headline}\n\nFinal message from ${relayLabel}:\n\n${answer}${truncatedNote}`
-          : headline;
+      const completionText = answer
+        ? `${headline}\n\nFinal message from ${relayLabel}:\n\n${answer}${truncatedNote}`
+        : headline;
       emit(completionText, `${contextPrefix}:done`, "complete");
       dispose();
       return;

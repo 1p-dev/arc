@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { SHARE_DOCUMENT_MAX_BYTES, SHARE_NOTE_MAX_BYTES } from "../types.js";
 import { parseShareSendAnnouncement } from "./announcement-wire.js";
 
@@ -122,7 +123,9 @@ describe("send announcement wire", () => {
   });
 
   it("a hop past the team-chat ceiling is hop_limit", () => {
-    expect(parseShareSendAnnouncement(sampleAnnouncement({ chain: { id: "c", hop: 101 } }))).toEqual({
+    expect(
+      parseShareSendAnnouncement(sampleAnnouncement({ chain: { id: "c", hop: TEAM_CHAT_MAX_CAUSAL_HOPS + 1 } })),
+    ).toEqual({
       ok: false,
       reason: "hop_limit",
     });

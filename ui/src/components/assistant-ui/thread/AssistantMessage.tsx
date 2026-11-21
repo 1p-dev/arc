@@ -268,6 +268,17 @@ function useMessageSegments(message: MessageState) {
         const teamId = readShownTeamId(part.result);
         if (teamId) push({ kind: "team-view", key: `team-view:${key}`, teamId });
       }
+      // A coding harness's own subagent is a helper session of this chat (`harness_subagent`, its Arc session in
+      // `sessionKey`): drawn as Arc's own spawned helpers are.
+      if (part.toolName === "harness_subagent" && typeof args.sessionKey === "string") {
+        push({
+          kind: "subagent",
+          key: `subagent:${key}`,
+          sessionKey: args.sessionKey,
+          agentId: args.sessionKey.split(":")[1],
+          isRunning: toolRunning,
+        });
+      }
       if (part.toolName === "oc_sessions_spawn") {
         const spawned = readSpawnedSubagent(args, part.result);
         if (spawned) {
