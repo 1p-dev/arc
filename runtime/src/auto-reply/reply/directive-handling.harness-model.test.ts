@@ -43,13 +43,15 @@ function harnessChat(): SessionEntry {
 
 function run(rawModelDirective: string | undefined, entry: SessionEntry | undefined = harnessChat()) {
   const stored = { current: entry ? structuredClone(entry) : undefined };
-  const mutateEntry = vi.fn(async (params: { mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined }) => {
-    const next = params.mutate(stored.current);
-    if (next) {
-      stored.current = next;
-    }
-    return next ?? stored.current ?? null;
-  });
+  const mutateEntry = vi.fn(
+    async (params: { mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined }) => {
+      const next = params.mutate(stored.current);
+      if (next) {
+        stored.current = next;
+      }
+      return next ?? stored.current ?? null;
+    },
+  );
   const sessionStore: Record<string, SessionEntry> = {};
   const reply = maybeHandleHarnessModelDirective(
     {
@@ -68,7 +70,9 @@ function run(rawModelDirective: string | undefined, entry: SessionEntry | undefi
 describe("/model typed in a chat on a coding harness", () => {
   it("sets the session's model and the chat's pin, under the store's lock, for a model of its list", async () => {
     const { reply, stored, entry } = run(SMALL.ref);
-    expect((await reply)?.text).toBe(`Model set to ${SMALL.ref} for this chat on Claude Code: it takes it from its next turn.`);
+    expect((await reply)?.text).toBe(
+      `Model set to ${SMALL.ref} for this chat on Claude Code: it takes it from its next turn.`,
+    );
     expect(stored.current?.acp?.runtimeOptions?.model).toBe(SMALL.ref);
     expect(stored.current).toMatchObject({ providerOverride: SMALL.provider, modelOverride: SMALL.id });
     // The message's own copy of the row follows, so nothing later in its handling writes the old one back.

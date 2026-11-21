@@ -85,7 +85,14 @@ describe("the reply rows of a turn a harness started on its own", () => {
         const entry = {
           sessionId: "own-model-session",
           updatedAt: 1,
-          acp: { backend: "arc", agent: "claude", runtimeSessionName: sessionKey, mode: "persistent", state: "idle", lastActivityAt: 1 },
+          acp: {
+            backend: "arc",
+            agent: "claude",
+            runtimeSessionName: sessionKey,
+            mode: "persistent",
+            state: "idle",
+            lastActivityAt: 1,
+          },
         };
         const model = fixtureModel("api-flagship");
         const turnModel = vi.fn(async () => ({ provider: model.provider, model: model.id }));

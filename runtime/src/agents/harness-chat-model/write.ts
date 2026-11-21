@@ -52,4 +52,3 @@ export function writeHarnessChatModel(params: {
   setSessionModel(next, ref);
   return { kind: "applied", ref };
 }
-
