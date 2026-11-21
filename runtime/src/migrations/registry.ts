@@ -31,6 +31,7 @@ import { migration as pairedDeviceNamesInUse } from "./2026-11-18-paired-device-
 import { migration as memorySpaceIndexMade } from "./2026-11-20-memory-space-index-made.js";
 import { migration as harnessAgentPictures } from "./2026-11-21-harness-agent-pictures.js";
 import { migration as harnessAgentTag } from "./2026-11-21-harness-agent-tag.js";
+import { migration as harnessHomeWorkspaceFiles } from "./2026-11-21-harness-home-workspace-files.js";
 import { migration as seededHarnessAgentsInProjects } from "./2026-11-21-seeded-harness-agents-in-projects.js";
 import type { PlayerOneMigration } from "./types.js";
 
@@ -79,4 +80,5 @@ export const PLAYER_ONE_MIGRATIONS: readonly PlayerOneMigration[] = [
   harnessAgentTag,
   harnessAgentPictures,
   seededHarnessAgentsInProjects,
+  harnessHomeWorkspaceFiles,
 ];

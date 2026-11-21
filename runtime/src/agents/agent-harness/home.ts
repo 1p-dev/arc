@@ -13,10 +13,11 @@
  * would go is never followed.
  */
 
+import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isSamePath, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
-import { pinContainedDirectorySync } from "../../workspaces/pinned-fs.js";
+import { openContainedFileSync, pinContainedDirectorySync, type PinnedDirectory } from "../../workspaces/pinned-fs.js";
 
 export const HARNESS_HOME_INSTRUCTIONS_FILE = "AGENTS.md";
 export const HARNESS_HOME_ROLE_FILE = "ROLE.md";
@@ -49,10 +50,7 @@ export async function seedHarnessHome(params: {
   const root = resolvePlayerOneWorkspacesDir();
   await fs.mkdir(root, { recursive: true });
   const rootReal = await fs.realpath(root);
-  const home = path.resolve(params.home);
-  if (!isSamePath(path.dirname(home), root, { realpath: false }) || !path.basename(home)) {
-    throw new Error(`a harness agent's home is a folder of its own in the workspaces folder, not ${home}`);
-  }
+  const home = assertHarnessHomePath(params.home, root);
   await fs.mkdir(home, { recursive: true });
   const pinned = pinContainedDirectorySync(rootReal, home);
   try {
@@ -75,4 +73,67 @@ export async function seedHarnessHome(params: {
   } finally {
     pinned.close();
   }
+}
+
+/** A home is a folder of its own directly in the workspaces folder; anything else is refused. */
+function assertHarnessHomePath(home: string, root: string): string {
+  const resolved = path.resolve(home);
+  if (!isSamePath(path.dirname(resolved), root, { realpath: false }) || !path.basename(resolved)) {
+    throw new Error(`a harness agent's home is a folder of its own in the workspaces folder, not ${resolved}`);
+  }
+  return resolved;
+}
+
+/**
+ * Hold a harness agent's existing home open, proved to be inside the
+ * workspaces folder, for a one-time step that changes a file in it; undefined
+ * when there is no such folder. The caller closes it.
+ */
+export function pinHarnessHomeSync(home: string): PinnedDirectory | undefined {
+  const root = resolvePlayerOneWorkspacesDir();
+  const resolved = assertHarnessHomePath(home, root);
+  let rootReal: string;
+  try {
+    rootReal = fsSync.realpathSync(root);
+    if (!fsSync.statSync(resolved).isDirectory()) {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return pinContainedDirectorySync(rootReal, resolved);
+}
+
+/**
+ * A file's bytes in a held home, or undefined when it is missing or is not a
+ * regular file of its own: a link, a folder, or a file another name shares (a
+ * hard link) is never read, so a step deciding by content decides on nothing
+ * outside the home.
+ */
+export function readHarnessHomeFileSync(pinned: PinnedDirectory, name: string): Buffer | undefined {
+  let held: ReturnType<typeof openContainedFileSync>;
+  try {
+    held = openContainedFileSync(pinned.real, pinned.entry(name), { noFollow: true, rejectHardlinks: true });
+  } catch {
+    return undefined;
+  }
+  try {
+    return fsSync.readFileSync(held.fd);
+  } finally {
+    fsSync.closeSync(held.fd);
+  }
+}
+
+/**
+ * Remove a file from a held home when it still holds exactly `content`, as Arc
+ * wrote it; true when it was removed. A file anybody changed is kept. Removing
+ * a name never follows it, so a link swapped in after the read is what goes.
+ */
+export function removeHarnessHomeFileIfUnchangedSync(pinned: PinnedDirectory, name: string, content: string): boolean {
+  const held = readHarnessHomeFileSync(pinned, name);
+  if (!held?.equals(Buffer.from(content, "utf8"))) {
+    return false;
+  }
+  fsSync.unlinkSync(pinned.entry(name));
+  return true;
 }
