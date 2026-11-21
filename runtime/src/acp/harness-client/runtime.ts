@@ -30,12 +30,13 @@ import type {
   AcpRuntimeTurnInput,
 } from "../runtime/types.js";
 import { classifyAgentCommand, describeAdapterFetchFailure } from "./adapter-source.js";
-import { arcMcpServersFor } from "./arc-mcp.js";
+import { arcMcpFor, harnessSessionHasArcMcp } from "./arc-mcp.js";
 import type { HarnessComputerDeps } from "./computer-session.js";
 import { deliverHarnessSession } from "./delivery.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { prepareHarnessOwnLogin } from "./launch.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
+import { HarnessMcpCredentialFiles } from "./mcp-credential-file.js";
 import { HarnessMcpCredentialSockets } from "./mcp-credential-socket.js";
 import { HarnessConnectionPool } from "./pool.js";
 import { findConfigOption, sessionModels } from "./session-state.js";
@@ -59,6 +60,8 @@ export type ArcHarnessRuntimeDeps = {
   transport?: AcpTransport;
   prepareOwnLogin?: LiveSessionDeps["prepareOwnLogin"];
   sockets?: HarnessMcpCredentialSockets;
+  /** Where a `settings-home` harness reads its session's MCP header (`mcp-credential-file.ts`). */
+  credentialFiles?: HarnessMcpCredentialFiles;
   bridgePath?: string;
   sharedProcessCwd?: () => string;
   cancelGraceMs?: number;
@@ -82,6 +85,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
   private readonly sessions = new Map<string, HarnessLiveSession>();
   private readonly pool: HarnessConnectionPool;
   private readonly sockets: HarnessMcpCredentialSockets;
+  private readonly credentialFiles: HarnessMcpCredentialFiles;
   private readonly sessionDeps: LiveSessionDeps;
   private readonly definitionOf: (agent: string | undefined) => HarnessDefinition | undefined;
 
@@ -92,15 +96,22 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.idleMs !== undefined ? { idleMs: deps.idleMs } : {}),
     });
     this.sockets = deps.sockets ?? new HarnessMcpCredentialSockets();
+    this.credentialFiles = deps.credentialFiles ?? new HarnessMcpCredentialFiles();
     this.sessionDeps = {
       connect: (params) => this.pool.connect(params),
       release: (connection, poolKey) => this.pool.release(connection, poolKey),
-      arcMcpServers: (plan) =>
-        arcMcpServersFor({
+      arcMcp: ({ plan, onArcSettingsHome, overAcp }) =>
+        arcMcpFor({
           sessionKey: plan.sessionKey,
           definition: plan.definition,
-          sockets: this.sockets,
-          ...(deps.bridgePath ? { bridgePath: deps.bridgePath } : {}),
+          onComputer: plan.computer !== undefined,
+          onArcSettingsHome,
+          overAcp,
+          holders: {
+            sockets: this.sockets,
+            files: this.credentialFiles,
+            ...(deps.bridgePath ? { bridgePath: deps.bridgePath } : {}),
+          },
         }),
       prepareOwnLogin: deps.prepareOwnLogin ?? ((definition) => prepareHarnessOwnLogin(definition)),
       sharedProcessCwd: deps.sharedProcessCwd ?? (() => resolvePlayerOneStateDir()),
@@ -287,8 +298,25 @@ export class ArcHarnessRuntime implements AcpRuntime {
     };
   }
 
+  /** Whether the harness takes Arc's MCP at all, so its sessions are minted a credential (`harness-mcp.ts`). */
   connectsPlayerOneMcp(input: { agent: string }): boolean {
-    return this.definitionOf(input.agent)?.mcp.arcMcp === true;
+    const route = this.definitionOf(input.agent)?.mcp.arcMcp;
+    return route !== undefined && route !== "none";
+  }
+
+  /**
+   * Whether this open session has Arc's MCP where it runs: on a paired computer only a harness that takes it inside
+   * its ACP connection does, and Pi only on Arc's own settings home. Its first prompt follows this.
+   */
+  sessionHasPlayerOneMcp(input: { handle: AcpRuntimeHandle }): boolean {
+    const session = this.sessions.get(input.handle.sessionKey);
+    return session
+      ? harnessSessionHasArcMcp({
+          sessionKey: session.plan.sessionKey,
+          definition: session.plan.definition,
+          onComputer: session.plan.computer !== undefined,
+        })
+      : false;
   }
 
   routesThroughEndpoint(input: { agent: string }): boolean {
@@ -309,6 +337,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     this.sessions.delete(input.handle.sessionKey);
     await session?.close();
     await this.sockets.close(input.handle.sessionKey);
+    await this.credentialFiles.close(input.handle.sessionKey);
   }
 
   /** Ends every session and adapter process: the gateway is stopping. */
@@ -316,6 +345,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     this.sessions.clear();
     await this.pool.stopAll();
     await this.sockets.closeAll();
+    await this.credentialFiles.closeAll();
   }
 
   private definitionOrThrow(agent: string): HarnessDefinition {

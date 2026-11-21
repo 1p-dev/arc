@@ -88,6 +88,7 @@ let arcHarnessSkillPath: () => string;
 let harnessKeysBrief: (keys: ReadonlyArray<{ itemId: string; env: string; label: string }>) => string;
 let HARNESS_TURN_ENDS_BRIEF: string;
 let NO_MANAGER_MCP_BRIEF: string;
+let NO_PLAYER_ONE_MCP_BRIEF: string;
 
 const cfg = { acp: { enabled: true, backend: "acpx", dispatch: { enabled: true } } } as const;
 const KEY = "agent:claude:acp:55555555-5555-4555-8555-555555555555";
@@ -152,6 +153,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
       harnessKeysBrief,
       HARNESS_TURN_ENDS_BRIEF,
       NO_MANAGER_MCP_BRIEF,
+      NO_PLAYER_ONE_MCP_BRIEF,
     } = await import("./harness-mcp.js"));
     hoisted.store.clear();
     hoisted.store.set(KEY, { spawnedBy: STARTER });
@@ -649,7 +651,9 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
     await turn(manager, "fix the test");
 
     expect(sent[0]).not.toContain("arc-harness");
-    expect(sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("main")}\n\nfix the test`)).toBe(true);
+    expect(
+      sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("main")}\n${NO_PLAYER_ONE_MCP_BRIEF}\n\nfix the test`),
+    ).toBe(true);
   });
 
   it("tells a session that is not connected who its manager is, and nothing about manager_respond", async () => {
@@ -660,7 +664,23 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
 
     expect(sent[0]).not.toContain("manager_respond");
     // A manager with no label is named by its agent.
-    expect(sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("main")}\n\nfix the test`)).toBe(true);
+    expect(
+      sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("main")}\n${NO_PLAYER_ONE_MCP_BRIEF}\n\nfix the test`),
+    ).toBe(true);
+  });
+
+  it("tells a session that holds a credential but has no MCP where it runs that its reply is its report", async () => {
+    const { runtime, sent } = createRuntime();
+    // Kimi Code on a paired computer, say: the backend says the session has no MCP there.
+    runtime.sessionHasPlayerOneMcp = () => false;
+    const manager = new AcpSessionManager();
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    await turn(manager, "fix the test");
+
+    expect(sent[0]).not.toContain("manager_respond");
+    expect(
+      sent[0]?.endsWith(`\n\n---\n\n${harnessManagerBrief("main")}\n${NO_PLAYER_ONE_MCP_BRIEF}\n\nfix the test`),
+    ).toBe(true);
   });
 
   it("tells a session nobody started that it has no manager to report to, that a turn is its whole run, and how to search", async () => {

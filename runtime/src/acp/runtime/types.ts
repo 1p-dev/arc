@@ -201,6 +201,13 @@ export interface AcpRuntime {
   connectsPlayerOneMcp?(input: { agent: string }): boolean;
 
   /**
+   * Whether the open session `handle` names has Player One's MCP where it runs (a harness whose route does not reach
+   * a paired computer, say, has none there though its session holds a credential). Absent, a connected session is
+   * taken to have it.
+   */
+  sessionHasPlayerOneMcp?(input: { handle: AcpRuntimeHandle }): boolean;
+
+  /**
    * Whether the backend can point `agent` at this installation's model endpoint with the endpoint key of the harness
    * session it runs (`seat-keys/harness-session.ts`), in that harness's own settings. True only for a harness whose
    * wire the endpoint serves and whose settings the backend knows how to write. Absent or false, the harness keeps its

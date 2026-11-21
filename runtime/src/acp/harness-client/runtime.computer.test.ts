@@ -8,7 +8,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HarnessComputerFacts } from "../../agents/harness-permissions/index.js";
-import { CLAUDE_HARNESS, CODEX_HARNESS, type HarnessDefinition } from "../../canon/harnesses/index.js";
+import {
+  CLAUDE_HARNESS,
+  CODEX_HARNESS,
+  type HarnessDefinition,
+  KIMI_HARNESS,
+  OPENCODE_HARNESS,
+  PI_HARNESS,
+} from "../../canon/harnesses/index.js";
 import {
   ensureHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
@@ -107,8 +114,16 @@ beforeEach(() => {
   resetHarnessKeyFileSinksForTests();
   const local = new LocalProcessTransport();
   runtime = new ArcHarnessRuntime({
-    definitionOf: (agent) =>
-      agent === "claude" ? fake(CLAUDE_HARNESS) : agent === "codex" ? fake(CODEX_HARNESS) : undefined,
+    definitionOf: (agent) => {
+      const definition = {
+        claude: CLAUDE_HARNESS,
+        codex: CODEX_HARNESS,
+        kimi: KIMI_HARNESS,
+        opencode: OPENCODE_HARNESS,
+        pi: PI_HARNESS,
+      }[agent ?? ""];
+      return definition ? fake(definition) : undefined;
+    },
     transport: recording("here", local),
     prepareOwnLogin: async () => {},
     sharedProcessCwd: () => dir,
@@ -168,6 +183,25 @@ describe("a harness agent's session on its paired computer", () => {
     const answer = events.find((event) => event.type === "text_delta" && event.text.startsWith("mcp "));
     expect((answer as { text: string }).text).toContain("-33001");
     expect(relay).not.toHaveBeenCalled();
+  });
+
+  // Decision 11: no key that opens Arc's tools may sit on a computer, so a harness that cannot take the MCP inside its
+  // ACP connection gets none there, and its credential never leaves the gateway.
+  it("gives Codex, Kimi Code, OpenCode and Pi no Arc MCP there, and sends no credential to the computer", async () => {
+    for (const agent of ["codex", "kimi", "opencode", "pi"]) {
+      const sessionKey = `agent:${agent}:acp:on-computer`;
+      ensureHarnessSessionCredential({ sessionKey, agent, url: "http://127.0.0.1:18789/mcp" });
+      const handle = await onComputer(sessionKey, { ...SAMS, reach: "computer" }, agent);
+      expect((await turn(handle, "hello")).at(-1), agent).toEqual({ type: "done", stopReason: "end_turn" });
+      expect(runtime.sessionHasPlayerOneMcp({ handle }), agent).toBe(false);
+      const servers = logged("session/new").at(-1)?.params.mcpServers as Array<{ name: string }>;
+      expect(
+        servers.map((server) => server.name),
+        agent,
+      ).not.toContain("player-one");
+    }
+    expect(fs.readFileSync(logPath, "utf8")).not.toMatch(/eh_[A-Za-z0-9_-]{20,}/u);
+    expect(JSON.stringify(launches)).not.toMatch(/eh_[A-Za-z0-9_-]{20,}|P1_ARC_MCP_AUTH_FILE|p1mcp-/u);
   });
 
   it("calls the models at this installation's public address, with the session's own key", async () => {

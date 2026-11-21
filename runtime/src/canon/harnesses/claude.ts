@@ -71,7 +71,7 @@ export const CLAUDE_HARNESS = {
     folder: { via: "claude-settings", path: "sandbox.enabled", value: true },
     computer: { via: "acp-mode", mode: "bypassPermissions" },
   },
-  mcp: { arcMcp: true, transports: ["http", "sse"], overAcp: true, quirks: ["scrubs-credential-env-names"] },
+  mcp: { arcMcp: "over-acp", transports: ["http", "sse"], overAcp: true, quirks: ["scrubs-credential-env-names"] },
   skills: { user: "~/.claude/skills", project: ".claude/skills" },
   unverified: ["reach.folder", "reach.network"],
 } as const satisfies HarnessDefinition;

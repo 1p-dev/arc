@@ -13,12 +13,14 @@ import { harnessEndpointSpawn } from "../../agents/harnesses/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { getPublicBaseUrl } from "../../flowdown/runtime/capabilities.js";
 import { PROTOCOL_PROXY_ENDPOINTS } from "../../gateway/protocol-proxy-endpoints.js";
+import { readHarnessSessionMcpAccess } from "../../mcp-server/harness-session/credential.js";
 import {
   harnessSessionGoesThroughEndpoint,
   readHarnessSessionEndpointAccess,
 } from "../../seat-keys/harness-session-registry.js";
 import { readHarnessKeyFileEnvironment } from "../../vault/harness-key-file-registry.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
+import { isLoopbackMcpUrl } from "./arc-mcp.js";
 import type { HarnessSessionFacts } from "./delivery.js";
 
 /**
@@ -62,10 +64,18 @@ export function readHarnessSessionFacts(params: {
   remote?: { endpoints: Record<string, string> | undefined; keyFiles: Record<string, string> };
 }): HarnessSessionRead {
   const access = readHarnessSessionEndpointAccess(params.sessionKey);
+  // A harness that reads Arc's MCP from Arc's settings home has it named there: on this installation, with a credential
+  // whose address is this machine's loopback, the only place `/mcp` takes one from.
+  const mcpUrl =
+    params.definition.mcp.arcMcp === "settings-home" && !params.remote
+      ? readHarnessSessionMcpAccess(params.sessionKey)?.url
+      : undefined;
+  const arcMcpUrl = mcpUrl && isLoopbackMcpUrl(mcpUrl) ? mcpUrl : undefined;
   const endpoint = harnessEndpointSpawn(
     params.definition.id,
     // On a computer every surface is at the public address, or there is none to call (no address: no endpoint).
     access && params.remote ? { ...access, endpoints: params.remote.endpoints ?? {} } : access,
+    arcMcpUrl,
   );
   const keyFiles = Object.entries(params.remote?.keyFiles ?? readHarnessKeyFileEnvironment(params.sessionKey)).filter(
     ([name]) => KEY_FILE_ENV.test(name),
@@ -87,4 +97,17 @@ export function readHarnessSessionFacts(params: {
     routed: endpoint !== undefined || harnessSessionGoesThroughEndpoint(params.sessionKey),
     ...(endpoint?.install ? { installEndpointSettings: endpoint.install } : {}),
   };
+}
+
+/**
+ * `text` with the session's own secrets taken out, its MCP credential and its endpoint key: for an adapter's answer
+ * to an open, which may quote what it was sent (a schema error naming a header's value), before it reaches a log, the
+ * person or the transcript. Every other credential shape is the log redactor's.
+ */
+export function withoutHarnessSessionSecrets(sessionKey: string, text: string): string {
+  const secrets = [
+    readHarnessSessionMcpAccess(sessionKey)?.token,
+    readHarnessSessionEndpointAccess(sessionKey)?.token,
+  ].filter((secret): secret is string => typeof secret === "string" && secret.length >= 8);
+  return secrets.reduce((out, secret) => out.split(secret).join("[redacted]"), text);
 }

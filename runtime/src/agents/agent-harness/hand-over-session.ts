@@ -6,8 +6,11 @@
  * (`acp/control-plane/harness-mcp.ts`), so the two never say different things.
  *
  * A harness agent is connected to Arc's MCP as itself (round contract 7), so
- * it is told how to report whether or not anyone started it; a lookup that
- * fails (the arc check) leaves that line out rather than fail the start.
+ * it is told how to report whether or not anyone started it, wherever it has
+ * the MCP (`connected`, from `acp/harness-client/arc-mcp.ts`); a session
+ * without it (Kimi Code, OpenCode or Pi on a paired computer, Pi on its own
+ * login) is told it reports in its reply. A lookup that fails (the arc check)
+ * leaves that line out rather than fail the start.
  */
 
 import { arcHarnessSkillPath, withHarnessFirstPromptBrief } from "../../acp/control-plane/harness-mcp.js";
@@ -23,13 +26,15 @@ const log = createSubsystemLogger("agent-harness");
 export async function harnessSessionBrief(params: {
   sessionKey: string;
   starterSessionKey?: string;
+  connected: boolean;
 }): Promise<string | undefined> {
   const entry = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry;
   const starter = params.starterSessionKey ?? harnessSessionStarter(entry);
-  const inArc = starter ? await isInArc(params.sessionKey) : false;
+  // `arc-harness` speaks of the tools the MCP brings, so a session without them is not sent there.
+  const inArc = starter && params.connected ? await isInArc(params.sessionKey) : false;
   const brief = withHarnessFirstPromptBrief("", {
     managerName: starter ? harnessManagerName(starter) : undefined,
-    connected: true,
+    connected: params.connected,
     keys: readHarnessKeyRefs(entry?.harnessKeys),
     ...(inArc ? { arcSkillPath: arcHarnessSkillPath() } : {}),
   }).trim();

@@ -4,13 +4,16 @@ import type { HarnessDefinition } from "./types.js";
  * OpenCode. It has no provider of its own: it runs on whatever accounts it is given. Behind Arc's endpoint it speaks
  * chat completions to the OpenAI surface from a config of Arc's carried inline in `OPENCODE_CONFIG_CONTENT`, the
  * source it reads last, naming one provider (`arc`) and the models the endpoint serves by `arc/<provider>/<model>`.
- * Arc's MCP is not connected to it yet.
+ * Arc's MCP reaches a session on this installation as an HTTP server in its `session/new`, at the gateway's loopback
+ * `/mcp` with the session's credential in its header, held by the session's own process; on a paired computer it has
+ * none.
  *
  * Verified on host.example.com on 21 Nov 2026 (lane F, OpenCode 1.19.6). One `opencode acp` process serves every session, with
  * its key, environment and settings the process's. It ignores the ACP fields for a system prompt; it reads
  * `AGENTS.md` from the session's working folder, and an agent in its settings whose prompt replaces its base prompt
  * can be chosen as a session's mode. Its modes are its agents: `build` asks for nothing, `plan` refuses a write
- * without asking. It takes no extra folders and no MCP server over ACP. Through Arc's endpoint on Claude Haiku its
+ * without asking. It takes no extra folders and no MCP server over ACP; it takes HTTP and SSE servers in
+ * `session/new` (advertised; only stdio ones were run end to end). Through Arc's endpoint on Claude Haiku its
  * calls failed with a 502 (it sends `max_tokens: 32000` and `tool_choice: "auto"`), the likely cause unconfirmed.
  */
 export const OPENCODE_HARNESS = {
@@ -35,6 +38,6 @@ export const OPENCODE_HARNESS = {
     readOnly: { via: "acp-mode", mode: "plan" },
     computer: { via: "acp-mode", mode: "build" },
   },
-  mcp: { arcMcp: false, transports: ["http", "sse"], overAcp: false, quirks: [] },
-  unverified: ["skills"],
+  mcp: { arcMcp: "http", transports: ["http", "sse"], overAcp: false, quirks: [] },
+  unverified: ["mcp", "skills"],
 } as const satisfies HarnessDefinition;

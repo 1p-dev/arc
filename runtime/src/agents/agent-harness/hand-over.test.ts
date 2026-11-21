@@ -22,9 +22,10 @@ const saved: Record<string, string | undefined> = {};
 
 const deps: HarnessHandOverDeps = {
   machineNotes: (machine) => (machine === "local" ? "Builds run on the runner, never here." : undefined),
-  sessionPart: async ({ starterSessionKey }) =>
-    starterSessionKey ? `Your manager is ${starterSessionKey}.` : undefined,
+  sessionPart: async ({ starterSessionKey, connected }) =>
+    starterSessionKey ? `Your manager is ${starterSessionKey}.${connected ? "" : " No MCP."}` : undefined,
   hostRules: (prompt) => `HOST RULES\n\n${prompt}`,
+  hasArcMcp: () => true,
 };
 
 function home(): string {
@@ -126,6 +127,25 @@ describe("a harness agent's hand-over", () => {
     expect(handOver.systemPrompt).toContain("Answer in haiku.");
     expect(handOver.systemPrompt).toContain("Reviews the parser.");
     expect(handOver.systemPrompt).not.toContain(path.join(scratch, "state"));
+  });
+
+  it("tells a session without Arc's MCP nothing of its tools, and asks for it as its harness runs there", async () => {
+    const asked: Array<{ harness: string; onComputer: boolean }> = [];
+    const without: HarnessHandOverDeps = {
+      ...deps,
+      hasArcMcp: ({ harness, onComputer }) => {
+        asked.push({ harness, onComputer });
+        return false;
+      },
+    };
+    await setAgentHarness(defaultAgentHarnessRow("robin", "kimi"));
+    const handOver = await buildHarnessHandOver(
+      { agentId: "robin", sessionKey: KEY, starterSessionKey: "agent:main:main" },
+      without,
+    );
+    expect(handOver.systemPrompt).not.toContain("context_search");
+    expect(handOver.systemPrompt).toContain("Your manager is agent:main:main. No MCP.");
+    expect(asked).toEqual([{ harness: "kimi", onComputer: false }]);
   });
 
   it("names its manager when it has a starter, and no manager line when nobody started it", async () => {
