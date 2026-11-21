@@ -17,7 +17,7 @@
  * ON A PAIRED COMPUTER (the row names a `sidekick` machine, which only the
  * operator sets): the target says which, and the client's transport selection
  * (lane B) reaches it, checks what its Sidekick can do and the reach, and
- * starts the session in the agent's own folder there. The home stays this
+ * starts the session in the agent's home on that computer. The home stays this
  * installation's, where its instructions are read; it is no folder on that
  * computer. A start names no folder for it: links on that computer cannot be
  * followed from here, and a starter's choice of its root would give a
@@ -91,7 +91,7 @@ export function resolveHarnessAgentTarget(params: {
   if (machine !== null && params.folder?.trim()) {
     return {
       kind: "refused",
-      error: `${params.agentId} runs on ${machine.name}, a computer paired through Sidekick, and a session there starts in its own folder on that computer: leave the folder out. Nothing was started.`,
+      error: `${params.agentId} runs on ${machine.name}, a computer paired through Sidekick, and a session there starts in its home on that computer: leave the folder out. Nothing was started.`,
     };
   }
   const home = harnessAgentHome(params.agentId);
