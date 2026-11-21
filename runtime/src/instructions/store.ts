@@ -49,7 +49,14 @@ export const AGENT_INSTRUCTIONS_FILENAME = "AGENTS.md";
  */
 export const INSTRUCTION_FILE_MAX_BYTES = INSTRUCTION_PROMPT_MAX_CHARS;
 
-export const INSTRUCTION_SCOPES = ["site", "project"] as const;
+/**
+ * `site` is `ALL-AGENTS.md`, `project` a project's `PROJECT-AGENTS.md`, and
+ * `harness` the practices every harness agent is handed (`HARNESS-AGENTS.md`,
+ * `agents/agent-harness/practices.ts`), which sits beside the site file and
+ * resolves the same way. A blank harness file is a deliberate state: the
+ * hand-over leaves it out, and saving blank removes it.
+ */
+export const INSTRUCTION_SCOPES = ["site", "project", "harness"] as const;
 export type InstructionScope = (typeof INSTRUCTION_SCOPES)[number];
 
 export type InstructionFileTarget = {
@@ -90,7 +97,7 @@ export type WriteInstructionFileInput = InstructionFileTarget & {
 const writeQueue = new KeyedAsyncQueue();
 
 function assertInstructionScope(value: unknown): InstructionScope {
-  if (value === "site" || value === "project") {
+  if (value === "site" || value === "project" || value === "harness") {
     return value;
   }
   throw new Error("invalid_instruction_scope");
@@ -168,6 +175,9 @@ export function resolveInstructionFilePath(target: InstructionFileTarget): strin
   if (scope === "site") {
     return resolveAllAgentsFilePath();
   }
+  if (scope === "harness") {
+    return resolveHarnessAgentsFilePath();
+  }
   const projectId = typeof target?.projectId === "string" ? target.projectId.trim() : "";
   if (!projectId) {
     throw new Error("project_id_required");
@@ -176,7 +186,11 @@ export function resolveInstructionFilePath(target: InstructionFileTarget): strin
 }
 
 export function instructionFileName(scope: InstructionScope): string {
-  return scope === "site" ? ALL_AGENTS_FILENAME : PROJECT_AGENTS_FILENAME;
+  return scope === "site"
+    ? ALL_AGENTS_FILENAME
+    : scope === "harness"
+      ? HARNESS_AGENTS_FILENAME
+      : PROJECT_AGENTS_FILENAME;
 }
 
 function revisionOf(content: string): string {

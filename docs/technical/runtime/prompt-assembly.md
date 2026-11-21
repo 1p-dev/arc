@@ -92,7 +92,9 @@ Each scope renders its heading and path even when the file does not exist, so an
 
 Sandboxed agents and the `engram` agent are excluded and keep only their own `AGENTS.md`. One predicate, `rendersInstructionHierarchy`, governs both the builder and the `agent:bootstrap` filter, so `AGENTS.md` can neither be injected twice nor disappear.
 
-Setting these up is agent-first: ask the assistant for a standing rule and it writes the same file the page writes, through `instructions.get` and `instructions.set` for the site and project scopes, or ordinary file tools for its own. The pages are where the result is read and adjusted.
+Setting these up is agent-first: ask the assistant for a standing rule and it writes the same file the page writes, through `instructions.get` and `instructions.set` for the site, project and harness scopes, or ordinary file tools for its own. The pages are where the result is read and adjusted.
+
+A fourth file, `HARNESS-AGENTS.md` (scope `harness`), sits beside `ALL-AGENTS.md` in the state dir and holds the practices every harness agent is handed at the start of a session (`agents/agent-harness/practices.ts`, `hand-over.ts`); it is not part of an ordinary agent's prompt. It is edited on the All agents page, under **Instructions for every harness agent**, through the same two methods with `scope: "harness"` and no project. It is blank-is-fine: a blank save removes the file, and the hand-over leaves it out when it is missing, empty or holds only comments.
 
 ## prompt-config.json
 
