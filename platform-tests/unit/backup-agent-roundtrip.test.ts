@@ -247,7 +247,7 @@ describe("agent export -> import round trip", () => {
       emoji: "🔎",
       pictureSource: "operator",
     });
-    expect(nodeFs.existsSync(nodePath.join(staging, "agents", "alice", "card-picture.png"))).toBe(true);
+    expect(nodeFs.existsSync(nodePath.join(staging, "agents", "alice", "card-picture.webp"))).toBe(true);
 
     // Another instance, as far as the agent goes: no registration, folder, card or picture.
     writeConfig([]);

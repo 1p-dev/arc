@@ -36,7 +36,11 @@ import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { deleteLinksForEntity } from "../../projects/store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { checkAgentCardEmoji, readAgentCardEmoji } from "./agent-card-emoji.js";
-import { AGENT_CARD_CHANNEL, AGENT_CARD_PICTURE_DIGEST_KEY } from "./agent-card-names.js";
+import {
+  AGENT_CARD_CHANNEL,
+  AGENT_CARD_PICTURE_DIGEST_KEY,
+  AGENT_CARD_PICTURE_ENCODING_KEY,
+} from "./agent-card-names.js";
 import { contactAvatarKey } from "./contact-avatar-key.js";
 import { CONTACTS_CHANGED_MAX_IDS, emitContactsChanged } from "./contact-events.js";
 import { CONTACT_HANDLE_PATTERN, issueContactHandle } from "./contact-handle.js";
@@ -1899,7 +1903,9 @@ export function setOperatorContactAvatarRef(contactId: string, avatarRef: string
  * their request), the platform (a built-in asset, a pack's), or the peer that
  * shares an imported agent. `pictureDigest` records which bytes it was made
  * from, in the card's metadata, so a built-in picture is replaced only when its
- * asset changed and a spare-pool face can be told apart as in use.
+ * asset changed and a spare-pool face can be told apart as in use;
+ * `pictureEncoding` records how it was made (`agents/avatar-sizes.ts`), so a
+ * built-in picture made the old way is made again.
  *
  * `unlessOperator` keeps a picture the operator chose: the statement refuses
  * under the write lock whatever the caller read. Only an agent's card is
@@ -1911,17 +1917,24 @@ export function setOperatorContactAvatarRef(contactId: string, avatarRef: string
  */
 export function setAgentCardAvatarRef(
   contactId: string,
-  params: { avatarRef: string; source: ContactAvatarSource; pictureDigest?: string; unlessOperator?: boolean },
+  params: {
+    avatarRef: string;
+    source: ContactAvatarSource;
+    pictureDigest?: string;
+    pictureEncoding?: number;
+    unlessOperator?: boolean;
+  },
 ): Contact | null {
   const ref = localContactAvatarRef(params.avatarRef);
   const current = getContact(contactId);
   if (!ref || !current?.agentId || current.id !== contactId) {
     return null;
   }
-  const metadata =
-    params.pictureDigest === undefined
-      ? current.metadata
-      : { ...current.metadata, [AGENT_CARD_PICTURE_DIGEST_KEY]: params.pictureDigest };
+  const recorded = {
+    ...(params.pictureDigest === undefined ? {} : { [AGENT_CARD_PICTURE_DIGEST_KEY]: params.pictureDigest }),
+    ...(params.pictureEncoding === undefined ? {} : { [AGENT_CARD_PICTURE_ENCODING_KEY]: params.pictureEncoding }),
+  };
+  const metadata = Object.keys(recorded).length === 0 ? current.metadata : { ...current.metadata, ...recorded };
   const result = getDb()
     .prepare(
       `UPDATE contacts SET avatarRef = ?, avatarSource = ?, metadata = ?${params.source === "operator" ? ", updatedAt = ?" : ""}

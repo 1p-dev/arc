@@ -3,11 +3,12 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useAgentCardStoreForTests } from "../../../test/helpers/agent-cards.js";
-import { a2aSharedAvatarPath, writeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
+import { a2aSharedAvatarPath, findA2aSharedAvatar, writeA2aSharedAvatar } from "../../a2a/profile/avatar-store.js";
 import { encodeA2aSharedPicture } from "../../a2a/profile/picture-encode.js";
 import { GENERATED_AVATAR_VERSION } from "../../agents/generated-avatar.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { readAgentCardName } from "../../flowdown/runtime/agent-card-names.js";
 import { setAgentCardPicture } from "../../flowdown/runtime/agent-card-picture.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { contactAvatarKey } from "../../flowdown/runtime/contact-avatar-key.js";
@@ -145,7 +146,8 @@ describe("/__avatars__ cache policy (#659)", () => {
     const recorded = await serve(advertised);
 
     expect(recorded.status).toBe(200);
-    expect(recorded.headers["content-type"]).toBe("image/png");
+    // The kept file itself: full-size WebP (`agents/avatar-sizes.ts`).
+    expect(recorded.headers["content-type"]).toBe("image/webp");
     expect(recorded.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
     expect(bodyLength(recorded)).toBeGreaterThan(0);
   });
@@ -219,6 +221,98 @@ describe("/__avatars__ cache policy (#659)", () => {
     const recorded = await serve("/__avatars__/helper");
     expect(recorded.status).toBe(404);
     expect(recorded.headers["cache-control"]).toBeUndefined();
+  });
+});
+
+/** The long edge of an image's bytes, decoded. */
+async function longEdgeOf(body: Buffer | string | undefined): Promise<number> {
+  const sharp = (await import("sharp")).default;
+  const meta = await sharp(body as Buffer).metadata();
+  return Math.max(meta.width ?? 0, meta.height ?? 0);
+}
+
+/**
+ * A picture is kept at full size for the Agents page, which draws the card's
+ * own path (`/__avatars__/shared/<key>`), while what asks at
+ * `/__avatars__/<agentId>` is a peer or Slack, who were always sent a 250 px
+ * PNG and still are (`agents/avatar-sizes.ts`): a peer fetches under a 512 KB
+ * cap, and Slack's `icon_url` takes a PNG.
+ */
+describe("/__avatars__ at full size", () => {
+  async function giveMainABigPicture(): Promise<void> {
+    const sharp = (await import("sharp")).default;
+    const big = await sharp({ create: { width: 2000, height: 1500, channels: 3, background: "#4f46e5" } })
+      .png()
+      .toBuffer();
+    const placed = await setAgentCardPicture({ agentId: "main", bytes: big, source: "platform" });
+    if (!placed.ok) {
+      throw new Error(`fixture picture refused: ${placed.error}`);
+    }
+  }
+
+  it("serves the card's own path at 1024 px, as the Agents page draws it", async () => {
+    await giveMainABigPicture();
+
+    const recorded = await serve(advertisedAvatarUrl());
+
+    expect(recorded.headers["content-type"]).toBe("image/webp");
+    expect(await longEdgeOf(recorded.body)).toBe(1024);
+  });
+
+  it("answers the agent route at 250 px as a PNG, whatever size the kept picture is", async () => {
+    await giveMainABigPicture();
+
+    const recorded = await serve("/__avatars__/main");
+
+    expect(recorded.status).toBe(200);
+    expect(recorded.headers["content-type"]).toBe("image/png");
+    expect(recorded.headers["x-content-type-options"]).toBe("nosniff");
+    expect(await longEdgeOf(recorded.body)).toBe(250);
+    expect(recorded.headers["content-length"]).toBe(String(bodyLength(recorded)));
+  });
+
+  it("sends Slack's icon_url a PNG too, from the kept full-size file", async () => {
+    await giveMainABigPicture();
+    const previous = process.env.PLAYER_ONE_PUBLIC_URL;
+    process.env.PLAYER_ONE_PUBLIC_URL = "https://mai.example";
+    try {
+      const url = new URL(resolveAgentOutboundIdentity(MAIN_CONFIG, "main")?.avatarUrl ?? "");
+
+      const recorded = await serve(`${url.pathname}${url.search}`);
+
+      expect(recorded.headers["content-type"]).toBe("image/png");
+      expect(await longEdgeOf(recorded.body)).toBe(250);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.PLAYER_ONE_PUBLIC_URL;
+      } else {
+        process.env.PLAYER_ONE_PUBLIC_URL = previous;
+      }
+    }
+  });
+
+  it("revalidates the agent route's derivative on the kept file's validators", async () => {
+    await giveMainABigPicture();
+    const first = await serve("/__avatars__/main");
+
+    const again = await serve("/__avatars__/main", { "if-none-match": first.headers["etag"] });
+
+    expect(again.status).toBe(304);
+    expect(bodyLength(again)).toBe(0);
+  });
+
+  it("sends no bytes from a file under the card's key that is not a picture, on the agent route", async () => {
+    await giveMainABigPicture();
+    const kept = findA2aSharedAvatar(contactAvatarKey(readAgentCardName("main")?.contactId ?? ""));
+    expect(kept, "the fixture picture was not kept").toBeTruthy();
+    // As a hand edit, a bad restore or a swapped file could leave it.
+    await fs.writeFile(kept!.filePath, "#!/bin/sh\necho not-for-anyone-outside\n");
+
+    const outside = await serve("/__avatars__/main");
+
+    // The agent route decodes before it sends, so a non-picture is no avatar.
+    expect(outside.status).toBe(404);
+    expect(String(outside.body ?? "")).not.toContain("not-for-anyone-outside");
   });
 });
 

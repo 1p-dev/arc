@@ -11,11 +11,17 @@
  * agent's picture is its peer's (`a2a/profile/imported-agent-picture.ts`).
  *
  * ALWAYS RE-ENCODED, through the contact picture pipeline
- * (`a2a/profile/picture-encode.ts`: sniff, decode, 250 px bound, PNG). A size
- * or header check cannot catch a polyglot or a decompression bomb, an agent
- * can write any file into its own workspace, and the bytes are served from
- * this instance's own origin, so nothing is kept as it arrived. The browser
- * gets what it always did: the agent avatar route already served 250 px PNG.
+ * (`a2a/profile/picture-encode.ts`: sniff, decode, full-size WebP bound at
+ * `AGENT_PICTURE_MAX_EDGE`). A size or header check cannot catch a polyglot or
+ * a decompression bomb, an agent can write any file into its own workspace,
+ * and the bytes are served from this instance's own origin, so nothing is kept
+ * as it arrived. The card records how it was encoded (`AGENT_PICTURE_ENCODING`)
+ * beside the digest of what it was made from, so a core agent's picture made
+ * the old way (250 px, palette PNG) is made again on the next boot.
+ *
+ * WHAT GOES OUTSIDE IS SMALLER. The Agents page draws the kept file; a peer and
+ * another service such as Slack are answered with the 250 px PNG derivative
+ * (`a2a/profile/avatar-route.ts`, `a2a/http/share-route.ts`).
  *
  * ONE FILE PER CARD, under the card's own key (`contactAvatarKey`), and the
  * card's `avatarRef` names it with its mtime (`?v=`), so a new picture is a new
@@ -30,7 +36,13 @@ import {
   writeA2aSharedAvatarSync,
 } from "../../a2a/profile/avatar-store.js";
 import { encodeA2aSharedPicture } from "../../a2a/profile/picture-encode.js";
-import { agentCardPictureDigestOf, agentPictureDigest, readAgentCardName } from "./agent-card-names.js";
+import { AGENT_PICTURE_ENCODING } from "../../agents/avatar-sizes.js";
+import {
+  agentCardPictureDigestOf,
+  agentCardPictureEncodingOf,
+  agentPictureDigest,
+  readAgentCardName,
+} from "./agent-card-names.js";
 import { ensureAgentCard, unnamedAgentCardName } from "./agent-card.js";
 import { contactAvatarKey } from "./contact-avatar-key.js";
 import { getContact, setAgentCardAvatarRef } from "./contacts.js";
@@ -94,6 +106,7 @@ export async function setAgentCardPicture(params: {
     avatarRef,
     source: params.source,
     pictureDigest: params.digest ?? agentPictureDigest(params.bytes),
+    pictureEncoding: AGENT_PICTURE_ENCODING,
     unlessOperator: params.unlessOperator,
   });
   if (!contact) {
@@ -126,6 +139,7 @@ export function fileEncodedAgentCardPictureSync(params: {
       avatarRef: a2aSharedAvatarPath(key, stored.modifiedMs),
       source: params.source,
       ...(params.digest ? { pictureDigest: params.digest } : {}),
+      pictureEncoding: AGENT_PICTURE_ENCODING,
       unlessOperator: true,
     }) !== null
   );
@@ -135,9 +149,11 @@ export type BuiltinAgentPictureOutcome = "unchanged" | "kept_operator" | "set" |
 
 /**
  * A core agent's picture follows its shipped asset (`agents/registry/provision.ts`):
- * replaced only when the asset's digest is not the one the card records, and
- * never over a picture the operator chose. An unchanged asset costs one hash
- * and one card read, and no re-encode.
+ * replaced when the asset's digest is not the one the card records, or when the
+ * card records an older encoding than the current one (`AGENT_PICTURE_ENCODING`:
+ * the 250 px palette PNG), and never over a picture the operator chose. An
+ * unchanged asset made the current way costs one hash and one card read, and no
+ * re-encode.
  */
 export async function syncBuiltinAgentCardPicture(params: {
   agentId: string;
@@ -145,7 +161,10 @@ export async function syncBuiltinAgentCardPicture(params: {
 }): Promise<BuiltinAgentPictureOutcome> {
   const card = cardFor(params.agentId);
   const digest = agentPictureDigest(params.asset);
-  if (agentCardPictureDigestOf(card.metadata) === digest) {
+  if (
+    agentCardPictureDigestOf(card.metadata) === digest &&
+    agentCardPictureEncodingOf(card.metadata) >= AGENT_PICTURE_ENCODING
+  ) {
     return "unchanged";
   }
   if (card.avatarSource === "operator") {

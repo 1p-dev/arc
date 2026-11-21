@@ -390,8 +390,12 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
       // the shared store (`agents/identity-avatar.ts`, operator ruling
       // 2026-10-27), re-encoded when it was written. Nothing in the agent's
       // workspace is read or served: an agent can write any file there.
+      //
+      // THIS ROUTE IS THE OUTSIDE'S: the UI draws the card's own path
+      // (`/__avatars__/shared/<key>`, the full-size file), and what asks here is
+      // a peer or a service such as Slack, answered at the size they always got.
       const resolved = resolveAgentAvatar(agentId);
-      await serveA2aSharedAvatar(req, res, resolved.kind === "local" ? resolved.file : null);
+      await serveA2aSharedAvatar(req, res, resolved.kind === "local" ? resolved.file : null, { outside: true });
     } catch (err) {
       deps.logger.warn(`[__avatars__] handler error: ${err instanceof Error ? err.message : String(err)}`);
       try {
