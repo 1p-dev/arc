@@ -1,0 +1,268 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import {
+  ensureHarnessSessionCredential,
+  readHarnessSessionMcpAccess,
+  resetHarnessSessionCredentialsForTests,
+  revokeHarnessSessionCredential,
+} from "./harness-session/credential.js";
+import { mcpHttpHandler, resetMcpRateLimitsForTests } from "./http-route.js";
+
+/**
+ * A harness session's credential on `/mcp`, with its agent's own tools served
+ * by policy (`tools/session-agent-tools.ts`), over real HTTP with the real MCP
+ * client. The agent tool set, the session's row and the config are doubled;
+ * the door, the policy pipeline, the deny lists and the route are real.
+ *
+ * The hostile cases: a denied tool named by a harness that was never shown it,
+ * the owner-only tools, and a leaked `eh_` token presented from anywhere but
+ * this machine, directly, or after it was revoked. None of those ever opens
+ * the door.
+ */
+
+const SESSION = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
+const STARTER = "agent:main:main";
+
+const state = vi.hoisted(() => ({
+  built: [] as Array<Record<string, unknown>>,
+  ran: [] as Array<{ name: string; args: unknown }>,
+}));
+
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  loadConfig: () => ({
+    agents: { list: [{ id: "main" }, { id: "claude", tools: { allow: ["*"] } }] },
+    // An operator who lifted the HTTP door's own deny list: the harness's fixed list holds anyway.
+    gateway: { tools: { allow: ["sessions_spawn", "cron"] } },
+  }),
+}));
+
+vi.mock("../gateway/session-utils.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../gateway/session-utils.js")>()),
+  loadSessionEntry: (sessionKey: string) => ({
+    cfg: {},
+    storePath: "",
+    store: {},
+    canonicalKey: sessionKey,
+    entry: sessionKey === SESSION ? { sessionId: "s-harness", acp: { agent: "claude" } } : undefined,
+  }),
+}));
+
+vi.mock("../plugins/tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/tools.js")>()),
+  getPluginToolMeta: () => undefined,
+}));
+
+vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/player-one-tools.js")>();
+  const tool = (name: string, extra: Record<string, unknown> = {}) => ({
+    name,
+    label: name,
+    description: `the ${name} tool`,
+    parameters: { type: "object", properties: { note: { type: "string" } } },
+    execute: async (_id: string, args: unknown) => {
+      state.ran.push({ name, args });
+      return { content: [{ type: "text", text: `${name} ran` }] };
+    },
+    ...extra,
+  });
+  return {
+    ...actual,
+    createPlayerOneTools: (ctx: Record<string, unknown>) => {
+      state.built.push(ctx);
+      return [
+        tool("agents_list"),
+        tool("save_memory"),
+        tool("sessions_spawn"),
+        tool("cron"),
+        tool("web_fetch"),
+        tool("browser"),
+        tool("site_admin"),
+        tool("gateway"),
+        tool("tools_load"),
+        tool("connections", { ownerOnly: true }),
+        tool("oc_vault_manage"),
+        // A name the session tools already hold: the session's own wins.
+        tool("journal"),
+      ];
+    },
+  };
+});
+
+vi.mock("./harness-session/standing.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./harness-session/standing.js")>()),
+  readHarnessSessionStanding: vi.fn(() => ({ ok: true, displayName: SESSION })),
+}));
+
+let directory = "";
+let server: http.Server;
+let origin = "";
+
+beforeAll(async () => {
+  server = http.createServer((req, res) => {
+    void mcpHttpHandler(req, res);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterAll(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  resetMcpRateLimitsForTests();
+});
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "mcp-route-agent-tools-"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
+  resetMcpRateLimitsForTests();
+  resetHarnessSessionCredentialsForTests();
+  state.built = [];
+  state.ran = [];
+});
+
+afterEach(() => {
+  resetHarnessSessionCredentialsForTests();
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function sessionToken(): string {
+  ensureHarnessSessionCredential({ sessionKey: SESSION, starterSessionKey: STARTER, agent: "claude", url: origin });
+  return readHarnessSessionMcpAccess(SESSION)?.token ?? "";
+}
+
+async function connect(token: string): Promise<Client> {
+  const client = new Client({ name: "harness-agent-tools-test", version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
+      requestInit: { headers: { Authorization: `Bearer ${token}` } },
+    }),
+  );
+  return client;
+}
+
+/** One raw `tools/list` POST, so a case can set any header, `Host` included. */
+async function rawList(token: string, headers: Record<string, string> = {}): Promise<number> {
+  const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} });
+  const { port } = new URL(origin);
+  return await new Promise<number>((resolve, reject) => {
+    const req = http.request(
+      {
+        host: "127.0.0.1",
+        port: Number(port),
+        path: "/mcp",
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${token}`,
+          "content-length": Buffer.byteLength(body),
+          ...headers,
+        },
+      },
+      (res) => {
+        res.resume();
+        res.on("end", () => resolve(res.statusCode ?? 0));
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+describe("a harness session's credential with its agent's own tools", () => {
+  it("lists its session tools, then the agent tools its policy allows, and never a denied or owner-only one", async () => {
+    const client = await connect(sessionToken());
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    await client.close();
+
+    expect(names.slice(0, 5)).toEqual(["manager_respond", "journal", "lock", "teammate_send", "context_search"]);
+    expect(names).toEqual(expect.arrayContaining(["agents_list", "save_memory"]));
+    for (const denied of [
+      "sessions_spawn",
+      "cron",
+      "web_fetch",
+      "browser",
+      "site_admin",
+      "gateway",
+      "tools_load",
+      "connections",
+      "oc_vault_manage",
+    ]) {
+      expect(names).not.toContain(denied);
+    }
+    // The session's own journal, once: the agent tool of that name is held back.
+    expect(names.filter((name) => name === "journal")).toHaveLength(1);
+    // Built for its own session, as a turn that is not the owner's, outside between turns.
+    expect(state.built[0]).toMatchObject({
+      agentSessionKey: SESSION,
+      senderIsOwner: false,
+      operatorDeviceTurn: { sessionKey: SESSION, origin: { passedOn: true } },
+    });
+  });
+
+  it("runs an allowed agent tool as the agent tool itself", async () => {
+    const client = await connect(sessionToken());
+    const result = await client.callTool({ name: "agents_list", arguments: { note: "who is here" } });
+    await client.close();
+
+    expect(result.isError).toBeFalsy();
+    expect(result.content).toEqual([{ type: "text", text: "agents_list ran" }]);
+    expect(state.ran).toEqual([{ name: "agents_list", args: { note: "who is here" } }]);
+  });
+
+  it("runs nothing for a denied tool it names without having been shown it", async () => {
+    const client = await connect(sessionToken());
+    const result = await client
+      .callTool({ name: "sessions_spawn", arguments: { note: "x" } })
+      .catch((error: unknown) => ({
+        isError: true,
+        content: [{ type: "text", text: String(error) }],
+      }));
+    await client.close();
+
+    expect(result.isError).toBe(true);
+    expect(state.ran).toEqual([]);
+  });
+
+  it("costs no tool set for a call to one of its session tools", async () => {
+    const client = await connect(sessionToken());
+    // initialize and the call itself: neither lists tools nor names an agent tool.
+    await client.callTool({ name: "lock", arguments: { action: "status", resource: "x" } }).catch(() => undefined);
+    await client.close();
+    expect(state.built).toEqual([]);
+  });
+});
+
+describe("a leaked harness session token", () => {
+  it.each([
+    ["through a proxy that names a client", { "x-forwarded-for": "203.0.113.7" }],
+    ["through a proxy that names itself", { via: "1.1 proxy.example.com" }],
+    ["to a public host name", { host: "player-one.example.com" }],
+  ])("is refused %s, and the door is never opened", async (_how, headers) => {
+    expect(await rawList(sessionToken(), headers)).toBe(401);
+    expect(state.built).toEqual([]);
+  });
+
+  it("is refused once revoked, and the door is never opened", async () => {
+    const token = sessionToken(); // secret-scan-ok: a test credential
+    revokeHarnessSessionCredential(SESSION);
+    expect(await rawList(token)).toBe(401);
+    expect(state.built).toEqual([]);
+  });
+
+  it("is refused when it is one character off", async () => {
+    const token = sessionToken(); // secret-scan-ok: a test credential
+    const forged = `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`;
+    expect(await rawList(forged)).toBe(401);
+    expect(state.built).toEqual([]);
+  });
+});

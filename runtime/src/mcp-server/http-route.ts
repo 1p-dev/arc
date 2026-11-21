@@ -21,6 +21,7 @@ import type { SeatKeyRow } from "../seat-keys/types.js";
 import { MCP_BUDGET } from "./budget.js";
 import { isHarnessKey, type McpPrincipal } from "./caller.js";
 import { HARNESS_SESSION_TOKEN_PREFIX, resolveHarnessSessionToken } from "./harness-session/credential.js";
+import { calledToolNames } from "./json-rpc-body.js";
 import { type McpSeatPrincipal, seatPrincipalOf } from "./seat-principal.js";
 
 const log = createSubsystemLogger("mcp");
@@ -102,17 +103,6 @@ function spend(limiter: AuthRateLimiter, keyId: string, scope: string): RateLimi
 function sendOverBudget(res: ServerResponse, retryAfterMs: number, message: string): void {
   res.setHeader("Retry-After", String(Math.max(1, Math.ceil(retryAfterMs / 1000))));
   sendJson(res, 429, { error: { message, type: "rate_limited" } });
-}
-
-/** The tools a JSON-RPC body calls: one message, or each message of a batch. */
-function calledToolNames(body: unknown): string[] {
-  const messages = Array.isArray(body) ? body : [body];
-  return messages.flatMap((message) => {
-    const record = message && typeof message === "object" ? (message as Record<string, unknown>) : undefined;
-    const params =
-      record?.params && typeof record.params === "object" ? (record.params as Record<string, unknown>) : undefined;
-    return record?.method === "tools/call" && typeof params?.name === "string" ? [params.name] : [];
-  });
 }
 
 function gatewayNetworkConfig(): { trustedProxies: string[]; allowRealIpFallback: boolean } {

@@ -1,0 +1,176 @@
+import { randomUUID } from "node:crypto";
+import { teamChatChainOfHarnessTurn } from "../../agents/acp-teammate-reply.js";
+import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
+import type { AnyAgentTool } from "../../agents/tools/common.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
+import { type AgentToolDoorOutcome, invokeAgentDoorTool } from "../../gateway/agent-tool-door-invoke.js";
+import { type AgentToolDoorRefusal, openAgentToolDoor } from "../../gateway/agent-tool-door.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
+import { HARNESS_SESSION_MCP_TOOL_DENY } from "../harness-session/tool-deny.js";
+import { harnessSessionVaultTool } from "../harness-session/vault-tool.js";
+import type { McpSessionActor } from "../session-actor.js";
+import { type McpSessionToolDefinition, McpToolError, type McpToolErrorCode } from "../tool-definition.js";
+import { answerOf, zodShapeOf } from "./agent-tool-shape.js";
+
+/**
+ * The agent's own tools, served on a coding harness's session MCP by its tool
+ * policy (harness agents plan, decision 12 and contract 7), beside the session
+ * tools that are the harness's own (`session-tools.ts`).
+ *
+ * THE SAME DOOR AS `/tools/invoke` (`gateway/agent-tool-door.ts`), opened for
+ * the harness's session: its agent's policy pipeline, the operator-tool grant,
+ * every boundary that door holds (Engram, Vault, the session's agent, the
+ * jail), and the HTTP deny list. Then three more, because a harness is not the
+ * operator and has no run of its own:
+ *
+ * - the per-agent allowlist reader is the ceiling, so an agent with no policy
+ *   entry is served nothing (`allowlist.ts`);
+ * - the fixed list a harness never gets (`harness-session/tool-deny.ts`), and
+ *   the names its session tools already hold;
+ * - the owner-only tools are dropped, as for a run whose sender is not the owner.
+ *
+ * THE TURN IT ACTS IN is the actor's (`McpSessionActor.turn`): the origin its
+ * current ACP turn recorded and that turn's run, so `teammate` start finds a
+ * turn from inside only when the operator's message started it, and the
+ * operator's devices are judged by the same origin. Between turns it is an
+ * unstamped turn: outside. Its sandbox is read from its agent, never assumed.
+ *
+ * THE VAULT is the harness's own (`oc_vault` in its harness form,
+ * `harness-session/vault-tool.ts`): its policy decides whether it is served,
+ * and the harness is the recipient, searching and using keys as files only.
+ *
+ * Each tool is the agent tool itself, its arguments its own schema converted
+ * once (`zodShapeOf`) and its answer converted once (`answerOf`). A tool whose
+ * schema does not convert is left out and logged once, never served half-checked.
+ * The server is built per request (`server.runtime.ts`), so the list and the
+ * call are the same door opened once, against the config and policy of that
+ * request.
+ */
+
+const log = createSubsystemLogger("mcp");
+
+const STANDING_REFUSAL =
+  "This session no longer stands as Player One started it: the session has ended, its starter changed, or its harness was switched off. Nothing was done.";
+
+export type SessionAgentToolDeps = {
+  loadConfig: () => PlayerOneConfig;
+  openDoor: typeof openAgentToolDoor;
+  invoke: (call: Parameters<typeof invokeAgentDoorTool>[0]) => Promise<AgentToolDoorOutcome>;
+  sandboxed: (cfg: PlayerOneConfig, sessionKey: string) => boolean;
+  chainOf: (sessionKey: string) => TeamChatCausalChain | undefined;
+  /** The harness's own Vault tool, served in place of the agent's (`harness-session/vault-tool.ts`). */
+  vaultTool: (cfg: PlayerOneConfig, sessionKey: string) => AnyAgentTool | null;
+};
+
+const DEFAULT_DEPS: SessionAgentToolDeps = {
+  loadConfig,
+  openDoor: openAgentToolDoor,
+  invoke: invokeAgentDoorTool,
+  sandboxed: (cfg, sessionKey) => resolveSandboxRuntimeStatus({ cfg, sessionKey }).sandboxed,
+  chainOf: teamChatChainOfHarnessTurn,
+  vaultTool: harnessSessionVaultTool,
+};
+
+const VAULT_TOOL_NAME = "oc_vault";
+
+/** Tool names whose schema would not convert, each logged once per process. */
+const skippedSchemas = new Set<string>();
+
+function shapeOf(tool: AnyAgentTool): McpSessionToolDefinition["inputSchema"] | undefined {
+  try {
+    return zodShapeOf(tool.parameters);
+  } catch (error) {
+    if (!skippedSchemas.has(tool.name)) {
+      skippedSchemas.add(tool.name);
+      log.warn(
+        `evt=mcp_agent_tool_skipped tool=${tool.name} reason=schema error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+      );
+    }
+    return undefined;
+  }
+}
+
+/** A door refusal as the tool error a harness reads: the door's own sentence. */
+function refusalError(refusal: AgentToolDoorRefusal, toolName: string): McpToolError {
+  if (refusal.status >= 500) {
+    // The fault was logged where it happened (`invokeAgentDoorTool`); its internals stay there.
+    return new McpToolError(
+      "unavailable",
+      `${toolName} failed; try again, or ask the operator to check the runtime log.`,
+    );
+  }
+  const code: McpToolErrorCode =
+    refusal.status === 400 ? "invalid_argument" : refusal.status === 404 ? "not_found" : "unavailable";
+  return new McpToolError(code, refusal.error.message, refusal.error.type);
+}
+
+/**
+ * The tools the actor's agent may use here, as session tools, minus the names
+ * in `reserved` (the session tools it already holds). Empty when the door
+ * refuses the session, with one line saying why.
+ */
+export function buildSessionAgentTools(
+  actor: McpSessionActor,
+  reserved: ReadonlySet<string>,
+  deps: SessionAgentToolDeps = DEFAULT_DEPS,
+): McpSessionToolDefinition[] {
+  const cfg = deps.loadConfig();
+  const sessionKey = actor.sessionKey;
+  const turn = actor.turn();
+  const chain = deps.chainOf(sessionKey);
+  const door = deps.openDoor({
+    cfg,
+    sessionKey,
+    deny: [...HARNESS_SESSION_MCP_TOOL_DENY, ...reserved],
+    clampToAgentAllowlist: true,
+    turn: {
+      ...(turn.runId ? { runId: turn.runId } : {}),
+      // Stated, never left to the session's row: between turns the origin is outside, not the row's.
+      operatorDeviceTurn: { sessionKey, ...(turn.runId ? { runId: turn.runId } : {}), origin: turn.origin },
+      sandboxed: deps.sandboxed(cfg, sessionKey),
+      senderIsOwner: false,
+      ...(chain ? { teamChatChain: chain } : {}),
+    },
+  });
+  if (!door.ok) {
+    log.info(`evt=mcp_agent_tools_refused ${actor.logId} type=${door.error.type} session=${sessionKey}`);
+    return [];
+  }
+  // The policy decides whether the Vault is served; what is served is the harness's own form of it.
+  const tools = door.tools.flatMap((tool) =>
+    tool.name === VAULT_TOOL_NAME
+      ? [deps.vaultTool(cfg, sessionKey)].filter((own): own is AnyAgentTool => Boolean(own))
+      : [tool],
+  );
+  return tools.flatMap((tool): McpSessionToolDefinition[] => {
+    const inputSchema = shapeOf(tool);
+    if (!inputSchema) {
+      return [];
+    }
+    return [
+      {
+        name: tool.name,
+        description: tool.description,
+        inputSchema,
+        async run(ctx, args) {
+          ctx.actor.requireStanding(STANDING_REFUSAL);
+          const outcome = await deps.invoke({
+            cfg,
+            tool,
+            agentId: door.agentId,
+            sessionKey,
+            args,
+            toolCallId: `mcp-${randomUUID()}`,
+            ...(turn.runId ? { runId: turn.runId } : {}),
+            refusalsBySentence: true,
+          });
+          if (!outcome.ok) {
+            throw refusalError(outcome, tool.name);
+          }
+          return await answerOf(async () => outcome.result);
+        },
+      },
+    ];
+  });
+}

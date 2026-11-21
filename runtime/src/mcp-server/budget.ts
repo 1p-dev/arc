@@ -43,6 +43,12 @@ export const MCP_BUDGET = {
     teammate_send: 20,
     // A harness searches before each step; each ranked search spends the embedding quota and a ranker call.
     context_search: 30,
+    // The agent tools a harness session is served by policy (`tools/session-agent-tools.ts`)
+    // that spend something shared: `teammate` starts and messages sessions (a turn each),
+    // `operator_notify` takes the operator's attention, `oc_vault` writes key files and asks for approvals.
+    teammate: 20,
+    operator_notify: 10,
+    oc_vault: 20,
   } as Readonly<Record<string, number>>,
 
   /**

@@ -1,4 +1,6 @@
+import { readHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
 import type { HarnessSessionPrincipal } from "./harness-session/credential.js";
 import { requireHarnessSessionStanding } from "./tools/session-standing.js";
 
@@ -42,6 +44,14 @@ export type McpSessionActor = {
    */
   requireStanding(refusal: string): string;
   /**
+   * The turn it acts in now, read at each call: what a message it sends
+   * carries, and what the agent tools it is served judge inside and the
+   * operator's devices by. A harness session's is the origin its current ACP
+   * turn recorded (`acp/control-plane/harness-turn-origin.ts`), with that
+   * turn's run, and an unstamped one (outside) between turns.
+   */
+  turn(): { runId?: string; origin: TurnOrigin };
+  /**
    * Set when the actor acts as a session it is not (a seat, as its holder):
    * how what it writes shows that it came from the harness. Absent for a
    * harness session, which writes as itself.
@@ -69,5 +79,6 @@ export function harnessSessionActor(session: HarnessSessionPrincipal): McpSessio
     agentId: resolveAgentIdFromSessionKey(session.starterSessionKey),
     speakerKey: session.sessionKey,
     requireStanding: (refusal) => requireHarnessSessionStanding(session, refusal),
+    turn: () => readHarnessTurnOrigin(session.sessionKey),
   };
 }
