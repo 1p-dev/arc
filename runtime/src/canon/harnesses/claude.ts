@@ -37,7 +37,7 @@ export const CLAUDE_HARNESS = {
     sessionEnv: { via: "acp-meta", field: "claudeCode.options.env" },
     bundledCli: { version: "2.1.328", overrideEnv: "CLAUDE_CODE_EXECUTABLE" },
     subagentTools: { metaField: "claudeCode.toolName", names: ["Agent", "Task"] },
-    subagentSessions: { form: "rfd", seen: "claude-agent-acp 0.109.0 source (acp-subagents.js, native-subagents.js)" },
+    subagentSessions: { form: "rfd", seen: "claude-agent-acp 0.109.0, live on host.example.com 21 Nov 2026" },
     // A turn Claude Code starts itself ends at its result's usage, which alone carries a cost; the result's origin
     // (a peer session's message, a task's notification) rides that update (claude-agent-acp 0.109.0, `acp-agent.js`).
     ownTurns: { endsOn: "usage-with-cost", originMeta: "_claude/origin" },
@@ -78,5 +78,5 @@ export const CLAUDE_HARNESS = {
   },
   mcp: { arcMcp: "over-acp", transports: ["http", "sse"], overAcp: true, quirks: ["scrubs-credential-env-names"] },
   skills: { user: "~/.claude/skills", project: ".claude/skills" },
-  unverified: ["reach.folder", "reach.network", "acp.subagentSessions"],
+  unverified: ["reach.folder", "reach.network"],
 } as const satisfies HarnessDefinition;
