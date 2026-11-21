@@ -21,6 +21,9 @@ import {
 
 const CLAUDE_HARNESS: AgentHarness = {
   id: "claude",
+  displayName: "Claude Code",
+  logo: "/harness-logos/claude.svg",
+  seeded: false,
   machine: null,
   account: "arc",
   reach: "folder",
@@ -42,8 +45,32 @@ describe("the roster's harness block", () => {
       mcpServers: ["github"],
     });
     expect(readAgentHarness(undefined)).toBeUndefined();
+    expect(readAgentHarness({ ...CLAUDE_HARNESS, seeded: true })?.seeded).toBe(true);
     expect(readAgentHarness({ ...CLAUDE_HARNESS, reach: "everywhere" })).toBeUndefined();
     expect(readAgentHarness({ ...CLAUDE_HARNESS, id: "" })).toBeUndefined();
+  });
+});
+
+describe("the roster's harness block names its own harness", () => {
+  it("carries the name and mark the runtime's definition gave, so a harness this build never heard of needs no table", () => {
+    // A made-up harness, as a newer runtime could send one: the page reads its name and mark off the block.
+    const made = readAgentHarness({
+      ...CLAUDE_HARNESS,
+      id: "futurecode",
+      displayName: "Future Code",
+      logo: "/harness-logos/futurecode.svg",
+    });
+
+    expect(made).toMatchObject({ id: "futurecode", displayName: "Future Code", logo: "/harness-logos/futurecode.svg" });
+  });
+
+  it("falls back to the id for a name, and to no mark, when the block gives none", () => {
+    const { displayName: _name, logo: _logo, ...bare } = CLAUDE_HARNESS;
+
+    const read = readAgentHarness({ ...bare, id: "oddcode" });
+
+    expect(read).toMatchObject({ id: "oddcode", displayName: "oddcode", seeded: false });
+    expect(read).not.toHaveProperty("logo");
   });
 });
 

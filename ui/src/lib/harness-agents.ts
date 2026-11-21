@@ -13,6 +13,12 @@
 export type AgentHarness = {
   /** The harness's id, such as "claude" or "codex". */
   id: string;
+  /** The harness's name as the pages say it, from the runtime's definition: no page keeps a table of harnesses. */
+  displayName: string;
+  /** Where the UI serves the harness's mark from (a path under its public folder), when the harness has one. */
+  logo?: string;
+  /** One of the two agents every installation has, which cannot be deleted. */
+  seeded: boolean;
   /** A machine's name, or null for this installation. */
   machine: string | null;
   /** Its home on this installation, absolute, where its sessions start; absent when it runs on a paired computer. */
@@ -40,6 +46,10 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
     Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
   return {
     id: row.id,
+    // A harness Arc does not define is still named by its id.
+    displayName: typeof row.displayName === "string" && row.displayName ? row.displayName : row.id,
+    ...(typeof row.logo === "string" && row.logo ? { logo: row.logo } : {}),
+    seeded: row.seeded === true,
     machine: typeof row.machine === "string" ? row.machine : null,
     ...(typeof row.home === "string" && row.home ? { home: row.home } : {}),
     account: row.account,

@@ -16,9 +16,11 @@ import {
   DEFAULT_AGENT_EXECUTION_KIND,
   resolveAgentExecutionKind,
 } from "../../canon/agent-execution-kind.js";
+import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { GatewayAgentHarness } from "../../shared/session-types.js";
+import { isSeededHarnessRow } from "./seeded.js";
 import { harnessAgentHome } from "./start-target.js";
 import { type AgentHarnessRow, getAgentHarness, listAgentHarnesses } from "./store.js";
 
@@ -78,13 +80,19 @@ export function isHarnessAgent(agentId: string): boolean {
 
 /**
  * What the roster says of a harness agent's harness: its row, less the
- * agent's id, with its home where its sessions start on this installation. On
- * a paired computer its sessions start on that computer, so this
- * installation's path is not given.
+ * agent's id, with its home where its sessions start on this installation, and
+ * the facts of the harness the pages show (its name and mark, from its
+ * definition, so no page keeps a table of harnesses) and whether the agent is
+ * one of the two every installation has. On a paired computer its sessions
+ * start on that computer, so this installation's path is not given.
  */
 export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
+  const definition = harnessDefinitionOf(row.harness);
   return {
     id: row.harness,
+    displayName: definition?.displayName ?? row.harness,
+    ...(definition?.logo ? { logo: definition.logo } : {}),
+    seeded: isSeededHarnessRow(row),
     machine: row.machine,
     ...(row.machine === null ? { home: harnessAgentHome(row.agentId) } : {}),
     account: row.account,

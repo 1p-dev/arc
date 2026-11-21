@@ -82,6 +82,19 @@ export type HarnessSettingChoices = {
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   /** The computers paired through Sidekick it may run on, by their names in the machines list. */
   machines: string[];
+  /**
+   * The models each account offers this agent as `provider/model` (the chat picker's own list, asked about the agent),
+   * and what a chat with no default runs on now.
+   */
+  models: HarnessOfferedModels;
+};
+
+export type HarnessOfferedModels = {
+  /** What Arc's accounts serve it. */
+  arc: string[];
+  /** What its own sign-in offers. */
+  own: string[];
+  automatic?: string;
 };
 
 /** The settings a person edits on the page: the harness block less the harness, which is fixed. */

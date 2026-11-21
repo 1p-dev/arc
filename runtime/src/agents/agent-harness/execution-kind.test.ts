@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
-import { readHarnessAgentIds, registeredExecutionKind } from "./execution-kind.js";
+import { readHarnessAgentIds, registeredExecutionKind, rosterHarnessOf } from "./execution-kind.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
 /**
@@ -31,5 +31,32 @@ describe("a registration's execution kind with its harness row", () => {
     expect([...readHarnessAgentIds()].toSorted()).toEqual(["quill", "robin"]);
     getPlayerOneDb().exec("DROP TABLE agent_harness");
     expect(readHarnessAgentIds().size).toBe(0);
+  });
+});
+
+describe("the roster's harness block", () => {
+  it("carries the harness's name and mark from its definition, so no page keeps a table of harnesses", () => {
+    const claude = rosterHarnessOf(defaultAgentHarnessRow("robin", "claude"));
+    const kimi = rosterHarnessOf(defaultAgentHarnessRow("kite", "kimi"));
+
+    expect(claude).toMatchObject({ id: "claude", displayName: "Claude Code", logo: "/harness-logos/claude.svg" });
+    expect(kimi).toMatchObject({ id: "kimi", displayName: "Kimi Code" });
+  });
+
+  it("says a harness with no mark has none, and names one Arc does not define by its id", () => {
+    const pi = rosterHarnessOf(defaultAgentHarnessRow("pip", "pi"));
+    const future = rosterHarnessOf({ ...defaultAgentHarnessRow("fox", "claude"), harness: "futurecode" as never });
+
+    expect(pi).not.toHaveProperty("logo");
+    expect(future).toMatchObject({ id: "futurecode", displayName: "futurecode", seeded: false });
+    expect(future).not.toHaveProperty("logo");
+  });
+
+  it("marks the two seeded agents on their own harnesses, and no other agent, whatever its id", () => {
+    expect(rosterHarnessOf(defaultAgentHarnessRow("claude", "claude")).seeded).toBe(true);
+    expect(rosterHarnessOf(defaultAgentHarnessRow("codex", "codex")).seeded).toBe(true);
+    // An agent a person made, and one that took a seeded id on another harness.
+    expect(rosterHarnessOf(defaultAgentHarnessRow("robin", "claude")).seeded).toBe(false);
+    expect(rosterHarnessOf(defaultAgentHarnessRow("claude", "codex")).seeded).toBe(false);
   });
 });
