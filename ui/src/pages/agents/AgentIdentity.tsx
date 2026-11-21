@@ -1,5 +1,6 @@
 import { Shield } from "lucide-react";
 import { AgentAvatarLock } from "@/components/AgentAvatarLock";
+import { AgentAvatarProviderBadge } from "@/components/AgentAvatarProviderBadge";
 import { AgentChatButton } from "@/components/AgentChatButton";
 import { RemoteAgentBadge } from "@/components/agents/RemoteAgentBadge";
 import type { GatewayClient } from "@/gateway/client";
@@ -57,10 +58,12 @@ export function AgentIdentity({ agent, name, avatarUrl, emoji, color, gw, isEngr
         <div className="sm:hidden">
           <AvatarEditable agentId={agent.id} avatarUrl={avatarUrl} emoji={emoji} fallback={fallback} color={color} gw={gw} size="md" editable={access.editableIdentity} />
           {agent.sandbox ? <AgentAvatarLock size="md" className={lockCorner} /> : null}
+          {agent.harness ? <AgentAvatarProviderBadge harness={agent.harness.id} size="md" /> : null}
         </div>
         <div className="hidden sm:block">
           <AvatarEditable agentId={agent.id} avatarUrl={avatarUrl} emoji={emoji} fallback={fallback} color={color} gw={gw} size="lg" editable={access.editableIdentity} />
           {agent.sandbox ? <AgentAvatarLock size="lg" className={lockCorner} /> : null}
+          {agent.harness ? <AgentAvatarProviderBadge harness={agent.harness.id} size="lg" /> : null}
         </div>
         {/* On the picture's corner rather than at the end of the name row,
             where the status corner's bell floats on every page. */}

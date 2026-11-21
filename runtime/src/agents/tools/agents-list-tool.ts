@@ -2,6 +2,9 @@ import { Type } from "@sinclair/typebox";
 import { hasAgentExecutionKind } from "../../canon/agent-execution-kind.js";
 import { loadConfig } from "../../config/config.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
+import type { GatewayAgentHarness } from "../../shared/session-types.js";
+import { readHarnessAgentRows, rosterHarnessOf } from "../agent-harness/execution-kind.js";
+import { agentProfileRowKey } from "../agent-profiles/store.js";
 import { resolveAgentProjectScope, type AgentProjectScopeDependencies } from "../agent-project-scope.js";
 import { loadAgentRegistry, type AgentRegistryRecord } from "../agent-registry.js";
 import { listAgentIds, resolveAgentConfig } from "../agent-scope.js";
@@ -48,6 +51,12 @@ type AgentListEntry = {
    *  option, rather than concluding it is missing. */
   dispatchable: boolean;
   notDispatchableReason?: string;
+  /**
+   * A harness agent's harness and its settings (`agents/agent-harness/`), the
+   * list its page shows; absent for every other agent. Start one with
+   * `teammate` start naming it.
+   */
+  harness?: GatewayAgentHarness;
   detail?: Record<string, unknown>;
   tools?: unknown;
 };
@@ -236,6 +245,7 @@ export function createAgentsListTool(
       const ordered = all.includes(requesterAgentId) ? [requesterAgentId, ...rest] : rest;
       const selected = onlyAgentId ? ordered.filter((id) => id === onlyAgentId) : ordered;
 
+      const harnessRows = readHarnessAgentRows();
       const agents: AgentListEntry[] = selected.map((id) => {
         const record = registry.get(id);
         const blocked = record ? resolveDispatchBlock(record) : null;
@@ -248,6 +258,10 @@ export function createAgentsListTool(
         };
         if (blocked) {
           listed.notDispatchableReason = blocked;
+        }
+        const harnessRow = harnessRows.get(agentProfileRowKey(id));
+        if (harnessRow) {
+          listed.harness = rosterHarnessOf(harnessRow);
         }
         if (record?.role) {
           listed.role = record.role;

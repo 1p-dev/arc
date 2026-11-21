@@ -1,0 +1,140 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { playerOneWorkspaceDir } from "../../canon/paths.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
+import { type OpenHarnessChatDeps, openHarnessAgentChat } from "./open-chat.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
+
+/**
+ * A person writing into a new chat with a harness agent gives it its ACP
+ * metadata, on the agent's harness and in its home; nothing else opens one.
+ * A message relayed from another session, a contact, a peer or a job carries
+ * provenance and starts no harness process.
+ */
+
+const KEY = "agent:robin:acp:4f1c";
+const cfg = {} as PlayerOneConfig;
+let scratch = "";
+let savedHome: string | undefined;
+
+function deps(): OpenHarnessChatDeps & { initialize: ReturnType<typeof vi.fn> } {
+  return { initialize: vi.fn(async () => {}) };
+}
+
+function open(
+  overrides: Partial<Parameters<typeof openHarnessAgentChat>[0]> = {},
+  using: OpenHarnessChatDeps = deps(),
+): ReturnType<typeof openHarnessAgentChat> {
+  return openHarnessAgentChat(
+    { cfg, sessionKey: KEY, readEntry: () => undefined, byPerson: true, ...overrides },
+    using,
+  );
+}
+
+beforeEach(async () => {
+  scratch = fs.mkdtempSync(path.join(os.tmpdir(), "harness-open-"));
+  savedHome = process.env.PLAYER_ONE_HOME;
+  process.env.PLAYER_ONE_HOME = path.join(scratch, "home");
+  closePlayerOneDb();
+  await setAgentHarness({ ...defaultAgentHarnessRow("robin", "claude"), model: "anthropic/claude-opus-4-7" });
+});
+
+afterEach(() => {
+  closePlayerOneDb();
+  if (savedHome === undefined) {
+    delete process.env.PLAYER_ONE_HOME;
+  } else {
+    process.env.PLAYER_ONE_HOME = savedHome;
+  }
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+describe("opening a chat with a harness agent", () => {
+  it("starts its harness in its home, with its default model, when a person writes into a new chat", async () => {
+    const using = deps();
+    expect(await open({}, using)).toEqual({ kind: "opened" });
+    expect(using.initialize).toHaveBeenCalledWith({
+      cfg,
+      sessionKey: KEY,
+      agent: "claude",
+      cwd: playerOneWorkspaceDir("robin"),
+      model: "anthropic/claude-opus-4-7",
+    });
+  });
+
+  it("leaves a chat that already has its harness as it is", async () => {
+    const using = deps();
+    const entry = { sessionId: "s", updatedAt: 1, acp: { agent: "claude" } } as SessionEntry;
+    expect(await open({ readEntry: () => entry }, using)).toEqual({ kind: "ready" });
+    expect(using.initialize).not.toHaveBeenCalled();
+  });
+
+  it("is nothing to an ordinary agent's chat", async () => {
+    const using = deps();
+    expect(await open({ sessionKey: "agent:scout:acp:4f1c" }, using)).toEqual({ kind: "none" });
+    expect(await open({ sessionKey: "agent:scout:aa:4f1c" }, using)).toEqual({ kind: "none" });
+    expect(using.initialize).not.toHaveBeenCalled();
+  });
+
+  it("refuses a harness agent's key that is no harness chat, saying what its chats are", async () => {
+    const using = deps();
+    expect(await open({ sessionKey: "agent:robin:aa:4f1c" }, using)).toMatchObject({
+      kind: "refused",
+      message: expect.stringContaining("agent:robin:acp:<id>"),
+    });
+    expect(await open({ sessionKey: "agent:robin:main" }, using)).toMatchObject({ kind: "refused" });
+    expect(using.initialize).not.toHaveBeenCalled();
+  });
+
+  // Hostile: a contact's, a peer's or another session's message is relayed with provenance.
+  it("starts nothing for a message that is not a person's own", async () => {
+    const using = deps();
+    expect(await open({ byPerson: false }, using)).toMatchObject({
+      kind: "refused",
+      message: expect.stringContaining("teammate start"),
+    });
+    expect(using.initialize).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing while harness chats are off, or its harness is not allowed", async () => {
+    const using = deps();
+    expect(await open({ cfg: { acp: { enabled: false } } }, using)).toMatchObject({ kind: "refused" });
+    expect(await open({ cfg: { acp: { allowedAgents: ["codex"] } } }, using)).toMatchObject({
+      kind: "refused",
+      message: expect.stringContaining('"claude"'),
+    });
+    // Allowing the agent by its own id allows nothing: the list names harnesses.
+    expect(await open({ cfg: { acp: { allowedAgents: ["robin"] } } }, using)).toMatchObject({ kind: "refused" });
+    expect(using.initialize).not.toHaveBeenCalled();
+  });
+
+  it("starts one harness session for two sends at once into the same new chat", async () => {
+    let finish: () => void = () => {};
+    const using = { initialize: vi.fn(() => new Promise<void>((resolve) => (finish = resolve))) };
+    const first = open({}, using);
+    const second = open({}, using);
+    await vi.waitFor(() => expect(using.initialize).toHaveBeenCalledTimes(1));
+    finish();
+    expect(await Promise.all([first, second])).toEqual([{ kind: "opened" }, { kind: "opened" }]);
+    expect(using.initialize).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what failed when its harness could not be started", async () => {
+    const using = { initialize: vi.fn(async () => Promise.reject(new Error("acpx is not installed"))) };
+    expect(await open({}, using)).toEqual({
+      kind: "refused",
+      message: "Claude Code could not be started for this chat: acpx is not installed",
+    });
+  });
+
+  it("costs no chat its send while the rows cannot be read", async () => {
+    getPlayerOneDb().exec("DROP TABLE agent_harness");
+    const using = deps();
+    expect(await open({}, using)).toEqual({ kind: "none" });
+    expect(using.initialize).not.toHaveBeenCalled();
+  });
+});

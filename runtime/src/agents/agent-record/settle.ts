@@ -31,6 +31,12 @@
  *     card it made before registering was not already there, and the backup
  *     applier, whose card is the archive's.
  *  2. Stores the tool override of a profile the creator chose.
+ *  2b. Writes the agent's row of `agent_harness` when it is a harness agent
+ *     (`agent-harness/store.ts`), before its profile row: a harness profile
+ *     with no harness row would be an agent with no prompt and no harness.
+ *     For any other new agent it removes the row an earlier agent of the id
+ *     left, which would otherwise make this one a harness agent. A built-in
+ *     agent keeps its own, as it keeps the rest.
  *  3. Writes the agent's row of `agent_profiles` at once: the chosen profile,
  *     or what the agent is worked out to be (`agent-profiles/guess.ts`) as a
  *     guessed row, over whatever row an earlier agent of the id left. The
@@ -82,6 +88,7 @@
  */
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { type AgentHarnessRow, removeAgentHarness, setAgentHarness } from "../agent-harness/store.js";
 import {
   type AgentProfileChoice,
   deleteAgentProfileRow,
@@ -108,6 +115,8 @@ export type NewAgentRecord = {
   contactCardWrittenAtCreation?: true;
   /** A built-in agent the boot registers under its fixed id: what is stored under the id is its own. */
   keepsStoredRecord?: true;
+  /** The harness a harness agent runs on, given with the chosen `harness` profile. */
+  harness?: AgentHarnessRow;
 };
 
 export type SettledAgentRecord = {
@@ -162,6 +171,7 @@ export async function settleNewAgentRecord(agentId: string, given: NewAgentRecor
       );
     }
   }
+  await settleHarnessRow(agentId, given, notes);
   if (chosen) {
     try {
       await recordChosenAgentProfile({ agentId, profile: chosen.profile });
@@ -188,6 +198,32 @@ export async function settleNewAgentRecord(agentId: string, given: NewAgentRecor
     log.warn(`the prompt-config.json of new agent ${agentId} could not be checked: ${formatErrorMessage(error)}`);
   }
   return { notes };
+}
+
+/** Step 2b: the harness agent's row, or the removal of one an earlier agent of the id left. */
+async function settleHarnessRow(agentId: string, given: NewAgentRecord, notes: string[]): Promise<void> {
+  if (given.harness) {
+    try {
+      await setAgentHarness({ ...given.harness, agentId });
+    } catch (error) {
+      const reason = formatErrorMessage(error);
+      log.warn(`the harness of new agent ${agentId} could not be recorded in 1p.db: ${reason}`);
+      notes.push(
+        `The agent's harness (${given.harness.harness}) could not be recorded (${reason}), so its chats do not run on it. Delete the agent and make it again.`,
+      );
+    }
+    return;
+  }
+  if (given.keepsStoredRecord) {
+    return;
+  }
+  try {
+    removeAgentHarness(agentId);
+  } catch (error) {
+    log.warn(
+      `the harness row an earlier agent ${agentId} may have left could not be removed: ${formatErrorMessage(error)}`,
+    );
+  }
 }
 
 /** Step 1: one write of the file, or none when no section names the agent. */

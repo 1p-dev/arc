@@ -1,0 +1,178 @@
+/**
+ * The hand-over: what a harness agent's harness is told at every session start,
+ * resumes included (plan `harness-agents`, decision 6 and part 3; round
+ * contract 4). Read fresh from files on every call, never cached, so an edit
+ * to any of them reaches the next session.
+ *
+ * It has two parts. The agent's own: who it is, its home, the site, project
+ * and agent instruction files (`ALL-AGENTS.md`, `PROJECT-AGENTS.md`, its
+ * `AGENTS.md`), its `ROLE.md`, the machine's notes, how to search, and in
+ * words that the starter's extras win and that a repository's own instruction
+ * files are read on moving into one. The session's (`hand-over-session.ts`):
+ * the manager line when it has a starter, its key files, and the arc's basics
+ * or how to report. The whole is led by the host rules, as every harness
+ * prompt is.
+ *
+ * `buildHarnessHandOver` gives the whole, for a client that delivers a system
+ * prompt per session (lane B's). Until that lands, today's acpx path carries
+ * no system prompt, and its first prompt already carries the host rules and
+ * the session's part (`acp/control-plane/harness-mcp.ts`), so that path takes
+ * the agent's part alone (`harnessAgentFirstPromptBrief`).
+ */
+
+import fs from "node:fs/promises";
+import path from "node:path";
+import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import { harnessDefinition } from "../../canon/harnesses/index.js";
+import { relativeWithin } from "../../canon/paths.js";
+import { formatErrorMessage } from "../../infra/errors.js";
+import { fitInstructionToPrompt } from "../../instructions/prompt-limit.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readMachine } from "../../machines/store.js";
+import { LOCAL_MACHINE_NAME } from "../../machines/types.js";
+import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
+import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
+import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { buildPersistentInstructionsSection } from "../prompt-config/instruction-files.js";
+import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
+import { harnessSessionBrief } from "./hand-over-session.js";
+import { HARNESS_HOME_ROLE_FILE } from "./home.js";
+import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-target.js";
+
+const log = createSubsystemLogger("agent-harness");
+
+export type HarnessHandOverInput = {
+  agentId: string;
+  sessionKey: string;
+  starterSessionKey?: string;
+  cwdSubfolder?: string;
+};
+
+export type HarnessHandOver = { cwd: string; extraDirs: string[]; systemPrompt: string };
+
+/** What the hand-over reads besides the agent's own files; the real ones unless a test gives its own. */
+export type HarnessHandOverDeps = {
+  machineNotes: (machine: string) => string | undefined;
+  sessionPart: (params: { sessionKey: string; starterSessionKey?: string }) => Promise<string | undefined>;
+  hostRules: (prompt: string) => string;
+};
+
+const DEFAULT_DEPS: HarnessHandOverDeps = {
+  machineNotes: (machine) => {
+    try {
+      return readMachine(machine)?.notes;
+    } catch (error) {
+      // The notes are one section; a machines list that cannot be read leaves it out.
+      log.warn(`the notes of machine ${machine} could not be read for a hand-over: ${formatErrorMessage(error)}`);
+      return undefined;
+    }
+  },
+  sessionPart: harnessSessionBrief,
+  hostRules: (prompt) => prependHostRules(prompt, getOperatorExtensions().packages),
+};
+
+/** The whole hand-over, for a session's system prompt. */
+export async function buildHarnessHandOver(
+  input: HarnessHandOverInput,
+  deps: HarnessHandOverDeps = DEFAULT_DEPS,
+): Promise<HarnessHandOver> {
+  const target = harnessTargetOrThrow(input.agentId, input.cwdSubfolder);
+  const [agentPart, sessionPart] = await Promise.all([
+    buildHarnessAgentBrief(target, input.sessionKey, deps),
+    deps.sessionPart({ sessionKey: input.sessionKey, starterSessionKey: input.starterSessionKey }),
+  ]);
+  return {
+    cwd: target.cwd,
+    // Its home is open to it from a folder inside, so it can read and update its own files.
+    extraDirs: target.cwd === target.home ? [] : [target.home],
+    systemPrompt: deps.hostRules(joinPromptFileBlocks([agentPart, ...(sessionPart ? [sessionPart] : [])])),
+  };
+}
+
+/**
+ * The agent's part alone, for today's first prompt, which carries the rest
+ * already. Undefined for a session whose agent is no harness agent, so the
+ * caller can ask for every harness session; the folder is the one the
+ * session's metadata records, when that is inside the home.
+ */
+export async function harnessAgentFirstPromptBrief(
+  params: { sessionKey: string },
+  deps: HarnessHandOverDeps = DEFAULT_DEPS,
+): Promise<string | undefined> {
+  const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
+  if (!agentId) {
+    return undefined;
+  }
+  // Asked on every harness session's first prompt: a read that fails leaves
+  // the prompt as it was rather than fail the session's start.
+  try {
+    const resolved = resolveHarnessAgentTarget({ agentId });
+    if (resolved.kind !== "target") {
+      return undefined;
+    }
+    const { home } = resolved.target;
+    const cwd = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry?.acp?.cwd;
+    const inHome = cwd && relativeWithin(home, cwd, { realpath: false }) ? cwd : home;
+    return await buildHarnessAgentBrief({ ...resolved.target, cwd: inHome }, params.sessionKey, deps);
+  } catch (error) {
+    log.warn(`evt=harness_hand_over_failed session=${params.sessionKey} error=${formatErrorMessage(error)}`);
+    return undefined;
+  }
+}
+
+function harnessTargetOrThrow(agentId: string, folder: string | undefined): HarnessAgentTarget {
+  const resolved = resolveHarnessAgentTarget({ agentId, folder });
+  if (resolved.kind === "none") {
+    throw new Error(`${agentId} is no harness agent, so it has no hand-over`);
+  }
+  if (resolved.kind === "refused") {
+    throw new Error(resolved.error);
+  }
+  return resolved.target;
+}
+
+async function buildHarnessAgentBrief(
+  target: HarnessAgentTarget,
+  sessionKey: string,
+  deps: HarnessHandOverDeps,
+): Promise<string> {
+  const harnessName = harnessDefinition(target.harness).displayName;
+  const where =
+    target.cwd === target.home
+      ? "This session starts there."
+      : `This session starts in \`${target.cwd}\`, inside it, and your home is open to you as well.`;
+  const [instructions, role] = await Promise.all([
+    buildPersistentInstructionsSection({ sessionKey, workspaceDir: target.home, includeAgentScope: true }),
+    readRole(target.home),
+  ]);
+  const notes = deps.machineNotes(target.row.machine ?? LOCAL_MACHINE_NAME)?.trim();
+  return joinPromptFileBlocks([
+    [
+      `# You are ${target.agentId}, an Arc agent running on ${harnessName}`,
+      "",
+      `Your home is \`${target.home}\`: every session of yours starts there, and it holds your own instructions below and the work you keep. ${where}`,
+      "Clone a repository or make a worktree inside your home to work on it. When you move into a repository, read its own instruction files (such as AGENTS.md or CLAUDE.md) and follow them; Arc never writes those files for you.",
+      "What your starter or the person writes to you comes after these instructions, and where the two differ, theirs wins.",
+      "Before each new step, search with `context_search` on the Player One MCP: it finds what this installation knows.",
+    ].join("\n"),
+    instructions.text,
+    ...(role ? [role] : []),
+    ...(notes ? [`## This machine\n\n${notes}`] : []),
+  ]);
+}
+
+/** ROLE.md as the prompt carries it, or nothing when it is missing or empty. */
+async function readRole(home: string): Promise<string | undefined> {
+  const filePath = path.join(home, HARNESS_HOME_ROLE_FILE);
+  let raw: string;
+  try {
+    raw = (await fs.readFile(filePath, "utf8")).trim();
+  } catch {
+    return undefined;
+  }
+  if (!raw) {
+    return undefined;
+  }
+  const { content } = fitInstructionToPrompt(HARNESS_HOME_ROLE_FILE, raw);
+  return `## ${HARNESS_HOME_ROLE_FILE} — Your role\n\nFile: \`${filePath}\`\n\n${content}`;
+}

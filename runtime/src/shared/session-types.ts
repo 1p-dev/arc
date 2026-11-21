@@ -28,6 +28,24 @@ export type GatewayAgentRow = {
    * `canon/agent-execution-kind.ui-parity.test.ts`.
    */
   executionKind?: AgentExecutionKind;
+  /**
+   * A harness agent's harness and its settings, from its row of
+   * `agent_harness` (`agents/agent-harness/store.ts`); absent for every other
+   * agent. Its `executionKind` is then `acp`.
+   */
+  harness?: GatewayAgentHarness;
+};
+
+/** What the roster says of a harness agent's harness (plan `harness-agents`, part 2). */
+export type GatewayAgentHarness = {
+  id: string;
+  machine: string | null;
+  account: "arc" | "own";
+  reach: "folder" | "computer";
+  readOnly: boolean;
+  model: string | null;
+  models: string[];
+  mcpServers: string[];
 };
 
 export type SessionsListResultBase<TDefaults, TRow> = {

@@ -1,5 +1,6 @@
 import { Type } from "@sinclair/typebox";
 import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
+import { isHarnessAgent } from "../agent-harness/execution-kind.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
 import { startHarnessTeammate } from "../team-chat/start-harness.js";
@@ -183,7 +184,8 @@ const TeammateToolSchema = Type.Object({
   cwd: Type.Optional(
     Type.String({
       minLength: 1,
-      description: "start with harness only, and required there: the absolute path of the folder it works in.",
+      description:
+        "start only. With harness, required: the absolute path it works in. With a harness agent's agentId, optional: a folder in its home.",
     }),
   ),
   keys: Type.Optional(
@@ -200,6 +202,11 @@ const TeammateToolSchema = Type.Object({
     }),
   ),
 });
+
+/** Whether a start's `agentId` names a harness agent, whose start is a harness's (plan `harness-agents`, decision 2). */
+function namesHarnessAgent(agentId: unknown): boolean {
+  return typeof agentId === "string" && agentId.trim() !== "" && isHarnessAgent(agentId.trim());
+}
 
 export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentTool {
   const executeAction = createAgentChatRuntime(options);
@@ -247,8 +254,9 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // `label` on start names the new session (arc: a position is a label,
         // given in the call that creates it). It used to be refused here with a
         // pointer to set-label; the title still names the chat in a list.
-        if (input.harness !== undefined) {
-          // A coding harness as a worker in the tree (team-chat/start-harness.ts).
+        if (input.harness !== undefined || namesHarnessAgent(input.agentId)) {
+          // A coding harness as a worker in the tree, or a harness agent, whose
+          // harness is configured on it (team-chat/start-harness.ts).
           return jsonResult(await startHarnessTeammate(input, options ?? {}));
         }
         if (input.cwd !== undefined) {

@@ -28,6 +28,16 @@ function facts(
 }
 
 describe("which agents may be team members", () => {
+  // Plan `harness-agents`, part 2: a harness takes part in no core team.
+  it("a harness agent is refused, with where to reach it instead", () => {
+    const harnessFacts: TeamAgentFacts = { ...facts(["main", "robin"]), profile: () => "harness" };
+    expect(teamMemberAgentRefusal("robin", harnessFacts)).toMatchObject({
+      ok: false,
+      code: "team_agent_not_eligible",
+      message: expect.stringContaining("teammate start"),
+    });
+  });
+
   it("a registered agent may, the main agent among them", () => {
     expect(teamMemberAgentRefusal("scout", facts(["main", "scout"]))).toBeNull();
     expect(teamMemberAgentRefusal("main", facts(["main", "scout"]))).toBeNull();

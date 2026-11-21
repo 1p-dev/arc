@@ -1,3 +1,5 @@
+import { getAgentHarness } from "../agents/agent-harness/store.js";
+import { isHarnessId } from "../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { AcpRuntimeError } from "./runtime/errors.js";
@@ -45,20 +47,41 @@ export function resolveAcpDispatchPolicyError(cfg: PlayerOneConfig): AcpRuntimeE
   return new AcpRuntimeError("ACP_DISPATCH_DISABLED", message);
 }
 
-export function isAcpAgentAllowedByPolicy(cfg: PlayerOneConfig, agentId: string): boolean {
+/**
+ * The harness `acp.allowedAgents` is checked against for `agentOrHarness`: a
+ * harness's own name is that harness, and a harness agent's id is the harness
+ * its `agent_harness` row names (round contract 3). The list holds harness
+ * names, so a harness agent is allowed exactly when its harness is. An id that
+ * is neither is checked as it is, as before harness agents; a row that cannot
+ * be read gives no harness, so such an agent is checked by its own id, which a
+ * list of harnesses does not hold.
+ */
+export function acpPolicyHarnessOf(agentOrHarness: string): string {
+  const id = normalizeAgentId(agentOrHarness);
+  if (isHarnessId(id)) {
+    return id;
+  }
+  try {
+    return getAgentHarness(id)?.harness ?? id;
+  } catch {
+    return id;
+  }
+}
+
+export function isAcpAgentAllowedByPolicy(cfg: PlayerOneConfig, agentOrHarness: string): boolean {
   const allowed = (cfg.acp?.allowedAgents ?? []).map((entry) => normalizeAgentId(entry)).filter(Boolean);
   if (allowed.length === 0) {
     return true;
   }
-  return allowed.includes(normalizeAgentId(agentId));
+  return allowed.includes(acpPolicyHarnessOf(agentOrHarness));
 }
 
-export function resolveAcpAgentPolicyError(cfg: PlayerOneConfig, agentId: string): AcpRuntimeError | null {
-  if (isAcpAgentAllowedByPolicy(cfg, agentId)) {
+export function resolveAcpAgentPolicyError(cfg: PlayerOneConfig, agentOrHarness: string): AcpRuntimeError | null {
+  if (isAcpAgentAllowedByPolicy(cfg, agentOrHarness)) {
     return null;
   }
   return new AcpRuntimeError(
     "ACP_SESSION_INIT_FAILED",
-    `ACP agent "${normalizeAgentId(agentId)}" is not allowed by policy.`,
+    `ACP agent "${acpPolicyHarnessOf(agentOrHarness)}" is not allowed by policy.`,
   );
 }

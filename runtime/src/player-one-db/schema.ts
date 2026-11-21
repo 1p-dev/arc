@@ -18,6 +18,7 @@ import {
   ENGRAM_AGENT_ID,
 } from "../projects/types.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
+import { ensureAgentHarnessSchema } from "./agent-harness-schema.js";
 import { ensureAgentProfilesSchema } from "./agent-profiles-schema.js";
 import { ensureLocksSchema } from "./locks-schema.js";
 import { ensureMachinesSchema } from "./machines-schema.js";
@@ -231,7 +232,14 @@ export const MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION = MEMORY_COPIES_REPORT_SCH
  * paired computers, never a literal.
  */
 export const MEMORY_SPACES_SCHEMA_VERSION = MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION + 1;
-export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_SPACES_SCHEMA_VERSION;
+/**
+ * Harness agents (private-repo/1p/plans/harness-agents/, part 2): the
+ * `agent_harness` table, owned by `ensureAgentHarnessSchema` in
+ * `agent-harness-schema.ts`. A new table only. Chained after the one registry
+ * of memory spaces, never a literal.
+ */
+const AGENT_HARNESS_SCHEMA_VERSION = MEMORY_SPACES_SCHEMA_VERSION + 1;
+export const PLAYER_ONE_DB_SCHEMA_VERSION = AGENT_HARNESS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2650,6 +2658,7 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   ensureProjectLinkAccessColumn(db);
   ensureProjectParentsSchema(db);
   ensureAgentProfilesSchema(db);
+  ensureAgentHarnessSchema(db);
   ensureTeamsSchema(db);
   ensureLocksSchema(db);
   ensureMachinesSchema(db);

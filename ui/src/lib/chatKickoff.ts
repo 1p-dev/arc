@@ -15,6 +15,7 @@
 // length/encoding limits, not a shareable/leaky link); Index reads it and turns
 // it into an `autoSendMessage` that fires once on the empty session.
 
+import { newChatSessionKey } from "@/lib/harness-agents";
 import type { NavigateFunction } from "react-router-dom";
 
 import { hiddenKickoffAutoSend } from "./hiddenKickoff";
@@ -53,7 +54,7 @@ export interface ChatKickoffOptions {
  */
 export function createChatKickoffSessionKey(agentId?: string): string {
   const agent = agentId && agentId.trim() ? agentId.trim() : "main";
-  return `agent:${agent}:aa:${crypto.randomUUID()}`;
+  return newChatSessionKey(agent);
 }
 
 /**

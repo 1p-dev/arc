@@ -2,6 +2,7 @@ import { execFile as execFileCb } from "child_process";
 import * as fs from "fs/promises";
 import * as path from "path";
 import { promisify } from "util";
+import { harnessDisplayName, isHarnessId } from "../../canon/harnesses/index.js";
 import { playerOneStatePath, playerOneWorkspaceDir, resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { checkAgentCardEmoji } from "../../flowdown/runtime/agent-card-emoji.js";
@@ -11,6 +12,9 @@ import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
+import { defaultHarnessCreationDeps } from "../agent-harness/creation-deps.js";
+import { type HarnessCreator, planHarnessCreation } from "../agent-harness/creation.js";
+import { defaultHarnessInstructions, seedHarnessHome } from "../agent-harness/home.js";
 import {
   planCreationProfile,
   profileDefaultDomain,
@@ -237,6 +241,10 @@ function newAgentSkillResolver(params: {
 export function createAgentCreateTool(
   options: {
     sessionKey?: string;
+    /** The creating turn's run, for whether it may make a harness agent (`agent-harness/creation.ts`). */
+    runId?: string;
+    /** Who creates: the operator on the page, or an agent (the default, from `sessionKey` and `runId`). */
+    creator?: HarnessCreator;
     projectIds?: string[];
     /**
      * Skill names the caller installs into the new agent's workspace once it
@@ -268,6 +276,7 @@ export function createAgentCreateTool(
         ownerAgentId,
         profile: profileParam,
         tools: toolsParam,
+        harness: harnessParam,
       } = params as {
         agentId: string;
         name: string;
@@ -284,6 +293,7 @@ export function createAgentCreateTool(
         ownerAgentId?: string;
         profile?: unknown;
         tools?: unknown;
+        harness?: unknown;
       };
 
       // Admin rights over other sandboxes are the operator's to give
@@ -308,7 +318,28 @@ export function createAgentCreateTool(
       // checked here once (agents/agent-profiles/choice.ts). Neither is
       // creation as it was before profiles, and a sandboxed agent keeps the
       // jail's rules.
-      const chosen = planCreationProfile({ profile: profileParam, tools: toolsParam, sandbox });
+      // A harness agent (agents/agent-harness/creation.ts): the harness block
+      // gives the harness profile and the agent's row of agent_harness, and
+      // carries the gates a harness start has.
+      const harnessCreation =
+        harnessParam === undefined || harnessParam === null
+          ? undefined
+          : await planHarnessCreation(
+              { harness: harnessParam, profile: profileParam, tools: toolsParam, skills, preloadSkills, sandbox },
+              options.creator ?? { kind: "agent", sessionKey: options.sessionKey, runId: options.runId },
+              defaultHarnessCreationDeps(),
+            );
+      if (harnessCreation && !harnessCreation.ok) {
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ error: harnessCreation.error, message: harnessCreation.message }) },
+          ],
+        };
+      }
+      const harnessPlan = harnessCreation?.plan;
+      const chosen = harnessPlan
+        ? { ok: true as const, plan: harnessPlan.profilePlan }
+        : planCreationProfile({ profile: profileParam, tools: toolsParam, sandbox });
       if (!chosen.ok) {
         return {
           content: [{ type: "text", text: JSON.stringify({ error: chosen.error, message: chosen.message }) }],
@@ -371,12 +402,17 @@ export function createAgentCreateTool(
       // missing from the roster for a boot when its agent.json fails its
       // schema, and a creation under its id would then register a worker
       // there and clear what the operator stored for the built-in agent.
+      // A harness's own name is reserved too: it is the id of today's harness
+      // chats (`agent:<harness>:acp:<uuid>`) and of the seeded harness agents
+      // (`agent-harness/seeded.ts`), so an agent made under it would be handed
+      // those chats.
       const normalised = agentId.toLowerCase().replace(/[^a-z0-9-]/g, "-");
       if (
         normalised === "default" ||
         normalised === DEFAULT_AGENT_ID ||
         normalised === ENGRAM_AGENT_ID ||
-        isCoreAgentId(normalised)
+        isCoreAgentId(normalised) ||
+        isHarnessId(normalised)
       ) {
         return {
           content: [
@@ -474,13 +510,15 @@ export function createAgentCreateTool(
       // against `skills-sandbox/` on disk, not via Player One's native
       // `skills: []` injection. Keeps the native path free for operator-
       // added per-agent skills that aren't force-loaded.
-      const skillList = sandbox
-        ? skills?.length
-          ? [...skills]
-          : []
-        : skills?.length
-          ? skills
-          : dedupeSkillNames([JOB_WORKER_SKILL, domainSkill]);
+      const skillList = harnessPlan
+        ? []
+        : sandbox
+          ? skills?.length
+            ? [...skills]
+            : []
+          : skills?.length
+            ? skills
+            : dedupeSkillNames([JOB_WORKER_SKILL, domainSkill]);
 
       const emoji = emojiOverride || DOMAIN_EMOJI[domain] || "📋";
       // One emoji, as the card holds it (`agent-card-emoji.ts`): refused before
@@ -540,7 +578,7 @@ export function createAgentCreateTool(
         }
       }
 
-      const resolvedPreloadSkills = preloadSkills ?? [domainSkill];
+      const resolvedPreloadSkills = harnessPlan ? [] : (preloadSkills ?? [domainSkill]);
       // Index-time search aliases (usually the source pack's template.yaml
       // searchKeywords, resolved by createAgentFromSpec). Normalise to a
       // clean string[] or drop the field entirely.
@@ -594,21 +632,30 @@ export function createAgentCreateTool(
         // left in a kept workspace; the forge writes over it when its creator
         // gives a role body. A profile with no role of its own (worker) and a
         // creation without a profile keep a ROLE.md that is already there.
+        // A harness agent's home holds its own AGENTS.md (and a ROLE.md its
+        // creator writes), not an Arc agent's workspace files: its harness
+        // reads them through the hand-over (agents/agent-harness/home.ts).
         const roleText = plan ? profileRoleText(plan.profile) : undefined;
-        const result = await bootstrapAgentWorkspace({
-          workspace,
-          agentDir: agDir,
-          name,
-          domain,
-          description,
-          ...(roleText ? { roleText } : {}),
-        });
+        const result = harnessPlan
+          ? {
+              filesWritten: (await seedHarnessHome({ home: workspace, instructions: defaultHarnessInstructions(name) }))
+                .written,
+            }
+          : await bootstrapAgentWorkspace({
+              workspace,
+              agentDir: agDir,
+              name,
+              domain,
+              description,
+              ...(roleText ? { roleText } : {}),
+            });
 
         // --- c.0) A chosen profile's skills, in the prompt-config.json the
         // workspace was just seeded with: the worker's read-time default is
         // the agent id's, not the profile's, so this is not optional. An exact
-        // profile is read from the agent's row and stores no list.
-        if (plan) {
+        // profile is read from the agent's row and stores no list. A harness
+        // agent reads none, so its home gets no file.
+        if (plan && !harnessPlan) {
           await seedProfileSkills(workspace, plan.profile);
         }
 
@@ -744,7 +791,10 @@ export function createAgentCreateTool(
         // this call is known to be the one that registered the agent.
         const cardWasThere = readAgentCardName(normalised) !== undefined;
         ensureAgentCard({ agentId: normalised, name, emoji });
-        await setDomainAvatar(normalised, domain);
+        // A harness agent's picture is its harness's logo until one is set (the UI's fallback).
+        if (!harnessPlan) {
+          await setDomainAvatar(normalised, domain);
+        }
         const agentEntry: Record<string, unknown> = {
           id: normalised,
           workspace,
@@ -865,6 +915,7 @@ export function createAgentCreateTool(
         // never keeps the row or the override an earlier agent of its id left.
         const { notes: profileNotStored } = await settleNewAgentRecord(normalised, {
           ...(plan ? { chosen: { profile: plan.profile, toolOverride: plan.toolConfig } } : {}),
+          ...(harnessPlan ? { harness: { agentId: normalised, ...harnessPlan.row } } : {}),
           storedAtCreation,
           ...(cardWasThere ? {} : { contactCardWrittenAtCreation: true as const }),
         });
@@ -874,7 +925,9 @@ export function createAgentCreateTool(
           // not thrown: it shows its id until it is renamed.
           try {
             ensureAgentCard({ agentId: normalised, name, emoji });
-            await setDomainAvatar(normalised, domain);
+            if (!harnessPlan) {
+              await setDomainAvatar(normalised, domain);
+            }
           } catch (cardErr) {
             log.warn(`contact card not made for new agent ${normalised}: ${formatErrorMessage(cardErr)}`);
           }
@@ -898,9 +951,12 @@ export function createAgentCreateTool(
                   sandboxUid: sandboxInfo?.uid,
                   admin: !!(sandbox && admin),
                   ...(plan ? profiledCreationResult(plan, profileNotStored) : {}),
-                  message: sandboxInfo
-                    ? `Agent '${normalised}' created as sandboxed user ${sandboxInfo.user} (uid ${sandboxInfo.uid}) with ${result.filesWritten.length} workspace files + Engram + DB registration. The agent is live now -- no restart needed.`
-                    : `Agent '${normalised}' created with ${result.filesWritten.length} workspace files and Engram. The agent is live now -- no restart needed.`,
+                  ...(harnessPlan ? { harness: harnessPlan.row } : {}),
+                  message: harnessPlan
+                    ? `Agent '${normalised}' created on ${harnessDisplayName(harnessPlan.row.harness)}, with its home and its AGENTS.md. Open a chat with it, or start it with teammate start naming it.`
+                    : sandboxInfo
+                      ? `Agent '${normalised}' created as sandboxed user ${sandboxInfo.user} (uid ${sandboxInfo.uid}) with ${result.filesWritten.length} workspace files + Engram + DB registration. The agent is live now -- no restart needed.`
+                      : `Agent '${normalised}' created with ${result.filesWritten.length} workspace files and Engram. The agent is live now -- no restart needed.`,
                 },
                 null,
                 2,

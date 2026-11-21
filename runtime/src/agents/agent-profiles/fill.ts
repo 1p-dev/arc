@@ -38,6 +38,12 @@
  * restore brings the prompt-config.json of an agent from before the rows were
  * written, and the fill would never reach it.
  *
+ * NEVER A GUESS FOR A HARNESS AGENT. An agent with a row of `agent_harness`
+ * is a harness agent, and its profile is `harness`, always chosen
+ * (`table.ts`). One whose profile row is missing or guessed (its settling
+ * could not write it) is given its chosen `harness` row here, never the
+ * worker's the guess would give it.
+ *
  * It runs after core agents are provisioned (gateway/player-one-boot.ts), so
  * the tool sweep has settled the facts the guess reads. One read of the table
  * decides what to write; the cards are read only when there is a row to
@@ -46,6 +52,7 @@
  */
 
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
+import { listAgentHarnesses } from "../agent-harness/store.js";
 import { resolveAgentWorkspaceDir } from "../agent-scope.js";
 import { removeForceLoadedSkillsFromConfig } from "../prompt-config/config.js";
 import type { AgentProfile } from "../registry/builtin-profiles.js";
@@ -58,6 +65,7 @@ import {
   type AgentProfileEntry,
   agentProfileRowKey,
   listStoredAgentProfileRows,
+  recordChosenAgentProfile,
   writeGuessedAgentProfiles,
 } from "./store.js";
 import type { AgentProfileId } from "./table.js";
@@ -132,10 +140,16 @@ export async function fillGuessedAgentProfiles(): Promise<FillGuessedAgentProfil
   const rowsDiffer: AgentProfileRowDifference[] = [];
   // Read once, and only on a pass that has such a row to write.
   let config: PlayerOneConfig | undefined;
+  const harnessAgents = new Set(listAgentHarnesses().map((harness) => harness.agentId));
+  const harnessProfiles: string[] = [];
   for (const agentId of registered) {
     // Rows are keyed by the id as a turn spells it; the registration may not be.
     const row = rows.get(agentProfileRowKey(agentId));
     if (row?.provenance === "chosen") {
+      continue;
+    }
+    if (harnessAgents.has(agentProfileRowKey(agentId))) {
+      harnessProfiles.push(agentId);
       continue;
     }
     try {
@@ -165,6 +179,14 @@ export async function fillGuessedAgentProfiles(): Promise<FillGuessedAgentProfil
   const gone = [...rows.values()]
     .filter((row) => row.provenance === "guessed" && !registeredIds.has(row.agentId))
     .map((row) => row.agentId);
-  const changed = await writeGuessedAgentProfiles({ guesses, gone });
+  let changed = await writeGuessedAgentProfiles({ guesses, gone });
+  for (const agentId of harnessProfiles) {
+    try {
+      await recordChosenAgentProfile({ agentId, profile: "harness" });
+      changed += 1;
+    } catch (error) {
+      failed.push({ agentId, reason: error instanceof Error ? error.message : String(error) });
+    }
+  }
   return { changed, failed, registryUnreadable: false, debuggerSkillsRemoved, agents: registered.length, rowsDiffer };
 }

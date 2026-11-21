@@ -8,6 +8,7 @@ import { sendA2aConversationMessage } from "../../a2a/conversation/outbound.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offer.js";
 import type { AbortReason } from "../../agents/abort-reason.js";
+import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { stampSessionOwnerAuthority } from "../../agents/command/session-store.js";
 import {
@@ -1265,7 +1266,9 @@ export const chatHandlers: GatewayRequestHandlers = {
       return;
     }
     const rawSessionKey = p.sessionKey;
-    const { cfg, storePath, entry, canonicalKey: sessionKey } = loadSessionEntry(rawSessionKey);
+    const loadedSession = loadSessionEntry(rawSessionKey);
+    const { cfg, storePath, canonicalKey: sessionKey } = loadedSession;
+    let { entry } = loadedSession;
     const authorityCfg = loadConfig();
     const sessionAgentId = resolveSessionAgentId({
       sessionKey,
@@ -1274,6 +1277,24 @@ export const chatHandlers: GatewayRequestHandlers = {
     if (isEngramAgentId(sessionAgentId)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "engram_coordinator_admission_required"));
       return;
+    }
+    // A HARNESS AGENT'S NEW CHAT (agents/agent-harness/open-chat.ts): a person
+    // writing into it gives it its ACP metadata before anything below reads the
+    // entry, so it runs on its harness like any harness chat. Only a send with
+    // no declared provenance, on a connection that is not the runtime's own,
+    // is a person's own.
+    const harnessChat = await openHarnessAgentChat({
+      cfg: authorityCfg,
+      sessionKey,
+      readEntry: () => entry,
+      byPerson: p.systemInputProvenance === undefined && client?.internal === undefined,
+    });
+    if (harnessChat.kind === "refused") {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));
+      return;
+    }
+    if (harnessChat.kind === "opened") {
+      entry = loadSessionEntry(rawSessionKey).entry;
     }
     // THE REMOTE BRANCH, and it is here rather than lower down on purpose: an
     // imported agent executes on the instance that published it, so the decision

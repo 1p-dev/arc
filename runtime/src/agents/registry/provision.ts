@@ -26,6 +26,13 @@ import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { getAgentVoiceConfig, setAgentVoiceConfig } from "../../voice/config.js";
 // The plugin-sdk alias for `writeAgentProfile`; runtime code uses the real name.
+import {
+  checkRegisteredSeed,
+  seededHarnessAgentEntry,
+  seededHarnessAgentName,
+  settleSeededHarnessAgent,
+} from "../agent-harness/seed.js";
+import { SEEDED_HARNESS_AGENTS, type SeededHarnessAgent } from "../agent-harness/seeded.js";
 import { settleNewAgentRecord } from "../agent-record/settle.js";
 import { ensureAuthProfileSymlink, isAuthSingleStore } from "../auth-profiles/symlinks.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
@@ -518,6 +525,27 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     seedVoiceConfig(def, log);
   }
 
+  // The seeded harness agents, `claude` and `codex` (agent-harness/seeded.ts),
+  // registered in this same write when missing. What is stored about one is
+  // settled after the write (`settleSeededHarnessAgent`), and one already
+  // registered is checked then (`checkRegisteredSeed`).
+  const createdHarnessSeeds: SeededHarnessAgent[] = [];
+  for (const seed of SEEDED_HARNESS_AGENTS) {
+    deps.signal?.throwIfAborted();
+    if (findAgent(config, seed.agentId)) {
+      continue;
+    }
+    ensureAgentCard({ agentId: seed.agentId, name: seededHarnessAgentName(seed) });
+    config.agents.list.push(
+      seededHarnessAgentEntry(seed, { workspace: agentWorkspaceDir(seed.agentId), agentDir: agentDir(seed.agentId) }),
+    );
+    createdCoreAgentIds.push(seed.agentId);
+    createdHarnessSeeds.push(seed);
+    configChanged = true;
+    log.info(`agent-provision: registered harness agent '${seed.agentId}' (${seed.harness})`);
+  }
+  const createdHarnessIds = new Set(createdHarnessSeeds.map((seed) => seed.agentId));
+
   // Strip keys not in the AgentEntrySchema to prevent .strict() validation failures.
   // These can leak in via site_admin update_agent or other unguarded writes.
   //
@@ -541,7 +569,9 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
   // -- the `main` group is explicit and no longer special-cased.
   const coreIds = new Set(CORE_AGENTS.map((d) => d.id));
   for (const agent of config.agents.list) {
-    if (!agent.id || coreIds.has(agent.id)) {
+    // A harness agent registered just now has its profile's policy; its tool
+    // override is stored after the write, and resolved from at the next boot.
+    if (!agent.id || coreIds.has(agent.id) || createdHarnessIds.has(agent.id)) {
       continue;
     }
     // Infer role from current tools when no override is stored. This lets
@@ -763,6 +793,11 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
         // stored under that id, the operator's tool override above all, and
         // has its profile row now (agent-record/settle.ts).
         for (const agentId of createdCoreAgentIds) {
+          const seed = createdHarnessSeeds.find((candidate) => candidate.agentId === agentId);
+          if (seed) {
+            await settleSeededHarnessAgent(seed, agentWorkspaceDir(agentId), log);
+            continue;
+          }
           await settleNewAgentRecord(agentId, { keepsStoredRecord: true });
         }
       }
@@ -774,6 +809,11 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     }
   }
   deps.signal?.throwIfAborted();
+  for (const seed of SEEDED_HARNESS_AGENTS) {
+    if (!createdHarnessIds.has(seed.agentId) && findAgent(config, seed.agentId)) {
+      await checkRegisteredSeed(seed, log);
+    }
+  }
 
   // Seed the main/default agent workspace with our templates.
   // Uses writeIfMissing so it only writes files that don't exist yet --

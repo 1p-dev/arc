@@ -20,10 +20,14 @@ type ComposerAgent = { id: string; sandbox?: boolean; executionKind?: AgentExecu
  * a call holds a live session. Passthrough is a bare relay to the model with no
  * tools, a sandboxed agent is locked to the tools its `sandbox` block allows and
  * never these, and an agent on another installation has nothing of this one's.
+ * An agent on a coding harness (`acp`) answers through its harness, which has
+ * no Arc voice; spoken replies for it come later (lib/harness-agent-features.ts).
  */
 export function agentSupportsSpokenReplies(agent: ComposerAgent | null | undefined): boolean {
   if (!agent) return true;
-  return agent.id !== PASSTHROUGH_AGENT_ID && !agent.sandbox && !isRemoteAgent(agent);
+  return (
+    agent.id !== PASSTHROUGH_AGENT_ID && !agent.sandbox && !isRemoteAgent(agent) && agent.executionKind !== "acp"
+  );
 }
 
 /**
@@ -334,9 +338,23 @@ export type DangerousActions = {
  * There is no Make main agent here. The gateway has no method to back one, and the
  * operator ruled the button out (2026-11-12).
  */
-export function allowedDangerousActions(agent: { id: string; isDefault?: boolean }): DangerousActions {
+export function allowedDangerousActions(agent: {
+  id: string;
+  isDefault?: boolean;
+  harness?: { id: string };
+}): DangerousActions {
   if (agent.isDefault) {
     return { delete: false, note: "This is the main agent, so it cannot be deleted." };
+  }
+  // A harness agent under its harness's own name is one Arc seeds (`claude`,
+  // `codex`): every other agent is refused a harness's name when it is made,
+  // and the gateway refuses to delete these, whose harness chats are filed
+  // under them.
+  if (agent.harness && agent.id === agent.harness.id) {
+    return {
+      delete: false,
+      note: "This is one of Arc's own harness agents: its harness chats are filed under it, so it cannot be deleted.",
+    };
   }
   if (isRequiredSystemAgentId(agent.id)) {
     return {

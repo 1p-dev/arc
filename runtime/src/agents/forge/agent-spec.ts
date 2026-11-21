@@ -46,6 +46,8 @@ export interface AgentSpec {
   profile?: string;
   /** Tools to take from the profile: `agent_create`'s `tools`. */
   toolOverrides?: { deny?: unknown };
+  /** A harness agent's harness block (`agents/agent-harness/creation.ts`), as given; `agent_create` checks it. */
+  harness?: unknown;
   /**
    * Index-time search aliases for the new agent's capability profile.
    * Usually resolved from the source pack's template.yaml `searchKeywords`

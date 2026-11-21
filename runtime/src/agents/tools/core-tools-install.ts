@@ -481,10 +481,10 @@ export function installCoreAgentTools(): void {
   );
 
   // --- Agent provisioning ---
-  api.registerTool((ctx: any) => createAgentCreateTool({ sessionKey: ctx.sessionKey }));
+  api.registerTool((ctx: any) => createAgentCreateTool({ sessionKey: ctx.sessionKey, runId: ctx.runId }));
   api.registerTool((_ctx: any) => createAgentDeleteTool());
   api.registerTool((_ctx: any) => createAgentProfileUpdateTool());
-  api.registerTool((ctx: any) => createAgentForgeTool(ctx.sessionKey, { refreshSkillIndex }));
+  api.registerTool((ctx: any) => createAgentForgeTool(ctx.sessionKey, { refreshSkillIndex, runId: ctx.runId }));
   api.registerTool((_ctx: any) => createForgePackOpenTool());
   // Avatar self-serve: the caller's agentId makes avatar_set default to
   // "change MY avatar" and gates cross-agent changes to main (in-tool).
