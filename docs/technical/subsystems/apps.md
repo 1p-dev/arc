@@ -49,7 +49,7 @@ The operator's own layout, so it lives in `ui.prefs` under `apps.placements`, th
 | `apps.remove { ref, confirm? }` | write | `{ ok, removed, plan, places }` |
 | `apps.place { ref, place, position?, replaces? }` | write | `{ ok, placements }` |
 | `apps.unplace { ref, place? }` | write | `{ ok, placements }` |
-| `apps.session.mint { source, name, projectId? }` | write, the operator's own page only | `{ ok, credential, instanceId, src, expiresAt }` |
+| `apps.session.mint { source, name, projectId? }` | write, the operator's own page only | `{ ok, credential, instanceId, src, expiresAt }`; a project's app answers `not_approved` until the approve-once card of layer 3 exists |
 | `apps.session.renew { credential }` | write, the operator's own page only | `{ ok, expiresAt }` |
 
 Every method is write-scoped. `apps.list`, `apps.get` and `apps.placements` read every project's workspace (a placement answers its app's title and problems from `app.json`), and a READ-only key must not read apps from a workspace (operator ruling, 20 Nov 2026), as `workspace.files.list` is write-scoped. A refusal is an answer, `{ ok: false, code, message }`; only malformed parameters are a request error. A method that throws is a fault: the caller gets `UNAVAILABLE` with a fixed sentence naming the method and a code, never the raw error (which can name host paths), and the log gets one `[apps] evt=apps-method-failed` line. Every write that changes something emits `apps.changed { rev }` to every operator connection with the write scope, the scope its read methods ask (`gateway/server/apps-events.ts`); a place or unplace that changes nothing emits nothing. Pages then read `apps.list` or `apps.placements` again. The event's name is `APPS_CHANGED_EVENT` in `apps/events.ts`.

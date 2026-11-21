@@ -87,6 +87,16 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
         );
         return;
       }
+      // A project's app is the person's own, opened once they have approved it, which is the next layer
+      // (decision 4); until then only Arc's own apps open, and they never ask.
+      if (ref.source !== "arc") {
+        respond(true, {
+          ok: false,
+          code: "not_approved",
+          message: "A project's app opens once you have approved it, and approving is not built yet.",
+        });
+        return;
+      }
       try {
         const entry = await readableApp(ref);
         if (!entry.ok) {

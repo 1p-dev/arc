@@ -80,6 +80,14 @@ describe("apps.session.mint and apps.session.renew", () => {
     });
   });
 
+  it("opens only Arc's own apps until a project's app can be approved once, and asks the registry nothing", async () => {
+    const { call, sessions, getApp } = setup();
+    const ref = { source: "project", projectId: "p1", name: "arc-live" };
+    expect((await call(APPS_SESSION_MINT_METHOD, ref)).payload).toMatchObject({ ok: false, code: "not_approved" });
+    expect(getApp).not.toHaveBeenCalled();
+    expect(sessions.size()).toBe(0);
+  });
+
   it("answers an app it does not hold, or one that does not read, without minting", async () => {
     const { call, sessions } = setup({
       "arc-live": goodEntry(LIVE),
