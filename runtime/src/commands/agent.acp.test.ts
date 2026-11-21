@@ -681,8 +681,6 @@ describe("agentCommand ACP runtime routing", () => {
         parentSessionKey: "agent:pip:main",
         childSessionKey: "agent:codex:acp:test",
         agentId: "codex",
-        emitStartNotice: false,
-        streamProgress: false,
       });
       try {
         await turn();

@@ -118,7 +118,6 @@ export {
   type HarnessStartRefusal,
   harnessTeammateStartRefusal,
   sessionMayStartHarness,
-  type SpawnAcpSandboxMode,
 } from "./start.js";
 export {
   HARNESS_SESSION_MCP_TOOL_DENY,

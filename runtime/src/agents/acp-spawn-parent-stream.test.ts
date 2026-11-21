@@ -33,25 +33,20 @@ describe("startAcpSpawnParentStreamRelay", () => {
     vi.useRealTimers();
   });
 
-  it("relays assistant progress and completion to the parent session", () => {
+  it("tells the parent nothing while the run works, then how it ended, with its final message", () => {
     const relay = startAcpSpawnParentStreamRelay({
       runId: "run-1",
       parentSessionKey: "agent:main:aa:parent-1",
       childSessionKey: "agent:codex:acp:child-1",
       agentId: "codex",
-      streamFlushMs: 10,
-      noOutputNoticeMs: 120_000,
       deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 
-    emitAgentEvent({
-      runId: "run-1",
-      stream: "assistant",
-      data: {
-        delta: "hello from child",
-      },
-    });
-    vi.advanceTimersByTime(15);
+    // Quiet for longer than the stall notice the removed progress stream gave.
+    vi.advanceTimersByTime(120_000);
+    emitAgentEvent({ runId: "run-1", stream: "assistant", data: { delta: "hello from child" } });
+    vi.advanceTimersByTime(5_000);
+    expect(collectedTexts()).toEqual([]);
 
     emitAgentEvent({
       runId: "run-1",
@@ -64,9 +59,9 @@ describe("startAcpSpawnParentStreamRelay", () => {
     });
 
     const texts = collectedTexts();
-    expect(texts.some((text) => text.includes("Started codex session"))).toBe(true);
-    expect(texts.some((text) => text.includes("codex: hello from child"))).toBe(true);
-    expect(texts.some((text) => text.includes("codex run completed in 2s"))).toBe(true);
+    expect(texts).toHaveLength(1);
+    expect(texts[0]).toContain("codex run completed in 2s");
+    expect(texts[0]).toContain("Final message from codex:\n\nhello from child");
     expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:main:aa:parent-1",
@@ -86,8 +81,6 @@ describe("startAcpSpawnParentStreamRelay", () => {
       parentSessionKey: "agent:main:main",
       childSessionKey: "agent:claude:acp:child-1",
       agentId: "claude",
-      emitStartNotice: false,
-      streamProgress: false,
       deliverReply,
       deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
@@ -110,8 +103,6 @@ describe("startAcpSpawnParentStreamRelay", () => {
       parentSessionKey: "agent:main:main",
       childSessionKey: "agent:claude:acp:child-1",
       agentId: "claude",
-      emitStartNotice: false,
-      streamProgress: false,
       deliverReply: async () => "The answer could not be delivered.",
       deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
@@ -132,8 +123,6 @@ describe("startAcpSpawnParentStreamRelay", () => {
         parentSessionKey: "agent:main:main",
         childSessionKey: "agent:claude:acp:child-1",
         agentId: "claude",
-        emitStartNotice: false,
-        streamProgress: false,
         deliverReply,
         deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
       });
@@ -159,10 +148,6 @@ describe("startAcpSpawnParentStreamRelay", () => {
       parentSessionKey: "agent:main:aa:parent-1",
       childSessionKey: "agent:claude:acp:child-1",
       agentId: "claude",
-      streamFlushMs: 10,
-      noOutputNoticeMs: 120_000,
-      emitStartNotice: false,
-      streamProgress: false,
       deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 
@@ -183,54 +168,12 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
-  it("emits a no-output notice and a resumed notice when output returns", () => {
-    const relay = startAcpSpawnParentStreamRelay({
-      runId: "run-2",
-      parentSessionKey: "agent:main:main",
-      childSessionKey: "agent:codex:acp:child-2",
-      agentId: "codex",
-      streamFlushMs: 1,
-      noOutputNoticeMs: 1_000,
-      noOutputPollMs: 250,
-      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
-    });
-
-    vi.advanceTimersByTime(1_500);
-    expect(collectedTexts().some((text) => text.includes("has produced no output for 1s"))).toBe(true);
-
-    emitAgentEvent({
-      runId: "run-2",
-      stream: "assistant",
-      data: {
-        delta: "resumed output",
-      },
-    });
-    vi.advanceTimersByTime(5);
-
-    const texts = collectedTexts();
-    expect(texts.some((text) => text.includes("resumed output."))).toBe(true);
-    expect(texts.some((text) => text.includes("codex: resumed output"))).toBe(true);
-
-    emitAgentEvent({
-      runId: "run-2",
-      stream: "lifecycle",
-      data: {
-        phase: "error",
-        error: "boom",
-      },
-    });
-    expect(collectedTexts().some((text) => text.includes("run failed: boom"))).toBe(true);
-    relay.dispose();
-  });
-
   it("auto-disposes stale relays after max lifetime timeout", () => {
     const relay = startAcpSpawnParentStreamRelay({
       runId: "run-3",
       parentSessionKey: "agent:main:main",
       childSessionKey: "agent:codex:acp:child-3",
       agentId: "codex",
-      streamFlushMs: 1,
-      noOutputNoticeMs: 0,
       maxRelayLifetimeMs: 1_000,
       deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
@@ -252,53 +195,20 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
-  it("supports delayed start notices", () => {
-    const relay = startAcpSpawnParentStreamRelay({
-      runId: "run-4",
-      parentSessionKey: "agent:main:main",
-      childSessionKey: "agent:codex:acp:child-4",
-      agentId: "codex",
-      emitStartNotice: false,
-      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
-    });
-
-    expect(collectedTexts().some((text) => text.includes("Started codex session"))).toBe(false);
-
-    relay.notifyStarted();
-
-    expect(collectedTexts().some((text) => text.includes("Started codex session"))).toBe(true);
-    relay.dispose();
-  });
-
-  it("preserves delta whitespace boundaries in progress relays", () => {
+  it("keeps the whitespace between deltas in the final message", () => {
     const relay = startAcpSpawnParentStreamRelay({
       runId: "run-5",
       parentSessionKey: "agent:main:main",
       childSessionKey: "agent:codex:acp:child-5",
       agentId: "codex",
-      streamFlushMs: 10,
-      noOutputNoticeMs: 120_000,
       deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 
-    emitAgentEvent({
-      runId: "run-5",
-      stream: "assistant",
-      data: {
-        delta: "hello",
-      },
-    });
-    emitAgentEvent({
-      runId: "run-5",
-      stream: "assistant",
-      data: {
-        delta: " world",
-      },
-    });
-    vi.advanceTimersByTime(15);
+    emitAgentEvent({ runId: "run-5", stream: "assistant", data: { delta: "hello" } });
+    emitAgentEvent({ runId: "run-5", stream: "assistant", data: { delta: " world" } });
+    emitAgentEvent({ runId: "run-5", stream: "lifecycle", data: { phase: "end" } });
 
-    const texts = collectedTexts();
-    expect(texts.some((text) => text.includes("codex: hello world"))).toBe(true);
+    expect(collectedTexts()).toEqual(["codex run completed.\n\nFinal message from codex:\n\nhello world"]);
     relay.dispose();
   });
 
@@ -308,8 +218,6 @@ describe("startAcpSpawnParentStreamRelay", () => {
       parentSessionKey: "agent:coordinator:aa:parent-6",
       childSessionKey: "agent:claude:acp:child-6",
       agentId: "claude",
-      streamFlushMs: 10,
-      noOutputNoticeMs: 120_000,
       deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 
@@ -341,47 +249,6 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
-  it("completion-only mode suppresses progress and stall but still returns the final message", () => {
-    const relay = startAcpSpawnParentStreamRelay({
-      runId: "run-7",
-      parentSessionKey: "agent:coordinator:aa:parent-7",
-      childSessionKey: "agent:claude:acp:child-7",
-      agentId: "claude",
-      streamFlushMs: 1,
-      noOutputNoticeMs: 1_000,
-      noOutputPollMs: 250,
-      streamProgress: false,
-      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
-    });
-
-    relay.notifyStarted();
-    vi.advanceTimersByTime(1_500);
-    emitAgentEvent({
-      runId: "run-7",
-      stream: "assistant",
-      data: {
-        delta: "the answer",
-      },
-    });
-    vi.advanceTimersByTime(50);
-
-    expect(collectedTexts()).toHaveLength(0);
-
-    emitAgentEvent({
-      runId: "run-7",
-      stream: "lifecycle",
-      data: {
-        phase: "end",
-      },
-    });
-
-    const texts = collectedTexts();
-    expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain("claude run completed.");
-    expect(texts[0]).toContain("the answer");
-    relay.dispose();
-  });
-
   // Roll 121 on mai: a harness chat moved to the Trash mid-turn sent its
   // manager the closed line and then an empty "claude run completed.".
   it("says nothing of a turn cut short on purpose, and ends the relay", () => {
@@ -391,7 +258,6 @@ describe("startAcpSpawnParentStreamRelay", () => {
       parentSessionKey: "agent:pip:aa:parent-cut",
       childSessionKey: "agent:claude:acp:child-cut",
       agentId: "claude",
-      streamProgress: false,
       onDispose,
       deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
@@ -416,7 +282,6 @@ describe("startAcpSpawnParentStreamRelay", () => {
       parentSessionKey: "agent:main:aa:parent-8",
       childSessionKey: "agent:claude:acp:child-8",
       agentId: "claude",
-      streamProgress: false,
       deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
     });
 

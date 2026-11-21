@@ -202,7 +202,6 @@ export async function startHarnessTeammate(
         task: readText(args.message),
         agentId: subject.agentId,
         ...(subject.folder ? { cwd: subject.folder } : {}),
-        inTree: true,
         ...(label ? { label } : {}),
         ...(readText(args.title) ? { title: readText(args.title) } : {}),
         ...(readText(args.description) ? { description: readText(args.description) } : {}),

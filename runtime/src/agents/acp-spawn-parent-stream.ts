@@ -6,12 +6,7 @@ import { isCutShortLifecycleEnd, onAgentEvent } from "../infra/agent-events.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 import { noteManagerTold } from "./session-told.js";
 
-const DEFAULT_STREAM_FLUSH_MS = 2_500;
-const DEFAULT_NO_OUTPUT_NOTICE_MS = 60_000;
-const DEFAULT_NO_OUTPUT_POLL_MS = 15_000;
 const DEFAULT_MAX_RELAY_LIFETIME_MS = 6 * 60 * 60 * 1000;
-const STREAM_BUFFER_MAX_CHARS = 4_000;
-const STREAM_SNIPPET_MAX_CHARS = 220;
 // The harness's final answer is relayed verbatim into the parent turn on
 // completion; cap it so a runaway transcript cannot flood the parent context.
 const FINAL_MESSAGE_MAX_CHARS = 16_000;
@@ -83,22 +78,24 @@ export function resolveAcpSpawnStreamLogPath(params: {
   }
 }
 
+/**
+ * Watches a harness run for the session that started or messaged it, and
+ * tells that session how it ended: its final message when it completes, the
+ * failure when it fails, and a timeout when it never ends. An external harness
+ * cannot call Player One's tools, so this is how its answer reaches its
+ * starter. Nothing reaches the parent before the run ends: the progress
+ * snippets, stall notices and start notice that `sessions_spawn`'s
+ * `streamTo: "parent"` turned on went with that route (lane G of the harness
+ * agents round, 21 November 2026).
+ */
 export function startAcpSpawnParentStreamRelay(params: {
   runId: string;
   parentSessionKey: string;
   childSessionKey: string;
   agentId: string;
+  /** Where the relay's diagnostics log goes, beside the child's transcript (`resolveAcpSpawnStreamLogPath`). */
   logPath?: string;
-  streamFlushMs?: number;
-  noOutputNoticeMs?: number;
-  noOutputPollMs?: number;
   maxRelayLifetimeMs?: number;
-  emitStartNotice?: boolean;
-  /** When false, suppress progress snippets and stall notices; the relay still
-   * watches the run and delivers the completion (with the final message) or the
-   * failure to the parent. This is the completion-only mode every ACP spawn
-   * with a parent gets; full streaming remains opt-in. */
-  streamProgress?: boolean;
   /** Set when the run answers a teammate's team-chat message to a harness
    * session (acp-teammate-reply.ts) rather than a spawn's task: the harness's
    * answer is then handed to this, which sends it as a team-chat message, and
@@ -121,22 +118,9 @@ export function startAcpSpawnParentStreamRelay(params: {
     params.onDispose?.();
     return {
       dispose: () => {},
-      notifyStarted: () => {},
     };
   }
 
-  const streamFlushMs =
-    typeof params.streamFlushMs === "number" && Number.isFinite(params.streamFlushMs)
-      ? Math.max(0, Math.floor(params.streamFlushMs))
-      : DEFAULT_STREAM_FLUSH_MS;
-  const noOutputNoticeMs =
-    typeof params.noOutputNoticeMs === "number" && Number.isFinite(params.noOutputNoticeMs)
-      ? Math.max(0, Math.floor(params.noOutputNoticeMs))
-      : DEFAULT_NO_OUTPUT_NOTICE_MS;
-  const noOutputPollMs =
-    typeof params.noOutputPollMs === "number" && Number.isFinite(params.noOutputPollMs)
-      ? Math.max(250, Math.floor(params.noOutputPollMs))
-      : DEFAULT_NO_OUTPUT_POLL_MS;
   const maxRelayLifetimeMs =
     typeof params.maxRelayLifetimeMs === "number" && Number.isFinite(params.maxRelayLifetimeMs)
       ? Math.max(1_000, Math.floor(params.maxRelayLifetimeMs))
@@ -144,7 +128,6 @@ export function startAcpSpawnParentStreamRelay(params: {
 
   const relayLabel = truncate(compactWhitespace(params.agentId), 40) || "ACP child";
   const contextPrefix = `acp-spawn:${runId}`;
-  const streamProgress = params.streamProgress !== false;
   const deliverSessionInput = params.deps?.deliverSystemSessionInput ?? deliverSystemSessionInput;
   const logPath = toTrimmedString(params.logPath);
   let logDirReady = false;
@@ -212,16 +195,11 @@ export function startAcpSpawnParentStreamRelay(params: {
     });
   };
   let eventSequence = 0;
-  const emit = (
-    text: string,
-    contextKey: string,
-    event: "start" | "progress" | "stall" | "resumed" | "complete" | "error" | "timeout",
-  ) => {
+  const emit = (text: string, contextKey: string, event: "complete" | "error" | "timeout") => {
     const cleaned = text.trim();
     if (!cleaned) {
       return;
     }
-    const terminal = event === "complete" || event === "error" || event === "timeout";
     if (event === "error") {
       // The manager end notice does not tell this failure again.
       noteManagerTold(params.childSessionKey);
@@ -231,16 +209,16 @@ export function startAcpSpawnParentStreamRelay(params: {
     void deliverSessionInput({
       sessionKey: parentSessionKey,
       idempotencyKey: `${contextKey}:${eventSequence}`,
-      // The terminal signal is what the parent is waiting on; let it join an
-      // occupied queue or active run instead of sitting behind queued turns.
-      ...(terminal ? { steerMode: "interrupt" as const } : {}),
+      // The end is what the parent is waiting on; let it join an occupied
+      // queue or active run instead of sitting behind queued turns.
+      steerMode: "interrupt",
       input: {
         kind: "system",
         type: "acp-progress",
         text: cleaned,
         rollupKey: `${contextPrefix}:status`,
         modelContextLimit: 1,
-        suppressAssistantDisplay: !terminal,
+        suppressAssistantDisplay: false,
         data: {
           source: "acp",
           event,
@@ -264,84 +242,12 @@ export function startAcpSpawnParentStreamRelay(params: {
         });
       });
   };
-  const emitStartNotice = () => {
-    if (!streamProgress) {
-      return;
-    }
-    emit(
-      `Started ${relayLabel} session ${params.childSessionKey}. Streaming progress updates to parent session.`,
-      `${contextPrefix}:start`,
-      "start",
-    );
-  };
 
   let disposed = false;
-  let pendingText = "";
   let finalText = "";
   let finalTextTruncated = false;
-  let lastProgressAt = Date.now();
-  let stallNotified = false;
-  let flushTimer: NodeJS.Timeout | undefined;
-  let relayLifetimeTimer: NodeJS.Timeout | undefined;
 
-  const clearFlushTimer = () => {
-    if (!flushTimer) {
-      return;
-    }
-    clearTimeout(flushTimer);
-    flushTimer = undefined;
-  };
-  const clearRelayLifetimeTimer = () => {
-    if (!relayLifetimeTimer) {
-      return;
-    }
-    clearTimeout(relayLifetimeTimer);
-    relayLifetimeTimer = undefined;
-  };
-
-  const flushPending = () => {
-    clearFlushTimer();
-    if (!pendingText) {
-      return;
-    }
-    const snippet = truncate(compactWhitespace(pendingText), STREAM_SNIPPET_MAX_CHARS);
-    pendingText = "";
-    if (!snippet) {
-      return;
-    }
-    emit(`${relayLabel}: ${snippet}`, `${contextPrefix}:progress`, "progress");
-  };
-
-  const scheduleFlush = () => {
-    if (disposed || flushTimer || streamFlushMs <= 0) {
-      return;
-    }
-    flushTimer = setTimeout(() => {
-      flushPending();
-    }, streamFlushMs);
-    flushTimer.unref?.();
-  };
-
-  const noOutputWatcherTimer = setInterval(() => {
-    if (disposed || noOutputNoticeMs <= 0 || !streamProgress) {
-      return;
-    }
-    if (stallNotified) {
-      return;
-    }
-    if (Date.now() - lastProgressAt < noOutputNoticeMs) {
-      return;
-    }
-    stallNotified = true;
-    emit(
-      `${relayLabel} has produced no output for ${Math.round(noOutputNoticeMs / 1000)}s. It may be waiting for interactive input.`,
-      `${contextPrefix}:stall`,
-      "stall",
-    );
-  }, noOutputPollMs);
-  noOutputWatcherTimer.unref?.();
-
-  relayLifetimeTimer = setTimeout(() => {
+  const relayLifetimeTimer = setTimeout(() => {
     if (disposed) {
       return;
     }
@@ -353,10 +259,6 @@ export function startAcpSpawnParentStreamRelay(params: {
     dispose();
   }, maxRelayLifetimeMs);
   relayLifetimeTimer.unref?.();
-
-  if (params.emitStartNotice !== false) {
-    emitStartNotice();
-  }
 
   const unsubscribe = onAgentEvent((event) => {
     if (disposed || event.runId !== runId) {
@@ -373,8 +275,7 @@ export function startAcpSpawnParentStreamRelay(params: {
       }
       logEvent("assistant_delta", { delta });
 
-      // Keep the whole answer (head-capped) for the completion delivery,
-      // independent of the rolling progress-snippet buffer below.
+      // Keep the whole answer (head-capped) for the completion delivery.
       if (finalText.length < FINAL_MESSAGE_MAX_CHARS) {
         const remaining = FINAL_MESSAGE_MAX_CHARS - finalText.length;
         if (delta.length > remaining) {
@@ -386,26 +287,6 @@ export function startAcpSpawnParentStreamRelay(params: {
       } else {
         finalTextTruncated = true;
       }
-
-      lastProgressAt = Date.now();
-      if (!streamProgress) {
-        return;
-      }
-
-      if (stallNotified) {
-        stallNotified = false;
-        emit(`${relayLabel} resumed output.`, `${contextPrefix}:resumed`, "resumed");
-      }
-
-      pendingText += delta;
-      if (pendingText.length > STREAM_BUFFER_MAX_CHARS) {
-        pendingText = pendingText.slice(-STREAM_BUFFER_MAX_CHARS);
-      }
-      if (pendingText.length >= STREAM_SNIPPET_MAX_CHARS || delta.includes("\n\n")) {
-        flushPending();
-        return;
-      }
-      scheduleFlush();
       return;
     }
 
@@ -427,7 +308,6 @@ export function startAcpSpawnParentStreamRelay(params: {
       return;
     }
     if (phase === "end") {
-      flushPending();
       const startedAt = toFiniteNumber((event.data as { startedAt?: unknown } | undefined)?.startedAt);
       const endedAt = toFiniteNumber((event.data as { endedAt?: unknown } | undefined)?.endedAt);
       const durationMs = startedAt != null && endedAt != null && endedAt >= startedAt ? endedAt - startedAt : undefined;
@@ -466,7 +346,6 @@ export function startAcpSpawnParentStreamRelay(params: {
     }
 
     if (phase === "error") {
-      flushPending();
       const errorText = toTrimmedString((event.data as { error?: unknown } | undefined)?.error);
       if (params.afterGatewayRestart) {
         emit(
@@ -490,21 +369,17 @@ export function startAcpSpawnParentStreamRelay(params: {
       return;
     }
     disposed = true;
-    clearFlushTimer();
-    clearRelayLifetimeTimer();
+    clearTimeout(relayLifetimeTimer);
     flushLogBuffer();
-    clearInterval(noOutputWatcherTimer);
     unsubscribe();
     params.onDispose?.();
   };
 
   return {
     dispose,
-    notifyStarted: emitStartNotice,
   };
 }
 
 export type AcpSpawnParentRelayHandle = {
   dispose: () => void;
-  notifyStarted: () => void;
 };

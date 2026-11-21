@@ -86,26 +86,18 @@ export async function harnessTeammateStartRefusal(
   return null;
 }
 
-export type SpawnAcpSandboxMode = "inherit" | "require";
-
 /** The spawn's own gate: a sandboxed requester is refused, since a harness runs on the host. */
 export function harnessSpawnRequesterRefusal(params: {
   cfg: PlayerOneConfig;
   requesterSessionKey?: string;
   requesterSandboxed?: boolean;
-  sandbox?: SpawnAcpSandboxMode;
 }): string | undefined {
-  const sandboxMode = params.sandbox === "require" ? "require" : "inherit";
   const requesterRuntime = resolveSandboxRuntimeStatus({
     cfg: params.cfg,
     sessionKey: params.requesterSessionKey,
   });
-  const requesterSandboxed = params.requesterSandboxed === true || requesterRuntime.sandboxed;
-  if (requesterSandboxed) {
-    return 'Sandboxed sessions cannot spawn ACP sessions because runtime="acp" runs on the host. Use runtime="subagent" from sandboxed sessions.';
-  }
-  if (sandboxMode === "require") {
-    return 'sessions_spawn sandbox="require" is unsupported for runtime="acp" because ACP sessions run outside the sandbox. Use runtime="subagent" or sandbox="inherit".';
+  if (params.requesterSandboxed === true || requesterRuntime.sandboxed) {
+    return "A sandboxed session cannot start a coding harness: a harness runs on the host, outside the sandbox.";
   }
   return undefined;
 }

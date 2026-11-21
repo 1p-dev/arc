@@ -40,7 +40,7 @@ function setup(overrides: Partial<StartHarnessDeps> = {}) {
     spawn: vi.fn(async (params: SpawnAcpParams, ctx: SpawnAcpContext) => {
       spawned.push({ params, ctx });
       await ctx.afterCreate?.(HARNESS_KEY);
-      return { status: "accepted" as const, childSessionKey: HARNESS_KEY, runId: "run-1", mode: "session" as const };
+      return { status: "accepted" as const, childSessionKey: HARNESS_KEY, runId: "run-1" };
     }),
     isTurnFromInside: () => true,
     mayStartHarness: async () => true,
@@ -162,7 +162,7 @@ describe("teammate start of a harness agent: keys", () => {
       harnessKeys: { resolve: async () => ({ ok: true as const, keys: [KEY] }), write: async () => false },
       spawn: vi.fn(async (_params, ctx) => {
         await ctx.afterCreate?.(HARNESS_KEY);
-        return { status: "accepted" as const, childSessionKey: HARNESS_KEY, runId: "r", mode: "session" as const };
+        return { status: "accepted" as const, childSessionKey: HARNESS_KEY, runId: "r" };
       }),
     });
 
@@ -190,7 +190,6 @@ describe("teammate start of a harness agent", () => {
     expect(spawned[0]?.params).toMatchObject({
       agentId: "claude",
       cwd: START.folder,
-      inTree: true,
       task: START.message,
       label: "ui-parser",
       title: "Parser rewrite",
@@ -288,7 +287,7 @@ describe("teammate start naming a harness agent", () => {
     const { deps, spawned } = setup();
     const answer = await startHarnessTeammate(AGENT_START, TURN, deps);
     expect(answer).toMatchObject({ status: "accepted", agentId: "robin", harness: "codex" });
-    expect(spawned[0]?.params).toMatchObject({ agentId: "robin", inTree: true });
+    expect(spawned[0]?.params).toMatchObject({ agentId: "robin" });
     expect(spawned[0]?.params.cwd).toBeUndefined();
 
     await startHarnessTeammate({ ...AGENT_START, folder: "repos/site" }, TURN, deps);
