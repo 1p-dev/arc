@@ -1,4 +1,5 @@
 import { type AgentExecutionKind, isAgentExecutionKind } from "../lib/agentExecutionKind";
+import { type AgentHarness, readAgentHarness, rememberHarnessAgents } from "../lib/harness-agents";
 import type { GatewayClient } from "../gateway/client";
 import { onContactsChanged } from "../gateway/contactsApi";
 import type { SessionInfo } from "../gateway/types";
@@ -87,6 +88,11 @@ export interface AgentEntry {
    * local agent -- ask `agentRunsLocally`, never `!isRemoteAgent`.
    */
   executionKind?: AgentExecutionKind;
+  /**
+   * A harness agent's harness and its settings (`lib/harness-agents.ts`);
+   * absent for every other agent. Its `executionKind` is then `acp`.
+   */
+  harness?: AgentHarness;
 }
 
 export interface AgentsState {
@@ -109,6 +115,7 @@ interface AgentsListRow {
   /** The agent's contact card. */
   contactId?: string;
   executionKind?: string;
+  harness?: unknown;
 }
 
 interface AgentsListPayload {
@@ -272,7 +279,9 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       // Optional plugin surfaces may not be available -- continue gracefully.
     }
 
-    const agents: AgentEntry[] = (payload.agents ?? []).map((row) => ({
+    const agents: AgentEntry[] = (payload.agents ?? []).map((row) => {
+      const harness = readAgentHarness(row.harness);
+      return {
       id: row.id,
       name: row.name,
       ...(row.contactId ? { contactId: row.contactId } : {}),
@@ -286,7 +295,10 @@ export class AgentsMonitor extends ResourceMonitor<AgentsState> {
       tags: agentTagsMap.get(row.id) ?? [],
       sandbox: sandboxedIds.has(row.id),
       executionKind: isAgentExecutionKind(row.executionKind) ? row.executionKind : undefined,
-    }));
+      ...(harness ? { harness } : {}),
+      };
+    });
+    rememberHarnessAgents(agents);
 
     // Merge session counts from the health snapshot if available. The client
     // keeps it at the newest health broadcast, not the one from connect.

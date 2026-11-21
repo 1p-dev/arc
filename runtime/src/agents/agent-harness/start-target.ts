@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { harnessDefinition, type HarnessId } from "../../canon/harnesses/index.js";
-import { playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import { isSamePath, isWithin, playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
 import { type AgentHarnessRow, getAgentHarness } from "./store.js";
 
@@ -41,6 +41,13 @@ export type HarnessAgentTargetResolution =
 export function harnessAgentHome(agentId: string): string {
   return playerOneWorkspaceDir(agentProfileRowKey(agentId));
 }
+
+/**
+ * Containment by the canon's comparison, lexically: the real paths are already
+ * in hand where links matter, and a lexical `..` must never be forgiven by the
+ * filesystem.
+ */
+const LEXICAL = { realpath: false } as const;
 
 /** The longest folder name a start may give, as a path. */
 const MAX_FOLDER_LENGTH = 512;
@@ -92,7 +99,7 @@ function provenHomeReal(home: string): string | null {
     fs.mkdirSync(home, { recursive: true });
     const rootReal = fs.realpathSync(resolvePlayerOneWorkspacesDir());
     const real = fs.realpathSync(home);
-    return path.dirname(real) === rootReal && fs.lstatSync(home).isDirectory() ? real : null;
+    return isSamePath(path.dirname(real), rootReal, LEXICAL) && fs.lstatSync(home).isDirectory() ? real : null;
   } catch {
     return null;
   }
@@ -115,24 +122,19 @@ function resolveFolderInHome(
     return outside;
   }
   const candidate = path.resolve(home, raw);
-  if (!isWithin(path.resolve(home), candidate)) {
+  if (!isWithin(home, candidate, LEXICAL)) {
     return outside;
   }
   // Links followed: the deepest part of the path that exists must still be inside the home.
   let probe = candidate;
-  while (!fs.existsSync(probe) && probe !== path.dirname(probe) && isWithin(path.resolve(home), probe)) {
+  while (!fs.existsSync(probe) && probe !== path.dirname(probe) && isWithin(home, probe, LEXICAL)) {
     probe = path.dirname(probe);
   }
   const probeReal = realOrNull(probe);
-  if (probeReal === null || !isWithin(homeReal, probeReal)) {
+  if (probeReal === null || !isWithin(homeReal, probeReal, LEXICAL)) {
     return outside;
   }
   return { ok: true, path: candidate };
-}
-
-function isWithin(root: string, target: string): boolean {
-  const relative = path.relative(root, target);
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
 }
 
 function realOrNull(target: string): string | null {

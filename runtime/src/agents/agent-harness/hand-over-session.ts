@@ -38,7 +38,7 @@ export async function harnessSessionBrief(params: {
 
 async function isInArc(sessionKey: string): Promise<boolean> {
   try {
-    return await (await import("../../acp/control-plane/arc-tree.runtime.js")).isHarnessInArc(sessionKey);
+    return (await import("../../acp/control-plane/arc-tree.runtime.js")).isHarnessInArc(sessionKey);
   } catch (error) {
     log.warn(`evt=harness_arc_check_failed session=${sessionKey} error=${formatErrorMessage(error)}`);
     return false;

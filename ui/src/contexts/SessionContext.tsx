@@ -1,4 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
+import { newChatSessionKey } from "@/lib/harness-agents";
 import {
   createContext,
   useContext,
@@ -122,7 +123,7 @@ export function parseAgentIdFromKey(key: string): string | null {
 }
 
 function generateSessionKey(agentId: string): string {
-  return `agent:${agentId}:aa:${crypto.randomUUID()}`;
+  return newChatSessionKey(agentId);
 }
 
 function initialSidebarAgentSelection(projectId: string): string | null {

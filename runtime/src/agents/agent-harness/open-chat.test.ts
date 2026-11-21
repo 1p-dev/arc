@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
 import { type OpenHarnessChatDeps, openHarnessAgentChat } from "./open-chat.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
@@ -129,5 +129,12 @@ describe("opening a chat with a harness agent", () => {
       kind: "refused",
       message: "Claude Code could not be started for this chat: acpx is not installed",
     });
+  });
+
+  it("costs no chat its send while the rows cannot be read", async () => {
+    getPlayerOneDb().exec("DROP TABLE agent_harness");
+    const using = deps();
+    expect(await open({}, using)).toEqual({ kind: "none" });
+    expect(using.initialize).not.toHaveBeenCalled();
   });
 });

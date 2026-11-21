@@ -505,6 +505,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "schema step for agent profiles: creates agent_profiles and its index (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
   },
+  "player-one-db/agent-harness-schema.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "schema step for harness agents: creates agent_harness (IF NOT EXISTS), once from migratePlayerOneDb when 1p.db opens, before any handler or run exists.",
+  },
   "player-one-db/teams-schema.ts": {
     store: "1p.db",
     route: "sync",
@@ -626,6 +631,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "1p.db",
     route: "slot",
     note: "which profile each agent has (agent_profiles): a chosen profile is one upsert through the slot when an agent is created or its tool group changed, a newly registered agent's guessed row is one upsert through the slot, and the boot fill's guessed rows are one BEGIN IMMEDIATE through the slot, after provisioning, only when a row is missing, stale or orphaned. The deleted agent's DELETE is synchronous. Operator- and agent-paced; nothing on a turn writes.",
+  },
+  "agents/agent-harness/store.ts": {
+    store: "1p.db",
+    route: "slot",
+    note: "which harness each harness agent runs on (agent_harness): one upsert through the slot when a harness agent is made, or when a seeded one's missing row is put back at boot. A deleted agent's DELETE is synchronous. Operator- and agent-paced; nothing on a turn writes.",
   },
   "agents/sandbox/suggestions/record.ts": {
     store: "1p.db",

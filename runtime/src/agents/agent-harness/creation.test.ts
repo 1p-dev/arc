@@ -1,0 +1,148 @@
+import { describe, expect, it, vi } from "vitest";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { HARNESS_WITHOUT_TOOLS } from "../agent-profiles/layers.js";
+import { type HarnessCreationDeps, type HarnessCreator, planHarnessCreation } from "./creation.js";
+
+/**
+ * Making a harness agent (round brief, milestone 3): the harness block, and
+ * the gates a harness start has. A sandboxed or jailed creator, a turn that a
+ * contact, a peer or a job started, and an agent without coding harnesses in
+ * its tools make none; `computer` reach and another machine are the
+ * operator's.
+ */
+
+const AGENT: HarnessCreator = { kind: "agent", sessionKey: "agent:main:main", runId: "run-1" };
+const OPERATOR: HarnessCreator = { kind: "operator" };
+
+function deps(overrides: Partial<HarnessCreationDeps> = {}): HarnessCreationDeps {
+  const cfg = { mcp: { servers: { github: { command: "gh-mcp" } } } } as unknown as PlayerOneConfig;
+  return {
+    isTurnFromInside: () => true,
+    mayStartHarness: async () => true,
+    isSessionSandboxed: () => false,
+    config: () => cfg,
+    ...overrides,
+  };
+}
+
+async function plan(harness: unknown, creator: HarnessCreator = AGENT, using = deps(), extra = {}) {
+  return await planHarnessCreation({ harness, ...extra }, creator, using);
+}
+
+describe("the harness block", () => {
+  it("takes a harness by name, with Arc's account, folder reach and writes allowed by default", async () => {
+    const made = await plan("claude");
+    expect(made).toMatchObject({
+      ok: true,
+      plan: {
+        row: {
+          harness: "claude",
+          machine: null,
+          account: "arc",
+          reach: "folder",
+          readOnly: false,
+          model: null,
+          models: [],
+          mcpServers: [],
+        },
+      },
+    });
+    if (made.ok) {
+      expect(made.plan.profilePlan.profile).toBe("harness");
+      expect(made.plan.profilePlan.toolConfig.deny).toEqual(expect.arrayContaining(HARNESS_WITHOUT_TOOLS));
+    }
+  });
+
+  it("takes its settings: own login, read-only, its models and MCP servers from this installation", async () => {
+    const made = await plan({
+      name: "codex",
+      account: "own",
+      readOnly: true,
+      model: "openai/gpt-5.5",
+      models: ["openai/gpt-5.5", "openai/gpt-5.5-mini"],
+      mcpServers: ["github"],
+    });
+    expect(made).toMatchObject({
+      ok: true,
+      plan: {
+        row: { harness: "codex", account: "own", readOnly: true, model: "openai/gpt-5.5", mcpServers: ["github"] },
+      },
+    });
+  });
+
+  it.each([
+    ["a harness not built in yet", { name: "kimi" }, "unknown_harness"],
+    ["Gemini CLI, which cannot use Arc's endpoint", { name: "gemini" }, "unknown_harness"],
+    ["no harness", { account: "arc" }, "unknown_harness"],
+    ["another machine", { name: "claude", machine: "runner-host" }, "harness_machine_later"],
+    ["an account it does not know", { name: "claude", account: "borrowed" }, "invalid_harness"],
+    [
+      "a model outside its list",
+      { name: "claude", model: "anthropic/opus", models: ["anthropic/sonnet"] },
+      "invalid_harness",
+    ],
+    ["a model that is no model ref", { name: "claude", model: "../../etc/passwd" }, "invalid_harness"],
+    ["an MCP server this installation lacks", { name: "claude", mcpServers: ["linear"] }, "unknown_mcp_server"],
+    ["a field it does not take", { name: "claude", sandbox: "off" }, "invalid_harness"],
+    ["an empty name", "", "unknown_harness"],
+  ])("refuses %s", async (_what, block, error) => {
+    expect(await plan(block)).toMatchObject({ ok: false, error });
+  });
+
+  it("refuses computer reach from an agent, saying the operator sets it, and takes it from the operator", async () => {
+    expect(await plan({ name: "claude", reach: "computer" })).toMatchObject({
+      ok: false,
+      error: "harness_reach_operator",
+      message: expect.stringContaining("only the operator sets it"),
+    });
+    expect(await plan({ name: "claude", reach: "computer" }, OPERATOR)).toMatchObject({
+      ok: true,
+      plan: { row: { reach: "computer" } },
+    });
+  });
+
+  it.each([
+    ["a profile", { profile: "coding" }],
+    ["tools", { tools: { deny: ["exec"] } }],
+    ["skills", { skills: ["github"] }],
+    ["preloaded skills", { preloadSkills: ["github"] }],
+    ["the sandbox", { sandbox: true }],
+  ])("refuses %s beside it", async (_what, extra) => {
+    expect(await plan("claude", AGENT, deps(), extra)).toMatchObject({ ok: false, error: "not_for_a_harness_agent" });
+  });
+});
+
+describe("who may make a harness agent", () => {
+  it("the operator, without the agent gates", async () => {
+    const using = deps({ isTurnFromInside: () => false, mayStartHarness: async () => false });
+    expect((await plan("claude", OPERATOR, using)).ok).toBe(true);
+  });
+
+  // Hostile: a sandboxed or jailed creator, whatever it says of itself.
+  it("not a sandboxed or jailed agent", async () => {
+    expect(await plan("claude", { ...AGENT, sandboxed: true })).toMatchObject({ error: "harness_creator_forbidden" });
+    expect(await plan("claude", AGENT, deps({ isSessionSandboxed: () => true }))).toMatchObject({
+      error: "harness_creator_forbidden",
+      message: expect.stringContaining("sandboxed"),
+    });
+  });
+
+  // Hostile: a turn a contact, a peer, a hook or a job started.
+  it("not an agent in a turn from outside this installation", async () => {
+    const mayStart = vi.fn(async () => true);
+    expect(
+      await plan("claude", AGENT, deps({ isTurnFromInside: () => false, mayStartHarness: mayStart })),
+    ).toMatchObject({
+      error: "harness_creator_forbidden",
+      message: expect.stringContaining("from inside this installation"),
+    });
+  });
+
+  it("not an agent whose tools do not include coding harnesses, nor one with no session", async () => {
+    expect(await plan("claude", AGENT, deps({ mayStartHarness: async () => false }))).toMatchObject({
+      error: "harness_creator_forbidden",
+      message: expect.stringContaining("coding harnesses"),
+    });
+    expect(await plan("claude", { kind: "agent" })).toMatchObject({ error: "harness_creator_forbidden" });
+  });
+});

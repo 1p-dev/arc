@@ -46,6 +46,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { canManageAgentProjects } from "@/lib/agent-project-policy";
 import { PROJECT_MANAGE_SKILLS_ROUTE } from "@/lib/project-routes";
 import { agentDetailAccess, agentPermissionSurface, remoteAgentControlPolicy } from "@/lib/agent-detail-policy";
+import { harnessAgentControlPolicy } from "@/lib/harness-agent-features";
 import { AgentPermissionsTab } from "@/components/permissions/AgentPermissionsTab";
 import { PermissionModeIcon } from "@/components/permissions/PermissionModeBadge";
 import { useAgentPermissions } from "@/components/permissions/useAgentPermissions";
@@ -78,6 +79,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { AgentIdentity } from "./agents/AgentIdentity";
+import { HarnessAgentPanel } from "./agents/HarnessAgentPanel";
 import { AgentDeleteDialog } from "./agents/AgentDeleteDialog";
 import { AgentDangerousActions } from "./agents/AgentDangerousActions";
 import {
@@ -237,14 +239,21 @@ function AgentDetailContent({
   // rather than returned as a fixed list, so the project gate above still
   // decides whether Projects appears at all.
   const remoteControls = useMemo(() => remoteAgentControlPolicy(agent), [agent]);
+  // A harness agent's page follows its feature table (lib/harness-agent-features.ts).
+  const harnessControls = useMemo(
+    () => harnessAgentControlPolicy(agent, agent ? displayName(agent) : agentId),
+    [agent, agentId],
+  );
+  const harnessHiddenTabs = harnessControls?.hiddenTabs;
   const agentTabs = useMemo<AgentTab[]>(() => {
     if (detailAccess.topTabs) return [...detailAccess.topTabs] as AgentTab[];
     const tabs = (devMode ? [...BASE_TABS, ...DEV_TABS] : [...BASE_TABS])
       .filter((tab) => (projectsEnabled && projectsTabAvailable) || tab !== "Projects")
-      .filter((tab) => !remoteControls.hiddenTabs.includes(tab));
+      .filter((tab) => !remoteControls.hiddenTabs.includes(tab))
+      .filter((tab) => !(harnessHiddenTabs ?? []).includes(tab));
     if (agentId === "passthrough") return tabs.filter((t) => t !== "Skills");
     return tabs;
-  }, [detailAccess.topTabs, devMode, agentId, projectsEnabled, projectsTabAvailable, remoteControls.hiddenTabs]);
+  }, [detailAccess.topTabs, devMode, agentId, projectsEnabled, projectsTabAvailable, remoteControls.hiddenTabs, harnessHiddenTabs]);
 
   // Resolve the agent's named workspaces:
   //   kind="agent"  → agent working directory (Workspace tab)
@@ -335,7 +344,15 @@ function AgentDetailContent({
   }, [agentId, isEngram, navigate, projectsEnabled, projectsTabAvailable, topTab]);
   // Permissions is the first Settings section and the default at the bare
   // /settings path; Engram has Models only (agents/agent-settings-tabs.ts).
-  const displaySettingsSubTab: SettingsSubTab = isEngram ? "models" : settingsSubTab;
+  const harnessSettingsSections = harnessControls?.settingsSections;
+  const settingsSubTabs = harnessSettingsSections
+    ? SETTINGS_SUB_TABS.filter((tab) => harnessSettingsSections.includes(tab.key))
+    : SETTINGS_SUB_TABS;
+  const displaySettingsSubTab: SettingsSubTab = isEngram
+    ? "models"
+    : settingsSubTabs.some((tab) => tab.key === settingsSubTab)
+      ? settingsSubTab
+      : (settingsSubTabs[0]?.key ?? settingsSubTab);
   const setSettingsSubTab = useCallback((tab: SettingsSubTab) => {
     if (isEngram && tab !== "models") return;
     setSettingsSubTabState(tab);
@@ -543,7 +560,7 @@ function AgentDetailContent({
 
   const submenu = displayTopTab === "Settings" && !isEngram ? (
     <ResponsiveTabHeader role="navigation" aria-label="Settings sections" className={SUBMENU_CLASS}>
-      {SETTINGS_SUB_TABS.map((tab) => (
+      {settingsSubTabs.map((tab) => (
         <ResponsiveTab key={tab.key} active={displaySettingsSubTab === tab.key} onClick={() => setSettingsSubTab(tab.key)}>
           {tab.key === "permissions" && permissions.display ? (
             // The agent's mode, in its colour, before the word.
@@ -636,6 +653,11 @@ function AgentDetailContent({
             ) : null}
           </Notice>
         ) : null}
+        {harnessControls ? (
+          <Notice tone="info" accent role="status" data-harness-agent-notice="true">
+            <NoticeText>{harnessControls.reason}</NoticeText>
+          </Notice>
+        ) : null}
 
         {displayTopTab === "Workspace" && (
           agentWorkspace ? (
@@ -694,6 +716,8 @@ function AgentDetailContent({
         {displayTopTab === "Info" && infoSection === "strengths" && agentId && (
           <AgentStrengthsEditor agentId={agentId} agentProfile={agent?.profile} />
         )}
+
+        {displayTopTab === "Info" && harnessControls ? <HarnessAgentPanel harness={harnessControls.harness} /> : null}
 
         {displayTopTab === "Info" && infoSection !== "strengths" && (
           <InfoTab

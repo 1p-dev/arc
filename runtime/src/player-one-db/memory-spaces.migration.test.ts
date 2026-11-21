@@ -102,10 +102,10 @@ function tables(db: DatabaseSync) {
 }
 
 describe("the schema version", () => {
-  it("is a named constant chained after paired computers, never a literal, and the current one", () => {
+  it("is a named constant chained after paired computers, never a literal, and the one harness agents follow", () => {
     const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "schema.ts"), "utf8");
     expect(source).toMatch(/const MEMORY_SPACES_SCHEMA_VERSION = MACHINES_PAIRED_COMPUTERS_SCHEMA_VERSION \+ 1;/);
-    expect(source).toMatch(/export const PLAYER_ONE_DB_SCHEMA_VERSION = MEMORY_SPACES_SCHEMA_VERSION;/);
+    expect(source).toMatch(/const AGENT_HARNESS_SCHEMA_VERSION = MEMORY_SPACES_SCHEMA_VERSION \+ 1;/);
     const db = freshDb();
     try {
       expect(db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get()).toEqual({

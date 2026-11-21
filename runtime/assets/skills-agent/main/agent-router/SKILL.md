@@ -91,6 +91,9 @@ Three signals determine the branch:
 | is **coordinator** for multi-agent jobs | **Coordinator** -> `agent-create-worker` (its Coordinator section; rare) |
 | is a **one-shot throwaway** | **Worker with short life** -> `agent-create-worker`, note ephemeral |
 | is **customer-facing with access to external systems** (CRM / ticketing / payments) | **Sandboxed + dynamic tools** -> `agent-create-sandboxed` + `agent-tools-sandboxed` |
+| **runs on Claude Code or Codex** as an agent of its own (its own name, instructions and home) | **Harness agent** -> `agent_create` or `agent_forge` with `harness` (below) |
+
+**A harness agent** is made by `agent_create` or `agent_forge` with `harness: { name: "claude" }` (or `"codex"`), and optionally `account`, `readOnly`, `model`, `models` and `mcpServers`; never with `profile`, `tools`, `skills` or `sandbox`. Write what it must know into its `AGENTS.md`, and its role into `ROLE.md`, in its home: its harness reads both at every session start, and no Arc skill reaches it. Every installation already has `claude` and `codex`; make another when the operator wants a separate name, role or instructions. Only you, in a turn from inside this installation, can make one; another machine and whole-computer reach are the operator's to set. Start it with `teammate` start naming it as `agentId`.
 
 Ambiguous? Default to **sandboxed**. The sandbox is the safer posture; you
 can always widen later, but you can't un-leak a credential.

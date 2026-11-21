@@ -18,7 +18,8 @@ import {
 } from "../../canon/agent-execution-kind.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { getAgentHarness, listAgentHarnesses } from "./store.js";
+import type { GatewayAgentHarness } from "../../shared/session-types.js";
+import { type AgentHarnessRow, getAgentHarness, listAgentHarnesses } from "./store.js";
 
 const log = createSubsystemLogger("agent-harness");
 
@@ -37,13 +38,18 @@ export function registeredExecutionKind(
  * read: the listing then shows harness agents as their registrations do.
  */
 export function readHarnessAgentIds(): ReadonlySet<string> {
+  return new Set(readHarnessAgentRows().keys());
+}
+
+/** Every harness agent's row, by agent id, for the roster; none, and said, while the rows cannot be read. */
+export function readHarnessAgentRows(): ReadonlyMap<string, AgentHarnessRow> {
   try {
-    return new Set(listAgentHarnesses().map((row) => row.agentId));
+    return new Map(listAgentHarnesses().map((row) => [row.agentId, row]));
   } catch (error) {
     log.warn(
       `the harness agents could not be read, so the roster shows them as ordinary agents: ${formatErrorMessage(error)}`,
     );
-    return new Set();
+    return new Map();
   }
 }
 
@@ -67,4 +73,18 @@ export function isHarnessAgent(agentId: string): boolean {
     }
     return false;
   }
+}
+
+/** What the roster says of a harness agent's harness: its row, less the agent's id. */
+export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
+  return {
+    id: row.harness,
+    machine: row.machine,
+    account: row.account,
+    reach: row.reach,
+    readOnly: row.readOnly,
+    model: row.model,
+    models: [...row.models],
+    mcpServers: [...row.mcpServers],
+  };
 }

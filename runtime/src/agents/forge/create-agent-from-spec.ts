@@ -2,6 +2,7 @@ import * as fs from "fs/promises";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import type { HarnessCreator } from "../agent-harness/creation.js";
 import { profileDefaultDomain } from "../agent-profiles/creation.js";
 import { createAgentCreateTool } from "../registry/create.js";
 import type { AgentSpec } from "./agent-spec.js";
@@ -69,6 +70,8 @@ export interface CreateAgentFromSpecCtx {
    * operator-chosen id so it is honoured.
    */
   preferredId?: string;
+  /** Who creates: the operator on a page, or an agent in its turn, for a harness agent's gates. */
+  creator?: HarnessCreator;
 }
 
 /**
@@ -259,6 +262,7 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   const tool = createAgentCreateTool({
     projectIds: ctx.projectIds,
     pendingSkills: await listPackSkillSlugs(packSkillsDir),
+    ...(ctx.creator ? { creator: ctx.creator } : {}),
   });
   const draftForceLoaded = Array.isArray(spec.skills?.forceLoaded)
     ? spec.skills.forceLoaded.map(String).filter(Boolean)
@@ -302,6 +306,9 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   }
   if (spec.toolOverrides !== undefined) {
     createParams.tools = spec.toolOverrides;
+  }
+  if (spec.harness !== undefined) {
+    createParams.harness = spec.harness;
   }
   const createResult = await tool.execute("create-agent-from-spec", createParams);
   const createText = (createResult as any).content?.[0]?.text;

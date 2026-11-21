@@ -13,7 +13,7 @@ export function AgentDangerousActions({
   agent,
   onDelete,
 }: {
-  agent: { id: string; isDefault?: boolean };
+  agent: { id: string; isDefault?: boolean; harness?: { id: string } };
   onDelete: () => void;
 }) {
   const allowed = allowedDangerousActions(agent);

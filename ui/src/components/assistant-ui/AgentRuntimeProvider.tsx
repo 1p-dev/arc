@@ -1,4 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
+import { newChatSessionKey } from "@/lib/harness-agents";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
@@ -451,7 +452,7 @@ export function AgentRuntimeProvider({
   const audioChunkSendChainRef = useRef<Promise<void>>(Promise.resolve());
 
   const effectiveKey = useMemo(
-    () => sessionKey ?? `agent:${agentName}:aa:${crypto.randomUUID()}`,
+    () => sessionKey ?? newChatSessionKey(agentName),
     // Only generate once -- intentionally exclude agentName from deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sessionKey],

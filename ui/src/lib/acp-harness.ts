@@ -1,5 +1,6 @@
 import type { SessionGroupMemberRow } from "@/monitors/hooks";
 import { isAcpHarnessSession } from "@/lib/agent-detail-policy";
+import { harnessOfAgent } from "@/lib/harness-agents";
 
 /**
  * Product identity for ACP coding-harness sessions (`agent:<harness>:acp:*`).
@@ -17,11 +18,22 @@ const ACP_HARNESS_INFO: Record<string, { displayName: string; avatarUrl?: string
   pi: { displayName: "Pi" },
 };
 
+/** The agent a harness chat's key names: the harness itself, or a harness agent (`lib/harness-agents.ts`). */
+function acpKeyAgentId(sessionKey: string | null | undefined): string | null {
+  if (!isAcpHarnessSession(sessionKey)) return null;
+  return /^agent:([^:]+):/.exec(sessionKey ?? "")?.[1] ?? null;
+}
+
+/**
+ * The harness a chat runs on. A harness agent's chat is keyed by the agent
+ * (`agent:robin:acp:<uuid>`), so its harness is the one the roster names for
+ * it; a chat from before harness agents is keyed by the harness itself.
+ */
 export function acpHarnessIdFromSessionKey(
   sessionKey: string | null | undefined,
 ): string | null {
-  if (!isAcpHarnessSession(sessionKey)) return null;
-  return /^agent:([^:]+):/.exec(sessionKey ?? "")?.[1] ?? null;
+  const agentId = acpKeyAgentId(sessionKey);
+  return agentId ? (harnessOfAgent(agentId) ?? agentId) : null;
 }
 
 export function acpHarnessDisplayName(harnessId: string | null | undefined): string {
@@ -64,6 +76,9 @@ export function acpHarnessSessionTag(sessionKey: string): string {
 export function acpHarnessAgentLike(
   sessionKey: string | null | undefined,
 ): { id: string; name: string } | undefined {
+  // A harness agent's chat speaks as the agent, with its own name and picture:
+  // the caller's ordinary agent object is the right one.
+  if (harnessOfAgent(acpKeyAgentId(sessionKey))) return undefined;
   const harnessId = acpHarnessIdFromSessionKey(sessionKey);
   if (!harnessId) return undefined;
   return {

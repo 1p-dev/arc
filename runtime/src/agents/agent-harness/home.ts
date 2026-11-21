@@ -15,7 +15,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import { isSamePath, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import { pinContainedDirectorySync } from "../../workspaces/pinned-fs.js";
 
 export const HARNESS_HOME_INSTRUCTIONS_FILE = "AGENTS.md";
@@ -50,7 +50,7 @@ export async function seedHarnessHome(params: {
   await fs.mkdir(root, { recursive: true });
   const rootReal = await fs.realpath(root);
   const home = path.resolve(params.home);
-  if (path.dirname(home) !== path.resolve(root) || !path.basename(home)) {
+  if (!isSamePath(path.dirname(home), root, { realpath: false }) || !path.basename(home)) {
     throw new Error(`a harness agent's home is a folder of its own in the workspaces folder, not ${home}`);
   }
   await fs.mkdir(home, { recursive: true });
