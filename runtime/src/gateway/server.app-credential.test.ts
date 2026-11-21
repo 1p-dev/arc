@@ -1,0 +1,151 @@
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import type { WebSocket } from "ws";
+import { getAppCredentialStore } from "../apps/app-credential.js";
+import { loadOrCreateDeviceIdentity } from "../infra/device-identity.js";
+import { connectReq, createGatewaySuiteHarness, installGatewayTestHooks, rpcReq } from "./test-helpers.js";
+
+/**
+ * An Arc app's own connection, end to end through the real connect handler: a live app credential connects alone,
+ * from a page, as a client the runtime writes, with read and write only; anything else is refused at the door, and a
+ * credential that ends closes the app's socket.
+ */
+
+installGatewayTestHooks({ scope: "suite" });
+
+const TOKEN = "app-credential-suite-token"; // secret-scan-ok -- fixed test credential
+const PAGE_ORIGIN = "http://127.0.0.1";
+const ARC_LIVE = { source: "arc" as const, name: "arc-live" };
+
+let harness: Awaited<ReturnType<typeof createGatewaySuiteHarness>>;
+
+beforeAll(async () => {
+  harness = await createGatewaySuiteHarness({ serverOptions: { auth: { mode: "token", token: TOKEN } } });
+});
+
+afterAll(async () => {
+  await harness.close();
+});
+
+function mint(mintedByDeviceId?: string) {
+  return getAppCredentialStore().mint({
+    ref: ARC_LIVE,
+    title: "Arc live",
+    ...(mintedByDeviceId ? { mintedByDeviceId } : {}),
+  });
+}
+
+async function connectApp(credential: string, opts: { origin?: string | null; token?: string } = {}) {
+  const ws = await harness.openWs(opts.origin === null ? undefined : { origin: opts.origin ?? PAGE_ORIGIN });
+  const response = await connectReq(ws, {
+    skipDefaultAuth: true,
+    appCredential: credential,
+    ...(opts.token ? { token: opts.token } : {}),
+    device: null,
+    // What a frame asks for is ignored: the runtime writes the client, the role and the scopes.
+    client: { id: "player-one-control-ui", version: "1.0.0", platform: "darwin", mode: "ui", displayName: "Not me" },
+    role: "node",
+    scopes: ["operator.admin", "operator.approvals", "operator.pairing"],
+  });
+  return { ws, response };
+}
+
+/** The operator's own page: a paired device holding the default operator scopes. */
+async function connectOperator(identityFile: string) {
+  const identityPath = path.join(process.env.PLAYER_ONE_STATE_DIR ?? os.tmpdir(), identityFile);
+  const ws = await harness.openWs();
+  const response = await connectReq(ws, { token: TOKEN, deviceIdentityPath: identityPath });
+  expect(response.ok).toBe(true);
+  return { ws, deviceId: loadOrCreateDeviceIdentity(identityPath).deviceId };
+}
+
+function closed(ws: WebSocket): Promise<{ code: number; reason: string }> {
+  return new Promise((resolve) => {
+    ws.once("close", (code, reason) => resolve({ code, reason: reason.toString() }));
+  });
+}
+
+describe("an Arc app's own connection", () => {
+  test("connects with its credential alone, gets no device token, and holds read and write only", async () => {
+    const record = mint();
+    const { ws, response } = await connectApp(record.credential);
+    try {
+      expect(response.ok).toBe(true);
+      expect(response.payload?.type).toBe("hello-ok");
+      expect((response.payload as { auth?: unknown }).auth).toBeUndefined();
+      expect(JSON.stringify(response)).not.toContain(record.credential);
+
+      expect((await rpcReq(ws, "health")).ok).toBe(true);
+      // The frame asked for admin, approvals and pairing; the credential holds none of them.
+      const admin = await rpcReq(ws, "config.patch", { raw: "{}" });
+      expect(admin.ok).toBe(false);
+      expect(admin.error?.message).toBe("missing scope: operator.admin");
+      for (const method of [
+        "exec.approval.list",
+        "device.pair.list",
+        "operator.respondToRequest",
+        "apps.session.mint",
+      ]) {
+        const refused = await rpcReq(ws, method, {});
+        expect(refused.ok, method).toBe(false);
+        expect(refused.error?.message, method).toBe(`method not permitted for an app: ${method}`);
+      }
+    } finally {
+      ws.close();
+    }
+  });
+
+  test("is refused at the door: an unknown credential, no page origin, a foreign origin, a token beside it", async () => {
+    const live = mint();
+    const cases: Array<[string, string, { origin?: string | null; token?: string }, string]> = [
+      ["unknown", `appcred_${"0".repeat(32)}`, {}, "unknown-credential"],
+      ["not a credential", "elrc_whatever", {}, "unknown-credential"],
+      ["no origin", live.credential, { origin: null }, "no-origin"],
+      ["with a token", live.credential, { token: TOKEN }, "not-alone"],
+    ];
+    for (const [name, credential, opts, reason] of cases) {
+      const { ws, response } = await connectApp(credential, opts);
+      expect(response.ok, name).toBe(false);
+      expect(response.error?.details, name).toMatchObject({ code: "APP_CREDENTIAL_INVALID", reason });
+      ws.close();
+    }
+    const foreign = await connectApp(live.credential, { origin: "https://evil.example" });
+    expect(foreign.response.ok).toBe(false);
+    expect(foreign.response.error?.details).toMatchObject({ code: "CONTROL_UI_ORIGIN_NOT_ALLOWED" });
+    foreign.ws.close();
+  });
+
+  test("a revoked credential is refused at the door, and its live socket is closed", async () => {
+    const record = mint();
+    const { ws, response } = await connectApp(record.credential);
+    expect(response.ok).toBe(true);
+    const gone = closed(ws);
+    expect(getAppCredentialStore().revoke(record.credential)).toBe(true);
+    expect(await gone).toEqual({ code: 1008, reason: "app session ended" });
+    const again = await connectApp(record.credential);
+    expect(again.response.ok).toBe(false);
+    again.ws.close();
+  });
+
+  test("removing the device that minted it ends the app's session and closes its socket", async () => {
+    const { ws: operator, deviceId } = await connectOperator("app-minter-device.json");
+    const record = mint(deviceId);
+    const app = await connectApp(record.credential);
+    expect(app.response.ok).toBe(true);
+    const gone = closed(app.ws);
+    // The operator removes their own device: its socket closes before the answer, so the answer is not awaited.
+    operator.send(JSON.stringify({ type: "req", id: "remove", method: "device.pair.remove", params: { deviceId } }));
+    expect(await gone).toEqual({ code: 1008, reason: "app session ended" });
+    expect(getAppCredentialStore().isLive(record.credential)).toBe(false);
+    operator.close();
+  });
+
+  test("the operator's page mints through the gateway, and an app the registry does not hold is answered", async () => {
+    const { ws: operator } = await connectOperator("app-page-device.json");
+    const answer = await rpcReq(operator, "apps.session.mint", { source: "arc", name: "no-such-app" });
+    expect(answer.ok).toBe(true);
+    expect(answer.payload).toMatchObject({ ok: false, code: "not_found" });
+    operator.close();
+  });
+});

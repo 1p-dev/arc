@@ -763,6 +763,8 @@ export async function connectReq(
     deviceToken?: string;
     bootstrapToken?: string;
     password?: string;
+    /** An Arc app's credential (`apps/app-credential.ts`); pair it with `device: null` and `skipDefaultAuth`. */
+    appCredential?: string;
     skipDefaultAuth?: boolean;
     minProtocol?: number;
     maxProtocol?: number;
@@ -883,12 +885,13 @@ export async function connectReq(
         role,
         scopes: requestedScopes,
         auth:
-          token || password || deviceToken || bootstrapToken
+          token || password || deviceToken || bootstrapToken || opts?.appCredential !== undefined
             ? {
                 token,
                 deviceToken,
                 bootstrapToken,
                 password,
+                appCredential: opts?.appCredential, // secret-scan-ok -- the wire field, not a value
               }
             : undefined,
         device,

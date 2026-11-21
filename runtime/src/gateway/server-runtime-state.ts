@@ -1,5 +1,6 @@
 import type { Server as HttpServer } from "node:http";
 import { WebSocketServer } from "ws";
+import { getAppCredentialStore } from "../apps/app-credential.js";
 import { type CanvasHostHandler, createCanvasHostHandler } from "../canvas-host/server.js";
 import { CANVAS_HOST_PATH } from "../canvas-host/surface.js";
 import type { CliDeps } from "../cli/deps.js";
@@ -14,6 +15,7 @@ import {
   resolveActivePluginHttpRouteRegistry,
 } from "../plugins/runtime.js";
 import type { RuntimeEnv } from "../runtime.js";
+import { closeAppConnectionsWhenEnded } from "./app-connections.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "./auth.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
@@ -164,6 +166,8 @@ export async function createGatewayRuntimeState(params: {
 
     const clients = new Set<GatewayWsClient>();
     const { broadcast, broadcastToConnIds } = createGatewayBroadcaster({ clients });
+    // An Arc app's sockets close the moment its credential ends (`app-connections.ts`).
+    const unsubscribeAppSessions = closeAppConnectionsWhenEnded(clients);
 
     const handleHooksRequest = createGatewayHooksRequestHandler({
       deps: params.deps,
@@ -304,6 +308,9 @@ export async function createGatewayRuntimeState(params: {
     httpServer.once("close", () => {
       platformSessionRefresh?.stop();
       unsubscribePlatformSessionEnded();
+      // App credentials live in memory for this gateway's life only; an in-process restart ends them too.
+      getAppCredentialStore().revokeAll();
+      unsubscribeAppSessions();
     });
 
     const wss = new WebSocketServer({

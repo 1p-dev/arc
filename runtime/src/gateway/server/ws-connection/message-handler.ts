@@ -1,6 +1,8 @@
 import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import type { WebSocket } from "ws";
+import { getAppCredentialStore } from "../../../apps/app-credential.js";
+import { APP_CONNECT_REFUSED_EVT, appsLog } from "../../../apps/apps-log.js";
 import { normalizeLegacyNodeCaps } from "../../../canon/legacy-names.js";
 import { loadConfig } from "../../../config/config.js";
 import { resolveControlUiHostHeaderOriginFallback } from "../../../config/gateway-control-ui-defaults.js";
@@ -89,6 +91,7 @@ import {
   refreshGatewayHealthSnapshot,
 } from "../health-state.js";
 import type { GatewayWsClient } from "../ws-types.js";
+import { appClientInfo, appConnectionMark, resolveAppCredentialConnect } from "./app-credential-connect.js";
 import { type ConnectAuthState, resolveConnectAuthDecision, resolveConnectAuthState } from "./auth-context.js";
 import { formatGatewayAuthFailureMessage } from "./auth-messages.js";
 import {
@@ -457,7 +460,35 @@ export function attachGatewayWsMessageHandler(params: {
           connectParams.pathEnv = undefined;
         }
 
-        const roleRaw = localRuntimeCapability ? "operator" : (connectParams.role ?? "operator");
+        // An Arc app's own connection (`app-credential-connect.ts`): refused outright when its credential is not
+        // live, never tried as another kind of auth. The runtime writes its client, role and scopes; the frame's
+        // device, caps and commands are dropped, and the credential is kept only in `internal.app`.
+        const appConnect = resolveAppCredentialConnect({
+          auth: connectParams.auth,
+          requestOrigin,
+          sessions: getAppCredentialStore(),
+        });
+        if (appConnect.kind === "refused") {
+          markHandshakeFailure("app-credential-refused", { reason: appConnect.reason });
+          appsLog().warn({ evt: APP_CONNECT_REFUSED_EVT, conn: connId, reason: appConnect.reason });
+          sendHandshakeErrorResponse(ErrorCodes.INVALID_REQUEST, "app credential refused", {
+            details: { code: ConnectErrorDetailCodes.APP_CREDENTIAL_INVALID, reason: appConnect.reason },
+          });
+          close(1008, "app credential refused");
+          return;
+        }
+        const appSession = appConnect.kind === "authenticated" ? appConnect.record : undefined;
+        if (appSession) {
+          connectParams.client = appClientInfo(appSession, connectParams.client.version);
+          connectParams.device = undefined;
+          connectParams.caps = [];
+          connectParams.commands = [];
+          connectParams.permissions = {};
+          connectParams.pathEnv = undefined;
+          connectParams.auth = undefined;
+        }
+
+        const roleRaw = localRuntimeCapability || appSession ? "operator" : (connectParams.role ?? "operator");
         const role = parseGatewayRole(roleRaw);
         if (!role) {
           markHandshakeFailure("invalid-role", {
@@ -470,13 +501,14 @@ export function attachGatewayWsMessageHandler(params: {
         // Default-deny: scopes must be explicit. Empty/missing scopes means no permissions.
         // Note: If the client does not present a device identity, we can't bind scopes to a paired
         // device/token, so we will clear scopes after auth to avoid self-declared permissions.
-        let scopes = localRuntimeCapability ? [] : Array.isArray(connectParams.scopes) ? connectParams.scopes : [];
+        let scopes =
+          localRuntimeCapability || appSession ? [] : Array.isArray(connectParams.scopes) ? connectParams.scopes : [];
         connectParams.role = role;
         connectParams.scopes = scopes;
 
         const isControlUi = isControlUiClientId(connectParams.client.id);
         const isWebchat = isWebchatConnect(connectParams);
-        if (enforceOriginCheckForAnyClient || isControlUi || isWebchat) {
+        if (enforceOriginCheckForAnyClient || isControlUi || isWebchat || appSession) {
           const hostHeaderOriginFallbackEnabled = resolveControlUiHostHeaderOriginFallback(
             configSnapshot.gateway?.controlUi,
           );
@@ -530,32 +562,40 @@ export function attachGatewayWsMessageHandler(params: {
         });
         const device = controlUiAuthPolicy.device;
 
-        const connectAuthState: ConnectAuthState = localRuntimeCapability
+        const connectAuthState: ConnectAuthState = appSession
           ? {
-              authResult: { ok: true, method: "token" },
+              authResult: { ok: true, method: "app-credential" },
               authOk: true,
-              authMethod: "token",
-              sharedAuthOk: true,
-              sharedAuthProvided: true,
+              authMethod: "app-credential",
+              sharedAuthOk: false,
+              sharedAuthProvided: false,
             }
-          : localRuntimeCapabilityAuth.kind === "denied"
+          : localRuntimeCapability
             ? {
-                authResult: { ok: false, reason: "token_mismatch" },
-                authOk: false,
+                authResult: { ok: true, method: "token" },
+                authOk: true,
                 authMethod: "token",
-                sharedAuthOk: false,
+                sharedAuthOk: true,
                 sharedAuthProvided: true,
               }
-            : await resolveConnectAuthState({
-                resolvedAuth,
-                connectAuth: connectParams.auth,
-                hasDeviceIdentity: Boolean(device),
-                req: upgradeReq,
-                trustedProxies,
-                allowRealIpFallback,
-                rateLimiter: authRateLimiter,
-                clientIp: browserRateLimitClientIp,
-              });
+            : localRuntimeCapabilityAuth.kind === "denied"
+              ? {
+                  authResult: { ok: false, reason: "token_mismatch" },
+                  authOk: false,
+                  authMethod: "token",
+                  sharedAuthOk: false,
+                  sharedAuthProvided: true,
+                }
+              : await resolveConnectAuthState({
+                  resolvedAuth,
+                  connectAuth: connectParams.auth,
+                  hasDeviceIdentity: Boolean(device),
+                  req: upgradeReq,
+                  trustedProxies,
+                  allowRealIpFallback,
+                  rateLimiter: authRateLimiter,
+                  clientIp: browserRateLimitClientIp,
+                });
         let {
           authResult,
           authOk,
@@ -666,7 +706,8 @@ export function attachGatewayWsMessageHandler(params: {
           close(1008, "device identity required");
           return false;
         };
-        if (!handleMissingDeviceIdentity()) {
+        // An app's connection has no device by design: its credential is the whole of its auth.
+        if (!appSession && !handleMissingDeviceIdentity()) {
           return;
         }
         if (device) {
@@ -731,34 +772,36 @@ export function attachGatewayWsMessageHandler(params: {
           }
         }
 
-        ({ authResult, authOk, authMethod } = await resolveConnectAuthDecision({
-          state: {
-            authResult,
-            authOk,
-            authMethod,
-            sharedAuthOk,
-            sharedAuthProvided: hasSharedAuth,
-            bootstrapTokenCandidate,
-            deviceTokenCandidate,
-            deviceTokenCandidateSource,
-          },
-          hasDeviceIdentity: Boolean(device),
-          deviceId: device?.id,
-          publicKey: device?.publicKey,
-          role,
-          scopes,
-          rateLimiter: authRateLimiter,
-          clientIp: browserRateLimitClientIp,
-          verifyBootstrapToken: async ({ deviceId, publicKey, token, role, scopes }) =>
-            await verifyDeviceBootstrapToken({
-              deviceId,
-              publicKey,
-              token,
-              role,
-              scopes,
-            }),
-          verifyDeviceToken,
-        }));
+        if (!appSession) {
+          ({ authResult, authOk, authMethod } = await resolveConnectAuthDecision({
+            state: {
+              authResult,
+              authOk,
+              authMethod,
+              sharedAuthOk,
+              sharedAuthProvided: hasSharedAuth,
+              bootstrapTokenCandidate,
+              deviceTokenCandidate,
+              deviceTokenCandidateSource,
+            },
+            hasDeviceIdentity: Boolean(device),
+            deviceId: device?.id,
+            publicKey: device?.publicKey,
+            role,
+            scopes,
+            rateLimiter: authRateLimiter,
+            clientIp: browserRateLimitClientIp,
+            verifyBootstrapToken: async ({ deviceId, publicKey, token, role, scopes }) =>
+              await verifyDeviceBootstrapToken({
+                deviceId,
+                publicKey,
+                token,
+                role,
+                scopes,
+              }),
+            verifyDeviceToken,
+          }));
+        }
         if (!authOk) {
           rejectUnauthorized(authResult);
           return;
@@ -1065,6 +1108,11 @@ export function attachGatewayWsMessageHandler(params: {
           }
         }
 
+        // The credential's scopes, set after every step that clears or narrows a frame's own; no device token is minted.
+        if (appSession) {
+          scopes = [...appSession.scopes];
+          connectParams.scopes = scopes;
+        }
         const deviceToken = device ? await ensureDeviceToken({ deviceId: device.id, role, scopes }) : null;
         // The handshake has been decided by here, so this stamps only devices
         // that actually got in. It answers the question a Devices row cannot
@@ -1181,6 +1229,16 @@ export function attachGatewayWsMessageHandler(params: {
           },
         };
 
+        // A credential that ended while the handshake ran is refused here: the close listener only reaches
+        // connections already registered, and this one is about to be.
+        if (appSession && !getAppCredentialStore().isLive(appSession.credential)) {
+          markHandshakeFailure("app-credential-refused", { reason: "unknown-credential" });
+          sendHandshakeErrorResponse(ErrorCodes.INVALID_REQUEST, "app credential refused", {
+            details: { code: ConnectErrorDetailCodes.APP_CREDENTIAL_INVALID, reason: "unknown-credential" },
+          });
+          close(1008, "app credential refused");
+          return;
+        }
         clearHandshakeTimer();
         // These mutations belong to the runtime's own lifecycle, not to every
         // client that happens to arrive over loopback. Bind them to the verified
@@ -1203,9 +1261,10 @@ export function attachGatewayWsMessageHandler(params: {
           canvasCapability,
           canvasCapabilityExpiresAtMs,
           internal:
-            localRuntimeCapability || allowGatewayRuntimeSessionMutation
+            localRuntimeCapability || allowGatewayRuntimeSessionMutation || appSession
               ? {
                   ...(localRuntimeCapability ? { localRuntimeCapability } : {}),
+                  ...(appSession ? { app: appConnectionMark(appSession) } : {}),
                   ...(allowGatewayRuntimeSessionMutation
                     ? {
                         allowEphemeralSessionDelete: true,

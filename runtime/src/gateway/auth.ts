@@ -49,7 +49,9 @@ export type GatewayAuthResult = {
     | "device-token"
     | "bootstrap-token"
     | "api-key"
-    | "trusted-proxy";
+    | "trusted-proxy"
+    // An Arc app's own connection (`apps/app-credential.ts`), decided by the connect handler, never by the resolver.
+    | "app-credential";
   apiKeyId?: string;
   /** Operator-facing key name, carried so callers can attribute usage without a second lookup. */
   apiKeyName?: string;

@@ -81,6 +81,9 @@ export const ConnectParamsSchema = Type.Object(
           bootstrapToken: Type.Optional(Type.String()),
           deviceToken: Type.Optional(Type.String()),
           password: Type.Optional(Type.String()),
+          // An Arc app's credential (`apps/app-credential.ts`), minted for one open app by the operator's page. It
+          // connects alone: no device, no other auth field, and the scopes are the credential's, not the frame's.
+          appCredential: Type.Optional(Type.String()), // secret-scan-ok -- the wire field, not a value
         },
         { additionalProperties: false },
       ),
