@@ -38,8 +38,8 @@ function readStringSetConst(relativePath: string, constName: string): string[] {
  * decision about which list it needs, not an import.
  */
 const KNOWN_CONSUMERS: Record<string, string> = {
-  "gateway/tools-invoke-http.ts":
-    "ENFORCES the gateway list: filters the denied names out of the HTTP-invocable tool set.",
+  "gateway/agent-tool-door.ts":
+    "ENFORCES the gateway list: filters the denied names out of the tool set `/tools/invoke` and a harness's session MCP serve.",
   "acp/client.ts": "ENFORCES the ACP list: forces an explicit approval prompt instead of a silent yes.",
   "security/audit.ts": "REPORTS on the gateway list: warns when gateway.tools.allow puts a denied name back.",
 };
@@ -142,7 +142,7 @@ describe("deny-list consumers", () => {
     // denying. Enforcement now normalises too (and the same fix made a
     // mixed-case DENY entry actually deny, which is the half that cost
     // something). They must keep moving together.
-    const enforcement = readSource("gateway/tools-invoke-http.ts");
+    const enforcement = readSource("gateway/agent-tool-door.ts");
     const audit = readSource("security/audit.ts");
     expect({
       enforcementNormalises: /toLowerCase/.test(enforcement),
