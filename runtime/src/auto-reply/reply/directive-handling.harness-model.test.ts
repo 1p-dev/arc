@@ -41,30 +41,34 @@ function harnessChat(): SessionEntry {
   } as SessionEntry;
 }
 
-function run(rawModelDirective: string | undefined, entry: SessionEntry | undefined = harnessChat()) {
-  const stored = { current: entry ? structuredClone(entry) : undefined };
-  const mutateEntry = vi.fn(
-    async (params: { mutate: (existing: SessionEntry | undefined) => SessionEntry | undefined }) => {
-      const next = params.mutate(stored.current);
-      if (next) {
-        stored.current = next;
-      }
-      return next ?? stored.current ?? null;
+function run(
+  rawModelDirective: string | undefined,
+  entry: SessionEntry | undefined = harnessChat(),
+  readModels: (params: { entry?: SessionEntry }) => Promise<HarnessChatModels | undefined> = async () => MODELS,
+) {
+  // The store as the lock holds it: the row is read from here, inside the lock, not from the message's copy.
+  const store: Record<string, SessionEntry> = entry ? { [KEY]: structuredClone(entry) } : {};
+  const stored = {
+    get current() {
+      return store[KEY];
     },
+  };
+  const updateKeys = vi.fn(
+    async (params: { mutate: (store: Record<string, SessionEntry>) => Promise<unknown> }) => await params.mutate(store),
   );
-  const sessionStore: Record<string, SessionEntry> = {};
+  const reads = vi.fn(readModels);
   const reply = maybeHandleHarnessModelDirective(
     {
       cfg,
       sessionKey: KEY,
       sessionEntry: entry,
-      sessionStore,
+      sessionStore: {},
       storePath: "/store/sessions.json",
       directives: { hasModelDirective: true, ...(rawModelDirective ? { rawModelDirective } : {}) },
     },
-    { readModels: vi.fn(async () => MODELS), mutateEntry: mutateEntry as never },
+    { readModels: reads as never, updateKeys: updateKeys as never },
   );
-  return { reply, stored, mutateEntry, entry };
+  return { reply, stored, updateKeys, reads, entry, store };
 }
 
 describe("/model typed in a chat on a coding harness", () => {
@@ -89,9 +93,20 @@ describe("/model typed in a chat on a coding harness", () => {
   });
 
   it("says what the chat runs and may use, for /model alone", async () => {
-    const { reply, mutateEntry } = run(undefined);
+    const { reply, updateKeys } = run(undefined);
     expect((await reply)?.text).toBe(`This chat on Claude Code runs ${TOP.ref}. It can use: ${TOP.ref}, ${SMALL.ref}.`);
-    expect(mutateEntry).not.toHaveBeenCalled();
+    expect(updateKeys).not.toHaveBeenCalled();
+  });
+
+  // Review L3: the list is read inside the lock, from the row it changes, so a narrowing in between is not missed.
+  it("reads the list inside the store's lock, from the row as the lock holds it", async () => {
+    const narrowed = { ...MODELS, models: [TOP.ref] };
+    const { reply, reads, stored } = run(SMALL.ref, harnessChat(), async ({ entry }) =>
+      entry?.acp?.runtimeOptions?.model === TOP.ref ? narrowed : MODELS,
+    );
+    expect((await reply)?.text).toContain(`${SMALL.ref} is not one of the models`);
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(stored.current?.acp?.runtimeOptions?.model).toBe(TOP.ref);
   });
 
   it("leaves a chat Arc runs to the ordinary /model", async () => {

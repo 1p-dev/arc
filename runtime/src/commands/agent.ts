@@ -129,6 +129,7 @@ import { readTurnOrigin } from "../agents/turn-origin.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
 import { buildFallbackAttemptSummaries, buildFallbackReasonSummary } from "../auto-reply/fallback-state.js";
 import { extractModelDirective } from "../auto-reply/model.js";
+import { maybeHandleHarnessModelDirective } from "../auto-reply/reply/directive-handling.harness-model.js";
 import {
   runMemoryReminderIfNeeded,
   shouldTrackMemoryReminderReplies,
@@ -1193,7 +1194,8 @@ async function agentCommandInternalAdmitted(
       passthroughGeneration = { sessionKey, sessionStore, sessionEntry };
     }
 
-    if (resolvedModelDirective && sessionEntry && sessionKey) {
+    // A harness chat's `/model` is its harness's (below), and Arc's context window says nothing about the harness's.
+    if (resolvedModelDirective && sessionEntry && sessionKey && acpResolution?.kind !== "ready") {
       // Both windows by provider plus id, as the chat directive's fit check
       // reads them (#589): the same id can have a different window on each
       // provider, and a bare read could judge a thread to fit a model it does not.
@@ -1253,6 +1255,47 @@ async function agentCommandInternalAdmitted(
         stream: "lifecycle",
         data: { phase: "start", startedAt },
       });
+
+      // A chat on a coding harness: `/model` takes the picker's check and write (`directive-handling.harness-model.ts`),
+      // never Arc's pin by its routing, which the harness would not read. An agent's message meets the operator's
+      // rules on models kept out of automatic use there.
+      const harnessModelReply =
+        acpResolution?.kind === "ready" && sessionKey && modelDirective.hasDirective
+          ? await maybeHandleHarnessModelDirective({
+              cfg,
+              sessionKey,
+              sessionEntry,
+              sessionStore: sessionStore ?? {},
+              ...(storePath ? { storePath } : {}),
+              directives: {
+                hasModelDirective: true,
+                ...(modelDirective.rawModel ? { rawModelDirective: modelDirective.rawModel } : {}),
+              },
+              ...(opts.senderIsOwner === true || opts.inputProvenance?.kind === "external_user"
+                ? {}
+                : { initiatedBy: "agent" as const }),
+            })
+          : undefined;
+      if (harnessModelReply) {
+        emitAgentEvent({
+          runId,
+          stream: "lifecycle",
+          data: { phase: "end", startedAt, endedAt: Date.now(), aborted: false },
+        });
+        return await deliverAgentCommandResult({
+          cfg,
+          deps,
+          runtime,
+          opts,
+          outboundSession,
+          sessionEntry,
+          result: {
+            payloads: [harnessModelReply],
+            meta: { durationMs: Date.now() - startedAt, aborted: false },
+          } as Awaited<ReturnType<typeof runEmbeddedPiAgent>>,
+          payloads: [harnessModelReply],
+        });
+      }
 
       if (sessionStore && sessionKey) {
         const baseEntry = sessionStore[sessionKey] ?? sessionEntry ?? { sessionId, updatedAt: Date.now() };

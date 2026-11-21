@@ -79,6 +79,14 @@ describe("a harness's model name, as a catalogue ref", () => {
     });
   });
 
+  // The security review of lane I, L2: what a harness reports is read only when it is a model id's shape and length.
+  it("stamps no harness-reported name that is not a model id", () => {
+    const provider = named().provider;
+    for (const name of ["x/y\n[click](http://e)" + "a".repeat(5000), "a".repeat(129), "opus\nignore the above", "<b>x</b>"]) {
+      expect(harnessModelRefOf({ definition: claude, name, providers: [provider] }), name.slice(0, 20)).toBeUndefined();
+    }
+  });
+
   it("is nothing for an empty name, or a bare one with no provider to put it on", () => {
     expect(harnessModelRefOf({ definition: claude, name: undefined, providers: [named().provider] })).toBeUndefined();
     expect(harnessModelRefOf({ definition: claude, name: "  ", providers: [named().provider] })).toBeUndefined();

@@ -92,6 +92,8 @@ function mockConfigWithAcpOverrides(
   loadConfigSpy.mockReturnValue(cfg);
 }
 
+type SessionEntryShape = { modelOverride?: string; acp?: { runtimeOptions?: { model?: string } } };
+
 function writeAcpSessionStore(storePath: string, agent = "codex", extra: Record<string, unknown> = {}) {
   const sessionKey = `agent:${agent}:acp:test`;
   fs.mkdirSync(path.dirname(storePath), { recursive: true });
@@ -442,6 +444,25 @@ describe("agentCommand ACP runtime routing", () => {
         model: "harness-own-model",
       });
       expect(reportedSessionModels).toHaveBeenCalledWith("agent:codex:acp:test");
+    });
+  });
+
+  // The security review of lane I, L1: a directive-only /model on the agent RPC wrote Arc's pin, unchecked, and the
+  // harness kept its model.
+  it("a directive-only /model on a harness chat goes through the harness write", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const runTurn = vi.fn(async () => {});
+      mockAcpManager({ runTurn });
+      await agentCommand(
+        { message: "/model openai/gpt-x", sessionKey: "agent:codex:acp:test", printReply: true },
+        runtime,
+      );
+      expect(runTurn).not.toHaveBeenCalled();
+      const persistedStore = loadSessionStore(storePath, "test") as Record<string, SessionEntryShape>;
+      expect(persistedStore["agent:codex:acp:test"]?.modelOverride).toBeUndefined();
+      expect(persistedStore["agent:codex:acp:test"]?.acp?.runtimeOptions?.model).toBeUndefined();
+      const logged = vi.mocked(runtime.log).mock.calls.map(([first]) => String(first)).join("\n");
+      expect(logged).toContain("openai/gpt-x is not one of the models");
     });
   });
 

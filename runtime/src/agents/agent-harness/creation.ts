@@ -26,6 +26,7 @@ import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../conf
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
 import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
+import { HARNESS_MODEL_REF } from "../harness-chat-model/model-ref.js";
 import {
   type HarnessCreator,
   type HarnessCreatorDeps,
@@ -63,7 +64,7 @@ export type HarnessCreationDeps = HarnessCreatorDeps & {
 
 const MAX_MODELS = 32;
 const MAX_SERVERS = 32;
-const MODEL_REF = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$/u;
+const MODEL_REF = HARNESS_MODEL_REF;
 const SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 
 const refuse = (error: string, message: string): HarnessCreationRefusal => ({ ok: false, error, message });
