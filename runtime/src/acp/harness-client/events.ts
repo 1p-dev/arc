@@ -87,6 +87,9 @@ function sessionReference(value: unknown): string | undefined {
   return item ? text((item as Fields).sessionId) || undefined : undefined;
 }
 
+/** The `_meta` mark on a step Arc makes from a parent's message to or from one of its subagents (`subagent-sessions.ts`). */
+export const ARC_SUBAGENT_STEP_META = "arc/subagent";
+
 /** The value at a dotted path of the update's `_meta` (`claudeCode.toolName`). */
 function metaAt(update: Fields, dotted: string): unknown {
   let at: unknown = update._meta;
@@ -98,6 +101,10 @@ function metaAt(update: Fields, dotted: string): unknown {
 
 /** Whether the call is one of the harness's own subagents (Claude Code's Agent and Task tools). */
 function isSubagentCall(update: Fields, facts: HarnessToolCallFacts | undefined): boolean {
+  // The step Arc makes from a parent's message to or from a subagent session (`subagent-sessions.ts`).
+  if (isFields(update._meta) && update._meta[ARC_SUBAGENT_STEP_META] === true) {
+    return true;
+  }
   const tools = facts?.subagentTools;
   if (!tools) {
     return false;

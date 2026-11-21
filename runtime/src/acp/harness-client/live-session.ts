@@ -540,12 +540,14 @@ export class HarnessLiveSession {
     return {
       readOnly: this.plan.readOnly,
       ...(folders ? { folders } : {}),
-      update: (update) => {
-        this.state = sessionStateAfterUpdate(this.state, update);
+      update: (heard) => {
+        this.state = sessionStateAfterUpdate(this.state, heard);
         // A subagent's news is its own session's, never the turn's (`subagent-sessions.ts`); a replay is history.
-        if (!this.opening && this.subagents.heard(update, this.opened?.connection)) {
+        if (!this.opening && this.subagents.heard(heard, this.opened?.connection)) {
           return;
         }
+        // A message between the parent and a subagent is the parent's step for it.
+        const update = (this.opening ? undefined : this.subagents.stepFor(heard)) ?? heard;
         if (this.sink) {
           this.sink.update(update);
         } else if (!this.opening) {

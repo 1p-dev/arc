@@ -155,6 +155,42 @@ describe("a parent session's subagents", () => {
     expect(recorded[0]?.statuses).toEqual([{ status: "running" }, { status: "done" }]);
   });
 
+  it("makes the parent's step from its brief to a child and completes it with the child's report", () => {
+    const { connection } = fakeConnection();
+    const { subagents } = sessions();
+    subagents.heard(
+      { sessionUpdate: "subagent_update", sessionId: "task-1", title: "Review", state: { state: "running" } },
+      connection,
+    );
+
+    const brief = subagents.stepFor({
+      sessionUpdate: "session_message",
+      messageId: "toolu_1",
+      senderSessionId: "parent-acp",
+      recipientSessionId: "task-1",
+      content: [{ type: "text", text: "Read it." }],
+    });
+    expect(brief).toMatchObject({
+      sessionUpdate: "tool_call",
+      toolCallId: "arc-subagent:task-1:toolu_1",
+      title: "Review",
+      status: "in_progress",
+      rawInput: { prompt: "Read it." },
+      content: [{ type: "session", sessionId: "task-1" }],
+    });
+    const report = subagents.stepFor({
+      sessionUpdate: "session_message",
+      senderSessionId: "task-1",
+      recipientSessionId: "parent-acp",
+      content: [{ type: "text", text: "Report." }],
+    });
+    expect(report).toMatchObject({ toolCallId: "arc-subagent:task-1:toolu_1", status: "completed" });
+    // A message between sessions that are no child of this parent is left as it came.
+    expect(
+      subagents.stepFor({ sessionUpdate: "session_message", recipientSessionId: "stranger", content: [] }),
+    ).toBeUndefined();
+  });
+
   it("gives its child's approval prompts the parent's read-only rule", () => {
     const { connection, listeners } = fakeConnection();
     const { subagents } = sessions(true);

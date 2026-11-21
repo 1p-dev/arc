@@ -709,9 +709,13 @@ describe("a harness's own subagents as sessions", () => {
       { type: "text_delta", text: "Done reading.", stream: "output", tag: "agent_message_chunk" },
     ]);
     expect(subagentRecords[0]?.statuses).toEqual(["running", "done"]);
-    // The parent's turn keeps its own: the call that ran the child, naming its session, and its text.
+    // The parent's turn keeps its own: a step for the child, opened by its brief and completed by its report, naming
+    // its session, and the parent's text.
     expect(events).toContainEqual(
-      expect.objectContaining({ type: "tool_call", subagent: true, childSessionId: "task-1", output: "Report." }),
+      expect.objectContaining({ type: "tool_call", subagent: true, childSessionId: "task-1", input: "Read it." }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: "tool_call", subagent: true, status: "completed", output: "Report." }),
     );
     expect(events).not.toContainEqual(expect.objectContaining({ text: "Done reading." }));
 

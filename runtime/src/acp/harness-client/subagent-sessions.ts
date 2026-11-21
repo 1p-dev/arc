@@ -17,7 +17,7 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { AcpRuntimeEvent } from "../runtime/types.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
-import { harnessUpdateEvent } from "./events.js";
+import { ARC_SUBAGENT_STEP_META, harnessUpdateEvent } from "./events.js";
 
 const log = createSubsystemLogger("harness-client");
 
@@ -145,7 +145,14 @@ function sessionMessageText(update: Fields): string | undefined {
   return text(parts.join("\n"), 20_000);
 }
 
-type Child = { sink: HarnessSubagentSink; unlisten: () => void; status?: HarnessSubagentStatus };
+type Child = {
+  sink: HarnessSubagentSink;
+  unlisten: () => void;
+  status?: HarnessSubagentStatus;
+  title?: string;
+  /** The parent's step for the message it sent this child last, which the child's report completes. */
+  openStep?: string;
+};
 
 /** The subagents of one parent session, on the connection it is open on. */
 export class HarnessSubagentSessions {
@@ -209,11 +216,57 @@ export class HarnessSubagentSessions {
       update: (childUpdate) => this.childUpdate(news.childSessionId, childUpdate),
       lost: () => this.closed(),
     });
-    this.children.set(news.childSessionId, { sink, unlisten });
+    this.children.set(news.childSessionId, { sink, unlisten, ...(news.title ? { title: news.title } : {}) });
     log.info(`evt=harness-subagent-seen session=${this.params.parentSessionKey} harness=${this.params.definition.id}`);
     if (news.brief) {
       sink.message(news.brief);
     }
+  }
+
+  /**
+   * A parent's `session_message` to or from one of its children, as the step its turn shows: the RFD form hides the
+   * parent's Agent call and sends its brief (to the child) and the child's report (back) as messages between the two
+   * sessions. The brief opens a subagent step naming the child's session; the report completes it. Undefined for any
+   * other update, which goes on as it came.
+   */
+  stepFor(update: unknown): Fields | undefined {
+    if (!isFields(update) || update.sessionUpdate !== "session_message") {
+      return undefined;
+    }
+    const message = sessionMessageText(update) ?? "";
+    const recipient = text(update.recipientSessionId, 300);
+    const sender = text(update.senderSessionId, 300);
+    const toChild = recipient ? this.children.get(recipient) : undefined;
+    if (toChild && recipient) {
+      const stepId = `arc-subagent:${recipient}:${text(update.messageId, 200) ?? Date.now()}`;
+      toChild.openStep = stepId;
+      return {
+        sessionUpdate: "tool_call",
+        toolCallId: stepId,
+        title: toChild.title ?? "Subagent",
+        kind: "think",
+        status: "in_progress",
+        rawInput: { prompt: message },
+        content: [{ type: "session", sessionId: recipient }],
+        _meta: { [ARC_SUBAGENT_STEP_META]: true },
+      };
+    }
+    const fromChild = sender ? this.children.get(sender) : undefined;
+    if (fromChild?.openStep && sender) {
+      const stepId = fromChild.openStep;
+      fromChild.openStep = undefined;
+      return {
+        sessionUpdate: "tool_call_update",
+        toolCallId: stepId,
+        status: "completed",
+        content: [
+          { type: "content", content: { type: "text", text: message } },
+          { type: "session", sessionId: sender },
+        ],
+        _meta: { [ARC_SUBAGENT_STEP_META]: true },
+      };
+    }
+    return undefined;
   }
 
   private state(news: Extract<HarnessSubagentNews, { kind: "state" }>): void {
