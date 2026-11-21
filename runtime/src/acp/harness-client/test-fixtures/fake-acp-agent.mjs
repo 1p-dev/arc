@@ -30,8 +30,28 @@ function askClient(method, params) {
   return new Promise((resolve) => pendingClient.set(id, resolve));
 }
 const configOptions = (model) => [
-  { id: "model", name: "Model", category: "model", type: "select", currentValue: model, options: [{ value: "default", name: "Default" }, { value: "sonnet", name: "Sonnet" }] },
-  { id: "effort", name: "Effort", category: "thought_level", type: "select", currentValue: "medium", options: [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }] },
+  {
+    id: "model",
+    name: "Model",
+    category: "model",
+    type: "select",
+    currentValue: model,
+    options: [
+      { value: "default", name: "Default" },
+      { value: "sonnet", name: "Sonnet" },
+    ],
+  },
+  {
+    id: "effort",
+    name: "Effort",
+    category: "thought_level",
+    type: "select",
+    currentValue: "medium",
+    options: [
+      { value: "low", name: "Low" },
+      { value: "medium", name: "Medium" },
+    ],
+  },
 ];
 
 function openSession(sessionId, params) {
@@ -63,19 +83,31 @@ async function prompt(id, params) {
         { optionId: "no", name: "No", kind: "reject_once" },
       ],
     });
-    update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `picked ${JSON.stringify(answer)}` } });
+    update(params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `picked ${JSON.stringify(answer)}` },
+    });
     send({ id, result: { stopReason: "end_turn" } });
     return;
   }
   if (text.includes("#spawn-child")) {
     const child = spawn("sleep", ["300"], { env: { ...process.env, ...session.env }, stdio: "ignore" });
     session.children.push(child);
-    update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: `child ${child.pid}` } });
+    update(params.sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: `child ${child.pid}` },
+    });
     send({ id, result: { stopReason: "end_turn" } });
     return;
   }
   update(params.sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } });
-  update(params.sessionId, { sessionUpdate: "tool_call", toolCallId: "t1", title: "Read file", kind: "read", status: "pending" });
+  update(params.sessionId, {
+    sessionUpdate: "tool_call",
+    toolCallId: "t1",
+    title: "Read file",
+    kind: "read",
+    status: "pending",
+  });
   update(params.sessionId, { sessionUpdate: "some_future_update", whatever: true });
   if (text.includes("#hang")) {
     update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "working" } });
@@ -107,7 +139,12 @@ function handle(message) {
           agentCapabilities: {
             loadSession: true,
             promptCapabilities: { image: true },
-            sessionCapabilities: { resume: {}, additionalDirectories: {}, systemPrompt: {}, ...(noClose ? {} : { close: {} }) },
+            sessionCapabilities: {
+              resume: {},
+              additionalDirectories: {},
+              systemPrompt: {},
+              ...(noClose ? {} : { close: {} }),
+            },
           },
         },
       });
@@ -115,7 +152,14 @@ function handle(message) {
     case "session/new": {
       const sessionId = `s-${process.pid}-${nextSession++}`;
       openSession(sessionId, params);
-      send({ id, result: { sessionId, configOptions: configOptions("default"), modes: { currentModeId: "auto", availableModes: [] } } });
+      send({
+        id,
+        result: {
+          sessionId,
+          configOptions: configOptions("default"),
+          modes: { currentModeId: "auto", availableModes: [] },
+        },
+      });
       return;
     }
     case "session/resume":

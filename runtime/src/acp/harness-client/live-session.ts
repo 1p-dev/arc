@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
-import type { AcpRuntimeSessionMode } from "../runtime/types.js";
+import type { AcpRuntimeMcpServer, AcpRuntimeSessionMode } from "../runtime/types.js";
 import type { HarnessConnection, SessionListener } from "./connection.js";
 import { type AcpStdioMcpServer, deliverHarnessSession, harnessNeedsOwnProcess } from "./delivery.js";
 import { harnessAdapterLaunch } from "./launch.js";
@@ -37,6 +37,8 @@ export type HarnessSessionPlan = {
   additionalDirectories: readonly string[];
   systemPrompt?: string;
   readOnly: boolean;
+  /** The MCP servers the session's agent selected (lane D), sent again at every reopen. */
+  mcpServers: readonly AcpRuntimeMcpServer[];
 };
 
 export type LiveSessionDeps = {
@@ -231,7 +233,9 @@ export class HarnessLiveSession {
         this.detach(previous);
       }
     }
-    log.info(`evt=harness-session-reopen session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why}`);
+    log.info(
+      `evt=harness-session-reopen session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why}`,
+    );
     await this.openOnConnection({ resume: this.sessionId !== "" });
   }
 
@@ -253,7 +257,7 @@ export class HarnessLiveSession {
       additionalDirectories: plan.additionalDirectories,
       ...(plan.systemPrompt ? { systemPrompt: plan.systemPrompt } : {}),
       readOnly: plan.readOnly,
-      mcpServers: await this.deps.arcMcpServers(plan),
+      mcpServers: [...(await this.deps.arcMcpServers(plan)), ...plan.mcpServers],
     });
     const deliver = (support: { additionalDirectories: boolean; systemPrompt: boolean }) => {
       const result = deliverHarnessSession({ definition: plan.definition, facts: read.facts, support });

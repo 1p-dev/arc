@@ -7,6 +7,12 @@ import { HOST_RULES_FRAME } from "../../plugins/operator-extensions/first-prompt
 import type { OperatorExtension } from "../../plugins/operator-extensions/load.js";
 import { FIXTURE_HOST_RULES, writeHostRulesPackage } from "../../plugins/operator-extensions/package.test-fixtures.js";
 import type { AcpRuntime, AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from "../runtime/types.js";
+import { HARNESS_TURN_ENDS_BRIEF } from "./harness-mcp.js";
+
+/** A first prompt's brief for a session nobody started: a turn is its whole run (lane D, `withHarnessFirstPromptBrief`). */
+function firstPromptLead(task: string): string {
+  return `${HARNESS_TURN_ENDS_BRIEF}\n\n${task}`;
+}
 
 /**
  * The install's host rules reach every ACP coding harness on the first
@@ -175,9 +181,11 @@ describe("ACP harness sessions and the host rules", () => {
     await turn(manager, "fix the test");
     await turn(manager, "now the docs");
 
-    expect(runtime.sent).toEqual([prependHostRules("fix the test", [acmePackage]), "now the docs"]);
-    expect(runtime.sent[0]).toBe(`${HOST_RULES_FRAME}\n\n${FIXTURE_HOST_RULES}\n\n---\n\nfix the test`);
-    expect(runtime.sent[0]?.endsWith("\n\n---\n\nfix the test")).toBe(true);
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("fix the test"), [acmePackage]), "now the docs"]);
+    expect(runtime.sent[0]).toBe(
+      `${HOST_RULES_FRAME}\n\n${FIXTURE_HOST_RULES}\n\n---\n\n${firstPromptLead("fix the test")}`,
+    );
+    expect(runtime.sent[0]?.endsWith("\n\nfix the test")).toBe(true);
     expect(pending()).toBe(false);
   });
 
@@ -206,7 +214,7 @@ describe("ACP harness sessions and the host rules", () => {
     await turn(manager, "fix the test");
     await turn(manager, "now the docs");
 
-    expect(runtime.sent).toEqual([prependHostRules("fix the test", []), "now the docs"]);
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("fix the test"), []), "now the docs"]);
     expect(runtime.sent[0]).toContain("## nano-guard/SKILL.md\n\n# Guard rules");
     expect(runtime.sent[0]).not.toContain(FIXTURE_HOST_RULES);
     expect(pending()).toBe(false);
@@ -220,7 +228,10 @@ describe("ACP harness sessions and the host rules", () => {
     await turn(manager, "first");
     await turn(manager, "second");
 
-    expect(runtime.sent).toEqual([prependHostRules("first", []), prependHostRules("second", [])]);
+    expect(runtime.sent).toEqual([
+      prependHostRules(firstPromptLead("first"), []),
+      prependHostRules(firstPromptLead("second"), []),
+    ]);
   });
 
   it("keeps it for the next turn when the caller aborts before the harness was sent the turn", async () => {
@@ -247,7 +258,7 @@ describe("ACP harness sessions and the host rules", () => {
     expect(pending()).toBe(true);
     await turn(manager, "second");
 
-    expect(runtime.sent).toEqual([prependHostRules("second", [acmePackage])]);
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("second"), [acmePackage])]);
     expect(pending()).toBe(false);
   });
 
@@ -265,8 +276,8 @@ describe("ACP harness sessions and the host rules", () => {
 
     expect(runtime.ensureSession.mock.calls.some(([input]) => input.resumeSessionId === "acpx-session-1")).toBe(true);
     expect(runtime.sent).toEqual([
-      prependHostRules("first", [acmePackage]),
-      prependHostRules("second", [acmePackage]),
+      prependHostRules(firstPromptLead("first"), [acmePackage]),
+      prependHostRules(firstPromptLead("second"), [acmePackage]),
       "third",
     ]);
   });
@@ -279,7 +290,7 @@ describe("ACP harness sessions and the host rules", () => {
 
     await turn(new AcpSessionManager(), "second");
 
-    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage]), "second"]);
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("first"), [acmePackage]), "second"]);
   });
 
   it("sends the guard again to the session a failed resume falls back to, with no operator packages", async () => {
@@ -290,7 +301,10 @@ describe("ACP harness sessions and the host rules", () => {
     await turn(new AcpSessionManager(), "first");
     await turn(new AcpSessionManager(), "second");
 
-    expect(runtime.sent).toEqual([prependHostRules("first", []), prependHostRules("second", [])]);
+    expect(runtime.sent).toEqual([
+      prependHostRules(firstPromptLead("first"), []),
+      prependHostRules(firstPromptLead("second"), []),
+    ]);
   });
 
   it("sends it again after a first turn that failed before any output, then stops", async () => {
@@ -307,8 +321,8 @@ describe("ACP harness sessions and the host rules", () => {
     await turn(manager, "third");
 
     expect(runtime.sent).toEqual([
-      prependHostRules("first", [acmePackage]),
-      prependHostRules("second", [acmePackage]),
+      prependHostRules(firstPromptLead("first"), [acmePackage]),
+      prependHostRules(firstPromptLead("second"), [acmePackage]),
       "third",
     ]);
   });
@@ -326,7 +340,7 @@ describe("ACP harness sessions and the host rules", () => {
     expect(pending()).toBe(false);
     await turn(manager, "second");
 
-    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage]), "second"]);
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("first"), [acmePackage]), "second"]);
   });
 
   it("carries it on the fresh-handle retry of an early acpx exit", async () => {
@@ -339,7 +353,10 @@ describe("ACP harness sessions and the host rules", () => {
 
     await turn(manager, "first");
 
-    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage]), prependHostRules("first", [acmePackage])]);
+    expect(runtime.sent).toEqual([
+      prependHostRules(firstPromptLead("first"), [acmePackage]),
+      prependHostRules(firstPromptLead("first"), [acmePackage]),
+    ]);
     expect(pending()).toBe(false);
   });
 
@@ -352,7 +369,7 @@ describe("ACP harness sessions and the host rules", () => {
 
     // The restarted manager re-ensured the handle and rewrote the meta before the turn.
     expect(runtime.ensureSession).toHaveBeenCalledTimes(2);
-    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage])]);
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("first"), [acmePackage])]);
     expect(pending()).toBe(false);
   });
 
@@ -368,7 +385,10 @@ describe("ACP harness sessions and the host rules", () => {
     expect(pending()).toBe(true);
     await turn(restarted, "second");
 
-    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage]), prependHostRules("second", [acmePackage])]);
+    expect(runtime.sent).toEqual([
+      prependHostRules(firstPromptLead("first"), [acmePackage]),
+      prependHostRules(firstPromptLead("second"), [acmePackage]),
+    ]);
   });
 
   it("survives the runtime-option, mode and status rewrites of the meta before the first turn", async () => {
@@ -389,7 +409,7 @@ describe("ACP harness sessions and the host rules", () => {
     expect(pending()).toBe(true);
 
     await turn(manager, "first");
-    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage])]);
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("first"), [acmePackage])]);
   });
 
   it("arms it again when a binding resets its session in place", async () => {
@@ -403,8 +423,8 @@ describe("ACP harness sessions and the host rules", () => {
     await turn(manager, "after reset");
 
     expect(runtime.sent).toEqual([
-      prependHostRules("first", [acmePackage]),
-      prependHostRules("after reset", [acmePackage]),
+      prependHostRules(firstPromptLead("first"), [acmePackage]),
+      prependHostRules(firstPromptLead("after reset"), [acmePackage]),
     ]);
   });
 
@@ -415,7 +435,7 @@ describe("ACP harness sessions and the host rules", () => {
 
     await turn(manager, "change course", "steer");
 
-    expect(runtime.sent).toEqual([prependHostRules("change course", [acmePackage])]);
+    expect(runtime.sent).toEqual([prependHostRules(firstPromptLead("change course"), [acmePackage])]);
   });
 
   it("leads every turn of a oneshot session, whose harness session closes after each turn", async () => {
@@ -426,7 +446,10 @@ describe("ACP harness sessions and the host rules", () => {
     await turn(manager, "first");
     await turn(manager, "second");
 
-    expect(runtime.sent).toEqual([prependHostRules("first", [acmePackage]), prependHostRules("second", [acmePackage])]);
+    expect(runtime.sent).toEqual([
+      prependHostRules(firstPromptLead("first"), [acmePackage]),
+      prependHostRules(firstPromptLead("second"), [acmePackage]),
+    ]);
   });
 
   it("spares a resumed oneshot session's first turn, then leads the fresh ones after it", async () => {
@@ -443,6 +466,6 @@ describe("ACP harness sessions and the host rules", () => {
     await turn(manager, "first");
     await turn(manager, "second");
 
-    expect(runtime.sent).toEqual(["first", prependHostRules("second", [acmePackage])]);
+    expect(runtime.sent).toEqual(["first", prependHostRules(firstPromptLead("second"), [acmePackage])]);
   });
 });

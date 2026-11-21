@@ -51,7 +51,14 @@ export function readConfigOptions(value: unknown): HarnessConfigOption[] | undef
     }
     const category = text(entry.category);
     const currentValue = text(entry.currentValue);
-    return [{ id, ...(category ? { category } : {}), ...(currentValue ? { currentValue } : {}), values: optionValues(entry.options) }];
+    return [
+      {
+        id,
+        ...(category ? { category } : {}),
+        ...(currentValue ? { currentValue } : {}),
+        values: optionValues(entry.options),
+      },
+    ];
   });
 }
 
@@ -71,7 +78,9 @@ export function sessionStateFromAnswer(answer: unknown): HarnessSessionState {
   return {
     configOptions: readConfigOptions(fields.configOptions) ?? [],
     ...(currentModeId ? { currentModeId } : {}),
-    ...(models ? { legacyModels: { ...(currentModel ? { current: currentModel } : {}), available: legacyAvailable } } : {}),
+    ...(models
+      ? { legacyModels: { ...(currentModel ? { current: currentModel } : {}), available: legacyAvailable } }
+      : {}),
   };
 }
 

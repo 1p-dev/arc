@@ -95,7 +95,10 @@ describe("the adapters the definitions pin", () => {
   it("are packages npx fetches at an exact version, so a notice names the fetch and never a CLI on PATH", () => {
     for (const definition of [CLAUDE_HARNESS, CODEX_HARNESS]) {
       expect(definition.acp.command).toMatch(/@\d+\.\d+\.\d+$/u);
-      expect(classifyAgentCommand(definition.acp.command)).toEqual({ kind: "bundled", package: definition.acp.adapter?.package });
+      expect(classifyAgentCommand(definition.acp.command)).toEqual({
+        kind: "bundled",
+        package: definition.acp.adapter?.package,
+      });
     }
   });
 });

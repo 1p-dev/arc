@@ -10,9 +10,9 @@ import {
   resolveSessionIdentityFromMeta,
 } from "../runtime/session-identity.js";
 import type { AcpRuntime, AcpRuntimeHandle, AcpRuntimeStatus } from "../runtime/types.js";
+import { carryHandOver } from "./manager.hand-over-meta.js";
 import type { SessionAcpMeta, SessionEntry } from "./manager.types.js";
 import { hasLegacyAcpIdentityProjection } from "./manager.utils.js";
-import { carryHandOver } from "./manager.hand-over-meta.js";
 import { carryOperatorPromptPending } from "./operator-prompt.js";
 
 function withCurrentModel(currentModel: string | undefined): { currentModel?: string } {

@@ -27,14 +27,21 @@ describe("describeHarnessAuthFailure", () => {
     "credentials expired; re-authenticate to continue",
     "OAuth token expired",
   ])("reads %s as a sign-in it lacks", (underlying) => {
-    expect(describeHarnessAuthFailure({ harness: "claude", texts: [underlying] })).toContain("claude is not authenticated");
+    expect(describeHarnessAuthFailure({ harness: "claude", texts: [underlying] })).toContain(
+      "claude is not authenticated",
+    );
   });
 
   it("reads nothing else as one", () => {
     expect(
       describeHarnessAuthFailure({
         harness: "codex",
-        texts: ["Resource not found (code -32002)", "adapter start failed", "ENOENT: no such file or directory", undefined],
+        texts: [
+          "Resource not found (code -32002)",
+          "adapter start failed",
+          "ENOENT: no such file or directory",
+          undefined,
+        ],
       }),
     ).toBeUndefined();
   });
@@ -62,15 +69,20 @@ describe("describeHarnessFailure", () => {
 
   it("says an adapter npm could not fetch as Arc's fetch, from the adapter's stderr", () => {
     const error = rpc("the ACP connection closed", {
-      stderr: "npm error code ETARGET npm error notarget No matching version found for @agentclientprotocol/codex-acp@99.0.0.",
+      stderr:
+        "npm error code ETARGET npm error notarget No matching version found for @agentclientprotocol/codex-acp@99.0.0.",
     });
-    expect(describeHarnessFailure({ harness: "codex", command: "npx -y @agentclientprotocol/codex-acp@99.0.0", error })).toBe(
+    expect(
+      describeHarnessFailure({ harness: "codex", command: "npx -y @agentclientprotocol/codex-acp@99.0.0", error }),
+    ).toBe(
       "Player One couldn't fetch its codex adapter (@agentclientprotocol/codex-acp@99.0.0): No matching version found for @agentclientprotocol/codex-acp@99.0.0.",
     );
   });
 
   it("adds the adapter's last stderr line, with a credential it printed masked", () => {
-    const error = rpc("the ACP connection closed", { stderr: "starting\nfatal: bad config sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789" }); // secret-scan-ok: a fake key shape
+    // A key's shape, built here so no key-shaped literal sits in the source.
+    const printed = ["sk", "ant", "api03", "abcdefghijklmnopqrstuvwxyz0123456789"].join("-");
+    const error = rpc("the ACP connection closed", { stderr: `starting\nfatal: bad config ${printed}` });
     const message = describeHarnessFailure({ harness: "claude", command: "npx x", error });
     expect(message).toContain("last harness output: fatal: bad config");
     expect(message).not.toContain("abcdefghijklmnopqrstuvwxyz0123456789");

@@ -10,8 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLAUDE_HARNESS, type HarnessDefinition, KIMI_HARNESS } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta } from "../../config/sessions/types.js";
-import { AcpSessionManager } from "../control-plane/manager.js";
 import { handOverHash, type HarnessSessionStart } from "../control-plane/manager.hand-over-meta.js";
+import { AcpSessionManager } from "../control-plane/manager.js";
 import type { AcpSessionManagerDeps } from "../control-plane/manager.types.js";
 import type { AcpRuntimeEvent } from "../runtime/types.js";
 import { ArcHarnessRuntime } from "./runtime.js";
@@ -47,13 +47,17 @@ function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
   const deps: AcpSessionManagerDeps = {
     listAcpSessions: vi.fn(async () => []),
     readSessionEntry: vi.fn(() => entry()),
-    upsertSessionMeta: vi.fn(async (params: { mutate: (current: SessionAcpMeta | undefined, e: unknown) => SessionAcpMeta | null | undefined }) => {
-      const next = params.mutate(meta, entry());
-      if (next) {
-        meta = next;
-      }
-      return next ? { ...entry(), acp: next } : null;
-    }) as never,
+    upsertSessionMeta: vi.fn(
+      async (params: {
+        mutate: (current: SessionAcpMeta | undefined, e: unknown) => SessionAcpMeta | null | undefined;
+      }) => {
+        const next = params.mutate(meta, entry());
+        if (next) {
+          meta = next;
+        }
+        return next ? { ...entry(), acp: next } : null;
+      },
+    ) as never,
     requireRuntimeBackend: vi.fn(() => ({ id: "arc", runtime })),
     failOverHarnessLogin: vi.fn(async () => null),
     isInArc: vi.fn(async () => false),
@@ -71,7 +75,14 @@ function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
 
 async function runTurn(manager: AcpSessionManager, text: string): Promise<AcpRuntimeEvent[]> {
   const events: AcpRuntimeEvent[] = [];
-  await manager.runTurn({ cfg, sessionKey: KEY, text, mode: "prompt", requestId: `r-${text}`, onEvent: (event) => void events.push(event) });
+  await manager.runTurn({
+    cfg,
+    sessionKey: KEY,
+    text,
+    mode: "prompt",
+    requestId: `r-${text}`,
+    onEvent: (event) => void events.push(event),
+  });
   return events;
 }
 

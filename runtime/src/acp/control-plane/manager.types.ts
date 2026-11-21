@@ -175,7 +175,11 @@ export type AcpSessionManagerDeps = {
    * What a harness agent's session starts with: its hand-over, extra folders and read-only flag
    * (`manager.hand-over.ts`). Absent, the real one, loaded on a session's first start.
    */
-  harnessSessionStart?: (params: { sessionKey: string; cwd: string | undefined }) => Promise<HarnessSessionStart>;
+  harnessSessionStart?: (params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    cwd: string | undefined;
+  }) => Promise<HarnessSessionStart>;
 };
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {

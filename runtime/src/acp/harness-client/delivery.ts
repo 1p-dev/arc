@@ -11,6 +11,7 @@
  */
 
 import type { HarnessDefinition, HarnessSettingDelivery } from "../../canon/harnesses/index.js";
+import type { AcpRuntimeMcpServer } from "../runtime/types.js";
 
 /** An MCP server in ACP's shape (`McpServerStdio`), as `session/new` takes it. */
 export type AcpStdioMcpServer = {
@@ -28,7 +29,8 @@ export type HarnessSessionFacts = {
   readOnly: boolean;
   /** The session's own variables. They may hold its endpoint key: never logged, never on a command line. */
   env: Readonly<Record<string, string>>;
-  mcpServers: readonly AcpStdioMcpServer[];
+  /** Arc's own MCP and the servers the agent selected. A remote one goes only to a harness that takes HTTP servers. */
+  mcpServers: readonly AcpRuntimeMcpServer[];
 };
 
 /** What the adapter advertised in `initialize` that the delivery depends on. */
@@ -43,7 +45,9 @@ export type HarnessSessionDelivery = {
   readOnlyMode?: string;
 };
 
-export type HarnessSessionDeliveryResult = { ok: true; delivery: HarnessSessionDelivery } | { ok: false; error: string };
+export type HarnessSessionDeliveryResult =
+  | { ok: true; delivery: HarnessSessionDelivery }
+  | { ok: false; error: string };
 
 /** Whether a session of this harness needs an adapter process of its own. */
 export function harnessNeedsOwnProcess(definition: HarnessDefinition): boolean {
@@ -60,7 +64,7 @@ function setPath(target: Record<string, unknown>, path: string, value: unknown):
       typeof next === "object" && next !== null && !Array.isArray(next) ? next : ({} as Record<string, unknown>);
     cursor = cursor[key] as Record<string, unknown>;
   }
-  cursor[keys[keys.length - 1] as string] = value;
+  cursor[keys[keys.length - 1]] = value;
 }
 
 function deliverSystemPrompt(params: {
@@ -121,7 +125,12 @@ export function deliverHarnessSession(params: {
   const { definition, facts, support } = params;
   const ownProcess = harnessNeedsOwnProcess(definition);
   const out = {
-    params: { cwd: facts.cwd, mcpServers: [...facts.mcpServers] } as Record<string, unknown>,
+    params: {
+      cwd: facts.cwd,
+      mcpServers: facts.mcpServers.filter(
+        (server) => !("type" in server) || definition.mcp.transports.includes(server.type),
+      ),
+    } as Record<string, unknown>,
     meta: {} as Record<string, unknown>,
     processEnv: {} as Record<string, string>,
   };
@@ -151,5 +160,8 @@ export function deliverHarnessSession(params: {
   if (Object.keys(out.meta).length > 0) {
     out.params._meta = out.meta;
   }
-  return { ok: true, delivery: { processEnv: out.processEnv, params: out.params, ...(readOnlyMode ? { readOnlyMode } : {}) } };
+  return {
+    ok: true,
+    delivery: { processEnv: out.processEnv, params: out.params, ...(readOnlyMode ? { readOnlyMode } : {}) },
+  };
 }

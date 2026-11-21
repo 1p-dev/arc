@@ -8,6 +8,8 @@ import type { SessionAcpMeta } from "../../config/sessions/types.js";
 import type { AcpRuntimeEnsureInput } from "../runtime/types.js";
 
 export type HarnessSessionStart = {
+  /** The MCP servers the agent selected, filled for this session (lane D's `harnessAgentSessionMcpServers`). */
+  mcpServers?: AcpRuntimeEnsureInput["mcpServers"];
   /** The folder it starts in when the start named none: the agent's home. */
   cwd?: string;
   additionalDirectories: string[];
@@ -70,12 +72,15 @@ export function harnessEnsureInputs(params: {
   start: HarnessSessionStart;
   cwd: string | undefined;
   delivered: boolean;
-}): Pick<AcpRuntimeEnsureInput, "cwd" | "additionalDirectories" | "systemPrompt" | "readOnly"> {
+}): Pick<AcpRuntimeEnsureInput, "cwd" | "additionalDirectories" | "systemPrompt" | "readOnly" | "mcpServers"> {
   const cwd = params.cwd ?? params.start.cwd;
   return {
     ...(cwd ? { cwd } : {}),
-    ...(params.start.additionalDirectories.length > 0 ? { additionalDirectories: params.start.additionalDirectories } : {}),
+    ...(params.start.additionalDirectories.length > 0
+      ? { additionalDirectories: params.start.additionalDirectories }
+      : {}),
     ...(params.delivered && params.start.handOver ? { systemPrompt: params.start.handOver.text } : {}),
     ...(params.start.readOnly ? { readOnly: true } : {}),
+    ...(params.start.mcpServers && params.start.mcpServers.length > 0 ? { mcpServers: params.start.mcpServers } : {}),
   };
 }

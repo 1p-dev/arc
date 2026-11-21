@@ -44,11 +44,11 @@ import { createActiveRunsTool } from "../../agents/tools/active-runs.js";
 import { registerAllOnBoot as registerDynamicToolsOnBoot } from "../../agents/tools/dynamic/registrar.js";
 import { loadSecretStoreCache } from "../../agents/tools/dynamic/secret-store.js";
 import { createFlowStepTool } from "../../agents/tools/flowdown/flow-step.js";
-import { createHarnessSetupTool } from "../../agents/tools/harness-setup.js";
 import { handleFlowdownCheckCapabilities } from "../../agents/tools/flowdown/flowdown-check-capabilities.js";
 // Flowdown linting RPC handlers (one-line stubs registered here so the
 // pair stays close to the other flowdown.* glue below).
 import { handleFlowdownLint } from "../../agents/tools/flowdown/flowdown-lint.js";
+import { createHarnessSetupTool } from "../../agents/tools/harness-setup.js";
 import { createFlushModelCachesTool, registerModelCacheFlushMethod } from "../../agents/tools/model-cache-flush.js";
 // Misc glue (cache primers + dynamic tools + site settings)
 import { loadToolConfigCache } from "../../agents/tools/registry/agent-tool-config.js";

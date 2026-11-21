@@ -17,7 +17,7 @@ type Id = string | number;
 
 export type RpcHandlers = {
   /** The adapter's request; its result is the answer, a thrown `RequestError` its error. */
-  request(method: string, params: Fields): Promise<unknown> | unknown;
+  request(method: string, params: Fields): unknown;
   notification(method: string, params: Fields): void;
 };
 
@@ -127,7 +127,13 @@ export class AcpRpcPeer {
     }
     if (isFields(message.error)) {
       const { code, message: text, data } = message.error;
-      waiting.reject(new RequestError(typeof code === "number" ? code : INTERNAL_ERROR, String(text ?? "error"), data));
+      waiting.reject(
+        new RequestError(
+          typeof code === "number" ? code : INTERNAL_ERROR,
+          typeof text === "string" ? text : "error",
+          data,
+        ),
+      );
       return;
     }
     waiting.resolve(message.result);

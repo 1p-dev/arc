@@ -3,9 +3,9 @@ import { harnessUpdateEvent } from "./events.js";
 
 describe("harnessUpdateEvent", () => {
   it("streams a message chunk as output and a thought chunk as thought", () => {
-    expect(
-      harnessUpdateEvent({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hi" } }),
-    ).toEqual({ type: "text_delta", text: "hi", stream: "output", tag: "agent_message_chunk" });
+    expect(harnessUpdateEvent({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hi" } })).toEqual(
+      { type: "text_delta", text: "hi", stream: "output", tag: "agent_message_chunk" },
+    );
     expect(
       harnessUpdateEvent({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "hmm" } }),
     ).toEqual({ type: "text_delta", text: "hmm", stream: "thought", tag: "agent_thought_chunk" });

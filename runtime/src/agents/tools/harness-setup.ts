@@ -37,7 +37,11 @@ function err(code: string, message: string) {
 /** The harness's CLI, where an image bakes it, on-demand installs land, or the runtime's PATH finds it. */
 function findCli(binary: string, baked: readonly string[]): string | null {
   const dirs = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
-  const candidates = [...baked, playerOneStatePath("tools", "npm", "bin", binary), ...dirs.map((dir) => path.join(dir, binary))];
+  const candidates = [
+    ...baked,
+    playerOneStatePath("tools", "npm", "bin", binary),
+    ...dirs.map((dir) => path.join(dir, binary)),
+  ];
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
 }
 
@@ -90,8 +94,9 @@ export function createHarnessSetupTool() {
           }
           // Who may drive ACP (allowedAgents, defaultAgent) is a separate, explicit decision: kept as it is.
           // A backend named in config (the retired `acpx`) is dropped: the gateway's one backend is Arc's client.
-          const acp = (config.acp ?? {}) as Record<string, any>;
-          const next: Record<string, any> = { ...acp, enabled: true, dispatch: { ...acp.dispatch, enabled: true } };
+          const acp: Record<string, unknown> = typeof config.acp === "object" && config.acp !== null ? config.acp : {};
+          const dispatch = typeof acp.dispatch === "object" && acp.dispatch !== null ? acp.dispatch : {};
+          const next: Record<string, unknown> = { ...acp, enabled: true, dispatch: { ...dispatch, enabled: true } };
           delete next.backend;
           config.acp = next;
         },

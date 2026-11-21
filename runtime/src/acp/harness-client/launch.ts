@@ -5,12 +5,12 @@
  * own sign-in before a session that does not go through Arc's endpoint opens.
  */
 
-import { harnessOwnLoginPreparation } from "../../agents/harnesses/index.js";
 import {
   hasCanonicalCliCredentialFile,
   provisionCliFromCanonical,
   resolveCanonicalCliHarness,
 } from "../../agents/claude-cli-provision.js";
+import { harnessOwnLoginPreparation } from "../../agents/harnesses/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
 import { splitShellArgs } from "../../utils/shell-argv.js";
@@ -19,12 +19,27 @@ import type { AcpLaunch } from "./transport.js";
 /** The variable every harness process carries, so a command can tell it runs under a harness Arc started. */
 const HARNESS_SHELL_ENV = { PLAYER_ONE_SHELL: "acp" } as const;
 
-/** The adapter's command and arguments, from the definition's command line. */
+/**
+ * A command Windows hands to `cmd.exe`, which parses the arguments a second time by its own rules: `cmd.exe` itself, or
+ * a `.cmd` or `.bat` shim.
+ */
+const WINDOWS_SHELL_COMMAND = /(^|[\\/])cmd(\.exe)?$|\.(cmd|bat)$/iu;
+
+/**
+ * The adapter's command and arguments: the definition's command line and nothing else. No secret, model text or
+ * person's text goes in them, since any process on the computer reads a command line (`/proc/<pid>/cmdline`, `ps`)
+ * and Sidekick redacts a stream's environment, never its arguments; a session's own values go in its environment.
+ */
 export function harnessAdapterCommand(definition: HarnessDefinition): { command: string; args: string[] } {
   const words = splitShellArgs(definition.acp.command);
   const [command, ...args] = words ?? [];
   if (!command) {
     throw new Error(`${definition.displayName}'s ACP command cannot be read: ${definition.acp.command}`);
+  }
+  // The written first word too: the shell-style split reads a Windows path's backslashes as escapes.
+  const written = definition.acp.command.trim().split(/\s+/u)[0] ?? "";
+  if (WINDOWS_SHELL_COMMAND.test(command) || WINDOWS_SHELL_COMMAND.test(written)) {
+    throw new Error(`${definition.displayName}'s ACP command must not start through cmd.exe: ${command}`);
   }
   return { command, args };
 }
@@ -41,17 +56,20 @@ export function harnessAdapterLaunch(params: {
   sourceEnv?: Record<string, string | undefined>;
 }): AcpLaunch {
   const { command, args } = harnessAdapterCommand(params.definition);
-  return {
-    command,
-    args,
-    cwd: params.cwd,
-    env: {
-      ...buildAgentRuntimeBaseEnv({ sourceEnv: params.sourceEnv ?? process.env, installationProfile: "vault-native" }),
-      ...HARNESS_SHELL_ENV,
-      ...params.definition.spawnEnv,
-      ...params.sessionEnv,
-    },
+  const env: Record<string, string> = {
+    ...buildAgentRuntimeBaseEnv({ sourceEnv: params.sourceEnv ?? process.env, installationProfile: "vault-native" }),
+    ...HARNESS_SHELL_ENV,
+    ...params.definition.spawnEnv,
+    ...params.sessionEnv,
   };
+  // The adapter runs the CLI it bundles, the version its pin names. Pointed at another CLI, claude-agent-acp hands
+  // that CLI its MCP servers on the command line (`--mcp-config`) instead of over stdin, where any process on the
+  // machine can read a value in them (its `cliDelivery`, 0.109.0).
+  const override = params.definition.acp.bundledCli?.overrideEnv;
+  if (override) {
+    delete env[override];
+  }
+  return { command, args, cwd: params.cwd, env };
 }
 
 export type HarnessLoginDeps = {
@@ -65,7 +83,10 @@ export type HarnessLoginDeps = {
  * (`agents/harnesses/<id>.ts`). A routed session needs neither, for its whole life: its harness's own login is never
  * projected for it, after its key ended too.
  */
-export async function prepareHarnessOwnLogin(definition: HarnessDefinition, deps: HarnessLoginDeps = {}): Promise<void> {
+export async function prepareHarnessOwnLogin(
+  definition: HarnessDefinition,
+  deps: HarnessLoginDeps = {},
+): Promise<void> {
   const canonical = resolveCanonicalCliHarness(definition.id);
   if (canonical) {
     const projected = await (deps.provisionCanonical ?? provisionCliFromCanonical)(canonical);
