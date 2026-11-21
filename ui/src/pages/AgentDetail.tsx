@@ -1,12 +1,9 @@
-import { Link as RouterLink, useParams, useNavigate, useSearchParams } from "react-router-dom";
-import { Pencil, X, Loader2, ChevronLeft, ChevronRight, FolderOpen, FolderPlus, Upload, AlertTriangle } from "lucide-react";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
+import { X, Loader2, ChevronLeft, ChevronRight, FolderOpen, FolderPlus, Upload, AlertTriangle } from "lucide-react";
 import { useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import PageShell from "@/components/PageShell";
 import { PageBackButton } from "@/components/shell/PageBackButton";
 import { toast } from "sonner";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { FullscreenMdEditor } from "@/components/FullscreenMdEditor";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { modelListsEqual } from "@/components/model-routing";
@@ -37,7 +34,6 @@ import { AgentMemoryAccess } from "@/components/agent-memory/AgentMemoryAccess";
 import { AgentVoiceEditor } from "@/components/AgentVoiceEditor";
 import { fuzzyMatch } from "@/lib/fuzzy-match";
 import { resolveAvatarRef } from "@/lib/agentAvatar";
-import { agentCardPath } from "@/lib/agentCard";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { SEGMENTED_ITEM_CLASS, SEGMENTED_TRACK_CLASS } from "@/components/segmented-track";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
@@ -63,35 +59,23 @@ import {
 import { AgentStrengthsEditor } from "./agents/AgentStrengthsEditor";
 import { AgentSkillsImport, type PendingSession } from "./agents/AgentSkillsImport";
 import { useAgentPageTabs } from "./agents/use-agent-page-tabs";
-import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { AgentIdentity } from "./agents/AgentIdentity";
+import { InfoTab } from "./agents/InfoTab";
 import { HarnessAgentPanel } from "./agents/HarnessAgentPanel";
 import { AgentDeleteDialog } from "./agents/AgentDeleteDialog";
 import { AgentDangerousActions } from "./agents/AgentDangerousActions";
 import {
   AGENT_PAGE_TABS,
-  INFO_FILES,
   INFO_SECTIONS,
   SKILLS_SUB_TABS,
   agentPageLocation,
   agentTabLabel,
   infoSectionFromPath,
   skillsSubTabFromPath,
-  type InfoFileKey,
   type SkillsSubTab,
 } from "./agents/agent-page-subtabs";
 
@@ -722,6 +706,7 @@ function AgentDetailContent({
         {displayTopTab === "Info" && infoSection !== "strengths" && (
           <InfoTab
             workspaceId={agentWorkspace?.workspace.id}
+            agentName={name}
             // An agent that runs on another installation reads its own owner's card, never this one.
             showOperatorNotesLink={remoteControls.hiddenTabs.length === 0}
             activeFile={infoSection}
@@ -1314,256 +1299,6 @@ export function SkillsTab({ agentId, workspaceId, projectId, projectName, projec
       {subTab === "import" && (
         <AgentSkillsImport agentId={agentId} workspaceId={workspaceId} onStartImportChat={onStartImportChat} />
       )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Info tab (file tabs + editor) -- uses workspace.files.* directly
-// ---------------------------------------------------------------------------
-
-/**
- * Info's instruction files. The page draws their submenu and reads the file
- * from the URL; this shows the one named, with its Edit and the link to the
- * operator's own card.
- */
-export function InfoTab({ workspaceId, showOperatorNotesLink = true, activeFile, agentContactId }: {
-  workspaceId: string | undefined;
-  showOperatorNotesLink?: boolean;
-  activeFile: InfoFileKey;
-  /** The agent's own contact card, where its name, picture and emoji are kept. */
-  agentContactId?: string;
-}) {
-  const api = useJobsApi();
-  const operator = useOperatorIdentity();
-  const activeTab = activeFile;
-  const [fileContents, setFileContents] = useState<Record<string, string | null>>({});
-  // The runtime's word on a file every prompt cuts (#859), per tab.
-  const [fileWarnings, setFileWarnings] = useState<Record<string, string | undefined>>({});
-  const [loadingFiles, setLoadingFiles] = useState(true);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
-  const [editWarning, setEditWarning] = useState(false);
-
-  // Load all tab files via workspace.files.download
-  useEffect(() => {
-    if (!workspaceId) { setLoadingFiles(false); return; }
-    let cancelled = false;
-    setLoadingFiles(true);
-
-    Promise.all(
-      INFO_FILES.map(async (tab) => {
-        try {
-          const result = await api.downloadNamedWorkspaceFile(workspaceId, tab.key);
-          const bytes = Uint8Array.from(atob(result.contentBase64), (c) => c.charCodeAt(0));
-          const text = new TextDecoder().decode(bytes);
-          return [tab.key, text, result.warning] as const;
-        } catch {
-          return [tab.key, null, undefined] as const;
-        }
-      }),
-    ).then((entries) => {
-      if (cancelled) return;
-      setFileContents(Object.fromEntries(entries.map(([key, text]) => [key, text])));
-      setFileWarnings(Object.fromEntries(entries.map(([key, , warning]) => [key, warning])));
-      setLoadingFiles(false);
-    });
-
-    return () => { cancelled = true; };
-  }, [workspaceId, api]);
-
-  const activeContent = fileContents[activeTab];
-  const fileMissing = activeContent === null || activeContent === undefined;
-
-  const activeTabDef = INFO_FILES.find((t) => t.key === activeTab);
-
-  const handleEdit = () => {
-    if (activeTabDef && !activeTabDef.safeEdit) {
-      setEditWarning(true);
-      return;
-    }
-    startEditing();
-  };
-
-  const startEditing = () => {
-    setEditWarning(false);
-    setDraft(activeContent ?? "");
-    setEditing(true);
-    setSaveError(null);
-  };
-
-  const handleCancel = useCallback(() => {
-    setEditing(false);
-    setDraft("");
-    setSaveError(null);
-  }, []);
-
-  const handleSave = async () => {
-    if (!workspaceId) return;
-    setSaving(true);
-    setSaveError(null);
-    try {
-      const contentBase64 = btoa(unescape(encodeURIComponent(draft)));
-      // A file over the always-on limit is refused with what to cut; the
-      // throw below keeps the editor open with the operator's text in it.
-      await api.uploadNamedWorkspaceFile(workspaceId, activeTab, contentBase64, true);
-      setFileContents((prev) => ({ ...prev, [activeTab]: draft }));
-      // Saved within the limit, so nothing the prompt carries is cut any more.
-      setFileWarnings((prev) => ({ ...prev, [activeTab]: undefined }));
-      setEditing(false);
-    } catch (err) {
-      setSaveError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Switching file from the submenu closes an open editor and its error.
-  useEffect(() => {
-    setEditing(false);
-    setDraft("");
-    setSaveError(null);
-  }, [activeTab]);
-
-  return (
-    <div>
-      {/* The file's toolbar: one line on where the rest lives, and Edit. */}
-      <div className="mb-4 flex min-h-8 flex-wrap items-center gap-3">
-        <ContactCardsLine agentContactId={agentContactId} operatorCardPath={showOperatorNotesLink ? operator.cardPath : null} />
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={handleEdit}
-          disabled={loadingFiles || fileMissing}
-          className="ml-auto h-8 gap-1.5 text-xs text-muted-foreground"
-        >
-          <Pencil className="h-3.5 w-3.5" /> Edit
-        </Button>
-      </div>
-
-      {fileWarnings[activeTab] ? (
-        <Notice
-          tone="warning"
-          accent
-          role="alert"
-          data-instruction-cut-warning="true"
-          className="mb-4"
-        >
-          <AlertTriangle aria-hidden="true" />
-          <NoticeText>{fileWarnings[activeTab]}</NoticeText>
-          <NoticeText className="text-muted-foreground">Shorten it so the agent reads all of it.</NoticeText>
-        </Notice>
-      ) : null}
-
-      <FilePane
-        file={fileContents[activeTab] !== undefined
-          ? { name: activeTab, missing: fileContents[activeTab] === null, content: fileContents[activeTab] ?? undefined }
-          : undefined}
-        loading={loadingFiles}
-      />
-
-      <AlertDialog open={editWarning} onOpenChange={setEditWarning}>
-        <AlertDialogContent className="max-w-md">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2 text-base">
-              <AlertTriangle className="w-5 h-5 text-[hsl(var(--status-warn))]" aria-hidden="true" />
-              Edit with care
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              This file controls how the agent operates. Incorrect changes may break its behaviour. Only edit if you know what you are doing.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="h-8 text-xs">Cancel</AlertDialogCancel>
-            <AlertDialogAction className="h-8 text-xs" onClick={startEditing}>Edit anyway</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {editing && (
-        <FullscreenMdEditor
-          fileName={activeTab}
-          value={draft}
-          onChange={setDraft}
-          onSave={handleSave}
-          onCancel={handleCancel}
-          saving={saving}
-          saveError={saveError}
-        />
-      )}
-    </div>
-  );
-}
-
-/**
- * One line on where what the files do not hold is kept: the agent's name,
- * picture and emoji on its own contact card (renaming the card renames the
- * agent), and what agents know about the operator on the operator's card,
- * where the User tab used to be. Either half drops out when it does not apply.
- */
-function ContactCardsLine({ agentContactId, operatorCardPath }: { agentContactId?: string; operatorCardPath: string | null }) {
-  const linkClass = "font-medium text-foreground underline underline-offset-4 hover:text-primary";
-  if (!agentContactId && !operatorCardPath) return null;
-  const agentCard = agentContactId ? (
-    <RouterLink to={agentCardPath(agentContactId)} className={linkClass} data-agent-card-link={agentContactId}>
-      its contact card
-    </RouterLink>
-  ) : null;
-  const operatorCard = operatorCardPath ? (
-    <RouterLink to={operatorCardPath} className={linkClass}>your contact card</RouterLink>
-  ) : null;
-  return (
-    <p className="text-xs text-muted-foreground" data-operator-notes-link={operatorCard ? "true" : undefined}>
-      {agentCard && operatorCard ? (
-        <>Its name, picture and emoji are kept on {agentCard}, and notes about you on {operatorCard}.</>
-      ) : agentCard ? (
-        <>Its name, picture and emoji are kept on {agentCard}.</>
-      ) : (
-        <>Notes about you are on {operatorCard}.</>
-      )}
-    </p>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// File content pane (read-only)
-// ---------------------------------------------------------------------------
-
-function FilePane({
-  file,
-  loading,
-}: {
-  file: { name: string; missing: boolean; content?: string } | undefined;
-  loading: boolean;
-}) {
-  if (loading && !file) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground py-12 justify-center">
-        <Loader2 className="w-4 h-4 animate-spin" />
-        Loading...
-      </div>
-    );
-  }
-
-  if (!file || file.missing) {
-    return (
-      <div className="text-sm text-muted-foreground py-12 text-center">
-        This file does not exist yet in the agent's workspace.
-      </div>
-    );
-  }
-
-  return (
-    // A surface card with no rounded clip: an instruction file runs to any length (router-design).
-    <div className="bg-card shadow-surface rounded-xl">
-      <div className="p-6">
-        <div className="prose prose-base dark:prose-invert max-w-none min-h-[200px] prose-headings:text-foreground prose-strong:text-foreground prose-table:text-sm">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{file.content ?? ""}</ReactMarkdown>
-        </div>
-      </div>
     </div>
   );
 }
