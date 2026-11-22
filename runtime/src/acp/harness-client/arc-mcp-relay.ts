@@ -6,7 +6,10 @@
  * through `RelayServer`; it never knows which.
  *
  * Nothing a line carries names the session: the relay was made for one session, and every line is answered as that
- * session, whatever it says. A line over the HTTP door's body cap ends its connection; more than
+ * session, whatever it says. A connection is bound to the run of the session's credential it opened under, and ends
+ * at its next line once that run is over (`credential.ts`, "One run of the harness"): a bridge of a harness process
+ * Arc has lost track of never acts under the credential of the process that replaced it, while a move, which keeps
+ * the run, goes on. A line over the HTTP door's body cap ends its connection; more than
  * `ARC_MCP_RELAY_MAX_IN_FLIGHT` requests at once are refused one by one; a request the bridge cancels
  * (`notifications/cancelled`) is let go and never answered. Nothing a line carries is logged.
  *
@@ -44,6 +47,8 @@ export type ArcMcpRelayDeps = {
   catalogue?: (sessionKey: string) => Promise<ArcMcpCatalogue | undefined>;
   /** The session's credential now, for the catalogue's key; the registry's unless a test gives its own. */
   token?: (sessionKey: string) => string | undefined;
+  /** The run the session's credential belongs to now (`credential.ts`); the registry's unless a test gives its own. */
+  run?: (sessionKey: string) => string | undefined;
 };
 
 type Fields = Record<string, unknown>;
@@ -77,6 +82,10 @@ export class ArcMcpRelay {
 
   private token(): string | undefined {
     return (this.deps.token ?? ((key: string) => readHarnessSessionMcpAccess(key)?.token))(this.sessionKey); // secret-scan-ok: read, never sent
+  }
+
+  private run(): string | undefined {
+    return (this.deps.run ?? ((key: string) => readHarnessSessionMcpAccess(key)?.harnessRun))(this.sessionKey);
   }
 
   /** Asks for the session's catalogue for the credential it holds now, once per credential. Never throws. */
@@ -113,6 +122,8 @@ export class ArcMcpRelay {
   readonly serve: RelayServer = (connection) => this.connect(connection);
 
   private connect(connection: RelayConnection): RelayConnectionHandler {
+    // The run this connection belongs to: the credential's when it opened. None, or another one later, ends it.
+    const openedUnder = this.run();
     let pending: Buffer[] = [];
     let pendingBytes = 0;
     let closed = false;
@@ -147,8 +158,15 @@ export class ArcMcpRelay {
       }
     };
 
+    const runIsOver = () => openedUnder === undefined || this.run() !== openedUnder;
+
     const take = (text: string) => {
       if (!text.trim()) {
+        return;
+      }
+      if (runIsOver()) {
+        log.info(`evt=arc-mcp-relay-run-over session=${this.sessionKey}`);
+        end();
         return;
       }
       let parsed: unknown;
@@ -186,12 +204,17 @@ export class ArcMcpRelay {
         sessionKey: this.sessionKey,
         message,
         signal: controller.signal,
+        // Checked again at the door, so a run that ends while this line waits is never answered under the next one.
+        ...(openedUnder ? { harnessRun: openedUnder } : {}),
       })
         .then((answer) => {
           if (controller.signal.aborted) {
             return;
           }
-          if (answer.kind === "none") {
+          if (answer.kind === "none" && runIsOver()) {
+            log.info(`evt=arc-mcp-relay-run-over session=${this.sessionKey}`);
+            end();
+          } else if (answer.kind === "none") {
             refuse(id, ARC_MCP_RELAY_ERROR.unavailable, "This session has no Player One MCP now.");
           } else if (answer.message) {
             send(answer.message);

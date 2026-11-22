@@ -79,13 +79,21 @@ export type HarnessMcpDeps = {
   }) => Promise<JSONRPCMessage | undefined>;
 };
 
-/** Answers one message of the session `sessionKey`, as that session's own credential, inside the gateway. */
+/**
+ * Answers one message of the session `sessionKey`, as that session's own credential, inside the gateway. With
+ * `harnessRun`, only while the credential belongs to that run of the harness: a caller bound to an earlier run is
+ * answered "none" (`credential.ts`, "One run of the harness").
+ */
 export async function answerHarnessSessionMcp(
-  params: { sessionKey: string; message: JSONRPCMessage; signal?: AbortSignal },
+  params: { sessionKey: string; message: JSONRPCMessage; signal?: AbortSignal; harnessRun?: string },
   deps: HarnessMcpDeps = {},
 ): Promise<HarnessMcpAnswer> {
   // The session's live credential, as the HTTP door would resolve a presented one: revoked or never minted is none.
-  const token = readHarnessSessionMcpAccess(params.sessionKey)?.token; // secret-scan-ok: read, never sent
+  const access = readHarnessSessionMcpAccess(params.sessionKey);
+  if (params.harnessRun !== undefined && access?.harnessRun !== params.harnessRun) {
+    return { kind: "none" };
+  }
+  const token = access?.token; // secret-scan-ok: read, never sent
   const verdict = token ? resolveHarnessSessionToken(token) : undefined;
   if (verdict?.kind !== "live") {
     return { kind: "none" };

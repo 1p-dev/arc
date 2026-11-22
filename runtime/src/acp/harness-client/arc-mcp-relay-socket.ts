@@ -3,7 +3,8 @@
  * (`arc-mcp-bridge-script.ts`): one per session, in a temp folder only the gateway's user can enter, served by the
  * session's `ArcMcpRelay` (`arc-mcp-relay.ts`). Its path is in the session's process environment and the bridge's
  * entry (`HARNESS_ARC_MCP_RELAY_ENV`), never a secret: the socket hands out no credential, and answers MCP lines as
- * the session for as long as the session runs. On a paired computer Sidekick serves the same socket there
+ * the session, each connection for as long as the run of the session's credential it opened under lasts
+ * (`arc-mcp-relay.ts`). On a paired computer Sidekick serves the same socket there
  * (`infra/node-process-stream-relay.ts`).
  *
  * A process of the gateway's user that finds the socket can act as the session's agent while the session lives; the

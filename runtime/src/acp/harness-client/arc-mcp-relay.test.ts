@@ -1,4 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  ensureHarnessSessionCredential,
+  rebindHarnessSessionCredential,
+  resetHarnessSessionCredentialsForTests,
+  revokeHarnessSessionCredential,
+} from "../../mcp-server/harness-session/credential.js";
 import type { HarnessMcpAnswer } from "../../mcp-server/harness-session/in-process.js";
 import {
   ARC_MCP_RELAY_ERROR,
@@ -16,7 +22,7 @@ import {
 
 const SESSION = "agent:codex:acp:relay-test";
 
-type Asked = { sessionKey: string; message: Record<string, unknown>; signal?: AbortSignal };
+type Asked = { sessionKey: string; message: Record<string, unknown>; signal?: AbortSignal; harnessRun?: string };
 
 function relayWith(answer: (asked: Asked) => Promise<HarnessMcpAnswer>, deps: Partial<ArcMcpRelayDeps> = {}) {
   const asked: Asked[] = [];
@@ -26,6 +32,7 @@ function relayWith(answer: (asked: Asked) => Promise<HarnessMcpAnswer>, deps: Pa
       return await answer(params);
     }) as ArcMcpRelayDeps["answer"],
     token: () => "eh_relay-fixture", // secret-scan-ok: a fixture, minted nowhere
+    run: () => "hr_relay-fixture",
     catalogue: async () => undefined,
     ...deps,
   });
@@ -248,5 +255,122 @@ describe("the gateway's end of Arc's MCP bridge", () => {
     expect(one.closed()).toBe(1);
     expect(two.closed()).toBe(1);
     expect(asked[0]?.signal?.aborted).toBe(true);
+  });
+});
+
+/**
+ * Security review of lane L, M1: a connection is bound to the run of the session's credential it opened under
+ * (`credential.ts`, "One run of the harness"). A revoke and a new mint start another run, so a bridge of a harness
+ * process Arc lost track of is never answered under the credential minted for the process that replaced it; a move,
+ * which re-mints for the same process, keeps the run and the connection.
+ */
+describe("a relay connection lasts as long as the run it opened under", () => {
+  const ping = (id: number) => ({ jsonrpc: "2.0", id, method: "ping" });
+
+  it("ends a connection at its next line once its run is over, asks nothing for it, and answers a new connection", async () => {
+    let run: string | undefined = "hr_first";
+    const { relay, asked } = relayWith(echo, { run: () => run });
+    const earlier = connection(relay);
+    earlier.send(ping(1));
+    await settle();
+    expect(earlier.answers()).toHaveLength(1);
+
+    run = "hr_second"; // revoked, then minted again for the next run
+    earlier.send(ping(2));
+    await settle();
+    expect(earlier.closed()).toBe(1);
+    expect(earlier.answers()).toHaveLength(1);
+    expect(asked).toHaveLength(1);
+
+    const later = connection(relay);
+    later.send(ping(3));
+    await settle();
+    expect(later.answers()).toEqual([{ jsonrpc: "2.0", id: 3, result: { method: "ping" } }]);
+    expect(asked[1]?.harnessRun).toBe("hr_second");
+  });
+
+  it("ends a connection whose session holds no credential now, and one opened while it held none", async () => {
+    let run: string | undefined = "hr_first";
+    const { relay, asked } = relayWith(echo, { run: () => run });
+    const open = connection(relay);
+    run = undefined; // revoked, nothing minted yet
+    const opened = connection(relay);
+    open.send(ping(1));
+    run = "hr_second";
+    opened.send(ping(2));
+    await settle();
+    expect(open.closed()).toBe(1);
+    expect(opened.closed()).toBe(1);
+    expect(asked).toHaveLength(0);
+  });
+
+  it("keeps a connection through a re-mint that keeps the run, as a move does", async () => {
+    let token = "eh_before-the-move"; // secret-scan-ok: a fixture
+    const { relay } = relayWith(echo, { token: () => token, run: () => "hr_same" });
+    const conn = connection(relay);
+    conn.send(ping(1));
+    token = "eh_after-the-move"; // secret-scan-ok: a fixture
+    conn.send(ping(2));
+    await settle();
+    expect(conn.closed()).toBe(0);
+    expect(conn.answers().map((answer) => answer.id)).toEqual([1, 2]);
+  });
+
+  it("asks the door with the run it opened under, and ends the connection when that run ends while a line waits", async () => {
+    let run = "hr_first";
+    let answerNow: (answer: HarnessMcpAnswer) => void = () => {};
+    const { relay, asked } = relayWith(() => new Promise<HarnessMcpAnswer>((resolve) => (answerNow = resolve)), {
+      run: () => run,
+    });
+    const conn = connection(relay);
+    conn.send(ping(1));
+    await settle();
+    expect(asked[0]?.harnessRun).toBe("hr_first");
+    run = "hr_second";
+    // The door, asked with the earlier run, answers none: nothing is said on the old connection, and it ends.
+    answerNow({ kind: "none" });
+    await settle();
+    expect(conn.answers()).toEqual([]);
+    expect(conn.closed()).toBe(1);
+  });
+});
+
+describe("a relay connection and the real credential registry", () => {
+  const KEY = "agent:codex:acp:relay-run";
+
+  afterEach(() => {
+    resetHarnessSessionCredentialsForTests();
+  });
+
+  function relayOnRegistry() {
+    const relay = new ArcMcpRelay(KEY, {
+      answer: (async (params: Asked) => await echo(params)) as ArcMcpRelayDeps["answer"],
+      catalogue: async () => undefined,
+    });
+    return relay;
+  }
+
+  it("closes a connection of the earlier run after a revoke and a new mint, and keeps one through a move", async () => {
+    ensureHarnessSessionCredential({ sessionKey: KEY, starterSessionKey: "agent:main:main", agent: "codex" });
+    const relay = relayOnRegistry();
+    const moved = connection(relay);
+    rebindHarnessSessionCredential(KEY, "agent:main:other");
+    moved.send({ jsonrpc: "2.0", id: 1, method: "ping" });
+    await settle();
+    expect(moved.closed()).toBe(0);
+    expect(moved.answers()).toHaveLength(1);
+
+    revokeHarnessSessionCredential(KEY);
+    ensureHarnessSessionCredential({ sessionKey: KEY, starterSessionKey: "agent:main:other", agent: "codex" });
+    moved.send({ jsonrpc: "2.0", id: 2, method: "ping" });
+    await settle();
+    expect(moved.closed()).toBe(1);
+    expect(moved.answers()).toHaveLength(1);
+
+    const fresh = connection(relay);
+    fresh.send({ jsonrpc: "2.0", id: 3, method: "ping" });
+    await settle();
+    expect(fresh.closed()).toBe(0);
+    expect(fresh.answers()).toEqual([{ jsonrpc: "2.0", id: 3, result: { method: "ping" } }]);
   });
 });

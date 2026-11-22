@@ -3,6 +3,7 @@ import { MCP_BUDGET } from "../budget.js";
 import { resetMcpRateLimitsForTests } from "../request-budget.js";
 import {
   ensureHarnessSessionCredential,
+  readHarnessSessionMcpAccess,
   resetHarnessSessionCredentialsForTests,
   revokeHarnessSessionCredential,
 } from "./credential.js";
@@ -49,6 +50,22 @@ describe("Arc's MCP door inside the gateway", () => {
     expect(serve.mock.calls[0]?.[0].session).toMatchObject({ sessionKey: SESSION, agentId: "codex", agent: "codex" });
     revokeHarnessSessionCredential(SESSION);
     expect(await answerHarnessSessionMcp({ sessionKey: SESSION, message }, { serve })).toEqual({ kind: "none" });
+    expect(serve).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers none to a caller bound to a run the credential no longer belongs to (review of lane L, M1)", async () => {
+    const serve = served();
+    const message = { jsonrpc: "2.0" as const, id: 1, method: "tools/list" };
+    ensureHarnessSessionCredential({ sessionKey: SESSION, agent: "codex" });
+    const run = readHarnessSessionMcpAccess(SESSION)?.harnessRun;
+    expect(
+      await answerHarnessSessionMcp({ sessionKey: SESSION, message, ...(run ? { harnessRun: run } : {}) }, { serve }),
+    ).toMatchObject({ kind: "answer" });
+    revokeHarnessSessionCredential(SESSION);
+    ensureHarnessSessionCredential({ sessionKey: SESSION, agent: "codex" });
+    expect(
+      await answerHarnessSessionMcp({ sessionKey: SESSION, message, ...(run ? { harnessRun: run } : {}) }, { serve }),
+    ).toEqual({ kind: "none" });
     expect(serve).toHaveBeenCalledTimes(1);
   });
 

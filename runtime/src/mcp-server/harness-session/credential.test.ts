@@ -3,6 +3,7 @@ import {
   ensureHarnessSessionCredential,
   HARNESS_SESSION_TOKEN_PREFIX,
   readHarnessSessionMcpAccess,
+  rebindHarnessSessionCredential,
   resetHarnessSessionCredentialsForTests,
   resolveHarnessSessionToken,
   revokeHarnessSessionCredential,
@@ -114,6 +115,31 @@ describe("a harness session's MCP credential", () => {
     expect(mint().minted).toBe(true);
     expect(tokenOf()).not.toBe(old);
     expect(resolveHarnessSessionToken(old)).toEqual({ kind: "ended" });
+  });
+
+  it("keeps its harness run through a move, and starts another after a revoke or for another harness (review of lane L, M1)", () => {
+    const runOf = () => readHarnessSessionMcpAccess(SESSION)?.harnessRun;
+    mint();
+    const first = runOf();
+    expect(first).toMatch(/^hr_/u);
+
+    // A move re-mints for the same harness process: a new token, the same run.
+    const before = tokenOf();
+    rebindHarnessSessionCredential(SESSION, "agent:main:other");
+    expect(tokenOf()).not.toBe(before);
+    expect(runOf()).toBe(first);
+    mint({ starterSessionKey: STARTER });
+    expect(runOf()).toBe(first);
+
+    // A revoke ends the run: the next mint is for another process.
+    revokeHarnessSessionCredential(SESSION);
+    mint();
+    const second = runOf();
+    expect(second).not.toBe(first);
+
+    // Another harness on the same session is another process too.
+    mint({ agent: "codex" });
+    expect(runOf()).not.toBe(second);
   });
 
   it("is one per session: two sessions never share a token or reach each other's", () => {

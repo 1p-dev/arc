@@ -37,6 +37,7 @@ function setUp() {
       message: { jsonrpc: "2.0", id: params.message.id as number, result: { as: SESSION } },
     })) as ArcMcpRelayDeps["answer"],
     token: () => "eh_socket-fixture", // secret-scan-ok: a fixture, minted nowhere
+    run: () => "hr_socket-fixture",
     catalogue: async () => undefined,
   });
   const clients: Socket[] = [];
