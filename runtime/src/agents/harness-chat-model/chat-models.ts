@@ -12,7 +12,8 @@
  *   names models by their ids.
  *
  * Every model is a catalogue ref (`provider/model`), the spelling the picker, `sessions.patch` and the reply footer
- * share; `model-ref.ts` reads a harness's own names into it. The efforts each model takes are `chat-efforts.ts`'s.
+ * share; `model-ref.ts` reads a harness's own names into it. The efforts each model takes are `chat-efforts.ts`'s, and
+ * the check a change of model passes is `chat-model-check.ts`'s.
  */
 
 import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
@@ -29,7 +30,7 @@ import {
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import { type AgentHarnessRow, getAgentHarness } from "../agent-harness/store.js";
 import { harnessEffortLevels, sessionEffortOf } from "./chat-efforts.js";
-import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf, isHarnessModelRef } from "./model-ref.js";
+import { formatHarnessModelRef, type HarnessModelRef, harnessModelRefOf } from "./model-ref.js";
 
 const log = createSubsystemLogger("harness-chat-model");
 
@@ -240,38 +241,6 @@ export async function harnessChatModels(
     ...(levels && effort ? { effort } : {}),
     ...(levels && row?.effort ? { agentDefaultEffort: row.effort } : {}),
   };
-}
-
-/**
- * Why a harness chat may not change to `ref`, or undefined when it may: a ref that is no `provider/model` of a model
- * id's shape and length, a chat whose list is empty or could not be read (nothing is taken on trust then, from the
- * operator or an agent: an agent may name only a model of its list), or a model outside the list.
- */
-export function harnessChatModelRefusal(models: HarnessChatModels, ref: string): string | undefined {
-  const name = harnessDefinitionOf(models.harness)?.displayName ?? models.harness;
-  if (!isHarnessModelRef(ref)) {
-    return `Model not changed: name the model as provider/model, as ${name}'s list in this chat spells it.`;
-  }
-  if (models.source === "unreadable") {
-    return `Model not changed: the models this chat on ${name} can use cannot be read now. Try again in a moment.`;
-  }
-  if (models.models.length === 0) {
-    return `Model not changed: this chat on ${name} has no models to choose from now.`;
-  }
-  if (models.models.includes(ref)) {
-    return undefined;
-  }
-  return `Model not changed: ${ref} is not one of the models this chat on ${name} can use (${models.models.join(", ")}).`;
-}
-
-/** A bare id written for a harness chat, read as the one model of its list it names; unchanged otherwise. */
-export function harnessChatModelRef(models: HarnessChatModels, raw: string): string {
-  const ref = raw.trim();
-  if (ref.includes("/")) {
-    return ref;
-  }
-  const matches = models.models.filter((candidate) => candidate.slice(candidate.indexOf("/") + 1) === ref);
-  return matches.length === 1 ? matches[0] : ref;
 }
 
 /**

@@ -71,7 +71,7 @@ const TeammateToolSchema = Type.Object({
   pinnedFiles: Type.Optional(
     Type.Array(Type.String({ minLength: 1 }), {
       description:
-        "start only. Workspace paths of files pinned to the new session: it gets their full text before its first model call and after each compaction. Up to 20 files and texts together. On a live session, the pins tool.",
+        "start only. Workspace paths of files pinned to the new session: it gets their full text before its first model call and after each compaction. Up to 20 files and texts together. On a live session, use the pins tool.",
     }),
   ),
   pinnedText: Type.Optional(
@@ -207,7 +207,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
       "Message another agent session: start a chat, send, move a running session to another manager, or reparent a division. action=start creates a chat with agentId, or places the work when it is left off; action=send targets an exact sessionKey or label.\n" +
       "action=move: hand a running session below you to another manager without restarting it, when work changes hands.\n" +
       "action=reparent: give a division a new parent; its managers and all below move.\n" +
-      "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A harness agent's last message comes back here when its turn ends. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
+      "Delivery is durable: an active target is interrupted or steered and an idle target starts a turn. Accepted sends report hopsRemaining for the causal chain. How sends show is the operator's team_chat_display setting; never narrate, repeat or announce one. A harness agent's last message comes back here when its turn ends. An agent on a connected instance answers in this chat, up to 24 hours after each send; action=wait with agentId and hours changes that. wait returns at once and never blocks; the answer wakes you.",
     parameters: TeammateToolSchema,
     // A `compaction` argument in the nested shape or as JSON text, read onto its flat fields
     // (compaction-settings-param.ts); `arcTeam`, the old name of `arcDivision`, read as it.

@@ -18,7 +18,8 @@ import {
   spendAgentNotRoutablePinGrant,
 } from "../model-pin-approval.js";
 import { harnessChatEffortRefusal, sessionEffortOf } from "./chat-efforts.js";
-import { type HarnessChatModels, harnessChatModelRef, harnessChatModelRefusal } from "./chat-models.js";
+import { harnessChatModelRef, harnessChatModelRefusal } from "./chat-model-check.js";
+import type { HarnessChatModels } from "./chat-models.js";
 
 /** The session's own model, where the ACP control plane reads it; none puts it back on its harness's route. */
 function setSessionModel(entry: SessionEntry, ref: string | undefined): void {
