@@ -113,6 +113,47 @@ function isSubagentCall(update: Fields, facts: HarnessToolCallFacts | undefined)
   return typeof name === "string" && tools.names.includes(name);
 }
 
+/**
+ * The text without each block of the named tags (`<name>…</name>`, and the space after it). One pass per tag, never
+ * back over what it read: a report is the harness's text, and a pattern scan could be made to take quadratic time.
+ */
+function withoutTagBlocks(value: string, tags: readonly string[] | undefined): string {
+  if (!tags?.length) {
+    return value;
+  }
+  let out = value;
+  for (const tag of tags) {
+    const open = `<${tag}`;
+    const close = `</${tag}>`;
+    let kept = "";
+    let at = 0;
+    for (;;) {
+      const start = out.indexOf(open, at);
+      if (start < 0) {
+        break;
+      }
+      const after = out.charAt(start + open.length);
+      if (after !== ">" && after.trim() !== "") {
+        // A longer tag name that starts with this one.
+        kept += out.slice(at, start + open.length);
+        at = start + open.length;
+        continue;
+      }
+      const end = out.indexOf(close, start);
+      if (end < 0) {
+        break;
+      }
+      kept += out.slice(at, start);
+      at = end + close.length;
+      while (at < out.length && out.charAt(at).trim() === "") {
+        at += 1;
+      }
+    }
+    out = kept + out.slice(at);
+  }
+  return out.trim();
+}
+
 function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: HarnessToolCallFacts): AcpRuntimeEvent {
   const title = text(update.title) || "tool call";
   const status = text(update.status);
@@ -120,10 +161,12 @@ function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: Harness
   const kind = text(update.kind);
   const subagent = isSubagentCall(update, facts);
   // A subagent's brief is its prompt; another step's input is what it was called with. Its output is what it
-  // reported, in its content, else its raw output. Known secret shapes are masked before the chat has them.
+  // reported, in its content, else its raw output, less any blocks its harness wraps a report in for its own model.
+  // Known secret shapes are masked before the chat has them.
   const brief = subagent && isFields(update.rawInput) ? text(update.rawInput.prompt) : "";
   const input = brief || rawText(update.rawInput);
-  const output = contentText(update.content) || (tag === "tool_call_update" ? rawText(update.rawOutput) : "");
+  const reported = contentText(update.content) || (tag === "tool_call_update" ? rawText(update.rawOutput) : "");
+  const output = subagent ? withoutTagBlocks(reported, facts?.subagentTools?.stripTags) : reported;
   const childSessionId = sessionReference(update.content);
   return {
     type: "tool_call",
