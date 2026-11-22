@@ -28,8 +28,10 @@ describe("the protocol-proxy model source slot", () => {
     }
   });
 
+  // The registered lister lists as a harness session's caller (`{ harness: true }`, 904d02a5a6): the served models a
+  // harness is told include the providers kept to harnesses. So it is a closure over the lister, not the lister itself.
   it("is registered by the inference module's own evaluation", async () => {
-    const { listProtocolProxyModels } = await import("../gateway/protocol-proxy-inference.js");
-    expect(requireProtocolProxyModelSource()).toBe(listProtocolProxyModels);
+    await import("../gateway/protocol-proxy-inference.js");
+    expect(typeof requireProtocolProxyModelSource()).toBe("function");
   });
 });
