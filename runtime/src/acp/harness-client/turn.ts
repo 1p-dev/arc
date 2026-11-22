@@ -11,6 +11,7 @@
 import type { AcpRuntimeEvent } from "../runtime/types.js";
 import { harnessUpdateEvent } from "./events.js";
 import type { HarnessLiveSession } from "./live-session.js";
+import { harnessNoticeText, readHarnessFailureNotice, readHarnessUpdateNotice } from "./notices.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { describeHarnessFailure } from "./turn-failure.js";
 
@@ -91,6 +92,11 @@ export async function* runHarnessTurn(params: {
       if (event) {
         events.push(event);
       }
+      // A limit the harness reported (`acp.notices`), written by the turn as Arc's own typed entry.
+      const notice = readHarnessUpdateNotice(update, definition.acp.notices);
+      if (notice) {
+        events.push({ type: "status", text: harnessNoticeText(definition.displayName, notice), notice });
+      }
     },
     lost: (reason) =>
       events.finish(
@@ -111,6 +117,11 @@ export async function* runHarnessTurn(params: {
       events.finish({ type: "done", ...(stopReason ? { stopReason } : {}) });
     })
     .catch((error: unknown) => {
+      // A failure the harness named as a limit is that limit's entry, read from its record, not its words.
+      const notice = stopped ? undefined : readHarnessFailureNotice(error, definition.acp.notices);
+      if (notice) {
+        events.push({ type: "status", text: harnessNoticeText(definition.displayName, notice), notice });
+      }
       events.finish(
         stopped
           ? { type: "done", stopReason: "cancelled" }

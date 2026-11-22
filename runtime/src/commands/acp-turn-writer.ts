@@ -142,6 +142,12 @@ export function createAcpTurnTranscriptWriter(
     now: () => Date.now(),
     subagentSessionKey: (childSessionId) => harnessSubagentSessionKey(params.sessionKey, childSessionId),
     storedSecrets: () => secretValues,
+    // A notice with the turn's failure stands for it: the gateway's entry for that failure has this key, and is not
+    // written beside it (`gateway/server-chat.ts`).
+    noticeKey: (notice) =>
+      notice.failure
+        ? `${params.runId}:system-error`
+        : `${params.runId}:notice:${notice.kind}:${notice.reached ? "reached" : "near"}`,
   });
   const writeSystemRows = () => {
     for (const row of pendingSystemRows) {

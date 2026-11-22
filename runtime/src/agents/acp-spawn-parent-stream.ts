@@ -3,8 +3,12 @@ import path from "node:path";
 import { readAcpSessionEntry } from "../acp/runtime/session-meta.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../config/sessions/paths.js";
 import { isCutShortLifecycleEnd, onAgentEvent } from "../infra/agent-events.js";
+import { queueTeamChatChainForNextTurn } from "../sessions/team-chat-turn-chain.js";
+import { nextTeamChatWakeChain, type TeamChatCausalChain } from "../sessions/team-chat.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
 import { noteManagerTold } from "./session-told.js";
+import { harnessSecretValues } from "./tool-result-mask/harness-secrets.js";
+import { scrubHarnessText } from "./tool-result-mask/harness-text.js";
 
 const DEFAULT_MAX_RELAY_LIFETIME_MS = 6 * 60 * 60 * 1000;
 // The harness's final answer is relayed verbatim into the parent turn on
@@ -95,10 +99,17 @@ export function startAcpSpawnParentStreamRelay(params: {
   maxRelayLifetimeMs?: number;
   /** The run is the turn a boot resumed after a gateway restart cut it short: its end and its failure say so. */
   afterGatewayRestart?: boolean;
+  /**
+   * The teammate chain the harness's start continued: what the relay brings wakes the starter one hop further on it,
+   * so the turn it wakes counts (security review of lane J, M2).
+   */
+  teamChatChain?: TeamChatCausalChain;
   /** Called once when the relay ends, whether the run finished, failed or was cancelled. */
   onDispose?: () => void;
   deps?: {
     deliverSystemSessionInput?: typeof deliverSystemSessionInput;
+    /** The values what it brings is masked of (`agents/tool-result-mask/harness-secrets.ts`); a test gives its own. */
+    secretValues?: (sessionKey: string) => Promise<readonly string[]>;
   };
 }): AcpSpawnParentRelayHandle {
   const runId = params.runId.trim();
@@ -118,6 +129,15 @@ export function startAcpSpawnParentStreamRelay(params: {
   const relayLabel = truncate(compactWhitespace(params.agentId), 40) || "ACP child";
   const contextPrefix = `acp-spawn:${runId}`;
   const deliverSessionInput = params.deps?.deliverSystemSessionInput ?? deliverSystemSessionInput;
+  // What it tells the starter (a failure, in the harness's or its adapter's words) can quote what the harness's files
+  // held: masked before it reaches the starter's model (security re-read of lane J, G1). Read as the relay starts.
+  let secretValues: readonly string[] = [];
+  void (params.deps?.secretValues ?? harnessSecretValues)(params.childSessionKey).then(
+    (values) => {
+      secretValues = values;
+    },
+    () => undefined,
+  );
   const logPath = toTrimmedString(params.logPath);
   let logDirReady = false;
   let pendingLogLines = "";
@@ -193,8 +213,12 @@ export function startAcpSpawnParentStreamRelay(params: {
       // The manager end notice does not tell this failure again.
       noteManagerTold(params.childSessionKey);
     }
-    logEvent("system_event", { contextKey, text: cleaned });
+    const masked = scrubHarnessText(cleaned, secretValues);
+    logEvent("system_event", { contextKey, text: masked });
     eventSequence += 1;
+    if (params.teamChatChain) {
+      queueTeamChatChainForNextTurn(parentSessionKey, nextTeamChatWakeChain(params.teamChatChain));
+    }
     void deliverSessionInput({
       sessionKey: parentSessionKey,
       idempotencyKey: `${contextKey}:${eventSequence}`,
@@ -204,7 +228,7 @@ export function startAcpSpawnParentStreamRelay(params: {
       input: {
         kind: "system",
         type: "acp-progress",
-        text: cleaned,
+        text: masked,
         rollupKey: `${contextPrefix}:status`,
         modelContextLimit: 1,
         suppressAssistantDisplay: false,

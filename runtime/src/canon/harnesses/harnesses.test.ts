@@ -110,6 +110,12 @@ describe("one definition per harness", () => {
     }
   });
 
+  // Lane M's live check, 22 Nov 2026: GitHub Copilot CLI runs one model for a session's life, so its open chats offer
+  // that model alone; every other harness switches mid-session.
+  it("says which harnesses keep their model for a session", () => {
+    expect(HARNESS_IDS.filter((id) => HARNESSES[id].models.switchMidSession === false)).toEqual(["copilot"]);
+  });
+
   it("refuses a stale Vault binding for a harness on Arc's canonical login, and only for one", () => {
     expect(harnessAllowsVaultBinding("claude")).toBe(false);
     expect(harnessAllowsVaultBinding(" Codex ")).toBe(false);

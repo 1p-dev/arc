@@ -147,6 +147,12 @@ export type HarnessEffort =
  */
 export type HarnessProcess = "shared" | "per-session";
 
+/**
+ * What a harness's notice is, by the typed entry Arc writes for it (`sessions/system-entry.ts`): a usage limit (the
+ * account's allowance for a period, reached or close) or a rate limit (too many requests just now).
+ */
+export type HarnessNoticeKind = "usage-limit" | "rate-limit";
+
 export type HarnessDefinition = {
   /** Its routing name: the session key's agent segment, its `harness:<id>` scope, its folder in the state dir. */
   id: HarnessId;
@@ -201,7 +207,7 @@ export type HarnessDefinition = {
     /**
      * The variable that puts a password on the HTTP server its adapter serves on loopback, which without one answers
      * any process on the machine and drives the session, its shell and Arc's MCP included (`opencode acp` on port 4096
-     * and up, host.example.com, 21 Nov 2026). Arc sets a random one for each session, in that session's own process
+     * and up, a test instance, 21 Nov 2026). Arc sets a random one for each session, in that session's own process
      * environment only.
      */
     serverPasswordEnv?: string;
@@ -227,6 +233,21 @@ export type HarnessDefinition = {
      * after a quiet spell.
      */
     ownTurns?: { endsOn: "usage-with-cost"; originMeta?: string };
+    /**
+     * Where the harness says something that is a notice, not its reply (a usage or rate limit), so Arc writes it as
+     * its own typed entry, as its own chats show one (`acp/harness-client/notices.ts`). Each part names where the
+     * harness puts it; a harness that names none has its notices read as it sends them.
+     *
+     * - `limitRecord`: a usage limit's record, `{ status: "allowed" | "allowed_warning" | "rejected", resetsAt?,
+     *   rateLimitType?, utilization? }` (`resetsAt` in epoch seconds), under this `_meta` key of a `usage_update`, and
+     *   under `failureDataKey` of a failed prompt's error data.
+     * - `failureKind`: the field of a failed prompt's error data that names what failed, and which of its values is
+     *   which notice. Read before the failure's words, which are English and the harness's own.
+     */
+    notices?: {
+      limitRecord?: { metaKey: string; failureDataKey?: string };
+      failureKind?: { field: string; kinds: Readonly<Partial<Record<string, HarnessNoticeKind>>> };
+    };
     /** The adapter and harness versions these facts were seen with. */
     verifiedWith?: string;
   };
@@ -268,7 +289,15 @@ export type HarnessDefinition = {
     /** The model slots it reads from its environment. */
     slots?: HarnessModelSlots;
   };
-  models: { control: HarnessModelControlNaming };
+  models: {
+    control: HarnessModelControlNaming;
+    /**
+     * `false` for a harness that runs one model for a session's life (GitHub Copilot CLI: its endpoint settings name one
+     * model per process): an open chat of it offers only the model it runs, and a change is refused saying so; a new
+     * chat still picks the model its first session starts on. Absent: it switches mid-session.
+     */
+    switchMidSession?: false;
+  };
   /** How it takes a reasoning effort. */
   effort: HarnessEffort;
   /**
@@ -320,6 +349,6 @@ export type HarnessDefinition = {
   unverified: readonly (
     | keyof HarnessDefinition
     | `reach.${keyof HarnessReach}`
-    | `acp.${"subagentSessions" | "subagentTools" | "ownTurns"}`
+    | `acp.${"subagentSessions" | "subagentTools" | "ownTurns" | "notices"}`
   )[];
 };

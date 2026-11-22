@@ -1,6 +1,7 @@
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CUT_SHORT_LIFECYCLE_FIELD, emitAgentEvent } from "../infra/agent-events.js";
+import { __testing as turnChains, takeQueuedTeamChatChain } from "../sessions/team-chat-turn-chain.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 
 const deliverSystemSessionInputMock = vi.fn(async (_params: unknown) => ({
@@ -66,6 +67,52 @@ describe("startAcpSpawnParentStreamRelay", () => {
         input: expect.objectContaining({ kind: "system", type: "acp-progress" }),
       }),
     );
+  });
+
+  // Security re-read of lane J, G1: what the relay brings goes into the starter's chat and its model.
+  it("tells the starter a failure masked of the stored secrets the harness's words may hold", async () => {
+    const STORED = "plainStoredSecretNoShape0123456789"; // secret-scan-ok: a fixture, stored nowhere
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "run-masked",
+      parentSessionKey: "agent:main:aa:parent-1",
+      childSessionKey: "agent:codex:acp:child-1",
+      agentId: "codex",
+      deps: {
+        deliverSystemSessionInput: deliverSystemSessionInputMock,
+        secretValues: async (key) => (key === "agent:codex:acp:child-1" ? [STORED] : []),
+      },
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    emitAgentEvent({
+      runId: "run-masked",
+      stream: "lifecycle",
+      data: { phase: "error", error: `login with ${STORED} was refused` },
+    });
+
+    expect(collectedTexts()).toHaveLength(1);
+    expect(collectedTexts()[0]).not.toContain(STORED);
+    expect(collectedTexts()[0]).toContain("login with [masked] was refused");
+    relay.dispose();
+  });
+
+  // Security review of lane J, M2: "start a harness, hear it fail, start another" began a fresh chain each round.
+  it("wakes the starter one hop further on the chain its start continued, so the turn it wakes counts", () => {
+    turnChains.reset();
+    const relay = startAcpSpawnParentStreamRelay({
+      runId: "run-chain",
+      parentSessionKey: "agent:main:aa:parent-1",
+      childSessionKey: "agent:codex:acp:child-1",
+      agentId: "codex",
+      teamChatChain: { id: "start-chain", hop: 9 },
+      deps: { deliverSystemSessionInput: deliverSystemSessionInputMock },
+    });
+    emitAgentEvent({ runId: "run-chain", stream: "lifecycle", data: { phase: "error", error: "adapter exited" } });
+
+    expect(collectedTexts()).toHaveLength(1);
+    expect(takeQueuedTeamChatChain("agent:main:aa:parent-1")).toEqual({ id: "start-chain", hop: 10 });
+    relay.dispose();
+    turnChains.reset();
   });
 
   it("ignores turns with other runIds in the same child session (human-driven turns stay out of the parent)", () => {

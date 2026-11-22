@@ -2,7 +2,7 @@ import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import fs from "node:fs";
 import { Readable, Writable } from "node:stream";
 import { endProcessTree } from "../../process/kill-tree.js";
-import { endTaggedProcesses } from "./session-processes.js";
+import { endTaggedProcesses, processIsSessions } from "./session-processes.js";
 import type { AcpChannel, AcpLaunch, AcpTransport } from "./transport.js";
 
 /** How much of the adapter's stderr is kept for explaining a failure. */
@@ -54,6 +54,7 @@ export class LocalProcessTransport implements AcpTransport {
       stderrTail: () => stderr,
       stopTagged: async (tag) =>
         child.pid === undefined ? 0 : await endTaggedProcesses({ rootPid: child.pid, tag, graceMs: STOP_GRACE_MS }),
+      ownsProcess: (params) => child.pid !== undefined && processIsSessions({ rootPid: child.pid, ...params }),
       stop: () => {
         stopping ??= (async () => {
           if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { scrubHarnessTextFor } from "../../agents/tool-result-mask/harness-secrets.js";
 import { sendHarnessSessionReport } from "../../gateway/server-methods/chat-send-harness.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { harnessReportChain } from "../../sessions/team-chat-turn-chain.js";
@@ -67,7 +68,8 @@ export const MANAGER_RESPOND_TOOL = defineMcpSessionTool({
         turn: actor.turn().origin,
         chain,
         displayName,
-        message: args.message,
+        // Its model has seen what its files held: the report is masked as its reply is (security re-read, G3).
+        message: await scrubHarnessTextFor(actor.sessionKey, args.message),
         idempotencyKey: args.id ?? randomUUID(),
       },
       { log },

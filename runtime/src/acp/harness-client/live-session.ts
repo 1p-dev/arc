@@ -99,8 +99,11 @@ export type LiveSessionDeps = {
   computer?: HarnessComputerDeps;
   /** Where a turn the harness starts on its own is recorded (`own-turn.ts`); none records nothing. */
   ownTurns?: HarnessOwnTurnRecorder;
-  /** Which of this gateway's harness sessions a process on this machine belongs to, for a peer's message. */
-  sessionOfProcess?: (pid: number) => string | undefined;
+  /**
+   * Which of this gateway's harness sessions a process on this machine belongs to, for a peer's message: by its place
+   * in a session's process tree, and started by `startedBy` (`session-processes.ts`).
+   */
+  sessionOfProcess?: (pid: number, startedBy?: number) => string | undefined;
   /** Where the harness's own subagents are kept as sessions of their own (`subagent-sessions.ts`); none keeps none. */
   subagents?: HarnessSubagentRecorder;
 };
@@ -215,6 +218,22 @@ export class HarnessLiveSession {
 
   get acpSessionId(): string {
     return this.sessionId;
+  }
+
+  /**
+   * Whether a process on this machine is one of this session's own, under its adapter (`processIsSessions`), and
+   * started by `startedBy`. Never on a paired computer, whose processes are not this machine's.
+   */
+  ownsProcess(pid: number, startedBy?: number): boolean {
+    if (this.plan.computer || !this.opened) {
+      return false;
+    }
+    return this.opened.connection.ownsProcess({
+      pid,
+      tag: { name: HARNESS_SESSION_TAG_ENV, value: harnessSessionTag(this.plan.sessionKey) },
+      wholeTree: harnessNeedsOwnProcess(this.plan.definition),
+      ...(startedBy !== undefined ? { startedBy } : {}),
+    });
   }
 
   /** Where it works: its folder here, or the agent's folder on its computer once it has opened there. */

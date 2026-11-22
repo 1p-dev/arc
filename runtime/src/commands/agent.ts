@@ -203,7 +203,11 @@ import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
-import { holdTeamChatTurnChain } from "../sessions/team-chat-turn-chain.js";
+import {
+  furtherTeamChatChain,
+  holdTeamChatTurnChain,
+  takeQueuedTeamChatChain,
+} from "../sessions/team-chat-turn-chain.js";
 import {
   buildTeamChatInboundSystemContext,
   buildTeamChatModelText,
@@ -1571,9 +1575,16 @@ async function agentCommandInternalAdmitted(
               },
               onTurnStart: () => {
                 const incoming = opts.teamChat?.record.direction === "incoming" ? opts.teamChat.record : undefined;
-                // A teammate's message, else a harness's report to this harness (one a harness started), carries the
-                // exchange's chain (`InputProvenance.chain`).
-                releaseTurnChain = holdTeamChatTurnChain(sessionKey, incoming?.chain ?? opts.inputProvenance?.chain);
+                // Its waking message's chain: a teammate's, else a harness's report to this harness (one a harness
+                // started, `InputProvenance.chain`), or the one its start queued for its first task
+                // (`startHarnessTeammate`), whichever is further.
+                releaseTurnChain = holdTeamChatTurnChain(
+                  sessionKey,
+                  furtherTeamChatChain(
+                    incoming?.chain ?? opts.inputProvenance?.chain,
+                    takeQueuedTeamChatChain(sessionKey),
+                  ),
+                );
                 return turnTranscript.start();
               },
               onTurnSettled: ({ failed, cancelled, supersededBy: cutBy }) => {

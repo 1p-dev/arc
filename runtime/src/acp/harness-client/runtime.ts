@@ -42,8 +42,7 @@ import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { prepareHarnessOwnLogin } from "./launch.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { HarnessConnectionPool } from "./pool.js";
-import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
-import { readProcessSessionTag } from "./session-processes.js";
+import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
 import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpTransport } from "./transport.js";
@@ -127,18 +126,17 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ...(deps.relayMcp ? { relayMcp: deps.relayMcp } : {}),
       ...(deps.ownTurns ? { ownTurns: deps.ownTurns } : {}),
       ...(deps.subagents ? { subagents: deps.subagents } : {}),
-      sessionOfProcess: (pid) => this.sessionOfProcess(pid),
+      sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
     };
   }
 
-  /** Which of this runtime's sessions a process on this machine belongs to, by the tag its environment carries. */
-  private sessionOfProcess(pid: number): string | undefined {
-    const tag = readProcessSessionTag({ pid, name: HARNESS_SESSION_TAG_ENV });
-    if (!tag) {
-      return undefined;
-    }
-    for (const sessionKey of this.sessions.keys()) {
-      if (harnessSessionTag(sessionKey) === tag) {
+  /**
+   * Which of this runtime's sessions a process on this machine belongs to: the one whose own process tree it is in,
+   * never the one a tag in its environment claims (security review of lane J, M1: any process can set that tag).
+   */
+  private sessionOfProcess(pid: number, startedBy?: number): string | undefined {
+    for (const [sessionKey, session] of this.sessions) {
+      if (session.ownsProcess(pid, startedBy)) {
         return sessionKey;
       }
     }

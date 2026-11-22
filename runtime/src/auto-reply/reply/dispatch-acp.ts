@@ -13,6 +13,8 @@ import {
   resolveAcpDispatchPolicyError,
   scheduledHarnessTurnRefusal,
 } from "../../agents/harness-permissions/index.js";
+import { createHarnessEventScrub } from "../../agents/tool-result-mask/harness-event-scrub.js";
+import { harnessSecretValues } from "../../agents/tool-result-mask/harness-secrets.js";
 import { readTurnOrigin } from "../../agents/turn-origin.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { TtsAutoMode } from "../../config/types.tts.js";
@@ -240,6 +242,15 @@ export async function tryDispatchAcpReply(params: {
     provider: params.ctx.Surface ?? params.ctx.Provider,
     accountId: params.ctx.AccountId,
   });
+  // What the harness says goes to a channel masked of every stored secret and the session's own credentials, its reply
+  // through a held-back stream (security re-read of lane J, G2). The values are read when the turn starts.
+  let secretValues: readonly string[] = [];
+  const scrubbed = createHarnessEventScrub(() => secretValues);
+  const releaseHeld = async () => {
+    for (const event of scrubbed.end()) {
+      await projector.onEvent(event);
+    }
+  };
 
   const acpDispatchStartedAt = Date.now();
   try {
@@ -315,6 +326,7 @@ export async function tryDispatchAcpReply(params: {
       );
     }
 
+    secretValues = await harnessSecretValues(sessionKey);
     await acpManager.runTurn(
       withHarnessTurnOrigin(
         {
@@ -325,12 +337,17 @@ export async function tryDispatchAcpReply(params: {
           mode: "prompt",
           requestId: resolveAcpRequestId(params.ctx),
           ...(params.abortSignal ? { signal: params.abortSignal } : {}),
-          onEvent: async (event) => await projector.onEvent(event),
+          onEvent: async (event) => {
+            for (const shown of scrubbed.onEvent(event)) {
+              await projector.onEvent(shown);
+            }
+          },
         },
         turnOrigin,
       ),
     );
 
+    await releaseHeld();
     await projector.flush(true);
     const ttsMode = resolveTtsConfig(params.cfg).mode ?? "final";
     const accumulatedBlockText = delivery.getAccumulatedBlockText();
@@ -392,6 +409,7 @@ export async function tryDispatchAcpReply(params: {
     params.markIdle("message_completed");
     return { queuedFinal, counts };
   } catch (err) {
+    await releaseHeld();
     await projector.flush(true);
     const acpError = toAcpRuntimeError({
       error: err,

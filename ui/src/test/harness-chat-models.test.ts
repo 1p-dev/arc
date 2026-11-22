@@ -107,6 +107,14 @@ describe("a reply's footer", () => {
 });
 
 // Frank, 22 Nov 2026: effort for harness chats, the levels each model takes there, in the harness's own words.
+// Lane M's live check, 22 Nov 2026: a harness that keeps its model for a session lists one model for an open chat.
+describe("a harness chat whose harness keeps its model for the session", () => {
+  it("reads the flag only as the runtime sends it", () => {
+    expect(readHarnessChatModels({ ...models(), models: [ref(mini)], modelFixed: true })?.modelFixed).toBe(true);
+    expect(readHarnessChatModels({ ...models(), modelFixed: "yes" })?.modelFixed).toBeUndefined();
+  });
+});
+
 describe("a harness chat's effort, as the runtime answers", () => {
   it("reads each model's levels, the chat's effort and the agent's default, and nothing for a harness with none", () => {
     expect(
