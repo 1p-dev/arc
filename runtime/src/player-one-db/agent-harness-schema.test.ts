@@ -38,6 +38,31 @@ describe("the agent_harness schema", () => {
         "mcp_servers_json",
         "created_at",
         "updated_at",
+        "effort",
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  // The agent's default effort came later: a table made before it gains the column, and its rows read as none.
+  it("adds the effort column to a table made before it, keeping its rows", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(`CREATE TABLE agent_harness (
+        agent_id TEXT PRIMARY KEY, harness TEXT NOT NULL, machine TEXT,
+        account TEXT NOT NULL CHECK (account IN ('arc', 'own')), reach TEXT NOT NULL CHECK (reach IN ('folder', 'computer')),
+        read_only INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)), model TEXT,
+        models_json TEXT NOT NULL DEFAULT '[]', mcp_servers_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+      db.prepare(
+        `INSERT INTO agent_harness (agent_id, harness, account, reach, created_at, updated_at)
+         VALUES ('robin', 'claude', 'arc', 'folder', 'now', 'now')`,
+      ).run();
+      ensureAgentHarnessSchema(db);
+      ensureAgentHarnessSchema(db);
+      expect(db.prepare("SELECT agent_id, effort FROM agent_harness").all()).toEqual([
+        { agent_id: "robin", effort: null },
       ]);
     } finally {
       db.close();

@@ -153,6 +153,16 @@ describe("teammate action=start — the model and effort the starter names", () 
     expect(patchOrder(gateway)).toBeLessThan(deliverSessionInput.mock.invocationCallOrder[0]);
   });
 
+  // The schema takes any word since a harness agent's levels are its harness's (Claude Code's `max`, Kimi Code's `on`):
+  // an Arc agent's start still takes only Arc's levels, refused before anything exists.
+  it("refuses an effort that is no level of Arc's before anything is created", async () => {
+    const { gateway, execute } = harness();
+    const result = await execute({ action: "start", agentId: "researcher", message: "hi", effort: "on" });
+    expect(result.details).toMatchObject({ status: "error" });
+    expect((result.details as { error: string }).error).toContain('Effort level "on" is not a level');
+    expect(gateway).not.toHaveBeenCalled();
+  });
+
   it("refuses auto beside a model or effort before anything is created", async () => {
     const { gateway, execute } = harness();
     for (const named of [{ model: KNOWN }, { effort: "high" }]) {

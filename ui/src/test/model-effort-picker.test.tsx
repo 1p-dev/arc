@@ -1649,4 +1649,61 @@ describe("a chat with a coding harness", () => {
     fireEvent.click(applyButton());
     expect(ctx().selectModel).toHaveBeenCalledWith(ref(FLAGSHIP), undefined);
   });
+
+  // Frank, 22 Nov 2026: "big missing part is model effort for these models". A harness chat offers the levels the
+  // chosen model takes there, in its harness's words, from the runtime's answer, not the catalogue row's.
+  describe("its effort", () => {
+    const effortArea = () => document.querySelector<HTMLElement>("[data-effort-shape]");
+    const withEfforts = (over: Partial<HarnessChatModels> = {}) =>
+      harness({
+        efforts: { [ref(MINI)]: ["low", "medium", "high"], [ref(FLAGSHIP)]: ["low", "max"] },
+        effortLevels: ["low", "medium", "high"],
+        effort: "medium",
+        ...over,
+      });
+
+    it("names the level the chat runs at on the trigger, and offers its model's levels, none recommended", async () => {
+      renderPicker({ harness: withEfforts() });
+      expect(trigger().querySelector("[data-composer-effort-label]")?.textContent).toBe("Medium");
+      await openPicker();
+      expect(within(effortArea()!).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual([
+        "Low",
+        "Medium",
+        "High",
+      ]);
+      expect(within(effortArea()!).getByRole("radio", { name: "Medium" })).toHaveAttribute("aria-checked", "true");
+    });
+
+    it("changes the chat's level through its model context", async () => {
+      renderPicker({ harness: withEfforts() });
+      await openPicker();
+      fireEvent.click(within(effortArea()!).getByRole("radio", { name: "High" }));
+      expect(ctx().selectEffort).toHaveBeenCalledWith("high");
+    });
+
+    it("drafts a level for another model with that model's levels, and sends it with the switch", async () => {
+      renderPicker({ harness: withEfforts() });
+      await openPicker();
+      fireEvent.click(pickButton(FLAGSHIP));
+      expect(within(effortArea()!).getAllByRole("radio").map((r) => r.getAttribute("aria-label"))).toEqual([
+        "Low",
+        "Max",
+      ]);
+      fireEvent.click(within(effortArea()!).getByRole("radio", { name: "Max" }));
+      expect(ctx().selectEffort).not.toHaveBeenCalled();
+      fireEvent.click(applyButton());
+      expect(ctx().selectModel).toHaveBeenCalledWith(ref(FLAGSHIP), "max");
+    });
+
+    it("shows the agent's default where the chat has none of its own", () => {
+      renderPicker({ harness: withEfforts({ effort: undefined, agentDefaultEffort: "high" }) });
+      expect(trigger().querySelector("[data-composer-effort-label]")?.textContent).toBe("High");
+    });
+
+    it("shows no effort where its model takes no level there", async () => {
+      renderPicker({ harness: withEfforts({ efforts: { [ref(MINI)]: [], [ref(FLAGSHIP)]: [] }, effortLevels: [] }) });
+      await openPicker();
+      expect(effortArea()).toBeNull();
+    });
+  });
 });

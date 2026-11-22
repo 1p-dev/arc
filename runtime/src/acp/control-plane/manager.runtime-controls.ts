@@ -354,10 +354,7 @@ export async function applyManagerRuntimeControls(params: {
               });
               continue;
             }
-            // An effort the harness refuses, the session's own included, keeps the harness's own and the turn runs:
-            // a chat's level is checked against what its model offers (`agents/harness-chat-model/`), and a session
-            // whose model changed under it must not lose its turns for an effort its new model lacks.
-            if ((defaultedConfigKeys.has(key) || key === HARNESS_EFFORT_CATEGORY) && isRefusedControl(err)) {
+            if (defaultedConfigKeys.has(key) && isRefusedControl(err)) {
               // Not sent again while the controls stay the same: the
               // signature below is stored as for an accepted one.
               log.warn("harness refused the default for a config option; keeping its own", {
