@@ -31,6 +31,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { planProfiledCreation, profiledToolPolicy } from "../agent-profiles/creation.js";
 import { readAgentProfileRow } from "../agent-profiles/store.js";
 import { settleNewAgentRecord } from "../agent-record/settle.js";
+import { genericProfileStrengths, readAgentProfile, writeAgentProfile } from "../agent-registry.js";
 import type { ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { DEFAULT_HARNESS_INSTRUCTIONS, seedHarnessHome } from "./home.js";
 import { joinEveryProject } from "./projects.js";
@@ -102,6 +103,7 @@ export async function settleSeededHarnessAgent(
   for (const note of notes) {
     log.warn(`agent-harness: ${seed.agentId}: ${note}`);
   }
+  await describeSeededAgent(seed, log);
   if (!ownHarness) {
     try {
       giveHarnessAgentTag(seed.agentId);
@@ -138,16 +140,51 @@ export async function checkRegisteredSeed(seed: SeededHarnessAgent, log: SeedLog
     );
     return false;
   }
-  if (readOwnHarness(seed.agentId, log)) {
-    return true;
+  if (!readOwnHarness(seed.agentId, log)) {
+    try {
+      await setAgentHarness(defaultAgentHarnessRow(seed.agentId, seed.harness));
+      log.info(`agent-harness: restored ${seed.agentId}'s missing harness row (${seed.harness})`);
+    } catch (error) {
+      log.warn(`agent-harness: ${seed.agentId}'s harness row could not be restored: ${formatErrorMessage(error)}`);
+    }
   }
-  try {
-    await setAgentHarness(defaultAgentHarnessRow(seed.agentId, seed.harness));
-    log.info(`agent-harness: restored ${seed.agentId}'s missing harness row (${seed.harness})`);
-  } catch (error) {
-    log.warn(`agent-harness: ${seed.agentId}'s harness row could not be restored: ${formatErrorMessage(error)}`);
-  }
+  await describeSeededAgent(seed, log);
   return true;
+}
+
+/** What a seeded agent's gallery card says it is, built from its harness's definition. */
+export function seededHarnessAgentDescription(seed: SeededHarnessAgent): string {
+  return `Coding agent on ${harnessDefinition(seed.harness).displayName}: give it a task and it works in its own folder.`;
+}
+
+/**
+ * A seeded agent's strengths, which the gallery card and the coordinator read, say what it is in place of the
+ * generic line every agent nobody described gets ("Specialist in general tasks."). Set when there are no strengths
+ * or they are exactly that line, and so once: what a person wrote, blanked or changed later is never touched, and once
+ * the text is replaced there is nothing left to replace. Never throws: a profile that cannot be read or
+ * written is logged and left as it is.
+ */
+export async function describeSeededAgent(seed: SeededHarnessAgent, log: SeedLogger): Promise<void> {
+  try {
+    const profile = readAgentProfile(seed.agentId);
+    // An empty string is a person's blank, kept as they left it: only no strengths at all, or the generic line, is replaced.
+    if (profile?.strengths !== undefined && profile.strengths !== genericProfileStrengths("general")) {
+      return;
+    }
+    await writeAgentProfile({
+      domain: "general",
+      role: "worker",
+      capabilities: ["general-specialist"],
+      antiPatterns: [],
+      preloadSkills: [],
+      ...profile,
+      agentId: seed.agentId,
+      strengths: seededHarnessAgentDescription(seed),
+    });
+    log.info(`agent-harness: ${seed.agentId} was given a description from its harness's definition`);
+  } catch (error) {
+    log.warn(`agent-harness: ${seed.agentId}'s description could not be set: ${formatErrorMessage(error)}`);
+  }
 }
 
 /** Its profile row, undefined when it has none, or null when the read failed (logged). */

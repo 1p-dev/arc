@@ -33,6 +33,14 @@ export type AgentHarness = {
   mcpServers: string[];
 };
 
+/**
+ * The line under a harness agent's name on its gallery card, where an ordinary agent shows its domain: what it runs on
+ * (its harness's name, from the roster) and, when that is a computer paired through Sidekick, which one.
+ */
+export function harnessCardLine(harness: Pick<AgentHarness, "displayName" | "machine">): string {
+  return harness.machine ? `${harness.displayName} \u00b7 ${harness.machine}` : harness.displayName;
+}
+
 const harnessByAgent = new Map<string, string>();
 
 /** The harness block as the roster sent it, or undefined for any other agent or a shape this build cannot read. */

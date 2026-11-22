@@ -15,12 +15,14 @@ import {
 } from "../../projects/store.js";
 import { HARNESS_WITHOUT_TOOLS } from "../agent-profiles/layers.js";
 import { readAgentProfileRow, recordChosenAgentProfile, recordGuessedAgentProfile } from "../agent-profiles/store.js";
+import { genericProfileStrengths, readAgentProfile, writeAgentProfile } from "../agent-registry.js";
 import { systemAgentRefusal } from "../policy/system-agents.js";
 import { getAgentToolConfig, loadToolConfigCache, setAgentToolConfig } from "../tools/registry/agent-tool-config.js";
 import { ensureAgentWorkspace } from "../workspace.js";
 import { DEFAULT_HARNESS_INSTRUCTIONS } from "./home.js";
 import {
   checkRegisteredSeed,
+  seededHarnessAgentDescription,
   seededHarnessAgentEntry,
   seededHarnessAgentName,
   settleSeededHarnessAgent,
@@ -188,5 +190,93 @@ describe("the seeded harness agents", () => {
       expect(systemAgentRefusal(agentId, "make_main")?.message).toContain("cannot be made the main agent");
     }
     expect(systemAgentRefusal("robin", "delete")).toBeNull();
+  });
+});
+
+describe("a seeded agent's description", () => {
+  const strengthsOf = (agentId: string) => readAgentProfile(agentId)?.strengths;
+
+  async function registered(seed: SeededHarnessAgent) {
+    await recordChosenAgentProfile({ agentId: seed.agentId, profile: "harness" });
+    await setAgentHarness(defaultAgentHarnessRow(seed.agentId, seed.harness));
+  }
+
+  it("is built from its harness's definition, so each says what it runs on", () => {
+    expect(seededHarnessAgentDescription(CLAUDE)).toBe(
+      "Coding agent on Claude Code: give it a task and it works in its own folder.",
+    );
+    expect(seededHarnessAgentDescription(CODEX)).toBe(
+      "Coding agent on Codex: give it a task and it works in its own folder.",
+    );
+  });
+
+  it("is set when the agent is first seeded, in place of the generic line", async () => {
+    await settleSeededHarnessAgent(CLAUDE, playerOneWorkspaceDir("claude"), log);
+
+    expect(strengthsOf("claude")).toBe(seededHarnessAgentDescription(CLAUDE));
+    expect(strengthsOf("claude")).not.toBe(genericProfileStrengths("general"));
+    expect(lines.filter((line) => line.startsWith("WARN"))).toEqual([]);
+  });
+
+  it("replaces the generic line an earlier boot wrote, and keeps the rest of the profile", async () => {
+    await registered(CODEX);
+    await writeAgentProfile({
+      agentId: "codex",
+      domain: "general",
+      role: "worker",
+      capabilities: ["general-specialist"],
+      strengths: genericProfileStrengths("general"),
+      searchKeywords: ["review"],
+      antiPatterns: [],
+      preloadSkills: [],
+    });
+
+    expect(await checkRegisteredSeed(CODEX, log)).toBe(true);
+
+    expect(strengthsOf("codex")).toBe(seededHarnessAgentDescription(CODEX));
+    expect(readAgentProfile("codex")).toMatchObject({ domain: "general", role: "worker", searchKeywords: ["review"] });
+  });
+
+  it("never replaces what a person wrote, across a boot, and sets once: a later edit or blank stays", async () => {
+    await registered(CLAUDE);
+    await writeAgentProfile({ agentId: "claude", strengths: "Reviews pull requests for the payments team." });
+
+    await checkRegisteredSeed(CLAUDE, log);
+    await settleSeededHarnessAgent(CLAUDE, playerOneWorkspaceDir("claude"), log);
+    expect(strengthsOf("claude")).toBe("Reviews pull requests for the payments team.");
+
+    // Set once: the description goes in, a person blanks it, and a boot leaves the blank.
+    await writeAgentProfile({ agentId: "claude", strengths: genericProfileStrengths("general") });
+    await checkRegisteredSeed(CLAUDE, log);
+    expect(strengthsOf("claude")).toBe(seededHarnessAgentDescription(CLAUDE));
+    await writeAgentProfile({ agentId: "claude", strengths: "" });
+    await checkRegisteredSeed(CLAUDE, log);
+    expect(strengthsOf("claude")).toBe("");
+  });
+
+  it("is not written again when it is already there", async () => {
+    await registered(CLAUDE);
+    await checkRegisteredSeed(CLAUDE, log);
+    const file = path.join(stateDir, "agents", "claude", "profile.json");
+    const first = fs.statSync(file).mtimeMs;
+    lines = [];
+
+    await checkRegisteredSeed(CLAUDE, log);
+
+    expect(fs.statSync(file).mtimeMs).toBe(first);
+    expect(lines.filter((line) => line.includes("was given a description"))).toEqual([]);
+  });
+
+  it("is not given to an ordinary agent that took the seeded id", async () => {
+    await recordGuessedAgentProfile({ agentId: "claude", profile: "worker" });
+
+    expect(await checkRegisteredSeed(CLAUDE, log)).toBe(false);
+
+    expect(readAgentProfile("claude")).toBeNull();
+  });
+
+  it("leaves the generic line one wording for the boot, a new agent and the seed", () => {
+    expect(genericProfileStrengths("general")).toBe("Specialist in general tasks.");
+    expect(genericProfileStrengths("finance")).toBe("Specialist in finance tasks.");
   });
 });
