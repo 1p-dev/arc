@@ -56,7 +56,7 @@ Common destinations from here, with the routes to build links from -- the route 
 - Routing simulator -- `/admin/models/simulate`
 - Web search providers -- `/admin/models/web-search`
 - Provider sign-in and auth order -- `/admin/accounts`
-- The coding harnesses (Claude Code, Codex): their accounts, option at a limit and model -- `/admin/harnesses`
+- The coding harnesses (Claude Code, Codex, Kimi Code, OpenCode, GitHub Copilot CLI): their accounts, option at a limit and model -- `/admin/harnesses`
 - Image generation model -- `/admin/images`
 - The model that describes images agents are sent -- `/admin/images/vision`
 - Token and cost usage -- `/admin/usage`
