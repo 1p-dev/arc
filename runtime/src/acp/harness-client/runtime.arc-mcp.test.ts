@@ -78,7 +78,6 @@ const relayDeps: ArcMcpRelayDeps = {
 function makeRuntime(definitions: Record<string, HarnessDefinition>): ArcHarnessRuntime {
   return new ArcHarnessRuntime({
     definitionOf: (agent) => (agent ? definitions[agent] : undefined),
-    prepareOwnLogin: async () => {},
     sharedProcessCwd: () => dir,
     sockets: new ArcMcpRelaySockets({ tmpDir: () => dir }),
     relayDeps,

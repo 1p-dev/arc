@@ -41,8 +41,8 @@ function deps(row: AgentHarnessRow | (() => AgentHarnessRow), over: Partial<Harn
 }
 
 describe("the levels a harness turn may send", () => {
-  it("are the levels the session's own model takes, on Arc's account the catalogue's its harness takes", async () => {
-    const row = { ...defaultAgentHarnessRow("robin", "claude"), account: "arc" as const };
+  it("are the levels the session's own model takes, the catalogue's its harness takes", async () => {
+    const row = defaultAgentHarnessRow("robin", "claude");
     expect(await harnessTurnEffortLevels({ cfg, sessionKey: KEY, meta: meta("claude") }, deps(row))).toEqual([
       "low",
       "high",
@@ -50,7 +50,7 @@ describe("the levels a harness turn may send", () => {
   });
 
   it("are none for a harness that takes no effort", async () => {
-    const row = { ...defaultAgentHarnessRow("robin", "gemini"), account: "own" as const };
+    const row = defaultAgentHarnessRow("robin", "gemini");
     expect(await harnessTurnEffortLevels({ cfg, sessionKey: KEY, meta: meta("gemini") }, deps(row))).toEqual([]);
   });
 
@@ -59,7 +59,7 @@ describe("the levels a harness turn may send", () => {
       throw new Error("database is locked");
     });
     expect(await harnessTurnEffortLevels({ cfg, sessionKey: KEY, meta: meta("claude") }, unreadable)).toBeUndefined();
-    const opencode = { ...defaultAgentHarnessRow("robin", "opencode"), account: "own" as const };
+    const opencode = defaultAgentHarnessRow("robin", "opencode");
     expect(
       await harnessTurnEffortLevels({ cfg, sessionKey: KEY, meta: meta("opencode") }, deps(opencode)),
     ).toBeUndefined();

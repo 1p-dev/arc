@@ -20,7 +20,6 @@ function row(harness: HarnessId, extra: Partial<AgentHarnessRow> = {}): AgentHar
     agentId: harness,
     harness,
     machine: null,
-    account: "arc",
     reach: "folder",
     readOnly: false,
     model: null,
@@ -57,14 +56,13 @@ function decide(harness: HarnessId, facts: Partial<HarnessReadinessFacts> = {}) 
     cli: { needed: false, path: null },
     allowed: true,
     agent: { row: row(harness) },
-    own: { connected: null },
     ...facts,
   });
 }
 
 const failing = (result: ReturnType<typeof decide>) => result.checks.find((check) => !check.ok);
 
-describe("a harness agent on Arc's account", () => {
+describe("a harness agent, which runs through Arc", () => {
   it("is ready when a start would route through Arc on a served model", () => {
     const result = decide("claude", {
       arc: arc({
@@ -78,7 +76,7 @@ describe("a harness agent on Arc's account", () => {
     expect(result.checks.find((check) => check.id === "account")?.says).toContain("anthropic/claude-opus-5-5");
   });
 
-  it("asks the operator for the harness's own sign-in on Accounts when no account can serve it", () => {
+  it("asks the operator for a sign-in of the harness's family on Accounts when no account can serve it", () => {
     const result = decide("claude", { arc: arc({ route: "no-account", provider: "anthropic" }) });
     expect(result.ready).toBe(false);
     expect(result.nextStep?.by).toBe("operator");
@@ -178,18 +176,31 @@ describe("a harness agent on Arc's account", () => {
     expect(listed.nextStep?.step).toContain('"opencode", is reserved');
   });
 
-  it("reads a harness with no sign-in of its own on Arc's account, even when its stored row says its own login", () => {
-    for (const id of ["copilot", "gemini"] as const) {
-      const result = decide(id, { agent: { row: row(id, { account: "own" }) }, own: { connected: false } });
-      const account = result.checks.find((check) => check.id === "account");
-      expect(account?.says, id).not.toMatch(/Vault|its own login is/u);
-      expect(JSON.stringify(result), id).not.toContain('account: \\"own\\"');
+  // Frank, 22 Nov 2026: no harness keeps its own keys, so no check sends anyone to a harness's own login.
+  it("never names a harness's own login as a way to run it, for any harness", () => {
+    for (const id of HARNESS_IDS) {
+      const result = decide(id, {
+        arc: arc({ route: "no-account", ...(HARNESSES[id].provider ? { provider: HARNESSES[id].provider } : {}) }),
+      });
+      expect(JSON.stringify(result), id).not.toMatch(/own login|its own sign-in|Vault/u);
     }
+  });
+
+  it("says which routing profile the agent runs on", () => {
+    const result = decide("claude", {
+      agent: { row: row("claude", { routingProfile: "gpt-coding" }) },
+      arc: arc({
+        provider: "openai-codex",
+        model: "openai-codex/gpt-6.2-sol",
+        listed: [plan("openai-codex:me", "openai-codex")],
+      }),
+    });
+    expect(result.checks.find((check) => check.id === "agent")?.says).toContain("the routing profile gpt-coding");
   });
 
   it("offers a key that bills as the fix for a harness with no sign-in of its own, on the operator's card", () => {
     const result = decide("copilot", {
-      agent: { row: row("copilot", { account: "arc" }) },
+      agent: { row: row("copilot") },
       arc: {
         route: "no-account",
         provider: "github-copilot",
@@ -212,19 +223,6 @@ describe("a harness agent on Arc's account", () => {
   it("says the accounts could not be read, rather than guess", () => {
     const result = decide("claude", { arc: { unreadable: "store locked" } });
     expect(failing(result)?.says).toContain("store locked");
-  });
-});
-
-describe("a harness agent on its own login", () => {
-  it("asks the operator to sign in on Accounts when a canonical sign-in is missing", () => {
-    const result = decide("claude", { agent: { row: row("claude", { account: "own" }) }, own: { connected: false } });
-    expect(result.nextStep).toMatchObject({ by: "operator" });
-    expect(result.nextStep?.step).toContain("Claude");
-  });
-
-  it("leaves a native login to the test session, since Arc cannot see it", () => {
-    const result = decide("kimi", { agent: { row: row("kimi", { account: "own" }) } });
-    expect(result.ready).toBe(true);
   });
 });
 
@@ -272,24 +270,31 @@ describe("the checks before the account", () => {
 });
 
 describe("the ways a harness runs", () => {
-  it.each(HARNESS_IDS.map((id) => [id]))("%s: recommends Arc's account wherever Arc's endpoint serves it", (id) => {
+  // Frank, 22 Nov 2026: "we can get rid of harnesses using their own keys method". Every way runs through Arc.
+  it.each(HARNESS_IDS.map((id) => [id]))("%s: every way is through Arc's endpoint, its own list recommended", (id) => {
     const options = harnessSetupOptions(HARNESSES[id]);
     const recommended = options.filter((option) => option.recommended);
     expect(recommended).toHaveLength(1);
-    const ownLogin = HARNESSES[id].login.kind !== "none";
-    expect(recommended[0]?.account).toBe(HARNESSES[id].endpoint || !ownLogin ? "arc" : "own");
-    // A harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI) is offered no own login.
-    expect(options.some((option) => option.account === "own")).toBe(ownLogin);
+    expect(recommended[0]?.says).toMatch(/^Through Arc's endpoint on the accounts in its list/u);
+    for (const option of options) {
+      expect(option.says, id).not.toMatch(/own login|its own sign-in/u);
+    }
   });
 
   it("says a Claude key bills and never starts Claude Code, and a sign-in runs on its subscription", () => {
-    const says = harnessSetupOptions(HARNESSES.claude).find((option) => option.account === "arc")?.says ?? "";
+    const says = harnessSetupOptions(HARNESSES.claude).find((option) => option.recommended)?.says ?? "";
     expect(says).toMatch(/sign-in .* subscription/);
     expect(says).toMatch(/key bills per use and never starts Claude Code/);
   });
 
+  it("offers another provider's models through a routing profile where the harness's wire reaches them", () => {
+    const other = harnessSetupOptions(HARNESSES.claude).find((option) => !option.recommended)?.says ?? "";
+    expect(other).toMatch(/routing profile/u);
+    expect(other).toContain("set_profile");
+  });
+
   it("says OpenCode's list starts empty and runs on any account", () => {
-    const says = harnessSetupOptions(HARNESSES.opencode).find((option) => option.account === "arc")?.says ?? "";
+    const says = harnessSetupOptions(HARNESSES.opencode).find((option) => option.recommended)?.says ?? "";
     expect(says).toMatch(/list starts empty/);
   });
 });

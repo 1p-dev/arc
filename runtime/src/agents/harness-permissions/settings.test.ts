@@ -88,7 +88,6 @@ describe("which change ends an agent's open sessions", () => {
     agentId: "robin",
     harness: "claude",
     machine: null,
-    account: "arc",
     reach: "folder",
     readOnly: false,
     model: null,
@@ -106,6 +105,16 @@ describe("which change ends an agent's open sessions", () => {
     expect(harnessChangeTightens(row(), row({ readOnly: true }))).toBe(true);
     expect(harnessChangeTightens(row(), row({ reach: "computer" }))).toBe(false);
     expect(harnessChangeTightens(row({ readOnly: true }), row())).toBe(false);
+  });
+
+  // Review of lane W, finding 4: a session is bound for its life to the profile it started on (its address and its
+  // settings carry it), so a change of profile, either way, ends it and it reopens on the new one.
+  it("is one that changes its routing profile, to another or back to its harness's own", () => {
+    expect(harnessChangeTightens(row(), row({ routingProfile: "gpt-coding" }))).toBe(true);
+    expect(harnessChangeTightens(row({ routingProfile: "gpt-coding" }), row())).toBe(true);
+    expect(harnessChangeTightens(row({ routingProfile: "gpt-coding" }), row({ routingProfile: "gpt-coding" }))).toBe(
+      false,
+    );
   });
 
   // An older row's read-only computer reach reads as nothing, and is written back as nothing's columns: its sessions

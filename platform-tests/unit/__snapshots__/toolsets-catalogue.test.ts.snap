@@ -19,7 +19,6 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "channel_pairing",
       "channel_inbound",
       "harness_setup",
-      "oc_acp_test",
     ],
   },
   {

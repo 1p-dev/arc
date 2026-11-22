@@ -16,7 +16,7 @@ const BEHAVIOURS: Readonly<Record<HarnessId, HarnessBehaviour>> = {
   copilot: COPILOT_BEHAVIOUR,
 };
 
-/** What a harness does with its definition: its endpoint settings and what readies its own login. */
+/** What a harness does with its definition: its endpoint environment and settings. */
 export function harnessBehaviour(id: HarnessId): HarnessBehaviour {
   return BEHAVIOURS[id];
 }

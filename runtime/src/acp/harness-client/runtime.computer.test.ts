@@ -168,7 +168,6 @@ beforeEach(() => {
       return definition ? fake(definition) : undefined;
     },
     transport: recording("here", local),
-    prepareOwnLogin: async () => {},
     sharedProcessCwd: () => dir,
     idleMs: 50,
     computer: {

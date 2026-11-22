@@ -51,7 +51,6 @@ describe("who a harness chat's composer speaks to", () => {
     displayName: "Claude Code",
     seeded: false,
     machine: null,
-    account: "arc",
     mayChange: "folder",
     reach: "folder",
     readOnly: false,

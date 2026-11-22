@@ -45,6 +45,7 @@ export function HarnessProfileRow({
       </span>
       <div className="space-y-1.5">
         <Select
+          name="routing-profile"
           value={selected}
           onValueChange={(id) => onChange(id === builtIn ? null : id)}
           disabled={disabled || profiles.length === 0}

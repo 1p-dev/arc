@@ -58,7 +58,6 @@ export type GatewayAgentHarness = {
    * sessions there start in a folder of its own on that computer.
    */
   home?: string;
-  account: "arc" | "own";
   /**
    * What it may change (`agents/agent-harness/scope.ts`): nothing (read-only), its folder, or anything (install
    * tools and change any file, with its harness's sandbox off). `reach` and `readOnly` are the same fact as stored.

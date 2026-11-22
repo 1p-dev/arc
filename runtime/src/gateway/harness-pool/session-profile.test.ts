@@ -16,7 +16,9 @@ describe("a harness session's candidate models", () => {
   it("are its agent's profile's chain, levels and accounts off, in order, with their providers", () => {
     const out = readHarnessSessionCandidates(
       { harness: "claude", profile: "gpt-coding" },
-      reads({ "gpt-coding": ["openai-codex/gpt-6.2-sol[high]", "openrouter/z-ai/glm-5@work", "anthropic/claude-opus-5-5"] }),
+      reads({
+        "gpt-coding": ["openai-codex/gpt-6.2-sol[high]", "openrouter/z-ai/glm-5@work", "anthropic/claude-opus-5-5"],
+      }),
     );
     expect(out).toEqual({
       profile: "gpt-coding",
@@ -34,7 +36,7 @@ describe("a harness session's candidate models", () => {
     expect(out).toMatchObject({ profile: "codex", providers: ["openai-codex"] });
   });
 
-  it("are the pin alone when the session has one, whatever its profile names", () => {
+  it("are the pin alone when the session has one, its provider first and its profile's after for what it is served", () => {
     const out = readHarnessSessionCandidates(
       { harness: "claude", profile: "gpt-coding", pinned: "anthropic/claude-sonnet-5-5" },
       reads({ "gpt-coding": ["openai-codex/gpt-6.2-sol"] }),
@@ -42,21 +44,22 @@ describe("a harness session's candidate models", () => {
     expect(out).toMatchObject({
       pinned: { provider: "anthropic", id: "claude-sonnet-5-5" },
       models: [{ provider: "anthropic", id: "claude-sonnet-5-5" }],
-      providers: ["anthropic"],
+      providers: ["anthropic", "openai-codex"],
     });
   });
 
   it("are what the harness's rule resolves to when its profile names no chain, else none with its pool's providers", () => {
-    expect(
-      readHarnessSessionCandidates({ harness: "claude" }, reads({}, "anthropic/claude-opus-5-5")).models,
-    ).toEqual([{ provider: "anthropic", id: "claude-opus-5-5" }]);
+    expect(readHarnessSessionCandidates({ harness: "claude" }, reads({}, "anthropic/claude-opus-5-5")).models).toEqual([
+      { provider: "anthropic", id: "claude-opus-5-5" },
+    ]);
     expect(readHarnessSessionCandidates({ harness: "opencode" }, reads({}, undefined, []))).toEqual({
       profile: "opencode",
       models: [],
       providers: [],
     });
     expect(
-      readHarnessSessionCandidates({ harness: "claude", profile: "ghost" }, reads({}, undefined, ["anthropic"])).providers,
+      readHarnessSessionCandidates({ harness: "claude", profile: "ghost" }, reads({}, undefined, ["anthropic"]))
+        .providers,
     ).toEqual(["anthropic"]);
   });
 

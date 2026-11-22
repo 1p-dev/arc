@@ -60,7 +60,9 @@ describe("routing.profiles calls", () => {
   });
 
   it("write a custom profile as a list, and a built-in one into its harness's rule", async () => {
-    expect((await call("routing.profiles.set", { id: "mine", label: "Mine", models: ["openai/gpt-6"], onLimit: "wait" })).ok).toBe(true);
+    expect(
+      (await call("routing.profiles.set", { id: "mine", label: "Mine", models: ["openai/gpt-6"], onLimit: "wait" })).ok,
+    ).toBe(true);
     expect(world.table.lists?.mine).toEqual({ label: "Mine", models: ["openai/gpt-6"], onLimit: "wait" });
     expect((await call("routing.profiles.set", { id: "codex", models: ["anthropic/claude-opus-5-5"] })).ok).toBe(true);
     expect(world.table.rules?.[0]).toMatchObject({
@@ -71,7 +73,9 @@ describe("routing.profiles calls", () => {
 
   it("refuse a bad id, a bad option at a limit, and a profile in use", async () => {
     expect((await call("routing.profiles.set", { id: "../x", models: ["openai/gpt-6"] })).ok).toBe(false);
-    expect((await call("routing.profiles.set", { id: "x", models: ["openai/gpt-6"], onLimit: "explode" })).ok).toBe(false);
+    expect((await call("routing.profiles.set", { id: "x", models: ["openai/gpt-6"], onLimit: "explode" })).ok).toBe(
+      false,
+    );
     world.table = { lists: { mine: { models: ["openai/gpt-6"] } } };
     world.harnessRows = [{ agentId: "robin", harness: "claude", routingProfile: "mine" }];
     expect(await call("routing.profiles.remove", { id: "mine" })).toMatchObject({
@@ -114,7 +118,10 @@ describe("routing.profiles calls", () => {
     };
     await call("routing.profiles.assign", { agentId: "scout", profile: null });
     expect(world.table.rules).toHaveLength(1);
-    world.table = { ...world.table, rules: [{ id: "agent-scout", when: [{ provider: "agent", value: "scout" }], use: { list: "mine" } }] };
+    world.table = {
+      ...world.table,
+      rules: [{ id: "agent-scout", when: [{ provider: "agent", value: "scout" }], use: { list: "mine" } }],
+    };
     await call("routing.profiles.assign", { agentId: "scout", profile: null });
     expect(world.table.rules).toEqual([]);
   });

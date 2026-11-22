@@ -6,7 +6,7 @@
  * in one vocabulary (`models.control`, as `harnessModelIdFor` sends them), and behind Arc's endpoint the harness may
  * know them by another (`endpoint.models`: the catalogue's `harnessNames` under a key, a qualified id after its
  * settings provider, or the served id). A session's status already speaks Arc's names for a routed session
- * (`harnessEndpointArcModelName`); a session on its own login speaks the harness's. This reads either back by what the
+ * (`harnessEndpointArcModelName`); its harness may still report its own names. This reads either back by what the
  * definition says, and names no harness: first among the models the session's endpoint serves, then on the catalogue
  * rows of the harness's providers, then as the ref it already is. Pure: the catalogue is read in hand.
  */
@@ -97,15 +97,19 @@ export function harnessModelRefOf(params: {
   }
   const name = plainName(params.definition, raw);
   const keys = vocabularies(params.definition);
-  const provider = params.served?.provider;
-  const served = provider
-    ? params.served?.served.find(
-        (candidate) =>
-          candidate.id === name || `${provider}/${candidate.id}` === name || namedIn(candidate.names, keys, name),
-      )
-    : undefined;
-  if (provider && served) {
-    return { provider, model: served.id };
+  const sessionProvider = params.served?.provider;
+  // A profile that spans providers gives each served model its own.
+  const providerOf = (candidate: { provider?: string }) => candidate.provider ?? sessionProvider;
+  const served = params.served?.served.find((candidate) => {
+    const provider = providerOf(candidate);
+    return (
+      provider !== undefined &&
+      (candidate.id === name || `${provider}/${candidate.id}` === name || namedIn(candidate.names, keys, name))
+    );
+  });
+  const servedProvider = served ? providerOf(served) : undefined;
+  if (served && servedProvider) {
+    return { provider: servedProvider, model: served.id };
   }
   const ref = catalogueRef(name);
   if (ref) {

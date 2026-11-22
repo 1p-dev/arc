@@ -8,8 +8,9 @@ import type { DatabaseSync } from "node:sqlite";
  *
  * One row per agent whose chats run on a coding harness (Claude Code, Codex
  * and the others `canon/harnesses/` defines): which harness, on which machine
- * (null for this instance), on which account (`arc`, Arc's own provider, or
- * `own`, the harness's own login), how far it reaches (`folder`, its home and
+ * (null for this instance), its account column (`arc` or `own`; every write
+ * stores `arc`, and since every harness runs only through Arc's endpoint this
+ * build no longer reads it, though an older image does), how far it reaches (`folder`, its home and
  * extra folders, or `computer`, sandbox off), whether it is read-only, its
  * default model and the models it may use, and the names of the `mcp.servers`
  * entries it is given. `agents/agent-harness/store.ts` is the only module that

@@ -9,7 +9,7 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { type HarnessCliInstaller, type HarnessCliState, harnessSessionsRunCli } from "./cli-install.js";
 import { harnessSetupOptions, type HarnessSetupOption } from "./setup-options.js";
 import { type HarnessReadinessDeps, pickHarnessAgent, readArcAccountFacts } from "./setup-readiness-read.js";
-import { decideHarnessReadiness, type HarnessSetupCheck, type OwnLoginFacts } from "./setup-readiness.js";
+import { decideHarnessReadiness, type HarnessSetupCheck } from "./setup-readiness.js";
 
 export type HarnessSetupReportDeps = { cli: HarnessCliInstaller; readiness: HarnessReadinessDeps };
 
@@ -45,7 +45,6 @@ export async function reportHarnessSetup(params: {
   harness: HarnessDefinition;
   /** The harness agent asked about; the harness's seeded or first agent when none. */
   agentId?: string;
-  own: OwnLoginFacts;
   deps: HarnessSetupReportDeps;
 }): Promise<HarnessSetupReport> {
   const { harness, deps } = params;
@@ -55,16 +54,14 @@ export async function reportHarnessSetup(params: {
   const cli = await cliFor(harness, allowed, deps.cli);
   const agent = pickHarnessAgent(harness, params.agentId, deps.readiness);
   const row = "row" in agent ? agent.row : undefined;
-  // A harness with no sign-in of its own (GitHub Copilot CLI, Gemini CLI) is on Arc's account whatever its row says.
-  const onArc = harness.login.kind === "none" || (row?.account ?? (harness.endpoint ? "arc" : "own")) === "arc";
-  const arc = onArc && harness.endpoint ? await readArcAccountFacts(harness, row, deps.readiness) : undefined;
+  // Every harness runs through Arc's endpoint (Frank, 22 Nov 2026).
+  const arc = harness.endpoint ? await readArcAccountFacts(harness, row, deps.readiness) : undefined;
   const readiness = decideHarnessReadiness({
     harness,
     cli,
     allowed,
     agent,
     ...(arc ? { arc } : {}),
-    own: params.own,
   });
   const next = readiness.nextStep;
   return {

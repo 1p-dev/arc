@@ -13,10 +13,10 @@
  * A profile names models and an option at a limit, never an account: what a harness reaches stays its own list.
  */
 
+import { rosterHarnessOf } from "../../agents/agent-harness/execution-kind.js";
+import { getAgentHarness, listAgentHarnesses } from "../../agents/agent-harness/store.js";
 import { defaultHarnessUpdateDeps } from "../../agents/agent-harness/update-deps.js";
 import { updateHarnessAgent } from "../../agents/agent-harness/update.js";
-import { getAgentHarness, listAgentHarnesses } from "../../agents/agent-harness/store.js";
-import { rosterHarnessOf } from "../../agents/agent-harness/execution-kind.js";
 import { isRoutingProfileId } from "../../agents/routing/profile-id.js";
 import {
   type ProfileWriteResult,
@@ -58,7 +58,11 @@ function invalid(respond: RespondFn, message: string): void {
 /** Writes the table a profile write answered, through the one gate; answers the caller. */
 function commit(respond: RespondFn, result: ProfileWriteResult, answer: () => unknown): void {
   if (!result.ok) {
-    respond(false, { error: result.error, message: result.message }, errorShape(ErrorCodes.INVALID_REQUEST, result.message));
+    respond(
+      false,
+      { error: result.error, message: result.message },
+      errorShape(ErrorCodes.INVALID_REQUEST, result.message),
+    );
     return;
   }
   const committed = commitRoutingTable(result.table);
@@ -80,7 +84,10 @@ function commit(respond: RespondFn, result: ProfileWriteResult, answer: () => un
 function laneProfile(table: ModelRoutingConfig, agentId: string): string | undefined {
   const lane = (table.rules ?? []).find(
     (rule) =>
-      rule.when.length === 1 && rule.when[0]?.provider === "agent" && rule.when[0]?.value === agentId && "list" in rule.use,
+      rule.when.length === 1 &&
+      rule.when[0]?.provider === "agent" &&
+      rule.when[0]?.value === agentId &&
+      "list" in rule.use,
   );
   return lane && "list" in lane.use ? lane.use.list : undefined;
 }
@@ -142,7 +149,9 @@ export const routingProfilesHandlers: GatewayRequestHandlers = {
         const result = withoutRoutingProfile(readRoutingTable(), id, harnessRows(), cfg);
         commit(respond, result, () => ({
           id,
-          ...(harnessOfBuiltInProfile(id) ? { reset: true, profile: readRoutingProfile(id, { cfg }) } : { removed: true }),
+          ...(harnessOfBuiltInProfile(id)
+            ? { reset: true, profile: readRoutingProfile(id, { cfg }) }
+            : { removed: true }),
         }));
       });
     } catch (err) {
@@ -164,7 +173,11 @@ export const routingProfilesHandlers: GatewayRequestHandlers = {
           defaultHarnessUpdateDeps(),
         );
         if (!result.ok) {
-          respond(false, { error: result.error, message: result.message }, errorShape(ErrorCodes.INVALID_REQUEST, result.message));
+          respond(
+            false,
+            { error: result.error, message: result.message },
+            errorShape(ErrorCodes.INVALID_REQUEST, result.message),
+          );
           return;
         }
         respond(true, { agentId, harness: rosterHarnessOf(result.harness), changed: result.changed }, undefined);
@@ -189,11 +202,15 @@ function assignAgentRoute(respond: RespondFn, agentId: string, profile: string |
       respond(true, { agentId, profile: null, changed: [] }, undefined);
       return;
     }
-    commit(respond, { ok: true, table: withRouteAt(table, `agent:${agentId}`, { models: [] }) as ModelRoutingConfig }, () => ({
-      agentId,
-      profile: null,
-      changed: ["routingProfile"],
-    }));
+    commit(
+      respond,
+      { ok: true, table: withRouteAt(table, `agent:${agentId}`, { models: [] }) as ModelRoutingConfig },
+      () => ({
+        agentId,
+        profile: null,
+        changed: ["routingProfile"],
+      }),
+    );
     return;
   }
   if (harnessOfBuiltInProfile(profile)) {

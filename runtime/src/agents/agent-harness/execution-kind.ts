@@ -114,7 +114,6 @@ export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
     seeded: isSeededHarnessRow(row),
     machine: row.machine,
     ...(row.machine === null ? { home: harnessAgentHome(row.agentId) } : {}),
-    account: row.account,
     mayChange: scopeOf(row),
     reach: row.reach,
     readOnly: row.readOnly,

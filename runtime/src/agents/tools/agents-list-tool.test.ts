@@ -194,7 +194,6 @@ describe("agents_list detail", () => {
         seeded: false,
         machine: null,
         home: playerOneWorkspaceDir("wanda"),
-        account: "arc",
         mayChange: "nothing",
         reach: "folder",
         readOnly: true,
@@ -202,6 +201,8 @@ describe("agents_list detail", () => {
         models: [],
         mcpServers: [],
         effort: null,
+        routingProfile: null,
+        builtInRoutingProfile: "codex",
       });
     } finally {
       closePlayerOneDb();

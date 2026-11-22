@@ -114,7 +114,6 @@ const PICKING: Allowed = new Map([
   ["src/agents/providers/provider-access.ts", "resolver: the seam, which judges the place for its use's kind itself"],
   ["src/agents/model-auth.ts", "not a choice: whether a provider has any usable credential at all"],
   ["src/agents/claude-cli-provision.ts", "resolver: Claude Code's sign-in, judged for chat on the order it reads"],
-  ["src/agents/harness-login/claude.ts", "resolver: Claude Code's next sign-in must be used automatically for chat"],
   ["src/agents/model-auth-label.ts", "not a choice: the label of the account a model would use, for display"],
   ["src/agents/session-model-authority.ts", "not a choice: whether a provider has any account at all"],
   ["src/auto-reply/reply/directive-handling.auth.ts", "not a choice: /model's status lists a provider's accounts"],
@@ -156,6 +155,10 @@ const JUDGING: Allowed = new Map([
   ],
   ["src/migrations/2026-11-14-account-places-per-kind.ts", "not a choice: the 4.0.29 upgrade's frozen reading"],
   ["src/agents/routing/diagnostics-not-routable.ts", "4.0.30: the chain write gate tests the blocked set itself"],
+  [
+    "src/agents/routing/table-commit.ts",
+    "not a choice: the routing table's write gate, moved from routing.set, takes the blocked set",
+  ],
 ]);
 
 /** Every source file the guard reads, the canon's own excepted: the canon is where the rule lives. */

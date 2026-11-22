@@ -29,8 +29,6 @@ export type AgentHarness = {
   machine: string | null;
   /** Its home on this installation, absolute, where its sessions start; absent when it runs on a paired computer. */
   home?: string;
-  /** "arc", Arc's own provider, or "own", the harness's own login. */
-  account: "arc" | "own";
   /**
    * What it may change, in the runtime's own words (`mayChange`): the one setting the page shows for `reach` and
    * `readOnly`, which the block still carries as the columns the choice is stored in.
@@ -65,7 +63,6 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const row = raw as Record<string, unknown>;
   if (typeof row.id !== "string" || !row.id) return undefined;
-  if (row.account !== "arc" && row.account !== "own") return undefined;
   if (row.reach !== "folder" && row.reach !== "computer") return undefined;
   const mayChange = HARNESS_ACCESS.find((access) => access === row.mayChange);
   if (!mayChange) return undefined;
@@ -80,7 +77,6 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
     seeded: row.seeded === true,
     machine: typeof row.machine === "string" ? row.machine : null,
     ...(typeof row.home === "string" && row.home ? { home: row.home } : {}),
-    account: row.account,
     mayChange,
     reach: row.reach,
     readOnly: row.readOnly === true,
@@ -88,6 +84,10 @@ export function readAgentHarness(raw: unknown): AgentHarness | undefined {
     models: names(row.models),
     mcpServers: names(row.mcpServers),
     ...(typeof row.effort === "string" && row.effort ? { effort: row.effort } : {}),
+    routingProfile: typeof row.routingProfile === "string" && row.routingProfile ? row.routingProfile : null,
+    ...(typeof row.builtInRoutingProfile === "string" && row.builtInRoutingProfile
+      ? { builtInRoutingProfile: row.builtInRoutingProfile }
+      : {}),
   };
 }
 

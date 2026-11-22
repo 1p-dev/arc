@@ -276,11 +276,11 @@ export const TOOLS_PROVISIONING = [
   // config, so it sits with the other channel setup surfaces.
   "channel_inbound",
   // Set up a coding harness (Claude Code, Codex, ...) on this instance:
-  // harness_setup turns on the acp block + projects the harness login (an
-  // instance-provisioning, config-writing action, like `providers`); oc_acp_test
-  // is its read-only verify. Operator-facing -- the harness setup skills run on main.
+  // harness_setup turns on the acp block and installs its CLI (an
+  // instance-provisioning, config-writing action, like `providers`); a one-line
+  // session of a harness agent is its verify. Operator-facing -- the harness
+  // setup skills run on main.
   "harness_setup",
-  "oc_acp_test",
 ];
 
 /**

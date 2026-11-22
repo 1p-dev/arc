@@ -14,9 +14,8 @@ vi.mock("./router.js", () => ({ resolveRoute: () => ({ source: "default" }) }));
 vi.mock("./store.js", () => ({ readRoutingTable: () => world.table }));
 vi.mock("../harness-model.js", () => ({ harnessCatalogueModels: (harness: string) => world.catalogue[harness] ?? [] }));
 
-const { readRoutingProfile, readRoutingProfiles, sessionRoutingProfileId, harnessOfBuiltInProfile } = await import(
-  "./profiles.js"
-);
+const { readRoutingProfile, readRoutingProfiles, sessionRoutingProfileId, harnessOfBuiltInProfile } =
+  await import("./profiles.js");
 const { isRoutingProfileId } = await import("./profile-id.js");
 
 beforeEach(() => {
@@ -55,7 +54,9 @@ describe("a harness's built-in routing profile", () => {
   });
 
   it("names how its rule picks when the rule names no chain, which the router answers", () => {
-    world.table = { rules: [{ id: "r", when: [{ provider: "scope", value: "harness:claude" }], use: { role: "coding" } }] };
+    world.table = {
+      rules: [{ id: "r", when: [{ provider: "scope", value: "harness:claude" }], use: { role: "coding" } }],
+    };
     expect(readRoutingProfile("claude-code")).toMatchObject({ models: [], ruleUse: { role: "coding" } });
   });
 
@@ -70,7 +71,9 @@ describe("a harness's built-in routing profile", () => {
 
 describe("a custom routing profile", () => {
   it("is a routing list, with its own option at a limit", () => {
-    world.table = { lists: { "gpt-coding": { label: "GPT for code", models: ["openai-codex/gpt-6.2-sol"], onLimit: "wait" } } };
+    world.table = {
+      lists: { "gpt-coding": { label: "GPT for code", models: ["openai-codex/gpt-6.2-sol"], onLimit: "wait" } },
+    };
     expect(readRoutingProfile("gpt-coding")).toEqual({
       id: "gpt-coding",
       label: "GPT for code",
@@ -96,7 +99,20 @@ describe("a routing profile's id", () => {
     for (const good of ["claude-code", "gpt", "a1", "x".repeat(48)]) {
       expect(isRoutingProfileId(good)).toBe(true);
     }
-    for (const bad of ["", "-lead", "Codex", "..", "a/b", "a%2fb", "a.b", "a\\b", "a b", "ä", "x".repeat(49), "a\u0000"]) {
+    for (const bad of [
+      "",
+      "-lead",
+      "Codex",
+      "..",
+      "a/b",
+      "a%2fb",
+      "a.b",
+      "a\\b",
+      "a b",
+      "ä",
+      "x".repeat(49),
+      "a\u0000",
+    ]) {
       expect(isRoutingProfileId(bad)).toBe(false);
     }
     expect(readRoutingProfile("../codex")).toBeUndefined();

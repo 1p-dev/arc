@@ -103,15 +103,24 @@ describe("the models a routed harness may name", () => {
 // first of the profile's that the endpoint serves and its harness's list can serve now; a harness whose own surface does
 // not serve that model is pointed at its wire's translating surface, and one whose wire has none is not routed on it.
 describe("the models a routed harness may name, from its routing profile", () => {
-  const rows = (...refs: Array<[string, string]>) => async () =>
-    refs.map(([ref, api]) => ({
-      model: { provider: ref.slice(0, ref.indexOf("/")), id: ref.slice(ref.indexOf("/") + 1), api, contextWindow: 400_000 },
-    }));
-  const candidates = (profile: string, ...refs: string[]) => () => ({
-    profile,
-    models: refs.map((ref) => ({ provider: ref.slice(0, ref.indexOf("/")), id: ref.slice(ref.indexOf("/") + 1) })),
-    providers: [...new Set(refs.map((ref) => ref.slice(0, ref.indexOf("/"))))],
-  });
+  const rows =
+    (...refs: Array<[string, string]>) =>
+    async () =>
+      refs.map(([ref, api]) => ({
+        model: {
+          provider: ref.slice(0, ref.indexOf("/")),
+          id: ref.slice(ref.indexOf("/") + 1),
+          api,
+          contextWindow: 400_000,
+        },
+      }));
+  const candidates =
+    (profile: string, ...refs: string[]) =>
+    () => ({
+      profile,
+      models: refs.map((ref) => ({ provider: ref.slice(0, ref.indexOf("/")), id: ref.slice(ref.indexOf("/") + 1) })),
+      providers: [...new Set(refs.map((ref) => ref.slice(0, ref.indexOf("/"))))],
+    });
   const served = rows(
     ["anthropic/claude-opus-5-5", "anthropic-messages"],
     ["openai-codex/gpt-6.2-sol", "openai-codex-responses"],

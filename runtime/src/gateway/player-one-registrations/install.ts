@@ -36,10 +36,6 @@
  */
 import { loadAgentOwnershipCache } from "../../agents/sandbox/ownership.js";
 import { syncSystemAgentProjectPolicy } from "../../agents/tags/store.js";
-// The two coding-harness tools. oc_acp_test is the smoke test that surfaces the
-// real harness error (e.g. "Authentication required"); harness_setup is the safe,
-// idempotent config enable via the sanctioned writer, plus status.
-import { createAcpTestTool } from "../../agents/tools/acp-test.js";
 import { createActiveRunsTool } from "../../agents/tools/active-runs.js";
 import { registerAllOnBoot as registerDynamicToolsOnBoot } from "../../agents/tools/dynamic/registrar.js";
 import { loadSecretStoreCache } from "../../agents/tools/dynamic/secret-store.js";
@@ -563,9 +559,6 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // Zero-param context-usage self-check, force-loaded for every
   // non-passthrough role via prompt-config TOOLS_DISCOVERY_KERNEL.
   tools.registerTool((ctx) => createContextUsageTool(ctx));
-  // Generic ACP harness smoke test -- loaded by name from the coding-harness
-  // setup skill; surfaces the real ACP error (auth, spawn) not just exit code.
-  tools.registerTool((ctx) => createAcpTestTool(ctx));
   // Generic "ready a coding harness" -- safe idempotent config enable
   // (sanctioned writer) + status; loaded by the harness setup skill. The operator's alone: it refuses any other turn.
   tools.registerTool((ctx) => createHarnessSetupTool({ senderIsOwner: ctx?.senderIsOwner === true }));

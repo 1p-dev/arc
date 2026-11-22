@@ -1,4 +1,3 @@
-import type { HarnessLoginFailover, HarnessTurnFailure } from "../../agents/harness-login/failover.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type {
   SessionAcpIdentity,
@@ -26,7 +25,6 @@ import type { HarnessSessionStart } from "./manager.hand-over-meta.js";
 
 /** What a harness agent's row says about where its sessions' models come from. */
 export type HarnessAgentRouting = {
-  account: "arc" | "own";
   /** Its routing profile; absent for its harness's built-in one. */
   routingProfile?: string;
 };
@@ -184,8 +182,6 @@ export type AcpSessionManagerDeps = {
   readSessionEntry: typeof readAcpSessionEntry;
   upsertSessionMeta: typeof upsertAcpSessionMeta;
   requireRuntimeBackend: typeof requireAcpRuntimeBackend;
-  /** A harness turn that hit its account's usage limit: resend it on the next account, or stop it. */
-  failOverHarnessLogin: (failure: HarnessTurnFailure) => Promise<HarnessLoginFailover | null>;
   /** Whether a session is in an arc: its tree has a division (`sessions/arc-team-store.ts`). */
   isInArc: (sessionKey: string) => Promise<boolean>;
   /** A harness session's endpoint key and the rule that decides it (`harness-endpoint.ts`). */
@@ -200,8 +196,8 @@ export type AcpSessionManagerDeps = {
     cwd: string | undefined;
   }) => Promise<HarnessSessionStart>;
   /**
-   * The account and routing profile a harness agent's row names for the session's agent, none for a harness started by
-   * name (`manager.hand-over.ts`). Absent, the real one, loaded on a harness session's first route.
+   * The routing profile a harness agent's row names for the session's agent, none for a harness started by name
+   * (`manager.hand-over.ts`). Absent, the real one, loaded on a harness session's first route.
    */
   harnessAgentRouting?: (sessionKey: string) => Promise<HarnessAgentRouting | undefined>;
 };
@@ -211,10 +207,6 @@ export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   readSessionEntry: readAcpSessionEntry,
   upsertSessionMeta: upsertAcpSessionMetaAndKind,
   requireRuntimeBackend: requireAcpRuntimeBackend,
-  // Loaded on the first failed turn only: it reaches the usage meters and the
-  // credential projection, which no healthy turn needs.
-  failOverHarnessLogin: async (failure) =>
-    (await import("../../agents/harness-login/failover.js")).failOverHarnessLogin(failure),
   // Loaded on a harness's first prompt only: it reads the session tree, which no later turn needs.
   isInArc: async (sessionKey) => (await import("./arc-tree.runtime.js")).isHarnessInArc(sessionKey),
   harnessEndpoint: DEFAULT_HARNESS_ENDPOINT_DEPS,

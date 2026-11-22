@@ -8,10 +8,10 @@ import { harnessChatEffortRefusal, harnessDefaultEffortRefusal, harnessEffortLev
 import { type HarnessChatModels, type HarnessChatModelsDeps, harnessChatModels } from "./chat-models.js";
 
 /**
- * The effort levels a harness chat offers for each of its models, per kind of account (Frank, 22 Nov 2026: "we have
- * those effort levels in our catalogue, we need to have the model picker and agents compatible with that too"): on
- * Arc's account the catalogue's levels the harness's option takes, on its own login what its session lists or its
- * definition's, none for a harness that takes no effort; and the check a change of effort passes.
+ * The effort levels a harness chat offers for each of its models (Frank, 22 Nov 2026: "we have those effort levels in
+ * our catalogue, we need to have the model picker and agents compatible with that too"): the catalogue's levels the
+ * harness's option takes, narrowed to what its session lists for the model it runs, none for a harness that takes no
+ * effort; and the check a change of effort passes. Every harness runs through Arc, so there is no own login's list.
  */
 
 useFixtureCatalogue();
@@ -26,10 +26,9 @@ const CATALOGUE: Record<string, string[]> = {
 const catalogue = (provider: string, model: string) => CATALOGUE[`${provider}/${model}`];
 
 describe("the effort levels a harness chat offers", () => {
-  it("on Arc's account, are the catalogue's levels for each model that its harness's option takes", () => {
+  it("are the catalogue's levels for each model that its harness's option takes", () => {
     const levels = harnessEffortLevels({
       definition: harnessDefinition("claude"),
-      account: "arc",
       refs: [A, B],
       current: A,
       catalogue,
@@ -40,10 +39,9 @@ describe("the effort levels a harness chat offers", () => {
     });
   });
 
-  it("on Arc's account, take a served model's own levels over the catalogue's lookup", () => {
+  it("take a served model's own levels over the catalogue's lookup", () => {
     const levels = harnessEffortLevels({
       definition: harnessDefinition("codex"),
-      account: "arc",
       refs: ["openai/model-c"],
       served: { provider: "openai", served: [{ id: "model-c", names: {}, effort: { levels: ["low", "ultra"] } }] },
       catalogue: () => ["medium"],
@@ -51,10 +49,9 @@ describe("the effort levels a harness chat offers", () => {
     expect(levels?.efforts).toEqual({ "openai/model-c": ["low", "ultra"] });
   });
 
-  it("on Arc's account, are none where a session through the endpoint is offered no effort option", () => {
+  it("are none where a session through the endpoint is offered no effort option", () => {
     const levels = harnessEffortLevels({
       definition: harnessDefinition("opencode"),
-      account: "arc",
       refs: [A],
       current: A,
       catalogue,
@@ -62,26 +59,9 @@ describe("the effort levels a harness chat offers", () => {
     expect(levels).toEqual({ efforts: { [A]: [] }, effortLevels: [] });
   });
 
-  it("on its own login, are what the open session lists for the model it runs, else its definition's", () => {
-    const levels = harnessEffortLevels({
-      definition: harnessDefinition("kimi"),
-      account: "own",
-      refs: [A, B],
-      running: A,
-      current: A,
-      reported: { available: ["off", "low", "high"], current: "high" },
-      catalogue,
-    });
-    expect(levels).toEqual({
-      efforts: { [A]: ["off", "low", "high"], [B]: ["off", "on"] },
-      effortLevels: ["off", "low", "high"],
-    });
-  });
-
-  it("for the model the session runs, are only those its session lists, on Arc's account too", () => {
+  it("for the model the session runs, are only those its session lists", () => {
     const levels = harnessEffortLevels({
       definition: harnessDefinition("claude"),
-      account: "arc",
       refs: [A],
       running: A,
       current: A,
@@ -92,9 +72,7 @@ describe("the effort levels a harness chat offers", () => {
   });
 
   it("are none at all for a harness that takes no effort", () => {
-    expect(
-      harnessEffortLevels({ definition: harnessDefinition("gemini"), account: "own", refs: [A], catalogue }),
-    ).toBeUndefined();
+    expect(harnessEffortLevels({ definition: harnessDefinition("gemini"), refs: [A], catalogue })).toBeUndefined();
   });
 });
 
@@ -106,7 +84,7 @@ describe("a harness chat's models, with their efforts", () => {
     ...overrides,
   });
   const deps = (overrides: Partial<HarnessChatModelsDeps> = {}): HarnessChatModelsDeps => ({
-    row: () => row({ account: "arc", models: [top.ref], effort: "high" }),
+    row: () => row({ models: [top.ref], effort: "high" }),
     endpointAccess: () => undefined,
     arcModels: vi.fn(async () => ({ provider: top.provider, served: [] })),
     poolProviders: async () => [top.provider],
@@ -155,7 +133,7 @@ describe("a harness chat's models, with their efforts", () => {
   });
 
   it("answers no efforts for a harness that takes none", async () => {
-    const using = deps({ row: () => ({ ...defaultAgentHarnessRow("robin", "gemini"), account: "own" }) });
+    const using = deps({ row: () => defaultAgentHarnessRow("robin", "gemini") });
     const models = await harnessChatModels({ cfg: {} as PlayerOneConfig, sessionKey: KEY }, using);
     expect(models?.harness).toBe("gemini");
     expect(models?.efforts).toBeUndefined();

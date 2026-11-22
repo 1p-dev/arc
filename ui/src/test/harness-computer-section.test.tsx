@@ -39,7 +39,6 @@ const HARNESS: AgentHarness = {
   seeded: false,
   machine: null,
   home: "/data/workspaces/robin",
-  account: "arc",
   mayChange: "folder",
   reach: "folder",
   readOnly: false,
@@ -54,7 +53,7 @@ const CHOICES = {
   mcpServers: [],
   machines: ["runner-host"],
   mayChange: ["nothing", "folder", "anything"],
-  models: { arc: [], own: [] },
+  models: { models: [] },
 };
 
 function renderSection(options: { harness?: Partial<AgentHarness>; choices?: Record<string, unknown>; get?: unknown; set?: unknown } = {}) {

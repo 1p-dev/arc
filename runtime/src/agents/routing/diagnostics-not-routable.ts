@@ -5,8 +5,9 @@
  * A fallback is an automatic choice, and so is every row of the default chain
  * and of an Auto pick's list, so none of them takes a model from the Not
  * routable list: it would never be picked there, and a chain that says it
- * would is a chain that lies. The first model of a rule's chain is a choice on
- * purpose and stays allowed. The gate is the existing non-regressive one
+ * would is a chain that lies. The first model of a rule's chain, and of a
+ * routing profile's (a named list, which a harness agent runs on), is a choice
+ * on purpose and stays allowed. The gate is the existing non-regressive one
  * (`newRoutingDiagnosticErrors`): it refuses what a write introduces, never a
  * table that already holds one, so an operator who moves a model down is never
  * locked out of repairing the chains that still name it.
@@ -62,6 +63,15 @@ export function notRoutableChainDiagnostics(
     for (const key of new Set(automaticEntries(table, rule.use, true))) {
       if (notRoutableModels.has(key)) {
         found.push(refusal(`Rule "${rule.id}"`, key, where, { id: rule.id, index }));
+      }
+    }
+  }
+  // A named list is a routing profile too (`profiles.ts`): a harness agent runs on it whether or not any rule names it,
+  // and its later models are fallbacks it moves to by itself (review of lane W, finding 1).
+  for (const [id, list] of Object.entries(table.lists ?? {})) {
+    for (const key of new Set(automaticEntries(table, { list: id }, true))) {
+      if (notRoutableModels.has(key)) {
+        found.push(refusal(`Routing profile "${list.label?.trim() || id}"`, key, "as a fallback"));
       }
     }
   }

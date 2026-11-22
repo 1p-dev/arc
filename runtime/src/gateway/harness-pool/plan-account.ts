@@ -4,15 +4,16 @@
  * list (`list.ts`) for the provider its model comes from:
  *
  * - A plan account (one that cannot bill: a sign-in to a subscription, or a key on a plan), resting or not, always
- *   routes it. A harness's family's plan accounts are in its list by themselves, and they are the accounts Arc used to
- *   log the harness in with, so routing them changes how the harness reaches them and never who pays.
+ *   routes it. A harness's family's plan accounts are in its list by themselves.
  * - A key that bills, which is in the list only with the operator's yes, routes it only for a model outside the
- *   harness's own family (OpenCode on any provider, Kimi Code on a Moonshot model, Codex on a Claude model):
- *   the operator chose that model for the harness and said yes to that key for it, and the harness's own login could
- *   not serve that model anyway. For its own family's model a harness is never moved from its own free login onto a
- *   bill by such a key: it serves a session that is already there, in the list's order.
+ *   harness's own family (OpenCode on any provider, Kimi Code on a Moonshot model, Codex on a Claude model), or for
+ *   any model of a harness with no sign-in of its family (login kind `none`): the operator chose that model for the
+ *   harness and said yes to that key for it. For its own family's model a harness with such a sign-in is never put on
+ *   a bill by such a key, since a sign-in of its family serves it on the plan: the key serves a session that is
+ *   already there, in the list's order.
  *
- * With none, the harness keeps its own login, exactly as before. The providers are those the session's candidate models
+ * With none, the session is refused at its start (`harness-endpoint.ts`): every harness runs only through Arc's
+ * endpoint (Frank, 22 Nov 2026). The providers are those the session's candidate models
  * come from (`session-profile.ts`): the model pinned on the session (a harness agent's own) when it names one, else its
  * routing profile's, else the harness's rule's or its family's; any one of them routes it. A harness with none (OpenCode
  * with no model, no profile and no rule) has no provider to route to.
@@ -57,8 +58,13 @@ export function harnessListServes(params: {
   const keepsOwnLogin = harnessDefinitionOf(harness)?.login.kind !== "none";
   const ownFamily =
     keepsOwnLogin && (harnessProviderOf(harness) === provider || params.familyHarnessesOf(provider).includes(harness));
-  const accounts = readPoolStanding({ store: params.store, provider, cfg: params.cfg, now: params.now, listed })
-    .accounts.filter((account) => !account.canBill || !ownFamily);
+  const accounts = readPoolStanding({
+    store: params.store,
+    provider,
+    cfg: params.cfg,
+    now: params.now,
+    listed,
+  }).accounts.filter((account) => !account.canBill || !ownFamily);
   if (accounts.length === 0) {
     return "none";
   }
@@ -109,7 +115,12 @@ export function harnessPoolRoutingAccount(params: {
     ...(params.pinned ? { pinned: params.pinned } : {}),
     ...(params.profile ? { profile: params.profile } : {}),
   });
-  const providers = candidates.models.length > 0 ? candidates.providers : candidates.providers.slice(0, 1);
+  // A pinned model routes on its own provider alone: it is the model the session runs.
+  const providers = candidates.pinned
+    ? [candidates.pinned.provider]
+    : candidates.models.length > 0
+      ? candidates.providers
+      : candidates.providers.slice(0, 1);
   if (providers.length === 0) {
     return "no-model";
   }

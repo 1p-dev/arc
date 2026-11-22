@@ -59,7 +59,6 @@ function managerOn(start: HarnessSessionStart, initial?: SessionAcpMeta) {
       },
     ) as never,
     requireRuntimeBackend: vi.fn(() => ({ id: "arc", runtime })),
-    failOverHarnessLogin: vi.fn(async () => null),
     isInArc: vi.fn(async () => false),
     harnessEndpoint: {
       routingAccount: vi.fn(async () => "no-account" as const),
@@ -100,7 +99,6 @@ beforeEach(() => {
   };
   runtime = new ArcHarnessRuntime({
     definitionOf: (agent) => (agent === "claude" ? definition : agent === "kimi" ? firstPrompt : undefined),
-    prepareOwnLogin: async () => {},
     sharedProcessCwd: () => dir,
   });
 });

@@ -10,7 +10,8 @@
  * yes, never serves a harness here either. And a session on a routing profile falls along it here: when no account in
  * its list can serve the asked model's provider now (every one resting at a limit, or none listed), the request is
  * served on the profile's next model whose provider one can (`chain`, `served-models.ts`), logged
- * `evt=harness-profile-fallover`. A translated request is converted anyway, so another model's provider can take it;
+ * `evt=harness-profile-fallover`; never with `wait`, which keeps the session on its account until its reset. The next
+ * model's account is walked with that model, so a sign-in goes only where it may (`sign-in-destination.ts`). A translated request is converted anyway, so another model's provider can take it;
  * the forwarding routes send the harness's own body and do not move models. A call that meets the limit itself still
  * fails that one request, since nothing is resent once it has been tried.
  */
@@ -60,7 +61,9 @@ export async function servedFromHarnessList(params: {
   });
   const account = await walk.next();
   if (!account?.profileId) {
-    const next = params.resolveModel ? await nextInProfile(params, params.resolveModel) : undefined;
+    // With `wait` the session stays on its own account and waits for its reset: it never moves along the profile.
+    const moves = params.resolveModel !== undefined && pool.onLimit !== "wait" && !pool.walkOptions.restrictTo;
+    const next = moves && params.resolveModel ? await nextInProfile(params, params.resolveModel) : undefined;
     if (next) {
       return next;
     }
@@ -101,7 +104,7 @@ async function nextInProfile(
   const asked = `${params.resolved.model.provider}/${params.resolved.model.id}`;
   const from = chain.indexOf(asked);
   for (const ref of chain.slice(from + 1)) {
-    if (ref.startsWith(`${params.resolved.model.provider}/`)) {
+    if (ref.slice(0, ref.indexOf("/")) === params.resolved.model.provider) {
       continue;
     }
     try {

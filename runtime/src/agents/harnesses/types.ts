@@ -38,6 +38,4 @@ export type HarnessBehaviour = {
      */
     sessionSettings?: (params: EndpointSettingsInput) => Record<string, unknown> | undefined;
   };
-  /** Readies its own login, for a session that does not go through the endpoint. Must not throw. */
-  ownLogin?: () => Promise<void>;
 };

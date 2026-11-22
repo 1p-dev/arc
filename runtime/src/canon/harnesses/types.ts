@@ -2,8 +2,8 @@
  * Canon fact: what a coding harness is, as data. One definition per harness (`claude.ts`, `codex.ts`, ...), read
  * through `index.ts`; every other place that needs a fact about a harness reads it from there (the harness agents
  * plan, part 1, and decision 3: one interface in core and one definition per harness, clean enough that a harness can
- * later come from an extension). What a harness does with these facts (its endpoint environment and settings files,
- * readying its own login) is behaviour, in `agents/harnesses/<id>.ts`, reached through `harnessBehaviour(id)`.
+ * later come from an extension). What a harness does with these facts (its endpoint environment and settings files)
+ * is behaviour, in `agents/harnesses/<id>.ts`, reached through `harnessBehaviour(id)`.
  *
  * Data only: no I/O, no imports beyond this directory. A fact marked unverified in a definition's `unverified` list is
  * what Arc believes and has not yet seen the harness do through its ACP adapter; the verification lane confirms it
@@ -15,10 +15,12 @@ export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini", "co
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
- * How a harness signs in when its session does not go through Arc's endpoint: a canonical OAuth account of Arc's
- * projected into its on-disk login (`agents/claude-cli-provision.ts`), its own login in its own home, or `none`: it has
- * no sign-in of its own in Arc and runs only through Arc's endpoint, on an account of its own list (Admin, Harnesses),
- * so no key ever enters its process (Frank, 22 Nov 2026: GitHub Copilot CLI and Gemini CLI first).
+ * How a harness's CLI signs in on its own: a canonical OAuth account of Arc's projected into its on-disk login
+ * (`agents/claude-cli-provision.ts`), its own login in its own home, or `none`: it has no sign-in of its family. No
+ * harness session uses it: every harness runs only through Arc's endpoint, on an account of its own list (Frank, 22 Nov
+ * 2026: "we can get rid of harnesses using their own keys method"). It stays a fact for the CLI's own use (the
+ * toolbox, the plugin SDK) and the billing rule: a key that bills does not start a harness on its own family's model
+ * where a sign-in of that family exists (`gateway/harness-pool/plan-account.ts`).
  */
 export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "none"] as const;
 export type HarnessLoginKind = (typeof HARNESS_LOGIN_KINDS)[number];
@@ -128,10 +130,9 @@ export type HarnessArcMcpRoute = "over-acp" | "stdio-bridge";
  * ACP client, which sends it (`acp/harness-client/runtime.ts`).
  * - `acp-option`: a session config option in ACP's `thought_level` category (`session/set_config_option`), found by
  *   that category once the session lists its options, and by `id` before then. `levels` is every value it takes,
- *   lowest first, in the harness's own words. A chat offers the levels its model takes: on Arc's account the catalogue's
- *   levels for the model that are among these, and only where `throughEndpoint` (a session through Arc's endpoint lists
- *   no such option where Arc's settings for the harness name no model as reasoning); on its own login those the open
- *   session lists, else these. `default` is the level Arc sets when nothing else names one.
+ *   lowest first, in the harness's own words. A chat offers the levels its model takes: the catalogue's levels for the
+ *   model that are among these, and only where `throughEndpoint` (a session through Arc's endpoint lists no such option
+ *   where Arc's settings for the harness name no model as reasoning). `default` is the level Arc sets when nothing else names one.
  * - `none`: it takes none, or none is known, and its chats offer no effort.
  */
 /** ACP's config option category for reasoning effort, the key Arc names a session's effort by (`backendExtras`). */
@@ -273,8 +274,8 @@ export type HarnessDefinition = {
     credentialFile?: string;
   };
   /**
-   * The provider whose accounts its own login draws on (`anthropic`, `openai-codex`). None for a harness with no
-   * provider of its own (OpenCode), which runs on whatever accounts it is given.
+   * The provider of its family (`anthropic`, `openai-codex`), whose plan accounts join its list by themselves. None for
+   * a harness with no provider of its own (OpenCode), which runs on whatever accounts it is given.
    */
   provider?: string;
   /**

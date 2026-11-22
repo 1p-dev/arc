@@ -13,7 +13,6 @@ const HARNESS: AgentHarness = {
   displayName: "Claude Code",
   seeded: false,
   machine: null,
-  account: "arc",
   mayChange: "folder",
   reach: "folder",
   readOnly: false,

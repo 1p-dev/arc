@@ -7,16 +7,14 @@ import type { ModelEffortSpec } from "@/monitors/hooks";
 /**
  * The models a chat with a coding harness may use, as `agent.harness.models`
  * answers for it (runtime `agents/harness-chat-model/chat-models.ts`): the
- * agent's own list, else on Arc's own provider what Arc's endpoint serves its
- * harness, else on its own login what the harness reports for the open
- * session or the catalogue's rows of its provider. Every model is a
- * `provider/model` ref, as the picker and `sessions.patch` spell them.
+ * agent's own list, else what Arc's endpoint serves its harness through its
+ * routing profile. Every model is a `provider/model` ref, as the picker and
+ * `sessions.patch` spell them.
  *
  * The composer's model picker offers these in a harness chat, new or open,
  * marks the one its session runs, and offers the effort levels the chosen
- * model takes there (`efforts`, in the harness's own words: on Arc's account
- * the catalogue's levels the harness takes, on its own login what its session
- * lists or its definition's); a harness that takes no effort shows no effort
+ * model takes there (`efforts`, in the harness's own words: the catalogue's
+ * levels the harness takes); a harness that takes no effort shows no effort
  * control. A pick goes through the chat's model context as any chat's does: a
  * live chat's `sessions.patch` reaches the running session at its next turn,
  * and a new chat's first message carries it, so its first session starts on it.
@@ -25,7 +23,7 @@ export interface HarnessChatModels {
   agentId: string;
   harness: string;
   models: string[];
-  source: "agent" | "arc" | "harness" | "catalogue" | "none" | "unreadable";
+  source: "agent" | "arc" | "none" | "unreadable";
   /** What the session runs now. */
   running?: string;
   /** What the chat runs with no model of its own. */
@@ -58,7 +56,7 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
   if (typeof raw.agentId !== "string" || typeof raw.harness !== "string" || !Array.isArray(raw.models)) return null;
   const refs = raw.models.filter((ref): ref is string => typeof ref === "string" && ref.includes("/"));
   const efforts = readEfforts(raw.efforts);
-  const source = ["agent", "arc", "harness", "catalogue", "none", "unreadable"].includes(String(raw.source))
+  const source = ["agent", "arc", "none", "unreadable"].includes(String(raw.source))
     ? (raw.source as HarnessChatModels["source"])
     : "none";
   return {

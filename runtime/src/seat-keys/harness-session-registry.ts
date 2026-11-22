@@ -92,7 +92,7 @@ const registry = resolveGlobalSingleton<Map<string, HeldHarnessSessionKey>>(
  * The sessions whose route the manager last decided goes through the endpoint (`routeHarnessSession`), kept apart from
  * their keys. A key can end before the last process spawned for its session: a Trashed chat's cut turn sends acpx's
  * cancel and asks its status after its key went, and the next turn probes a kept handle before it makes a new key.
- * Such a process is still a routed session's, so its harness's own login is not projected for it (roll 126 on mai).
+ * Such a process is still a routed session's, and is spawned as one (roll 126 on mai).
  * Memory only: a restart forgets it with the keys, and a session's next start decides its route again before it spawns.
  */
 const routedSessions = resolveGlobalSingleton<Set<string>>(
@@ -179,14 +179,14 @@ export function harnessSessionModelsOfKey(keyId: string): HarnessEndpointModels 
 }
 
 /**
- * Where and with what the session's harness reaches the model endpoint, or undefined when the session goes through
- * no endpoint key (its harness keeps its own login).
+ * Where and with what the session's harness reaches the model endpoint, or undefined when the session holds no endpoint
+ * key now (its key is made at its first turn, or was let go).
  */
 export function readHarnessSessionEndpointAccess(sessionKey: string): HarnessSessionEndpointAccess | undefined {
   return registry.get(slot(sessionKey))?.access;
 }
 
-/** The manager's route for the session, as it last decided it: through the endpoint, or on the harness's own login. */
+/** The manager's route for the session, as it last decided it: through the endpoint, or none (its start was refused). */
 export function recordHarnessSessionRoute(sessionKey: string, routed: boolean): void {
   if (routed) {
     routedSessions.add(slot(sessionKey));
@@ -197,7 +197,7 @@ export function recordHarnessSessionRoute(sessionKey: string, routed: boolean): 
 
 /**
  * Whether the session goes through the endpoint, whether or not it holds a key at this moment: a process spawned for it
- * is never given its harness's own login.
+ * is spawned as a routed session's.
  */
 export function harnessSessionGoesThroughEndpoint(sessionKey: string): boolean {
   return routedSessions.has(slot(sessionKey));

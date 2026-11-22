@@ -306,9 +306,9 @@ describe("a harness agent's row", () => {
   });
 
   it("stays with a built-in agent the boot registers again", async () => {
-    await setAgentHarness({ ...defaultAgentHarnessRow("scout", "claude"), account: "own" });
+    await setAgentHarness({ ...defaultAgentHarnessRow("scout", "claude"), routingProfile: "gpt-coding" });
     await settleNewAgentRecord("scout", { keepsStoredRecord: true });
-    expect(getAgentHarness("scout")).toMatchObject({ harness: "claude", account: "own" });
+    expect(getAgentHarness("scout")).toMatchObject({ harness: "claude", routingProfile: "gpt-coding" });
   });
 
   it("that could not be written is said to the creator, with what to do", async () => {

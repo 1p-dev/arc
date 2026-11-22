@@ -157,14 +157,18 @@ describe("the seeded harness agents", () => {
 
   it("coming back keep the operator's harness row, tool override and instructions", async () => {
     await recordChosenAgentProfile({ agentId: "codex", profile: "harness" });
-    await setAgentHarness({ ...defaultAgentHarnessRow("codex", "codex"), account: "own", model: "gpt-5.5" });
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("codex", "codex"),
+      routingProfile: "gpt-coding",
+      model: "gpt-5.5",
+    });
     await setAgentToolConfig("codex", { group: "worker", deny: ["exec", "decide"] });
     fs.mkdirSync(playerOneWorkspaceDir("codex"), { recursive: true });
     fs.writeFileSync(path.join(playerOneWorkspaceDir("codex"), "AGENTS.md"), "# Quill\n");
 
     await settleSeededHarnessAgent(CODEX, playerOneWorkspaceDir("codex"), log);
 
-    expect(getAgentHarness("codex")).toMatchObject({ account: "own", model: "gpt-5.5" });
+    expect(getAgentHarness("codex")).toMatchObject({ routingProfile: "gpt-coding", model: "gpt-5.5" });
     expect(getAgentToolConfig("codex")?.deny?.toSorted()).toEqual(["decide", "exec"]);
     expect(fs.readFileSync(path.join(playerOneWorkspaceDir("codex"), "AGENTS.md"), "utf8")).toBe("# Quill\n");
   });

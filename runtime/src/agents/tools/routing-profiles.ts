@@ -15,11 +15,11 @@
  * agent there, or to change while such an agent uses it.
  */
 
+import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { rosterHarnessOf } from "../agent-harness/execution-kind.js";
 import { getAgentHarness } from "../agent-harness/store.js";
 import { defaultHarnessUpdateDeps } from "../agent-harness/update-deps.js";
 import { updateHarnessAgent } from "../agent-harness/update.js";
-import { rosterHarnessOf } from "../agent-harness/execution-kind.js";
-import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
 import { normalizeChainEntries } from "./routing-chain-entries.js";
 
@@ -41,8 +41,17 @@ type ProfileView = {
 };
 
 export type RoutingProfileToolDeps = {
-  /** The rows that bill per use a chain would put ahead of the plan's models on that route (`routing.ts`). */
-  billingAhead: (target: string, models: string[]) => Promise<string[]>;
+  /**
+   * The rows that bill per use a chain would put ahead of the plan's models (`routing-billing-ahead.ts`): against a
+   * route of the table (`agent:<id>`), or against the chain it replaces (a profile's models), as `provider/model`.
+   */
+  billingAhead: (models: string[], against: { target: string } | { replaces: readonly string[] }) => Promise<string[]>;
+  /** The positions of the entries the operator keeps out of automatic use for chat, with their keys. */
+  outsideRouting: (models: readonly string[]) => Array<{ index: number; key: string }>;
+  /** The operator's yes for a row an agent names on purpose, given on the models tool's ask_pin card; spent once. */
+  pinGrant: { has: (key: string) => boolean; redeem: (key: string) => void };
+  /** One table write at a time, with the routing tool's own writes, so a check and its write are never raced. */
+  withLock: <T>(fn: () => Promise<T>) => Promise<T>;
   sessionKey?: string;
   runId?: string;
   operatorDeviceTurn?: OperatorDeviceTurn;
@@ -59,7 +68,8 @@ function err(code: string, message: string) {
 /** The gateway's refusal as the tool answers it: its code and its sentence. */
 function refusal(error: unknown) {
   const record = error && typeof error === "object" ? (error as Record<string, unknown>) : {};
-  const details = record.details && typeof record.details === "object" ? (record.details as Record<string, unknown>) : {};
+  const details =
+    record.details && typeof record.details === "object" ? (record.details as Record<string, unknown>) : {};
   const code = typeof details.error === "string" ? details.error : "routing_profile_refused";
   return err(code, error instanceof Error ? error.message : String(error));
 }
@@ -102,6 +112,50 @@ export async function runRoutingProfileAction(
   }
 }
 
+/**
+ * The operator's rules on a profile's models, for an agent writing or giving one (review of lane W, finding 1): its
+ * later models run by themselves, so none may be one the operator keeps out of automatic use; its first is chosen on
+ * purpose, so such a model needs their yes (the models tool's ask_pin card), spent once the write is done; and it may
+ * not put a model that bills per use ahead of the plan's models where it replaces a chain. Answers the refusal, or the
+ * grant to spend.
+ */
+async function modelGates(
+  models: string[],
+  against: { target: string } | { replaces: readonly string[] },
+  deps: RoutingProfileToolDeps,
+  what: string,
+): Promise<{ refused: ReturnType<typeof err> } | { grant?: string }> {
+  const outside = deps.outsideRouting(models);
+  const later = outside.filter((entry) => entry.index > 0).map((entry) => entry.key);
+  if (later.length > 0) {
+    return {
+      refused: err(
+        "model_not_routable",
+        `${later.join(", ")} ${later.length === 1 ? "is" : "are"} kept out of automatic use, and a routing profile's later models run by themselves. Leave ${later.length === 1 ? "it" : "them"} out, or the operator switches ${later.length === 1 ? "it" : "them"} on for chat. Nothing was written.`,
+      ),
+    };
+  }
+  const first = outside.find((entry) => entry.index === 0)?.key;
+  if (first && !deps.pinGrant.has(first)) {
+    return {
+      refused: err(
+        "operator_only",
+        `${first} is kept out of automatic use, so leading ${what} with it is the operator's choice: ask for it with the models tool (action=ask_pin), then try again. Nothing was written.`,
+      ),
+    };
+  }
+  const ahead = await deps.billingAhead(models, against);
+  if (ahead.length > 0) {
+    return {
+      refused: err(
+        "operator_only",
+        `This puts ${ahead.join(", ")}, which bills per use, ahead of the models in the operator's plan for ${what}. The operator does that on Admin, Harnesses, Profiles, or on the agent's page. Nothing was written.`,
+      ),
+    };
+  }
+  return first ? { grant: first } : {};
+}
+
 async function setProfile(params: Record<string, unknown>, deps: RoutingProfileToolDeps) {
   const id = asString(params.profile);
   const models = Array.isArray(params.models) ? normalizeChainEntries(params.models) : undefined;
@@ -111,35 +165,33 @@ async function setProfile(params: Record<string, unknown>, deps: RoutingProfileT
       "set_profile needs profile (its id: lower case letters, digits and dashes) and, for a new one, models (provider/model, first first); leave models out to change only its label or onLimit.",
     );
   }
-  // A profile an agent's own route or another rule uses is spent like a route: putting a model that bills per use ahead
-  // of the plan's models there is the operator's (a harness agent's use is held by its own list's yes instead).
-  const current = (await listProfiles()).find((profile) => profile.id === id);
-  const routes = [
-    ...(current?.usedBy?.agents ?? []).map((agent) => `agent:${agent}`),
-    ...(current?.usedBy?.rules ?? []).map((rule) => `rule:${rule}`),
-    ...(current?.usedBy?.default ? ["default"] : []),
-  ];
-  for (const target of models ? routes : []) {
-    const ahead = await deps.billingAhead(target, models ?? []);
-    if (ahead.length > 0) {
-      return err(
-        "operator_only",
-        `This puts ${ahead.join(", ")}, which bills per use, ahead of the models in the operator's plan for ${target}, which uses the profile ${id}. The operator changes it on Admin, Harnesses, Profiles. Nothing was written.`,
-      );
+  // The check and the write under one lock, so no other write of the table lands between them.
+  return await deps.withLock(async () => {
+    let grant: string | undefined;
+    if (models) {
+      const current = (await listProfiles()).find((profile) => profile.id === id);
+      const gated = await modelGates(models, { replaces: current?.models ?? [] }, deps, `the profile ${id}`);
+      if ("refused" in gated) {
+        return gated.refused;
+      }
+      grant = gated.grant;
     }
-  }
-  const answer = await withLoopbackGateway(
-    async (client) =>
-      await client.request<Record<string, unknown>>("routing.profiles.set", {
-        id,
-        ...(models ? { models } : {}),
-        ...(typeof params.label === "string" ? { label: params.label } : {}),
-        ...(typeof params.onLimit === "string" ? { onLimit: params.onLimit } : {}),
-      }),
-  );
-  return ok({
-    ...answer,
-    note: "A harness session takes a profile's models when it next starts; its option at a limit applies from its next request.",
+    const answer = await withLoopbackGateway(
+      async (client) =>
+        await client.request<Record<string, unknown>>("routing.profiles.set", {
+          id,
+          ...(models ? { models } : {}),
+          ...(typeof params.label === "string" ? { label: params.label } : {}),
+          ...(typeof params.onLimit === "string" ? { onLimit: params.onLimit } : {}),
+        }),
+    );
+    if (grant) {
+      deps.pinGrant.redeem(grant);
+    }
+    return ok({
+      ...answer,
+      note: "A harness session takes a profile's models when it next starts; its option at a limit applies from its next request.",
+    });
   });
 }
 
@@ -150,7 +202,8 @@ async function assignProfile(params: Record<string, unknown>, deps: RoutingProfi
     return err("invalid_params", "assign_profile needs agentId, and profile: a profile's id, or null for none.");
   }
   if (getAgentHarness(agentId)) {
-    // The check a harness agent's settings pass, as the agent asking: the same one harness_agent_update makes.
+    // The check a harness agent's settings pass, as the agent asking: the same one harness_agent_update makes, which
+    // holds the profile's models to the operator's rules (`agent-harness/profile-gate.ts`).
     const result = await updateHarnessAgent(
       {
         agentId,
@@ -170,18 +223,24 @@ async function assignProfile(params: Record<string, unknown>, deps: RoutingProfi
       note: "Its sessions take the profile when they next start.",
     });
   }
-  if (profile) {
-    const chosen = (await listProfiles()).find((candidate) => candidate.id === profile);
-    const ahead = chosen ? await deps.billingAhead(`agent:${agentId}`, chosen.models) : [];
-    if (ahead.length > 0) {
-      return err(
-        "operator_only",
-        `The profile ${profile} puts ${ahead.join(", ")}, which bills per use, ahead of the models in the operator's plan for ${agentId}. The operator gives it to that agent on its page. Nothing was written.`,
-      );
+  return await deps.withLock(async () => {
+    let grant: string | undefined;
+    if (profile) {
+      const chosen = (await listProfiles()).find((candidate) => candidate.id === profile);
+      if (chosen) {
+        const gated = await modelGates(chosen.models, { target: `agent:${agentId}` }, deps, agentId);
+        if ("refused" in gated) {
+          return gated.refused;
+        }
+        grant = gated.grant;
+      }
     }
-  }
-  const answer = await withLoopbackGateway(
-    async (client) => await client.request<Record<string, unknown>>("routing.profiles.assign", { agentId, profile }),
-  );
-  return ok({ ...answer });
+    const answer = await withLoopbackGateway(
+      async (client) => await client.request<Record<string, unknown>>("routing.profiles.assign", { agentId, profile }),
+    );
+    if (grant) {
+      deps.pinGrant.redeem(grant);
+    }
+    return ok({ ...answer });
+  });
 }

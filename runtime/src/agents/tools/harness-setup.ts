@@ -2,26 +2,17 @@
  * harness_setup -- generic, harness-agnostic "make this coding harness ready" tool, for any harness Arc defines
  * (`canon/harnesses/`). Arc's own ACP client runs every harness and is part of the gateway, so nothing is restarted:
  * the tool turns on the `acp` block through the sanctioned config writer (schema-validate, lock, dated backup, atomic
- * write; a hand-rolled write crash-loops the tenant), readies the harness's sign-in where Arc can, installs the
- * harness's CLI where its sessions run it (`harnesses/cli-install.ts`), and answers whether a harness agent on it
- * works now: each check, who sets what is missing, the ways the harness can run, and the one next step
- * (`harnesses/setup-report.ts`). Idempotent.
+ * write; a hand-rolled write crash-loops the tenant), installs the harness's CLI where its sessions run it
+ * (`harnesses/cli-install.ts`), and answers whether a harness agent on it works now: each check, who sets what is
+ * missing, the ways the harness can run, and the one next step (`harnesses/setup-report.ts`). Idempotent.
  *
- * It replaces oc_acpx_setup, which enabled and configured the acpx plugin. A canonical OAuth harness gets its exact
- * CLI credential file projected; a native-login harness keeps its own login in its own home, which this tool cannot
- * see, so oc_acp_test is the authoritative check for it. A harness with no sign-in of its own in Arc (GitHub Copilot
- * CLI, Gemini CLI) runs only through Arc's endpoint, on an account of its list: its readiness is that list's (lane O,
- * 22 Nov 2026, replacing the Vault-token sign-in and its `loginToken`).
+ * It replaces oc_acpx_setup, which enabled and configured the acpx plugin. Every harness runs only through Arc's
+ * endpoint, on an account of its own list (Frank, 22 Nov 2026: no harness keeps its own keys), so its readiness is that
+ * list's and its routing profile's; nothing is projected into a harness's own login any more.
  */
 
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import { HARNESS_IDS, harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import {
-  hasCanonicalCliCredentialFile,
-  provisionCliFromCanonical,
-  resolveCanonicalCliHarness,
-} from "../claude-cli-provision.js";
-import type { CliProvisionResult } from "../cli-credentials.js";
 import { DEFAULT_HARNESS_CLI_INSTALLER, DEFAULT_HARNESS_READINESS_DEPS } from "../harnesses/setup-readiness-deps.js";
 import { type HarnessSetupReportDeps, reportHarnessSetup } from "../harnesses/setup-report.js";
 import { mutateConfigSafely } from "./site-admin.js";
@@ -47,7 +38,7 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
     // The operator's own setup (security review of lane R, M3): it installs a CLI for good, writes the acp config and
     // reads every connected account's name and billing for a harness's list, which owner-only harness_pools guards.
     ownerOnly: true,
-    description: `Ready a coding harness (${HARNESS_IDS.join(" | ")}) to run on Arc's own ACP client the safe way: idempotently turn on the acp config block through the sanctioned config writer, prepare the harness's sign-in where Arc can, install its CLI where its sessions run it, then answer whether a harness agent on it works now: \`ready\`, \`checks\` (each with who fixes it and how), \`options\` (the ways it can run, to tell the person) and \`nextStep\`. Needs no restart. Run again after each fix until ready. Main and owner only.`,
+    description: `Ready a coding harness (${HARNESS_IDS.join(" | ")}) to run on Arc's own ACP client the safe way: idempotently turn on the acp config block through the sanctioned config writer, install its CLI where its sessions run it, then answer whether a harness agent on it works now: \`ready\`, \`checks\` (each with who fixes it and how), \`options\` (the ways it can run, to tell the person) and \`nextStep\`. Needs no restart. Run again after each fix until ready. Main and owner only.`,
     parameters: {
       type: "object",
       properties: {
@@ -77,13 +68,6 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         return err("unknown_harness", `No harness named '${named}'. Known: ${HARNESS_IDS.join(", ")}.`);
       }
       const agent = harness.id;
-      const canonical = resolveCanonicalCliHarness(agent);
-      let projection: CliProvisionResult | null = null;
-      let canonicalCredentialPresent = false;
-      if (canonical) {
-        projection = await provisionCliFromCanonical(canonical);
-        canonicalCredentialPresent = hasCanonicalCliCredentialFile(canonical);
-      }
       const writeResult = await mutateConfigSafely(
         (config) => {
           // What the retired acpx plugin left under `plugins` is the boot's legacy migration's to remove
@@ -102,14 +86,10 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         return err(writeResult.error, writeResult.message);
       }
       const backendRegistered = Boolean(getAcpRuntimeBackend("arc"));
-      // null = unknown: a native login lives inside the harness's own home, invisible from here; and a harness with no
-      // sign-in of its own has none to connect.
-      const authConnected = canonical ? projection?.provisioned === true || canonicalCredentialPresent : null;
       const askedAgent = typeof params.agentId === "string" ? params.agentId.trim() : "";
       const report = await reportHarnessSetup({
         harness,
         ...(askedAgent ? { agentId: askedAgent } : {}),
-        own: { connected: authConnected },
         deps: context.reportDeps ?? { cli: DEFAULT_HARNESS_CLI_INSTALLER, readiness: DEFAULT_HARNESS_READINESS_DEPS },
       });
       const { nextStep, nextStepBy } = report;
@@ -121,10 +101,6 @@ export function createHarnessSetupTool(context: HarnessSetupToolContext = {}) {
         adapter: harness.acp.command,
         cli: report.cli,
         cliInstalled: report.cli.path !== null,
-        authKind: harness.login.kind,
-        authConnected,
-        canonicalCredentialPresent,
-        provisioned: projection,
         backendRegistered,
         ...(report.agentId ? { agentId: report.agentId } : {}),
         ready: report.ready,

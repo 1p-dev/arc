@@ -84,7 +84,6 @@ export type LiveSessionDeps = {
   }): Promise<ArcMcpForSession>;
   /** How Arc's MCP answers inside the connection (`arc-mcp-over-acp.ts`); the gateway's own route when absent. */
   relayMcp?: typeof relayArcMcpMessage;
-  prepareOwnLogin(definition: HarnessDefinition): Promise<void>;
   /** Where a shared adapter process runs; a session's own runs in the session's folder. */
   sharedProcessCwd(): string;
   /** How a paired computer is reached; none where the gateway reaches none (a test, a minimal gateway). */
@@ -512,9 +511,8 @@ export class HarnessLiveSession {
   private async openOnConnectionNow(params: { resume: boolean; freshOnFailure: boolean }): Promise<void> {
     const prepared = await this.prepare();
     const { definition } = this.plan;
-    if (!prepared.routed) {
-      await this.deps.prepareOwnLogin(definition);
-    }
+    // A session that is not routed is given no login: no harness has one of its own (Frank, 22 Nov 2026). The
+    // manager refuses such a start; one whose key ended after its start opens with none, and its turn is refused.
     await prepared.install?.();
     const connection = await this.connectFor(prepared);
     this.joinConnection(connection);

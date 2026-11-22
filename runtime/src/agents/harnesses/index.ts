@@ -8,7 +8,6 @@ export {
   harnessEndpointArcModelName,
   harnessEndpointModelValue,
   harnessEndpointSpawn,
-  harnessOwnLoginPreparation,
   harnessRoutesThroughEndpoint,
   type HarnessEndpointSpawn,
 } from "./endpoint.js";

@@ -40,6 +40,7 @@ describe("the agent_harness schema", () => {
         "updated_at",
         "effort",
         "model_set_by",
+        "routing_profile",
       ]);
     } finally {
       db.close();

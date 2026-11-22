@@ -139,14 +139,6 @@ export const ACP_STOPPED_TURN_GRACE_MS = 15_000;
 
 const ACP_POST_TURN_GRACE_MS = 10_000;
 
-/**
- * How many times one turn is resent after its harness login moved to another
- * account (`agents/harness-login/failover.ts`). Each move rests one more
- * account, so the operator's account count ends a chain first; this is the
- * backstop.
- */
-const ACP_LOGIN_SWITCH_RESENDS_MAX = 3;
-
 /** The value, or undefined when it has not arrived within the post-turn grace (the call keeps going). */
 async function withPostTurnGrace<T>(promise: Promise<T>): Promise<T | undefined> {
   let deadline: AbortSignal | undefined;
@@ -771,7 +763,7 @@ export class AcpSessionManager {
           agent,
           runtime,
           // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
-          starting: { resumesOwnSession: Boolean(input.resumeSessionId?.trim()) },
+          starting: true,
           ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
         });
       } catch (error) {
@@ -1220,373 +1212,324 @@ export class AcpSessionManager {
     }
     const turnStartedAt = Date.now();
     const actorKey = normalizeActorKey(sessionKey);
-    let loginSwitchResends = 0;
-    for (let attempt = 0; attempt < 1 + loginSwitchResends; attempt += 1) {
-      const attemptStartedAt = Date.now();
-      const resolution = this.resolveSession({
+    const resolution = this.resolveSession({
+      cfg: input.cfg,
+      sessionKey,
+    });
+    const resolvedMeta = requireReadySessionMeta(resolution);
+    const operatorPackages = getOperatorExtensions().packages;
+    let carriesOperatorPrompt = false;
+    let handOverPending = false;
+    let handOverDelivered: string | undefined;
+    let connectedToPlayerOneMcp = false;
+    let keyFileNotice: string | undefined;
+    let runtime: AcpRuntime | undefined;
+    let handle: AcpRuntimeHandle | undefined;
+    let meta: SessionAcpMeta | undefined;
+    let activeTurn: ActiveTurnState | undefined;
+    let internalAbortController: AbortController | undefined;
+    let onCallerAbort: (() => void) | undefined;
+    let activeTurnStarted = false;
+    let sawTurnOutput = false;
+    let sawRuntimeEvent = false;
+    let skipPostTurnCleanup = false;
+    try {
+      const ensured = await this.ensureRuntimeHandle({
         cfg: input.cfg,
         sessionKey,
+        meta: resolvedMeta,
+        backendWait: { signal: input.signal },
       });
-      const resolvedMeta = requireReadySessionMeta(resolution);
-      const operatorPackages = getOperatorExtensions().packages;
-      let carriesOperatorPrompt = false;
-      let handOverPending = false;
-      let handOverDelivered: string | undefined;
-      let connectedToPlayerOneMcp = false;
-      let routedThroughEndpoint = false;
-      let keyFileNotice: string | undefined;
-      let runtime: AcpRuntime | undefined;
-      let handle: AcpRuntimeHandle | undefined;
-      let meta: SessionAcpMeta | undefined;
-      let activeTurn: ActiveTurnState | undefined;
-      let internalAbortController: AbortController | undefined;
-      let onCallerAbort: (() => void) | undefined;
-      let activeTurnStarted = false;
-      let sawTurnOutput = false;
-      let sawRuntimeEvent = false;
-      let skipPostTurnCleanup = false;
-      try {
-        const ensured = await this.ensureRuntimeHandle({
-          cfg: input.cfg,
-          sessionKey,
-          meta: resolvedMeta,
-          backendWait: { signal: input.signal },
-        });
-        runtime = ensured.runtime;
-        handle = ensured.handle;
-        meta = ensured.meta;
-        // A fresh harness session's first turn leads with the install's
-        // host rules; its own history carries them from then on. Read
-        // after the ensure, which marks a resume that fell back to another
-        // harness session.
-        carriesOperatorPrompt = meta.operatorPromptPending === true;
-        handOverPending = meta.handOverPending === true;
-        // A connected session's first turn is also told how to report to
-        // whoever started it (`harness-mcp.ts`).
-        const credentials = await this.beginHarnessSessionCredentials({
-          cfg: input.cfg,
-          sessionKey,
-          harness: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
-          runtime,
-          cwd: resolveAcpSessionCwd(meta),
-          ...(resolveRuntimeOptionsFromMeta(meta).model
-            ? { pinnedModel: resolveRuntimeOptionsFromMeta(meta).model }
-            : {}),
-        });
-        // Holding a credential is not having the MCP: a session its backend could not bridge (a paired computer whose
-        // Sidekick cannot carry the bridge's relay) has none, and is told none.
-        connectedToPlayerOneMcp = credentials.connected && runtime.sessionHasPlayerOneMcp?.({ handle }) !== false;
-        routedThroughEndpoint = credentials.routed;
-        keyFileNotice = credentials.keyFileNotice;
-        const { modelNotice, currentModel } = await this.applyRuntimeControls({
-          cfg: input.cfg,
-          sessionKey,
-          runtime,
+      runtime = ensured.runtime;
+      handle = ensured.handle;
+      meta = ensured.meta;
+      // A fresh harness session's first turn leads with the install's
+      // host rules; its own history carries them from then on. Read
+      // after the ensure, which marks a resume that fell back to another
+      // harness session.
+      carriesOperatorPrompt = meta.operatorPromptPending === true;
+      handOverPending = meta.handOverPending === true;
+      // A connected session's first turn is also told how to report to
+      // whoever started it (`harness-mcp.ts`).
+      const credentials = await this.beginHarnessSessionCredentials({
+        cfg: input.cfg,
+        sessionKey,
+        harness: meta.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
+        runtime,
+        cwd: resolveAcpSessionCwd(meta),
+        ...(resolveRuntimeOptionsFromMeta(meta).model
+          ? { pinnedModel: resolveRuntimeOptionsFromMeta(meta).model }
+          : {}),
+      });
+      // Holding a credential is not having the MCP: a session its backend could not bridge (a paired computer whose
+      // Sidekick cannot carry the bridge's relay) has none, and is told none.
+      connectedToPlayerOneMcp = credentials.connected && runtime.sessionHasPlayerOneMcp?.({ handle }) !== false;
+      keyFileNotice = credentials.keyFileNotice;
+      const { modelNotice, currentModel } = await this.applyRuntimeControls({
+        cfg: input.cfg,
+        sessionKey,
+        runtime,
+        handle,
+        meta,
+      });
+      if (currentModel && currentModel !== meta.currentModel) {
+        meta = { ...meta, currentModel };
+        await this.recordCurrentModel({ cfg: input.cfg, sessionKey, currentModel });
+      }
+
+      await this.setSessionState({
+        cfg: input.cfg,
+        sessionKey,
+        state: "running",
+        clearLastError: true,
+      });
+
+      internalAbortController = new AbortController();
+      onCallerAbort = () => {
+        internalAbortController?.abort();
+      };
+      if (input.signal?.aborted) {
+        internalAbortController.abort();
+      } else if (input.signal) {
+        input.signal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+
+      activeTurn = {
+        runtime,
+        handle,
+        abortController: internalAbortController,
+        cancelState,
+      };
+      this.activeTurnBySession.set(actorKey, activeTurn);
+      activeTurnStarted = true;
+      if (!stillWanted()) {
+        // The session's work was ended while this turn started: it is cut as that end cuts a running one.
+        cancelState.cancelled = true;
+        internalAbortController.abort(makeAbortReason("manager_stop"));
+      }
+
+      let streamError: AcpRuntimeError | null = null;
+      const combinedSignal =
+        input.signal && typeof AbortSignal.any === "function"
+          ? AbortSignal.any([input.signal, internalAbortController.signal])
+          : internalAbortController.signal;
+      const eventGate = { open: true };
+      const turnPromise = (async () => {
+        // The turn's first status line names a model the harness does not
+        // offer, and the one it runs on instead (old tracker #852).
+        if (modelNotice && input.onEvent) {
+          await input.onEvent({ type: "status", text: modelNotice });
+        }
+        const arcSkill = carriesOperatorPrompt ? await this.harnessArcSkillOf(sessionKey, connectedToPlayerOneMcp) : {};
+        const task = withKeyFileNotice(input.text, keyFileNotice);
+        // A harness agent's hand-over that has not reached it, or changed since, leads the turn; it carries the
+        // host rules and the session's brief itself, so the older first-prompt brief is for other sessions only.
+        const handOver = handOverPending
+          ? (await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: resolveAcpSessionCwd(meta) })).handOver
+          : undefined;
+        handOverDelivered = handOver?.hash;
+        for await (const event of runtime.runTurn({
           handle,
-          meta,
-        });
-        if (currentModel && currentModel !== meta.currentModel) {
-          meta = { ...meta, currentModel };
-          await this.recordCurrentModel({ cfg: input.cfg, sessionKey, currentModel });
-        }
-
-        await this.setSessionState({
-          cfg: input.cfg,
-          sessionKey,
-          state: "running",
-          clearLastError: true,
-        });
-
-        internalAbortController = new AbortController();
-        onCallerAbort = () => {
-          internalAbortController?.abort();
-        };
-        if (input.signal?.aborted) {
-          internalAbortController.abort();
-        } else if (input.signal) {
-          input.signal.addEventListener("abort", onCallerAbort, { once: true });
-        }
-
-        activeTurn = {
-          runtime,
-          handle,
-          abortController: internalAbortController,
-          cancelState,
-        };
-        this.activeTurnBySession.set(actorKey, activeTurn);
-        activeTurnStarted = true;
-        if (!stillWanted()) {
-          // The session's work was ended while this turn started: it is cut as that end cuts a running one.
-          cancelState.cancelled = true;
-          internalAbortController.abort(makeAbortReason("manager_stop"));
-        }
-
-        let streamError: AcpRuntimeError | null = null;
-        const combinedSignal =
-          input.signal && typeof AbortSignal.any === "function"
-            ? AbortSignal.any([input.signal, internalAbortController.signal])
-            : internalAbortController.signal;
-        const eventGate = { open: true };
-        const turnPromise = (async () => {
-          // The turn's first status line names a model the harness does not
-          // offer, and the one it runs on instead (old tracker #852).
-          if (modelNotice && input.onEvent) {
-            await input.onEvent({ type: "status", text: modelNotice });
+          text: handOver
+            ? `${handOverLead({ text: handOver.text, replacesEarlier: Boolean(meta.handOverHash) })}\n\n${task}`
+            : carriesOperatorPrompt
+              ? prependHostRules(
+                  withHarnessFirstPromptBrief(task, {
+                    managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
+                    connected: connectedToPlayerOneMcp,
+                    keys: this.harnessKeysOf(input.cfg, sessionKey),
+                    ...arcSkill,
+                  }),
+                  operatorPackages,
+                )
+              : task,
+          attachments: input.attachments,
+          mode: input.mode,
+          requestId: input.requestId,
+          signal: combinedSignal,
+        })) {
+          // A runtime that never started the turn (aborted before its
+          // prompt was spawned) streams nothing at all.
+          sawRuntimeEvent = true;
+          if (!eventGate.open) {
+            continue;
           }
-          const arcSkill = carriesOperatorPrompt
-            ? await this.harnessArcSkillOf(sessionKey, connectedToPlayerOneMcp)
-            : {};
-          const task = withKeyFileNotice(input.text, keyFileNotice);
-          // A harness agent's hand-over that has not reached it, or changed since, leads the turn; it carries the
-          // host rules and the session's brief itself, so the older first-prompt brief is for other sessions only.
-          const handOver = handOverPending
-            ? (await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: resolveAcpSessionCwd(meta) })).handOver
-            : undefined;
-          handOverDelivered = handOver?.hash;
-          for await (const event of runtime.runTurn({
-            handle,
-            text: handOver
-              ? `${handOverLead({ text: handOver.text, replacesEarlier: Boolean(meta.handOverHash) })}\n\n${task}`
-              : carriesOperatorPrompt
-                ? prependHostRules(
-                    withHarnessFirstPromptBrief(task, {
-                      managerName: this.harnessManagerNameOf(input.cfg, sessionKey),
-                      connected: connectedToPlayerOneMcp,
-                      keys: this.harnessKeysOf(input.cfg, sessionKey),
-                      ...arcSkill,
-                    }),
-                    operatorPackages,
-                  )
-                : task,
-            attachments: input.attachments,
-            mode: input.mode,
-            requestId: input.requestId,
-            signal: combinedSignal,
-          })) {
-            // A runtime that never started the turn (aborted before its
-            // prompt was spawned) streams nothing at all.
-            sawRuntimeEvent = true;
-            if (!eventGate.open) {
-              continue;
-            }
-            if (event.type === "error") {
-              streamError = new AcpRuntimeError(
-                normalizeAcpErrorCode(event.code),
-                event.message?.trim() || "ACP turn failed before completion.",
-              );
-            } else if (event.type === "text_delta" || event.type === "tool_call") {
-              sawTurnOutput = true;
-            }
-            if (input.onEvent) {
-              await input.onEvent(event);
-            }
+          if (event.type === "error") {
+            streamError = new AcpRuntimeError(
+              normalizeAcpErrorCode(event.code),
+              event.message?.trim() || "ACP turn failed before completion.",
+            );
+          } else if (event.type === "text_delta" || event.type === "tool_call") {
+            sawTurnOutput = true;
           }
-          if (eventGate.open && streamError) {
-            throw streamError;
-          }
-        })();
-        const turnTimeoutMs = this.resolveTurnTimeoutMs({
-          cfg: input.cfg,
-          meta,
-        });
-        const sessionMode = meta.mode;
-        // A turn told to stop that does not end within the grace is let go.
-        const stopped = { letGo: false, done: false };
-        let letGoTimer: ReturnType<typeof setTimeout> | undefined;
-        const stopSignal = internalAbortController.signal;
-        let armLetGo: (() => void) | undefined;
-        const stoppedTurnLetGo = new Promise<void>((resolve) => {
-          const arm = () => {
-            if (stopped.done) {
-              return;
-            }
-            letGoTimer = setTimeout(() => {
-              stopped.letGo = true;
-              resolve();
-            }, ACP_STOPPED_TURN_GRACE_MS);
-          };
-          armLetGo = arm;
-          if (stopSignal.aborted) {
-            arm();
-          } else {
-            stopSignal.addEventListener("abort", arm, { once: true });
-          }
-        });
-        try {
-          await this.awaitTurnWithTimeout({
-            sessionKey,
-            turnPromise: Promise.race([turnPromise, stoppedTurnLetGo]),
-            timeoutMs: turnTimeoutMs + ACP_TURN_TIMEOUT_GRACE_MS,
-            timeoutLabelMs: turnTimeoutMs,
-            onTimeout: async () => {
-              eventGate.open = false;
-              skipPostTurnCleanup = true;
-              if (!activeTurn) {
-                return;
-              }
-              await this.cleanupTimedOutTurn({
-                sessionKey,
-                activeTurn,
-                mode: sessionMode,
-              });
-            },
-          });
-        } finally {
-          stopped.done = true;
-          clearTimeout(letGoTimer);
-          if (armLetGo) {
-            stopSignal.removeEventListener("abort", armLetGo);
+          if (input.onEvent) {
+            await input.onEvent(event);
           }
         }
-        if (stopped.letGo) {
-          logVerbose(`acp-manager: a stopped turn did not end in time and was let go: session=${sessionKey}`);
-          eventGate.open = false;
-          skipPostTurnCleanup = true;
-          cancelState.cancelled = true;
-          void turnPromise.catch((lateError: unknown) => {
-            logVerbose(`acp-manager: detached late error from a let-go turn for ${sessionKey}: ${String(lateError)}`);
-          });
-          // The next message gets a fresh handle, not the one that did not answer.
-          this.clearCachedRuntimeState(sessionKey);
-          if (activeTurn) {
-            await this.cleanupTimedOutTurn({ sessionKey, activeTurn, mode: sessionMode });
-          }
-          // Given up, its harness is ended by the backend, and its key files go with it.
-          this.releaseKeyFiles(sessionKey, "let-go");
-        }
-        if (streamError && !stopped.letGo) {
+        if (eventGate.open && streamError) {
           throw streamError;
         }
-        this.recordTurnCompletion({
-          startedAt: turnStartedAt,
-        });
-        await this.setSessionState({
-          cfg: input.cfg,
-          sessionKey,
-          state: "idle",
-          clearLastError: true,
-          operatorPromptPending: operatorPromptPendingAfterTurn({
-            mode: resolvedMeta.mode,
-            carried: carriesOperatorPrompt,
-            delivered: sawRuntimeEvent,
-            packages: operatorPackages,
-          }),
-          ...(handOverDelivered && sawRuntimeEvent ? { handOverDelivered } : {}),
-        });
-        return;
-      } catch (error) {
-        let acpError = toAcpRuntimeError({
-          error,
-          fallbackCode: activeTurnStarted ? "ACP_TURN_FAILED" : "ACP_SESSION_INIT_FAILED",
-          fallbackMessage: activeTurnStarted
-            ? "ACP turn failed before completion."
-            : "Could not initialize ACP session runtime.",
-        });
-        // The harness's account hit its usage limit: its login moves to the
-        // next account and this turn is sent again, or it stops saying no
-        // account is left. The session is opened again for the resend (below),
-        // so its harness reads the new login as it starts. A harness that
-        // goes through Arc's endpoint has no login to move: the endpoint's pool
-        // already moved it, or answered when it is back (`harness-pool/`).
-        const loginFailover =
-          activeTurnStarted && !routedThroughEndpoint && loginSwitchResends < ACP_LOGIN_SWITCH_RESENDS_MAX
-            ? await this.deps
-                .failOverHarnessLogin({
-                  cfg: input.cfg,
-                  agent: meta?.agent?.trim() || resolveAcpAgentFromSessionKey(sessionKey, "main"),
-                  sessionKey,
-                  starterSessionKey: harnessSessionStarter(
-                    this.deps.readSessionEntry({ cfg: input.cfg, sessionKey })?.entry,
-                  ),
-                  message: acpError.message,
-                  attemptStartedAt,
-                  signal: internalAbortController?.signal,
-                })
-                .catch(() => null)
-            : null;
-        if (loginFailover?.kind === "resend") {
-          loginSwitchResends += 1;
-          skipPostTurnCleanup = true;
-          logVerbose(`acp-manager: resending ${sessionKey} after its harness login moved to another account`);
-          // A harness reads its login as its process starts, and a session's process now outlives its turn: the
-          // session is closed so the resend opens it again, by its id, on a process that reads the new login.
-          if (runtime && handle) {
-            await runtime.close({ handle, reason: "login-switched" }).catch((closeError: unknown) => {
-              logVerbose(
-                `acp-manager: close before a login-switch resend failed for ${sessionKey}: ${String(closeError)}`,
-              );
-            });
-            this.clearCachedRuntimeState(sessionKey);
+      })();
+      const turnTimeoutMs = this.resolveTurnTimeoutMs({
+        cfg: input.cfg,
+        meta,
+      });
+      const sessionMode = meta.mode;
+      // A turn told to stop that does not end within the grace is let go.
+      const stopped = { letGo: false, done: false };
+      let letGoTimer: ReturnType<typeof setTimeout> | undefined;
+      const stopSignal = internalAbortController.signal;
+      let armLetGo: (() => void) | undefined;
+      const stoppedTurnLetGo = new Promise<void>((resolve) => {
+        const arm = () => {
+          if (stopped.done) {
+            return;
           }
-          continue;
+          letGoTimer = setTimeout(() => {
+            stopped.letGo = true;
+            resolve();
+          }, ACP_STOPPED_TURN_GRACE_MS);
+        };
+        armLetGo = arm;
+        if (stopSignal.aborted) {
+          arm();
+        } else {
+          stopSignal.addEventListener("abort", arm, { once: true });
         }
-        if (loginFailover?.kind === "stop") {
-          acpError = new AcpRuntimeError("ACP_TURN_FAILED", loginFailover.message);
-        }
-        // A turn that failed, timed out included, ended its harness: the backend
-        // ends whatever the turn left running, and the key files go with it.
-        // The next turn writes them again, as after a stop.
-        if (activeTurnStarted) {
-          this.releaseKeyFiles(sessionKey, "turn-failed");
-        }
-        this.recordTurnCompletion({
-          startedAt: turnStartedAt,
-          errorCode: acpError.code,
-        });
-        await this.setSessionState({
-          cfg: input.cfg,
+      });
+      try {
+        await this.awaitTurnWithTimeout({
           sessionKey,
-          state: "error",
-          lastError: acpError.message,
-          operatorPromptPending: operatorPromptPendingAfterTurn({
-            mode: resolvedMeta.mode,
-            carried: carriesOperatorPrompt,
-            delivered: sawTurnOutput,
-            packages: operatorPackages,
-          }),
-          ...(handOverDelivered && sawTurnOutput ? { handOverDelivered } : {}),
+          turnPromise: Promise.race([turnPromise, stoppedTurnLetGo]),
+          timeoutMs: turnTimeoutMs + ACP_TURN_TIMEOUT_GRACE_MS,
+          timeoutLabelMs: turnTimeoutMs,
+          onTimeout: async () => {
+            eventGate.open = false;
+            skipPostTurnCleanup = true;
+            if (!activeTurn) {
+              return;
+            }
+            await this.cleanupTimedOutTurn({
+              sessionKey,
+              activeTurn,
+              mode: sessionMode,
+            });
+          },
         });
-        throw acpError;
       } finally {
-        if (input.signal && onCallerAbort) {
-          input.signal.removeEventListener("abort", onCallerAbort);
+        stopped.done = true;
+        clearTimeout(letGoTimer);
+        if (armLetGo) {
+          stopSignal.removeEventListener("abort", armLetGo);
         }
-        if (activeTurn && this.activeTurnBySession.get(actorKey) === activeTurn) {
-          this.activeTurnBySession.delete(actorKey);
+      }
+      if (stopped.letGo) {
+        logVerbose(`acp-manager: a stopped turn did not end in time and was let go: session=${sessionKey}`);
+        eventGate.open = false;
+        skipPostTurnCleanup = true;
+        cancelState.cancelled = true;
+        void turnPromise.catch((lateError: unknown) => {
+          logVerbose(`acp-manager: detached late error from a let-go turn for ${sessionKey}: ${String(lateError)}`);
+        });
+        // The next message gets a fresh handle, not the one that did not answer.
+        this.clearCachedRuntimeState(sessionKey);
+        if (activeTurn) {
+          await this.cleanupTimedOutTurn({ sessionKey, activeTurn, mode: sessionMode });
         }
-        if (!skipPostTurnCleanup && runtime && handle && meta && meta.mode !== "oneshot") {
-          // Bookkeeping after the turn holds the session's queue, so a status
-          // call that never answers must not keep the next message waiting.
-          const reconciling = this.reconcileRuntimeSessionIdentifiers({
-            cfg: input.cfg,
-            sessionKey,
-            runtime,
+        // Given up, its harness is ended by the backend, and its key files go with it.
+        this.releaseKeyFiles(sessionKey, "let-go");
+      }
+      if (streamError && !stopped.letGo) {
+        throw streamError;
+      }
+      this.recordTurnCompletion({
+        startedAt: turnStartedAt,
+      });
+      await this.setSessionState({
+        cfg: input.cfg,
+        sessionKey,
+        state: "idle",
+        clearLastError: true,
+        operatorPromptPending: operatorPromptPendingAfterTurn({
+          mode: resolvedMeta.mode,
+          carried: carriesOperatorPrompt,
+          delivered: sawRuntimeEvent,
+          packages: operatorPackages,
+        }),
+        ...(handOverDelivered && sawRuntimeEvent ? { handOverDelivered } : {}),
+      });
+      return;
+    } catch (error) {
+      const acpError = toAcpRuntimeError({
+        error,
+        fallbackCode: activeTurnStarted ? "ACP_TURN_FAILED" : "ACP_SESSION_INIT_FAILED",
+        fallbackMessage: activeTurnStarted
+          ? "ACP turn failed before completion."
+          : "Could not initialize ACP session runtime.",
+      });
+      // A turn that failed, timed out included, ended its harness: the backend
+      // ends whatever the turn left running, and the key files go with it.
+      // The next turn writes them again, as after a stop.
+      if (activeTurnStarted) {
+        this.releaseKeyFiles(sessionKey, "turn-failed");
+      }
+      this.recordTurnCompletion({
+        startedAt: turnStartedAt,
+        errorCode: acpError.code,
+      });
+      await this.setSessionState({
+        cfg: input.cfg,
+        sessionKey,
+        state: "error",
+        lastError: acpError.message,
+        operatorPromptPending: operatorPromptPendingAfterTurn({
+          mode: resolvedMeta.mode,
+          carried: carriesOperatorPrompt,
+          delivered: sawTurnOutput,
+          packages: operatorPackages,
+        }),
+        ...(handOverDelivered && sawTurnOutput ? { handOverDelivered } : {}),
+      });
+      throw acpError;
+    } finally {
+      if (input.signal && onCallerAbort) {
+        input.signal.removeEventListener("abort", onCallerAbort);
+      }
+      if (activeTurn && this.activeTurnBySession.get(actorKey) === activeTurn) {
+        this.activeTurnBySession.delete(actorKey);
+      }
+      if (!skipPostTurnCleanup && runtime && handle && meta && meta.mode !== "oneshot") {
+        // Bookkeeping after the turn holds the session's queue, so a status
+        // call that never answers must not keep the next message waiting.
+        const reconciling = this.reconcileRuntimeSessionIdentifiers({
+          cfg: input.cfg,
+          sessionKey,
+          runtime,
+          handle,
+          meta,
+          failOnStatusError: false,
+        });
+        const reconciled = await withPostTurnGrace(reconciling);
+        if (reconciled) {
+          ({ handle } = reconciled);
+        } else {
+          logVerbose(`acp-manager: post-turn status did not answer in time: session=${sessionKey}`);
+          void reconciling.catch(() => undefined);
+        }
+      }
+      if (!skipPostTurnCleanup && runtime && handle && meta && meta.mode === "oneshot") {
+        try {
+          await runtime.close({
             handle,
-            meta,
-            failOnStatusError: false,
+            reason: "oneshot-complete",
           });
-          const reconciled = await withPostTurnGrace(reconciling);
-          if (reconciled) {
-            ({ handle } = reconciled);
-          } else {
-            logVerbose(`acp-manager: post-turn status did not answer in time: session=${sessionKey}`);
-            void reconciling.catch(() => undefined);
-          }
-        }
-        if (!skipPostTurnCleanup && runtime && handle && meta && meta.mode === "oneshot") {
-          try {
-            await runtime.close({
-              handle,
-              reason: "oneshot-complete",
-            });
-          } catch (error) {
-            logVerbose(`acp-manager: ACP oneshot close failed for ${sessionKey}: ${String(error)}`);
-          } finally {
-            this.clearCachedRuntimeState(sessionKey);
-            // A one-shot session's turn is its whole session.
-            this.releaseKeyFiles(sessionKey, "oneshot-complete");
-            this.endHarnessEndpointKey(sessionKey);
-          }
+        } catch (error) {
+          logVerbose(`acp-manager: ACP oneshot close failed for ${sessionKey}: ${String(error)}`);
+        } finally {
+          this.clearCachedRuntimeState(sessionKey);
+          // A one-shot session's turn is its whole session.
+          this.releaseKeyFiles(sessionKey, "oneshot-complete");
+          this.endHarnessEndpointKey(sessionKey);
         }
       }
     }
@@ -2615,24 +2558,21 @@ export class AcpSessionManager {
 
   /**
    * Whether the session calls its models through Arc's endpoint, with its endpoint key made when it has none
-   * (`harness-endpoint.ts`). False keeps the harness on its own login. Throws only for a harness agent on Arc's account
-   * that cannot go through Arc, which never falls back to its own login: the start or turn fails, saying why.
+   * (`harness-endpoint.ts`). False only for an ACP agent that is no harness Arc defines. Throws for a harness session
+   * that cannot go through Arc: no harness has a login of its own to fall back to, so the start or turn fails, saying why.
    */
   private async routeHarnessEndpoint(params: {
     cfg: PlayerOneConfig;
     sessionKey: string;
     agent: string;
     runtime: AcpRuntime;
-    starting?: { resumesOwnSession: boolean };
+    starting?: boolean;
     pinnedModel?: string;
   }): Promise<boolean> {
-    let account: "arc" | "own" | undefined;
     try {
       const agent = await this.harnessAgentRouting(params.sessionKey);
-      account = agent?.account;
       return await routeHarnessSession({
         ...params,
-        ...(account ? { account } : {}),
         ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
         deps: this.deps.harnessEndpoint,
       });
@@ -2640,16 +2580,13 @@ export class AcpSessionManager {
       if (error instanceof AcpRuntimeError) {
         throw error;
       }
-      if (account === "arc") {
-        throw new AcpRuntimeError(
-          "ACP_SESSION_INIT_FAILED",
-          `This agent runs on Arc's account, and whether it can go through Arc could not be read just now (${error instanceof Error ? error.message : String(error)}), so it was not started on its harness's own login.`,
-        );
-      }
       log.warn(
         `evt=harness-endpoint-route-failed session=${params.sessionKey} error=${error instanceof Error ? error.message : String(error)}`,
       );
-      return false;
+      throw new AcpRuntimeError(
+        "ACP_SESSION_INIT_FAILED",
+        `Whether this harness session can go through Arc could not be read just now (${error instanceof Error ? error.message : String(error)}), so it was not started. Try again in a moment.`,
+      );
     }
   }
 

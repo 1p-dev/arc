@@ -21,15 +21,36 @@ vi.mock("../agent-harness/update-deps.js", () => ({ defaultHarnessUpdateDeps: ()
 vi.mock("../agent-harness/execution-kind.js", () => ({ rosterHarnessOf: (row: unknown) => row }));
 
 const { runRoutingProfileAction } = await import("./routing-profiles.js");
+type RoutingProfileToolDeps = Parameters<typeof runRoutingProfileAction>[2];
 
-const NO_USES = { harnessAgents: [], agents: [], rules: [], default: false };
-const profile = (id: string, usedBy = NO_USES, models = ["openai/gpt-6"]) => ({ id, label: id, models, onLimit: "fallover", usedBy });
+type Uses = { harnessAgents: string[]; agents: string[]; rules: string[]; default: boolean };
+const NO_USES: Uses = { harnessAgents: [], agents: [], rules: [], default: false };
+const profile = (id: string, usedBy: Uses = NO_USES, models = ["openai/gpt-6"]) => ({
+  id,
+  label: id,
+  models,
+  onLimit: "fallover",
+  usedBy,
+});
 
 function gatewayAnswers(profiles: unknown[]) {
   world.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
-    if (method === "routing.profiles.list") return { profiles };
+    if (method === "routing.profiles.list") {
+      return { profiles };
+    }
     return { method, ...params };
   });
+}
+
+/** The tool's deps: nothing kept out of automatic use, no grant, and a lock that only runs the write. */
+function gates(over: Partial<RoutingProfileToolDeps> = {}): RoutingProfileToolDeps {
+  return {
+    billingAhead: async () => [],
+    outsideRouting: () => [],
+    pinGrant: { has: () => false, redeem: vi.fn() },
+    withLock: async (fn) => await fn(),
+    ...over,
+  };
 }
 
 const writes = () => world.request.mock.calls.filter(([method]) => method !== "routing.profiles.list");
@@ -43,34 +64,64 @@ beforeEach(() => {
 describe("the routing tool's profile actions", () => {
   it("list every profile through the call the page reads", async () => {
     gatewayAnswers([profile("mine")]);
-    expect(await runRoutingProfileAction("profiles", {}, { billingAhead: async () => [] })).toMatchObject({
+    expect(await runRoutingProfileAction("profiles", {}, gates())).toMatchObject({
       status: "ok",
       profiles: [{ id: "mine" }],
     });
   });
 
-  it("write a profile only harness agents use, whose spending their own list's yes holds", async () => {
-    gatewayAnswers([profile("mine", { ...NO_USES, harnessAgents: ["robin"] })]);
-    const billingAhead = vi.fn(async () => ["openai/gpt-6"]);
+  it("write a profile, its chain checked against the one it replaces, under the table's lock", async () => {
+    gatewayAnswers([profile("mine", { ...NO_USES, harnessAgents: ["robin"] }, ["anthropic/claude-opus-5-5"])]);
+    const billingAhead = vi.fn(async (): Promise<string[]> => []);
+    const withLock = vi.fn(async (fn: () => Promise<unknown>) => await fn()) as RoutingProfileToolDeps["withLock"];
     const out = await runRoutingProfileAction(
       "set_profile",
       { profile: "mine", models: ["openai/gpt-6 [HIGH]"], onLimit: "wait" },
-      { billingAhead },
+      gates({ billingAhead, withLock }),
     );
     expect(out).toMatchObject({ status: "ok" });
-    expect(billingAhead).not.toHaveBeenCalled();
-    expect(writes()).toEqual([["routing.profiles.set", { id: "mine", models: ["openai/gpt-6[high]"], onLimit: "wait" }]]);
+    expect(withLock).toHaveBeenCalledTimes(1);
+    expect(billingAhead).toHaveBeenCalledWith(["openai/gpt-6[high]"], { replaces: ["anthropic/claude-opus-5-5"] });
+    expect(writes()).toEqual([
+      ["routing.profiles.set", { id: "mine", models: ["openai/gpt-6[high]"], onLimit: "wait" }],
+    ]);
   });
 
-  it("leave to the operator a profile an agent's own route uses, when the change puts a model that bills ahead", async () => {
-    gatewayAnswers([profile("mine", { ...NO_USES, agents: ["scout"] })]);
+  // Review of lane W, finding 1: the profile's models meet the operator's rules as a route's do.
+  it("leave to the operator a profile that puts a model that bills ahead of the plan's", async () => {
+    gatewayAnswers([profile("mine")]);
     const out = await runRoutingProfileAction(
       "set_profile",
       { profile: "mine", models: ["openai/gpt-6"] },
-      { billingAhead: async (target) => (target === "agent:scout" ? ["openai/gpt-6"] : []) },
+      gates({ billingAhead: async () => ["openai/gpt-6"] }),
     );
     expect(out).toMatchObject({ status: "error", error: "operator_only" });
     expect(writes()).toEqual([]);
+  });
+
+  it("refuse a later model kept out of automatic use, and a first one without the operator's yes, spending a yes given", async () => {
+    gatewayAnswers([profile("mine")]);
+    const later = await runRoutingProfileAction(
+      "set_profile",
+      { profile: "mine", models: ["anthropic/claude-opus-5-5", "openai/kept"] },
+      gates({ outsideRouting: () => [{ index: 1, key: "openai/kept" }] }),
+    );
+    expect(later).toMatchObject({ status: "error", error: "model_not_routable" });
+    const first = await runRoutingProfileAction(
+      "set_profile",
+      { profile: "mine", models: ["openai/kept"] },
+      gates({ outsideRouting: () => [{ index: 0, key: "openai/kept" }] }),
+    );
+    expect(first).toMatchObject({ status: "error", error: "operator_only" });
+    expect(writes()).toEqual([]);
+    const redeem = vi.fn();
+    const granted = await runRoutingProfileAction(
+      "set_profile",
+      { profile: "mine", models: ["openai/kept"] },
+      gates({ outsideRouting: () => [{ index: 0, key: "openai/kept" }], pinGrant: { has: () => true, redeem } }),
+    );
+    expect(granted).toMatchObject({ status: "ok" });
+    expect(redeem).toHaveBeenCalledWith("openai/kept");
   });
 
   it("change a harness agent's profile through its settings' one check, as the agent asking", async () => {
@@ -79,7 +130,7 @@ describe("the routing tool's profile actions", () => {
     const out = await runRoutingProfileAction(
       "assign_profile",
       { agentId: "robin", profile: "mine" },
-      { billingAhead: async () => [], sessionKey: "agent:main:main", runId: "run-1" },
+      gates({ sessionKey: "agent:main:main", runId: "run-1" }),
     );
     expect(out).toMatchObject({ status: "ok", changed: ["routingProfile"] });
     expect(world.update).toHaveBeenCalledWith(
@@ -95,10 +146,16 @@ describe("the routing tool's profile actions", () => {
 
   it("say a harness agent's refusal in its own words", async () => {
     world.harness = { agentId: "robin" };
-    world.update.mockResolvedValue({ ok: false, error: "unknown_routing_profile", message: "There is no routing profile 'x'." });
-    expect(
-      await runRoutingProfileAction("assign_profile", { agentId: "robin", profile: "x" }, { billingAhead: async () => [] }),
-    ).toEqual({ status: "error", error: "unknown_routing_profile", message: "There is no routing profile 'x'." });
+    world.update.mockResolvedValue({
+      ok: false,
+      error: "unknown_routing_profile",
+      message: "There is no routing profile 'x'.",
+    });
+    expect(await runRoutingProfileAction("assign_profile", { agentId: "robin", profile: "x" }, gates())).toEqual({
+      status: "error",
+      error: "unknown_routing_profile",
+      message: "There is no routing profile 'x'.",
+    });
   });
 
   it("leave to the operator giving an agent on Arc's runner a profile that puts a model that bills ahead", async () => {
@@ -106,20 +163,20 @@ describe("the routing tool's profile actions", () => {
     const out = await runRoutingProfileAction(
       "assign_profile",
       { agentId: "scout", profile: "mine" },
-      { billingAhead: async () => ["openai/gpt-6"] },
+      gates({ billingAhead: async () => ["openai/gpt-6"] }),
     );
     expect(out).toMatchObject({ status: "error", error: "operator_only" });
     expect(writes()).toEqual([]);
     gatewayAnswers([profile("mine")]);
-    await runRoutingProfileAction("assign_profile", { agentId: "scout", profile: "mine" }, { billingAhead: async () => [] });
+    await runRoutingProfileAction("assign_profile", { agentId: "scout", profile: "mine" }, gates());
     expect(writes()).toEqual([["routing.profiles.assign", { agentId: "scout", profile: "mine" }]]);
   });
 
   it("remove a profile through the call the page makes, and refuse one with no id", async () => {
     gatewayAnswers([]);
-    await runRoutingProfileAction("remove_profile", { profile: "mine" }, { billingAhead: async () => [] });
+    await runRoutingProfileAction("remove_profile", { profile: "mine" }, gates());
     expect(writes()).toEqual([["routing.profiles.remove", { id: "mine" }]]);
-    expect(await runRoutingProfileAction("remove_profile", {}, { billingAhead: async () => [] })).toMatchObject({
+    expect(await runRoutingProfileAction("remove_profile", {}, gates())).toMatchObject({
       status: "error",
       error: "invalid_params",
     });

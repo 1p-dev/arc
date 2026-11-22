@@ -3,8 +3,13 @@
  *
  * One row per harness agent: an ordinary registered agent whose chats run on
  * a coding harness (plan `harness-agents`, part 2). The row says which harness,
- * where it runs, on which account, how far it reaches, whether it is read-only,
- * its models and the MCP servers it is given. The schema, and why the block is
+ * where it runs, how far it reaches, whether it is read-only, its routing
+ * profile, its models and the MCP servers it is given. Every harness runs
+ * through Arc's endpoint (Frank, 22 Nov 2026: "we can get rid of harnesses using
+ * their own keys method"), so the stored `account` is no longer read: a row an
+ * older build wrote as `own` reads as every row does, on Arc's accounts with its
+ * harness's own routing profile, and every write stores `arc`, which an older
+ * image reads the same way. The schema, and why the block is
  * not in `agent.json`, is in `player-one-db/agent-harness-schema.ts`.
  *
  * Rows are keyed by the agent's id as `agentProfileRowKey` spells it, so a
@@ -19,14 +24,14 @@
 
 import { isHarnessId, type HarnessId } from "../../canon/harnesses/index.js";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../../player-one-db/database.js";
-import { isRoutingProfileId } from "../routing/profile-id.js";
 import { agentProfileRowKey } from "../agent-profiles/store.js";
+import { isRoutingProfileId } from "../routing/profile-id.js";
 
 export const AGENT_HARNESS_TABLE = "agent_harness";
 
-/** Arc's own provider, or the harness's own login (plan decision 7). */
-export const HARNESS_ACCOUNTS = ["arc", "own"] as const;
-export type AgentHarnessAccount = (typeof HARNESS_ACCOUNTS)[number];
+/** What every write stores in the closed `account` column, which an older image still reads (plan decision 7). */
+const STORED_ACCOUNT = "arc";
+const STORED_ACCOUNTS: readonly string[] = ["arc", "own"];
 
 /** Its home and extra folders, or the whole computer with the sandbox off (plan decision 16). */
 export const HARNESS_REACHES = ["folder", "computer"] as const;
@@ -37,7 +42,6 @@ export type AgentHarnessRow = {
   harness: HarnessId;
   /** A machine's id in the machines list, or null for this instance. */
   machine: string | null;
-  account: AgentHarnessAccount;
   reach: AgentHarnessReach;
   readOnly: boolean;
   /** The default model, or null for the harness's own default. */
@@ -88,8 +92,8 @@ type Row = {
 const COLUMNS =
   "agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, effort, model_set_by, routing_profile";
 
-function isAccount(value: string): value is AgentHarnessAccount {
-  return (HARNESS_ACCOUNTS as readonly string[]).includes(value);
+function isAccount(value: string): boolean {
+  return STORED_ACCOUNTS.includes(value);
 }
 
 function isReach(value: string): value is AgentHarnessReach {
@@ -114,7 +118,6 @@ function rowOf(row: Row | undefined): AgentHarnessRow | undefined {
     agentId: row.agent_id,
     harness: row.harness,
     machine: row.machine || null,
-    account: row.account,
     reach: row.reach,
     readOnly: row.read_only === 1,
     model: row.model || null,
@@ -204,7 +207,7 @@ export async function setAgentHarness(row: AgentHarnessRow): Promise<void> {
       key,
       row.harness,
       row.machine,
-      row.account,
+      STORED_ACCOUNT,
       row.reach,
       row.readOnly ? 1 : 0,
       row.model,
@@ -229,8 +232,8 @@ export function removeAgentHarness(agentId: string): void {
 }
 
 /**
- * A new harness agent's row before anyone changes it: this instance, Arc's own
- * account (decision 7), its home and extra folders (decision 16), writes
+ * A new harness agent's row before anyone changes it: this instance, its
+ * harness's own routing profile, its home and extra folders (decision 16), writes
  * allowed (decision 18), the harness's own default model and effort, and no
  * MCP server beyond Arc's.
  */
@@ -239,7 +242,6 @@ export function defaultAgentHarnessRow(agentId: string, harness: HarnessId): Age
     agentId,
     harness,
     machine: null,
-    account: "arc",
     reach: "folder",
     readOnly: false,
     model: null,

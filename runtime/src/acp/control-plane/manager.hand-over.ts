@@ -22,14 +22,13 @@ import { handOverHash, type HarnessSessionStart } from "./manager.hand-over-meta
 import type { HarnessAgentRouting } from "./manager.types.js";
 
 /**
- * The account a harness agent's row names (`arc`, Arc's provider, or `own`, the harness's own login) and its routing
- * profile; none for a session whose agent is no harness agent. A session on Arc's account never falls back to its own
- * login (`harness-endpoint.ts`).
+ * The routing profile a harness agent's row names; none for a session whose agent is no harness agent, or one on its
+ * harness's own profile (`harness-endpoint.ts`).
  */
 export async function readHarnessAgentRouting(sessionKey: string): Promise<HarnessAgentRouting | undefined> {
   const agentId = parseAgentSessionKey(sessionKey)?.agentId;
   const row = agentId ? getAgentHarness(agentId) : undefined;
-  return row ? { account: row.account, ...(row.routingProfile ? { routingProfile: row.routingProfile } : {}) } : undefined;
+  return row ? (row.routingProfile ? { routingProfile: row.routingProfile } : {}) : undefined;
 }
 
 export async function readHarnessSessionStart(params: {

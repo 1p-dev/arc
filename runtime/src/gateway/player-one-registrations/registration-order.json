@@ -230,7 +230,6 @@
     "oc_subagent_runs",
     "oc_session_index_repair",
     "oc_context_usage",
-    "oc_acp_test",
     "harness_setup",
     "flow_runs_start",
     "flow_runs_get",

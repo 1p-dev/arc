@@ -47,8 +47,6 @@ function withFakeCommand(definition: HarnessDefinition, extra = ""): HarnessDefi
   };
 }
 
-const ownLogins: string[] = [];
-
 type OwnTurnRecord = { sessionKey: string; events: AcpRuntimeEvent[]; end?: HarnessOwnTurnEnd };
 const ownTurns: OwnTurnRecord[] = [];
 type SubagentRecord = {
@@ -76,9 +74,6 @@ function makeRuntime(definitions: Record<string, HarnessDefinition>, cancelGrace
       return { event: (event) => record.events.push(event), end: (end) => (record.end = end) };
     },
     definitionOf: (agent) => (agent ? definitions[agent] : undefined),
-    prepareOwnLogin: async (definition) => {
-      ownLogins.push(definition.id);
-    },
     sharedProcessCwd: () => dir,
     // Arc's MCP door is the gateway's own; a bridged session here asks for no catalogue of it.
     relayDeps: { catalogue: async () => undefined },
@@ -111,7 +106,6 @@ function alive(pid: number): boolean {
 }
 
 beforeEach(() => {
-  ownLogins.length = 0;
   ownTurns.length = 0;
   subagentRecords.length = 0;
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-arc-client-"));
@@ -234,7 +228,6 @@ describe("Arc's ACP client as the arc backend", () => {
     const relayed: string[] = [];
     runtime = new ArcHarnessRuntime({
       definitionOf: (agent) => (agent === "claude" ? withFakeCommand(CLAUDE_HARNESS) : undefined),
-      prepareOwnLogin: async () => {},
       sharedProcessCwd: () => dir,
       idleMs: 50,
       relayMcp: async ({ sessionKey }) => {
@@ -551,16 +544,6 @@ describe("Arc's ACP client as the arc backend", () => {
     await turn(handle, "hello");
     const resumed = logged("session/resume")[0]?.params.mcpServers as Array<{ name: string }> | undefined;
     expect(resumed?.map((server) => server.name)).toEqual(["player-one"]);
-  });
-
-  it("readies the harness's own sign-in only for a session that does not go through Arc's endpoint, after its key ended too", async () => {
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS) });
-    await ensureOpen({ sessionKey: "agent:claude:acp:own", agent: "claude", mode: "persistent", cwd: dir });
-    expect(ownLogins).toEqual(["claude"]);
-    const routed = "agent:claude:acp:routed-no-key";
-    recordHarnessSessionRoute(routed, true);
-    await ensureOpen({ sessionKey: routed, agent: "claude", mode: "persistent", cwd: dir });
-    expect(ownLogins).toEqual(["claude"]);
   });
 
   it("holds a read-only session of a harness whose read-only is a mode in that mode, and refuses to leave it", async () => {

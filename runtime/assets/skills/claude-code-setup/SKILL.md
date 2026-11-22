@@ -79,7 +79,7 @@ Claude Code runs on one of the operator's own computers paired through Sidekick 
 ## Do not
 
 - **Don't hand-edit `1p.json`**: use `harness_setup` (a bad write crash-loops the instance).
-- **Don't sign the harness in yourself:** a Claude sign-in is the operator's, on Accounts, and Arc projects it.
+- **Don't sign the harness in:** it runs only through Arc's endpoint, and a Claude sign-in is the operator's, on Accounts, which puts it in Claude Code's list.
 - **Don't claim it works on faith:** a session that answers is the proof.
 
 ## Linked skills

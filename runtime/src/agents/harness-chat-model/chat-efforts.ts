@@ -3,11 +3,9 @@
  * composer's picker and the check every change of its effort passes (`write.ts`), and the effort its session runs at.
  *
  * Per harness, from its definition (`canon/harnesses/<id>.ts` `effort`): a harness that takes no effort offers none.
- * One that takes it as an ACP option offers, for each model:
- * - on Arc's account, the catalogue's levels for the model (the efforts an Arc chat on it offers) that the harness's
- *   option takes, where a session through Arc's endpoint is offered the option at all;
- * - on its own login, the levels its definition lists.
- * For the model the open session runs now, only those its session lists (it lists them for that model alone).
+ * One that takes it as an ACP option offers, for each model, the catalogue's levels for the model (the efforts an Arc
+ * chat on it offers) that the harness's option takes, where a session through Arc's endpoint is offered the option at
+ * all. For the model the open session runs now, only those its session lists (it lists them for that model alone).
  *
  * Every level is in the harness's own words (Claude Code's `max`, Kimi Code's `on`), which is what its option takes.
  */
@@ -32,7 +30,6 @@ export function sessionEffortOf(meta: SessionAcpMeta | undefined): string | unde
 
 export type HarnessEffortLevelsParams = {
   definition: HarnessDefinition;
-  account: "arc" | "own";
   /** The chat's models, as `provider/model`. */
   refs: readonly string[];
   /** The model the open session runs now, as `provider/model`. */
@@ -52,8 +49,9 @@ function catalogueLevels(params: HarnessEffortLevelsParams, ref: string): readon
   }
   const provider = ref.slice(0, slash);
   const id = ref.slice(slash + 1);
-  const served =
-    params.served?.provider === provider ? params.served.served.find((model) => model.id === id) : undefined;
+  const served = params.served?.served.find(
+    (model) => model.id === id && (model.provider ?? params.served?.provider) === provider,
+  );
   return served?.effort?.levels ?? params.catalogue(provider, id) ?? [];
 }
 
@@ -64,9 +62,6 @@ function levelsFor(params: HarnessEffortLevelsParams, ref: string | undefined): 
     return [];
   }
   const reported = ref === params.running ? params.reported : undefined;
-  if (params.account === "own") {
-    return reported ? [...reported.available] : [...effort.levels];
-  }
   if (!effort.throughEndpoint || !ref) {
     return [];
   }
@@ -76,8 +71,8 @@ function levelsFor(params: HarnessEffortLevelsParams, ref: string | undefined): 
 }
 
 /**
- * The levels each model takes, and those of `current` (the model the chat runs now, else its default; none known on
- * its own login means what the session lists, else the definition's). Undefined for a harness that takes no effort.
+ * The levels each model takes, and those of `current` (the model the chat runs now, else its default; none when neither
+ * is known). Undefined for a harness that takes no effort.
  */
 export function harnessEffortLevels(
   params: HarnessEffortLevelsParams & { current?: string },
@@ -86,12 +81,7 @@ export function harnessEffortLevels(
     return undefined;
   }
   const efforts = Object.fromEntries(params.refs.map((ref) => [ref, levelsFor(params, ref)]));
-  const effortLevels =
-    params.current !== undefined
-      ? levelsFor(params, params.current)
-      : params.account === "own"
-        ? [...(params.reported?.available ?? params.definition.effort.levels)]
-        : [];
+  const effortLevels = params.current !== undefined ? levelsFor(params, params.current) : [];
   return { efforts, effortLevels };
 }
 

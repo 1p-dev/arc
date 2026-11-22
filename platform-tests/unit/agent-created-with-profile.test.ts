@@ -1088,7 +1088,7 @@ describe("an agent made with a harness block", () => {
       expect(entry.tools.alsoAllow ?? [], name).not.toContain(name);
     }
     expect(readAgentProfileRow("robin")).toMatchObject({ profile: "harness", provenance: "chosen" });
-    expect(getAgentHarness("robin")).toMatchObject({ harness: "claude", readOnly: true, account: "arc", reach: "folder" });
+    expect(getAgentHarness("robin")).toMatchObject({ harness: "claude", readOnly: true, routingProfile: null, reach: "folder" });
     expect(fs.readFileSync(path.join(entry.workspace, "AGENTS.md"), "utf8")).toBe(DEFAULT_HARNESS_INSTRUCTIONS);
     expect(fs.existsSync(path.join(entry.workspace, "prompt-config.json"))).toBe(false);
 
@@ -1105,7 +1105,7 @@ describe("an agent made with a harness block", () => {
   it("is described by its harness when its creator gives no description, and by its creator's words when they do", async () => {
     const operator = { creator: { kind: "operator" } } as const;
     await createAs(operator, { agentId: "robin", name: "Robin", harness: { name: "claude" } });
-    await createAs(operator, { agentId: "kite", name: "Kite", harness: { name: "kimi", account: "own" } });
+    await createAs(operator, { agentId: "kite", name: "Kite", harness: { name: "kimi" } });
     await createAs(operator, {
       agentId: "pia",
       name: "Pia",
@@ -1125,8 +1125,8 @@ describe("an agent made with a harness block", () => {
   it("has a picture of its own, made from its harness's logo, as the platform's choice anyone may change", async () => {
     const operator = { creator: { kind: "operator" as const } };
     await createAs(operator, { agentId: "robin", name: "Robin", harness: { name: "claude" } });
-    await createAs(operator, { agentId: "kite", name: "Kite", harness: { name: "kimi", account: "own" } });
-    await createAs(operator, { agentId: "otto", name: "Otto", harness: { name: "opencode", account: "own" } });
+    await createAs(operator, { agentId: "kite", name: "Kite", harness: { name: "kimi" } });
+    await createAs(operator, { agentId: "otto", name: "Otto", harness: { name: "opencode", model: "anthropic/claude-opus-5-5" } });
     const card = (agentId: string) => getContact(readAgentCardName(agentId)?.contactId ?? "");
     const digests: string[] = [];
 

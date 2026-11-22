@@ -19,7 +19,13 @@ import { closeUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
 const inference = vi.hoisted(() => ({ list: vi.fn() }));
 const logger = vi.hoisted(() => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn() }));
-const world = vi.hoisted(() => ({ main: undefined as undefined | { provider: string; id: string } }));
+const world = vi.hoisted(() => ({
+  main: undefined as undefined | { provider: string; id: string },
+  /** The routing profile the harness key's session is bound to, with the providers it serves. */
+  profiled: undefined as
+    | undefined
+    | { profile: string; provider: string; served: Array<{ id: string; names: object }> },
+}));
 const HARNESS_KEY = "ak_harness_session";
 
 vi.mock("./protocol-proxy-inference.js", () => ({
@@ -34,6 +40,8 @@ vi.mock("./harness-pool/caller.js", () => ({
 }));
 vi.mock("../seat-keys/harness-session-registry.js", () => ({
   harnessSessionModelOfKey: (keyId: string) => (keyId === HARNESS_KEY ? world.main : undefined),
+  // The session's routing profile, when a test binds one (`harness-pool/session-serving.ts`).
+  harnessSessionModelsOfKey: (keyId: string) => (keyId === HARNESS_KEY ? world.profiled : undefined),
 }));
 vi.mock("./harness-pool/pool.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./harness-pool/pool.js")>();
@@ -330,6 +338,7 @@ describe("the strict endpoint holds a body to its row on a swap, and only then",
     setUsageDbPathForTests(join(directory, "usage.db"));
     inference.list.mockResolvedValue([served(always())]);
     world.main = { provider: always().provider, id: always().id };
+    world.profiled = undefined;
   });
 
   afterEach(() => {
@@ -367,5 +376,20 @@ describe("the strict endpoint holds a body to its row on a swap, and only then",
     expect((await forward(raw, HARNESS_KEY, "count")).sent).toBe(raw);
     expect((await forward(raw, "ak_someone_else")).sent).toBe(raw);
     expect((await forward(raw)).sent).toBe(raw);
+  });
+
+  // Review of lane W, finding 1: a session's key is held to its routing profile on the strict route too, which forwards
+  // the body as it came, so a model of a provider outside the profile is refused there, never served as another.
+  it("refuses a model outside its session's routing profile, on messages and on counting, and calls nothing", async () => {
+    world.profiled = { profile: "gpt-coding", provider: "openai-codex", served: [{ id: "gpt-6.2-sol", names: {} }] };
+    for (const route of ["messages", "count"] as const) {
+      const { sent, status } = await forward(budgetBody(always().id), HARNESS_KEY, route);
+      expect(status).toBe(403);
+      expect(sent).toBe("");
+    }
+    // Another key, and a session whose profile serves the provider, are served as before.
+    expect((await forward(budgetBody(always().id), "ak_someone_else")).status).toBe(200);
+    world.profiled = { profile: "claude-code", provider: always().provider, served: [{ id: always().id, names: {} }] };
+    expect((await forward(budgetBody(always().id), HARNESS_KEY)).status).toBe(200);
   });
 });

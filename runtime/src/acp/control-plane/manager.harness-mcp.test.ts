@@ -761,7 +761,7 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     steps = [];
   });
 
-  async function routedManager(opts: { planAccount?: boolean; routes?: boolean; account?: "arc" | "own" } = {}) {
+  async function routedManager(opts: { planAccount?: boolean; routes?: boolean; routingProfile?: string } = {}) {
     const { runtime } = createRuntime();
     const ensureSession = runtime.ensureSession.bind(runtime);
     runtime.ensureSession = vi.fn(async (input: AcpRuntimeEnsureInput) => {
@@ -788,7 +788,9 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
         steps.push(`end:${reason}`);
       }),
     };
-    const harnessAgentRouting = vi.fn(async () => (opts.account ? { account: opts.account } : undefined));
+    const harnessAgentRouting = vi.fn(async () =>
+      opts.routingProfile ? { routingProfile: opts.routingProfile } : undefined,
+    );
     return {
       manager: new AcpSessionManager({ ...DEFAULT_DEPS, harnessEndpoint, harnessAgentRouting }),
       harnessEndpoint,
@@ -857,13 +859,13 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     expect(steps).toEqual(["key", "runtime-ensure", "end:released"]);
   });
 
-  // host.example.com, 21 Nov: a harness agent on Arc's account that could not go through Arc started on its harness's own login,
-  // and its failure said to sign the harness in.
-  it("fails the start of a harness agent on Arc's account that cannot go through Arc, before its harness starts", async () => {
-    const { manager } = await routedManager({ planAccount: false, account: "arc" });
+  // host.example.com, 21 Nov: a harness agent that could not go through Arc started on its harness's own login, and its failure
+  // said to sign the harness in. Every harness runs only through Arc now (Frank, 22 Nov 2026).
+  it("fails the start of a harness session that cannot go through Arc, before its harness starts", async () => {
+    const { manager } = await routedManager({ planAccount: false });
     const sessionKey = "agent:robin:acp:66666666-6666-4666-8666-666666666666";
     await expect(manager.initializeSession({ cfg, sessionKey, agent: "claude", mode: "persistent" })).rejects.toThrow(
-      /Arc's account.*not started on Claude Code's own login/u,
+      /Claude Code runs only through Arc's endpoint.*so it was not started/u,
     );
     await settle();
 
@@ -876,8 +878,8 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
 
   // host.example.com, 21 Nov: every new chat on Arc's account failed its start, as its key was refused for a session whose row
   // its first message had not written yet.
-  it("starts a new chat on Arc's account whose key cannot be made yet, and makes the key at its first turn", async () => {
-    const { manager, harnessEndpoint } = await routedManager({ account: "arc" });
+  it("starts a new chat whose key cannot be made yet, and makes the key at its first turn", async () => {
+    const { manager, harnessEndpoint } = await routedManager();
     harnessEndpoint.ensureKey.mockResolvedValueOnce(false);
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
     await turn(manager, "one");
@@ -887,13 +889,12 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     expect(steps.filter((step) => step === "key")).toEqual(["key"]);
   });
 
-  it("starts a harness agent on its own login there, even when Arc holds an account for it", async () => {
-    const { manager, harnessEndpoint } = await routedManager({ account: "own" });
+  it("reads its agent's routing profile at its start, for the route and the models it is served", async () => {
+    const { manager, harnessEndpoint } = await routedManager({ routingProfile: "gpt-coding" });
     await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
 
-    expect(steps).toContain("runtime-ensure");
-    expect(steps).not.toContain("key");
-    expect(harnessEndpoint.routingAccount).not.toHaveBeenCalled();
+    expect(harnessEndpoint.routingAccount).toHaveBeenCalledWith(expect.objectContaining({ profile: "gpt-coding" }));
+    expect(harnessEndpoint.servedModels).toHaveBeenCalledWith(expect.objectContaining({ profile: "gpt-coding" }));
   });
 
   it("ends with a one-shot session's turn, which is its whole session", async () => {
@@ -905,14 +906,15 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     expect(steps).toContain("end:released");
   });
 
-  it("is never made for a harness its backend cannot route, or when Arc holds no plan account for it", async () => {
+  it("is never made for a harness its backend cannot route, or when Arc holds no account for it: the start fails", async () => {
     for (const opts of [{ routes: false }, { planAccount: false }]) {
       const { manager, harnessEndpoint } = await routedManager(opts);
-      await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
-      await turn(manager, "one");
+      await expect(
+        manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" }),
+      ).rejects.toThrow(/not started/u);
 
       expect(harnessEndpoint.ensureKey).not.toHaveBeenCalled();
-      await manager.closeSession({ cfg, sessionKey: KEY, reason: "test" });
+      expect(steps).not.toContain("runtime-ensure");
     }
   });
 });

@@ -461,7 +461,10 @@ describe("a routing profile in the endpoint's address", () => {
       expect(res.statusCode, url).toBe(200);
     }
     const other = await boundKey("codex");
-    const { res } = await runRequest({ url: "/proxy/anthropic-any/p/codex/../gpt-coding/v1/messages", headers: other.headers });
+    const { res } = await runRequest({
+      url: "/proxy/anthropic-any/p/codex/../gpt-coding/v1/messages",
+      headers: other.headers,
+    });
     expect(res.statusCode).toBe(403);
   });
 

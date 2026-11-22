@@ -13,7 +13,7 @@ import type { EndpointSettingsHome, EndpointSettingsInput, HarnessBehaviour } fr
  * endpoint key (`seat-keys/harness-session.ts`; the gateway decides which sessions do,
  * `acp/control-plane/harness-endpoint.ts`). The surface a harness speaks and how it names models are facts of its
  * definition (`canon/harnesses/<id>.ts`); the environment and settings files it reads them from are its behaviour
- * (`agents/harnesses/<id>.ts`). A harness with neither keeps its own login.
+ * (`agents/harnesses/<id>.ts`).
  *
  * - Claude Code speaks Anthropic Messages to the strict surface, which forwards its requests untouched, and is handed
  *   the ids the endpoint serves in the variables it reads its model and aliases from. The model Arc sets is
@@ -77,12 +77,6 @@ export function harnessRoutesThroughEndpoint(agent: string | undefined): boolean
   return routedHarness(agent) !== undefined;
 }
 
-/** What readies the harness's own login for a session that goes through no endpoint, when it needs anything. */
-export function harnessOwnLoginPreparation(agent: string | undefined): (() => Promise<void>) | undefined {
-  const id = harnessIdOf(agent);
-  return id ? harnessBehaviour(id).ownLogin : undefined;
-}
-
 /**
  * What one spawn of a routed session's harness is given: its environment, and the settings to write first into its
  * settings home, on whichever machine it runs (the caller writes them: here, or through its computer).
@@ -140,7 +134,10 @@ export function harnessEndpointSpawn(
  * which the endpoint holds to the profile the session's key is bound to (`gateway/protocol-proxy-profile-path.ts`).
  * Undefined when the gateway handed over no such surface.
  */
-export function endpointAddress(access: HarnessSessionEndpointAccess, own: HarnessEndpoint["surface"]): string | undefined {
+export function endpointAddress(
+  access: HarnessSessionEndpointAccess,
+  own: HarnessEndpoint["surface"],
+): string | undefined {
   const base = access.endpoints[access.models?.surface ?? own];
   const profile = access.models?.profile;
   return base && profile && isRoutingProfileId(profile) ? `${base}${ROUTING_PROFILE_PATH_SEGMENT}${profile}` : base;

@@ -20,8 +20,8 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { requireProtocolProxyModelSource } from "../../agents/protocol-proxy-model-source.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
-import { curatedEffortSpec, curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { curatedEffortSpec, curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { HarnessEndpointModel, HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
@@ -72,7 +72,9 @@ function effortOf(provider: string, id: string): { effort?: { levels: string[]; 
 }
 
 /** A row the endpoint lists, as its model source gives it. */
-type ListedModel = { model: { provider: string; id: string; api?: string; contextWindow?: number; maxTokens?: number } };
+type ListedModel = {
+  model: { provider: string; id: string; api?: string; contextWindow?: number; maxTokens?: number };
+};
 
 /**
  * Whether the harness's list can serve a provider now (`ready`), so its model can be the session's. Accounts that
@@ -164,8 +166,12 @@ export async function readHarnessEndpointModels(params: {
   });
   const ready = params.ready ?? readyReader(params.harness, params.cfg);
   // The pin is the only candidate when there is one; otherwise the profile is fallen along at the start.
-  const main = candidates.pinned ? reachable[0] : (reachable.find((candidate) => ready(candidate.provider)) ?? reachable[0]);
-  const offWire = candidates.models.find((candidate) => onEndpoint(candidate) !== undefined && !reachable.includes(candidate));
+  const main = candidates.pinned
+    ? reachable[0]
+    : (reachable.find((candidate) => ready(candidate.provider)) ?? reachable[0]);
+  const offWire = candidates.models.find(
+    (candidate) => onEndpoint(candidate) !== undefined && !reachable.includes(candidate),
+  );
   if (!main) {
     return {
       provider: candidates.models[0]?.provider ?? candidates.providers[0],

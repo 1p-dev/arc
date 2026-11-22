@@ -59,7 +59,6 @@ describe("agent_harness store", () => {
       agentId: "robin",
       harness: "codex",
       machine: "runner-host",
-      account: "own",
       reach: "computer",
       readOnly: true,
       model: "gpt-5.5",
@@ -77,7 +76,6 @@ describe("agent_harness store", () => {
       agentId: "robin",
       harness: "claude",
       machine: null,
-      account: "arc",
       reach: "folder",
       readOnly: false,
       model: null,
@@ -88,6 +86,19 @@ describe("agent_harness store", () => {
       routingProfile: null,
     });
     expect(listAgentHarnesses()).toHaveLength(1);
+  });
+
+  // Lane W, 22 Nov 2026: every harness runs through Arc. A row an older build stored as its harness's own login reads as
+  // every row does, and every write stores Arc's, which an older image reads the same way.
+  it("reads a row stored on its harness's own login as any other, and writes Arc's account", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("robin", "claude"));
+    getPlayerOneDb().prepare("UPDATE agent_harness SET account = 'own' WHERE agent_id = 'robin'").run();
+    expect(getAgentHarness("robin")).toEqual(defaultAgentHarnessRow("robin", "claude"));
+    await setAgentHarness({ ...defaultAgentHarnessRow("robin", "claude"), model: "anthropic/claude-opus-5-5" });
+    const stored = getPlayerOneDb().prepare("SELECT account FROM agent_harness WHERE agent_id = 'robin'").get() as {
+      account: string;
+    };
+    expect(stored.account).toBe("arc");
   });
 
   it("keys a mixed-case registration's row as its turns spell the id", async () => {

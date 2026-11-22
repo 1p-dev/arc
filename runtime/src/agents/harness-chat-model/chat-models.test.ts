@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
-import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "../agent-harness/store.js";
@@ -14,9 +13,9 @@ import {
 
 /**
  * The models a chat with a harness may use, which the composer's picker offers and every change of its model is
- * checked against, for each kind of account: the agent's own list first, else what Arc's endpoint serves its harness
- * on Arc's account, else what the harness reports (or the catalogue's rows of its provider) on its own login. And the
- * model a harness reply was written on, for its footer.
+ * checked against: the agent's own list first, else what Arc's endpoint serves its harness, by its session's key, its
+ * agent's default model or its routing profile. Every harness runs through Arc (Frank, 22 Nov 2026), so nothing is
+ * read from a harness's own login. And the model a harness reply was written on, for its footer.
  */
 
 useFixtureCatalogue();
@@ -70,7 +69,7 @@ function acpEntry(acp: Partial<NonNullable<SessionEntry["acp"]>> = {}): SessionE
 }
 
 describe("a harness chat's models", () => {
-  it("is the agent's own list when it names one, whatever its account", async () => {
+  it("is the agent's own list when it names one", async () => {
     const using = deps({ row: () => row({ models: [small().ref], model: small().ref }) });
     const models = await harnessChatModels({ cfg, sessionKey: KEY }, using);
     expect(models).toMatchObject({
@@ -83,16 +82,16 @@ describe("a harness chat's models", () => {
     expect(using.arcModels).not.toHaveBeenCalled();
   });
 
-  it("on Arc's account, is what the endpoint serves the harness from the agent's default model's provider", async () => {
-    const using = deps({ row: () => row({ account: "arc", model: top().ref }) });
+  it("is what the endpoint serves the harness from the agent's default model's provider", async () => {
+    const using = deps({ row: () => row({ model: top().ref }) });
     const models = await harnessChatModels({ cfg, sessionKey: KEY }, using);
     expect(models).toMatchObject({ models: [top().ref, small().ref], source: "arc", agentDefault: top().ref });
     expect(using.arcModels).toHaveBeenCalledWith({ harness: "claude", cfg, pinned: top().ref });
   });
 
-  it("on Arc's account, is what the open session's key is served, its route being fixed for its life", async () => {
+  it("is what the open session's key is served, its route being fixed for its life", async () => {
     const using = deps({
-      row: () => row({ account: "arc" }),
+      row: () => row(),
       endpointAccess: () => ({ token: "t", endpoints: {}, models: served(small()) }),
       reported: async () => ({ available: [alias(top()), alias(small())], current: alias(small()) }),
     });
@@ -101,23 +100,24 @@ describe("a harness chat's models", () => {
     expect(using.arcModels).not.toHaveBeenCalled();
   });
 
-  it("on its own login, is the models the harness reports for the open session", async () => {
+  it("is what the agent's routing profile serves, its first model the chat's default when no model is set", async () => {
     const using = deps({
-      row: () => row({ account: "own" }),
-      reported: async () => ({ available: [alias(top()), small().id], current: alias(top()) }),
+      row: () => row({ routingProfile: "gpt-coding" }),
+      arcModels: vi.fn(async () => served(small(), top())),
     });
-    const models = await harnessChatModels({ cfg, sessionKey: KEY, entry: acpEntry() }, using);
-    expect(models).toMatchObject({ source: "harness", models: [top().ref, small().ref], running: top().ref });
+    const models = await harnessChatModels({ cfg, sessionKey: KEY }, using);
+    expect(models).toMatchObject({ models: [small().ref, top().ref], source: "arc", agentDefault: small().ref });
+    expect(using.arcModels).toHaveBeenCalledWith({ harness: "claude", cfg, profile: "gpt-coding" });
   });
 
-  it("on its own login with no session open, is the catalogue's rows of its provider it has names for", async () => {
-    const using = deps({ row: () => row({ account: "own" }) });
-    const models = await harnessChatModels({ cfg, sessionKey: KEY }, using);
-    const named = curatedRowsForProvider(top().provider)
-      .filter((candidate) => candidate.harnessNames?.claude)
-      .map((candidate) => `${top().provider}/${candidate.id}`);
-    expect(named).toEqual(expect.arrayContaining([top().ref, small().ref]));
-    expect(models).toMatchObject({ source: "catalogue", models: named });
+  // Every harness runs through Arc: what a harness reports of its own login's models widens nothing.
+  it("is never the models the harness reports beyond what the endpoint serves it", async () => {
+    const using = deps({
+      endpointAccess: () => ({ token: "t", endpoints: {}, models: served(small()) }),
+      reported: async () => ({ available: [alias(top()), alias(small())], current: alias(small()) }),
+    });
+    const models = await harnessChatModels({ cfg, sessionKey: KEY, entry: acpEntry() }, using);
+    expect(models?.models).toEqual([small().ref]);
   });
 
   it("names what the session runs: what its harness reports, else what was recorded, else what it was set to", async () => {
@@ -156,7 +156,7 @@ describe("a harness chat's models", () => {
 
   it("costs the picker nothing but its list when a read fails", async () => {
     const using = deps({
-      row: () => row({ account: "arc" }),
+      row: () => row(),
       arcModels: async () => Promise.reject(new Error("endpoint list down")),
       poolProviders: async () => Promise.reject(new Error("routing table unreadable")),
       reported: async () => Promise.reject(new Error("no handle")),
@@ -172,7 +172,7 @@ describe("a harness chat's models", () => {
 // another fell back cleanly and did nothing. A harness whose definition says it keeps its model for a session offers an
 // open chat only the model it runs, and says why it takes no other; a new chat still picks its first.
 describe("a harness that keeps its model for a session", () => {
-  const copilotRow = () => ({ ...defaultAgentHarnessRow("robin", "copilot"), account: "arc" as const });
+  const copilotRow = () => defaultAgentHarnessRow("robin", "copilot");
   const copilotChat = (model?: string) =>
     ({
       ...acpEntry({ agent: "copilot", ...(model ? { runtimeOptions: { model } } : {}) }),
@@ -197,7 +197,7 @@ describe("a harness that keeps its model for a session", () => {
   });
 
   it("leaves every other harness's open chat its whole list", async () => {
-    const using = deps({ row: () => row({ account: "arc" }) });
+    const using = deps({ row: () => row() });
     const open = await harnessChatModels(
       { cfg, sessionKey: KEY, entry: acpEntry({ runtimeOptions: { model: small().ref } }) },
       using,

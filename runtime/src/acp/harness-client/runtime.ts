@@ -38,7 +38,6 @@ import { type ArcMcpHolders, arcMcpFor, closeArcMcpRelay } from "./arc-mcp.js";
 import type { HarnessComputerDeps } from "./computer-session.js";
 import { deliverHarnessSession } from "./delivery.js";
 import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
-import { prepareHarnessOwnLogin } from "./launch.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { HarnessConnectionPool } from "./pool.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
@@ -60,7 +59,6 @@ export type ArcHarnessRuntimeDeps = {
   /** The harness definitions (`canon/harnesses/`); tests hand in their own. */
   definitionOf?: (agent: string | undefined) => HarnessDefinition | undefined;
   transport?: AcpTransport;
-  prepareOwnLogin?: LiveSessionDeps["prepareOwnLogin"];
   /** The gateway's own relay sockets for bridged sessions here (`arc-mcp-relay-socket.ts`). */
   sockets?: ArcMcpRelaySockets;
   /** How a session's relay answers and finds its catalogue (`arc-mcp-relay.ts`); tests hand in their own. */
@@ -116,7 +114,6 @@ export class ArcHarnessRuntime implements AcpRuntime {
           overAcp,
           holders: this.mcp,
         }),
-      prepareOwnLogin: deps.prepareOwnLogin ?? ((definition) => prepareHarnessOwnLogin(definition)),
       sharedProcessCwd: deps.sharedProcessCwd ?? (() => resolvePlayerOneStateDir()),
       ...(deps.computer ? { computer: deps.computer } : {}),
       ...(deps.relayMcp ? { relayMcp: deps.relayMcp } : {}),

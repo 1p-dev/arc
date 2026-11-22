@@ -9,10 +9,7 @@
  */
 
 import { normalizeProviderId } from "../../agents/provider-id.js";
-import {
-  type HarnessEndpointModels,
-  harnessSessionModelsOfKey,
-} from "../../seat-keys/harness-session-registry.js";
+import { type HarnessEndpointModels, harnessSessionModelsOfKey } from "../../seat-keys/harness-session-registry.js";
 
 /** The providers a session's profile serves it from: its model's, and every served model's. */
 export function sessionProviders(models: HarnessEndpointModels): Set<string> {
@@ -38,12 +35,6 @@ export function profiledSessionOfKey(keyId: string | undefined): HarnessEndpoint
 export function sessionProviderOfBareId(models: HarnessEndpointModels, id: string): string | undefined {
   const served = models.served.find((model) => model.id === id);
   return served?.provider ?? models.provider;
-}
-
-/** Whether a key bound to a profile may be served a model of `provider`; true for a key bound to none. */
-export function keyMayUseProvider(keyId: string | undefined, provider: string): boolean {
-  const models = profiledSessionOfKey(keyId);
-  return !models || sessionProviders(models).has(normalizeProviderId(provider));
 }
 
 /**

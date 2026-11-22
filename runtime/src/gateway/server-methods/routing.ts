@@ -4,7 +4,6 @@ import { chatRoutingContext } from "../../agents/routing/chat-context.js";
 import { routeModelChosenBy } from "../../agents/routing/chosen-by.js";
 import { diagnoseRoutingTable } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
-import { commitRoutingTable } from "../../agents/routing/table-commit.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
 import { ROUTING_PREDICATE_PROVIDERS, type RoutingContext } from "../../agents/routing/providers.js";
 import { MODEL_ROLES } from "../../agents/routing/roles.js";
@@ -24,6 +23,7 @@ import {
   setModelNotRoutable,
   setSessionRoute,
 } from "../../agents/routing/store.js";
+import { commitRoutingTable } from "../../agents/routing/table-commit.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import { describeTraceReason } from "../../canon/displacement.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
@@ -240,7 +240,11 @@ export const routingHandlers: GatewayRequestHandlers = {
       if (committed.ok) {
         respond(true, { ok: true, diagnostics: committed.diagnostics }, undefined);
       } else if (committed.reason === "invalid") {
-        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `invalid routing table: ${committed.message}`));
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, `invalid routing table: ${committed.message}`),
+        );
       } else {
         respond(
           false,

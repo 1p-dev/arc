@@ -52,19 +52,18 @@ import type { DefaultRule } from "../routing/needs.js";
 import { orderConnectedProviders, resolveProviderConnectivity } from "../routing/router.js";
 import { hasModelPinGrant, redeemModelPinGrant, setModelSwitch, setSessionRoute } from "../routing/store.js";
 import { askForAccess } from "./permission-request-tool.js";
-import { normalizeChainEntries } from "./routing-chain-entries.js";
-import { isRoutingProfileAction, ROUTING_PROFILE_ACTIONS, runRoutingProfileAction } from "./routing-profiles.js";
 import type { OperatorDeviceTurn } from "./policy/operator-devices.js";
+import { type BillingRow, billingPutAhead } from "./routing-billing-ahead.js";
+import { normalizeChainEntries } from "./routing-chain-entries.js";
 import {
   billingRowsPutAhead,
-  chainAt,
-  chainRowKey,
   type ChatRouteTarget,
   type ListRef,
   type RoutingRule,
   type RoutingTable,
   withRouteAt,
 } from "./routing-chain-order.js";
+import { isRoutingProfileAction, ROUTING_PROFILE_ACTIONS, runRoutingProfileAction } from "./routing-profiles.js";
 import {
   AGENTS_MAY_ASK_SWITCH_NAME,
   billingWords,
@@ -251,66 +250,6 @@ function parseRouteTarget(params: Record<string, unknown>, action: string): Rout
 }
 
 /** A `models.list` row, as far as the billing check reads it: the runtime's own phrase and level for the row. */
-type BillingRow = {
-  provider: string;
-  id: string;
-  name?: string;
-  billing?: string;
-  connected?: boolean;
-  decidedBy?: DecidingLevel;
-};
-
-/**
- * The rows a chain write would put ahead of the rows in the operator's plan, from the runtime's answers: the table
- * as it stands (`routing.get`) and how each row bills (`models.list`, through the canon's `phraseCanBill`). A row
- * in a plan used automatically for chat elsewhere counts, so a route of keys alone on an instance with a plan asks.
- */
-async function billingPutAhead(
-  target: ChatRouteTarget,
-  models: string[],
-): Promise<{ ahead: BillingRow[]; exists: boolean }> {
-  const { table, listed } = await withLoopbackGateway(async (client) => {
-    const [state, list] = await Promise.all([
-      client.request<{ table?: RoutingTable }>("routing.get", {}),
-      client.request<{ models?: BillingRow[] }>("models.list", {}),
-    ]);
-    return { table: state?.table ?? {}, listed: Array.isArray(list?.models) ? list.models : [] };
-  });
-  const rows = new Map<string, BillingRow>();
-  for (const row of listed) {
-    if (typeof row?.provider === "string" && typeof row.id === "string") {
-      rows.set(modelKey(row.provider, row.id).toLowerCase(), row);
-    }
-  }
-  const canBill = (key: string): boolean | undefined => {
-    const billing = rows.get(key)?.billing;
-    return isBillingPhrase(billing) ? phraseCanBill(billing) : undefined;
-  };
-  // Each entry as the router reads it (a provider's alias, a bare id, a level or an account on it), so no spelling of
-  // a row that bills passes as one the check does not know.
-  const cfg = loadConfig();
-  const rowOf = (entry: string): string => {
-    const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(entry).ref).model;
-    const ref = parseModelRef(bare, undefined, cfg);
-    return ref ? modelKey(ref.provider, ref.model) : bare;
-  };
-  const current = chainAt(table, target);
-  const before = current.chain.map(rowOf);
-  // A route that names no row this instance knows runs on what the router picks by itself, which the instance's
-  // plan leads when it has one: a row that bills put there is ahead of that plan.
-  const planElsewhere =
-    before.every((entry) => canBill(chainRowKey(entry)) === undefined) &&
-    listed.some(
-      (row) =>
-        row.connected === true &&
-        isBillingPhrase(row.billing) &&
-        !phraseCanBill(row.billing) &&
-        (row.decidedBy === "nothing" || row.decidedBy === "allowed"),
-    );
-  const ahead = billingRowsPutAhead({ before, after: models.map(rowOf), canBill, planElsewhere });
-  return { ahead: ahead.flatMap((key) => rows.get(key) ?? []), exists: current.exists };
-}
-
 /** The rows a card names, in one short line: "GPT-5", "GPT-5 and Grok 4", "GPT-5, Grok 4 and 2 more". */
 function aheadLabel(rows: readonly BillingRow[]): string {
   return namesLabel(rows.map((row) => row.name?.trim() || row.id));
@@ -533,6 +472,21 @@ async function askBeforeProviderOrder(params: {
  * whose approval writes the chain as the operator's confirmed choice. Every answer that lands on such a row carries
  * the billing warning.
  */
+/**
+ * The entries of a chain the operator keeps out of automatic use for chat, by position, each read as the router reads
+ * a chain entry (an alias, a bare id, a level or an account on it), so no spelling of such a row passes unseen.
+ */
+function outsideRoutingEntries(models: readonly string[]): Array<{ index: number; key: string }> {
+  const cfg = loadConfig();
+  const judge = readChatRowJudge();
+  const aliasIndex = buildModelAliasIndex({ cfg });
+  return models.flatMap((entry, index) => {
+    const bare = splitTrailingAuthProfile(splitTrailingThinkingLevel(entry).ref).model;
+    const ref = resolveModelRefFromString({ raw: bare, cfg, aliasIndex })?.ref;
+    return ref && !judge(ref).routable ? [{ index, key: modelKey(ref.provider, ref.model) }] : [];
+  });
+}
+
 async function gateRouteOutsideRouting(params: {
   action: string;
   params: Record<string, unknown>;
@@ -855,7 +809,8 @@ export function createRoutingTool(registrationCtx?: {
         },
         label: {
           type: "string",
-          description: "set_profile only: the profile's name, as the pages show it. A built-in profile keeps its harness's name.",
+          description:
+            "set_profile only: the profile's name, as the pages show it. A built-in profile keeps its harness's name.",
         },
         models: {
           type: "array",
@@ -963,8 +918,17 @@ export function createRoutingTool(registrationCtx?: {
       const action = typeof params.action === "string" ? params.action : "get";
       if (isRoutingProfileAction(action)) {
         return await runRoutingProfileAction(action, params, {
-          billingAhead: async (target, models) =>
-            (await billingPutAhead(target, normalizeChainEntries(models))).ahead.map((row) => `${row.provider}/${row.id}`),
+          billingAhead: async (models, against) =>
+            (
+              await billingPutAhead(
+                "target" in against ? against.target : "default",
+                normalizeChainEntries(models),
+                "replaces" in against ? against.replaces : undefined,
+              )
+            ).ahead.map((row) => `${row.provider}/${row.id}`),
+          outsideRouting: (models) => outsideRoutingEntries(models),
+          pinGrant: { has: hasModelPinGrant, redeem: (key) => void redeemModelPinGrant(key) },
+          withLock: withTableLock,
           sessionKey,
           ...(typeof ctx?.runId === "string" ? { runId: ctx.runId } : {}),
           ...(registrationCtx?.operatorDeviceTurn ? { operatorDeviceTurn: registrationCtx.operatorDeviceTurn } : {}),

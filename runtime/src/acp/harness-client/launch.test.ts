@@ -1,10 +1,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { CLAUDE_HARNESS, CODEX_HARNESS, GEMINI_HARNESS, HARNESSES, KIMI_HARNESS } from "../../canon/harnesses/index.js";
 import { splitShellArgs } from "../../utils/shell-argv.js";
-import { harnessAdapterCommand, harnessAdapterLaunch, prepareHarnessOwnLogin } from "./launch.js";
+import { harnessAdapterCommand, harnessAdapterLaunch } from "./launch.js";
 
 const SECRET = "sk-ant-gateway-credential-value"; // secret-scan-ok: a fixture, no real key
 
@@ -147,22 +147,5 @@ describe("harnessAdapterLaunch", () => {
         sourceEnv: { MCP_PROTOCOL_NEGOTIATION: "legacy" },
       }).env.MCP_PROTOCOL_NEGOTIATION,
     ).toBe("auto");
-  });
-});
-
-describe("prepareHarnessOwnLogin", () => {
-  it("projects Arc's canonical account into Claude Code's home", async () => {
-    const provisionCanonical = vi.fn(async () => ({ provisioned: true as const, reason: "ok" }));
-    await prepareHarnessOwnLogin(CLAUDE_HARNESS, { provisionCanonical: provisionCanonical as never });
-    expect(provisionCanonical).toHaveBeenCalledWith("claude");
-  });
-
-  it("fails plainly when neither a canonical account nor a native login is there", async () => {
-    await expect(
-      prepareHarnessOwnLogin(CLAUDE_HARNESS, {
-        provisionCanonical: (async () => ({ provisioned: false, reason: "no account connected" })) as never,
-        hasCanonicalCredential: () => false,
-      }),
-    ).rejects.toThrow(/sign-in could not be prepared \(no account connected\)/);
   });
 });

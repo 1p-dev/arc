@@ -29,12 +29,19 @@ function written(result: ReturnType<typeof withRoutingProfile>): ModelRoutingCon
 
 describe("writing a built-in routing profile", () => {
   it("changes its harness's rule's chain and keeps everything else on the rule, its option at a limit included", () => {
-    const table = written(withRoutingProfile({ rules: [claudeRule] }, { id: "claude-code", models: ["openai-codex/gpt-6.2-sol"] }));
+    const table = written(
+      withRoutingProfile({ rules: [claudeRule] }, { id: "claude-code", models: ["openai-codex/gpt-6.2-sol"] }),
+    );
     expect(table.rules).toEqual([{ ...claudeRule, use: { models: ["openai-codex/gpt-6.2-sol"] } }]);
   });
 
   it("makes the harness's rule when it has none, under an id no rule has", () => {
-    const taken: RoutingRule = { id: "harness-codex", enabled: false, when: [{ provider: "agent", value: "x" }], use: { models: [] } };
+    const taken: RoutingRule = {
+      id: "harness-codex",
+      enabled: false,
+      when: [{ provider: "agent", value: "x" }],
+      use: { models: [] },
+    };
     const table = written(
       withRoutingProfile({ rules: [taken] }, { id: "codex", models: ["anthropic/claude-opus-5-5"], onLimit: "wait" }),
     );
@@ -48,12 +55,16 @@ describe("writing a built-in routing profile", () => {
   });
 
   it("is refused a name of its own, and a rule that picks its models another way is left alone", () => {
-    expect(withRoutingProfile({}, { id: "claude-code", label: "Mine", models: ["anthropic/claude-opus-5-5"] })).toMatchObject({
+    expect(
+      withRoutingProfile({}, { id: "claude-code", label: "Mine", models: ["anthropic/claude-opus-5-5"] }),
+    ).toMatchObject({
       ok: false,
       error: "invalid_profile",
     });
     const byRole: RoutingRule = { ...claudeRule, use: { role: "coding" } };
-    expect(withRoutingProfile({ rules: [byRole] }, { id: "claude-code", models: ["anthropic/claude-opus-5-5"] })).toMatchObject({
+    expect(
+      withRoutingProfile({ rules: [byRole] }, { id: "claude-code", models: ["anthropic/claude-opus-5-5"] }),
+    ).toMatchObject({
       ok: false,
       error: "profile_picks_otherwise",
     });
@@ -68,9 +79,14 @@ describe("writing a built-in routing profile", () => {
 describe("writing a custom routing profile", () => {
   it("is a list with its name and option at a limit, which a later write without them keeps", () => {
     const first = written(
-      withRoutingProfile({}, { id: "gpt-coding", label: "GPT for code", models: ["openai-codex/gpt-6.2-sol"], onLimit: "wait" }),
+      withRoutingProfile(
+        {},
+        { id: "gpt-coding", label: "GPT for code", models: ["openai-codex/gpt-6.2-sol"], onLimit: "wait" },
+      ),
     );
-    const second = written(withRoutingProfile(first, { id: "gpt-coding", models: ["openrouter/z-ai/glm-5", "openai-codex/gpt-6.2-sol"] }));
+    const second = written(
+      withRoutingProfile(first, { id: "gpt-coding", models: ["openrouter/z-ai/glm-5", "openai-codex/gpt-6.2-sol"] }),
+    );
     expect(second.lists?.["gpt-coding"]).toEqual({
       label: "GPT for code",
       models: ["openrouter/z-ai/glm-5", "openai-codex/gpt-6.2-sol"],
@@ -80,11 +96,16 @@ describe("writing a custom routing profile", () => {
 
   it("is refused for an id an address could read another way, no models, or models that name no provider", () => {
     for (const id of ["../codex", "GPT", "a/b", "a%2fb", "a.b", "", "x".repeat(49)]) {
-      expect(withRoutingProfile({}, { id, models: ["openai/gpt-6"] })).toMatchObject({ ok: false, error: "invalid_profile" });
+      expect(withRoutingProfile({}, { id, models: ["openai/gpt-6"] })).toMatchObject({
+        ok: false,
+        error: "invalid_profile",
+      });
     }
     expect(withRoutingProfile({}, { id: "x", models: [] })).toMatchObject({ ok: false });
     expect(withRoutingProfile({}, { id: "x", models: ["gpt-6"] })).toMatchObject({ ok: false });
-    expect(withRoutingProfile({}, { id: "x", models: Array.from({ length: 33 }, (_, n) => `openai/m${n}`) })).toMatchObject({
+    expect(
+      withRoutingProfile({}, { id: "x", models: Array.from({ length: 33 }, (_, n) => `openai/m${n}`) }),
+    ).toMatchObject({
       ok: false,
     });
   });
@@ -145,7 +166,9 @@ describe("a routing profile's option at a limit alone", () => {
 
   it("adds a new rule under a free id when the harness's usual one is switched off, and leaves that one as it is", () => {
     const off: RoutingRule = { ...claudeRule, enabled: false };
-    const table = written(withRoutingProfile({ rules: [off] }, { id: "claude-code", models: ["anthropic/claude-opus-5-5"] }));
+    const table = written(
+      withRoutingProfile({ rules: [off] }, { id: "claude-code", models: ["anthropic/claude-opus-5-5"] }),
+    );
     expect(table.rules?.[0]).toEqual(off);
     expect(table.rules?.[1]).toMatchObject({ id: "harness-claude-2", enabled: true });
   });

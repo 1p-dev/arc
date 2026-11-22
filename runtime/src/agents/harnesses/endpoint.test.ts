@@ -75,7 +75,7 @@ describe("a routed Claude Code's models", () => {
     expect(HARNESS_NAME_KEYS).toContain(CLAUDE_HARNESS.endpoint.models.key);
   });
 
-  it("leaves a session on its own login, and another harness, exactly as they are", () => {
+  it("leaves a session that holds no key yet, and another harness, exactly as they are", () => {
     expect(harnessEndpointModelValue("claude", undefined, "default")).toBe("default");
     expect(harnessEndpointArcModelName("claude", undefined, "sonnet")).toBe("sonnet");
     expect(harnessEndpointModelValue("codex", ACCESS, "gpt-6-luna")).toBe("gpt-6-luna");

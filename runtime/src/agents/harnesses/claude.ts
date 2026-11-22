@@ -31,7 +31,9 @@ export function claudeCodeModelEnvironment(models: HarnessEndpointModels | undef
   if (!models) {
     return out;
   }
-  const main = models.main ? models.served.find((model) => model.id === models.main && isOwnProvider(models, model)) : undefined;
+  const main = models.main
+    ? models.served.find((model) => model.id === models.main && isOwnProvider(models, model))
+    : undefined;
   const mainId = models.main ? sendsAs(models, main ?? { id: models.main }) : undefined;
   if (mainId) {
     out[slots.main] = mainId;

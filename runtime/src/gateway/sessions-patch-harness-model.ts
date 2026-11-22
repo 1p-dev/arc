@@ -3,8 +3,8 @@
  * with ACP metadata): the composer's model picker, a new chat's first-message pick (the agent RPC's session overrides,
  * which apply the same patch), and an agent's `models` switch.
  *
- * The routing arms of the ordinary model arm do not apply: a harness reaches its models through its own account (Arc's
- * endpoint or its own login), not the chat's routing, so the check is the chat's list (`harnessChatModels`, the list
+ * The routing arms of the ordinary model arm do not apply: a harness reaches its models through Arc's endpoint on its
+ * own list and routing profile, not the chat's routing, so the check is the chat's list (`harnessChatModels`, the list
  * the picker shows), and for an agent's change the operator's rules on models kept out of automatic use, with their
  * one yes spent as the pin is written (`write.ts`). An accepted change writes the session's model where the ACP control plane reads it
  * (`acp.runtimeOptions.model`, as `/acp model` does), and its next turn sends it to the harness

@@ -26,7 +26,11 @@ export type RoutingProfileWrite = { id: string; label?: string; models?: string[
 
 export type ProfileWriteResult =
   | { ok: true; table: ModelRoutingConfig }
-  | { ok: false; error: "invalid_profile" | "unknown_profile" | "profile_in_use" | "profile_picks_otherwise"; message: string };
+  | {
+      ok: false;
+      error: "invalid_profile" | "unknown_profile" | "profile_in_use" | "profile_picks_otherwise";
+      message: string;
+    };
 
 const refuse = (error: Exclude<ProfileWriteResult, { ok: true }>["error"], message: string): ProfileWriteResult => ({
   ok: false,
@@ -141,7 +145,10 @@ export function withRoutingProfile(
     if (!models) {
       // Its option at a limit alone: kept on whatever rule the harness has, however that rule picks its models.
       if (!existing) {
-        return refuse("invalid_profile", `Choose ${HARNESSES[harness].displayName}'s models first: its option at a limit is saved with them.`);
+        return refuse(
+          "invalid_profile",
+          `Choose ${HARNESSES[harness].displayName}'s models first: its option at a limit is saved with them.`,
+        );
       }
       rules[index] = write.onLimit ? { ...existing, onLimit: write.onLimit } : existing;
       return { ok: true, table: { ...table, rules } };

@@ -13,7 +13,7 @@ const BASE = {
   readOnly: false,
   reach: "folder" as const,
   machine: null as string | null,
-  account: "arc" as const,
+  routingProfile: null as string | null,
   models: [] as string[],
   mcpServers: [] as string[],
 };
@@ -26,7 +26,8 @@ const CHANGES: Array<[string, Partial<typeof BASE> | Record<string, unknown>, Pa
   ["computer reach added", {}, { reach: "computer" }],
   ["another machine", {}, { machine: "runner-host" }],
   ["back to this installation", { machine: "runner-host" }, {}],
-  ["another account", {}, { account: "own" }],
+  ["another routing profile", {}, { routingProfile: "gpt-coding" }],
+  ["back to its harness's own profile", { routingProfile: "gpt-coding" }, {}],
   ["models narrowed from any", {}, { models: ["a/x"] }],
   ["a model removed", { models: ["a/x", "a/y"] }, { models: ["a/x"] }],
   ["a model added", { models: ["a/x"] }, { models: ["a/x", "a/y"] }],

@@ -24,12 +24,12 @@ import { handleProtocolProxyGoogleModelsRequest } from "./protocol-proxy-google-
 import { type GeminiCall, parseGeminiCall } from "./protocol-proxy-google-path.js";
 import { handleProtocolProxyGoogleRequest } from "./protocol-proxy-google.js";
 import { sendProtocolError } from "./protocol-proxy-http-errors.js";
-import { profilePathRefusal, splitProfilePath } from "./protocol-proxy-profile-path.js";
 import {
   handleProtocolProxyChatRequest,
   handleProtocolProxyModelsRequest,
   handleProtocolProxyResponsesRequest,
 } from "./protocol-proxy-openai.js";
+import { profilePathRefusal, splitProfilePath } from "./protocol-proxy-profile-path.js";
 import { keyMayCallSurface } from "./protocol-proxy-surface-callers.js";
 
 // Public raw-inference boundary. Scoped authentication stays here; model

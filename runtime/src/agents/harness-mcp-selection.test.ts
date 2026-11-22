@@ -13,7 +13,6 @@ const ROBIN: AgentHarnessRow = {
   agentId: "robin",
   harness: "claude",
   machine: null,
-  account: "arc",
   reach: "folder",
   readOnly: false,
   model: null,

@@ -1,10 +1,8 @@
 import { useContext, useEffect, useId, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { SectionCount, SectionHeader } from "@/components/SectionHeader";
-import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { ApplyDiscardBar } from "@/components/settings/ApplyDiscardBar";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -23,7 +21,7 @@ import { agentsMonitor } from "@/monitors/instances";
 import { HarnessProfileRow } from "./HarnessProfileRow";
 import { useHarnessChoices } from "./use-harness-choices";
 
-type ModelDraft = Pick<AgentHarness, "account" | "model" | "models"> & {
+type ModelDraft = Pick<AgentHarness, "model" | "models"> & {
   effort: string | null;
   routingProfile: string | null;
 };
@@ -35,7 +33,6 @@ const AUTOMATIC_EFFORT = "__automatic__";
 const ROW = "grid gap-1.5 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-x-6";
 
 const draftOf = (harness: AgentHarness): ModelDraft => ({
-  account: harness.account,
   model: harness.model,
   models: [...harness.models],
   effort: harness.effort ?? null,
@@ -43,11 +40,13 @@ const draftOf = (harness: AgentHarness): ModelDraft => ({
 });
 
 /**
- * Settings > Model on a harness agent's page: the account its sessions draw on,
- * the default model (empty is Automatic) and the models its chats may use. The
- * models are the ones the chosen account offers it (`agent.harness.get`'s
- * `choices.models`, from the function the chat's own model picker reads), so
- * the pickers here and the one in a chat list the same models. A change is held
+ * Settings > Model on a harness agent's page: its routing profile, the default
+ * model (empty is Automatic) and the models its chats may use. Its sessions
+ * always run through Arc's endpoint, on the accounts of its harness's own list
+ * (Admin › Harnesses). The models are the ones Arc offers it
+ * (`agent.harness.get`'s `choices.models`, from the function the chat's own
+ * model picker reads), so the pickers here and the one in a chat list the same
+ * models. A change is held
  * as a draft and shown with Apply and Discard; Apply sends only what changed
  * through `agent.harness.set`, the check the `harness_agent_update` tool shares
  * (`ui-agents` skill), and a refusal is said in the runtime's words with the
@@ -62,20 +61,12 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
   const [picker, setPicker] = useState<"default" | "add" | null>(null);
   const [saving, setSaving] = useState(false);
   const ids = useId();
-  const accountHint = `${ids}-account`;
 
   // What is saved moved (a save landed, or another page changed it): the draft starts again from it.
   const savedKey = JSON.stringify(draftOf(harness));
   useEffect(() => setDraft(JSON.parse(savedKey) as ModelDraft), [savedKey]);
 
-  // A harness with one way to run has no choice to offer: one Arc's endpoint does not serve runs on its own sign-in
-  // alone, and one with no sign-in of its own (GitHub Copilot CLI, Gemini CLI) on Arc's accounts alone, whatever an
-  // older row says.
-  const accounts = choices?.accounts?.[harness.id];
-  const ownSignInOnly = accounts !== undefined && !accounts.includes("arc");
-  const arcOnly = accounts !== undefined && !accounts.includes("own");
-  const account = arcOnly ? "arc" : draft.account;
-  const offered = useMemo(() => offeredRefs(account, choices), [account, choices]);
+  const offered = useMemo(() => offeredRefs(choices), [choices]);
   const known = choices !== null;
   const label = (ref: string) => harnessModelLabel(ref, catalogue);
   const notOffered = (ref: string) => known && !offered.includes(ref);
@@ -86,7 +77,7 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
   const automatic = choices?.models.automatic;
   // The levels the default effort may be, for the model the default names, or Automatic's: none known means the
   // harness takes no effort here and the page shows no control (`lib/harness-effort.ts`).
-  const effortLevels = effortLevelsFor(choices?.models, account, draft.model);
+  const effortLevels = effortLevelsFor(choices?.models, draft.model);
 
   const apply = async () => {
     if (!gw || !patch) return;
@@ -118,7 +109,7 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
       <SectionHeader
         headingId="agent-harness-model-heading"
         title="Model"
-        // Models chosen, or, with none chosen (which means any), how many the account offers: never "0 models it may use".
+        // Models chosen, or, with none chosen (which means any), how many Arc offers: never "0 models it may use".
         count={
           draft.models.length > 0 ? (
             <SectionCount value={draft.models.length} label={draft.models.length === 1 ? "model it may use" : "models it may use"} />
@@ -130,38 +121,6 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
       />
 
       <div className="max-w-3xl space-y-5">
-        <div className={ROW}>
-          <span className="text-sm font-medium text-foreground">Account</span>
-          <div className="space-y-1.5">
-            {ownSignInOnly || arcOnly ? null : (
-              <SegmentedFilter
-                label="Account"
-                value={draft.account}
-                onChange={(account) => setDraft((current) => ({ ...current, account }))}
-                describedBy={accountHint}
-                options={[
-                  { value: "arc", label: "Arc's accounts" },
-                  { value: "own", label: "Its own sign-in" },
-                ]}
-              />
-            )}
-            <p id={accountHint} className="text-sm text-muted-foreground">
-              {ownSignInOnly
-                ? `Its own sign-in: Arc's accounts cannot serve ${harness.displayName}, so its sessions always use its own.`
-                : arcOnly
-                  ? `Arc's accounts: ${harness.displayName} has no sign-in of its own here, so its sessions always go through the accounts in its list, or fail saying why. `
-                  : draft.account === "arc"
-                  ? `Its sessions go through Arc's own ${harness.displayName} accounts, or fail saying why. `
-                  : `Its sessions use ${harness.displayName}'s own sign-in, even when Arc holds an account for it. `}
-              {ownSignInOnly ? null : (
-                <Link to="/admin/harnesses" className="underline underline-offset-2 hover:text-foreground">
-                  Manage accounts
-                </Link>
-              )}
-            </p>
-          </div>
-        </div>
-
         <HarnessProfileRow
           harness={harness}
           value={draft.routingProfile}
@@ -187,14 +146,13 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
               >
                 <span className="truncate">{draft.model ? label(draft.model) : "Automatic"}</span>
               </Button>
-              {draft.model === null && automatic && draft.account === harness.account ? (
+              {draft.model === null && automatic && draft.routingProfile === (harness.routingProfile ?? null) ? (
                 <span className="text-sm text-muted-foreground">Automatic now means {label(automatic)}</span>
               ) : null}
             </div>
             {draft.model && notOffered(draft.model) ? (
               <p className="text-sm text-muted-foreground" data-not-offered="default">
-                {account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer {label(draft.model)}.
-                Choose another model, or Automatic.
+                Arc does not offer {label(draft.model)} to {harness.displayName}. Choose another model, or Automatic.
               </p>
             ) : null}
           </div>
@@ -268,9 +226,7 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
                     <span className="min-w-0 flex-1">
                       <span className="block truncate">{label(ref)}</span>
                       {notOffered(ref) ? (
-                        <span className="block text-xs">
-                          {account === "arc" ? "Arc's accounts do" : "Its own sign-in does"} not offer it.
-                        </span>
+                        <span className="block text-xs">Arc does not offer it to {harness.displayName}.</span>
                       ) : null}
                     </span>
                     <Button
@@ -294,8 +250,8 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
             ) : (
               <p className="text-sm text-muted-foreground" data-any-model="true">
                 {known
-                  ? `Any model its account offers: ${offered.length} ${offered.length === 1 ? "model" : "models"}.`
-                  : "Any model its account offers."}
+                  ? `Any model Arc offers it: ${offered.length} ${offered.length === 1 ? "model" : "models"}.`
+                  : "Any model Arc offers it."}
               </p>
             )}
             <Button
@@ -315,7 +271,7 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
 
       {!loading && !known ? (
         <p className="text-sm text-muted-foreground" role="status">
-          The models its account offers could not be read, so none can be chosen now.
+          The models Arc offers it could not be read, so none can be chosen now.
         </p>
       ) : null}
 

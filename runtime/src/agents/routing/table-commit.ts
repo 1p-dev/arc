@@ -7,8 +7,8 @@
  * which falls back to the strict gate.
  */
 
-import { ModelRoutingSchema } from "../../config/zod-schema.model-routing.js";
 import type { ModelRoutingConfig, RoutingDiagnostic } from "../../config/types.model-routing.js";
+import { ModelRoutingSchema } from "../../config/zod-schema.model-routing.js";
 import { diagnoseRoutingTable, newRoutingDiagnosticErrors } from "./diagnostics.js";
 import { emitRouteEvent } from "./events.js";
 import { readNotRoutableModelKeys, readRoutingTable, writeRoutingTable } from "./store.js";

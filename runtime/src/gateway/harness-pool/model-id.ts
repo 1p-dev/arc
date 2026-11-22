@@ -17,16 +17,20 @@
  * served id it names is always served as named.
  */
 
+import { normalizeProviderId } from "../../agents/provider-id.js";
+import { isCuratedProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import { logProxyEventOnce } from "../protocol-proxy-log-events.js";
 import type { HarnessCaller } from "./caller.js";
 import { readHarnessPoolProviders } from "./providers.js";
 import {
-  keyMayUseProvider,
+  outsideProfileRefusal,
   profiledSessionOfKey,
   sessionMainOfKey,
   sessionProviderOfBareId,
+  sessionProviders,
 } from "./session-serving.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
@@ -36,7 +40,7 @@ const log = createSubsystemLogger("gateway/harness-pool");
  * harness's key is qualified: by the served model of that id its session was given, else in its session's provider,
  * else in its pool's first. A key bound to a routing profile is held to it (`session-serving.ts`): a model of a provider
  * outside its profile is served as its session's own model, logged `evt=harness-model-mapped`, so a session never
- * reaches another profile's models by naming them.
+ * reaches another profile's models by naming them; with no session model to serve, it is refused (403).
  */
 export function qualifyHarnessModel(
   model: string,
@@ -50,8 +54,14 @@ export function qualifyHarnessModel(
   }
   const session = profiledSessionOfKey(caller.keyId);
   let qualified = model;
-  // A served id is read as served, a slash in it or not (OpenRouter's `z-ai/glm-5`, which Codex names bare).
-  const servedAs = session?.served.find((candidate) => candidate.id === bare);
+  // An id whose first part names a provider is qualified already, and is never read as another provider's served id
+  // (`anthropic/claude-x` is Anthropic's, not an OpenRouter row of that id). A served id with no provider of its own
+  // in front (OpenRouter's `z-ai/glm-5`, which Codex names bare) is read as served, by that row's provider.
+  const head = bare.includes("/") ? bare.slice(0, bare.indexOf("/")) : undefined;
+  const namesProvider =
+    head !== undefined &&
+    (isCuratedProvider(head) || (session !== undefined && sessionProviders(session).has(normalizeProviderId(head))));
+  const servedAs = namesProvider ? undefined : session?.served.find((candidate) => candidate.id === bare);
   const servedProvider = servedAs ? (servedAs.provider ?? session?.provider) : undefined;
   if (servedProvider) {
     qualified = `${servedProvider}/${bare}`;
@@ -65,8 +75,14 @@ export function qualifyHarnessModel(
     }
   }
   const provider = qualified.includes("/") ? qualified.slice(0, qualified.indexOf("/")) : undefined;
-  const main = sessionMainOfKey(caller.keyId);
-  if (provider && main && !keyMayUseProvider(caller.keyId, provider)) {
+  const outside = provider ? outsideProfileRefusal(caller.keyId, provider) : undefined;
+  if (outside) {
+    const main = sessionMainOfKey(caller.keyId);
+    if (!main) {
+      // With no model of its own to serve in its place, a model outside the profile is refused, as the strict route
+      // refuses it: the session is never served another provider of its list by naming one.
+      throw new ProtocolRequestError(403, outside);
+    }
     logHarnessModelMapped({ keyId: caller.keyId, asked: bare, served: main });
     return main;
   }

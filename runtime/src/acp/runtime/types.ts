@@ -248,8 +248,8 @@ export interface AcpRuntime {
   /**
    * Whether the backend can point `agent` at this installation's model endpoint with the endpoint key of the harness
    * session it runs (`seat-keys/harness-session.ts`), in that harness's own settings. True only for a harness whose
-   * wire the endpoint serves and whose settings the backend knows how to write. Absent or false, the harness keeps its
-   * own login.
+   * wire the endpoint serves and whose settings the backend knows how to write. Absent or false, a session of a harness
+   * Arc defines is refused at its start (`acp/control-plane/harness-endpoint.ts`).
    */
   routesThroughEndpoint?(input: { agent: string }): boolean;
 

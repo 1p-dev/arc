@@ -1,17 +1,10 @@
 /**
  * How a harness's ACP adapter is started: its command from its definition (`acp.command`, with the adapter's version
  * pinned there), and an environment that carries no credential of the gateway's. A shared adapter process gets only
- * that; one that is a session's own also gets the session's variables (`delivery.ts`). And what readies the harness's
- * own sign-in before a session that does not go through Arc's endpoint opens.
+ * that; one that is a session's own also gets the session's variables (`delivery.ts`).
  */
 
-import {
-  hasCanonicalCliCredentialFile,
-  provisionCliFromCanonical,
-  resolveCanonicalCliHarness,
-} from "../../agents/claude-cli-provision.js";
 import { findHarnessCli } from "../../agents/harnesses/cli-install.js";
-import { harnessOwnLoginPreparation } from "../../agents/harnesses/index.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { buildAgentRuntimeBaseEnv } from "../../infra/agent-runtime-env.js";
 import { splitShellArgs } from "../../utils/shell-argv.js";
@@ -101,29 +94,4 @@ function localCliCommand(
     return command;
   }
   return findHarnessCli(params.definition, params.sourceEnv ?? process.env) ?? command;
-}
-
-export type HarnessLoginDeps = {
-  provisionCanonical?: typeof provisionCliFromCanonical;
-  hasCanonicalCredential?: typeof hasCanonicalCliCredentialFile;
-};
-
-/**
- * Readies the harness's own sign-in, for a session that does not go through Arc's endpoint: Arc's canonical account
- * projected into its home (a native login there stands in when none is connected), and whatever else its home needs
- * (`agents/harnesses/<id>.ts`). A routed session needs neither, for its whole life: its harness's own login is never
- * projected for it, after its key ended too.
- */
-export async function prepareHarnessOwnLogin(
-  definition: HarnessDefinition,
-  deps: HarnessLoginDeps = {},
-): Promise<void> {
-  const canonical = resolveCanonicalCliHarness(definition.id);
-  if (canonical) {
-    const projected = await (deps.provisionCanonical ?? provisionCliFromCanonical)(canonical);
-    if (!projected.provisioned && !(deps.hasCanonicalCredential ?? hasCanonicalCliCredentialFile)(canonical)) {
-      throw new Error(`${definition.displayName}'s sign-in could not be prepared (${projected.reason}).`);
-    }
-  }
-  await harnessOwnLoginPreparation(definition.id)?.();
 }

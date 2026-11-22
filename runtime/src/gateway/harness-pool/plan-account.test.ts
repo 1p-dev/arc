@@ -242,7 +242,8 @@ describe("a harness's plan account, for a session on a routing profile", () => {
         ],
         providers: ["openai", "anthropic"],
       }),
-      readList: (name, st) => harnessPoolList({ harness: name, record: undefined, store: st, familyHarnessesOf: family }),
+      readList: (name, st) =>
+        harnessPoolList({ harness: name, record: undefined, store: st, familyHarnessesOf: family }),
       familyHarnessesOf: family,
     });
     expect(route).toBe("routes");
@@ -254,7 +255,8 @@ describe("a harness's plan account, for a session on a routing profile", () => {
       store: store({ "anthropic:work": signIn }),
       now: NOW,
       readCandidates: () => ({ profile: "gpt", models: [{ provider: "openai", id: "gpt-6" }], providers: ["openai"] }),
-      readList: (name, st) => harnessPoolList({ harness: name, record: undefined, store: st, familyHarnessesOf: family }),
+      readList: (name, st) =>
+        harnessPoolList({ harness: name, record: undefined, store: st, familyHarnessesOf: family }),
       familyHarnessesOf: family,
     });
     expect(route).toBe("no-account");

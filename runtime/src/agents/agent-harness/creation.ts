@@ -8,8 +8,9 @@
  * tools are the worker group's less what the harness does itself
  * (`agent-profiles/table.ts`), and the block adds no tool, skill or profile.
  * The harnesses `creatable.ts` names, each verified before it joined
- * (decision 23). GitHub Copilot CLI and Gemini CLI have no sign-in of their
- * own in Arc: their account is `arc`, and `own` is refused.
+ * (decision 23). Every harness runs through Arc's endpoint on the accounts of
+ * its own list (Frank, 22 Nov 2026), so the block names no account; it may
+ * name a routing profile.
  *
  * WHO MAY MAKE ONE, and what an agent may not set, are the harness rules'
  * (`agents/harness-permissions/start.ts`, `harnessCreatorRefusal`, and
@@ -25,7 +26,7 @@
  * the container is the limit (`harnessScopeVerdict`).
  */
 
-import { harnessDefinition, harnessHasOwnLogin, type HarnessId, harnessIdOf } from "../../canon/harnesses/index.js";
+import { harnessDefinition, type HarnessId, harnessIdOf } from "../../canon/harnesses/index.js";
 import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
 import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
@@ -33,7 +34,6 @@ import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profil
 import { harnessDefaultEffortRefusal } from "../harness-chat-model/chat-efforts.js";
 import { HARNESS_MODEL_REF } from "../harness-chat-model/model-ref.js";
 import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
-import { isRoutingProfileId } from "../routing/profile-id.js";
 import {
   type HarnessCreator,
   type HarnessCreatorDeps,
@@ -43,10 +43,12 @@ import {
   harnessSettingRefusal,
   mcpServerNeedsSecret,
 } from "../harness-permissions/index.js";
+import { isRoutingProfileId } from "../routing/profile-id.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessDefaultModelPinRefusal, harnessModelSetBy, spendHarnessDefaultModelPin } from "./default-model-gate.js";
+import { type ProfileChoiceDeps, routingProfileChoice } from "./profile-gate.js";
 import { type HarnessChangeScope, scopeAsked, scopeOf, settingsOf } from "./scope.js";
-import type { AgentHarnessAccount, AgentHarnessRow } from "./store.js";
+import type { AgentHarnessRow } from "./store.js";
 
 /** Who is making the agent: the operator on the page, or an agent in its turn (`harness-permissions`). */
 export type { HarnessCreator };
@@ -61,20 +63,21 @@ export type HarnessCreationRefusal = HarnessPermissionRefusal;
 /** The harness brings a model of its own (its family's or its rule's), or the one it should be made with, or none. */
 export type HarnessArcDefaultModel = { own: true } | { own: false; model?: string };
 
-export type HarnessCreationDeps = HarnessCreatorDeps & {
-  /** The machines list's record of that name (`machines/store.ts`). */
-  readMachine: (name: string) => MachineRecord | undefined;
-  /**
-   * For a harness agent on Arc's account made with no model: whether its harness brings one, else the first model its
-   * account list can serve, from `among` when it names some (`gateway/harness-pool/default-model.ts`). Absent: no
-   * model is found, and such an agent whose harness brings none is refused.
-   */
-  arcDefaultModel?: (params: { harness: HarnessId; among: readonly string[] }) => Promise<HarnessArcDefaultModel>;
-  /** The operator's rules on models kept out of automatic use; the routing store's when left out (`pin-gate.ts`). */
-  pinGate?: HarnessPinGate;
-  /** Whether a routing profile of that id exists (`agents/routing/profiles.ts`). Absent: every well-formed id does. */
-  routingProfileExists?: (id: string) => boolean;
-};
+export type HarnessCreationDeps = HarnessCreatorDeps &
+  ProfileChoiceDeps & {
+    /** The machines list's record of that name (`machines/store.ts`). */
+    readMachine: (name: string) => MachineRecord | undefined;
+    /**
+     * For a harness agent made with no model and no routing profile: whether its harness brings one, else the first model its
+     * account list can serve, from `among` when it names some (`gateway/harness-pool/default-model.ts`). Absent: no
+     * model is found, and such an agent whose harness brings none is refused.
+     */
+    arcDefaultModel?: (params: { harness: HarnessId; among: readonly string[] }) => Promise<HarnessArcDefaultModel>;
+    /** The operator's rules on models kept out of automatic use; the routing store's when left out (`pin-gate.ts`). */
+    pinGate?: HarnessPinGate;
+    /** Whether a routing profile of that id exists (`agents/routing/profiles.ts`). Absent: every well-formed id does. */
+    routingProfileExists?: (id: string) => boolean;
+  };
 
 const MAX_MODELS = 32;
 const MAX_SERVERS = 32;
@@ -106,7 +109,6 @@ function isRefusal(value: unknown): value is HarnessCreationRefusal {
 const KNOWN_FIELDS = new Set([
   "name",
   "machine",
-  "account",
   "mayChange",
   "reach",
   "readOnly",
@@ -123,19 +125,6 @@ const SCOPE_FIELDS = ["mayChange", "reach", "readOnly"] as const;
 /** Whether a harness has a read-only flag: its definition says so (decision 18). */
 export function harnessHasReadOnly(harness: HarnessId): boolean {
   return harnessDefinition(harness).reach?.readOnly !== undefined;
-}
-
-/**
- * The accounts a harness can run on, the first its default: Arc's own provider where Arc's endpoint serves its wire
- * (its definition has an `endpoint`), and its own sign-in where it has one (decision 7). A harness with no sign-in of
- * its own in Arc (GitHub Copilot CLI, Gemini CLI: Frank, 22 Nov 2026) runs on Arc's account alone, whatever its
- * endpoint route says: a start Arc's endpoint cannot route is refused with a sentence, never run on a login.
- */
-export function harnessAccounts(harness: HarnessId): AgentHarnessAccount[] {
-  if (!harnessHasOwnLogin(harness)) {
-    return ["arc"];
-  }
-  return harnessDefinition(harness).endpoint ? ["arc", "own"] : ["own"];
 }
 
 export type HarnessBlockContext = {
@@ -183,24 +172,6 @@ export function parseHarnessBlock(
   const machine = readMachineField(block.machine, ctx);
   if (isRefusal(machine)) {
     return machine;
-  }
-  // A harness with no sign-in of its own runs on Arc's account alone, and one with no route through the endpoint on its own.
-  const accounts = harnessAccounts(harness);
-  const account = block.account ?? accounts[0];
-  if (account !== "arc" && account !== "own") {
-    return refuse(
-      "invalid_harness",
-      "harness.account is 'arc', Arc's own provider, or 'own', the harness's own login.",
-    );
-  }
-  if (!accounts.includes(account)) {
-    const name = harnessDefinition(harness).displayName;
-    return refuse(
-      "harness_account_unsupported",
-      accounts.includes("own")
-        ? `${name} runs only on its own sign-in, since Arc's endpoint does not serve its wire, so harness.account is 'own' for it.`
-        : `${name} runs only on Arc's account, through Arc's endpoint, with an account from its list (Admin, Harnesses), so harness.account is 'arc' for it.`,
-    );
   }
   const scoped = readScope(block, harness, machine, ctx);
   if (isRefusal(scoped)) {
@@ -253,7 +224,6 @@ export function parseHarnessBlock(
     row: {
       harness,
       machine,
-      account,
       reach,
       readOnly,
       model,
@@ -461,12 +431,24 @@ export async function planHarnessCreation(
   if (pinRefusal) {
     return pinRefusal;
   }
+  // A routing profile an agent chooses meets the same rules, for its models (`profile-gate.ts`).
+  const profileChoice = await routingProfileChoice({
+    editor: creator,
+    harness: parsed.row.harness,
+    before: null,
+    after: parsed.row.routingProfile,
+    done: "created",
+    deps,
+  });
+  if ("refusal" in profileChoice) {
+    return profileChoice.refusal;
+  }
   const found = await withArcDefaultModel(parsed.row, deps);
   if ("ok" in found) {
     return found;
   }
   // The yes is spent only once nothing else can refuse the making.
-  const spent = spendHarnessDefaultModelPin(pin);
+  const spent = spendHarnessDefaultModelPin(pin) ?? profileChoice.spend?.();
   if (spent) {
     return spent;
   }
@@ -476,17 +458,17 @@ export async function planHarnessCreation(
 }
 
 /**
- * A harness agent on Arc's account given no model, whose harness brings none of its own (OpenCode: no family, no
- * rule), is made with the first model its account list can serve, or refused: a session of it could not go through
- * Arc, and one on Arc's account never falls back to the harness's own login (host.example.com, 21 Nov: such an agent was
- * started on its harness's own login and told to sign it in).
+ * A harness agent given no model and no routing profile of its own, whose harness brings none of its own (OpenCode:
+ * no family, no rule), is made with the first model its account list can serve, or refused: a session of it could not
+ * go through Arc, and no harness has a login of its own to fall back to (host.example.com, 21 Nov: such an agent was started on
+ * its harness's own login and told to sign it in).
  */
 async function withArcDefaultModel(
   row: Omit<AgentHarnessRow, "agentId">,
   deps: HarnessCreationDeps,
 ): Promise<Omit<AgentHarnessRow, "agentId"> | HarnessCreationRefusal> {
   // A profile of its own supplies its models (`agents/routing/profiles.ts`).
-  if (row.account !== "arc" || row.model !== null || row.routingProfile !== null) {
+  if (row.model !== null || row.routingProfile !== null) {
     return row;
   }
   let found: HarnessArcDefaultModel = { own: false };
@@ -504,6 +486,6 @@ async function withArcDefaultModel(
   const name = harnessDefinition(row.harness).displayName;
   return refuse(
     "harness_model_needed",
-    `${name} on Arc's account needs a model, since ${name} brings none of its own, and no account in ${name}'s account list (Admin, Harnesses) can serve one now. Give it one with harness.model, the Model in the agent's settings, or add an account to that list first. Nothing was created.`,
+    `${name} needs a model, since ${name} brings none of its own, and no account in ${name}'s account list (Admin, Harnesses) can serve one now. Give it one with harness.model, the Model in the agent's settings, or add an account to that list first. Nothing was created.`,
   );
 }

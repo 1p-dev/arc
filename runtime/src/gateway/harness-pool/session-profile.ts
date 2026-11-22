@@ -12,8 +12,8 @@ import { resolveHarnessRoute } from "../../agents/harness-model.js";
 import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
 import { readRoutingProfile, sessionRoutingProfileId } from "../../agents/routing/profiles.js";
-import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { readHarnessPoolProviders } from "./providers.js";
 
@@ -23,7 +23,10 @@ export type HarnessModelCandidate = { provider: string; id: string };
 export type HarnessSessionCandidates = {
   /** The profile the session reads, when its harness has one (every harness Arc knows does). */
   profile?: string;
-  /** The model pinned on the session, when it names one the session can read: it is the only candidate then. */
+  /**
+   * The model pinned on the session, when it names one the session can read: it is the only candidate then, and its
+   * provider leads `providers`, followed by its profile's, so the session is still served its profile's models.
+   */
   pinned?: HarnessModelCandidate;
   /** The models to try, in order; empty when the session has no model of Arc's choosing. */
   models: HarnessModelCandidate[];
@@ -107,7 +110,12 @@ export function readHarnessSessionCandidates(
       ? chainEntryCandidate(pin)
       : barePin(pin, models.length > 0 ? uniqueProviders(models) : fallbackProviders());
     if (pinned) {
-      return { ...(profile ? { profile } : {}), pinned, models: [pinned], providers: [pinned.provider] };
+      return {
+        ...(profile ? { profile } : {}),
+        pinned,
+        models: [pinned],
+        providers: [...new Set([pinned.provider, ...uniqueProviders(models)])],
+      };
     }
   }
   return {

@@ -92,7 +92,6 @@ const HARNESS = {
   seeded: false,
   machine: null,
   home: "/data/workspaces/robin",
-  account: "arc",
   mayChange: "folder",
   reach: "folder",
   readOnly: false,
@@ -153,7 +152,7 @@ beforeEach(() => {
               readOnly: { claude: true },
               mcpServers: [],
               machines: [],
-              models: { arc: ["anthropic/claude-sonnet-5"], own: [], automatic: "anthropic/claude-sonnet-5" },
+              models: { models: ["anthropic/claude-sonnet-5"], automatic: "anthropic/claude-sonnet-5" },
             },
           },
         }

@@ -1,6 +1,3 @@
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import { HARNESS_ENDPOINT_KEY_ENV, KIMI_HARNESS } from "../../canon/harnesses/index.js";
 import type { HarnessEndpointModels } from "../../seat-keys/harness-session-registry.js";
 import { qualifiedEndpointModels } from "./endpoint-models.js";
@@ -55,36 +52,4 @@ export function renderKimiEndpointConfig(baseUrl: string, models: HarnessEndpoin
     );
   }
   return `${lines.join("\n")}\n`;
-}
-
-/**
- * The providers an older build named in Kimi's own config, the one in the gateway user's home
- * (`~/.kimi-code/config.toml`), which it rewrote whole before every Kimi start with a 24-hour key of Arc's:
- * `player-one-proxy`, and before the rename `easy-proxy` (the canon's legacy provider ids, pinned by this file's test).
- */
-export const OLD_KIMI_PROXY_PROVIDERS: readonly string[] = ["player-one-proxy", "easy-proxy"];
-
-/**
- * Remove that file when it is all Arc's old proxy config: Arc no longer writes it and its key lapsed within a day, so a
- * Kimi session on its own login would read a provider that refuses every call. A file naming any other provider (Kimi's
- * own sign-in adds one) is left alone, as is a link. Answers whether it was removed. Compatibility with the file builds
- * before 4.0.38 wrote; it can go once no instance has one left.
- */
-export async function retireOldKimiProxyConfig(homeDir: string = os.homedir()): Promise<boolean> {
-  const file = path.join(homeDir, KIMI_HARNESS.home, "config.toml");
-  try {
-    if (!(await fs.lstat(file)).isFile()) {
-      return false;
-    }
-    const text = await fs.readFile(file, "utf8");
-    const providers = [...text.matchAll(/^\s*\[providers\.("?)([^"\]]+)\1\]\s*$/gmu)].map((match) => match[2]);
-    if (providers.length === 0 || !providers.every((name) => OLD_KIMI_PROXY_PROVIDERS.includes(name ?? ""))) {
-      return false;
-    }
-    await fs.rm(file);
-    return true;
-  } catch {
-    // No such file, or one that cannot be read: nothing of Arc's to take away.
-    return false;
-  }
 }
