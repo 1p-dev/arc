@@ -10,6 +10,7 @@ import {
   resolvePermissionRequest,
 } from "../../permission-requests/registry.js";
 import { askForAccess, createPermissionRequestTool } from "../tools/permission-request-tool.js";
+import type { OperatorDeviceTurn } from "../tools/policy/operator-devices.js";
 import { applyHarnessReachRequest, checkHarnessReachRequest, harnessReachRequestStale } from "./reach-request.js";
 import { scopeOf } from "./scope.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "./store.js";
@@ -62,7 +63,7 @@ function deps(): HarnessUpdateDeps {
   };
 }
 
-async function widen(turn = OWN_TURN, sessionKey = MAIN) {
+async function widen(turn: OperatorDeviceTurn = OWN_TURN, sessionKey = MAIN) {
   return await updateHarnessAgent(
     {
       agentId: "robin",
