@@ -8,9 +8,14 @@
  * install the runtime guard.
  */
 
+import os from "node:os";
+import path from "node:path";
 import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { describePermissionChange, permissionFileNamedBy } from "../../canon/exec-permission-modes.js";
+import { describeInstructionFileChangeRefusal } from "../../canon/permission-requests-instructions.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import { resolveStateDir } from "../../config/paths.js";
+import { sharedInstructionFileAt } from "../../instructions/locations.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 
 /** Tools that should never be available to agents. */
@@ -186,6 +191,34 @@ function pathsChangedBy(event: unknown): string[] {
 }
 
 /**
+ * The generic file tools that change a file. Their paths meet the path policy
+ * too (`infra/agent-protected-path.ts`), which refuses the shared instruction
+ * files wherever a path resolves; this guard says so before the call runs.
+ */
+const INSTRUCTION_FILE_WRITE_TOOLS = new Set(["write", "edit", "apply_patch"]);
+
+/**
+ * The shared instruction file a file-changing call names by an absolute path,
+ * after `..`, links and case (`instructions/locations.ts`), or null. A
+ * relative path is the tool's to resolve against its own folder, and the path
+ * policy refuses it there; a Workspace tool's paths are relative to a
+ * Workspace, and its own guard refuses them (`workspaces/tools/shared.ts`).
+ */
+function sharedInstructionFileChangedBy(event: unknown): string | null {
+  for (const changed of pathsChangedBy(event)) {
+    const expanded = changed === "~" || changed.startsWith("~/") ? path.join(os.homedir(), changed.slice(1)) : changed;
+    if (!path.isAbsolute(expanded)) {
+      continue;
+    }
+    const file = sharedInstructionFileAt(expanded, resolveStateDir());
+    if (file) {
+      return file.fileName;
+    }
+  }
+  return null;
+}
+
+/**
  * Runtime safety net -- blocks denied tools even if the config patch
  * didn't take effect (e.g. config was reloaded without the deny list).
  *
@@ -229,6 +262,14 @@ export function registerToolDenyHook(api: {
             blockReason: `${refusal.charAt(0).toUpperCase()}${refusal.slice(1)}.`,
           };
         }
+      }
+    }
+
+    // Layer 2b: the shared instruction files, which an agent changes only on the operator's yes on a card
+    if (INSTRUCTION_FILE_WRITE_TOOLS.has(toolName)) {
+      const file = sharedInstructionFileChangedBy(_event);
+      if (file) {
+        return { block: true, blockReason: `${describeInstructionFileChangeRefusal(file)}.` };
       }
     }
 

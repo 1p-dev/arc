@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   CODEX_HARNESS,
+  COPILOT_HARNESS,
   HARNESS_ARC_MCP_RELAY_ENV,
   type HarnessDefinition,
   KIMI_HARNESS,
@@ -78,6 +79,8 @@ function makeRuntime(definitions: Record<string, HarnessDefinition>): ArcHarness
   return new ArcHarnessRuntime({
     definitionOf: (agent) => (agent ? definitions[agent] : undefined),
     prepareOwnLogin: async () => {},
+    // A harness that signs in with a Vault token (Copilot CLI) is given none here: its own sign-in is not under test.
+    ownLogin: async () => ({ ok: true, env: {} }),
     sharedProcessCwd: () => dir,
     sockets: new ArcMcpRelaySockets({ tmpDir: () => dir }),
     relayDeps,
@@ -283,6 +286,50 @@ describe("Arc's MCP for a harness that takes session/new's servers", () => {
     for (const secret of [credential, ENDPOINT_KEY]) {
       expect(said).not.toContain(secret);
       expect(records.join("\n")).not.toContain(secret);
+    }
+  });
+});
+
+describe("Arc's MCP for a harness that takes stdio servers only at launch", () => {
+  // GitHub Copilot CLI 1.0.114 refuses a stdio server in session/new ("Rejecting non-http/sse MCP server … from
+  // client") and takes one in `--additional-mcp-config`; it hands its own environment to the servers it starts.
+  it("puts the bridge on the session's own command line, with the relay in its environment and no credential anywhere", async () => {
+    runtime = makeRuntime({ copilot: fake(COPILOT_HARNESS) });
+    const sessionKey = "agent:copilot:acp:mcp";
+    const credential = connected(sessionKey, "copilot"); // secret-scan-ok: a minted test credential
+    const handle = await ensureOpen({ sessionKey, agent: "copilot", mode: "persistent", cwd: dir });
+    const opened = logged("session/new").at(-1) as Logged;
+    // Nothing in session/new for Copilot to refuse unseen.
+    expect(opened.params.mcpServers).toEqual([]);
+    const flag = opened.argv.indexOf("--additional-mcp-config");
+    expect(flag).toBeGreaterThan(-1);
+    expect(JSON.parse(opened.argv[flag + 1] ?? "{}")).toEqual({
+      mcpServers: {
+        "player-one": {
+          type: "local",
+          command: process.execPath,
+          args: ["--input-type=module", "-e", ARC_MCP_BRIDGE_SCRIPT],
+          tools: ["*"],
+        },
+      },
+    });
+    expect(runtime.sessionHasPlayerOneMcp({ handle })).toBe(true);
+    if (process.platform === "linux") {
+      // The relay's socket is in the session's own process environment, which Copilot hands to the bridge.
+      const socketPath = procEnv(opened.pid)[HARNESS_ARC_MCP_RELAY_ENV] ?? "";
+      expect(socketPath).toMatch(/\/p1mcp-[^/]+\/s$/u);
+      const [greeting, answer] = await askRelay(socketPath, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+      expect(greeting).toMatchObject({ tools: [{ name: `tools-of-${sessionKey}` }] });
+      expect(answer).toEqual({ jsonrpc: "2.0", id: 1, result: { as: sessionKey } });
+    }
+    for (const text of [
+      opened.argv.join(" "),
+      procText(opened.pid, "cmdline"),
+      procText(opened.pid, "environ"),
+      records.join("\n"),
+    ]) {
+      expect(text).not.toContain(credential);
+      expect(text).not.toMatch(CREDENTIAL_SHAPE);
     }
   });
 });

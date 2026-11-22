@@ -562,6 +562,8 @@ export async function dispatchReplyFromConfig(params: {
       shouldSendToolSummaries,
       bypassForCommand: bypassAcpForCommand,
       onReplyStart: params.replyOptions?.onReplyStart,
+      ...(params.replyOptions?.runId ? { runId: params.replyOptions.runId } : {}),
+      ...(params.replyOptions?.onAcpTurnWritten ? { onTurnWritten: params.replyOptions.onAcpTurnWritten } : {}),
       recordProcessed,
       markIdle,
     });

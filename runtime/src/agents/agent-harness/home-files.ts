@@ -16,7 +16,12 @@ import fsSync from "node:fs";
 import path from "node:path";
 import { isSamePath, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
 import type { HeldInstructionRead } from "../../instructions/store.js";
-import { openContainedFileSync, pinContainedDirectorySync, type PinnedDirectory } from "../../workspaces/pinned-fs.js";
+import {
+  openContainedFileSync,
+  pinContainedDirectorySync,
+  readDescriptorRangeSync,
+  type PinnedDirectory,
+} from "../../workspaces/pinned-fs.js";
 
 /** A home is a folder of its own directly in the workspaces folder; anything else is refused. */
 export function assertHarnessHomePath(home: string, root: string): string {
@@ -61,8 +66,11 @@ export function pinHarnessHomeSync(home: string): PinnedDirectory | undefined {
  * A file's bytes in a held home, or undefined when it is missing or is not a
  * regular file of its own: a link, a folder, or a file another name shares (a
  * hard link) is never read, so nothing outside the home is read or decided on.
+ * A file larger than `maxBytes` is not read either: every caller compares it
+ * with a text of known length, so a larger file is not that text (security
+ * review of lane H item 6, L3).
  */
-export function readHarnessHomeFileSync(pinned: PinnedDirectory, name: string): Buffer | undefined {
+export function readHarnessHomeFileSync(pinned: PinnedDirectory, name: string, maxBytes: number): Buffer | undefined {
   let held: ReturnType<typeof openContainedFileSync>;
   try {
     held = openContainedFileSync(pinned.real, pinned.entry(name), { noFollow: true, rejectHardlinks: true });
@@ -70,7 +78,7 @@ export function readHarnessHomeFileSync(pinned: PinnedDirectory, name: string): 
     return undefined;
   }
   try {
-    return fsSync.readFileSync(held.fd);
+    return held.stat.size > maxBytes ? undefined : readDescriptorRangeSync(held.fd, 0, held.stat.size);
   } finally {
     fsSync.closeSync(held.fd);
   }
@@ -79,7 +87,8 @@ export function readHarnessHomeFileSync(pinned: PinnedDirectory, name: string): 
 /**
  * A home file for the hand-over, through one handle: none when the home or the
  * file is missing, the home is a link, or the file is a link or a hard link
- * (refused, never followed), and not read at all when it is over `maxBytes`.
+ * (refused, never followed), not read at all when it is over `maxBytes`, and
+ * read no further than the size it was measured at.
  */
 export function readHarnessHomeHeldSync(home: string, name: string, maxBytes: number): HeldInstructionRead {
   let pinned: PinnedDirectory | undefined;
@@ -102,7 +111,9 @@ export function readHarnessHomeHeldSync(home: string, name: string, maxBytes: nu
       if (held.stat.size > maxBytes) {
         return { kind: "too_large", bytes: held.stat.size };
       }
-      return { kind: "text", text: fsSync.readFileSync(held.fd).toString("utf8") };
+      // At most the size just checked: a file still growing is read only as far as it was measured, never past the
+      // cap (security re-read of lane H, 22 Nov 2026).
+      return { kind: "text", text: readDescriptorRangeSync(held.fd, 0, held.stat.size).toString("utf8") };
     } finally {
       fsSync.closeSync(held.fd);
     }
@@ -124,12 +135,12 @@ function asideName(name: string, purpose: string): string {
  */
 export function removeHarnessHomeFileIfUnchangedSync(pinned: PinnedDirectory, name: string, content: string): boolean {
   const expected = Buffer.from(content, "utf8");
-  if (!readHarnessHomeFileSync(pinned, name)?.equals(expected)) {
+  if (!readHarnessHomeFileSync(pinned, name, expected.length)?.equals(expected)) {
     return false;
   }
   const aside = asideName(name, "removing");
   fsSync.renameSync(pinned.entry(name), pinned.entry(aside));
-  if (readHarnessHomeFileSync(pinned, aside)?.equals(expected)) {
+  if (readHarnessHomeFileSync(pinned, aside, expected.length)?.equals(expected)) {
     fsSync.unlinkSync(pinned.entry(aside));
     return true;
   }

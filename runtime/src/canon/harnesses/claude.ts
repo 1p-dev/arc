@@ -12,7 +12,7 @@ const ADAPTER = { package: "@agentclientprotocol/claude-agent-acp", version: "0.
  * `harnessNames["claude-cli"]`, while Arc's model control names them by `harnessNames.claude`. Its own model, and the
  * aliases it picks by itself for background work and subagents, are each read from a variable of their own.
  *
- * Verified on host.example.com on 21 Nov 2026 (lane F, claude-agent-acp 0.109.0 with its bundled Claude Code 2.1.328). One
+ * Verified on a test instance on 21 Nov 2026 (lane F, claude-agent-acp 0.109.0 with its bundled Claude Code 2.1.328). One
  * adapter serves many sessions, each with its own Claude Code process, its own
  * environment and key (`_meta.claudeCode.options.env`, applied again at a load), folder and MCP list. The hand-over
  * goes into the spec's `systemPrompt` with `mode: "append"` (advertised as `sessionCapabilities.systemPrompt`; the
@@ -40,16 +40,23 @@ export const CLAUDE_HARNESS = {
     sessionEnv: { via: "acp-meta", field: "claudeCode.options.env" },
     bundledCli: { version: "2.1.328", overrideEnv: "CLAUDE_CODE_EXECUTABLE" },
     // A subagent's report starts with a `<tools-used-before-summary>` block naming the tools it used, written for
-    // Claude's own model (live on host.example.com, 21 Nov 2026); the step's result leaves it out.
+    // Claude's own model (live on a test instance, 21 Nov 2026); the step's result leaves it out.
     subagentTools: {
       metaField: "claudeCode.toolName",
       names: ["Agent", "Task"],
       stripTags: ["tools-used-before-summary"],
     },
-    subagentSessions: { form: "rfd", seen: "claude-agent-acp 0.109.0, live on host.example.com 21 Nov 2026" },
+    subagentSessions: { form: "rfd", seen: "claude-agent-acp 0.109.0, live, 21 Nov 2026" },
     // A turn Claude Code starts itself ends at its result's usage, which alone carries a cost; the result's origin
     // (a peer session's message, a task's notification) rides that update (claude-agent-acp 0.109.0, `acp-agent.js`).
     ownTurns: { endsOn: "usage-with-cost", originMeta: "_claude/origin" },
+    // claude-agent-acp 0.109.0 carries the account's rate-limit record on the next `usage_update` and on a failed
+    // prompt's error data, and names a failure's kind in `errorKind` (`acp-agent.ts`, `result-end.ts`; read from its
+    // source, not yet seen live).
+    notices: {
+      limitRecord: { metaKey: "_claude/rateLimit", failureDataKey: "rateLimit" },
+      failureKind: { field: "errorKind", kinds: { rate_limit: "rate-limit" } },
+    },
     verifiedWith: "claude-agent-acp 0.109.0, Claude Code 2.1.328",
   },
   home: ".claude",
@@ -95,10 +102,10 @@ export const CLAUDE_HARNESS = {
    * Arc's MCP reaches Claude Code over ACP, which the adapter serves to the CLI as an MCP 2026-07-28 HTTP endpoint that
    * takes no `initialize` (the ACP SDK's `McpOverAcpHttpBridge`). Claude Code opens an HTTP server with `server/discover`
    * unless its cached `tengu_mcp_protocol_negotiation_http` flag is false, and then sends a legacy `initialize`, which
-   * the endpoint answers 400 ("player-one failed to start … CLIENT_HTTP_NOT_IMPLEMENTED", mai, 21 Nov 2026: the gateway
-   * user's own `~/.claude.json` held that flag false; host.example.com's held no flags). `auto` makes it negotiate whatever its
+   * the endpoint answers 400 ("player-one failed to start … CLIENT_HTTP_NOT_IMPLEMENTED", a dev instance, 21 Nov 2026: the gateway
+   * user's own `~/.claude.json` held that flag false; a test instance's held no flags). `auto` makes it negotiate whatever its
    * flags say (Claude Code 2.1.328: `MCP_PROTOCOL_NEGOTIATION` is `legacy` or `auto`).
    */
   spawnEnv: { MCP_PROTOCOL_NEGOTIATION: "auto" },
-  unverified: ["reach.folder", "reach.network"],
+  unverified: ["reach.folder", "reach.network", "acp.notices"],
 } as const satisfies HarnessDefinition;

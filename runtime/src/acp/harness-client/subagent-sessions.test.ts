@@ -79,6 +79,7 @@ describe("a subagent's news on its parent session", () => {
 function fakeConnection() {
   const listeners = new Map<string, SessionListener>();
   const connection = {
+    listensOn: (sessionId: string) => listeners.has(sessionId),
     listen: (sessionId: string, listener: SessionListener) => {
       listeners.set(sessionId, listener);
       return () => listeners.delete(sessionId);
@@ -189,6 +190,27 @@ describe("a parent session's subagents", () => {
     expect(
       subagents.stepFor({ sessionUpdate: "session_message", recipientSessionId: "stranger", content: [] }),
     ).toBeUndefined();
+  });
+
+  it("ignores a subagent announcement naming a session the connection already listens on", () => {
+    // A faulty adapter naming the parent, or another chat on a shared adapter, as a child would move that session's
+    // updates and approval prompts to the child (security review of lane J, L2).
+    const { connection, listeners } = fakeConnection();
+    const other = { update: () => {}, lost: () => {}, readOnly: false } as unknown as SessionListener;
+    listeners.set("other-chat", other);
+    listeners.set("parent-acp", other);
+    const { subagents, recorded } = sessions();
+    subagents.heard(
+      { sessionUpdate: "subagent_update", sessionId: "other-chat", state: { state: "running" } },
+      connection,
+    );
+    subagents.heard(
+      { sessionUpdate: "subagent_update", sessionId: "parent-acp", state: { state: "running" } },
+      connection,
+    );
+    expect(recorded).toHaveLength(0);
+    expect(listeners.get("other-chat")).toBe(other);
+    expect(listeners.get("parent-acp")).toBe(other);
   });
 
   it("gives its child's approval prompts the parent's read-only rule", () => {

@@ -23,12 +23,12 @@ import { listMachines } from "../../machines/store.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { mcpServerNeedsSecret } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
-import { harnessHasReadOnly } from "./creation.js";
+import { harnessAccounts, harnessHasReadOnly } from "./creation.js";
 import { rosterHarnessOf } from "./execution-kind.js";
 import { type HarnessOfferedModels, harnessOfferedModels } from "./offered-models.js";
 import { HARNESS_CHANGE_SCOPES, type HarnessChangeScope } from "./scope.js";
 import { unavailableHarnessNotice } from "./start-target.js";
-import { getAgentHarnessOrUnavailable } from "./store.js";
+import { type AgentHarnessAccount, getAgentHarnessOrUnavailable } from "./store.js";
 import { defaultHarnessUpdateDeps } from "./update-deps.js";
 import { updateHarnessAgent } from "./update.js";
 
@@ -62,6 +62,8 @@ export type HarnessSettingChoices = {
   harnesses: string[];
   mayChange: HarnessChangeScope[];
   readOnly: Record<string, boolean>;
+  /** The accounts each harness can run on: Arc's only where Arc's endpoint serves its wire (`harnessAccounts`). */
+  accounts: Record<string, AgentHarnessAccount[]>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   machines: string[];
 };
@@ -72,6 +74,7 @@ export function harnessSettingChoices(): HarnessSettingChoices {
     harnesses: [...CREATABLE_HARNESSES],
     mayChange: [...HARNESS_CHANGE_SCOPES],
     readOnly: Object.fromEntries(HARNESS_IDS.map((id) => [id, harnessHasReadOnly(id)])),
+    accounts: Object.fromEntries(HARNESS_IDS.map((id) => [id, harnessAccounts(id)])),
     mcpServers: Object.entries(servers)
       .map(([name, server]) => ({ name, operatorOnly: mcpServerNeedsSecret(server) }))
       .toSorted((a, b) => a.name.localeCompare(b.name)),

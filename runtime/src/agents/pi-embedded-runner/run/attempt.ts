@@ -1979,7 +1979,9 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           sessionKey: sandboxSessionKey,
           sessionId: params.sessionId,
           runId: params.runId,
-          teamChatChain: params.teamChat?.record.chain,
+          // A teammate's message, else a harness's report to this session (`InputProvenance.chain`): the turn's sends
+          // are that exchange's next hop.
+          teamChatChain: params.teamChat?.record.chain ?? params.inputProvenance?.chain,
           teamChat: params.teamChat,
           agentDir,
           workspaceDir: effectiveWorkspace,

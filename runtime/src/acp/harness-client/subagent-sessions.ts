@@ -199,6 +199,14 @@ export class HarnessSubagentSessions {
     if (this.children.has(news.childSessionId) || !connection || !this.params.record) {
       return;
     }
+    if (connection.listensOn(news.childSessionId)) {
+      // A session the connection already serves (the parent itself, or another chat on a shared adapter): taking it
+      // as a child would move its updates and approval prompts here (security review of lane J, L2).
+      log.warn(
+        `evt=harness-subagent-refused session=${this.params.parentSessionKey} harness=${this.params.definition.id} why=listened`,
+      );
+      return;
+    }
     const sink = this.params.record({
       parentSessionKey: this.params.parentSessionKey,
       harness: this.params.definition.id,

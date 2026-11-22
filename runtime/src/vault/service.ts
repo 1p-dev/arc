@@ -2000,6 +2000,23 @@ export class VaultService {
   }
 
   /**
+   * A harness's own sign-in: the item the operator named for that harness (`acp.logins.<harness>`, which only the
+   * operator writes: `harness_setup` from a turn the operator drives, or the operator's config), handed to one
+   * session's own process in the variable its definition names (`agents/harnesses/own-login.ts`). The operator naming
+   * the item is the yes for that use (orchestrator ruling, 22 Nov 2026), so no grant to the agent is asked for; the
+   * recipient must still be a harness agent's session and the item live. Written out literally for the audit census.
+   */
+  async resolveForHarnessLogin(context: VaultAuthorizationContext, itemId: string): Promise<Buffer> {
+    if (context.principalType !== "harness") {
+      this.#deny(context, "harness_login_token", undefined, "harness_required");
+    }
+    const item = await this.#itemOrDeny(itemId, context, "harness_login_token");
+    const value = await this.#store.getMaterial(item.id);
+    this.#audit(context, "harness_login_token", "allowed", item.id);
+    return value;
+  }
+
+  /**
    * A key a harness on a paired computer reads as a file: the same check, and
    * the value handed to that session's Sidekick stream, which writes it
    * owner-only on the computer (`harness-key-files-remote.ts`). On this

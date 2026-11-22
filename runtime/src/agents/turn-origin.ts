@@ -1,5 +1,9 @@
 import { readJobOriginForSession, readJobScheduledJobsForSession } from "../jobs/store/job-origin.js";
-import { type InputProvenance, readHttpApiSourceChannel } from "../sessions/input-provenance.js";
+import {
+  type InputProvenance,
+  isHarnessSessionReport,
+  readHttpApiSourceChannel,
+} from "../sessions/input-provenance.js";
 import {
   type MessageOrigin,
   moreOutsideOrigin,
@@ -81,7 +85,8 @@ export function readTurnOrigin(run: TurnOriginRun): ReadTurnOrigin {
     }
   }
   const provenance = run.inputProvenance;
-  const fromAnotherSession = provenance?.kind === "inter_session";
+  // A harness session's report is from another session too, as the same harness's `teammate` send is.
+  const fromAnotherSession = provenance?.kind === "inter_session" || isHarnessSessionReport(provenance);
   const systemEntry =
     provenance?.kind === "internal_system" ||
     (!provenance && (run.inputSystemEntry !== undefined || (run.inputSystemEntries?.length ?? 0) > 0));

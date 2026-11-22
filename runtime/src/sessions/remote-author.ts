@@ -41,6 +41,7 @@
  */
 
 import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
+import { isAcpSessionKey } from "./session-key-utils.js";
 
 /**
  * Who actually said a shared message, when that is not a local agent.
@@ -272,6 +273,17 @@ const OLDER_BUILD_SEAT_SPEAKER_PREFIX = "seat:";
 export function isHarnessSessionPeerId(peerId: string | undefined): boolean {
   const key = mcpHarnessKeyId(peerId);
   return key?.startsWith("agent:") === true || key?.startsWith(OLDER_BUILD_SEAT_SPEAKER_PREFIX) === true;
+}
+
+/**
+ * A peer id naming a harness session Player One runs, by its ACP session key
+ * (`mcp:agent:<id>:acp:<uuid>`, `buildHarnessSessionRemoteAuthor`): the one
+ * speaker whose report may carry where its turn came from. Narrower than
+ * `isHarnessSessionPeerId`, which also takes the older build's seat speakers
+ * for the steering gate.
+ */
+export function isAcpHarnessSessionPeerId(peerId: string | undefined): boolean {
+  return isAcpSessionKey(mcpHarnessKeyId(peerId));
 }
 
 /** The author block for one harness, named by its key. */

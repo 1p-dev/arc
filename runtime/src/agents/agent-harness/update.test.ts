@@ -58,6 +58,8 @@ function deps(rows: Record<string, AgentHarnessRow>, overrides: Partial<HarnessU
       asked.push(params);
       return { ok: true, message: "Asked.", requestId: "req-1", question: "Main asks", alreadyAsked: asked.length > 1 };
     },
+    // Every model may run by itself, unless a test says the operator keeps it out of automatic use.
+    pinGate: { refusal: () => null, spend: () => true },
     ...overrides,
   };
   return { using, writes, announced, ended, asked };
@@ -108,6 +110,76 @@ describe("the operator changing a harness agent's settings", () => {
     expect(same.announced).toEqual([]);
     const cleared = await change({ model: null }, OPERATOR, robin({ model: "anthropic/claude-opus-4-7" }));
     expect(cleared.result).toMatchObject({ ok: true, changed: ["model"], harness: { model: null } });
+  });
+
+  // The security review of lane I, M-1: an agent set a harness agent's default to a model the operator keeps out of
+  // automatic use, then started it naming none, and the worker ran on it with no card and no yes spent.
+  it("refuses an agent's default model the operator keeps out of automatic use, and spends their one yes once", async () => {
+    const MODEL = "anthropic/model-kept-out";
+    let grants = 0;
+    const pinGate = {
+      refusal: vi.fn(() => null),
+      spend: vi.fn(() => (grants > 0 ? (grants -= 1) >= 0 : false)),
+    };
+    const refused = await change({ model: MODEL }, AGENT, robin(), { pinGate });
+    expect(refused.result).toMatchObject({ ok: false, error: "model_not_routable" });
+    expect(!refused.result.ok && refused.result.message).toContain("Nothing was changed.");
+    expect(refused.writes).toEqual([]);
+    grants = 1;
+    const granted = await change({ model: MODEL }, AGENT, robin(), { pinGate });
+    expect(granted.result).toMatchObject({ ok: true, changed: ["model"], harness: { model: MODEL } });
+    // The operator's own choice is not gated, and keeping the default asks nothing.
+    const byOperator = await change({ model: MODEL }, OPERATOR, robin(), { pinGate });
+    expect(byOperator.result).toMatchObject({ ok: true });
+    const kept = await change({ readOnly: true }, AGENT, robin({ model: MODEL }), { pinGate });
+    expect(kept.result).toMatchObject({ ok: true });
+    expect(pinGate.spend).toHaveBeenCalledTimes(2);
+  });
+
+  // The re-read of lane I's fixes, note 1: the yes was spent before the server selection, which could still refuse.
+  it("spends no yes on a change refused after the model was asked about", async () => {
+    const pinGate = { refusal: vi.fn(() => null), spend: vi.fn(() => true) };
+    const rows = robin();
+    let reads = 0;
+    // The row is there for the change, and gone by the time the servers are chosen: the selection refuses.
+    const getHarness = (agentId: string) => (reads++ === 0 ? rows[agentId] : undefined);
+    const { result, writes } = await change({ model: "anthropic/model-kept-out", mcpServers: ["docs"] }, AGENT, rows, {
+      pinGate,
+      getHarness,
+    });
+    expect(result).toMatchObject({ ok: false, error: "refused_mcp_server" });
+    expect(pinGate.refusal).toHaveBeenCalledTimes(1);
+    expect(pinGate.spend).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
+  // The ruling of 22 Nov 2026: a default the operator set is his standing yes for starts on it, one an agent set is
+  // not, so the row says who set it, from who made the change and never from what it named.
+  it("records who set the default model, from who made the change", async () => {
+    const byOperator = await change({ model: "anthropic/model-a" });
+    expect(byOperator.writes.at(-1)).toMatchObject({ model: "anthropic/model-a", modelSetBy: "operator" });
+    const byAgent = await change({ model: "anthropic/model-a" }, AGENT);
+    expect(byAgent.writes.at(-1)).toMatchObject({ model: "anthropic/model-a", modelSetBy: "agent" });
+    // Another setting changed by an agent keeps the operator's default his; a new default from an agent is the agent's.
+    const operators = robin({ model: "anthropic/model-a", modelSetBy: "operator" });
+    const kept = await change({ readOnly: true }, AGENT, operators);
+    expect(kept.writes.at(-1)).toMatchObject({ model: "anthropic/model-a", modelSetBy: "operator" });
+    const taken = await change(
+      { model: "anthropic/model-b" },
+      AGENT,
+      robin({ model: "anthropic/model-a", modelSetBy: "operator" }),
+    );
+    expect(taken.writes.at(-1)).toMatchObject({ model: "anthropic/model-b", modelSetBy: "agent" });
+    expect(taken.result).toMatchObject({ ok: true, changed: ["model"] });
+    const cleared = await change({ model: null }, OPERATOR, robin({ model: "anthropic/model-a", modelSetBy: "agent" }));
+    expect(cleared.writes.at(-1)).toMatchObject({ model: null, modelSetBy: null });
+  });
+
+  // Hostile: who set it is never taken from input.
+  it("refuses a change that names who set the default", async () => {
+    const { result, writes } = await change({ modelSetBy: "operator" }, AGENT);
+    expect(result).toMatchObject({ ok: false, error: "invalid_harness" });
+    expect(writes).toEqual([]);
   });
 
   // Frank, 22 Nov 2026: the agent's default effort, beside its default model.

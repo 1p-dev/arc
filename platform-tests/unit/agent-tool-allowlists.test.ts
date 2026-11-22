@@ -321,6 +321,24 @@ describe("agent tool allowlists", () => {
     });
   });
 
+  describe("the shared instruction files", () => {
+    /**
+     * Frank, 22 Nov 2026: the file tools refuse ALL-AGENTS.md, HARNESS-AGENTS.md and PROJECT-AGENTS.md, and an
+     * agent asks to change one with the instructions tool, on a card. Every active agent records standing rules
+     * there, so every one may load it; a jailed or customer-facing agent's instructions are its own AGENTS.md alone.
+     */
+    it("lets every active agent load the instructions tool, and no jailed or support agent", () => {
+      expect(TOOLS_ANY_ACTIVE).toContain("instructions");
+      expect(MAIN_EXTRA_TOOLS).toContain("instructions");
+      expect(COORDINATOR_TOOLS).toContain("instructions");
+      expect(WORKER_TOOLS).toContain("instructions");
+      expect(SUPPORT_TOOLS).not.toContain("instructions");
+      expect(SANDBOX_BUILTINS).not.toContain("instructions");
+      const support = resolveTools("support");
+      expect([...(support.allow ?? []), ...(support.alsoAllow ?? [])]).not.toContain("instructions");
+    });
+  });
+
   describe("the operator's notes", () => {
     /**
      * The ruling of 2026-09-23 that retired USER.md: every non-sandboxed agent

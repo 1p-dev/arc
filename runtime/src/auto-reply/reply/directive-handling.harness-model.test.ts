@@ -109,6 +109,18 @@ describe("/model typed in a chat on a coding harness", () => {
     expect(stored.current?.acp?.runtimeOptions?.model).toBe(TOP.ref);
   });
 
+  // Lane M's live check, 22 Nov 2026: a harness that keeps its model for a session says so, rather than list models.
+  it("says a harness keeps its model for the session, for /model alone, and refuses another saying so", async () => {
+    const fixed = { ...MODELS, models: [TOP.ref], modelFixed: true as const };
+    const alone = run(undefined, harnessChat(), async () => fixed);
+    expect((await alone.reply)?.text).toBe(
+      `This chat on Claude Code runs ${TOP.ref}. Claude Code keeps that model for the whole session: start a new chat to use another.`,
+    );
+    const other = run(SMALL.ref, harnessChat(), async () => fixed);
+    expect((await other.reply)?.text).toContain("keeps the model a session starts on for the whole session");
+    expect(other.stored.current?.acp?.runtimeOptions?.model).toBe(TOP.ref);
+  });
+
   it("leaves a chat Arc runs to the ordinary /model", async () => {
     const ordinary = { sessionId: "s", updatedAt: 1 } as SessionEntry;
     expect(await run(SMALL.ref, ordinary).reply).toBeUndefined();

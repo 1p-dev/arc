@@ -46,6 +46,8 @@ const { readTurnOrigin } = await import("../../agents/turn-origin.js");
 const { closeChatCatalogDbForTests, recordExternalUserActivity, setChatCatalogDbPathForTests } =
   await import("../../chat-catalog/store.js");
 const { loadConfig } = await import("../../config/config.js");
+const { TEAM_CHAT_MAX_CAUSAL_HOPS } = await import("../../sessions/team-chat.js");
+const { __testing: turnChainTesting, holdTeamChatTurnChain } = await import("../../sessions/team-chat-turn-chain.js");
 const { SessionStore } = await import("../../config/sessions/session-store.js");
 const { closeSessionsDb, setSessionsDbPathForTests } = await import("../../config/sessions/sessions-db.js");
 const { getPlayerOneDb } = await import("../../player-one-db/database.js");
@@ -162,6 +164,7 @@ afterEach(() => {
   service?.stop();
   service = undefined;
   resetHarnessTurnOriginsForTests();
+  turnChainTesting.reset();
   resetHarnessSessionCredentialsForTests();
   closeOrchestrationDb();
   closeChatCatalogDbForTests();
@@ -340,8 +343,47 @@ describe("a harness's report carries the origin of the turn it was sent in", () 
       ownerAuthoritySource: "none",
       inputProvenance: { kind: "remote_peer", remoteAuthor: { peerId: `mcp:${HARNESS}` }, origin: "operator" },
     });
-    expect(starterTurn.origin).toBe("operator");
+    // From another session, as the same harness's `teammate` send is (security review of lane N, L2).
+    expect(starterTurn).toMatchObject({ origin: "operator", passedOn: true });
     expect(refusal).toBeUndefined();
+  });
+
+  // Security review of lane N, finding 1: with an origin that lets the starter answer, the two could answer each other
+  // with nobody there. The report is a hop of their exchange, so the loop limit stops them.
+  it("carries its turn's team-chat chain one hop on, and is refused once the exchange reaches the loop limit", async () => {
+    await writeHarnessSession(STARTER, "hello world");
+    const { principal } = sessionPrincipal();
+    const releaseTurn = holdHarnessTurnOrigin({
+      sessionKey: HARNESS,
+      runId: "harness-run-1",
+      origin: { origin: "operator", passedOn: true },
+    });
+    // The harness's turn answers its starter's message on hop 7 (`commands/agent.ts` holds it).
+    let releaseChain = holdTeamChatTurnChain(HARNESS, { id: "chain-1", hop: 7 });
+    const sent = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: "Done.", id: "chain-a" },
+    });
+    await settle();
+    expect(sent.isError, JSON.stringify(sent)).toBeUndefined();
+    const run = doubles.agentCommand.mock.calls[0]?.[0] as { inputProvenance?: { chain?: unknown } };
+    expect(run.inputProvenance?.chain).toEqual({ id: "chain-1", hop: 8 });
+
+    releaseChain();
+    releaseChain = holdTeamChatTurnChain(HARNESS, { id: "chain-1", hop: TEAM_CHAT_MAX_CAUSAL_HOPS });
+    const refused = await runMcpSessionTool({
+      tool: managerRespond(),
+      actor: harnessSessionActor(principal),
+      args: { message: "Done again.", id: "chain-b" },
+    });
+    await settle();
+    releaseChain();
+    releaseTurn();
+
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused)).toContain("loop limit");
+    expect(doubles.agentCommand).toHaveBeenCalledTimes(1);
   });
 
   it("still refuses the answer when a scheduled job drove the harness's turn, and names the job", async () => {

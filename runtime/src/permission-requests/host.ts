@@ -23,7 +23,9 @@
  * (`sharing/files/share-request-apply.ts`). A harness agent's own MCP server
  * goes to its own list (`agents/harness-mcp-own.ts`). A harness agent let
  * change anything on its paired computer is written as the operator's own
- * change to its settings (`agents/agent-harness/reach-request.ts`).
+ * change to its settings (`agents/agent-harness/reach-request.ts`). An
+ * instruction file's new text is written through the instruction store, as
+ * its page writes it, once the file is read again (`instructions/edit-request.ts`).
  */
 
 import { agentNameFrom } from "../agents/agent-name.js";
@@ -137,6 +139,11 @@ async function checkChange(target: PermissionRequestAgent, change: PermissionReq
       import("../agents/agent-harness/store.js"),
     ]);
     return checkHarnessReachRequest(target.id, change, { getHarness: getAgentHarness });
+  }
+  if (change.kind === "instructions-edit") {
+    // Read again, so the card never asks for an edit already stale, and names the project as the runtime does.
+    const { checkInstructionsEditChange } = await import("../instructions/edit-request.js");
+    return await checkInstructionsEditChange(change);
   }
   if (change.kind === "trash-purge") {
     // The runtime's own reading of the scope, so the card names the project and counts the chats as the Trash
@@ -305,6 +312,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
             import("../agents/agent-harness/update-deps.js"),
           ]);
           await applyHarnessReachRequest({ agentId: record.targetId, change }, defaultHarnessUpdateDeps());
+          return;
+        }
+        case "instructions-edit": {
+          // Exactly the card's text, through the instruction store, or nothing when the file changed since.
+          const { applyInstructionsEditRequest } = await import("../instructions/edit-request.js");
+          await applyInstructionsEditRequest(change);
           return;
         }
         default: {

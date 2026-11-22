@@ -183,6 +183,11 @@ export async function applyManagerRuntimeControls(params: {
   handle: AcpRuntimeHandle;
   meta: SessionAcpMeta;
   getCachedRuntimeState: (sessionKey: string) => CachedRuntimeState | null;
+  /**
+   * The levels the session's model takes now, for the check its stored effort meets (`harnessTurnEffortLevels`);
+   * undefined when they cannot be known. Absent: no check, as for a backend with no harness definitions.
+   */
+  offeredEfforts?: () => Promise<readonly string[] | undefined>;
   /** Test seam; defaults to the host platform. */
   platform?: NodeJS.Platform;
 }): Promise<{ modelNotice?: string; currentModel?: string }> {
@@ -221,6 +226,20 @@ export async function applyManagerRuntimeControls(params: {
   // on Linux, since its own sandbox (bubblewrap) cannot start in a tenant's container (lane F, 21 Nov 2026). Effort is
   // sent under its ACP category, which the backend maps to the adapter's own option id; it stays apart from the model
   // id. An explicit per-session setting always wins.
+  // A stored effort meets the levels the session's model takes now: one set before its model, account or allowed models
+  // changed, or by an older build or `/acp set`, is dropped, and the defaults below apply in its place, so a turn never
+  // sends a level its model is not offered (security review of lane I, L-2).
+  const storedEffort = normalizeText(options.backendExtras?.[HARNESS_EFFORT_CATEGORY]);
+  if (storedEffort && params.offeredEfforts) {
+    const offered = await params.offeredEfforts().catch(() => undefined);
+    if (offered && !offered.includes(storedEffort)) {
+      const { [HARNESS_EFFORT_CATEGORY]: _dropped, ...extras } = options.backendExtras ?? {};
+      options = { ...options, backendExtras: extras };
+      log.warn(
+        `evt=harness_effort_dropped session=${params.sessionKey} effort=${storedEffort} offered=${offered.join(",") || "none"}`,
+      );
+    }
+  }
   const definition = harnessDefinitionOf(params.meta.agent);
   const harnessAcp = definition?.acp;
   const effortDefault = definition?.effort.via === "acp-option" ? definition.effort.default : undefined;

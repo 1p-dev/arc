@@ -238,6 +238,9 @@ describe("guard B: the producers are found by reading the tree", () => {
     // The `panels` tool forwards the panels service's `PanelRefusal` (`panels/state.ts`, `panels/sources.ts`,
     // `panels/service.ts`): each registered in `tool-refusal.ts`.
     "result.code": "panels/state.ts",
+    // The `instructions` tool forwards its own file reading's refusal (`resolveFile`, a descriptor built in the same
+    // module): `invalid_params`, `not_found`, `not_a_member`, each registered.
+    "resolved.code": "agents/tools/instructions-tool.ts",
     // `workspace_cloud_connect` forwards the readiness step's `error` arm
     // (`connectWhenCloudDriveReady`): `sync_unavailable` or
     // `temporarily_unavailable`, both registered in `tool-refusal.ts`.

@@ -10,12 +10,15 @@
  * `migrations/2026-11-21-harness-agents-practices.ts`, and never again: an
  * edited, emptied or removed file stays as the operator left it.
  *
- * WHO CAN CHANGE IT. Any agent with file tools that can write the state
- * folder, and a harness with computer reach, can edit it, and so steer every
- * harness session on the instance; `ALL-AGENTS.md` works the same way for
- * every agent, and the orchestrator accepted the same for this file (security
- * review of lane H, L8, 22 Nov 2026). It is read through one held handle, so a
- * link put at its name is refused, never followed.
+ * WHO CAN CHANGE IT. The operator, at once (`instructions.set` scope
+ * `harness`). An agent only with the operator's yes on a card, through the
+ * `instructions` tool, since the file tools refuse it (Frank, 22 Nov 2026;
+ * `instructions/locations.ts`); the review's L8 had accepted any agent's edit
+ * the day before. An agent's `exec` is refused a write to it in every mode
+ * (`infra/exec-permission-files.ts`). Known limit: a harness's own shell where
+ * no sandbox runs, and the `1p` CLI on the host, can still write it. It is read
+ * through one held handle, so a link put at its name is refused, never
+ * followed.
  */
 
 export const DEFAULT_HARNESS_PRACTICES = [

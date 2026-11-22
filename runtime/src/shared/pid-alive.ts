@@ -44,7 +44,7 @@ export function isPidAlive(pid: number): boolean {
  * This is used to detect PID recycling: if two readings for the same PID
  * return different starttimes, the PID has been reused by a different process.
  */
-export function getProcessStartTime(pid: number): number | null {
+export function getProcessStartTime(pid: number, options: { procRoot?: string } = {}): number | null {
   if (process.platform !== "linux") {
     return null;
   }
@@ -52,7 +52,7 @@ export function getProcessStartTime(pid: number): number | null {
     return null;
   }
   try {
-    const stat = fsSync.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const stat = fsSync.readFileSync(`${options.procRoot ?? "/proc"}/${pid}/stat`, "utf8");
     const commEndIndex = stat.lastIndexOf(")");
     if (commEndIndex < 0) {
       return null;

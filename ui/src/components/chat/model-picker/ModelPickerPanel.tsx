@@ -327,6 +327,11 @@ export function ModelPickerPanel({
         Use to follow your routing: <b className="font-semibold">{routingLabel}</b>
         {routingEditWords}.
       </>
+    ) : draft.kind === "model" && harness?.modelFixed && harnessName ? (
+      <>
+        <b className="font-semibold">{nameOfRef(draft.ref)}</b> answers every message in this chat: {harnessName} keeps
+        the model a chat starts on, so start a new chat to use another.
+      </>
     ) : draft.kind === "model" ? (
       <>
         <b className="font-semibold">{nameOfRef(draft.ref)}</b> answers every message in this chat.

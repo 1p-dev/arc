@@ -12,7 +12,11 @@
  *   asked for through the session's stream (`relay` here, `AcpLaunch.relay`). Before the session opens the relay asks
  *   for the session's catalogue, which every connection is greeted with, so the bridge answers `initialize` and the
  *   first `tools/list` at once (Kimi Code fixes its model's tools as a session opens). The bridge goes in the
- *   session's `session/new`, with the socket's path in its entry.
+ *   session's `session/new`, with the socket's path in its entry; for a harness that refuses stdio servers there and
+ *   takes them at launch (`mcp.launchFlag`, GitHub Copilot CLI), it goes on the adapter's command line instead, with
+ *   no environment of its own: the harness hands its own environment to the servers it starts (Copilot CLI 1.0.114,
+ *   seen), which carries the socket's path here and on a paired computer alike, where it is known only once the
+ *   process has started.
  *
  * A session without a credential (a harness Arc does not connect) gets none.
  */
@@ -39,7 +43,19 @@ export type ArcMcpForSession = {
   env: Record<string, string>;
   /** On a paired computer: the relay the session's stream asks Sidekick for. */
   relay?: AcpLaunchRelay;
+  /** For a harness that takes stdio servers only at launch (`mcp.launchFlag`): the arguments that add Arc's bridge. */
+  launchArgs?: string[];
 };
+
+/**
+ * Arc's bridge as the arguments of a harness's launch flag (`mcp.launchFlag`): its MCP config as JSON, with the bridge
+ * as a local server that takes the relay's socket from the harness's own environment. Nothing secret: the fixed script
+ * and the flag. Copilot CLI's `local` type, with every tool allowed.
+ */
+export function arcMcpLaunchArgs(flag: string, onComputer: boolean): string[] {
+  const { name, command, args } = arcMcpBridgeServer({ relayPath: "", onComputer });
+  return [flag, JSON.stringify({ mcpServers: { [name]: { type: "local", command, args, tools: ["*"] } } })];
+}
 
 const NONE: ArcMcpForSession = { servers: () => [], env: {} };
 
@@ -87,8 +103,10 @@ export async function arcMcpFor(params: {
   }
   const relay = arcMcpRelayOf(holders, sessionKey);
   await relay.prepare();
+  const launchFlag = definition.mcp.launchFlag;
+  const launchArgs = launchFlag ? arcMcpLaunchArgs(launchFlag, params.onComputer) : undefined;
   const servers = (relayPath: string | undefined): AcpRuntimeMcpServer[] =>
-    relayPath ? [arcMcpBridgeServer({ relayPath, onComputer: params.onComputer })] : [];
+    relayPath && !launchArgs ? [arcMcpBridgeServer({ relayPath, onComputer: params.onComputer })] : [];
   if (params.onComputer) {
     return {
       servers,
@@ -101,11 +119,16 @@ export async function arcMcpFor(params: {
         // over, gets nothing (security review of lane L, M1).
         serve: relay.serverFor(relay.run()),
       },
+      ...(launchArgs ? { launchArgs } : {}),
     };
   }
   const socketPath = await holders.sockets.socketPath(relay);
   if (!socketPath) {
     return NONE;
   }
-  return { servers: () => servers(socketPath), env: { [HARNESS_ARC_MCP_RELAY_ENV]: socketPath } };
+  return {
+    servers: () => servers(socketPath),
+    env: { [HARNESS_ARC_MCP_RELAY_ENV]: socketPath },
+    ...(launchArgs ? { launchArgs } : {}),
+  };
 }

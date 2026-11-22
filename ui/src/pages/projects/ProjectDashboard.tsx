@@ -416,8 +416,9 @@ const PROJECT_ASSIST_DEFS = [
     coverage: {
       level: "full",
       notes:
-        "The operator edits PROJECT-AGENTS.md here; agents can also write the same file directly, because " +
-        "every agent prompt carries its resolved path.",
+        "The operator edits PROJECT-AGENTS.md here, saved at once. An agent changes it only with the " +
+        "operator's yes: the file tools refuse it, and the instructions tool (file=project) puts the whole " +
+        "new file on a card in the operator's chat.",
     },
     summary:
       "Instructions loaded for every agent and chat in this project, after the site-wide ALL-AGENTS.md " +

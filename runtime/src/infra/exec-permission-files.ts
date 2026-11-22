@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CLI_COMMAND_NAME, PLAYER_ONE_CLI_LAUNCHER } from "../canon/cli-launcher.js";
@@ -14,7 +15,16 @@ import {
   relativeWithin,
   resolvePlayerOneAgentsDir,
   resolvePlayerOneConfigPath,
+  resolvePlayerOneStateDir,
 } from "../canon/paths.js";
+import { describeInstructionFileChangeRefusal } from "../canon/permission-requests-instructions.js";
+import {
+  ALL_AGENTS_FILENAME,
+  HARNESS_AGENTS_FILENAME,
+  PROJECT_AGENTS_FILENAME,
+  sharedInstructionFileAt,
+} from "../instructions/locations.js";
+import { PROJECT_CONTENT_DIRNAME } from "../projects/content-dirname.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
 import { parseShellCommand } from "./exec-shell-parser.js";
 import {
@@ -51,6 +61,16 @@ export type { ShellSimpleCommand, ShellWord };
  * and nothing else. mai, 2026-09-28: a read-only `python3 -c` that loaded the
  * config with `json.load(open(p))` was refused, because every program but a
  * short list of viewers counted as a write.
+ *
+ * The shared instruction files too (Frank, 22 Nov 2026: an agent's edit of
+ * `ALL-AGENTS.md`, `HARNESS-AGENTS.md` or a project's `PROJECT-AGENTS.md` needs
+ * the operator's yes, and a shell write is such an edit; the review of lane H
+ * item 6). Only their real locations count, after `..`, links and case
+ * (`instructions/locations.ts`): a repository's own `PROJECT-AGENTS.md` is an
+ * ordinary file, so these names are never matched alone. The refusal names the
+ * `instructions` tool. Known limit: a coding harness's own shell where no
+ * sandbox runs, and the `1p` CLI on the host with the operator's token, are
+ * not this guard's to see.
  */
 
 /**
@@ -118,6 +138,42 @@ function homeForms(absolute: string): string[] {
 const APPROVALS_LABEL = "the approvals file";
 const CONFIG_LABEL = "the config";
 
+/** The shared instruction files are labelled by their own names, and refused in the instructions tool's words. */
+const INSTRUCTION_FILE_LABELS: ReadonlySet<string> = new Set([
+  ALL_AGENTS_FILENAME,
+  HARNESS_AGENTS_FILENAME,
+  PROJECT_AGENTS_FILENAME,
+]);
+
+/** The state dir as written and as it really is, which a command may spell either way. */
+function stateDirForms(env: NodeJS.ProcessEnv): string[] {
+  const stateDir = resolvePlayerOneStateDir(env);
+  let real = stateDir;
+  try {
+    real = fs.realpathSync(stateDir);
+  } catch {
+    // Not there yet: nothing at the real path to spell.
+  }
+  return [...new Set([stateDir, real])];
+}
+
+/** The site and harness files by their real paths, as a command might spell them; never by bare name. */
+function instructionFileForms(env: NodeJS.ProcessEnv): PermissionFile[] {
+  const dirs = stateDirForms(env);
+  return [ALL_AGENTS_FILENAME, HARNESS_AGENTS_FILENAME].map((name) => ({
+    label: name,
+    forms: dirs.flatMap((dir) => homeForms(path.join(dir, name))),
+  }));
+}
+
+/** A project's PROJECT-AGENTS.md by its real path, `<state>/projects/<id>/PROJECT-AGENTS.md`, any case. */
+function projectInstructionPattern(env: NodeJS.ProcessEnv): RegExp {
+  const dirs = stateDirForms(env)
+    .flatMap((dir) => homeForms(path.join(dir, PROJECT_CONTENT_DIRNAME)))
+    .map((dir) => dir.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"));
+  return new RegExp(`(?:${dirs.join("|")})/[^/\\s'"]+/${PROJECT_AGENTS_FILENAME.replace(".", "\\.")}`, "iu");
+}
+
 function permissionFiles(env: NodeJS.ProcessEnv): PermissionFile[] {
   const approvals = resolveExecApprovalsPath();
   return [
@@ -142,7 +198,17 @@ export function namedPermissionFile(command: string, env: NodeJS.ProcessEnv = pr
       return file.label;
     }
   }
-  return agentRecordPattern(env).test(command) ? "an agent's record" : null;
+  if (agentRecordPattern(env).test(command)) {
+    return "an agent's record";
+  }
+  // The instruction files fold case, as their real locations do (`instructions/locations.ts`).
+  const folded = command.toLowerCase();
+  for (const file of instructionFileForms(env)) {
+    if (file.forms.some((form) => folded.includes(form.toLowerCase()))) {
+      return file.label;
+    }
+  }
+  return projectInstructionPattern(env).test(command) ? PROJECT_AGENTS_FILENAME : null;
 }
 
 type Scan = {
@@ -221,7 +287,8 @@ function permissionFileAt(absolute: string, scan: Scan): string | null {
   if (record && /^[^/\\]+[/\\]agent\.json$/u.test(record)) {
     return "an agent's record";
   }
-  return null;
+  // The instruction files where they really are: a link to one, `..` and another case included.
+  return sharedInstructionFileAt(absolute, resolvePlayerOneStateDir(scan.env))?.fileName ?? null;
 }
 
 function permissionFileByGlob(absolute: string, scan: Scan): string | null {
@@ -232,6 +299,13 @@ function permissionFileByGlob(absolute: string, scan: Scan): string | null {
     [playerOneStatePath("plugin-state.json"), "the tool settings"],
     [playerOneStatePath("jobs", "orchestration.db"), "the agents' tool groups"],
     [path.join(resolvePlayerOneAgentsDir(scan.env), "_", "agent.json"), "an agent's record"],
+    ...stateDirForms(scan.env).flatMap(
+      (dir): Array<[string, string]> => [
+        [path.join(dir, ALL_AGENTS_FILENAME), ALL_AGENTS_FILENAME],
+        [path.join(dir, HARNESS_AGENTS_FILENAME), HARNESS_AGENTS_FILENAME],
+        [path.join(dir, PROJECT_CONTENT_DIRNAME, "_", PROJECT_AGENTS_FILENAME), PROJECT_AGENTS_FILENAME],
+      ],
+    ),
   ];
   return candidates.find(([file]) => pattern.test(file))?.[1] ?? null;
 }
@@ -1022,5 +1096,10 @@ export function describePermissionFileWrite(
   if (!file && !parseShellCommand(command).ok) {
     file = named ?? protectedBasenameInText(command, env);
   }
-  return file ? `exec refused: ${describePermissionChange(file)}.` : null;
+  if (!file) {
+    return null;
+  }
+  return INSTRUCTION_FILE_LABELS.has(file)
+    ? `exec refused: ${describeInstructionFileChangeRefusal(file)}.`
+    : `exec refused: ${describePermissionChange(file)}.`;
 }

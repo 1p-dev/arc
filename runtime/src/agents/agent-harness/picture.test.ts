@@ -88,7 +88,6 @@ describe("a harness agent's picture", () => {
       ok: false,
       reason: "no_mark",
     });
-    expect(await composeHarnessPicture("gemini", assets)).toEqual({ ok: false, reason: "no_mark" });
     expect(await composeHarnessPicture("claude", path.join(assets, "nowhere"))).toMatchObject({
       ok: false,
       reason: "unreadable",

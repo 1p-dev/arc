@@ -12,6 +12,7 @@
 import fs from "node:fs";
 import { endProcessTree } from "../../process/kill-tree.js";
 import { listUnixProcessTreePids } from "../../process/unix-process-tree.js";
+import { getProcessStartTime } from "../../shared/pid-alive.js";
 
 export type SessionProcessDeps = {
   procRoot?: string;
@@ -72,20 +73,78 @@ export async function endTaggedProcesses(params: {
   return new Set(ended.flat()).size;
 }
 
-/**
- * The session tag a process carries (`HARNESS_SESSION_TAG_ENV`), read from its environment on Linux; none elsewhere,
- * for a process gone or another user's. A process's word for who sent a message is its own claim, so this names only
- * which of Arc's sessions the process belongs to, for display.
- */
-export function readProcessSessionTag(params: {
-  pid: number;
-  name: string;
-  deps?: Pick<SessionProcessDeps, "procRoot" | "platform">;
-}): string | undefined {
-  if ((params.deps?.platform ?? process.platform) !== "linux" || !Number.isSafeInteger(params.pid) || params.pid <= 0) {
+/** `/proc/<pid>/stat`'s start time is in clock ticks since boot: 100 a second on every Linux (`getconf CLK_TCK`). */
+const CLOCK_TICKS_PER_SECOND = 100;
+/** The boot time is in whole seconds, so a start time read from it is this far out at most. */
+const START_TIME_SLACK_MS = 2_000;
+/** How far up a process's parents are walked looking for the adapter. */
+const MAX_ANCESTORS = 64;
+
+/** When `pid` started, in epoch milliseconds, read from `/proc`; undefined when it cannot be read. */
+function processStartedAtMs(procRoot: string, pid: number): number | undefined {
+  const ticks = getProcessStartTime(pid, { procRoot });
+  if (ticks === null) {
     return undefined;
   }
-  const prefix = `${params.name}=`;
-  const entry = readEnviron(params.deps?.procRoot ?? "/proc", params.pid).find((line) => line.startsWith(prefix));
-  return entry ? entry.slice(prefix.length) || undefined : undefined;
+  try {
+    const line = fs
+      .readFileSync(`${procRoot}/stat`, "utf8")
+      .split("\n")
+      .find((row) => row.startsWith("btime "));
+    const bootSeconds = Number(line?.slice("btime ".length));
+    return Number.isFinite(bootSeconds) ? bootSeconds * 1000 + (ticks / CLOCK_TICKS_PER_SECOND) * 1000 : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether `pid` is one of a session's own processes under the adapter at `rootPid`, on Linux; never elsewhere.
+ *
+ * Under an adapter of the session's own (`wholeTree`) that is any process in its tree. Under an adapter that serves
+ * many, the session's processes are those below its own CLI, the topmost process between `pid` and the adapter that
+ * carries a session tag, and that tag must be the session's: any process can set the tag in its own environment, so
+ * a command of one session that claims another's tag is still below its own session's CLI, and is that session's.
+ * With `startedBy`, a process that started after then (its pid reused since the message was sent) is not it.
+ */
+export function processIsSessions(params: {
+  rootPid: number;
+  pid: number;
+  tag: { name: string; value: string };
+  wholeTree: boolean;
+  startedBy?: number;
+  deps?: Pick<SessionProcessDeps, "procRoot" | "platform">;
+}): boolean {
+  const { pid, rootPid } = params;
+  if ((params.deps?.platform ?? process.platform) !== "linux" || !Number.isSafeInteger(pid) || pid <= 0) {
+    return false;
+  }
+  const procRoot = params.deps?.procRoot ?? "/proc";
+  if (params.startedBy !== undefined) {
+    const startedAt = processStartedAtMs(procRoot, pid);
+    if (startedAt === undefined || startedAt > params.startedBy + START_TIME_SLACK_MS) {
+      return false;
+    }
+  }
+  if (pid === rootPid) {
+    return params.wholeTree;
+  }
+  const prefix = `${params.tag.name}=`;
+  let topmostTag: string | undefined;
+  let at = pid;
+  for (let depth = 0; depth < MAX_ANCESTORS; depth += 1) {
+    const tag = readEnviron(procRoot, at).find((line) => line.startsWith(prefix));
+    if (tag !== undefined) {
+      topmostTag = tag.slice(prefix.length);
+    }
+    const parent = readParent(procRoot, at);
+    if (parent === undefined || parent <= 0) {
+      return false;
+    }
+    if (parent === rootPid) {
+      return params.wholeTree || topmostTag === params.tag.value;
+    }
+    at = parent;
+  }
+  return false;
 }

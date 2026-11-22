@@ -128,6 +128,28 @@ describe("a turn's origin, read when its run starts", () => {
     }
   });
 
+  // Security review of lane N, L2: a harness session's report to its starter is from another session, as the same
+  // harness's `teammate` send is, so nothing reads it as the operator typing. Another instance's message, stamped
+  // `remote` where it entered, is not.
+  it("reads a harness session's report as passed on from another session, and another instance's message as not", () => {
+    const report = {
+      kind: "remote_peer" as const,
+      sourceChannel: "mcp",
+      remoteAuthor: { kind: "agent" as const, displayName: "Claude Code", peerId: "mcp:agent:claude:acp:0123" },
+    };
+    expect(readTurnOrigin({ sessionKey: ROOT, inputProvenance: { ...report, origin: "operator" } })).toMatchObject({
+      origin: "operator",
+      passedOn: true,
+    });
+    // A peer id naming no ACP session is no harness session's report, whatever it carries.
+    expect(
+      readTurnOrigin({
+        sessionKey: ROOT,
+        inputProvenance: { ...report, remoteAuthor: { ...report.remoteAuthor, peerId: "peer-1" }, origin: "remote" },
+      }),
+    ).toMatchObject({ origin: "remote", passedOn: false });
+  });
+
   it("keeps an operator's chain inside", () => {
     rows.session.set(HELPER, "operator");
 

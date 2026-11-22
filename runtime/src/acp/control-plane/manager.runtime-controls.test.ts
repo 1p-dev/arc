@@ -265,3 +265,34 @@ describe("applyManagerRuntimeControls when the harness refuses a control", () =>
     ).rejects.toMatchObject({ code: "ACP_BACKEND_UNSUPPORTED_CONTROL" });
   });
 });
+
+// The security review of lane I, L-2: a stored effort was sent as stored, though the session's model or account had
+// changed since and no longer took it.
+describe("applyManagerRuntimeControls with a stored effort its model no longer takes", () => {
+  async function sentEffort(offered: readonly string[] | undefined): Promise<unknown> {
+    const { runtime, setConfigOption } = createControlRuntime();
+    await applyManagerRuntimeControls({
+      cfg,
+      sessionKey: handle.sessionKey,
+      runtime,
+      handle,
+      meta: codexMeta({ runtimeOptions: { backendExtras: { thought_level: "ultra" } } }),
+      getCachedRuntimeState: () => null,
+      offeredEfforts: async () => offered,
+      platform: "darwin",
+    });
+    return (setConfigOption.mock.calls as unknown as Array<[{ key: string; value: unknown }]>)
+      .map((args) => args[0])
+      .find((entry) => entry.key === "thought_level")?.value;
+  }
+
+  it("drops it for the harness's default when the model's levels do not include it", async () => {
+    // Codex's default, high, takes its place.
+    expect(await sentEffort(["low", "medium", "high"])).toBe("high");
+  });
+
+  it("sends it when the model takes it, and when its levels cannot be known now", async () => {
+    expect(await sentEffort(["high", "ultra"])).toBe("ultra");
+    expect(await sentEffort(undefined)).toBe("ultra");
+  });
+});

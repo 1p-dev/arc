@@ -46,6 +46,13 @@ const sessionMetaMocks = vi.hoisted(() => ({
   ),
 }));
 
+const secretMocks = vi.hoisted(() => ({ values: [] as string[] }));
+
+vi.mock("../../agents/tool-result-mask/harness-secrets.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/tool-result-mask/harness-secrets.js")>()),
+  harnessSecretValues: async () => secretMocks.values,
+}));
+
 const bindingServiceMocks = vi.hoisted(() => ({
   listBySession: vi.fn<(sessionKey: string) => SessionBindingRecord[]>(() => []),
 }));
@@ -133,6 +140,8 @@ async function runDispatch(params: {
   shouldRouteToOriginating?: boolean;
   onReplyStart?: () => void;
   ctxOverrides?: Record<string, unknown>;
+  runId?: string;
+  onTurnWritten?: () => void;
 }) {
   return tryDispatchAcpReply({
     ctx: buildTestCtx({
@@ -153,6 +162,8 @@ async function runDispatch(params: {
     shouldSendToolSummaries: true,
     bypassForCommand: false,
     ...(params.onReplyStart ? { onReplyStart: params.onReplyStart } : {}),
+    ...(params.runId ? { runId: params.runId } : {}),
+    ...(params.onTurnWritten ? { onTurnWritten: params.onTurnWritten } : {}),
     recordProcessed: vi.fn(),
     markIdle: vi.fn(),
   });
@@ -223,6 +234,7 @@ describe("tryDispatchAcpReply", () => {
     sessionMetaMocks.readAcpSessionEntry.mockReturnValue(null);
     bindingServiceMocks.listBySession.mockReset();
     bindingServiceMocks.listBySession.mockReturnValue([]);
+    secretMocks.values = [];
   });
 
   it("routes ACP block output to originating channel", async () => {
@@ -503,5 +515,79 @@ describe("tryDispatchAcpReply", () => {
         text: expect.stringContaining("ACP_DISPATCH_DISABLED"),
       }),
     );
+  });
+
+  /**
+   * A harness turn that comes through the reply dispatcher (`chat.send`, a channel's message) is written by the writer
+   * the `agent` RPC's turn has: its message, its steps and its reply, masked (lane M's live check, 22 Nov 2026: such a
+   * turn kept only its reply's text, and a channel's nothing).
+   */
+  describe("a harness turn through the reply dispatcher, in its transcript", () => {
+    const STORED = "plainStoredSecretNoShape0123456789"; // secret-scan-ok: a fixture, stored nowhere
+
+    async function writtenUnder(dir: string): Promise<string> {
+      const files = (await fs.readdir(dir, { recursive: true })).filter((name) => String(name).endsWith(".jsonl"));
+      return (await Promise.all(files.map((name) => fs.readFile(path.join(dir, String(name)), "utf8")))).join("\n");
+    }
+
+    it("writes its message, its steps and its reply through the one writer, masked, and says it wrote them", async () => {
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), "dispatch-acp-transcript-"));
+      try {
+        setReadyAcpResolution();
+        secretMocks.values = [STORED];
+        sessionMetaMocks.readAcpSessionEntry.mockReturnValue({
+          cfg: createAcpTestConfig(),
+          storePath: path.join(dir, "sessions.json"),
+          sessionKey,
+          storeSessionKey: sessionKey,
+          entry: { sessionId: "dispatch-session", updatedAt: 1, acp: createAcpSessionMeta() },
+          acp: createAcpSessionMeta(),
+        });
+        managerMocks.runTurn.mockImplementationOnce(
+          async (input: {
+            onEvent: (event: unknown) => Promise<void>;
+            onTurnStart?: () => Promise<void> | void;
+            onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean }) => Promise<void> | void;
+          }) => {
+            await input.onTurnStart?.();
+            await input.onEvent({
+              type: "tool_call",
+              tag: "tool_call",
+              toolCallId: "t1",
+              status: "completed",
+              kind: "execute",
+              title: `curl -H 'X-Auth: ${STORED}'`,
+              text: "Run (completed)",
+              input: `{"command":"echo ${STORED}"}`,
+              output: STORED,
+            });
+            await input.onEvent({ type: "text_delta", text: `Done with ${STORED} now.`, tag: "agent_message_chunk" });
+            await input.onEvent({ type: "done" });
+            await input.onTurnSettled?.({ failed: false, cancelled: false });
+          },
+        );
+        const onTurnWritten = vi.fn();
+
+        await runDispatch({ bodyForAgent: "run the check", runId: "chat-run-1", onTurnWritten });
+
+        const written = await writtenUnder(dir);
+        expect(onTurnWritten).toHaveBeenCalledTimes(1);
+        expect(written).toContain("run the check");
+        expect(written).toContain('"idempotencyKey":"chat-run-1"');
+        expect(written).toContain('"name":"harness_execute"');
+        expect(written).toContain("Done with [masked] now.");
+        expect(written).not.toContain(STORED);
+      } finally {
+        await fs.rm(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("writes nothing, and says so, for a session with no row, so its caller writes what it did before", async () => {
+      setReadyAcpResolution();
+      mockVisibleTextTurn("answer");
+      const onTurnWritten = vi.fn();
+      await runDispatch({ bodyForAgent: "hello", runId: "chat-run-2", onTurnWritten });
+      expect(onTurnWritten).not.toHaveBeenCalled();
+    });
   });
 });

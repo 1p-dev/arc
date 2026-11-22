@@ -64,6 +64,7 @@ function depsWith(tools: AnyAgentTool[], overrides: Partial<SessionAgentToolDeps
     halted: () => false,
     vaultTool: () => null,
     harnessOf: () => ({ readOnly: false }),
+    secretValues: async () => [],
     ...overrides,
   };
   return { deps, doors };
@@ -243,6 +244,32 @@ describe("a call to one of them", () => {
     expect(result).toMatchObject({
       content: [{ type: "text", text: "agents_list ran" }],
       structuredContent: { status: "ok" },
+    });
+  });
+
+  it("masks the prose it sends another session of the stored secrets the harness may have read", async () => {
+    // A harness's model has seen what its key files held and can quote it in a `teammate` message (security re-read of
+    // lane J, G3): it reaches the other session masked, as the harness's reply does.
+    const STORED = "plainStoredSecretNoShape0123456789"; // secret-scan-ok: a fixture, stored nowhere
+    const execute = vi.fn(async () => ({ content: [{ type: "text" as const, text: "sent" }], details: {} }));
+    const teammate = agentTool("teammate", {
+      parameters: {
+        type: "object",
+        properties: { message: { type: "string" }, sessionKey: { type: "string" } },
+        required: ["message"],
+      },
+      execute,
+    });
+    const actor = actorFor(operatorTurn);
+    const tools = buildSessionAgentTools(
+      actor,
+      RESERVED,
+      depsWith([teammate], { secretValues: async (key) => (key === HARNESS ? [STORED] : []) }).deps,
+    );
+    await callTool(tools, "teammate", { message: `The key is ${STORED}.`, sessionKey: "agent:main:main" }, actor);
+    expect(execute).toHaveBeenCalledWith(expect.any(String), {
+      message: "The key is [masked].",
+      sessionKey: "agent:main:main",
     });
   });
 

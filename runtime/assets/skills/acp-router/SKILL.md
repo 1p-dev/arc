@@ -1,15 +1,15 @@
 ---
 name: acp-router
-description: "Start, message or continue work in a coding harness (Claude Code, Codex, Kimi Code, OpenCode) by starting its harness agent with teammate, make a harness agent of your own, give it keys and a folder in its home, and diagnose a failed start, a permission denial, 'ACP backend unavailable' or a login error with oc_acp_test and providers_info; first-time setup through harness_setup. Read before starting any harness. Not for code the agent writes itself (coding-router); installing and connecting Claude Code or Codex is claude-code-setup or codex-setup."
+description: "Start, message or continue work in a coding harness (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot CLI) by starting its harness agent with teammate, make a harness agent of your own, give it keys and a folder in its home, and diagnose a failed start, a permission denial, 'ACP backend unavailable' or a login error with oc_acp_test and providers_info; first-time setup through harness_setup. Read before starting any harness. Not for code the agent writes itself (coding-router); installing and connecting a harness is its setup skill (claude-code-setup, codex-setup, copilot-setup, gemini-setup and the rest)."
 tags: [authentication, diagnostic, launcher, repair, harness-agent, teammate]
 user-invocable: false
 ---
 
 # Coding harnesses
 
-A coding harness runs as a **harness agent**: an ordinary agent whose profile names the harness it runs on, its machine, account, what it may change (`mayChange`: nothing, its folder or anything), models and MCP servers. Every installation has `claude` (Claude Code) and `codex` (Codex); the operator or an agent makes more, each with its own name, instructions and settings, on Claude Code, Codex, Kimi Code or OpenCode. `oc_agents_list` shows each one with its settings as `harness`; its page is in `ui-agents`.
+A coding harness runs as a **harness agent**: an ordinary agent whose profile names the harness it runs on, its machine, account, what it may change (`mayChange`: nothing, its folder or anything), models and MCP servers. Every installation has `claude` (Claude Code) and `codex` (Codex); the operator or an agent makes more, each with its own name, instructions and settings, on Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI or GitHub Copilot CLI. `oc_agents_list` shows each one with its settings as `harness`; its page is in `ui-agents`.
 
-When someone asks for work "in Claude Code" or "in Codex", start `claude` or `codex`, or a harness agent made on that harness when one fits the work better. For Kimi Code or OpenCode, use one made on it, or make one (below). Gemini CLI cannot run as a harness agent yet (`gemini-setup`).
+When someone asks for work "in Claude Code" or "in Codex", start `claude` or `codex`, or a harness agent made on that harness when one fits the work better. For Kimi Code, OpenCode, Gemini CLI or GitHub Copilot CLI, use one made on it, or make one (below).
 
 ## Starting one
 
@@ -39,15 +39,15 @@ A harness reads a key from a file. Ask the operator to grant the key to the harn
 
 ## Making one
 
-`agent_create` or `agent_forge` with `harness`: `{ name: "claude" | "codex" | "kimi" | "opencode" }`, and optionally `account`, `mayChange` (`folder` by default; `nothing` is read-only; `anything` installs tools and changes any file, its sandbox off), `model`, `models`, `mcpServers`; no `profile`, `tools`, `skills` or `sandbox`. It is made with its home and a starting `AGENTS.md`, which you or the operator edit. `harness_agent_update` changes its settings later. Making or changing one takes the same standing as starting one. Some settings are the operator's alone: the machine, letting a read-only agent change anything again, and an MCP server that needs a secret; `ui-agents` has the page where they are set. On this installation you may give one `anything`, since the container is the limit; on a paired computer that waits for the operator's yes on a card: pass `mayChange: "anything"` alone with a `reason`, and the answer is `pending` with the card's request id until they answer. OpenCode's turns through Arc's model endpoint fail at present ("Upstream inference failed"); Kimi Code on the same route works.
+`agent_create` or `agent_forge` with `harness`: `{ name: "claude" | "codex" | "kimi" | "opencode" | "gemini" | "copilot" }`, and optionally `account`, `mayChange` (`folder` by default; `nothing` is read-only; `anything` installs tools and changes any file, its sandbox off), `model`, `models`, `mcpServers`; no `profile`, `tools`, `skills` or `sandbox`. It is made with its home and a starting `AGENTS.md`, which you or the operator edit. `harness_agent_update` changes its settings later. Making or changing one takes the same standing as starting one. Some settings are the operator's alone: the machine, letting a read-only agent change anything again, and an MCP server that needs a secret; `ui-agents` has the page where they are set. On this installation you may give one `anything`, since the container is the limit; on a paired computer that waits for the operator's yes on a card: pass `mayChange: "anything"` alone with a `reason`, and the answer is `pending` with the card's request id until they answer. OpenCode's turns through Arc's model endpoint fail at present ("Upstream inference failed"); Kimi Code on the same route works. Gemini CLI runs only on its own sign-in, since Arc's endpoint does not serve its wire: its account is `own`, and `arc` is refused.
 
 ## Runtime and accounts
 
-Arc's own ACP client, built into the gateway, runs every harness from the adapter command the harness's definition pins (below). Sessions stay open between turns. Claude Code's adapter serves many sessions from one process, each still running its own Claude Code under it; Codex, Kimi Code and OpenCode get an adapter process per session. A stop ends only that session, never a sibling.
+Arc's own ACP client, built into the gateway, runs every harness from the adapter command the harness's definition pins (below). Sessions stay open between turns. Claude Code's adapter serves many sessions from one process, each still running its own Claude Code under it; Codex, Kimi Code, OpenCode, Gemini CLI and GitHub Copilot CLI get an adapter process per session. A stop ends only that session, never a sibling.
 
 Arc answers the harness's own approval prompts with the option that allows that one call, never "always"; a prompt with no allow-once option is refused. A read-only harness agent's edits and commands are refused. If a session reports a permission denial, report the exact prompt rather than changing authentication.
 
-The account is Arc's own provider by default: the harness calls this installation's model endpoint with a key of its own for the session, served from its list on Admin > Harnesses (`ui-harnesses`). An agent on Arc's account never falls back to the harness's own login: when it cannot go through Arc (no model, or no account in its list for its model) its start fails, saying why, so fix that and do not sign the harness in. An OpenCode agent made on Arc's account with no model is given the first model its list can serve, or is refused with a line saying to choose one. An agent set to its own login always uses the harness's own login, even when Arc holds an account for it; so does a harness started by name with no plan account in Arc. That is the gateway user's own on-disk login (`~/.claude`, `~/.codex`, and each harness's own home for Kimi Code and OpenCode).
+The account is Arc's own provider by default: the harness calls this installation's model endpoint with a key of its own for the session, served from its list on Admin > Harnesses (`ui-harnesses`). An agent on Arc's account never falls back to the harness's own login: when it cannot go through Arc (no model, or no account in its list for its model) its start fails, saying why, so fix that and do not sign the harness in. An OpenCode agent made on Arc's account with no model is given the first model its list can serve, or is refused with a line saying to choose one. An agent set to its own login always uses the harness's own login, even when Arc holds an account for it; so does a harness started by name with no plan account in Arc. That is the gateway user's own on-disk login (`~/.claude`, `~/.codex`, and each harness's own home for Kimi Code and OpenCode). Gemini CLI and GitHub Copilot CLI sign in on their own with a token from the Vault, the item the operator named for that harness (`harness_setup`'s `loginToken`, which only the operator gives); with none named, such a session is refused saying so. A GitHub Copilot CLI session on Arc's account runs on one model, its agent's: a different model applies from its next session.
 
 An expired, revoked or invalid provider token is account state, not an isolation failure. Report the provider's exact error and ask for reconnection.
 
@@ -55,7 +55,7 @@ When Claude Code hits its account's usage limit, Arc moves it to the next accoun
 
 ## Setup, diagnostics and recovery
 
-For Claude Code, Codex, Kimi Code or OpenCode setup, load `harness_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup turns on the `acp` config and prepares the harness's sign-in where Arc can (for Kimi Code and OpenCode the login is the harness's own, so the smoke test is the check). It installs nothing and needs no restart. It refuses Gemini CLI (`harness_not_runnable`) and changes nothing.
+For any harness's setup, load `harness_setup` and `oc_acp_test` by exact tool name. Run setup first, then the bounded smoke test. Setup turns on the `acp` config and prepares the harness's sign-in where Arc can (for Kimi Code and OpenCode the login is the harness's own, so the smoke test is the check; for Gemini CLI and GitHub Copilot CLI its `loginToken` says whether a Vault item is named). It installs nothing and needs no restart.
 
 When a start fails or an account's validity is unclear, load `providers_info` and `oc_acp_test` by exact tool name. Call `providers_info` first: `current: true` is the account the provider proved most recently, and `accountOrder` is the fallback order. Then call `oc_acp_test({ agent: "<harness>" })`: one isolated, read-only turn with the same model selection as a full session, whose `authProfileId` is the account actually tested. Use it as evidence when something failed, not as a check before every session.
 
@@ -71,7 +71,8 @@ Adapter commands, from each harness's definition:
 - `codex -> npx -y @agentclientprotocol/codex-acp@1.13.1`
 - `kimi -> kimi acp`
 - `opencode -> npx -y opencode-ai acp`
-- `gemini -> gemini` (not runnable on Arc yet)
+- `gemini -> gemini --acp`
+- `copilot -> copilot --acp --no-auto-update --secret-env-vars=...` (the variables it keeps out of its shell)
 
 These are names to recognise, not commands to run. A command comes only from the harness's definition: no config file or agent setting changes it. The Claude Code and Codex adapters run their own bundled CLI (Claude Code 2.1.328, Codex 0.156.1), not the one on PATH, which stays for the person's own use and for the setup checks.
 

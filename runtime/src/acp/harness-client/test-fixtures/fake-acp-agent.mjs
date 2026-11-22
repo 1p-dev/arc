@@ -16,6 +16,14 @@ const noResume = process.argv.includes("--no-resume");
 const strictResume = process.argv.includes("--strict-resume");
 // As a schema check can: `session/new` refused with an error that quotes the servers it was sent.
 const echoNewError = process.argv.includes("--echo-new-error");
+// As Gemini CLI 0.70.0 does: no config options, its models in ACP's older `models` field, and `session/set_model`.
+const legacyModels = process.argv.includes("--legacy-models");
+// As Copilot CLI on a Copilot Free sign-in does: no model to choose at all, in either form.
+const noModels = process.argv.includes("--no-models");
+// The variables of its own environment it reports with each request (`--report-env A,B`): what a test checks reached it.
+const reportEnv = process.argv.includes("--report-env")
+  ? (process.argv[process.argv.indexOf("--report-env") + 1] ?? "").split(",").filter(Boolean)
+  : [];
 const promptedPath = `${logPath}.prompted`;
 function wasPrompted(sessionId) {
   return fs.existsSync(promptedPath) && fs.readFileSync(promptedPath, "utf8").split("\n").includes(sessionId);
@@ -26,7 +34,9 @@ let nextSession = 1;
 let nextClientId = 1;
 
 function log(entry) {
-  fs.appendFileSync(logPath, `${JSON.stringify({ pid: process.pid, argv: process.argv, ...entry })}\n`);
+  const env =
+    reportEnv.length > 0 ? { env: Object.fromEntries(reportEnv.map((name) => [name, process.env[name]])) } : {};
+  fs.appendFileSync(logPath, `${JSON.stringify({ pid: process.pid, argv: process.argv, ...env, ...entry })}\n`);
 }
 function send(message) {
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -85,6 +95,40 @@ async function prompt(id, params) {
   }
   if (text.includes("#crash")) {
     process.exit(3);
+  }
+  if (text.includes("#limit-hit")) {
+    // As claude-agent-acp 0.109.0 fails a prompt when the account is out: its kind, and the account's rate-limit record.
+    send({
+      id,
+      error: {
+        code: -32603,
+        message: "Internal error: You've hit your session limit",
+        data: {
+          errorKind: "rate_limit",
+          rateLimit: { status: "rejected", resetsAt: 1795400000, rateLimitType: "five_hour" },
+        },
+      },
+    });
+    return;
+  }
+  if (text.includes("#limit-near")) {
+    // As it carries the record on the next usage update when the account is close to its limit.
+    update(params.sessionId, {
+      sessionUpdate: "usage_update",
+      used: 5,
+      size: 200,
+      _meta: {
+        "_claude/rateLimit": {
+          status: "allowed_warning",
+          utilization: 0.9,
+          resetsAt: 1795400000,
+          rateLimitType: "five_hour",
+        },
+      },
+    });
+    update(params.sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Still going." } });
+    send({ id, result: { stopReason: "end_turn" } });
+    return;
   }
   if (text.includes("#auth")) {
     send({ id, error: { code: -32000, message: "Authentication required" } });
@@ -264,14 +308,36 @@ function handle(message) {
       openSession(sessionId, params);
       send({
         id,
-        result: {
-          sessionId,
-          configOptions: configOptions("default"),
-          modes: { currentModeId: "auto", availableModes: [] },
-        },
+        result: noModels
+          ? {
+              sessionId,
+              configOptions: configOptions("default").filter((option) => option.id !== "model"),
+              modes: { currentModeId: "default", availableModes: [] },
+            }
+          : legacyModels
+            ? {
+                sessionId,
+                models: {
+                  currentModelId: "auto",
+                  availableModels: [{ modelId: "auto" }, { modelId: "gemini-2.5-pro" }],
+                },
+                modes: { currentModeId: "default", availableModes: [] },
+              }
+            : {
+                sessionId,
+                configOptions: configOptions("default"),
+                modes: { currentModeId: "auto", availableModes: [] },
+              },
       });
       return;
     }
+    case "session/set_model":
+      if (!legacyModels) {
+        send({ id, error: { code: -32601, message: "Method not found" } });
+        return;
+      }
+      send({ id, result: {} });
+      return;
     case "session/resume":
     case "session/load":
       if (String(params.sessionId).startsWith("missing") || (strictResume && !wasPrompted(params.sessionId))) {

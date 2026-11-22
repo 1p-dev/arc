@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { fixtureModel } from "../../test/helpers/models.js";
 import { withTempHome } from "../../test/helpers/temp-home.js";
-import { harnessOwnTurnLead, recordHarnessOwnTurn } from "./harness-own-turn.js";
+import { HARNESS_PEER_SOURCE_TOOL, harnessOwnTurnLead, recordHarnessOwnTurn } from "./harness-own-turn.js";
 
 /**
  * What a chat reads first of a turn its harness started on its own (`harness-own-turn.ts`): the message that started
@@ -74,7 +75,16 @@ describe("the record of a turn a harness started on its own", () => {
   });
 });
 
-// host.example.com, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs; a turn
+describe("the source a peer's message is written with", () => {
+  it("is the one the chat reads to head it as an unverified peer, never as the site (ui/src/lib/acp-harness.ts)", () => {
+    // Read as text, so the runtime's type-check never follows it out of the package.
+    const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "ui", "src");
+    const copy = fs.readFileSync(path.join(ui, "lib", "acp-harness.ts"), "utf8");
+    expect(copy).toContain(`export const HARNESS_PEER_SOURCE_TOOL = "${HARNESS_PEER_SOURCE_TOOL}";`);
+  });
+});
+
+// A test instance, 21 Nov 2026: a harness reply's footer read "acp runtime", a placeholder, where its model belongs; a turn
 // the harness started on its own is written by the same writer and names its model the same way.
 describe("the reply rows of a turn a harness started on its own", () => {
   it("name the model the harness ran it on", async () => {

@@ -7,8 +7,8 @@
  * a turn (a user message chunk replayed by `session/load`, an unknown kind) maps to nothing.
  */
 
+import { boundHarnessText } from "../../agents/tool-result-mask/harness-text.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
-import { maskSecretShapes } from "../../infra/redact-command-text.js";
 import type { AcpRuntimeEvent, AcpSessionUpdateTag } from "../runtime/types.js";
 
 type Fields = Record<string, unknown>;
@@ -37,33 +37,11 @@ function chunkText(update: Fields): string | undefined {
 /** How long a step's input and output may be in the chat; the harness keeps the whole in its own record. */
 export const HARNESS_STEP_INPUT_MAX_CHARS = 4_000;
 export const HARNESS_STEP_OUTPUT_MAX_CHARS = 8_000;
-/** How much of a step's title is kept and masked here; the chat shows less. */
-const HARNESS_STEP_TITLE_MASK_CHARS = 1_000;
+/** How much of a step's title is kept here; the chat masks it and shows less. */
+const HARNESS_STEP_TITLE_HEAD_CHARS = 1_000;
 
 /** What a harness's tool calls carry that Arc reads: which of its tools are its own subagents. */
 export type HarnessToolCallFacts = Pick<HarnessDefinition["acp"], "subagentTools">;
-
-/** What ends a step's text the cap cut short. */
-export const HARNESS_STEP_TRUNCATED = "\n…(truncated)";
-
-/**
- * Room past the cap that is masked with it, so a secret that starts before the cap is whole when masked: a PEM block
- * is a few kilobytes.
- */
-const MASK_LOOKAHEAD_CHARS = 8_192;
-
-/**
- * A step's text with known secret shapes masked, capped at `max`. Only its head is masked: the text is whatever the
- * harness read (a web page, a file), and a pattern over all of it would run on the gateway's loop (security review of
- * 21 Nov 2026, L1).
- */
-function maskedAndCapped(value: string, max: number): string {
-  const head = value.length > max + MASK_LOOKAHEAD_CHARS ? value.slice(0, max + MASK_LOOKAHEAD_CHARS) : value;
-  const masked = maskSecretShapes(head);
-  return masked.length > max || head.length < value.length
-    ? `${masked.slice(0, max)}${HARNESS_STEP_TRUNCATED}`
-    : masked;
-}
 
 /** The text blocks of an ACP tool call's `content` (`{ type: "content", content: { type: "text", text } }`). */
 function contentText(value: unknown): string {
@@ -175,16 +153,16 @@ function withoutTagBlocks(value: string, tags: readonly string[] | undefined): s
 }
 
 function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: HarnessToolCallFacts): AcpRuntimeEvent {
-  // A shell step's title is its command: its known secret shapes are masked for every reader of the event, over a
-  // bounded head (the transcript keeps 200 characters of it and masks it of stored values too).
-  const title = maskSecretShapes(text(update.title).slice(0, HARNESS_STEP_TITLE_MASK_CHARS)) || "tool call";
+  // Bounded here and masked where it is shown, exact stored values first and then shapes (`agents/tool-result-mask/
+  // harness-text.ts`): masking shapes first would leave a stored value with a shape of its own unfindable.
+  const title = text(update.title).slice(0, HARNESS_STEP_TITLE_HEAD_CHARS) || "tool call";
   const status = text(update.status);
   const toolCallId = text(update.toolCallId);
   const kind = text(update.kind);
   const subagent = isSubagentCall(update, facts);
   // A subagent's brief is its prompt; another step's input is what it was called with. Its output is what it
   // reported, in its content, else its raw output, less any blocks its harness wraps a report in for its own model.
-  // Known secret shapes are masked before the chat has them.
+  // Each is bounded here; the transcript masks it and then caps it (`harness-text.ts`), never the other way round.
   const brief = subagent && isFields(update.rawInput) ? text(update.rawInput.prompt) : "";
   const input = brief || rawText(update.rawInput);
   const reported = contentText(update.content) || (tag === "tool_call_update" ? rawText(update.rawOutput) : "");
@@ -200,8 +178,8 @@ function toolCallEvent(update: Fields, tag: AcpSessionUpdateTag, facts?: Harness
     ...(kind ? { kind } : {}),
     ...(subagent ? { subagent: true } : {}),
     ...(childSessionId ? { childSessionId } : {}),
-    ...(input ? { input: maskedAndCapped(input, HARNESS_STEP_INPUT_MAX_CHARS) } : {}),
-    ...(output ? { output: maskedAndCapped(output, HARNESS_STEP_OUTPUT_MAX_CHARS) } : {}),
+    ...(input ? { input: boundHarnessText(input, HARNESS_STEP_INPUT_MAX_CHARS) } : {}),
+    ...(output ? { output: boundHarnessText(output, HARNESS_STEP_OUTPUT_MAX_CHARS) } : {}),
   };
 }
 

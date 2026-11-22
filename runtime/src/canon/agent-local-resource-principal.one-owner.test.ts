@@ -210,6 +210,8 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/tools/dynamic/reprovision.ts",
   "agents/tools/dynamic/tool-create.ts",
   "agents/tools/flowdown/flowdown-lint.ts",
+  // The shared instruction files: a sandboxed agent's instructions are its own AGENTS.md alone.
+  "agents/tools/instructions-tool.ts",
   "agents/tools/memory-accounts.ts",
   // A flow webhook's Vault ask: a jailed agent gets no project workspace (2026-11-20).
   "agents/tools/oc-vault-tool.flow-webhook.ts",

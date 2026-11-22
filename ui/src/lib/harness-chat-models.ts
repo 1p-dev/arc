@@ -30,6 +30,8 @@ export interface HarnessChatModels {
   running?: string;
   /** What the chat runs with no model of its own. */
   agentDefault?: string;
+  /** Its harness keeps the model a session starts on, so an open chat lists that model alone. */
+  modelFixed?: boolean;
   /** The effort levels each model takes in this chat; absent when the harness takes no effort. */
   efforts?: Record<string, string[]>;
   /** The levels the chat's model takes now. */
@@ -66,6 +68,7 @@ export function readHarnessChatModels(payload: unknown): HarnessChatModels | nul
     source,
     ...(typeof raw.running === "string" && raw.running ? { running: raw.running } : {}),
     ...(typeof raw.agentDefault === "string" && raw.agentDefault ? { agentDefault: raw.agentDefault } : {}),
+    ...(raw.modelFixed === true ? { modelFixed: true } : {}),
     ...(efforts ? { efforts, effortLevels: levelList(raw.effortLevels) } : {}),
     ...(efforts && typeof raw.effort === "string" && raw.effort ? { effort: raw.effort } : {}),
     ...(efforts && typeof raw.agentDefaultEffort === "string" && raw.agentDefaultEffort

@@ -44,6 +44,19 @@ export type PermissionRequestChange =
     }
   | {
       /**
+       * A shared instruction file's whole new text (runtime canon/permission-requests-instructions.ts): ALL-AGENTS.md
+       * (`site`), HARNESS-AGENTS.md (`harness`) or a project's PROJECT-AGENTS.md (`project`). Instance-wide: no
+       * target agent. Approving writes exactly `content`, once, only while the file is still `expectedRevision`.
+       */
+      kind: "instructions-edit";
+      scope: "site" | "harness" | "project";
+      projectId?: string;
+      projectName?: string;
+      content: string;
+      expectedRevision: string | null;
+    }
+  | {
+      /**
        * A share the agent asks to widen (private-repo/1p/plans/shared-documents/ D7; the canon's
        * `ShareRequestChange`, files-and-wake's). The card reads it through
        * `components/sharing/share-permission-change.tsx`, never this type.

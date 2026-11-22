@@ -15,8 +15,10 @@ import {
   harnessEndpointModelValue,
   harnessRoutesThroughEndpoint,
 } from "../../agents/harnesses/index.js";
+import { readHarnessOwnLogin } from "../../agents/harnesses/own-login.js";
 import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import type {
@@ -40,13 +42,13 @@ import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { prepareHarnessOwnLogin } from "./launch.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { HarnessConnectionPool } from "./pool.js";
-import { HARNESS_SESSION_TAG_ENV, harnessSessionTag } from "./session-facts.js";
-import { readProcessSessionTag } from "./session-processes.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
 import { LocalProcessTransport } from "./transport-local.js";
 import type { AcpTransport } from "./transport.js";
 import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
 import { runHarnessTurn } from "./turn.js";
+
+const log = createSubsystemLogger("harness-client");
 
 export const ARC_ACP_BACKEND_ID = "arc";
 
@@ -59,6 +61,7 @@ export type ArcHarnessRuntimeDeps = {
   definitionOf?: (agent: string | undefined) => HarnessDefinition | undefined;
   transport?: AcpTransport;
   prepareOwnLogin?: LiveSessionDeps["prepareOwnLogin"];
+  ownLogin?: LiveSessionDeps["ownLogin"];
   /** The gateway's own relay sockets for bridged sessions here (`arc-mcp-relay-socket.ts`). */
   sockets?: ArcMcpRelaySockets;
   /** How a session's relay answers and finds its catalogue (`arc-mcp-relay.ts`); tests hand in their own. */
@@ -115,23 +118,24 @@ export class ArcHarnessRuntime implements AcpRuntime {
           holders: this.mcp,
         }),
       prepareOwnLogin: deps.prepareOwnLogin ?? ((definition) => prepareHarnessOwnLogin(definition)),
+      ownLogin:
+        deps.ownLogin ?? ((plan) => readHarnessOwnLogin({ definition: plan.definition, sessionKey: plan.sessionKey })),
       sharedProcessCwd: deps.sharedProcessCwd ?? (() => resolvePlayerOneStateDir()),
       ...(deps.computer ? { computer: deps.computer } : {}),
       ...(deps.relayMcp ? { relayMcp: deps.relayMcp } : {}),
       ...(deps.ownTurns ? { ownTurns: deps.ownTurns } : {}),
       ...(deps.subagents ? { subagents: deps.subagents } : {}),
-      sessionOfProcess: (pid) => this.sessionOfProcess(pid),
+      sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
     };
   }
 
-  /** Which of this runtime's sessions a process on this machine belongs to, by the tag its environment carries. */
-  private sessionOfProcess(pid: number): string | undefined {
-    const tag = readProcessSessionTag({ pid, name: HARNESS_SESSION_TAG_ENV });
-    if (!tag) {
-      return undefined;
-    }
-    for (const sessionKey of this.sessions.keys()) {
-      if (harnessSessionTag(sessionKey) === tag) {
+  /**
+   * Which of this runtime's sessions a process on this machine belongs to: the one whose own process tree it is in,
+   * never the one a tag in its environment claims (security review of lane J, M1: any process can set that tag).
+   */
+  private sessionOfProcess(pid: number, startedBy?: number): string | undefined {
+    for (const [sessionKey, session] of this.sessions) {
+      if (session.ownsProcess(pid, startedBy)) {
         return sessionKey;
       }
     }
@@ -284,6 +288,23 @@ export class ArcHarnessRuntime implements AcpRuntime {
             bareModel(input.value.trim()),
           )
         : input.value.trim();
+    if (key === "model" && !findConfigOption(session.sessionState, "model")) {
+      // An adapter with no model option lists its models in ACP's older `models` field and takes one with
+      // `session/set_model` (Gemini CLI 0.70.0).
+      if (session.sessionState.legacyModels) {
+        await this.control(session, `session/set_model for "${value}"`, () =>
+          session.request("session/set_model", { modelId: value }),
+        );
+        session.recordLegacyModel(value);
+        return;
+      }
+      // One that offers no model at all picks its own: Copilot CLI on a Copilot Free sign-in took a model set anyway
+      // and then failed every turn ("Model ... is not available", host.example.com, 22 Nov 2026). Nothing is sent.
+      log.info(
+        `evt=harness-model-not-offered session=${sessionKey} harness=${definition.id} model=${JSON.stringify(value)}`,
+      );
+      return;
+    }
     // The manager names effort by its ACP category; the adapter knows the option by its own id
     // (codex-acp's `reasoning_effort`, Claude Code's `effort`).
     const configId =

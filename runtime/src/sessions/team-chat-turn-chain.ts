@@ -1,5 +1,5 @@
 import { resolveGlobalMap } from "../shared/global-singleton.js";
-import type { TeamChatCausalChain } from "./team-chat.js";
+import { nextTeamChatWakeChain, type TeamChatCausalChain, teamChatHopLimitReached } from "./team-chat.js";
 
 /**
  * The causal chain of the teammate messages a session's running turn answers, so a send it makes in that turn is
@@ -65,6 +65,41 @@ export function advanceTeamChatTurnChain(sessionKey: string, chain: TeamChatCaus
   held.set(key, { chain: furtherTeamChatChain(current?.chain, chain), owner: current?.owner ?? Symbol(key) });
 }
 
+type Queued = { chain: TeamChatCausalChain; at: number };
+
+const queued = resolveGlobalMap<string, Queued>(Symbol.for("player-one.team-chat-turn-chain.queued"));
+
+/** How long a chain waits for the session's next turn before it is forgotten. */
+const QUEUED_FOR_MS = 30 * 60_000;
+
+/**
+ * A message that wakes the session from a source that carries no teammate record of its own: a harness's first task
+ * from the start that made it, or the start relay bringing a harness's last message, or its failure, to its starter.
+ * The session's running turn answers it if the message reaches that turn, and its next turn if it waits for one, so
+ * whichever turn takes it counts the exchange (security review of lane J, M2: a start, and the relay's wake, began a
+ * fresh chain, so "start a harness, hear its answer, start another" never reached the limit). Both are counted: a
+ * count too high only lowers what is left of the limit.
+ */
+export function queueTeamChatChainForNextTurn(
+  sessionKey: string,
+  chain: TeamChatCausalChain,
+  now: number = Date.now(),
+): void {
+  advanceTeamChatTurnChain(sessionKey, chain);
+  const key = slot(sessionKey);
+  const current = queued.get(key);
+  const live = current && now - current.at < QUEUED_FOR_MS ? current.chain : undefined;
+  queued.set(key, { chain: furtherTeamChatChain(live, chain) ?? chain, at: now });
+}
+
+/** A turn starts on the session: the chain queued for it (`queueTeamChatChainForNextTurn`), taken once. */
+export function takeQueuedTeamChatChain(sessionKey: string, now: number = Date.now()): TeamChatCausalChain | undefined {
+  const key = slot(sessionKey);
+  const entry = queued.get(key);
+  queued.delete(key);
+  return entry && now - entry.at < QUEUED_FOR_MS ? entry.chain : undefined;
+}
+
 /** The session's turn ended: whatever reached it is forgotten. */
 export function endTeamChatTurnChain(sessionKey: string): void {
   held.delete(slot(sessionKey));
@@ -75,4 +110,19 @@ export function teamChatTurnChain(sessionKey: string, own?: TeamChatCausalChain)
   return furtherTeamChatChain(own, held.get(slot(sessionKey))?.chain);
 }
 
-export const __testing = { reset: () => held.clear() };
+/**
+ * The chain a harness session's report to its starter carries (`manager_respond`): its turn's, one hop on, as a
+ * `teammate` send from that turn would carry; none when the exchange has reached the loop limit, and nothing is sent.
+ * The starter's turn counts its own sends on it (`InputProvenance.chain`), so the two stop at the limit.
+ */
+export function harnessReportChain(sessionKey: string): TeamChatCausalChain | undefined {
+  const chain = teamChatTurnChain(sessionKey);
+  return teamChatHopLimitReached(chain) ? undefined : nextTeamChatWakeChain(chain);
+}
+
+export const __testing = {
+  reset: () => {
+    held.clear();
+    queued.clear();
+  },
+};

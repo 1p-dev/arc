@@ -95,7 +95,7 @@ Three instruction scopes render into every ordinary agent's prompt in a locked o
 | Project | `PROJECT-AGENTS.md` | every agent and chat in the current project |
 | Agent | `AGENTS.md` | one agent, from its workspace |
 
-The project file resolves from the immutable project id under the project content root, so renaming a project changes nothing. Each scope renders its heading and resolved path even when the file is missing, so an agent asked to record a standing rule knows where to write. Files are read fresh on every turn and each is limited to 25,000 characters, a save over that refused with how much to cut; sandboxed agents and `engram` are excluded. The site file is edited at Manage > Agents > All agents (`/agents/all`), the project file at Manage > Project (`/project/instructions`).
+The project file resolves from the immutable project id under the project content root, so renaming a project changes nothing. Each scope renders its heading and resolved path even when the file is missing, so an agent asked to record a standing rule knows where to write. Files are read fresh on every turn and each is limited to 25,000 characters, a save over that refused with how much to cut; sandboxed agents and `engram` are excluded. The site file is edited at Manage > Agents > All agents (`/agents/all`), the project file at Manage > Project (`/project/instructions`). Those page edits are saved at once; an agent changes the site or project file only with the operator's yes on an `instructions-edit` card, through the `instructions` tool, and the file tools refuse the real files (Frank, 22 Nov 2026; `docs/technical/runtime/prompt-assembly.md`).
 
 ## Project-owned skills and the default workspace
 
