@@ -22,6 +22,7 @@ import {
   type AuthProfilesCredentialStore,
   type DiscoveredModelRegistry,
 } from "../pi-model-discovery.js";
+import { rowWire } from "../providers/row-wire.js";
 import { normalizeResolvedProviderModel } from "./model.provider-normalization.js";
 
 type InlineModelEntry = ModelDefinitionConfig & {
@@ -139,11 +140,12 @@ function resolveConfiguredProviderConfig(
 }
 
 function applyConfiguredProviderOverrides(params: {
+  provider: string;
   discoveredModel: Model<Api>;
   providerConfig?: InlineProviderConfig;
   modelId: string;
 }): Model<Api> {
-  const { discoveredModel, providerConfig, modelId } = params;
+  const { provider, discoveredModel, providerConfig, modelId } = params;
   if (!providerConfig) {
     return {
       ...discoveredModel,
@@ -172,11 +174,13 @@ function applyConfiguredProviderOverrides(params: {
     Array.isArray(resolvedInput) && resolvedInput.length > 0
       ? resolvedInput.filter((item) => item === "text" || item === "image")
       : (["text"] as Array<"text" | "image">);
+  // A built-in provider's catalogue row keeps its own wire unless the operator chose another (#164).
+  const wire = rowWire({ provider, row: discoveredModel, connection: providerConfig });
 
   return {
     ...discoveredModel,
-    api: configuredModel?.api ?? providerConfig.api ?? discoveredModel.api,
-    baseUrl: providerConfig.baseUrl ?? discoveredModel.baseUrl,
+    api: (configuredModel?.api ?? wire.api ?? discoveredModel.api) as Api,
+    baseUrl: wire.baseUrl ?? discoveredModel.baseUrl,
     reasoning: configuredModel?.reasoning ?? discoveredModel.reasoning,
     input: normalizedInput,
     cost: configuredModel?.cost ?? discoveredModel.cost,
@@ -264,6 +268,7 @@ function resolveExplicitModelWithRegistry(params: {
         cfg,
         agentDir,
         model: applyConfiguredProviderOverrides({
+          provider,
           discoveredModel: model,
           providerConfig,
           modelId,
@@ -322,6 +327,7 @@ function resolvePluginDynamicModelWithRegistry(params: {
     return undefined;
   }
   const overriddenDynamicModel = applyConfiguredProviderOverrides({
+    provider,
     discoveredModel: pluginDynamicModel,
     providerConfig,
     modelId,

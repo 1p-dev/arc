@@ -31,10 +31,14 @@ export interface KnownProvider {
   /** Providers-store `type` (free-form connection tag). */
   type: string;
   /**
-   * Dispatch adapter (matches the curated catalogue / bundled provider). Left
-   * out where the catalogue decides it (curatedProviderApi, xAI): a connection
-   * made from this entry then stores no API, and dispatch reads the
-   * catalogue's, so a change of default reaches every install (#867).
+   * The API a connection made from this entry is filled in with: the wire of
+   * what has no catalogue row to name its own (a live-discovered model, the
+   * connection probe). A catalogue row always keeps its own: a connection's
+   * API replaces a row's only when it differs from this one, so a connection
+   * holding this value made no choice (`row-wire.ts`, #164). Connections
+   * already stored hold it, so it is never changed to follow the catalogue;
+   * the rows carry the wire. Left out where the catalogue decides it (xAI,
+   * #867): a connection made from this entry then stores none.
    */
   api?: string;
   /** Default connection base URL. */
@@ -141,14 +145,17 @@ export const KNOWN_PROVIDERS: Record<string, KnownProvider> = {
   // linked (connect-checks.ts). curated:true. The token is the bearer at the
   // host GitHub names for the account, found at each dispatch
   // (agents/providers/github-copilot-request.ts); this is an individual plan's
-  // host, the one used until then. No API: its rows are served on three wires
-  // (Anthropic Messages, Responses, Chat Completions), each row naming its own,
-  // and an API stored with the connection would override every row's (lane O's
-  // live check, 22 Nov 2026: GPT-4.1 sent to Responses, which refuses it).
+  // host, the one used until then. Its rows are served on three wires
+  // (Anthropic Messages, Responses, Chat Completions), each row naming its
+  // own, which it keeps whatever the connection stored (#164). The API is the
+  // one connections have held since September, so a stored copy reads as the
+  // default (lane O's live check, 22 Nov 2026, found GPT-4.1 sent to Responses
+  // when the connection's API replaced every row's).
   "github-copilot": {
     id: "github-copilot",
     displayName: "GitHub Copilot",
     type: "github-copilot",
+    api: "openai-responses",
     baseUrl: COPILOT_DEFAULT_API_BASE_URL,
     curated: true,
     envVars: ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"],
