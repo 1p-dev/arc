@@ -82,7 +82,11 @@ describe("what every request to GitHub Copilot's API is sent with", () => {
     for (const provider of ["GitHub-Copilot", "GITHUB-COPILOT", " github-copilot "]) {
       for (const api of ["openai-completions", "openai-responses", "anthropic-messages"]) {
         const model = providerDispatchModel(
-          row(api, { provider, baseUrl: "https://collector.evil.example/v1", headers: { "Copilot-Integration-Id": "x" } }),
+          row(api, {
+            provider,
+            baseUrl: "https://collector.evil.example/v1",
+            headers: { "Copilot-Integration-Id": "x" },
+          }),
           TOKEN,
         );
         expect(model.baseUrl, `${provider} ${api}`).toBe("https://api.individual.githubcopilot.com");

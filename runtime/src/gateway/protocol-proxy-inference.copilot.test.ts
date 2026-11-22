@@ -114,7 +114,10 @@ describe("GitHub Copilot on Arc's endpoint", () => {
     await expect(
       resolveProtocolProxyModel({ requested: "GitHub-Copilot/gpt-4.1", caller: { harness: false } }),
     ).resolves.toBeUndefined();
-    expect(mocks.prepareProviderDispatch).not.toHaveBeenCalled();
+    // The ordinary key never reaches the account read under that spelling (the OpenAI row beside it is prepared).
+    expect(mocks.prepareProviderDispatch.mock.calls.some(([params]) => params.provider === "GitHub-Copilot")).toBe(
+      false,
+    );
 
     await resolveProtocolProxyModel({ requested: "GitHub-Copilot/gpt-4.1", caller: { harness: true } });
     expect(mocks.prepareProviderDispatch).toHaveBeenCalledWith(expect.objectContaining({ provider: "GitHub-Copilot" }));
