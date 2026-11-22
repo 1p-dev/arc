@@ -38,6 +38,8 @@ type Session = CopilotSignInView & {
   intervalMs: number;
   polling: boolean;
   originProfileId?: string;
+  /** When it ended, for how long its state stays readable. */
+  finishedAt?: number;
 };
 
 export type CopilotSignInDeps = {
@@ -55,6 +57,8 @@ export const MAX_PENDING_COPILOT_SIGN_INS = 3;
 const FINISHED_KEPT_MS = 10 * 60_000;
 
 const sessions = resolveGlobalMap<string, Session>(Symbol.for("player-one.copilot-device-sign-ins"));
+/** Starts asking GitHub for a code right now: each holds a place among the pending, so starts at once cannot pass the cap. */
+const starting = resolveGlobalMap<string, true>(Symbol.for("player-one.copilot-device-sign-ins.starting"));
 
 function view(session: Session): CopilotSignInView {
   return {
@@ -70,14 +74,20 @@ function view(session: Session): CopilotSignInView {
 
 function prune(now: number): void {
   for (const [id, session] of sessions) {
-    if (session.status !== "pending" && now - session.expiresAt > FINISHED_KEPT_MS) {
+    if (session.status !== "pending" && now - (session.finishedAt ?? session.expiresAt) > FINISHED_KEPT_MS) {
       sessions.delete(id);
     }
   }
 }
 
-function finish(session: Session, status: Exclude<CopilotSignInStatus, "pending">, extra: { profileId?: string; error?: string }) {
+function finish(
+  session: Session,
+  status: Exclude<CopilotSignInStatus, "pending">,
+  at: number,
+  extra: { profileId?: string; error?: string },
+) {
   session.status = status;
+  session.finishedAt = at;
   // The device code is spent or dead: nothing keeps it.
   session.deviceCode = "";
   if (extra.profileId) {
@@ -94,7 +104,7 @@ async function step(sessionId: string, deps: CopilotSignInDeps, log?: Logger): P
     return;
   }
   if (deps.now() >= session.expiresAt) {
-    finish(session, "expired", { error: "The code expired before it was entered on GitHub. Start the sign-in again." });
+    finish(session, "expired", deps.now(), { error: "The code expired before it was entered on GitHub. Start the sign-in again." });
     return;
   }
   session.polling = true;
@@ -108,15 +118,20 @@ async function step(sessionId: string, deps: CopilotSignInDeps, log?: Logger): P
       return;
     }
     if (answer.status === "denied") {
-      finish(session, "denied", { error: "The sign-in was declined on GitHub." });
+      finish(session, "denied", deps.now(), { error: "The sign-in was declined on GitHub." });
       return;
     }
     if (answer.status === "expired") {
-      finish(session, "expired", { error: "The code expired before it was entered on GitHub. Start the sign-in again." });
+      finish(session, "expired", deps.now(), { error: "The code expired before it was entered on GitHub. Start the sign-in again." });
       return;
     }
     if (answer.status === "failed") {
-      finish(session, "failed", { error: `GitHub did not finish the sign-in (${answer.code}). Start it again.` });
+      finish(session, "failed", deps.now(), {
+        error:
+          answer.code === "no_refresh_token"
+            ? "GitHub gave a sign-in that Arc cannot renew, so it was not kept. Connect with a GitHub token instead."
+            : `GitHub did not finish the sign-in (${answer.code}). Start it again.`,
+      });
       return;
     }
     const result = await deps.complete({
@@ -125,12 +140,12 @@ async function step(sessionId: string, deps: CopilotSignInDeps, log?: Logger): P
       ...(log ? { log } : {}),
     });
     if (result.ok) {
-      finish(session, "done", { profileId: result.profileId });
+      finish(session, "done", deps.now(), { profileId: result.profileId });
     } else {
-      finish(session, "failed", { error: result.error, ...(result.wroteProfileId ? { profileId: result.wroteProfileId } : {}) });
+      finish(session, "failed", deps.now(), { error: result.error, ...(result.wroteProfileId ? { profileId: result.wroteProfileId } : {}) });
     }
   } catch {
-    finish(session, "failed", { error: "Arc hit an internal error finishing the sign-in. Start it again." });
+    finish(session, "failed", deps.now(), { error: "Arc hit an internal error finishing the sign-in. Start it again." });
   } finally {
     session.polling = false;
   }
@@ -149,19 +164,26 @@ export async function startCopilotSignIn(params: {
   const now = deps.now();
   prune(now);
   const pending = [...sessions.values()].filter((session) => session.status === "pending").length;
-  if (pending >= MAX_PENDING_COPILOT_SIGN_INS) {
+  if (pending + starting.size >= MAX_PENDING_COPILOT_SIGN_INS) {
     return {
       ok: false,
       error: "Sign-ins with GitHub are already waiting for a code to be entered: finish one, or wait for them to expire.",
     };
   }
-  const requested = await deps.requestCode();
+  const sessionId = newOAuthSessionId(now);
+  starting.set(sessionId, true);
+  let requested: CopilotDeviceCodeRequest;
+  try {
+    requested = await deps.requestCode();
+  } finally {
+    starting.delete(sessionId);
+  }
   if (!requested.ok) {
     return { ok: false, error: `${requested.message}. Try again in a moment, or paste a GitHub token instead.` };
   }
   const { code } = requested;
   const session: Session = {
-    sessionId: newOAuthSessionId(now),
+    sessionId,
     status: "pending",
     userCode: code.userCode,
     verificationUri: code.verificationUri,
@@ -199,4 +221,5 @@ export function liveCopilotSignInDeps(complete: CopilotSignInDeps["complete"]): 
 /** For tests: forget every sign-in. */
 export function clearCopilotSignInsForTests(): void {
   sessions.clear();
+  starting.clear();
 }

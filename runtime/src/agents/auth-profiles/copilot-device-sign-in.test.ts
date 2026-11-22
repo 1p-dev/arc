@@ -27,7 +27,8 @@ async function settle() {
 }
 
 function harness(polls: CopilotDeviceTokenPoll[], options: { complete?: CopilotSignInDeps["complete"] } = {}) {
-  let now = 1_000_000;
+  // The real clock's now, so a state read on the real clock keeps what the fake one finished.
+  let now = Date.now();
   const scheduled: Array<{ run: () => void; ms: number }> = [];
   const poll = vi.fn(async (_deviceCode: string) => polls.shift() ?? { status: "pending" as const });
   const stored: CopilotSignInDeps["complete"] = async () => ({
@@ -57,13 +58,16 @@ function harness(polls: CopilotDeviceTokenPoll[], options: { complete?: CopilotS
   /** Runs the next scheduled poll and lets it settle. */
   const tick = async () => {
     const next = scheduled.shift();
-    if (!next) throw new Error("nothing scheduled");
+    if (!next) {
+      throw new Error("nothing scheduled");
+    }
     now += next.ms;
     next.run();
     await settle();
     return next.ms;
   };
-  return { deps, poll, complete, scheduled, tick, advance: (ms: number) => (now += ms) };
+  const start = now;
+  return { deps, poll, complete, scheduled, tick, start, advance: (ms: number) => (now += ms) };
 }
 
 afterEach(() => clearCopilotSignInsForTests());
@@ -73,13 +77,15 @@ describe("a GitHub Copilot sign-in", () => {
     const h = harness([{ status: "pending" }, { status: "done", tokens: TOKENS }]);
     const started = await startCopilotSignIn({ deps: h.deps });
     expect(started.ok).toBe(true);
-    if (!started.ok) return;
+    if (!started.ok) {
+      return;
+    }
     expect(started.signIn).toEqual({
       sessionId: expect.any(String),
       status: "pending",
       userCode: "WDJB-MJHT",
       verificationUri: "https://github.com/login/device",
-      expiresAt: 1_900_000,
+      expiresAt: h.start + 900_000,
     });
     expect(h.poll).not.toHaveBeenCalled();
 
@@ -97,7 +103,9 @@ describe("a GitHub Copilot sign-in", () => {
   it("never tells a caller the device code, and drops it once the sign-in ends", async () => {
     const h = harness([{ status: "done", tokens: TOKENS }]);
     const started = await startCopilotSignIn({ deps: h.deps });
-    if (!started.ok) throw new Error("did not start");
+    if (!started.ok) {
+      throw new Error("did not start");
+    }
     expect(JSON.stringify(started)).not.toContain(DEVICE);
     expect(JSON.stringify(copilotSignInStatus(started.signIn.sessionId))).not.toContain(DEVICE);
     await h.tick();
@@ -107,7 +115,9 @@ describe("a GitHub Copilot sign-in", () => {
   it("is read without reaching GitHub, however often it is asked", async () => {
     const h = harness([]);
     const started = await startCopilotSignIn({ deps: h.deps });
-    if (!started.ok) throw new Error("did not start");
+    if (!started.ok) {
+      throw new Error("did not start");
+    }
     for (let i = 0; i < 500; i += 1) {
       copilotSignInStatus(started.signIn.sessionId);
     }
@@ -127,7 +137,9 @@ describe("a GitHub Copilot sign-in", () => {
   it("answers nothing for an id it did not issue", async () => {
     const h = harness([]);
     const started = await startCopilotSignIn({ deps: h.deps });
-    if (!started.ok) throw new Error("did not start");
+    if (!started.ok) {
+      throw new Error("did not start");
+    }
     for (const id of ["", DEVICE, `${started.signIn.sessionId}x`, "../" + started.signIn.sessionId, "WDJB-MJHT"]) {
       expect(copilotSignInStatus(id)).toBeUndefined();
     }
@@ -143,10 +155,21 @@ describe("a GitHub Copilot sign-in", () => {
     expect(h.deps.requestCode).toHaveBeenCalledTimes(MAX_PENDING_COPILOT_SIGN_INS);
   });
 
+  it("holds the cap against starts made at once, while GitHub is still being asked for their codes", async () => {
+    const h = harness([]);
+    const starts = await Promise.all(
+      Array.from({ length: MAX_PENDING_COPILOT_SIGN_INS + 5 }, async () => await startCopilotSignIn({ deps: h.deps })),
+    );
+    expect(starts.filter((start) => start.ok)).toHaveLength(MAX_PENDING_COPILOT_SIGN_INS);
+    expect(h.deps.requestCode).toHaveBeenCalledTimes(MAX_PENDING_COPILOT_SIGN_INS);
+  });
+
   it("ends an expired code without asking GitHub again", async () => {
     const h = harness([]);
     const started = await startCopilotSignIn({ deps: h.deps });
-    if (!started.ok) throw new Error("did not start");
+    if (!started.ok) {
+      throw new Error("did not start");
+    }
     h.advance(900_000);
     const next = h.scheduled.shift();
     next?.run();
@@ -194,7 +217,9 @@ describe("a GitHub Copilot sign-in", () => {
       },
     });
     const started = await startCopilotSignIn({ deps: h.deps });
-    if (!started.ok) throw new Error("did not start");
+    if (!started.ok) {
+      throw new Error("did not start");
+    }
     await h.tick();
     const state = copilotSignInStatus(started.signIn.sessionId);
     expect(state?.status).toBe("failed");

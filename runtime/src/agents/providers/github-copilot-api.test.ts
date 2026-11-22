@@ -96,6 +96,21 @@ describe("parseCopilotAccount", () => {
     expect(parseCopilotAccount(null)).toBeUndefined();
     expect(parseCopilotAccount([])).toBeUndefined();
   });
+
+  // A sign-in's account is named for the GitHub login, so only a login in GitHub's own shape is taken.
+  it("reads the GitHub login and numeric id, and leaves out any other shape", () => {
+    const base = { endpoints: { api: "https://api.individual.githubcopilot.com" }, chat_enabled: true };
+    expect(parseCopilotAccount({ ...base, login: "octo-cat", id: 583231 })).toMatchObject({
+      login: "octo-cat",
+      userId: "583231",
+    });
+    for (const login of ["<script>", "octo cat", "a".repeat(40), "", "../admin", 42]) {
+      expect(parseCopilotAccount({ ...base, login })).not.toHaveProperty("login");
+    }
+    for (const id of ["583231", 1.5, Number.MAX_SAFE_INTEGER + 2, null]) {
+      expect(parseCopilotAccount({ ...base, id })).not.toHaveProperty("userId");
+    }
+  });
 });
 
 describe("isClassicGitHubToken", () => {

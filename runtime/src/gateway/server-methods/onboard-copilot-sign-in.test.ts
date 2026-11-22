@@ -56,7 +56,7 @@ describe("onboard.oauth.start for github-copilot", () => {
     ] as const) {
       mocks.start.mockClear();
       await startCopilotDeviceSignIn({ profileId, respond: vi.fn(), log: undefined as never, onAccountChanged: () => {} });
-      expect((mocks.start.mock.calls[0]?.[0] as { originProfileId?: string }).originProfileId).toBe(origin);
+      expect((mocks.start.mock.calls[0]?.[0] as { originProfileId?: string } | undefined)?.originProfileId).toBe(origin);
     }
   });
 

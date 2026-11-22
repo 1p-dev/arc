@@ -9,11 +9,15 @@ import { executeSignIn, executeSignInStatus, type SignInContext } from "./provid
  * finished sign-in names the account and its uses held for the operator's yes.
  */
 
-function context(answers: Record<string, unknown | Error>): SignInContext & { request: ReturnType<typeof vi.fn> } {
+function context(answers: Record<string, unknown>): SignInContext & { request: ReturnType<typeof vi.fn> } {
   const request = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
     const answer = answers[method];
-    if (answer instanceof Error) throw answer;
-    if (answer === undefined) throw new Error(`unexpected ${method}`);
+    if (answer instanceof Error) {
+      throw answer;
+    }
+    if (answer === undefined) {
+      throw new Error(`unexpected ${method}`);
+    }
     return answer;
   });
   const client = { request } as unknown as LoopbackGatewayClient;

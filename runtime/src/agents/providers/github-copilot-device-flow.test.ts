@@ -18,12 +18,15 @@ import {
 const DEVICE = "3584d83530557fdd1f46af8289938c8ef79f9dc5";
 
 function answer(status: number, body: unknown) {
-  return vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
+  return vi.fn(
+    async (_input: string | URL | Request, _init?: RequestInit) =>
+      new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }),
+  );
 }
 
-function sentForm(fetchFn: ReturnType<typeof vi.fn>): Record<string, string> {
-  const init = fetchFn.mock.calls[0]?.[1] as RequestInit;
-  return Object.fromEntries(new URLSearchParams(String(init.body)));
+/** The form a request sent: Arc sends a URLSearchParams body. */
+function sentForm(fetchFn: ReturnType<typeof answer>): Record<string, string> {
+  return Object.fromEntries(new URLSearchParams(fetchFn.mock.calls[0]?.[1]?.body as URLSearchParams | undefined));
 }
 
 const goodCode = {
@@ -40,7 +43,7 @@ describe("requestCopilotDeviceCode", () => {
     const result = await requestCopilotDeviceCode({ fetchFn });
     expect(fetchFn.mock.calls[0]?.[0]).toBe(GITHUB_DEVICE_CODE_URL);
     expect(sentForm(fetchFn)).toEqual({ client_id: COPILOT_OAUTH_CLIENT_ID });
-    expect((fetchFn.mock.calls[0]?.[1] as RequestInit).redirect).toBe("error");
+    expect(fetchFn.mock.calls[0]?.[1]?.redirect).toBe("error");
     expect(result).toEqual({
       ok: true,
       code: {

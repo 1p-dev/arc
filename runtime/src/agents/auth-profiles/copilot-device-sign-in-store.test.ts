@@ -13,8 +13,8 @@ import { ProviderCredentialValidationError } from "../providers/provider-credent
 const mocks = vi.hoisted(() => ({
   validate: vi.fn(),
   upsert: vi.fn(),
-  recordFacts: vi.fn(async () => {}),
-  placements: vi.fn(() => ["chat"]),
+  recordFacts: vi.fn(async (_params: { profileId: string; facts: Record<string, string | undefined> }) => {}),
+  placements: vi.fn((_params: { profileId: string; holdBillingUses?: boolean }) => ["chat"]),
   updateStore: vi.fn(async ({ updater }: { updater: (store: unknown) => unknown }) => updater({ profiles: {} })),
   settle: vi.fn(async (params: { stored: { profileId: string; created: boolean } }) => ({
     ok: true,
@@ -86,9 +86,9 @@ describe("completeCopilotSignIn", () => {
 
     mocks.validate.mockResolvedValueOnce({ metadata: { paidExtra: "on" }, account: { apiBaseUrl: "x", chatEnabled: true, paidExtra: true } });
     await completeCopilotSignIn({ tokens: TOKENS, stateDir: "/state" });
-    const facts = (mocks.recordFacts.mock.calls[1]?.[0] as { facts: Record<string, unknown> }).facts;
+    const facts = mocks.recordFacts.mock.calls[1]?.[0].facts;
     expect(facts).toEqual({ paidExtra: "on", [COPILOT_MODELS_METADATA_KEY]: undefined });
-    expect(COPILOT_MODELS_METADATA_KEY in facts).toBe(true);
+    expect(Object.keys(facts ?? {})).toContain(COPILOT_MODELS_METADATA_KEY);
   });
 
   it("holds a new account's uses that can bill, and leaves a reconnected account's places alone", async () => {
