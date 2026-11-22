@@ -5,6 +5,8 @@ export type EndpointSettingsInput = {
   baseUrl: string;
   token: string;
   models?: HarnessEndpointModels;
+  /** The agent whose session it is (the session key's), for a harness that keeps a home per agent (Gemini CLI). */
+  agentId?: string;
 };
 
 /**
@@ -23,10 +25,7 @@ export type HarnessBehaviour = {
   endpoint?: {
     /** The variables it reads its endpoint, key and model from, its settings home being `home`. */
     environment: (params: EndpointSettingsInput, home: EndpointSettingsHome) => Record<string, string>;
-    /**
-     * The folder in its root its settings go in, for a harness that keeps them apart (by provider) or reads them from a
-     * folder inside the home its environment names (Gemini CLI's `.gemini`).
-     */
+    /** The folder in its root its settings go in, for a harness that keeps them apart (by provider, or by agent). */
     part?: (params: EndpointSettingsInput) => string | undefined;
     /**
      * What it reads from its own settings home, written there before it starts, wherever it runs; names paths in

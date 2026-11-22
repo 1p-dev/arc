@@ -104,6 +104,8 @@ export function harnessEndpointSpawn(
   access: HarnessSessionEndpointAccess | undefined,
   /** The harness's root of settings homes where it runs; this installation's (`harnessEndpointHome`) when absent. */
   root?: string,
+  /** The agent whose session it is, for a harness that keeps its settings home per agent. */
+  agentId?: string,
 ): HarnessEndpointSpawn | undefined {
   const routed = routedHarness(agent);
   const baseUrl = routed && access ? access.endpoints[routed.endpoint.surface] : undefined;
@@ -115,6 +117,7 @@ export function harnessEndpointSpawn(
     baseUrl,
     token: access.token, // secret-scan-ok: hands the session's key on, no literal
     ...(access.models ? { models: access.models } : {}),
+    ...(agentId ? { agentId } : {}),
   };
   const folder = part?.(input);
   const rootDir = root ?? harnessEndpointHome(routed.id);
