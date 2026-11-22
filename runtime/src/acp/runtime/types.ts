@@ -254,6 +254,12 @@ export interface AcpRuntime {
   routesThroughEndpoint?(input: { agent: string }): boolean;
 
   /**
+   * Deletes the agent's own harness homes on the paired computer it ran on (`agents/harnesses/agent-homes.ts`), when
+   * that computer is connected; answers the harnesses whose home was there and went. Throws when it cannot be reached.
+   */
+  removeAgentHomes?(input: { agentId: string; computer: { name: string; nodeId: string } }): Promise<string[]>;
+
+  /**
    * Whether the backend hands `agent` a system prompt per session (`AcpRuntimeEnsureInput.systemPrompt`). Absent or
    * false, the hand-over goes at the head of the session's first prompt instead.
    */

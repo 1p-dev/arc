@@ -38,7 +38,7 @@ import fs from "node:fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { removeAgentHarness } from "../agent-harness/store.js";
+import { getAgentHarness, removeAgentHarness } from "../agent-harness/store.js";
 import { deleteAgentProfileRow } from "../agent-profiles/store.js";
 import { removeAllAgentOwnMcpServers } from "../harness-mcp-own-store.js";
 import { updatePluginStateFile } from "./plugin-state-file.js";
@@ -64,6 +64,12 @@ export const STORED_PLACES = [
   "legacy_context_defaults",
   /** Its row of agent_profiles (1p.db). */
   "profile_row",
+  /**
+   * Its own harness homes (`agents/harnesses/agent-homes.ts`: Gemini CLI's per-agent home behind Arc's endpoint, with
+   * the memory, extensions and sessions Gemini CLI keeps there), in the state dir through the held walk, and on the
+   * paired computer its row names when that is connected. Before its harness row, which names the computer.
+   */
+  "harness_homes",
   /** Its row of agent_harness (1p.db), when it is a harness agent. */
   "harness_row",
   /** Its own MCP servers (1p.db `agent_mcp_servers`), when it is a harness agent that added any. */
@@ -159,6 +165,24 @@ export async function removeAgentRecord(
   // agent of this id is, and it is not in the store that may be missing.
   await attempt("profile_row", () => {
     deleteAgentProfileRow(agentId);
+  });
+  // A new agent of the id is handed none of its predecessor's harness memory or sessions (lane T's live check, 22 Nov
+  // 2026). The agent's running harness work has ended before this (`registry/delete.ts`, step 0).
+  await attempt("harness_homes", async () => {
+    const { removeAgentHomes, removeHarnessAgentHomes } = await import("../harnesses/agent-homes.js");
+    const { readMachine } = await import("../../machines/store.js");
+    const { getAcpRuntimeBackend } = await import("../../acp/runtime/registry.js");
+    const runtime = getAcpRuntimeBackend()?.runtime;
+    const removeOnComputer = runtime?.removeAgentHomes?.bind(runtime);
+    return await removeAgentHomes(agentId, {
+      removeLocal: (id) => removeHarnessAgentHomes(id),
+      computerOf: (id) => {
+        const machine = getAgentHarness(id)?.machine;
+        const record = machine ? readMachine(machine) : undefined;
+        return record?.kind === "sidekick" ? { name: record.name, nodeId: record.nodeId } : undefined;
+      },
+      ...(removeOnComputer ? { removeOnComputer: (id, computer) => removeOnComputer({ agentId: id, computer }) } : {}),
+    });
   });
   // A new agent of the id is no harness agent until it is made one.
   await attempt("harness_row", () => {
