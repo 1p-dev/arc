@@ -26,6 +26,9 @@
  * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver, and `textMayCommand` with `appProvenanceMayCommand`, so an app's text, sent now or queued, is never a command.
  * - `apps/app-credential.ts`: mints every credential with `APP_CREDENTIAL_SCOPES`.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
+ * - `gateway/server-methods/onboard-copilot-sign-in.ts`: `appConnectionOf`, so an app's "Sign in with GitHub" is
+ *   its own starter: it holds its own cap of pending sign-ins and reads only its own, never the operator's or an
+ *   agent's (security review of lane O3, finding 3).
  *
  * The operator-only judgements, each the existing central answer for its kind of consent, ask `isAppClient` first:
  *
