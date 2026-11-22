@@ -10,12 +10,14 @@ Setup is agent first. The assistant connects, removes and reorders API-key and c
 
 | Fact | Where it comes from |
 |---|---|
-| Base URL, dispatch adapter, store `type`, and whether models are curated or discovered | `runtime/src/agents/providers/known-providers.ts`, one entry per built-in provider id |
+| Base URL, default API, store `type`, and whether models are curated or discovered | `runtime/src/agents/providers/known-providers.ts`, one entry per built-in provider id |
 | The credential | An auth profile keyed `provider:label` holding a vault reference, never the value |
 | The connection row (endpoint, api, enabled, discovery, position) | `providers.db` in the state directory (`~/.1p` on a fresh install), which the runtime process is the only writer of |
 | The model rows, their grades and how the provider bills | The catalogue under `runtime/src/catalog/models/` when the entry says `curated: true`, otherwise a live `/models` scan of the base URL |
 
-`curated: true` connects with discovery off, because a live scan registers after the curated registration and would override the curated set. `curated: false`, which today is the aggregator `openrouter`, connects with discovery on so its live list fills the picker.
+`curated: true` connects with discovery off, because a live scan registers after the curated registration and would override the curated set. `curated: false`, which today is Groq, connects with discovery on so its live list fills the picker.
+
+A curated provider's catalogue row names its own API, and keeps it: the row owns its wire (#164, ruling of 22 Nov 2026). The connection's API replaces a row's only when it differs from the entry's default, and its base URL replaces a row's own path (`baseUrlByApi`) only when it differs from the entry's `baseUrl`; the default the connection was filled in with, today or by an older build, is not a choice. So OpenCode Zen's and OpenCode Go's Claude rows go out on Anthropic Messages at the path their entry gives that API, Vercel AI Gateway's GPT rows on Chat Completions under `/v1`, and GitHub Copilot's GPT-4.1 on Chat Completions, each with the stored connection they always had. An API or a base URL the operator set (a proxy, a region, another wire) applies to every row, and a custom provider's connection is the wire of every model it serves. The one rule is `rowWire` (`runtime/src/agents/providers/row-wire.ts`), read where a connection meets a row (`applyConfiguredProviderOverrides` in `pi-embedded-runner/model.ts`). Arc's LLM endpoint sends each row as the registry holds it and reads no stored connection.
 
 None of those facts is typed by hand at connect time. The operator or the assistant supplies a provider id and a key, and the rest is filled from the registry.
 
