@@ -32,7 +32,8 @@ export const PROVIDER_SIGN_IN_ENTRY_TYPE = "provider-sign-in";
  * line), and an app's is its own.
  */
 export function copilotSignInStarter(client: GatewayClient | null | undefined, params: unknown): string {
-  const raw = params && typeof params === "object" ? (params as { agentSessionKey?: unknown }).agentSessionKey : undefined;
+  const raw =
+    params && typeof params === "object" ? (params as { agentSessionKey?: unknown }).agentSessionKey : undefined;
   const sessionKey = typeof raw === "string" ? raw.trim() : "";
   const internal = client?.internal;
   if (internal?.allowCronCreatedBy) {
@@ -61,7 +62,11 @@ function cardText(view: CopilotSignInView): string {
 }
 
 /** Records the sign-in's state on its card in the chat that started it. Never awaited: that chat's turn is waiting. */
-function recordOnCard(sessionKey: string, view: CopilotSignInView, log: GatewayRequestHandlerOptions["context"]["logGateway"]) {
+function recordOnCard(
+  sessionKey: string,
+  view: CopilotSignInView,
+  log: GatewayRequestHandlerOptions["context"]["logGateway"],
+) {
   void appendSystemEntryInSessionLane({
     sessionKey,
     type: PROVIDER_SIGN_IN_ENTRY_TYPE,

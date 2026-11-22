@@ -1,6 +1,6 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
-import type { PlayerOneConfig } from "../config/config.js";
 import { providerNeedsDispatchSeam } from "../agents/providers/provider-dispatch.js";
+import type { PlayerOneConfig } from "../config/config.js";
 import { resolveProviderCarriesSignIn } from "../plugins/provider-runtime.js";
 import { errorClass, logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 

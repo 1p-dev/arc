@@ -61,7 +61,10 @@ describe("providers action=sign_in", () => {
   it("starts GitHub Copilot's sign-in for this chat, and leaves the code and the link to the gateway's card", async () => {
     const ctx = context({ "onboard.oauth.start": STARTED });
     const result = await executeSignIn({ provider: "GitHub-Copilot" }, ctx);
-    expect(ctx.request).toHaveBeenCalledWith("onboard.oauth.start", { provider: "github-copilot", agentSessionKey: CHAT });
+    expect(ctx.request).toHaveBeenCalledWith("onboard.oauth.start", {
+      provider: "github-copilot",
+      agentSessionKey: CHAT,
+    });
     expect(result).toMatchObject({
       status: "ok",
       signInId: "boot.1.uuid",
@@ -136,7 +139,10 @@ describe("providers action=sign_in_status", () => {
   it("reads the sign-in as this chat, and says it is waiting without the code", async () => {
     const ctx = context({ "onboard.oauth.status": pending });
     const result = await executeSignInStatus({ signInId: " boot.1.uuid " }, ctx);
-    expect(ctx.request).toHaveBeenCalledWith("onboard.oauth.status", { sessionId: "boot.1.uuid", agentSessionKey: CHAT });
+    expect(ctx.request).toHaveBeenCalledWith("onboard.oauth.status", {
+      sessionId: "boot.1.uuid",
+      agentSessionKey: CHAT,
+    });
     expect(result).toMatchObject({ status: "ok", signIn: "pending" });
     expect(JSON.stringify(result)).not.toContain("WDJB-MJHT");
   });
@@ -153,7 +159,12 @@ describe("providers action=sign_in_status", () => {
     });
     const result = await executeSignInStatus({ signInId: "boot.1.uuid" }, ctx);
     expect(ctx.request).toHaveBeenCalledWith("providers.usedFor", { profileId: "github-copilot:octocat" });
-    expect(result).toMatchObject({ status: "ok", signIn: "done", profileId: "github-copilot:octocat", login: "octocat" });
+    expect(result).toMatchObject({
+      status: "ok",
+      signIn: "done",
+      profileId: "github-copilot:octocat",
+      login: "octocat",
+    });
     expect(noteOf(result)).toContain("Signed in to GitHub as octocat");
     expect(noteOf(result)).toContain("Describing images");
     expect(noteOf(result)).toContain("providers(action=use_for)");

@@ -165,7 +165,10 @@ describe("a GitHub Copilot sign-in", () => {
   it("holds the cap against starts made at once, while GitHub is still being asked for their codes", async () => {
     const h = harness([]);
     const starts = await Promise.all(
-      Array.from({ length: MAX_PENDING_COPILOT_SIGN_INS + 5 }, async () => await startCopilotSignIn({ starter: OPERATOR, deps: h.deps })),
+      Array.from(
+        { length: MAX_PENDING_COPILOT_SIGN_INS + 5 },
+        async () => await startCopilotSignIn({ starter: OPERATOR, deps: h.deps }),
+      ),
     );
     expect(starts.filter((start) => start.ok)).toHaveLength(MAX_PENDING_COPILOT_SIGN_INS);
     expect(h.deps.requestCode).toHaveBeenCalledTimes(MAX_PENDING_COPILOT_SIGN_INS);

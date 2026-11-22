@@ -1,3 +1,4 @@
+import { COPILOT_ACCOUNT_URL, copilotAccountReadHeaders } from "player-one/plugin-sdk/provider-github-copilot";
 import {
   buildUsageHttpErrorSnapshot,
   clampPercent,
@@ -5,7 +6,6 @@ import {
   type ProviderUsageSnapshot,
   type UsageWindow,
 } from "player-one/plugin-sdk/provider-usage";
-import { COPILOT_ACCOUNT_URL, copilotAccountReadHeaders } from "player-one/plugin-sdk/provider-github-copilot";
 import { withTimeout } from "player-one/plugin-sdk/text-runtime";
 
 type CopilotUsageResponse = {

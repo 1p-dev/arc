@@ -17,11 +17,7 @@ import {
   curatedProviderPageLinks,
 } from "../../catalog/curated-models.js";
 import { curatedProviderOffers } from "../../catalog/provider-offers.js";
-import {
-  copilotSignInStarter,
-  readCopilotDeviceSignIn,
-  startCopilotDeviceSignIn,
-} from "./onboard-copilot-sign-in.js";
+import { copilotSignInStarter, readCopilotDeviceSignIn, startCopilotDeviceSignIn } from "./onboard-copilot-sign-in.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */

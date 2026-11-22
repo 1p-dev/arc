@@ -32,7 +32,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
 }));
 
 const { ProviderSetupScreen } = await import("@/components/setup/ProviderSetupScreen");
-const { readDeviceSignIn } = await import("@/components/setup/GitHubDeviceSignIn");
+const { readDeviceSignIn } = await import("@/lib/github-device-sign-in");
 
 const COPILOT_ROW = {
   id: "github-copilot",

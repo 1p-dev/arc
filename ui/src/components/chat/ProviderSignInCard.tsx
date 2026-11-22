@@ -30,7 +30,7 @@ const text = (data: Data, key: string): string | undefined => {
 };
 
 /** The entry's facts, or undefined when it does not name a sign-in. */
-export function readProviderSignInEntry(data: Data): SignInEntry | undefined {
+function readProviderSignInEntry(data: Data): SignInEntry | undefined {
   const signInId = text(data, "signInId");
   const status = text(data, "status");
   if (!signInId || !status) return undefined;

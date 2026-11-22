@@ -20,13 +20,13 @@ import type { ResponseFrame } from "@/gateway/types";
 import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { CopyBox } from "@/components/setup/CopyBox";
+import { GitHubDeviceSignIn } from "@/components/setup/GitHubDeviceSignIn";
 import {
   type DeviceSignIn,
   type DeviceSignInDone,
   GITHUB_SIGN_IN_PROVIDER,
-  GitHubDeviceSignIn,
   readDeviceSignIn,
-} from "@/components/setup/GitHubDeviceSignIn";
+} from "@/lib/github-device-sign-in";
 import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsConsent";
 import { dataTermsLinks } from "@/lib/provider-links";
 import {
