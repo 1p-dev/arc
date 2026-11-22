@@ -1,12 +1,12 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
-import { answerHarnessSessionMcp } from "./in-process.js";
+import { answerHarnessSessionMcp, HARNESS_TOOLS_CHANGED_NOTICE } from "./in-process.js";
 
 /**
  * The real MCP client joined to Arc's MCP door inside the gateway (`in-process.ts`) as a harness session's bridge
  * reaches it: each message it sends is answered as `sessionKey`, and a session without a credential is answered the way
- * the relay answers one (`arc-mcp-relay.ts`).
+ * the relay answers one (`arc-mcp-relay.ts`), which also says when an answer changed the session's tool list.
  */
 class HarnessSessionDoorTransport implements Transport {
   onmessage?: (message: JSONRPCMessage) => void;
@@ -35,6 +35,10 @@ class HarnessSessionDoorTransport implements Transport {
     }
     if (answer.message) {
       this.onmessage?.(answer.message);
+    }
+    // As the relay does: a load that changed the session's tool list is followed by the notice.
+    if (answer.toolsChanged) {
+      this.onmessage?.(HARNESS_TOOLS_CHANGED_NOTICE);
     }
   }
 }

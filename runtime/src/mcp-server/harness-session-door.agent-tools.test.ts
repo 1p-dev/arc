@@ -185,13 +185,17 @@ async function rawList(token: string, headers: Record<string, string> = {}): Pro
 }
 
 describe("a harness session's credential with its agent's own tools", () => {
-  it("lists its session tools, then the agent tools its policy allows, and never a denied or owner-only one", async () => {
+  it("lists its session tools and the three that reach the rest, never a denied or owner-only one", async () => {
     const client = await connect();
-    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    const { tools } = await client.listTools();
+    const names = tools.map((tool) => tool.name);
     await client.close();
 
     expect(names.slice(0, 4)).toEqual(["manager_respond", "journal", "lock", "context_search"]);
-    expect(names).toEqual(expect.arrayContaining(["agents_list", "save_memory"]));
+    expect(names).toEqual(expect.arrayContaining(["mcp_servers", "tools_search", "tools_load", "tools_call"]));
+    // Its agent's other tools are served but not listed: found, loaded and called on demand (lane U).
+    expect(names).not.toContain("agents_list");
+    expect(names).not.toContain("save_memory");
     for (const denied of [
       "sessions_spawn",
       "cron",
@@ -199,14 +203,14 @@ describe("a harness session's credential with its agent's own tools", () => {
       "browser",
       "site_admin",
       "gateway",
-      "tools_load",
       "connections",
       "oc_vault_manage",
     ]) {
       expect(names).not.toContain(denied);
     }
-    // The session's own journal, once: the agent tool of that name is held back.
+    // The session's own journal and tools_load, once each: the agent tools of those names are held back.
     expect(names.filter((name) => name === "journal")).toHaveLength(1);
+    expect(tools.find((tool) => tool.name === "tools_load")?.description).not.toBe("the tools_load tool");
     // Built for its own session, as a turn that is not the owner's, outside between turns.
     expect(state.built[0]).toMatchObject({
       agentSessionKey: SESSION,

@@ -3,7 +3,7 @@ import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { isKnownToolName } from "../tools/rpc.js";
 import { parseCreationProfile } from "./choice.js";
 import { planProfiledCreation } from "./creation.js";
-import { HARNESS_OWN_TOOLS, HARNESS_WITHOUT_TOOLS, WEB_INTERFACE_TOOLS } from "./layers.js";
+import { HARNESS_OWN_TOOLS, HARNESS_TOOL_KERNEL, HARNESS_WITHOUT_TOOLS, WEB_INTERFACE_TOOLS } from "./layers.js";
 import { agentProfileOfRow, exactAgentProfile } from "./row.js";
 import { recordChosenAgentProfile } from "./store.js";
 import { AGENT_PROFILES } from "./table.js";
@@ -23,16 +23,17 @@ afterEach(() => {
 });
 
 describe("the harness profile", () => {
-  it("is exact, with every prompt block, skill and loaded tool off", () => {
+  it("is exact, with every prompt block and skill off", () => {
     expect(harness.exact).toBe(true);
     expect(Object.values(harness.blocks)).toEqual([false, false, false, false, false]);
-    expect([harness.forceLoadedSkills, harness.hintedSkills, harness.forceLoadedTools, harness.hintedTools]).toEqual([
-      [],
-      [],
-      [],
-      [],
-    ]);
+    expect([harness.forceLoadedSkills, harness.hintedSkills, harness.hintedTools]).toEqual([[], [], []]);
     expect(harness.inPlaceOf).toBeUndefined();
+  });
+
+  it("loads only its one messaging tool from the start: its session MCP lists the rest on demand", () => {
+    // Whichever of the pair its policy holds is listed; the session MCP serves one of them, never both.
+    expect(harness.forceLoadedTools).toEqual(["teammate", "teammate_send"]);
+    expect(HARNESS_TOOL_KERNEL).toBe(harness.forceLoadedTools);
   });
 
   it("is the worker's tools less the web interface, what the harness does itself, and Arc's own starts and settings", () => {

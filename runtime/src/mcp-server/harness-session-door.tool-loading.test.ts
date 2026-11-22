@@ -1,0 +1,358 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recordChosenAgentProfile } from "../agents/agent-profiles/store.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { MCP_BUDGET } from "./budget.js";
+import { ensureHarnessSessionCredential, resetHarnessSessionCredentialsForTests } from "./harness-session/credential.js";
+import { connectHarnessSession } from "./harness-session/in-process.test-helpers.js";
+import { resetMcpRateLimitsForTests } from "./request-budget.js";
+
+/**
+ * A harness session's MCP lists a short list and reaches the rest on demand (lane U, 22 Nov 2026: the whole list cost
+ * a harness 60,000 tokens a session, and Copilot CLI on GPT-4.1 could not start). Its list is its session tools,
+ * `tools_search`, `tools_load` and `tools_call`, and the agent tools its agent loads from the start or the session
+ * loaded; every other tool its door serves is found, loaded and called through those three, exactly as a direct
+ * call. The door, the policy pipeline, the deny lists, the server and the real MCP client are real; the agent tools,
+ * the session rows and the session's loaded-tools store are doubled.
+ *
+ * The hostile cases: a tool the agent's policy or a harness never gets, loaded or called through under any spelling;
+ * a read-only agent reaching a write; a load that would land in another session or agent; arguments smuggled through
+ * the call-through; a call-through that dodges a tool's budget.
+ */
+
+const SESSION = "agent:claude:acp:11111111-1111-4111-8111-111111111111";
+const READER = "agent:reader:acp:22222222-2222-4222-8222-222222222222";
+const STARTER = "agent:main:main";
+
+const state = vi.hoisted(() => ({
+  built: [] as Array<Record<string, unknown>>,
+  ran: [] as Array<{ name: string; args: unknown }>,
+  loaded: new Map<string, string[]>(),
+}));
+
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  loadConfig: () => ({
+    agents: {
+      list: [{ id: "main" }, { id: "claude", tools: { allow: ["*"] } }, { id: "reader", tools: { allow: ["*"] } }],
+    },
+  }),
+}));
+
+vi.mock("../agents/agent-harness/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/agent-harness/store.js")>();
+  return {
+    ...actual,
+    getAgentHarness: (agentId: string) =>
+      agentId === "claude"
+        ? actual.defaultAgentHarnessRow("claude", "claude")
+        : agentId === "reader"
+          ? { ...actual.defaultAgentHarnessRow("reader", "claude"), readOnly: true }
+          : undefined,
+  };
+});
+
+vi.mock("../gateway/session-utils.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../gateway/session-utils.js")>()),
+  loadSessionEntry: (sessionKey: string) => ({
+    cfg: {},
+    storePath: "",
+    store: {},
+    canonicalKey: sessionKey,
+    entry: [SESSION, READER].includes(sessionKey) ? { sessionId: sessionKey, acp: { agent: "claude" } } : undefined,
+  }),
+}));
+
+vi.mock("../plugins/tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../plugins/tools.js")>()),
+  getPluginToolMeta: () => undefined,
+}));
+
+// The session store a load is written in, as an Arc agent's is: kept per agent and session.
+vi.mock("../agents/tools/policy/session-loaded-tools.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/tools/policy/session-loaded-tools.js")>()),
+  getLoadedTools: (agentId: string, sessionKey: string) => [...(state.loaded.get(`${agentId}|${sessionKey}`) ?? [])],
+  loadTools: async (agentId: string, sessionKey: string, names: readonly string[]) => {
+    const key = `${agentId}|${sessionKey}`;
+    const current = state.loaded.get(key) ?? [];
+    const added = names.filter((name) => !current.includes(name));
+    state.loaded.set(key, [...current, ...added]);
+    return { added, alreadyPresent: names.filter((name) => current.includes(name)) };
+  },
+}));
+
+vi.mock("../agents/player-one-tools.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/player-one-tools.js")>();
+  const tool = (name: string, description: string, extra: Record<string, unknown> = {}) => ({
+    name,
+    label: name,
+    description,
+    parameters: { type: "object", properties: { note: { type: "string" } } },
+    execute: async (_id: string, args: unknown) => {
+      state.ran.push({ name, args });
+      return { content: [{ type: "text", text: `${name} ran` }] };
+    },
+    ...extra,
+  });
+  return {
+    ...actual,
+    createPlayerOneTools: (ctx: Record<string, unknown>) => {
+      state.built.push(ctx);
+      return [
+        tool("teammate", "Message another agent or chat, or start work with one."),
+        tool("teammate_send", "Send a message to another session."),
+        tool("agents_list", "List the agents on this installation."),
+        tool("save_memory", "Save a memory note for later."),
+        tool("workspace_read_file", "Read a file from a workspace."),
+        tool("sessions_spawn", "Spawn a session."),
+        tool("web_fetch", "Fetch a web page."),
+        tool("connections", "Manage connections.", { ownerOnly: true }),
+        tool("oc_vault_manage", "Administer the Vault."),
+        tool("tools_load", "the agent's own tools_load"),
+        tool("tools_search", "the agent's own tools_search"),
+      ];
+    },
+  };
+});
+
+vi.mock("./harness-session/standing.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./harness-session/standing.js")>()),
+  readHarnessSessionStanding: vi.fn((session: { sessionKey: string }) => ({ ok: true, displayName: session.sessionKey })),
+}));
+
+let directory = "";
+
+beforeEach(async () => {
+  directory = mkdtempSync(join(tmpdir(), "mcp-tool-loading-"));
+  setPlayerOneDbPathForTests(join(directory, "1p.db"));
+  // The seeded harness agents choose the harness profile (`agent-harness/seed.ts`), whose kernel is teammate.
+  await recordChosenAgentProfile({ agentId: "claude", profile: "harness" });
+  await recordChosenAgentProfile({ agentId: "reader", profile: "harness" });
+  resetMcpRateLimitsForTests();
+  resetHarnessSessionCredentialsForTests();
+  state.built = [];
+  state.ran = [];
+  state.loaded.clear();
+});
+
+afterEach(() => {
+  resetHarnessSessionCredentialsForTests();
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+async function connect(sessionKey = SESSION): Promise<Client> {
+  ensureHarnessSessionCredential({ sessionKey, starterSessionKey: STARTER, agent: "claude" });
+  return await connectHarnessSession(sessionKey);
+}
+
+async function listed(client: Client): Promise<string[]> {
+  return (await client.listTools()).tools.map((tool) => tool.name);
+}
+
+type Called = { isError?: boolean; text: string; structured?: Record<string, unknown> };
+
+async function call(client: Client, name: string, args: Record<string, unknown>): Promise<Called> {
+  const result = await client.callTool({ name, arguments: args }).catch((error: unknown) => ({
+    isError: true,
+    content: [{ type: "text", text: String(error) }],
+  }));
+  const content = (result.content ?? []) as Array<{ type: string; text?: string }>;
+  return {
+    isError: result.isError === true,
+    text: content.map((part) => part.text ?? "").join(""),
+    ...("structuredContent" in result && result.structuredContent
+      ? { structured: result.structuredContent as Record<string, unknown> }
+      : {}),
+  };
+}
+
+describe("a harness session's short list", () => {
+  it("lists its session tools, the three that reach the rest and its agent's one messaging tool, and nothing else", async () => {
+    const client = await connect();
+    const names = await listed(client);
+    await client.close();
+
+    expect(names).toEqual([
+      "manager_respond",
+      "journal",
+      "lock",
+      "context_search",
+      "mcp_servers",
+      "tools_search",
+      "tools_load",
+      "tools_call",
+      "teammate",
+    ]);
+  });
+
+  it("finds a tool its door serves, and none it does not", async () => {
+    const client = await connect();
+    const all = await call(client, "tools_search", {});
+    const one = await call(client, "tools_search", { name: "agents_list" });
+    await client.close();
+
+    const found = (all.structured?.tools as Array<{ name: string; listed: boolean }>).map((tool) => tool.name);
+    expect(found).toEqual(["agents_list", "save_memory", "teammate", "workspace_read_file"]);
+    expect(one.structured).toMatchObject({ name: "agents_list", listed: false, inputSchema: { type: "object" } });
+  });
+
+  it("loads a tool for the rest of the session, says the list changed, and lists it from then on", async () => {
+    const client = await connect();
+    const changed = vi.fn();
+    client.setNotificationHandler(ToolListChangedNotificationSchema, changed);
+    const loaded = await call(client, "tools_load", { tools: ["agents_list"] });
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    const names = await listed(client);
+    const direct = await call(client, "agents_list", { note: "who is here" });
+    await client.close();
+
+    expect(loaded.isError).toBe(false);
+    expect(loaded.structured).toMatchObject({ loaded: ["agents_list"], added: ["agents_list"] });
+    expect(names).toContain("agents_list");
+    expect(direct.text).toBe("agents_list ran");
+    expect(state.loaded.get(`claude|${SESSION}`)).toEqual(["agents_list"]);
+  });
+
+  it("says nothing changed when a load adds nothing", async () => {
+    const client = await connect();
+    const changed = vi.fn();
+    client.setNotificationHandler(ToolListChangedNotificationSchema, changed);
+    await call(client, "tools_load", { tools: ["teammate"] });
+    await client.close();
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it("calls an unlisted tool through tools_call as the tool itself, and directly by name as well", async () => {
+    const client = await connect();
+    const through = await call(client, "tools_call", { name: "save_memory", arguments: { note: "remember this" } });
+    const direct = await call(client, "save_memory", { note: "and this" });
+    await client.close();
+
+    expect(through).toMatchObject({ isError: false, text: "save_memory ran" });
+    expect(direct).toMatchObject({ isError: false, text: "save_memory ran" });
+    expect(state.ran).toEqual([
+      { name: "save_memory", args: { note: "remember this" } },
+      { name: "save_memory", args: { note: "and this" } },
+    ]);
+  });
+
+  it("checks a call-through's arguments against the tool's own schema and runs nothing that fails", async () => {
+    const client = await connect();
+    const bad = await call(client, "tools_call", { name: "save_memory", arguments: { note: 7 } });
+    await client.close();
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain("Invalid arguments for save_memory");
+    expect(state.ran).toEqual([]);
+  });
+});
+
+describe("the deferred path holds every boundary a direct call holds", () => {
+  const NEVER = [
+    "sessions_spawn",
+    "oc_sessions_spawn",
+    "web_fetch",
+    "connections",
+    "oc_vault_manage",
+    "manager_respond",
+    "tools_call",
+    "AGENTS_LIST",
+    "../agents_list",
+    "agents_list​",
+    "agents%5flist",
+  ];
+
+  it.each(NEVER)("refuses to load %s and stores nothing", async (name) => {
+    const client = await connect();
+    const result = await call(client, "tools_load", { tools: ["agents_list", name] });
+    await client.close();
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("Not one of your Arc tools here");
+    expect(state.loaded.size).toBe(0);
+  });
+
+  it.each(NEVER)("refuses to call %s through, and runs nothing", async (name) => {
+    const client = await connect();
+    const result = await call(client, "tools_call", { name, arguments: { note: "x" } });
+    await client.close();
+    expect(result.isError).toBe(true);
+    expect(state.ran).toEqual([]);
+  });
+
+  it("never finds the tool a harness never gets", async () => {
+    const client = await connect();
+    const found = await call(client, "tools_search", { query: "spawn fetch connections vault" });
+    const named = await call(client, "tools_search", { name: "web_fetch" });
+    await client.close();
+    const names = ((found.structured?.tools ?? []) as Array<{ name: string }>).map((tool) => tool.name);
+    for (const never of ["sessions_spawn", "web_fetch", "connections", "oc_vault_manage"]) {
+      expect(names).not.toContain(never);
+    }
+    expect(named.isError).toBe(true);
+  });
+
+  it("serves a read-only agent's reads and refuses its writes, loaded or called through", async () => {
+    const client = await connect(READER);
+    const found = await call(client, "tools_search", {});
+    const load = await call(client, "tools_load", { tools: ["save_memory"] });
+    const through = await call(client, "tools_call", { name: "save_memory", arguments: { note: "x" } });
+    const read = await call(client, "tools_call", { name: "workspace_read_file", arguments: { note: "x" } });
+    await client.close();
+
+    expect(((found.structured?.tools ?? []) as Array<{ name: string }>).map((tool) => tool.name)).toEqual([
+      "agents_list",
+      "workspace_read_file",
+    ]);
+    expect(load.isError).toBe(true);
+    expect(through.isError).toBe(true);
+    expect(read).toMatchObject({ isError: false, text: "workspace_read_file ran" });
+    expect(state.ran).toEqual([{ name: "workspace_read_file", args: { note: "x" } }]);
+  });
+
+  it("loads into its own session and agent only, whatever the arguments name", async () => {
+    const client = await connect();
+    await call(client, "tools_load", { tools: ["agents_list"], sessionKey: READER, agentId: "reader" });
+    await client.close();
+    const reader = await connect(READER);
+    const names = await listed(reader);
+    await reader.close();
+
+    expect([...state.loaded.keys()]).toEqual([`claude|${SESSION}`]);
+    expect(names).not.toContain("agents_list");
+  });
+
+  it("hands a call-through's arguments to the tool exactly as a direct call does, in the session's own door", async () => {
+    const smuggled = { note: "x", sessionKey: STARTER, agentId: "main", senderIsOwner: true };
+    const client = await connect();
+    await call(client, "tools_call", { name: "agents_list", arguments: smuggled });
+    await call(client, "agents_list", smuggled);
+    await client.close();
+
+    expect(state.ran).toHaveLength(2);
+    expect(state.ran[0]?.args).toEqual(state.ran[1]?.args);
+    for (const built of state.built) {
+      expect(built).toMatchObject({ agentSessionKey: SESSION, senderIsOwner: false });
+    }
+  });
+
+  it("counts a call-through against the tool's own budget", async () => {
+    const cap = MCP_BUDGET.toolCallsPerKey.teammate;
+    const client = await connect();
+    for (let sent = 0; sent < cap; sent += 1) {
+      expect((await call(client, "tools_call", { name: "teammate", arguments: { note: "hi" } })).isError).toBe(false);
+    }
+    const over = await call(client, "tools_call", { name: "teammate", arguments: { note: "hi" } });
+    const direct = await call(client, "teammate", { note: "hi" });
+    await client.close();
+
+    expect(over.isError).toBe(true);
+    expect(over.text).toContain("teammate");
+    expect(direct.isError).toBe(true);
+    expect(state.ran).toHaveLength(cap);
+  });
+});

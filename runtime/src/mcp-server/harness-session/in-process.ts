@@ -25,8 +25,18 @@ export const HARNESS_MCP_ERROR = { invalidRequest: -32600, overBudget: -32000, t
 export type HarnessMcpAnswer =
   /** The session holds no live credential: it has no Arc MCP now. */
   | { kind: "none" }
-  /** The server's response to a request, or this door's refusal of it; absent for a notification. */
-  | { kind: "answer"; message?: JSONRPCMessage };
+  /**
+   * The server's response to a request, or this door's refusal of it; absent for a notification. `toolsChanged` when
+   * answering it changed the session's tool list (a `tools_load` that added a tool), so its caller says so to a harness
+   * that listens (`notifications/tools/list_changed`, `HARNESS_TOOLS_CHANGED_NOTICE`).
+   */
+  | { kind: "answer"; message?: JSONRPCMessage; toolsChanged?: true };
+
+/** What a caller sends a harness after an answer that changed its tool list. */
+export const HARNESS_TOOLS_CHANGED_NOTICE: JSONRPCMessage = {
+  jsonrpc: "2.0",
+  method: "notifications/tools/list_changed",
+};
 
 type Fields = Record<string, unknown>;
 
@@ -76,6 +86,7 @@ export type HarnessMcpDeps = {
     session: HarnessSessionPrincipal;
     message: JSONRPCMessage;
     signal?: AbortSignal;
+    onToolsChanged?: () => void;
   }) => Promise<JSONRPCMessage | undefined>;
 };
 
@@ -117,6 +128,18 @@ export async function answerHarnessSessionMcp(
     });
   }
   const serve = deps.serve ?? (await import("../server.runtime.js")).serveHarnessSessionMessage;
-  const answer = await serve({ session, message, ...(params.signal ? { signal: params.signal } : {}) });
-  return answer ? { kind: "answer", message: answer } : { kind: "answer" };
+  const changed = { tools: false };
+  const answer = await serve({
+    session,
+    message,
+    ...(params.signal ? { signal: params.signal } : {}),
+    onToolsChanged: () => {
+      changed.tools = true;
+    },
+  });
+  return {
+    kind: "answer",
+    ...(answer ? { message: answer } : {}),
+    ...(changed.tools ? { toolsChanged: true as const } : {}),
+  };
 }

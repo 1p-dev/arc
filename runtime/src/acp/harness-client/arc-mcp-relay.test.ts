@@ -458,3 +458,34 @@ describe("a relay's run, from the manager's side and the launch's", () => {
     await holders.sockets.closeAll();
   });
 });
+
+describe("a load that changed the session's tool list (lane U)", () => {
+  it("is followed by notifications/tools/list_changed after its answer, and the catalogue is asked for again", async () => {
+    const catalogue = vi.fn(async () => undefined);
+    const { relay } = relayWith(
+      async (asked) => ({
+        kind: "answer",
+        message: { jsonrpc: "2.0", id: asked.message.id as number, result: { content: [] } },
+        toolsChanged: true,
+      }),
+      { catalogue },
+    );
+    await relay.prepare();
+    const conn = connection(relay);
+    conn.send({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "tools_load" } });
+    await settle();
+    expect(conn.answers()).toEqual([
+      { jsonrpc: "2.0", id: 4, result: { content: [] } },
+      { jsonrpc: "2.0", method: "notifications/tools/list_changed" },
+    ]);
+    expect(catalogue).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends no notice for an answer that changed nothing", async () => {
+    const { relay } = relayWith(echo);
+    const conn = connection(relay);
+    conn.send({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "tools_search" } });
+    await settle();
+    expect(conn.answers()).toEqual([{ jsonrpc: "2.0", id: 5, result: { method: "tools/call" } }]);
+  });
+});

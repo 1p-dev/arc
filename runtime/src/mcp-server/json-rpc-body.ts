@@ -6,6 +6,8 @@
  * (`server.runtime.ts`).
  */
 
+import { SESSION_TOOLS_CALL_NAME } from "./tools/session-tool-loading-names.js";
+
 function messagesOf(body: unknown): Array<Record<string, unknown> | undefined> {
   const messages = Array.isArray(body) ? body : [body];
   return messages.map((message) =>
@@ -15,12 +17,22 @@ function messagesOf(body: unknown): Array<Record<string, unknown> | undefined> {
   );
 }
 
-/** The tools a JSON-RPC body calls. */
+function fieldsOf(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+/**
+ * The tools a JSON-RPC body calls: each call's tool, and for a harness session's `tools_call` also the tool it calls
+ * through (`tools/session-tool-loading.ts`), so a cap on that tool counts a call through as a direct one.
+ */
 export function calledToolNames(body: unknown): string[] {
   return messagesOf(body).flatMap((record) => {
-    const params =
-      record?.params && typeof record.params === "object" ? (record.params as Record<string, unknown>) : undefined;
-    return record?.method === "tools/call" && typeof params?.name === "string" ? [params.name] : [];
+    const params = fieldsOf(record?.params);
+    if (record?.method !== "tools/call" || typeof params?.name !== "string") {
+      return [];
+    }
+    const through = params.name === SESSION_TOOLS_CALL_NAME ? fieldsOf(params.arguments)?.name : undefined;
+    return typeof through === "string" ? [params.name, through] : [params.name];
   });
 }
 

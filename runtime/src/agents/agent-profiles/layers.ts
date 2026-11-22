@@ -11,6 +11,7 @@
 
 import { SANDBOX_BUILTINS } from "../tools/policy/agent-groups-access.js";
 import { LEAN_TOOL_KERNEL as LEAN_TOOL_KERNEL_NAMES } from "../tools/policy/lean-tool-kernel.js";
+import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../tools/policy/teammate-tools.js";
 
 /**
  * Nano-skills: small, focused skills carved from the old monolithic agent-core.
@@ -150,6 +151,14 @@ export const LEAN_TOOL_KERNEL: string[] = [...LEAN_TOOL_KERNEL_NAMES];
  * group loads by name.
  */
 export const CODING_TOOL_KERNEL: string[] = [...LEAN_TOOL_KERNEL_NAMES, "read", "edit", "write", "exec"];
+
+/**
+ * The agent tools a harness agent's session MCP lists from the start, beside its session tools and the three that find,
+ * load and call the rest (`mcp-server/tools/session-tool-loading.ts`): its one messaging tool, whichever of the pair its
+ * policy holds. Everything else of its policy is found and loaded on demand, as an Arc agent's is (harness agents round,
+ * lane U, 22 Nov 2026: the whole list cost a harness 60,000 tokens a session, and Copilot CLI on GPT-4.1 could not start).
+ */
+export const HARNESS_TOOL_KERNEL: string[] = [TEAMMATE_TOOL_NAME, TEAMMATE_SEND_TOOL_NAME];
 
 /**
  * The worker group's tools that only do something in the web interface: cards

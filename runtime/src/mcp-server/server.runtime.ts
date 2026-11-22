@@ -17,7 +17,14 @@ import type { McpConnection, McpSessionToolDefinition } from "./tool-definition.
 import { runMcpSessionTool, runMcpTool } from "./tool-runner.js";
 import { MCP_TOOLS } from "./tools/index.js";
 import { buildSessionAgentTools } from "./tools/session-agent-tools.js";
+import { sessionListedToolNames } from "./tools/session-listed-tools.js";
 import { SESSION_MCP_SERVERS_TOOL } from "./tools/session-mcp-servers.js";
+import {
+  SESSION_TOOLS_CALL_NAME,
+  SESSION_TOOLS_LOAD_NAME,
+  SESSION_TOOLS_SEARCH_NAME,
+} from "./tools/session-tool-loading-names.js";
+import { buildSessionToolLoadingTools } from "./tools/session-tool-loading.js";
 import { MCP_SESSION_TOOLS } from "./tools/session-tools.js";
 
 /**
@@ -44,7 +51,8 @@ function readContactHandle(contactId: string): string | null {
  * a harness session's credential gets the session tools
  * and its agent's own tools by its policy (`tools/session-agent-tools.ts`),
  * built only for a request that lists the tools or calls one of them, so a
- * `manager_respond` call costs no tool set.
+ * `manager_respond` call costs no tool set. Its list shows only the agent tools
+ * the session loads (`buildHarnessSessionServer`); a call reaches every one.
  */
 export async function serveMcpRequest(params: {
   req: IncomingMessage;
@@ -76,9 +84,15 @@ export async function serveHarnessSessionMessage(params: {
   session: HarnessSessionPrincipal;
   message: JSONRPCMessage;
   signal?: AbortSignal;
+  /** Told when answering changed the session's tool list (`tools/session-tool-loading.ts`). */
+  onToolsChanged?: () => void;
 }): Promise<JSONRPCMessage | undefined> {
   const { message } = params;
-  const server = buildHarnessSessionServer(harnessSessionActor(params.session), message);
+  const server = await buildHarnessSessionServer(
+    harnessSessionActor(params.session),
+    message,
+    params.onToolsChanged ?? (() => {}),
+  );
   const [caller, served] = InMemoryTransport.createLinkedPair();
   const id = "id" in message ? message.id : undefined;
   const answered = new Promise<JSONRPCMessage | undefined>((resolve) => {
@@ -131,15 +145,45 @@ function buildKeyServer(key: ApiKeyRecord, origin: string | null): McpServer {
 /** The session tools a harness session's credential has beside the five shared session tools: its own MCP servers. */
 const HARNESS_SESSION_ONLY_TOOLS: readonly McpSessionToolDefinition[] = [SESSION_MCP_SERVERS_TOOL];
 
-const SESSION_TOOL_NAMES: ReadonlySet<string> = new Set(
+/** The session tools that act without its agent's own tools: a call to one of them builds no tool set. */
+const SELF_CONTAINED_TOOL_NAMES: ReadonlySet<string> = new Set(
   [...MCP_SESSION_TOOLS, ...HARNESS_SESSION_ONLY_TOOLS].map((tool) => tool.name),
 );
 
-/** A harness session's server: its session tools, and its agent's own when the request needs them. */
-function buildHarnessSessionServer(actor: McpSessionActor, body: unknown): McpServer {
-  const needsAgentTools = listsTools(body) || calledToolNames(body).some((name) => !SESSION_TOOL_NAMES.has(name));
-  const agentTools = needsAgentTools ? buildSessionAgentTools(actor, SESSION_TOOL_NAMES) : [];
-  return buildSessionToolsServer(actor, harnessSessionInstructions(), [...HARNESS_SESSION_ONLY_TOOLS, ...agentTools]);
+/** Every name a session tool holds, so the agent tool door never serves an agent tool by one of them. */
+const SESSION_TOOL_NAMES: ReadonlySet<string> = new Set([
+  ...SELF_CONTAINED_TOOL_NAMES,
+  SESSION_TOOLS_SEARCH_NAME,
+  SESSION_TOOLS_LOAD_NAME,
+  SESSION_TOOLS_CALL_NAME,
+]);
+
+/**
+ * A harness session's server: its session tools, and its agent's own when the request needs them. A call reaches any
+ * agent tool its door serves; a list shows the few its agent loads from the start and those the session has loaded
+ * (`tools/session-listed-tools.ts`), and the rest are found, loaded and called through `tools_search`, `tools_load`
+ * and `tools_call` (`tools/session-tool-loading.ts`), so a harness starts with a short list, as an Arc agent does.
+ */
+async function buildHarnessSessionServer(
+  actor: McpSessionActor,
+  body: unknown,
+  onToolsChanged: () => void,
+): Promise<McpServer> {
+  const lists = listsTools(body);
+  const needsAgentTools = lists || calledToolNames(body).some((name) => !SELF_CONTAINED_TOOL_NAMES.has(name));
+  const universe = needsAgentTools ? buildSessionAgentTools(actor, SESSION_TOOL_NAMES) : [];
+  const loading =
+    universe.length > 0 ? buildSessionToolLoadingTools({ actor, universe, onListChanged: onToolsChanged }) : [];
+  let served = universe;
+  if (lists) {
+    const listed = await sessionListedToolNames(actor.agentId, actor.sessionKey);
+    served = universe.filter((tool) => listed.has(tool.name));
+  }
+  return buildSessionToolsServer(actor, harnessSessionInstructions(), [
+    ...HARNESS_SESSION_ONLY_TOOLS,
+    ...loading,
+    ...served,
+  ]);
 }
 
 /** The session tools, and any agent tools served beside them, for a harness session's credential. */

@@ -15,7 +15,8 @@
  * (`notifications/cancelled`) is let go and never answered. Nothing a line carries is logged.
  *
  * Each connection is sent the greeting first: the session's catalogue (`arc-mcp-catalogue.ts`), prepared for the
- * credential the session holds now, or `{}` when there is none for it.
+ * credential the session holds now, or `{}` when there is none for it. An answer that changed the session's tool list
+ * (a `tools_load`) is followed by `notifications/tools/list_changed`, and the catalogue is asked for again.
  */
 
 import { createHash } from "node:crypto";
@@ -23,7 +24,11 @@ import type { RelayConnection, RelayConnectionHandler, RelayServer } from "../..
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MCP_BUDGET } from "../../mcp-server/budget.js";
 import { readHarnessSessionMcpAccess, readHarnessSessionRun } from "../../mcp-server/harness-session/credential.js";
-import { answerHarnessSessionMcp, readHarnessMcpMessage } from "../../mcp-server/harness-session/in-process.js";
+import {
+  answerHarnessSessionMcp,
+  HARNESS_TOOLS_CHANGED_NOTICE,
+  readHarnessMcpMessage,
+} from "../../mcp-server/harness-session/in-process.js";
 import { type ArcMcpCatalogue, fetchArcMcpCatalogue } from "./arc-mcp-catalogue.js";
 
 const log = createSubsystemLogger("arc-mcp-relay");
@@ -90,14 +95,17 @@ export class ArcMcpRelay {
     return (this.deps.run ?? readHarnessSessionRun)(this.sessionKey);
   }
 
-  /** Asks for the session's catalogue for the credential it holds now, once per credential. Never throws. */
-  async prepare(): Promise<void> {
+  /**
+   * Asks for the session's catalogue for the credential it holds now, once per credential, or `again` when its tool
+   * list changed. Never throws.
+   */
+  async prepare(options: { again?: boolean } = {}): Promise<void> {
     const token = this.token(); // secret-scan-ok: the session's credential, read to key the catalogue, never sent
     if (!token) {
       return;
     }
     const tokenHash = hashOf(token);
-    if (this.prepared?.tokenHash === tokenHash) {
+    if (this.prepared?.tokenHash === tokenHash && !options.again) {
       return;
     }
     const catalogue = await (this.deps.catalogue ?? ((key: string) => fetchArcMcpCatalogue(key)))(
@@ -222,8 +230,16 @@ export class ArcMcpRelay {
             end();
           } else if (answer.kind === "none") {
             refuse(id, ARC_MCP_RELAY_ERROR.unavailable, "This session has no Player One MCP now.");
-          } else if (answer.message) {
-            send(answer.message);
+          } else {
+            if (answer.message) {
+              send(answer.message);
+            }
+            if (answer.toolsChanged) {
+              // A harness that listens re-lists and calls a loaded tool directly; the greeting a later connection is
+              // sent lists it too.
+              send(HARNESS_TOOLS_CHANGED_NOTICE);
+              void this.prepare({ again: true });
+            }
           }
         })
         .catch(() => {
