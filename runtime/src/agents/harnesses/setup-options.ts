@@ -23,7 +23,7 @@ function familyLine(harness: HarnessDefinition, provider: string): string {
       return `${name} accounts join it by themselves and run on their plan, nothing per use.`;
     default:
       // A key that bills per use never joins a list by itself (`gateway/harness-pool/list.ts`).
-      return `A ${name} key bills per use, so it joins the list only on the operator's Allow card.`;
+      return `A ${name} key bills per use, so it joins the list only once the operator approves it on a card.`;
   }
 }
 

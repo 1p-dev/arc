@@ -179,7 +179,7 @@ describe("a harness agent on Arc's account", () => {
       },
     });
     expect(result.nextStep?.step).toContain("harness_pools add github-copilot:default for copilot");
-    expect(result.nextStep?.step).toContain("Allow card");
+    expect(result.nextStep?.step).toContain("card the operator approves");
   });
 
   it("says the accounts could not be read, rather than guess", () => {
