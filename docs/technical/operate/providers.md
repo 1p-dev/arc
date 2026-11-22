@@ -31,6 +31,10 @@ Confirm the card names the account and that Test returns a green result. A conne
 
 A key rejected before the profile is linked returns `safeToDiscardCredentialRef`, and the browser deletes the captured vault item. A later failure is ambiguous, so the item is left in place, unbound and unable to authenticate anything.
 
+### GitHub Copilot
+
+GitHub Copilot connects on the generic card with a GitHub token: a fine-grained token from a personal account with the Copilot Requests permission (`KNOWN_PROVIDERS["github-copilot"].card`, lane O, 22 Nov 2026). `providers.connect` proves it first (`agents/providers/github-copilot-credential-validation.ts`): GitHub's account read (`GET api.github.com/copilot_internal/user`: Copilot chat on, and the account's API host, held to `*.githubcopilot.com` or an enterprise's `copilot-api.<name>.ghe.com`), then that host's `/models` as Arc's requests reach it; a classic `ghp_` token is refused unsent. The account read's `overage_permitted` is stored on the credential as `paidExtra` (`canon/billing-phrase.ts`): "on" makes the plan account's uses "Plan, can cost extra". At dispatch the token itself is the bearer at the account's host (`extensions/github-copilot/api-host.ts`, remembered per token hash for 30 minutes), with `Copilot-Integration-Id: copilot-sdk` on every row (`extensions/github-copilot/models.ts`): the older `copilot_internal/v2/token` exchange answers 404 for a fine-grained token, and the host refuses one under any integration but the Copilot SDK's and Copilot CLI's (probed 22 Nov 2026). The command line's device login (`githubCopilotLoginCommand`, VS Code's OAuth client id) still stores a token profile; whether such a token works on the direct path is unverified.
+
 ## Connect a subscription sign-in
 
 1. Press the sign-in button on the provider's card. The runtime builds that provider's authorize URL with PKCE and holds a pending session (`runtime/src/agents/auth-profiles/oauth-start.ts`).

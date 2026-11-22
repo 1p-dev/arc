@@ -80,8 +80,8 @@ Defaults for agents that run on an external ACP harness rather than the built-in
 | `acp.dispatch` | object |  |  | restart |
 | `acp.dispatch.enabled` | boolean | `true` | Independent dispatch gate for ACP session turns. | restart |
 | `acp.enabled` | boolean |  | Global ACP feature gate. Keep disabled unless ACP runtime + policy are configured. | restart |
-| `acp.logins` | record of string |  | By harness id, the Vault reference (`vault:{id}`) of the token a harness that signs in with one (GitHub Copilot CLI, Gemini CLI) is given on its own sign-in. Only the operator's approval on a card writes it; an agent's config write of it is refused. | restart |
-| `acp.logins.*` | string |  | One harness's Vault reference. | restart |
+| `acp.logins` | record of string |  | Retired and unread. GitHub Copilot CLI and Gemini CLI, which once signed in with a Vault item named here, run only through Arc's endpoint on an account of their list; the key stays accepted so a config that still holds it loads. | restart |
+| `acp.logins.*` | string |  | Retired and unread. | restart |
 | `acp.maxConcurrentSessions` | integer |  | Maximum concurrently active ACP sessions across this runtime process. | restart |
 | `acp.runtime` | object |  |  | restart |
 | `acp.runtime.installCommand` | string |  | Optional operator install/setup command shown by `/acp install` and `/acp doctor` when ACP backend wiring is missing. | restart |
