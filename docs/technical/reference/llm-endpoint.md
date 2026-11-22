@@ -31,6 +31,10 @@ The base URL is the value a client expects in its `baseURL` setting. It carries 
 
 A path is matched against the prefix plus a slash, so `/proxy/anthropic-any/...` never reaches the strict endpoint. Any other path under a prefix answers 404, in the caller's own protocol. A path that matches with the wrong method answers 405 with an `Allow` header. Every surface is served unless `gateway.http.endpoints.proxy.enabled` is set to `false`, which is the only switch they have.
 
+### A routing profile in the address
+
+A harness session Arc starts calls its surface with its routing profile in the address, between the base path and the route: `/proxy/anthropic-any/p/<profile>/v1/messages`, `/proxy/openai/v1/p/<profile>/responses` ([coding harness](../subsystems/coding-harness.md#permissions-isolation-and-models), "Routing profiles"). The name never decides what the caller reaches: the session's key is bound to its profile at the session's start, and only that key may call an address naming it. Any other key, a key bound to another profile and a name that exists nowhere are answered 403 (`This key is not bound to the routing profile "<name>".`) before any handler runs. The segment is read raw, after the URL parser has resolved dot segments and before any decoding, against the profile id's own form (`^[a-z0-9][a-z0-9-]{0,47}$`): anything else, a percent-encoded dash or slash included, is an unknown path, 404 (`runtime/src/gateway/protocol-proxy-profile-path.ts`). An address with no profile behaves as it always did, for every key. For a key bound to a profile, the endpoint serves the models of the profile's providers only: a model of another provider it names is served as its session's own model, logged `evt=harness-model-mapped`, on the translating routes, and refused 403 on the strict one, which forwards the body as it came (`runtime/src/gateway/harness-pool/session-serving.ts`).
+
 The endpoint sends no cross-origin headers, so it is a server-to-server surface: a browser page on another origin cannot call it directly.
 
 ## Authentication

@@ -99,6 +99,8 @@ export type HarnessPoolView = {
   scope: string;
   rule: RoutingRule | null;
   onLimit: HarnessOnLimit;
+  /** The harness's built-in routing profile, which its rule is: its model and option at a limit are saved on it. */
+  profile?: string;
   /** The harness's own list, in the order it tries the accounts (it tries a cooling one last, wherever it stands here). */
   list: HarnessPoolListEntry[];
   /** The accounts not in the list that could be added. */
@@ -111,16 +113,6 @@ export type HarnessPoolView = {
 
 /** A harness name as the runtime accepts it (`harnesses.pool.get`, the `harness:<name>` scope). */
 export const HARNESS_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-
-/** The routing scope a harness's rule names. */
-export function harnessScope(harness: string): string {
-  return `harness:${harness}`;
-}
-
-/** The id a new harness rule takes. */
-export function harnessRuleId(harness: string): string {
-  return `harness-${harness}`;
-}
 
 /**
  * The harness names a routing table has rules for (`harness:<name>` in a rule's conditions), in table order. The page
@@ -140,46 +132,6 @@ export function harnessesInTable(table: RoutingTable | null | undefined): string
     }
   }
   return names;
-}
-
-export type HarnessRulePatch = { onLimit?: HarnessOnLimit; models?: string[] };
-
-/**
- * The table with the harness's rule changed. The rule is found by its id (`rule.id` from `harnesses.pool.get`) and
- * rebuilt from itself, so what the page does not touch (its conditions, its switch, its role, a limit option set
- * elsewhere) stays as it was: `withAgentRule` rebuilds field by field and would drop `onLimit`. With no such rule, a
- * new one is added after the others (a bare scope context matches only an explicit scope rule, so nothing shadows it),
- * under an id no rule has: the pool reads only enabled rules, so a rule of the usual id that is switched off is not
- * "the harness's rule", and writing into it would save to a rule that stays off. Returns a new table.
- */
-export function withHarnessRule(
-  table: RoutingTable,
-  harness: string,
-  ruleId: string | undefined,
-  patch: HarnessRulePatch,
-): RoutingTable {
-  const rules = [...(table.rules ?? [])];
-  const index = ruleId === undefined ? -1 : rules.findIndex((rule) => rule.id === ruleId);
-  const base: RoutingRule =
-    index >= 0
-      ? rules[index]
-      : { id: freeRuleId(rules, harness), enabled: true, when: [{ provider: "scope", value: harnessScope(harness) }], use: { models: [] } };
-  const next: RoutingRule = { ...base };
-  if (patch.onLimit) next.onLimit = patch.onLimit;
-  if (patch.models) next.use = { models: patch.models };
-  if (index >= 0) rules[index] = next;
-  else rules.push(next);
-  return { ...table, rules };
-}
-
-/** `harness-<name>`, or the first of `harness-<name>-2`, `-3` ... that no rule has. */
-function freeRuleId(rules: readonly RoutingRule[], harness: string): string {
-  const taken = new Set(rules.map((rule) => rule.id));
-  const base = harnessRuleId(harness);
-  if (!taken.has(base)) return base;
-  let n = 2;
-  while (taken.has(`${base}-${n}`)) n += 1;
-  return `${base}-${n}`;
 }
 
 /**

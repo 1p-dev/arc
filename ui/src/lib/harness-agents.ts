@@ -44,6 +44,10 @@ export type AgentHarness = {
   mcpServers: string[];
   /** Its default reasoning effort, in its harness's own words, or null for its harness's own; absent from an older runtime. */
   effort?: string | null;
+  /** The routing profile its sessions take their models from, or null for its harness's built-in one. */
+  routingProfile?: string | null;
+  /** Its harness's built-in routing profile (`claude-code`), which `routingProfile: null` reads as. */
+  builtInRoutingProfile?: string;
 };
 
 /**

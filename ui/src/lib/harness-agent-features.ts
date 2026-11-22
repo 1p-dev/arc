@@ -66,6 +66,8 @@ export type HarnessSettingChoices = {
    * and what a chat with no default runs on now.
    */
   models: HarnessOfferedModels;
+  /** Every routing profile it may be pointed at: a built-in one names the harness whose rule it is. */
+  routingProfiles?: Array<{ id: string; label: string; models: string[]; harness?: string }>;
 };
 
 export type HarnessOfferedModels = {
@@ -90,6 +92,8 @@ export type HarnessSettingsDraft = Pick<
 > & {
   /** Its default effort, or null for its harness's own; left out where a caller names none. */
   effort?: string | null;
+  /** Its routing profile, or null for its harness's own; left out where a caller names none. */
+  routingProfile?: string | null;
 };
 
 export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraft {
@@ -101,6 +105,7 @@ export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraf
     models: [...harness.models],
     effort: harness.effort ?? null,
     mcpServers: [...harness.mcpServers],
+    routingProfile: harness.routingProfile ?? null,
   };
 }
 

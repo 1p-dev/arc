@@ -40,6 +40,14 @@ export const NO_OWN_LOGIN_HARNESSES: readonly string[] = ["gemini", "copilot"];
 
 export const HARNESSES_ROUTE = "/admin/harnesses";
 
+/** The Profiles tab's address: every routing profile, after the harnesses' tabs. */
+export const PROFILES_PATH = `${HARNESSES_ROUTE}/profiles`;
+
+/** Whether the address is the Profiles tab's, not a harness's. */
+export function isProfilesPath(pathname: string): boolean {
+  return pathname.replace(/\/+$/, "") === PROFILES_PATH;
+}
+
 /** The harness `/admin/harnesses[/<name>]` names: the default at the bare path. */
 export function harnessFromPath(pathname: string): string {
   const segment = pathname.replace(/^\/admin\/harnesses\/?/, "").split("/").filter(Boolean)[0]?.toLowerCase() ?? "";
@@ -51,10 +59,13 @@ export function harnessPath(harness: string): string {
   return harness === DEFAULT_HARNESS ? HARNESSES_ROUTE : `${HARNESSES_ROUTE}/${harness}`;
 }
 
-/** Every tab, in order: the ones the page always has, then the harnesses the routing table names, then the open one. */
-export function harnessTabs(inTable: readonly string[], open: string): string[] {
+/**
+ * Every harness's tab, in order: the ones the page always has, then the harnesses the routing table names, then the open
+ * one (none on the Profiles tab).
+ */
+export function harnessTabs(inTable: readonly string[], open?: string): string[] {
   const tabs: string[] = [...ALWAYS_HARNESSES];
-  for (const name of [...inTable, open]) if (!tabs.includes(name)) tabs.push(name);
+  for (const name of [...inTable, ...(open ? [open] : [])]) if (!tabs.includes(name)) tabs.push(name);
   return tabs;
 }
 

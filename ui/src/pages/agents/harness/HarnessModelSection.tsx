@@ -20,9 +20,13 @@ import { modelChoiceOf, offeredRefs } from "@/lib/harness-model-choices";
 import { UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { useConnectedModels } from "@/monitors/hooks";
 import { agentsMonitor } from "@/monitors/instances";
+import { HarnessProfileRow } from "./HarnessProfileRow";
 import { useHarnessChoices } from "./use-harness-choices";
 
-type ModelDraft = Pick<AgentHarness, "account" | "model" | "models"> & { effort: string | null };
+type ModelDraft = Pick<AgentHarness, "account" | "model" | "models"> & {
+  effort: string | null;
+  routingProfile: string | null;
+};
 
 /** The select's value for no default effort, since an empty value is not one a select takes. */
 const AUTOMATIC_EFFORT = "__automatic__";
@@ -35,6 +39,7 @@ const draftOf = (harness: AgentHarness): ModelDraft => ({
   model: harness.model,
   models: [...harness.models],
   effort: harness.effort ?? null,
+  routingProfile: harness.routingProfile ?? null,
 });
 
 /**
@@ -156,6 +161,15 @@ export function HarnessModelSection({ agentId, harness }: { agentId: string; har
             </p>
           </div>
         </div>
+
+        <HarnessProfileRow
+          harness={harness}
+          value={draft.routingProfile}
+          choices={choices}
+          disabled={saving}
+          onChange={(routingProfile) => setDraft((current) => ({ ...current, routingProfile }))}
+          modelLabel={label}
+        />
 
         <div className={ROW}>
           <span className="text-sm font-medium text-foreground">Default model</span>
