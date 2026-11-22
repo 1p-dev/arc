@@ -1,0 +1,218 @@
+// harness_setup's answer: whether a harness agent works now, and the one step, with who takes it, that makes it work
+// (Frank, 22 Nov 2026: the agent "should make sure all switches, routing etc is correct for default, and any toggles
+// are set.. so there's not 100 places for people to go before its working for them"; the operator's own step is adding
+// the account on Accounts).
+
+import { describe, expect, it } from "vitest";
+import { HARNESS_IDS, HARNESSES, type HarnessId } from "../../canon/harnesses/index.js";
+import type { AgentHarnessRow } from "../agent-harness/store.js";
+import { harnessSetupOptions } from "./setup-options.js";
+import {
+  type ArcAccountFacts,
+  decideHarnessReadiness,
+  type HarnessReadinessFacts,
+  type ReadinessAddable,
+  type ReadinessListed,
+} from "./setup-readiness.js";
+
+function row(harness: HarnessId, extra: Partial<AgentHarnessRow> = {}): AgentHarnessRow {
+  return {
+    agentId: harness,
+    harness,
+    machine: null,
+    account: "arc",
+    reach: "folder",
+    readOnly: false,
+    model: null,
+    models: [],
+    effort: null,
+    mcpServers: [],
+    modelSetBy: null,
+    ...extra,
+  };
+}
+
+const plan = (profileId: string, provider: string, state: ReadinessListed["state"] = "ready"): ReadinessListed => ({
+  profileId,
+  provider,
+  bills: "In your plan",
+  canBill: false,
+  state,
+});
+const key = (profileId: string, provider: string): ReadinessAddable => ({
+  profileId,
+  provider,
+  bills: "Pay per use",
+  canBill: true,
+});
+
+function arc(facts: Partial<ArcAccountFacts>): ArcAccountFacts {
+  return { route: "routes", served: [], listed: [], addable: [], ...facts };
+}
+
+function decide(harness: HarnessId, facts: Partial<HarnessReadinessFacts> = {}) {
+  return decideHarnessReadiness({
+    harness: HARNESSES[harness],
+    cli: { needed: false, path: null },
+    allowed: true,
+    agent: { row: row(harness) },
+    own: { connected: null },
+    ...facts,
+  });
+}
+
+const failing = (result: ReturnType<typeof decide>) => result.checks.find((check) => !check.ok);
+
+describe("a harness agent on Arc's account", () => {
+  it("is ready when a start would route through Arc on a served model", () => {
+    const result = decide("claude", {
+      arc: arc({ provider: "anthropic", model: "anthropic/claude-opus-5-5", listed: [plan("anthropic:me", "anthropic")] }),
+    });
+    expect(result.ready).toBe(true);
+    expect(result.nextStep).toBeUndefined();
+    expect(result.checks.find((check) => check.id === "account")?.says).toContain("anthropic/claude-opus-5-5");
+  });
+
+  it("asks the operator for the harness's own sign-in on Accounts when no account can serve it", () => {
+    const result = decide("claude", { arc: arc({ route: "no-account", provider: "anthropic" }) });
+    expect(result.ready).toBe(false);
+    expect(result.nextStep?.by).toBe("operator");
+    expect(result.nextStep?.step).toContain("(/admin/accounts)");
+    expect(result.nextStep?.step).toMatch(/sign-in/);
+  });
+
+  it("never offers a key that bills for its own family's models, which would start nothing after the yes", () => {
+    const result = decide("claude", {
+      arc: arc({ route: "no-account", provider: "anthropic", addable: [key("anthropic:key", "anthropic")] }),
+    });
+    expect(result.nextStep?.by).toBe("operator");
+    expect(result.nextStep?.step).not.toContain("anthropic:key");
+  });
+
+  it("puts another provider's key in its list itself, through the operator's Allow card", () => {
+    const result = decide("codex", {
+      agent: { row: row("codex", { model: "openai/gpt-6" }) },
+      arc: arc({ route: "no-account", provider: "openai", addable: [key("openai:key", "openai")] }),
+    });
+    expect(result.nextStep).toMatchObject({ by: "agent" });
+    expect(result.nextStep?.step).toMatch(/^harness_pools add openai:key for codex/);
+    expect(result.nextStep?.step).toContain("Allow card");
+  });
+
+  it("adds a plan account that is connected but not in the list before one that bills", () => {
+    const result = decide("opencode", {
+      agent: { row: row("opencode", { model: "kimi/k3" }) },
+      arc: arc({
+        route: "no-account",
+        provider: "kimi",
+        addable: [key("kimi:paid", "kimi"), { ...key("kimi:plan", "kimi"), canBill: false, bills: "In your plan" }],
+      }),
+    });
+    expect(result.nextStep?.step).toMatch(/^harness_pools add kimi:plan for opencode/);
+    expect(result.nextStep?.step).toContain("goes in at once");
+  });
+
+  it("asks for the yes on a listed account that needs it, and sends the operator to turn on a parked one", () => {
+    const needsOk = decide("codex", {
+      arc: arc({ route: "no-account", provider: "openai", listed: [{ ...plan("openai:key", "openai", "needs-ok"), canBill: true }] }),
+    });
+    expect(needsOk.nextStep).toMatchObject({ by: "agent" });
+    expect(needsOk.nextStep?.step).toContain("harness_pools add openai:key");
+    const parked = decide("claude", {
+      arc: arc({ route: "no-account", provider: "anthropic", listed: [plan("anthropic:me", "anthropic", "parked")] }),
+    });
+    expect(parked.nextStep).toMatchObject({ by: "operator" });
+    expect(parked.nextStep?.step).toMatch(/Turn .* back on/);
+  });
+
+  it("names the models Arc serves when its model is not one of them", () => {
+    const result = decide("kimi", {
+      agent: { row: row("kimi", { model: "kimi/old" }) },
+      arc: arc({ provider: "kimi", served: ["kimi/k3", "kimi/k3.1"], listed: [plan("kimi:me", "kimi")] }),
+    });
+    expect(result.nextStep).toMatchObject({ by: "agent" });
+    expect(result.nextStep?.step).toContain('harness_agent_update({ agentId: "kimi"');
+    expect(result.nextStep?.step).toContain("kimi/k3.1");
+  });
+
+  it("for OpenCode with nothing in its list, asks for an account first, then lets a new agent take its model", () => {
+    const empty = decide("opencode", { agent: { missing: undefined }, arc: arc({ route: "no-model" }) });
+    expect(failing(empty)?.id).toBe("account");
+    expect(empty.nextStep?.by).toBe("operator");
+    const listed = decide("opencode", {
+      agent: { missing: undefined },
+      arc: arc({ route: "no-model", listed: [plan("kimi:me", "kimi")] }),
+    });
+    expect(listed.checks.find((check) => check.id === "account")?.ok).toBe(true);
+    expect(failing(listed)?.id).toBe("agent");
+    expect(listed.nextStep?.step).toContain('agent_create with harness: { name: "opencode" }');
+  });
+
+  it("puts a harness Arc's endpoint cannot serve on its own sign-in", () => {
+    const result = decide("gemini", { agent: { row: row("gemini", { account: "arc" }) } });
+    expect(result.nextStep?.step).toContain('account: "own"');
+  });
+
+  it("says the accounts could not be read, rather than guess", () => {
+    const result = decide("claude", { arc: { unreadable: "store locked" } });
+    expect(failing(result)?.says).toContain("store locked");
+  });
+});
+
+describe("a harness agent on its own login", () => {
+  it("asks the operator to sign in on Accounts when a canonical sign-in is missing", () => {
+    const result = decide("claude", { agent: { row: row("claude", { account: "own" }) }, own: { connected: false } });
+    expect(result.nextStep).toMatchObject({ by: "operator" });
+    expect(result.nextStep?.step).toContain("Claude");
+  });
+
+  it("leaves a native login to the test session, since Arc cannot see it", () => {
+    const result = decide("kimi", { agent: { row: row("kimi", { account: "own" }) } });
+    expect(result.ready).toBe(true);
+  });
+});
+
+describe("the checks before the account", () => {
+  it("puts the operator's allowed-harness list first when it leaves the harness out", () => {
+    const result = decide("kimi", { allowed: false, arc: arc({ route: "no-account", provider: "kimi" }) });
+    expect(failing(result)?.id).toBe("allowed");
+    expect(result.nextStep).toMatchObject({ by: "operator" });
+  });
+
+  it("fails on a CLI that could not be installed, with npm's reason", () => {
+    const result = decide("kimi", {
+      cli: { needed: true, path: null, error: "@moonshot-ai/kimi-code could not be installed (npm failed: E404)." },
+    });
+    expect(failing(result)?.id).toBe("cli");
+    expect(failing(result)?.says).toContain("E404");
+  });
+
+  it("asks for a harness agent when none runs the harness", () => {
+    const result = decide("kimi", {
+      agent: { missing: undefined },
+      arc: arc({ provider: "kimi", model: "kimi/k3", listed: [plan("kimi:me", "kimi")] }),
+    });
+    expect(failing(result)?.id).toBe("agent");
+  });
+});
+
+describe("the ways a harness runs", () => {
+  it.each(HARNESS_IDS.map((id) => [id]))("%s: recommends Arc's account wherever Arc's endpoint serves it", (id) => {
+    const options = harnessSetupOptions(HARNESSES[id]);
+    const recommended = options.filter((option) => option.recommended);
+    expect(recommended).toHaveLength(1);
+    expect(recommended[0]?.account).toBe(HARNESSES[id].endpoint ? "arc" : "own");
+    expect(options.some((option) => option.account === "own")).toBe(true);
+  });
+
+  it("says a Claude key bills and never starts Claude Code, and a sign-in runs on its subscription", () => {
+    const says = harnessSetupOptions(HARNESSES.claude).find((option) => option.account === "arc")?.says ?? "";
+    expect(says).toMatch(/sign-in .* subscription/);
+    expect(says).toMatch(/key bills per use and never starts Claude Code/);
+  });
+
+  it("says OpenCode's list starts empty and runs on any account", () => {
+    const says = harnessSetupOptions(HARNESSES.opencode).find((option) => option.account === "arc")?.says ?? "";
+    expect(says).toMatch(/list starts empty/);
+  });
+});
