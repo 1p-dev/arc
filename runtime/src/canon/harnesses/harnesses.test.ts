@@ -142,7 +142,8 @@ describe("one definition per harness", () => {
   });
 
   it("lists the harnesses routed through Arc's endpoint in words a tool can say", () => {
-    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode", "copilot"]);
+    // Gemini CLI has no sign-in of its own, so it runs only through the endpoint and is listed whatever its route.
+    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode", "gemini", "copilot"]);
     expect(harnessRoster(["claude", "codex", "opencode"])).toBe(
       "claude (Claude Code), codex (Codex) or opencode (OpenCode)",
     );
