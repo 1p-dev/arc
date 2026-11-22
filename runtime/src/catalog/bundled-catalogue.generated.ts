@@ -190,8 +190,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "980cbdc9878213bafd52b3d2529cf1f0e20dbdacbb0022aebce964782ccfd3e9",
-      "url": "github-copilot.980cbdc9878213ba.json"
+      "sha256": "6d2c1a87dce45ebbc540804717a9d90dead50bfe40500aff3eeb99a5259e22d9",
+      "url": "github-copilot.6d2c1a87dce45ebb.json"
     },
     {
       "id": "amazon-bedrock",
@@ -13154,7 +13154,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 200000,
+      "contextWindow": 328000,
       "maxTokens": 128000,
       "cost": {
         "input": 2,
@@ -13213,7 +13213,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 200000,
+      "contextWindow": 328000,
       "maxTokens": 128000,
       "cost": {
         "input": 4,
@@ -13270,7 +13270,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 200000,
+      "contextWindow": 264000,
       "maxTokens": 64000,
       "cost": {
         "input": 10,
@@ -13314,7 +13314,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 272000,
+      "contextWindow": 400000,
       "maxTokens": 128000,
       "cost": {
         "input": 10,
@@ -13356,7 +13356,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 272000,
+      "contextWindow": 400000,
       "maxTokens": 128000,
       "cost": {
         "input": 2,
@@ -13398,7 +13398,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 272000,
+      "contextWindow": 400000,
       "maxTokens": 128000,
       "cost": {
         "input": 0.1,
@@ -13440,7 +13440,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 272000,
+      "contextWindow": 400000,
       "maxTokens": 128000,
       "cost": {
         "input": 2,
@@ -13483,7 +13483,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 200000,
+      "contextWindow": 265536,
       "maxTokens": 65536,
       "cost": {
         "input": 0.75,
@@ -13525,7 +13525,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 200000,
+      "contextWindow": 265536,
       "maxTokens": 65536,
       "cost": {
         "input": 2,
@@ -13569,7 +13569,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 917504,
+      "contextWindow": 1048576,
       "maxTokens": 131072,
       "cost": {
         "input": 3,
@@ -13610,7 +13610,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "text",
         "image"
       ],
-      "contextWindow": 64000,
+      "contextWindow": 80384,
       "maxTokens": 16384,
       "cost": {
         "input": 0,
