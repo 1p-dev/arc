@@ -29,7 +29,7 @@ export const DEFAULT_HARNESS = "claude";
  * The harnesses the page always has a tab for: the ones Arc runs through its own endpoint, whose list and model are set
  * here. Others (Gemini CLI) appear once the routing table has a rule for them.
  */
-export const ALWAYS_HARNESSES = ["claude", "codex", "kimi", "opencode", "pi"] as const;
+export const ALWAYS_HARNESSES = ["claude", "codex", "kimi", "opencode"] as const;
 
 export const HARNESSES_ROUTE = "/admin/harnesses";
 

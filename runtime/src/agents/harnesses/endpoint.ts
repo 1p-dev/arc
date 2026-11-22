@@ -22,7 +22,7 @@ import type { EndpointSettingsHome, EndpointSettingsInput, HarnessBehaviour } fr
  *   (`gateway/harness-pool/model-id.ts`).
  * - Codex speaks the Responses API to the OpenAI surface, from a Codex home of Arc's with that provider, the session's
  *   model and a catalogue of the served models, and names models by the bare ids the endpoint lists.
- * - Kimi Code, OpenCode and Pi bring no model list of their own for a provider they are given: each speaks chat
+ * - Kimi Code and OpenCode bring no model list of their own for a provider they are given: each speaks chat
  *   completions to the OpenAI surface, from settings of Arc's listing only the models the endpoint serves from the
  *   session model's provider, by the qualified ids that surface takes (`endpoint-models.ts`).
  *

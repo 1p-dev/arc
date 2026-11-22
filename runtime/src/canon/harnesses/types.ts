@@ -11,7 +11,7 @@
  */
 
 /** Every built-in harness, by its routing name, in the order the pages list them. */
-export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "pi", "gemini"] as const;
+export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
@@ -96,11 +96,8 @@ export type HarnessReach = {
  *   (Claude Code's `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` name rule, `docs/technical/subsystems/machines.md`).
  * - `approves-tools-by-name`: an MCP tool runs only when approved by name in its config
  *   (`mcp_servers.<server>.tools.<tool>.approval_mode = "approve"`), Codex's rule under an approval policy of never.
- * - `ignores-session-mcp-servers`: its adapter accepts `session/new`'s `mcpServers` and never hands them on; the
- *   harness reads MCP servers only from its own config and its extensions (pi-acp 0.0.35 with Pi's `mcp.json` and
- *   `pi.registerMcpServer`).
  */
-export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name" | "ignores-session-mcp-servers";
+export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name";
 
 /**
  * How Arc's own MCP reaches a session of the harness (decision 12). Every harness has it, on this installation and on a
@@ -121,15 +118,9 @@ export type HarnessArcMcpRoute = "over-acp" | "stdio-bridge";
  * - `shared`: one adapter process serves many sessions, each with its own key, environment and instructions
  *   (Claude Code; each session still runs its own Claude Code process under it).
  * - `per-session`: its key, environment and instructions are the process's, so a session that must not share them
- *   needs an adapter process of its own (Codex, OpenCode, Kimi Code, Pi).
+ *   needs an adapter process of its own (Codex, OpenCode, Kimi Code).
  */
 export type HarnessProcess = "shared" | "per-session";
-
-/**
- * - `closes-other-sessions`: starting or loading a session closes every other session's harness process, which a
- *   prompt to that session then starts again from its session file (pi-acp 0.0.35, `closeAllExcept`).
- */
-export type HarnessAcpQuirk = "closes-other-sessions";
 
 export type HarnessDefinition = {
   /** Its routing name: the session key's agent segment, its `harness:<id>` scope, its folder in the state dir. */
@@ -186,7 +177,6 @@ export type HarnessDefinition = {
      * points it at another. A version pin names the adapter, or sets that variable.
      */
     bundledCli?: { version: string; overrideEnv: string };
-    quirks?: readonly HarnessAcpQuirk[];
     /**
      * The variable that puts a password on the HTTP server its adapter serves on loopback, which without one answers
      * any process on the machine and drives the session, its shell and Arc's MCP included (`opencode acp` on port 4096
@@ -233,7 +223,7 @@ export type HarnessDefinition = {
   };
   /**
    * The provider whose accounts its own login draws on (`anthropic`, `openai-codex`). None for a harness with no
-   * provider of its own (OpenCode, Pi), which runs on whatever accounts it is given.
+   * provider of its own (OpenCode), which runs on whatever accounts it is given.
    */
   provider?: string;
   /** How its sessions go through Arc's endpoint; absent for one whose wire the endpoint does not serve (Gemini CLI). */

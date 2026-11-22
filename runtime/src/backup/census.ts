@@ -439,9 +439,6 @@ export const CENSUS: readonly CensusEntry[] = [
   carry("state", "kimi", "Kimi Code's home for sessions routed through Arc's endpoint, and their history.", {
     secret: true,
   }),
-  carry("state", "pi", "Pi's agent folder for sessions routed through Arc's endpoint, and their history.", {
-    secret: true,
-  }),
   carry("state", "gws", "Google Workspace CLI login.", { secret: true }),
   carry("state", "rclone", "Cloud sync remotes (`rclone.conf`).", { secret: true }),
   pathOwner("leave", "state", "rclone/.cache", "rclone's cache."),

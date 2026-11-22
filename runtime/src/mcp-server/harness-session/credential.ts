@@ -1,6 +1,6 @@
 /**
  * The MCP credential of one harness session Player One started: a coding
- * harness (Claude Code, Codex, Kimi Code, OpenCode, Pi) running as an ACP
+ * harness (Claude Code, Codex, Kimi Code, OpenCode) running as an ACP
  * session, which reaches Player One's `/mcp` with it to report to whoever
  * started it (`manager_respond`) and to use its agent's own tools.
  *

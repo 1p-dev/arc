@@ -44,7 +44,6 @@ describe("one definition per harness", () => {
       codex: "canonical-oauth",
       kimi: "native-login",
       opencode: "native-login",
-      pi: "native-login",
       gemini: "vault-binding",
     });
     expect(HARNESS_IDS.filter(isCanonicalLoginHarness)).toEqual(["claude", "codex"]);
@@ -53,7 +52,7 @@ describe("one definition per harness", () => {
   it("refuses a stale Vault binding for a harness on Arc's canonical login, and only for one", () => {
     expect(harnessAllowsVaultBinding("claude")).toBe(false);
     expect(harnessAllowsVaultBinding(" Codex ")).toBe(false);
-    for (const name of ["pi", "opencode", "gemini", "kimi", "custom", undefined]) {
+    for (const name of ["opencode", "gemini", "kimi", "custom", undefined]) {
       expect(harnessAllowsVaultBinding(name)).toBe(true);
     }
   });
@@ -91,8 +90,10 @@ describe("one definition per harness", () => {
   });
 
   it("lists the harnesses routed through Arc's endpoint in words a tool can say", () => {
-    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode", "pi"]);
-    expect(harnessRoster(["claude", "codex", "pi"])).toBe("claude (Claude Code), codex (Codex) or pi (Pi)");
+    expect(ENDPOINT_HARNESS_IDS).toEqual(["claude", "codex", "kimi", "opencode"]);
+    expect(harnessRoster(["claude", "codex", "opencode"])).toBe(
+      "claude (Claude Code), codex (Codex) or opencode (OpenCode)",
+    );
     expect(harnessRoster(["kimi", "opencode"], "ids")).toBe("kimi or opencode");
   });
 
@@ -119,7 +120,6 @@ describe("one definition per harness", () => {
       codex: "stdio-bridge",
       kimi: "stdio-bridge",
       opencode: "stdio-bridge",
-      pi: "stdio-bridge",
       gemini: "stdio-bridge",
     });
     for (const id of HARNESS_IDS) {
@@ -127,7 +127,6 @@ describe("one definition per harness", () => {
       const { mcp } = definition;
       if (mcp.arcMcp === "over-acp") {
         expect(mcp.overAcp, id).toBe(true);
-        expect(mcp.quirks, id).not.toContain("ignores-session-mcp-servers");
       }
       if (mcp.arcMcp === "stdio-bridge") {
         // The bridge's relay is the session's because its process is: a shared adapter would share one relay.

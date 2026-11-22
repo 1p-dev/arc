@@ -99,6 +99,10 @@ export async function openHarnessAgentChat(
   if (resolved.kind === "none") {
     return { kind: "none" };
   }
+  // Whatever the chat's key, an agent whose harness Arc no longer runs starts nothing, and is told why.
+  if (resolved.kind === "refused" && resolved.unavailable) {
+    return { kind: "refused", message: resolved.error };
+  }
   if (!isAcpSessionKey(params.sessionKey)) {
     return {
       kind: "refused",

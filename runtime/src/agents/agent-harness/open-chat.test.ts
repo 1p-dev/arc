@@ -125,6 +125,25 @@ describe("opening a chat with a harness agent", () => {
     expect(using.initialize).not.toHaveBeenCalled();
   });
 
+  // Frank, 22 Nov 2026: Pi is no harness any more. An agent stored on it, in a harness chat or any other, starts
+  // nothing and is told why, rather than running as an ordinary agent or failing on an unknown harness.
+  it("starts nothing for an agent whose harness Arc no longer runs, in any chat, and says why", async () => {
+    getPlayerOneDb()
+      .prepare(
+        `INSERT INTO agent_harness (agent_id, harness, machine, account, reach, read_only, model, models_json, mcp_servers_json, created_at, updated_at)
+         VALUES ('pip', 'pi', NULL, 'arc', 'folder', 0, NULL, '[]', '[]', '2026-11-21T00:00:00.000Z', '2026-11-21T00:00:00.000Z')`,
+      )
+      .run();
+    const using = deps();
+    for (const sessionKey of ["agent:pip:acp:4f1c", "agent:pip:main", "agent:pip:aa:4f1c"]) {
+      expect(await open({ sessionKey }, using), sessionKey).toMatchObject({
+        kind: "refused",
+        message: expect.stringContaining("which Arc no longer runs as a coding harness"),
+      });
+    }
+    expect(using.initialize).not.toHaveBeenCalled();
+  });
+
   // Hostile: a contact's, a peer's or another session's message is relayed with provenance.
   it("starts nothing for a message that is not a person's own", async () => {
     const using = deps();

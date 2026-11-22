@@ -48,14 +48,12 @@ describe("a harness's model name, as a catalogue ref", () => {
 
   it("reads a qualified id behind a harness's settings provider, as its definition names it", () => {
     const model = named();
-    for (const id of ["opencode", "pi"] as const) {
-      const definition = harnessDefinition(id);
-      const prefix = definition.endpoint?.settingsProvider ?? "";
-      expect(harnessModelRefOf({ definition, name: `${prefix}/${model.ref}`, providers: [] }), id).toEqual({
-        provider: model.provider,
-        model: model.id,
-      });
-    }
+    const definition = harnessDefinition("opencode");
+    const prefix = definition.endpoint?.settingsProvider ?? "";
+    expect(harnessModelRefOf({ definition, name: `${prefix}/${model.ref}`, providers: [] })).toEqual({
+      provider: model.provider,
+      model: model.id,
+    });
   });
 
   it("takes an old effort suffix off a name, for a harness whose model control does", () => {

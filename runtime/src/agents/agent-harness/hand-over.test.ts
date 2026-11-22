@@ -140,12 +140,12 @@ describe("a harness agent's hand-over", () => {
     expect(handOver.systemPrompt).not.toContain(path.join(scratch, "state"));
   });
 
-  it("tells a session without Arc's MCP nothing of its tools, and asks for it as its harness runs there", async () => {
-    const asked: Array<{ harness: string; onComputer: boolean }> = [];
+  it("tells a session without Arc's MCP nothing of its tools, and asks for it by the session", async () => {
+    const asked: string[] = [];
     const without: HarnessHandOverDeps = {
       ...deps,
-      hasArcMcp: ({ harness, onComputer }) => {
-        asked.push({ harness, onComputer });
+      hasArcMcp: ({ sessionKey }) => {
+        asked.push(sessionKey);
         return false;
       },
     };
@@ -158,7 +158,7 @@ describe("a harness agent's hand-over", () => {
     expect(handOver.systemPrompt).not.toContain("`teammate`");
     expect(handOver.systemPrompt).toContain("This session is one of your chats in Arc, as agent `robin`.");
     expect(handOver.systemPrompt).toContain("Your manager is agent:main:main. No MCP.");
-    expect(asked).toEqual([{ harness: "kimi", onComputer: false }]);
+    expect(asked).toEqual([KEY]);
   });
 
   it("names its manager when it has a starter, and no manager line when nobody started it", async () => {

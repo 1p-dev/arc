@@ -1,6 +1,6 @@
 ---
 name: opencode-setup
-description: "Install and set up OpenCode as a coding harness on this instance: the opencode CLI, ACP turned on with harness_setup, and either accounts and a model the operator picks for it on Admin, Harnesses, which run it through Arc's own endpoint, or a provider login of its own; verify. Also what OpenCode needs on one of the operator's own computers paired through Sidekick (Linux or macOS), where a harness agent the operator set to that computer runs it. For install, set up, connect or headless opencode run requests; starting a harness agent on a working harness is acp-router. Sibling of pi-setup; the same setup for Claude Code is claude-code-setup, for Codex codex-setup."
+description: "Install and set up OpenCode as a coding harness on this instance: the opencode CLI, ACP turned on with harness_setup, and either accounts and a model the operator picks for it on Admin, Harnesses, which run it through Arc's own endpoint, or a provider login of its own; verify. Also what OpenCode needs on one of the operator's own computers paired through Sidekick (Linux or macOS), where a harness agent the operator set to that computer runs it. For install, set up, connect or headless opencode run requests; starting a harness agent on a working harness is acp-router. The same setup for Claude Code is claude-code-setup, for Codex codex-setup, for Kimi Code kimi-setup."
 metadata:
   player-one:
     emoji: "⌥"
@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # OpenCode setup
 
-Get OpenCode working on this instance, on demand. It is **off until set up**: nothing is installed or enabled until the user asks. OpenCode is tied to no provider, so it runs on whichever accounts and model it is given; same shape as `pi-setup`.
+Get OpenCode working on this instance, on demand. It is **off until set up**: nothing is installed or enabled until the user asks. OpenCode is tied to no provider, so it runs on whichever accounts and model it is given.
 
 ## What "working" needs (three things)
 
@@ -57,7 +57,7 @@ Or with OpenCode's own login: `opencode auth login` for the provider they pick, 
 
 ### 4. Verify
 
-- **Through Arc:** start a one-line session of a harness agent on OpenCode (`acp-router`; make one with `harness: { name: "opencode" }` when there is none) and check it answers. Its turns through Arc's endpoint fail at present ("Upstream inference failed"), while Pi and Kimi Code on the same route work; report that rather than changing accounts. On **Admin, Harnesses, OpenCode** the session shows on its account. `oc_acp_test` checks only OpenCode's own login, so it fails for an OpenCode that has none even when sessions run through Arc.
+- **Through Arc:** start a one-line session of a harness agent on OpenCode (`acp-router`; make one with `harness: { name: "opencode" }` when there is none) and check it answers. Its turns through Arc's endpoint fail at present ("Upstream inference failed"), while Kimi Code on the same route works; report that rather than changing accounts. On **Admin, Harnesses, OpenCode** the session shows on its account. `oc_acp_test` checks only OpenCode's own login, so it fails for an OpenCode that has none even when sessions run through Arc.
 - **On its own login:** `oc_acp_test({ agent: "opencode" })`. PASS is `ok: true`, a normal model reply; an auth error means no valid login, so redo step 3.
 
 ## After setup

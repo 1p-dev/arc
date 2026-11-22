@@ -21,7 +21,7 @@
  * one per agent left without (`evt=harness_agent_picture_skipped`).
  *
  * WHAT IT DOES NOT. Touch a card that has a picture, whoever chose it. Give a
- * picture to an agent whose harness has no SVG mark (Gemini CLI, OpenCode, Pi): it keeps the
+ * picture to an agent whose harness has no SVG mark (Gemini CLI, OpenCode): it keeps the
  * face it has. Run again: a picture removed afterwards stays removed, unless
  * the agent is a seeded one, which follows its logo as a core agent follows
  * its asset.

@@ -379,7 +379,7 @@ describe("a harness session's Player One MCP credential, as the manager keeps it
 
   // Roll 118 on mai: a harness moved to the Trash kept its key file and its launcher, since nothing let them go there.
   // Live check on host.example.com (21 Nov 2026): Arc's client keeps a harness's adapter process open between turns, so a
-  // deleted agent's process, and Pi's credential file, outlived the work while the manager kept the handle.
+  // deleted agent's process, and its credential file, outlived the work while the manager kept the handle.
   it("ends a session whose chat is gone between turns: its key files and credential go, its runtime closes, and its next message resumes it", async () => {
     const { runtime } = createRuntime();
     const manager = new AcpSessionManager();
@@ -850,8 +850,8 @@ describe("a harness session's endpoint key, as the manager keeps it (`harness-en
     expect(steps).toEqual(["key", "runtime-ensure", "end:released"]);
   });
 
-  // host.example.com, 21 Nov: a Pi agent on Arc's account that could not go through Arc started on Pi's own login, and its
-  // failure said to sign Pi in.
+  // host.example.com, 21 Nov: a harness agent on Arc's account that could not go through Arc started on its harness's own login,
+  // and its failure said to sign the harness in.
   it("fails the start of a harness agent on Arc's account that cannot go through Arc, before its harness starts", async () => {
     const { manager } = await routedManager({ planAccount: false, account: "arc" });
     const sessionKey = "agent:robin:acp:66666666-6666-4666-8666-666666666666";

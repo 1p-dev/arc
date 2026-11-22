@@ -69,7 +69,7 @@ describe("the models a routed harness may name", () => {
   });
 
   it("carry each model's context and output sizes as the endpoint serves it, for a harness that must be told them", async () => {
-    // Kimi Code refuses a model with no context size; OpenCode and Pi count what is left of the context from it.
+    // Kimi Code refuses a model with no context size; OpenCode counts what is left of the context from it.
     route.model = "anthropic/claude-opus-5-5";
     const models = await readHarnessEndpointModels({
       harness: "opencode",

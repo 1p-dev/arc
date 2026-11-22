@@ -283,9 +283,9 @@ describe("a harness session's credential on /mcp", () => {
     expect(report).not.toHaveBeenCalled();
   });
 
-  // Every harness reaches the same door through its bridge (Codex, Kimi Code, OpenCode, Pi) or inside its ACP
+  // Every harness reaches the same door through its bridge (Codex, Kimi Code, OpenCode, Gemini CLI) or inside its ACP
   // connection (Claude Code): answered as its own session, and as none the moment the session ends.
-  it.each(["codex", "kimi", "opencode", "pi", "gemini"])(
+  it.each(["codex", "kimi", "opencode", "gemini"])(
     "answers a %s session as itself, and as none once the session ended",
     async (agent) => {
       const sessionKey = `agent:${agent}:acp:door`;

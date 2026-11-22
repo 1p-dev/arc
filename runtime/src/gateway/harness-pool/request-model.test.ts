@@ -4,7 +4,7 @@ import { ProtocolRequestError } from "../protocol-proxy-errors.js";
 import type { ProtocolProxyModel } from "../protocol-proxy-inference.js";
 import { resolveHarnessRequestModel } from "./request-model.js";
 
-// The safety net on the OpenAI surface, chat completions and Responses alike (2026-11-18: Kimi Code, OpenCode and Pi
+// The safety net on the OpenAI surface, chat completions and Responses alike (2026-11-18: Kimi Code and OpenCode
 // speak chat completions, where a harness's unserved id was a 404): a harness session's key naming a model the
 // endpoint does not serve, on the provider its session's model comes from, is served that model. Nothing else changes.
 

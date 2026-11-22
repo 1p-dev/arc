@@ -22,8 +22,8 @@ const log = createSubsystemLogger("agents/harness-model");
  * The harnesses with a provider of their own (`claude`, `codex`, `kimi`, `gemini`), from their definitions
  * (`canon/harnesses/`). Whether that account draws on a plan or bills per token is the catalogue's answer
  * (harnessRunsOnPlan), never a list kept here. Kimi Code's is Kimi Code's membership (`kimi`), whose accounts are all
- * on a plan. OpenCode and Pi are on no provider of their own: they run on whatever model and accounts the operator
- * gives them (a `harness:<name>` rule and the harness's own list).
+ * on a plan. OpenCode is on no provider of its own: it runs on whatever model and accounts the operator gives it (a
+ * `harness:<name>` rule and the harness's own list).
  */
 export function knownHarnesses(): string[] {
   return HARNESS_IDS.filter((id) => HARNESSES[id].provider);

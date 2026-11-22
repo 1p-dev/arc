@@ -6,11 +6,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CLAUDE_HARNESS,
   CODEX_HARNESS,
+  GEMINI_HARNESS,
   HARNESS_ARC_MCP_RELAY_ENV,
   type HarnessDefinition,
   KIMI_HARNESS,
   OPENCODE_HARNESS,
-  PI_HARNESS,
 } from "../../canon/harnesses/index.js";
 import {
   ensureHarnessSessionCredential,
@@ -564,7 +564,7 @@ describe("Arc's ACP client as the arc backend", () => {
   });
 
   it("sends the servers the agent selected beside Arc's own, again at a reopen, and a remote one only to a harness that takes HTTP", async () => {
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), pi: withFakeCommand(PI_HARNESS) });
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(GEMINI_HARNESS) });
     const selected = [
       {
         name: "files",
@@ -599,8 +599,8 @@ describe("Arc's ACP client as the arc backend", () => {
     }
 
     await ensureOpen({
-      sessionKey: "agent:pi:acp:selected",
-      agent: "pi",
+      sessionKey: "agent:gemini:acp:selected",
+      agent: "gemini",
       mode: "persistent",
       cwd: dir,
       mcpServers: selected,
@@ -683,7 +683,7 @@ describe("a turn the harness starts on its own", () => {
 // system". The client declares the capability only where the definition takes it, and routes each child's updates.
 describe("a harness's own subagents as sessions", () => {
   it("are declared for a harness whose definition takes them, and kept, with their brief, text and end", async () => {
-    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), pi: withFakeCommand(PI_HARNESS) });
+    runtime = makeRuntime({ claude: withFakeCommand(CLAUDE_HARNESS), gemini: withFakeCommand(GEMINI_HARNESS) });
     const handle = await ensureOpen({
       sessionKey: "agent:claude:acp:sub",
       agent: "claude",
@@ -718,8 +718,13 @@ describe("a harness's own subagents as sessions", () => {
     );
     expect(events).not.toContainEqual(expect.objectContaining({ text: "Done reading." }));
 
-    const pi = await ensureOpen({ sessionKey: "agent:pi:acp:sub", agent: "pi", mode: "persistent", cwd: dir });
-    await turn(pi, "hello");
+    const gemini = await ensureOpen({
+      sessionKey: "agent:gemini:acp:sub",
+      agent: "gemini",
+      mode: "persistent",
+      cwd: dir,
+    });
+    await turn(gemini, "hello");
     expect(logged("initialize").at(-1)?.params.clientCapabilities).not.toHaveProperty("subagents");
   });
 });

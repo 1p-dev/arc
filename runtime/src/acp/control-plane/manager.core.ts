@@ -266,8 +266,8 @@ export class AcpSessionManager {
    * credential and the endpoint key, because nothing else would let them go
    * where idle eviction is off (roll 118 on mai). A turn waiting behind it, or starting, does not run
    * (`runTurn`). Once the turn has gone, the session's runtime closes and its handle goes: Arc's client keeps a
-   * harness's adapter process open between turns, so a deleted agent's or a trashed chat's process, and a credential
-   * file of Pi's, outlived the work until the gateway stopped (live check on host.example.com, 21 Nov 2026). A chat restored
+   * harness's adapter process open between turns, so a deleted agent's or a trashed chat's process, and its
+   * credential file, outlived the work until the gateway stopped (live check on host.example.com, 21 Nov 2026). A chat restored
    * from the Trash resumes the harness's session with its next message, from the session id its metadata keeps, which
    * writes the key files and mints the credential again. Undefined when this process held nothing for it.
    */
@@ -1261,8 +1261,8 @@ export class AcpSessionManager {
             ? { pinnedModel: resolveRuntimeOptionsFromMeta(meta).model }
             : {}),
         });
-        // Holding a credential is not having the MCP: a harness whose route does not reach where the session runs
-        // (a paired computer, Pi on its own login) has none, and is told none.
+        // Holding a credential is not having the MCP: a session its backend could not bridge (a paired computer whose
+        // Sidekick cannot carry the bridge's relay) has none, and is told none.
         connectedToPlayerOneMcp = credentials.connected && runtime.sessionHasPlayerOneMcp?.({ handle }) !== false;
         routedThroughEndpoint = credentials.routed;
         keyFileNotice = credentials.keyFileNotice;

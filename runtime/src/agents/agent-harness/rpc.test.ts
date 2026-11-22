@@ -25,6 +25,9 @@ vi.mock("../../machines/store.js", () => ({
 vi.mock("./store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./store.js")>()),
   getAgentHarness: (agentId: string) => state.rows.get(agentId),
+  // `pip`'s row names Pi, which Arc no longer runs as a harness (Frank, 22 Nov 2026).
+  getAgentHarnessOrUnavailable: (agentId: string) =>
+    agentId === "pip" ? { unavailable: "pi" } : state.rows.get(agentId),
 }));
 vi.mock("./offered-models.js", () => ({ harnessOfferedModels: state.offered }));
 
@@ -97,6 +100,16 @@ describe("agent.harness.get", () => {
     const answer = await call("agent.harness.get", { agentId: "scout" });
 
     expect(answer).toMatchObject({ ok: false, payload: { error: "not_a_harness_agent" } });
+    expect(state.offered).not.toHaveBeenCalled();
+  });
+
+  it("says an agent on a harness Arc no longer runs is unavailable, with the notice, and reads no models for it", async () => {
+    const answer = await call("agent.harness.get", { agentId: "pip" });
+
+    expect(answer).toMatchObject({
+      ok: false,
+      payload: { error: "harness_unavailable", message: expect.stringContaining("no longer runs as a coding harness") },
+    });
     expect(state.offered).not.toHaveBeenCalled();
   });
 });

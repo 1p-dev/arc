@@ -1488,8 +1488,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
               "claude",
               "codex",
               "kimi",
-              "opencode",
-              "pi"
+              "opencode"
             ]
           },
           "account": {
@@ -1618,8 +1617,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
               "claude",
               "codex",
               "kimi",
-              "opencode",
-              "pi"
+              "opencode"
             ]
           },
           "account": {

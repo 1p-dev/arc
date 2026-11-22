@@ -17,7 +17,6 @@ import {
   type HarnessDefinition,
   KIMI_HARNESS,
   OPENCODE_HARNESS,
-  PI_HARNESS,
 } from "../../canon/harnesses/index.js";
 import {
   ensureHarnessSessionCredential,
@@ -165,7 +164,6 @@ beforeEach(() => {
         codex: CODEX_HARNESS,
         kimi: KIMI_HARNESS,
         opencode: OPENCODE_HARNESS,
-        pi: PI_HARNESS,
       }[agent ?? ""];
       return definition ? fake(definition) : undefined;
     },

@@ -19,7 +19,8 @@ import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessHasReadOnly } from "./creation.js";
 import { rosterHarnessOf } from "./execution-kind.js";
 import { type HarnessOfferedModels, harnessOfferedModels } from "./offered-models.js";
-import { getAgentHarness } from "./store.js";
+import { unavailableHarnessNotice } from "./start-target.js";
+import { getAgentHarnessOrUnavailable } from "./store.js";
 import { defaultHarnessUpdateDeps } from "./update-deps.js";
 import { updateHarnessAgent } from "./update.js";
 
@@ -72,7 +73,14 @@ export function registerHarnessAgentRpcs(api: Host): void {
   // A harness agent's settings, and what its page may offer.
   api.registerGatewayMethod("agent.harness.get", async ({ params, respond }) => {
     const agentId = readAgentId(params);
-    const row = agentId ? getAgentHarness(agentId) : undefined;
+    const row = agentId ? getAgentHarnessOrUnavailable(agentId) : undefined;
+    if (row && "unavailable" in row) {
+      respond(false, {
+        error: "harness_unavailable",
+        message: unavailableHarnessNotice(agentId, row.unavailable),
+      });
+      return;
+    }
     if (!row) {
       respond(false, {
         error: "not_a_harness_agent",

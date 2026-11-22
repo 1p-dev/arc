@@ -58,7 +58,7 @@ export type HarnessSessionRead = {
   routed: boolean;
   /**
    * The harness's own settings for the endpoint, written into its settings home before its process starts (Codex's
-   * home, Kimi's, Pi's agent folder), on whichever machine it runs: the caller writes them there.
+   * home, Kimi Code's), on whichever machine it runs: the caller writes them there.
    */
   endpointSettings?: NonNullable<HarnessEndpointSpawn["settings"]>;
 };

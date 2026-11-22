@@ -15,7 +15,7 @@ afterEach(() => {
 // leaves the gateway, so whether a session has it is whether it holds one.
 describe("whether a harness session has Arc's MCP", () => {
   it("has it exactly while it holds a credential, whatever its harness, login or machine", () => {
-    for (const agent of ["claude", "codex", "kimi", "opencode", "pi", "gemini"]) {
+    for (const agent of ["claude", "codex", "kimi", "opencode", "gemini"]) {
       const sessionKey = `agent:robin-${agent}:acp:has`;
       expect(harnessSessionHasArcMcp({ sessionKey }), agent).toBe(false);
       ensureHarnessSessionCredential({ sessionKey, agent });

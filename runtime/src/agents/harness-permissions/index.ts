@@ -32,9 +32,8 @@
  * - `computer.ts`: whether a session runs on its paired computer, with which
  *   reach, and what else holds a `folder` session to its folder
  *   (`harnessFolderReachSettings`).
- * - `arc-mcp.ts`: where Arc's own MCP may reach a session (only over ACP on a
- *   computer, Pi only on Arc's settings home) and where its credential may go
- *   (this machine's loopback route only), and whether a session has it now.
+ * - `arc-mcp.ts`: whether a session has Arc's own MCP now (every harness has it,
+ *   here and on a paired computer, while its credential lives).
  * - `approvals.ts`: how the harness's own approval prompts are answered.
  * - `tools.ts`: the tools its session MCP never serves, and as whom it serves
  *   the rest.

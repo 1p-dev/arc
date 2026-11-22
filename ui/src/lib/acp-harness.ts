@@ -15,7 +15,6 @@ const ACP_HARNESS_INFO: Record<string, { displayName: string; avatarUrl?: string
   gemini: { displayName: "Gemini CLI", avatarUrl: "/google-logo.png" },
   kimi: { displayName: "Kimi Code", avatarUrl: "/provider-logos/kimi.svg" },
   opencode: { displayName: "OpenCode" },
-  pi: { displayName: "Pi" },
 };
 
 /** The agent a harness chat's key names: the harness itself, or a harness agent (`lib/harness-agents.ts`). */
