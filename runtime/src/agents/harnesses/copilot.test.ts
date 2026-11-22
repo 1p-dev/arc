@@ -75,13 +75,10 @@ describe("a routed GitHub Copilot CLI", () => {
 describe("GitHub Copilot CLI on a GitHub Copilot account's GPT-4.1", () => {
   it("is given the whole prompt GitHub serves GPT-4.1 with", () => {
     const { row } = realCatalogue.all().find((handle) => handle.ref === "github-copilot/gpt-4.1")!;
+    const { contextWindow, maxTokens } = row;
     const access = {
       ...ACCESS,
-      models: {
-        main: "gpt-4.1",
-        provider: "github-copilot",
-        served: [{ id: "gpt-4.1", names: {}, contextWindow: row.contextWindow, maxTokens: row.maxTokens }], // secret-scan-ok: a model's token limits, no secret
-      },
+      models: { main: "gpt-4.1", provider: "github-copilot", served: [{ id: "gpt-4.1", names: {}, contextWindow, maxTokens }] },
     };
     const environment = harnessEndpointSpawn("copilot", access)?.environment;
     expect(environment?.COPILOT_PROVIDER_MAX_PROMPT_TOKENS).toBe("64000");
