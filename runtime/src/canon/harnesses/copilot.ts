@@ -12,7 +12,7 @@ import type { HarnessDefinition } from "./types.js";
  *   `auto` only, and a chat's switch to another is refused by it: Arc sets the session's own model back, and the
  *   switch takes at its next session (`agents/harnesses/copilot.ts`; live on host.example.com, 22 Nov 2026).
  * - **Its own sign-in**: a GitHub token in `COPILOT_GITHUB_TOKEN`, which it reads before `GH_TOKEN`, `GITHUB_TOKEN` and a
- *   saved `copilot login`, filled from the Vault item the operator named for it (`acp.logins.copilot`): a fine-grained
+ *   saved `copilot login`, filled from the Vault item the operator approved for it on its card (`acp.logins.copilot`): a fine-grained
  *   personal access token with the "Copilot Requests" permission, from a personal account (a classic `ghp_` token is
  *   ignored). Its models are then GitHub's for that account. Copilot Free has a monthly allowance of requests (seen on
  *   host.example.com, 22 Nov 2026: a one-word reply cost 0.15 of its credits).

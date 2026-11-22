@@ -42,7 +42,7 @@ import { encodeHarnessHandle, type HarnessHandleState } from "./handle.js";
 import { prepareHarnessOwnLogin } from "./launch.js";
 import { HarnessLiveSession, type HarnessSessionPlan, type LiveSessionDeps } from "./live-session.js";
 import { HarnessConnectionPool } from "./pool.js";
-import { HARNESS_SESSION_TAG_ENV, harnessSessionTag } from "./session-facts.js";
+import { HARNESS_SESSION_TAG_ENV, harnessSessionTag, withoutHarnessSessionSecrets } from "./session-facts.js";
 import { readProcessSessionTag } from "./session-processes.js";
 import { findConfigOption, sessionEfforts, sessionModels } from "./session-state.js";
 import { LocalProcessTransport } from "./transport-local.js";
@@ -463,17 +463,19 @@ export class ArcHarnessRuntime implements AcpRuntime {
     try {
       return await run();
     } catch (error) {
-      const { definition } = session.plan;
+      const { definition, sessionKey } = session.plan;
+      // An adapter's answer may quote what it was sent: the session's own secrets are taken out first.
+      const scrub = (text: string) => withoutHarnessSessionSecrets(sessionKey, text);
       if (isHarnessControlRejection(error)) {
         throw new AcpRuntimeError(
           "ACP_BACKEND_UNSUPPORTED_CONTROL",
-          `${definition.id} rejected ${what}: ${error instanceof Error ? error.message : String(error)}`,
+          scrub(`${definition.id} rejected ${what}: ${error instanceof Error ? error.message : String(error)}`),
           { cause: error },
         );
       }
       throw new AcpRuntimeError(
         "ACP_TURN_FAILED",
-        describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error }),
+        scrub(describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error })),
         { cause: error },
       );
     }

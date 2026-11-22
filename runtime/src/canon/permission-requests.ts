@@ -87,6 +87,11 @@
  *   and the revision it replaces; approving writes exactly that, or nothing
  *   when the file changed since. Instance-wide, and raised only by the
  *   `instructions` tool; its wording is `permission-requests-instructions.ts`.
+ * - `harness-login`: the operator's yes for a harness that signs in on its own
+ *   with a Vault token (GitHub Copilot CLI, Gemini CLI) to use one Vault item
+ *   for every session of it on its own sign-in. Instance-wide, and raised only
+ *   by `harness_setup`'s `loginToken`; its wording is
+ *   `permission-requests-harness-login.ts`.
  *
  * Who asks: any agent with the tool, for itself or for another agent. For a
  * sandboxed agent only its owner may ask, the same rule its configuration
@@ -102,6 +107,12 @@ import {
   isPermissionMode,
   type PermissionMode,
 } from "./exec-permission-modes.js";
+import {
+  describeHarnessLoginChangeAsked,
+  describeHarnessLoginRequestOutcome,
+  type HarnessLoginRequestChange,
+  normalizeHarnessLoginRequestChange,
+} from "./permission-requests-harness-login.js";
 import {
   describeHarnessPoolChangeAsked,
   describeHarnessPoolRequestOutcome,
@@ -155,6 +166,7 @@ export const PERMISSION_REQUEST_KINDS = [
   "share",
   "mcp-server",
   "instructions-edit",
+  "harness-login",
 ] as const;
 
 export type PermissionRequestKind = (typeof PERMISSION_REQUEST_KINDS)[number];
@@ -353,7 +365,8 @@ export type PermissionRequestChange =
   | TrashPurgeRequestChange
   | ShareRequestChange
   | McpServerRequestChange
-  | InstructionsEditRequestChange;
+  | InstructionsEditRequestChange
+  | HarnessLoginRequestChange;
 
 /**
  * What an `account-place` card shows beside the question, as the last step of adding an account shows it: every kind
@@ -405,7 +418,8 @@ export function permissionRequestKindIsInstanceWide(kind: PermissionRequestKind)
     kind === "harness-pool" ||
     kind === "trash-purge" ||
     kind === "share" ||
-    kind === "instructions-edit"
+    kind === "instructions-edit" ||
+    kind === "harness-login"
   );
 }
 
@@ -793,6 +807,8 @@ export function normalizePermissionRequestChange(
       return normalizeMcpServerRequestChange(raw);
     case "instructions-edit":
       return normalizeInstructionsEditRequestChange(raw);
+    case "harness-login":
+      return normalizeHarnessLoginRequestChange(raw);
     default:
       return { ok: false, reason: 'kind must be "mode", "tools", "workspaces" or "sandbox-admin"' };
   }
@@ -874,6 +890,8 @@ export function describePermissionChangeAsked(change: PermissionRequestChange): 
       return describeMcpServerChangeAsked(change);
     case "instructions-edit":
       return describeInstructionsEditChangeAsked(change);
+    case "harness-login":
+      return describeHarnessLoginChangeAsked(change);
   }
 }
 
@@ -992,6 +1010,9 @@ export function describePermissionRequestOutcome(
   }
   if (change.kind === "instructions-edit") {
     return describeInstructionsEditRequestOutcome(change, status);
+  }
+  if (change.kind === "harness-login") {
+    return describeHarnessLoginRequestOutcome(change, status);
   }
   if (change.kind === "model-default") {
     if (change.setting === CHAT_ROUTE_SETTING) {

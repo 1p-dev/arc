@@ -1,6 +1,6 @@
 ---
 name: copilot-setup
-description: "Install and set up GitHub Copilot CLI as a coding harness: the copilot binary, ACP turned on with harness_setup, and either Arc's own accounts (its bring-your-own-key mode through Arc's endpoint, no GitHub sign-in) or its own GitHub sign-in, a fine-grained token kept in the Vault that the operator names with harness_setup's loginToken; verify. For install, set up or sign-in requests; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup, codex-setup and kimi-setup."
+description: "Install and set up GitHub Copilot CLI as a coding harness: the copilot binary, ACP turned on with harness_setup, and either Arc's own accounts (its bring-your-own-key mode through Arc's endpoint, no GitHub sign-in) or its own GitHub sign-in, a fine-grained token kept in the Vault that the operator approves on the card harness_setup's loginToken raises; verify. For install, set up or sign-in requests; starting a harness agent on a working harness is acp-router. Sibling of claude-code-setup, codex-setup and kimi-setup."
 metadata:
   player-one:
     emoji: "🐙"
@@ -19,7 +19,7 @@ Get GitHub Copilot CLI working on this instance, on demand. It is **off until se
 2. **ACP is on**: the `acp` config, which `harness_setup` turns on.
 3. **An account to run on**, one of:
    - **Arc's own accounts** (the default for a new agent). Copilot runs in its bring-your-own-key mode through Arc's endpoint, on an account in GitHub Copilot CLI's list (Admin, Harnesses), with no GitHub sign-in at all. A session runs on one model, the agent's; a different model applies from its next session.
-   - **Its own GitHub sign-in.** A GitHub token kept in Arc's Vault, which every session on its own sign-in is given. The operator names the Vault item once, and that is their yes for Copilot's sessions to use it.
+   - **Its own GitHub sign-in.** A GitHub token kept in Arc's Vault, which every session on its own sign-in is given. The operator approves the Vault item once, on a card, and that is their yes for Copilot's sessions to use it.
 
 ## The flow
 
@@ -38,16 +38,16 @@ copilot --version
 harness_setup({ agent: "copilot" })
 ```
 
-It turns on `acp.enabled` and `acp.dispatch.enabled` through the sanctioned writer and needs no restart. Its `loginToken` says whether a Vault item is named for Copilot's own sign-in (`named` or `missing`); read its `nextStep`.
+It turns on `acp.enabled` and `acp.dispatch.enabled` through the sanctioned writer and needs no restart. Its `loginToken` says whether a Vault item is approved for Copilot's own sign-in (`named`, `missing`, or `asked` while a card waits); read its `nextStep`.
 
-### 3. Its own sign-in, if wanted: ASK FIRST, and only the operator names it
+### 3. Its own sign-in, if wanted: ASK FIRST, and only the operator approves it
 
 Copilot's own sign-in draws on the person's GitHub Copilot plan. Copilot Free has a monthly allowance of requests, and each reply spends some of it.
 
 1. Ask before wiring their plan into a harness:
    > To let GitHub Copilot CLI run on your own Copilot plan, I'll need a GitHub token for it in the Vault. It spends your plan's requests (Copilot Free has a monthly allowance). Shall I set that up? (yes/no)
 2. On **yes**, the person makes the token on GitHub themselves: a **fine-grained personal access token**, owned by their personal account, with the account permission **Copilot Requests**. A classic token (`ghp_...`) does not work. They store it in the Vault with a secret field in a form card, never in the chat.
-3. The operator names it, in a turn they are driving: `harness_setup({ agent: "copilot", loginToken: "vault:{id}" })`. From any other turn it is refused (`operator_only`). An empty `loginToken` removes it.
+3. Ask for it with `harness_setup({ agent: "copilot", loginToken: "vault:{id}" })`. That writes nothing: it raises a card in this chat naming GitHub Copilot CLI and the item's title and kind, and only the operator's Allow writes it and gives the item its purpose grant. Only a plain API key or secret qualifies, never a password, private key or a key the Vault holds to one host (`login_item_refused`). An empty `loginToken` removes it, in a turn the operator drives.
 
 On Copilot Free there is no model to choose: GitHub picks it, and Arc sends none. Arc gives the token to each Copilot session on its own sign-in in `COPILOT_GITHUB_TOKEN`, in that session's own process only, never on a command line, in a log or in Copilot's own config, and keeps it out of Copilot's shell. Copilot's own `copilot login` is not used.
 
@@ -70,7 +70,7 @@ GitHub Copilot CLI runs on one of the operator's own computers paired through Si
 ## Do not
 
 - **Don't hand-edit `1p.json`**: use `harness_setup`.
-- **Don't ask for, read or paste the token in chat**, and don't run `copilot login`: the token lives in the Vault and the operator names it.
+- **Don't ask for, read or paste the token in chat**, and don't run `copilot login`: the token lives in the Vault and the operator approves it on the card.
 - **Don't name the Vault item yourself** from a turn the operator is not driving: it is refused, and it is their yes to give.
 
 ## Linked skills

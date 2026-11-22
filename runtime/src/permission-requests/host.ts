@@ -129,6 +129,11 @@ async function checkChange(target: PermissionRequestAgent, change: PermissionReq
     const checked = checkOwnMcpServer({ agentId: target.id, name: change.name, server: change.server });
     return checked.ok ? null : checked.reason;
   }
+  if (change.kind === "harness-login") {
+    // The item as the Vault reads it now, so the card never names one it would refuse, or a title it no longer has.
+    const { checkHarnessLoginChange } = await import("../agents/harnesses/own-login-request.js");
+    return await checkHarnessLoginChange(change);
+  }
   if (change.kind === "instructions-edit") {
     // Read again, so the card never asks for an edit already stale, and names the project as the runtime does.
     const { checkInstructionsEditChange } = await import("../instructions/edit-request.js");
@@ -292,6 +297,12 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           // Into the agent's own list, checked again as it is now, with the card beside it; never mcp.servers.
           const { applyMcpServerRequest } = await import("../agents/harness-mcp-own.js");
           await applyMcpServerRequest({ agentId: record.targetId, requestId: record.id, change });
+          return;
+        }
+        case "harness-login": {
+          // The item's purpose grant and the reference, the item checked again; nothing when it changed since.
+          const { applyHarnessLoginRequest } = await import("../agents/harnesses/own-login-request.js");
+          await applyHarnessLoginRequest(change);
           return;
         }
         case "instructions-edit": {
