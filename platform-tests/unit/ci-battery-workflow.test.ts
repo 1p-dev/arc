@@ -221,7 +221,9 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     // The compaction window's event-loop gap and the search deadlines turned a
     // whole runtime-agents slice red on the NAS runners' load, and the two
     // three-instance share journeys did the same to runtime-e2e slices (runs
-    // 40180290260 to 40581617702). Each now runs in a lane of its own, so a red
+    // 40180290260 to 40581617702). The deck's motion test went red in the ui
+    // lane on the runners' load in the batteries of 2026-11-16 and 2026-11-22
+    // and passed alone each time. Each now runs in a lane of its own, so a red
     // names it and a re-run costs that lane only, and its source lane's command
     // leaves it out so it does not run twice.
     const rows = sh(join(ROOT, "scripts/test-all.sh"), ["--list", "--with-e2e"]).split("\n");
@@ -229,6 +231,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     const brokenOut = {
       "runtime-agents-timing": {
         from: "runtime-agents",
+        dir: "runtime",
         files: [
           "src/agents/pi-extensions/compaction-window.event-loop.test.ts",
           "src/agents/pi-tools.search.test.ts",
@@ -236,12 +239,18 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
       },
       "runtime-e2e-mesh": {
         from: "runtime-e2e",
+        dir: "runtime",
         files: ["test/a2a/share-mesh.e2e.test.ts", "test/a2a/share-mesh-restart.e2e.test.ts"],
       },
+      "ui-motion": {
+        from: "ui",
+        dir: "ui",
+        files: ["src/components/ui-cards/components/CardStack.motion.test.tsx"],
+      },
     };
-    for (const [lane, { from, files }] of Object.entries(brokenOut)) {
+    for (const [lane, { from, dir, files }] of Object.entries(brokenOut)) {
       for (const file of files) {
-        expect(existsSync(join(ROOT, "runtime", file)), file).toBe(true);
+        expect(existsSync(join(ROOT, dir, file)), file).toBe(true);
         expect(command(lane), lane).toContain(file);
         expect(command(from), from).toContain(`--exclude ${file}`);
       }
@@ -272,7 +281,7 @@ describe("the CI battery is scripts/test-all.sh's battery", () => {
     expect(new Set(entries.map((e) => e.pool))).toEqual(new Set(["hosted", "nas"]));
     // runtime-lint is hosted for now (Frank, 2026-11-16, "yes for now"): the
     // type-aware lint ran the NAS out of memory and was SIGKILLed.
-    for (const lane of ["ui", "web-sdk", "tc-ui", "runtime-boundaries", "runtime-agents-timing", "runtime-lint"]) {
+    for (const lane of ["ui", "ui-motion", "web-sdk", "tc-ui", "runtime-boundaries", "runtime-agents-timing", "runtime-lint"]) {
       expect(poolOf(lane), lane).toEqual(["hosted"]);
     }
     for (const lane of ["runtime-unit", "runtime-e2e", "runtime-e2e-mesh", "tests-unit", "tc-runtime"]) {
