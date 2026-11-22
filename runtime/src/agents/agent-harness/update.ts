@@ -3,12 +3,13 @@
  * (`agent.harness.set`) and through the `harness_agent_update` tool, by the one
  * check here, so the two never disagree.
  *
- * WHAT CHANGES: the account, the reach, read-only, the default model and the
- * models it may use, and its MCP servers. The harness itself stays as it was
- * made: it is part of who the agent is, and its chats are accepted on its
- * row's harness (round contract 3), so to use another harness the operator
- * makes a new agent (the orchestrator, 21 Nov). The machine is the operator's:
- * this installation, or a computer paired through Sidekick.
+ * WHAT CHANGES: the account, the reach, read-only, the default model, the
+ * models it may use and its default effort, and its MCP servers. The harness
+ * itself stays as it was made: it is part of who the agent is, and its chats
+ * are accepted on its row's harness (round contract 3), so to use another
+ * harness the operator makes a new agent (the orchestrator, 21 Nov). The
+ * machine is the operator's: this installation, or a computer paired through
+ * Sidekick.
  *
  * WHO MAY: the operator, as on creation; an agent through the gates a
  * creation has, and never to widen what the operator set: no `computer`
@@ -39,11 +40,22 @@ import {
   type HarnessCreator,
   parseHarnessBlock,
 } from "./creation.js";
+import { harnessDefaultModelPinRefusal } from "./default-model-gate.js";
 import { type HarnessOfferedModels, offeredModelRefusal } from "./offered-models.js";
 import type { AgentHarnessRow } from "./store.js";
 
 /** The fields a change may name. */
-const PATCH_FIELDS = ["name", "machine", "account", "reach", "readOnly", "model", "models", "mcpServers"] as const;
+const PATCH_FIELDS = [
+  "name",
+  "machine",
+  "account",
+  "reach",
+  "readOnly",
+  "model",
+  "models",
+  "effort",
+  "mcpServers",
+] as const;
 
 const refuse = (error: string, message: string): HarnessCreationRefusal => ({ ok: false, error, message });
 
@@ -150,6 +162,17 @@ export async function updateHarnessAgent(
   const notOffered = await notOfferedRefusal(current, plan.row, deps);
   if (notOffered) {
     return notOffered;
+  }
+  // An agent's new default model meets the operator's rules, its one yes spent now, before anything is written.
+  const pinRefusal = harnessDefaultModelPinRefusal(
+    params.editor,
+    plan.row.model,
+    current.model,
+    deps.pinGate,
+    "changed",
+  );
+  if (pinRefusal) {
+    return pinRefusal;
   }
   // The servers through the registry's selection (lane D), which checks them
   // again and writes them; a refusal there leaves the row as it was. Then the

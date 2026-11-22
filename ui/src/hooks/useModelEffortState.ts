@@ -9,7 +9,12 @@ import {
   type ModelEffortSpec,
 } from "@/monitors/hooks";
 import { displayModelName } from "@/components/modelProviders";
-import { harnessFallbackModel, type HarnessChatModels } from "@/lib/harness-chat-models";
+import {
+  harnessEffortOn,
+  harnessEffortSpec,
+  harnessFallbackModel,
+  type HarnessChatModels,
+} from "@/lib/harness-chat-models";
 import {
   chatEffortFor,
   effortOnSwitch,
@@ -172,6 +177,30 @@ function getPickedModel(): PickedModel | null {
   return pickedModel;
 }
 
+/**
+ * A harness chat's effort picked in this tab, held against the list it was picked from: the runtime writes it at
+ * once, and the list read after that names it, so it stands only until the list is read again. Module state, as the
+ * picked model is, so the composer's instance and the picker's agree.
+ */
+let pickedHarnessEffort: { models: HarnessChatModels; level: string } | null = null;
+const pickedHarnessEffortListeners = new Set<() => void>();
+
+function rememberPickedHarnessEffort(next: { models: HarnessChatModels; level: string } | null): void {
+  pickedHarnessEffort = next;
+  for (const listener of pickedHarnessEffortListeners) listener();
+}
+
+function subscribePickedHarnessEffort(listener: () => void): () => void {
+  pickedHarnessEffortListeners.add(listener);
+  return () => {
+    pickedHarnessEffortListeners.delete(listener);
+  };
+}
+
+function getPickedHarnessEffort(): { models: HarnessChatModels; level: string } | null {
+  return pickedHarnessEffort;
+}
+
 function labelFor(row: ModelChoice | null, ref: string | null): string {
   if (row) return displayModelName(row);
   if (!ref) return "Model";
@@ -204,8 +233,10 @@ export function chosenByFor(params: {
  * `harness`: the chat runs on a coding harness (lib/harness-chat-models.ts).
  * Its model is the chat's own pick, else what its session runs, else the
  * agent's default, never what Arc's routing gives a chat: a harness reaches
- * its models through its own account. Effort, Fast, Auto, fallbacks and the
- * route's levels are Arc's own and do not apply, so they read as absent.
+ * its models through its own account. Its effort is the levels the model takes
+ * in that chat (`harness.efforts`, in the harness's own words), at the chat's
+ * own level, else the agent's default; Fast, Auto, fallbacks and the route's
+ * levels are Arc's own and do not apply, so they read as absent.
  */
 export function useModelEffortState(harness?: HarnessChatModels | null): ModelEffortState | null {
   const ctx = useChatModelOptional();
@@ -218,6 +249,19 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       (ctx?.routeIsAutoPick === true && ctx.activeModel === null && ctx.isChatStarted?.() === false));
   const harnessModel = harnessFallbackModel(harness);
   const effectiveModel = onHarness ? (ctx?.activeModel ?? harnessModel) : (ctx?.effectiveModel ?? null);
+  // A harness chat's own effort: one picked in this tab, a new chat's pick waiting for its first message, else the
+  // runtime's.
+  const pickedEffort = useSyncExternalStore(
+    subscribePickedHarnessEffort,
+    getPickedHarnessEffort,
+    getPickedHarnessEffort,
+  );
+  const harnessOwnEffort = !onHarness
+    ? null
+    : ((pickedEffort && pickedEffort.models === harness ? pickedEffort.level : null) ??
+      (ctx?.isChatStarted?.() === false && ctx.activeEffortIsOverride === true ? ctx.activeEffort : null) ??
+      harness?.effort ??
+      null);
   const [provider, modelId] = splitModelRef(effectiveModel);
   const lookup = useSingleModelLookup(provider, modelId);
   const fallbackNotice = ctx?.modelFallback ?? null;
@@ -302,10 +346,12 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
         rememberPickedModel(
           nextRef && nextRow ? { ref: nextRef, label: displayModelName(nextRow), spec: nextRow.effort } : null,
         );
-        // A harness keeps its own effort, so its switch names none.
+        // A harness chat's switch names a level only when one was set for the new model in the picker; with none,
+        // the runtime puts it on the agent's default where the model takes it.
+        if (onHarness && effort && harness) rememberPickedHarnessEffort({ models: harness, level: effort });
         selectModel(
           next,
-          onHarness ? undefined : (effort ?? effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort)),
+          onHarness ? effort : (effort ?? effortOnSwitch(activeEffort, activeEffortIsOverride, nextRow?.effort)),
         );
       };
       const follow = (): "unpinned" | "unchanged" => {
@@ -328,6 +374,7 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       autoModel,
       cancelQueuedModelChange,
       effectiveModel,
+      harness,
       onHarness,
       routingModel,
       selectModel,
@@ -346,6 +393,8 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
 
   if (!ctx) return null;
   if (onHarness) {
+    const harnessSpec = harnessEffortSpec(harness, effectiveModel);
+    const harnessLevel = harnessEffortOn(harness, effectiveModel, harnessOwnEffort);
     return {
       effectiveModel,
       activeModel,
@@ -353,18 +402,21 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       current,
       ready: !modelId || lookup.settled || interim !== null,
       label,
-      spec: undefined,
-      shape: effortShape(undefined),
-      level: null,
-      effortText: null,
+      spec: harnessSpec,
+      shape: effortShape(harnessSpec),
+      level: harnessLevel,
+      effortText: triggerEffortText(harnessSpec, harnessLevel),
       routeLevel: null,
       fast: false,
       pendingApply: ctx.pendingApply,
       fallback: null,
       routeLevelFor: () => null,
-      levelOn: () => null,
+      levelOn: (ref) => harnessEffortOn(harness, ref, harnessOwnEffort),
       pickModel,
-      pickEffort: () => {},
+      pickEffort: (next) => {
+        if (harness) rememberPickedHarnessEffort({ models: harness, level: next });
+        selectEffort?.(next);
+      },
       setFast: () => {},
       autoModel: false,
       needsSelection: false,

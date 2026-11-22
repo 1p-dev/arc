@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(async () => undefined),
   write: vi.fn(async () => undefined),
   teammate: vi.fn(() => true),
+  journals: vi.fn(() => true),
   harness: vi.fn(() => false),
   notice: vi.fn(async (_facts: { outcome: string; stoppedBy?: string; died?: string }) => undefined),
 }));
@@ -23,6 +24,7 @@ vi.mock("../journal/lifecycle-events.js", async (importOriginal) => ({
 }));
 vi.mock("./session-end-notices.js", () => ({
   isTeammateSession: mocks.teammate,
+  journalsItsRuns: mocks.journals,
   isHarnessSession: mocks.harness,
   noticeGatewaySessionEnd: mocks.notice,
 }));
@@ -50,6 +52,20 @@ describe("persisting a run's lifecycle", () => {
       teammate: true,
     });
     expect(mocks.update.mock.invocationCallOrder[0]).toBeLessThan(mocks.write.mock.invocationCallOrder[0]);
+  });
+
+  // A harness another session started is journaled as a teammate is, and its end is still told its own way.
+  it("asks for a started harness's task event, and leaves its end to the harness's own telling", async () => {
+    mocks.teammate.mockReturnValueOnce(false);
+    mocks.harness.mockReturnValueOnce(true);
+    const row = { spawnedBy: "agent:main:main" };
+    mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:claude:acp:h1", entry: row });
+    const event = { ts: 1, runId: "run-1", data: { phase: "start" } };
+
+    await persistGatewaySessionLifecycleEvent({ sessionKey: "agent:claude:acp:h1", event });
+
+    expect(mocks.write).toHaveBeenCalledWith({ sessionKey: "agent:claude:acp:h1", entry: row, event, teammate: true });
+    expect(mocks.notice).not.toHaveBeenCalled();
   });
 
   it("asks for nothing for a session the store does not hold, or a phase that is not a start, end or error", async () => {
@@ -153,6 +169,7 @@ describe("persisting a run's lifecycle", () => {
 
   it("tells nothing for a session that is not a teammate's, and still journals what its row allows", async () => {
     mocks.teammate.mockReturnValue(false);
+    mocks.journals.mockReturnValue(false);
     mocks.load.mockReturnValue({ storePath: "/s", canonicalKey: "agent:main:main", entry: ENTRY });
 
     await persistGatewaySessionLifecycleEvent({
@@ -163,5 +180,6 @@ describe("persisting a run's lifecycle", () => {
     expect(mocks.notice).not.toHaveBeenCalled();
     expect(mocks.write).toHaveBeenCalledWith(expect.objectContaining({ teammate: false }));
     mocks.teammate.mockReturnValue(true);
+    mocks.journals.mockReturnValue(true);
   });
 });

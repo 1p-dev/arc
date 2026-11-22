@@ -2,6 +2,7 @@ import { makeAbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
 import { checkDiskSafeguardAdmission } from "../../agents/disk-safeguard.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
+import { HARNESS_EFFORT_CATEGORY } from "../../canon/harnesses/index.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
@@ -80,6 +81,7 @@ import {
   type AcpStartupIdentityReconcileResult,
   type ActiveTurnState,
   DEFAULT_DEPS,
+  type ReportedSessionModels,
   type SessionAcpIdentityReconcile,
   type SessionAcpMeta,
   type SessionEntry,
@@ -360,7 +362,7 @@ export class AcpSessionManager {
    * the model the client set, or the one the harness said. Undefined when this process holds no handle for it or the
    * read fails. It takes no turn's place and starts nothing, so a turn may ask it while it runs (the reply's model).
    */
-  async reportedSessionModels(sessionKey: string): Promise<{ available: string[]; current?: string } | undefined> {
+  async reportedSessionModels(sessionKey: string): Promise<ReportedSessionModels | undefined> {
     const cached = this.runtimeCache.peek(normalizeActorKey(sessionKey));
     if (!cached?.runtime.getStatus) {
       return undefined;
@@ -370,6 +372,14 @@ export class AcpSessionManager {
       return {
         available: status.availableModels ?? [],
         ...(status.currentModel ? { current: status.currentModel } : {}),
+        ...(status.availableEfforts
+          ? {
+              efforts: {
+                available: status.availableEfforts,
+                ...(status.currentEffort ? { current: status.currentEffort } : {}),
+              },
+            }
+          : {}),
       };
     } catch {
       return undefined;
@@ -742,6 +752,7 @@ export class AcpSessionManager {
       const initialRuntimeOptions = validateRuntimeOptionPatch({
         cwd: input.cwd,
         ...(input.model ? { model: input.model } : {}),
+        ...(input.effort ? { backendExtras: { [HARNESS_EFFORT_CATEGORY]: input.effort } } : {}),
       });
       const requestedCwd = initialRuntimeOptions.cwd;
       this.enforceConcurrentSessionLimit({
@@ -2343,6 +2354,10 @@ export class AcpSessionManager {
     return await applyManagerRuntimeControls({
       ...params,
       getCachedRuntimeState: (sessionKey) => this.getCachedRuntimeState(sessionKey),
+      offeredEfforts: async () =>
+        await (
+          await import("./harness-efforts.runtime.js")
+        ).harnessTurnEffortLevels({ cfg: params.cfg, sessionKey: params.sessionKey, meta: params.meta }),
     });
   }
 

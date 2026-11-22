@@ -9,8 +9,9 @@ import { resolveTurnOrigin } from "../../sessions/message-origin.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import type { SpawnAcpContext, SpawnAcpParams } from "../acp-spawn.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
+import type { HarnessChatModels } from "../harness-chat-model/chat-models.js";
 import { harnessTargetRefusal } from "../harness-permissions/index.js";
-import { startHarnessTeammate, takeHarnessModel, type StartHarnessDeps } from "./start-harness.js";
+import { startHarnessTeammate, type StartHarnessDeps } from "./start-harness.js";
 
 // The stores the pin writer's check reads, stood in for: the one rule's verdict, the switch and the operator's yes.
 const gate = vi.hoisted(() => ({ routable: true, agentsMayAsk: true, grant: false }));
@@ -37,6 +38,19 @@ vi.mock("../../machines/store.js", async (importOriginal) => ({
 }));
 
 const MANAGER = "agent:main:subagent:manager";
+const OPUS = "anthropic/claude-opus-4-6";
+const OTHER = "anthropic/model-other";
+
+/** What the agent's new chat may use: its models, and the levels each takes there. */
+const MODELS: HarnessChatModels = {
+  agentId: "claude",
+  harness: "claude",
+  models: [OPUS, OTHER],
+  source: "arc",
+  agentDefault: OPUS,
+  efforts: { [OPUS]: ["low", "medium", "high", "max"], [OTHER]: ["low"] },
+  effortLevels: ["low", "medium", "high", "max"],
+};
 const HARNESS_KEY = "agent:claude:acp:0001";
 
 /** A manager leading team-ui, with its harness start's effects recorded. */
@@ -56,6 +70,7 @@ function setup(overrides: Partial<StartHarnessDeps> = {}) {
     mayStartHarness: async () => true,
     // The teammate start's own wrapper; it is tested where it lives. Here it only runs the start.
     startOutsideRouting: async (_input, _options, start) => ({ result: await start() }),
+    models: vi.fn(async () => MODELS),
     arcTeams: {
       read: (key) => rows[key],
       write: async (params) => {
@@ -276,7 +291,6 @@ describe("teammate start of a harness agent", () => {
   });
 });
 
-// A harness's model is a pin on it: allowed as the pin writer allows an agent's pin.
 describe("a harness start on the teammate chain (security review of lane J, M2)", () => {
   it("refuses a harness start from a turn at the hop limit, and starts nothing", async () => {
     const { deps, spawned } = setup();
@@ -319,14 +333,79 @@ describe("a harness start on the teammate chain (security review of lane J, M2)"
   });
 });
 
-describe("the model a harness is started on", () => {
-  it("spends the operator's yes to a model outside routing, once", () => {
+// A harness's model is a pin on it, allowed as the pin writer allows an agent's pin, and checked with its effort
+// against the agent's own list, as a change of its chats' is (Frank, 22 Nov 2026: "harnesses too from our agents").
+describe("the model and effort a harness is started on", () => {
+  it("spends the operator's yes to a model outside routing, once", async () => {
     gate.routable = false;
     gate.grant = true;
-    expect(takeHarnessModel("anthropic/claude-opus-4-6")).toEqual({ ok: true, model: "anthropic/claude-opus-4-6" });
-    // One yes is one start: the second asks again.
-    const second = takeHarnessModel("anthropic/claude-opus-4-6");
-    expect(second.ok ? "" : second.error).toContain("models(action=ask_pin");
+    const first = setup();
+    expect(await startHarnessTeammate({ ...START, model: OPUS }, TURN, first.deps)).toMatchObject({
+      status: "accepted",
+      model: OPUS,
+    });
+    // One yes is one start: the second asks again, and starts nothing.
+    const second = setup();
+    const answer = await startHarnessTeammate({ ...START, model: OPUS }, TURN, second.deps);
+    expect(answer.error).toContain("models(action=ask_pin");
+    expect(second.deps.spawn).not.toHaveBeenCalled();
+  });
+
+  // The security review of lane I, M-1, the reviewer's sequence: a harness agent's default is a model the operator
+  // keeps out of automatic use, and a start names no model. The start is held to the rule for the model it will run.
+  it("refuses a start that names no model when its agent's default is kept out of automatic use, and spends a yes once", async () => {
+    gate.routable = false;
+    const plain = setup();
+    const refused = await startHarnessTeammate(START, TURN, plain.deps);
+    expect(refused).toMatchObject({ status: "error" });
+    expect(refused.error).toContain("models(action=ask_pin");
+    expect(refused.error).toContain("Nothing was started.");
+    expect(plain.deps.spawn).not.toHaveBeenCalled();
+
+    gate.grant = true;
+    const granted = setup();
+    expect(await startHarnessTeammate(START, TURN, granted.deps)).toMatchObject({ status: "accepted" });
+    // One yes is one start.
+    const again = setup();
+    expect((await startHarnessTeammate(START, TURN, again.deps)).error).toContain("models(action=ask_pin");
+    expect(again.deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it("lands a named model and effort on the first session", async () => {
+    const { deps, spawned } = setup();
+    expect(await startHarnessTeammate({ ...START, model: OPUS, effort: "max" }, TURN, deps)).toMatchObject({
+      status: "accepted",
+      model: OPUS,
+      effort: "max",
+    });
+    expect(spawned[0]?.params).toMatchObject({ model: OPUS, effort: "max" });
+  });
+
+  // Hostile: a level the model does not take, or a model outside the agent's list, starts nothing.
+  it("refuses a level the model does not take, naming the levels it does, and starts nothing", async () => {
+    const { deps } = setup();
+    const answer = await startHarnessTeammate({ ...START, model: OTHER, effort: "max" }, TURN, deps);
+    expect(answer).toMatchObject({ status: "error" });
+    expect(answer.error).toContain("not one of the levels");
+    expect(answer.error).toContain("Nothing was started.");
+    expect(deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it("refuses a model outside the agent's list, and starts nothing", async () => {
+    const { deps } = setup();
+    const answer = await startHarnessTeammate({ ...START, model: "anthropic/model-elsewhere" }, TURN, deps);
+    expect(answer.error).toContain("is not one of the models");
+    expect(deps.spawn).not.toHaveBeenCalled();
+  });
+
+  it("starts on the agent's default effort where its model takes it, and on the harness's own where it does not", async () => {
+    const { deps, spawned } = setup({ models: vi.fn(async () => ({ ...MODELS, agentDefaultEffort: "high" })) });
+    await setAgentHarness({ ...defaultAgentHarnessRow("claude", "claude"), effort: "high" });
+    await startHarnessTeammate(START, TURN, deps);
+    expect(spawned[0]?.params.effort).toBe("high");
+    await startHarnessTeammate({ ...START, label: "ui-parser-2", model: OTHER }, TURN, deps);
+    expect(spawned[1]?.params.model).toBe(OTHER);
+    expect(spawned[1]?.params.effort).toBeUndefined();
   });
 });
 

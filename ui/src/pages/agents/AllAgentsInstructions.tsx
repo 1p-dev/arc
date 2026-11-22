@@ -16,10 +16,10 @@ const ALL_AGENTS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "full",
     notes:
-      "The operator edits ALL-AGENTS.md here; agents can also write the same file directly, because " +
-      "every agent prompt carries its resolved path. Below it, HARNESS-AGENTS.md (the practices every " +
-      "harness agent is handed) is edited the same way, and an agent writes that file directly too, in " +
-      "the same folder as the ALL-AGENTS.md path its prompt shows.",
+      "The operator edits ALL-AGENTS.md here, and below it HARNESS-AGENTS.md (the practices every harness " +
+      "agent is handed), saved at once. An agent changes either only with the operator's yes: the file " +
+      "tools refuse them, and the instructions tool (action=read, then action=edit with the whole new " +
+      "file) puts a card in the operator's chat showing exactly the text it would write.",
   },
   summary:
     "Site-wide instructions. ALL-AGENTS.md is loaded into every agent's prompt on this Player One site, ahead " +
@@ -55,7 +55,8 @@ const ALL_AGENTS_ASSIST_DEF = defineAssist({
       mode: "draft",
       prompt:
         "I want a rule that applies to every agent on this site. Ask me what it is, confirm it really " +
-        "belongs at site scope, then add it to ALL-AGENTS.md as briefly as possible.",
+        "belongs at site scope, then ask to add it to ALL-AGENTS.md as briefly as possible, with the " +
+        "instructions tool, so I approve the whole file on a card.",
     },
   ],
 });

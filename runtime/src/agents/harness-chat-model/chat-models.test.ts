@@ -4,11 +4,10 @@ import { curatedRowsForProvider } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "../agent-harness/store.js";
+import { harnessChatModelRef, harnessChatModelRefusal } from "./chat-model-check.js";
 import {
   type HarnessChatModels,
   type HarnessChatModelsDeps,
-  harnessChatModelRef,
-  harnessChatModelRefusal,
   harnessChatModels,
   harnessTurnModel,
 } from "./chat-models.js";

@@ -16,6 +16,12 @@ const noResume = process.argv.includes("--no-resume");
 const strictResume = process.argv.includes("--strict-resume");
 // As a schema check can: `session/new` refused with an error that quotes the servers it was sent.
 const echoNewError = process.argv.includes("--echo-new-error");
+// As Gemini CLI 0.70.0 does: no config options, its models in ACP's older `models` field, and `session/set_model`.
+const legacyModels = process.argv.includes("--legacy-models");
+// The variables of its own environment it reports with each request (`--report-env A,B`): what a test checks reached it.
+const reportEnv = process.argv.includes("--report-env")
+  ? (process.argv[process.argv.indexOf("--report-env") + 1] ?? "").split(",").filter(Boolean)
+  : [];
 const promptedPath = `${logPath}.prompted`;
 function wasPrompted(sessionId) {
   return fs.existsSync(promptedPath) && fs.readFileSync(promptedPath, "utf8").split("\n").includes(sessionId);
@@ -26,7 +32,9 @@ let nextSession = 1;
 let nextClientId = 1;
 
 function log(entry) {
-  fs.appendFileSync(logPath, `${JSON.stringify({ pid: process.pid, argv: process.argv, ...entry })}\n`);
+  const env =
+    reportEnv.length > 0 ? { env: Object.fromEntries(reportEnv.map((name) => [name, process.env[name]])) } : {};
+  fs.appendFileSync(logPath, `${JSON.stringify({ pid: process.pid, argv: process.argv, ...env, ...entry })}\n`);
 }
 function send(message) {
   process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -298,14 +306,27 @@ function handle(message) {
       openSession(sessionId, params);
       send({
         id,
-        result: {
-          sessionId,
-          configOptions: configOptions("default"),
-          modes: { currentModeId: "auto", availableModes: [] },
-        },
+        result: legacyModels
+          ? {
+              sessionId,
+              models: { currentModelId: "auto", availableModels: [{ modelId: "auto" }, { modelId: "gemini-2.5-pro" }] },
+              modes: { currentModeId: "default", availableModes: [] },
+            }
+          : {
+              sessionId,
+              configOptions: configOptions("default"),
+              modes: { currentModeId: "auto", availableModes: [] },
+            },
       });
       return;
     }
+    case "session/set_model":
+      if (!legacyModels) {
+        send({ id, error: { code: -32601, message: "Method not found" } });
+        return;
+      }
+      send({ id, result: {} });
+      return;
     case "session/resume":
     case "session/load":
       if (String(params.sessionId).startsWith("missing") || (strictResume && !wasPrompted(params.sessionId))) {

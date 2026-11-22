@@ -13,6 +13,8 @@ const file = (name: string) => Object.entries(FILES).find(([path]) => path.endsW
 
 const LEAD = "agent:main:lead";
 const WORKER = "agent:main:worker-1";
+/** A tree whose only journal rows are the runtime's: a harness main started that wrote nothing itself. */
+const QUIET = "agent:main:quiet";
 
 const TREE = {
   ok: true,
@@ -39,8 +41,15 @@ const TREE = {
 
 function fakeGateway() {
   const events: Record<string, Array<(payload: unknown) => void>> = {};
-  const request = vi.fn(async (method: string, params: { sessionKey?: string; limit?: number }) => {
-    if (method === "journal.query") return { ok: true, payload: { ok: true, entries: [{ arc: LEAD, rootKey: LEAD }, { arc: "agent:main:other", rootKey: "agent:main:other" }, { arc: LEAD }] } };
+  const request = vi.fn(async (method: string, params: { sessionKey?: string; limit?: number; runtime?: boolean }) => {
+    if (method === "journal.query") {
+      const entries = [{ arc: LEAD, rootKey: LEAD }, { arc: "agent:main:other", rootKey: "agent:main:other" }, { arc: LEAD }];
+      // The journal leaves the runtime's own rows out unless a read asks for them.
+      return { ok: true, payload: { ok: true, entries: params.runtime === true ? [...entries, { arc: null, rootKey: QUIET, runtime: true }] : entries } };
+    }
+    if (method === "arc.tree" && params.sessionKey === QUIET) {
+      return { ok: true, payload: { ok: true, rootKey: QUIET, sessions: [{ ...TREE.sessions[0], key: QUIET, title: "Quiet chat" }] } };
+    }
     if (method === "arc.tree" && params.sessionKey === "agent:main:other") {
       return { ok: true, payload: { ok: true, rootKey: "agent:main:other", sessions: [{ ...TREE.sessions[0], key: "agent:main:other", title: "Other arc" }] } };
     }
@@ -119,9 +128,13 @@ describe("the live arc app", () => {
     const gw = start("");
     await settle();
     const select = document.getElementById("arc-select") as HTMLSelectElement;
+    // Live on host.example.com, 22 Nov 2026: a Claude Code session main started wrote nothing to the journal itself, so its tree
+    // was never offered. The runtime's own rows count.
+    expect(gw.request).toHaveBeenCalledWith("journal.query", { limit: 100, runtime: true });
     expect([...select.options].map((option) => [option.value, option.textContent])).toEqual([
       [LEAD, "Lead chat"],
       ["agent:main:other", "Other arc"],
+      [QUIET, "Quiet chat"],
     ]);
     expect((document.getElementById("choose") as HTMLElement).hidden).toBe(false);
     expect(gw.request).toHaveBeenCalledWith("arc.tree", { sessionKey: LEAD, limit: 300 });

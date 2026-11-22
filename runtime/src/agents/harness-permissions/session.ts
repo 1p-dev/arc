@@ -3,8 +3,8 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
-import { isHarnessAgent } from "../agent-harness/execution-kind.js";
 import { getAgentHarness } from "../agent-harness/store.js";
+import { readHarnessAgentForRefusal } from "./agent-reading.js";
 
 const log = createSubsystemLogger("acp-session-authority");
 
@@ -15,7 +15,8 @@ const log = createSubsystemLogger("acp-session-authority");
  * that is no ACP chat, such as `agent:claude:main`, is refused, since its turns
  * run on its harness and never on Arc's own runner (plan `harness-agents`,
  * part 2), so an embedded agent with no prompt of its own is never started for
- * it; any other key is not the harness rules' to answer.
+ * it; any other key is not the harness rules' to answer. A harness agent whose
+ * row cannot be read is still refused (`agent-reading.ts`).
  */
 export function harnessSessionKeyAuthority(params: {
   sessionKey: string;
@@ -25,7 +26,7 @@ export function harnessSessionKeyAuthority(params: {
   if (isAcpSessionKey(params.sessionKey)) {
     return isAuthorizedAcpSession(params.sessionKey, params.entry) ? "allowed" : "refused";
   }
-  return isHarnessAgent(params.agentId) ? "refused" : "not_a_harness_key";
+  return readHarnessAgentForRefusal(params.agentId) === "ordinary" ? "not_a_harness_key" : "refused";
 }
 
 /**

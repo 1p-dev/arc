@@ -59,6 +59,48 @@ describe("what each account offers a harness agent", () => {
     expect(offered.automatic).toBe(top().ref);
   });
 
+  describe("the effort levels a default effort may be", () => {
+    it("are, for each model on each account, what the chat picker offers: the catalogue's levels the harness takes on Arc's, its own list on its own sign-in", async () => {
+      const offered = await harnessOfferedModels(
+        { cfg, row: row() },
+        // The catalogue's levels for any model: one the harness takes and one it does not.
+        deps({ catalogueEfforts: () => ["low", "high", "turbo"] }),
+      );
+
+      expect(offered.efforts?.arc[top().ref]).toEqual(["low", "high"]);
+      expect(offered.efforts?.own[top().ref]).toEqual(["low", "medium", "high", "xhigh", "max"]);
+      // What Automatic runs on is the route's model.
+      expect(offered.automaticEfforts?.arc).toEqual(["low", "high"]);
+      expect(offered.automaticEfforts?.own).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    });
+
+    it("are an empty list for a model that takes none, so the page shows no control for it", async () => {
+      const offered = await harnessOfferedModels({ cfg, row: row() }, deps({ catalogueEfforts: () => undefined }));
+
+      expect(offered.efforts?.arc[top().ref]).toEqual([]);
+      expect(offered.automaticEfforts?.arc).toEqual([]);
+    });
+
+    it("are not there for a harness that takes no effort at all", async () => {
+      const offered = await harnessOfferedModels(
+        { cfg, row: row({ harness: "gemini" as never }) },
+        deps({ row: () => row({ harness: "gemini" as never }) }),
+      );
+
+      expect(offered).not.toHaveProperty("efforts");
+      expect(offered).not.toHaveProperty("automaticEfforts");
+    });
+
+    it("are those of the agent's account for Automatic, whatever default the agent holds", async () => {
+      const offered = await harnessOfferedModels(
+        { cfg, row: row({ effort: "max", model: small().ref }) },
+        deps({ catalogueEfforts: () => ["low", "high"] }),
+      );
+
+      expect(offered.automaticEfforts?.arc).toEqual(["low", "high"]);
+    });
+  });
+
   it("names nothing it cannot read, and does not throw", async () => {
     const offered = await harnessOfferedModels(
       { cfg, row: row() },

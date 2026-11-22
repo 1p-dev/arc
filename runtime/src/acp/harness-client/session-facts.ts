@@ -22,6 +22,7 @@ import {
 import { readHarnessKeyFileEnvironment } from "../../vault/harness-key-file-registry.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
 import type { HarnessSessionFacts } from "./delivery.js";
+import { harnessSessionSecrets } from "./session-secrets.js";
 
 /**
  * The variable every process of a session carries, with a tag of its key, so the session's own processes can be found
@@ -108,7 +109,8 @@ export function readHarnessSessionFacts(params: {
 }
 
 /**
- * `text` with the session's own secrets taken out, its MCP credential and its endpoint key: for an adapter's answer
+ * `text` with the session's own secrets taken out, its MCP credential, its endpoint key and the secrets it holds
+ * (`session-secrets.ts`: its adapter's server password, its own sign-in token): for an adapter's answer
  * to an open, which may quote what it was sent (a schema error naming a header's value), before it reaches a log, the
  * person or the transcript. Every other credential shape is the log redactor's.
  */
@@ -116,6 +118,7 @@ export function withoutHarnessSessionSecrets(sessionKey: string, text: string): 
   const secrets = [
     readHarnessSessionMcpAccess(sessionKey)?.token,
     readHarnessSessionEndpointAccess(sessionKey)?.token,
+    ...harnessSessionSecrets(sessionKey),
   ].filter((secret): secret is string => typeof secret === "string" && secret.length >= 8);
   return secrets.reduce((out, secret) => out.split(secret).join("[redacted]"), text);
 }

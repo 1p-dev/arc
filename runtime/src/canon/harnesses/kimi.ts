@@ -48,6 +48,10 @@ export const KIMI_HARNESS = {
     models: { kind: "qualified", prefixed: false },
   },
   models: { control: { kind: "bare" } },
+  // Its `thinking` option (`thought_level`) offers off and on, or off and the model's efforts, only for a model with
+  // thinking support (Kimi Code 2.7.2, `packages/acp-server/src/config-options.ts` `buildThinkingOption`); Arc's
+  // config for its endpoint names no model's thinking yet.
+  effort: { via: "acp-option", id: "thinking", levels: ["off", "on"], throughEndpoint: false },
   settings: { homeEnv: "KIMI_CODE_HOME" },
   systemPrompt: { via: "first-prompt" },
   instructionFile: "AGENTS.md",
@@ -56,6 +60,9 @@ export const KIMI_HARNESS = {
     readOnly: { via: "acp-mode", mode: "plan" },
     computer: { via: "acp-mode", mode: "yolo" },
   },
+  // No `serversInSession`: Kimi Code 2.7.2 starts each MCP server in a session of its own (lane L's live check on
+  // host.example.com, 22 Nov 2026: the bridge was its own session's leader), so Sidekick's relay cannot hold it to the
+  // adapter's session.
   mcp: { arcMcp: "stdio-bridge", transports: ["http", "sse"], overAcp: false, quirks: [] },
   unverified: ["reach.computer", "skills"],
 } as const satisfies HarnessDefinition;

@@ -948,6 +948,15 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          logins: {
+            type: "object",
+            propertyNames: {
+              type: "string",
+            },
+            additionalProperties: {
+              type: "string",
+            },
+          },
         },
         additionalProperties: false,
       },
@@ -12532,6 +12541,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "acp.runtime.installCommand": {
       label: "ACP Runtime Install Command",
       help: "Optional operator install/setup command shown by `/acp install` and `/acp doctor` when ACP backend wiring is missing.",
+      tags: ["advanced"],
+    },
+    "acp.logins": {
+      label: "ACP Harness Sign-in Tokens",
+      help: "By harness id, the Vault reference (vault:{id}) of the token a harness that signs in with one (GitHub Copilot CLI, Gemini CLI) is given on its own sign-in. Operator-only: set with harness_setup from a turn the operator drives.",
       tags: ["advanced"],
     },
     "models.mode": {

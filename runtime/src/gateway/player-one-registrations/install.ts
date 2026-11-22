@@ -568,7 +568,8 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   tools.registerTool((ctx) => createAcpTestTool(ctx));
   // Generic "ready a coding harness" -- safe idempotent config enable
   // (sanctioned writer) + status; loaded by the harness setup skill.
-  tools.registerTool(() => createHarnessSetupTool());
+  // Its `loginToken` is the operator's own (`senderIsOwner`): it names the Vault item a harness signs in with.
+  tools.registerTool((ctx) => createHarnessSetupTool({ senderIsOwner: ctx?.senderIsOwner === true }));
 
   // Flow run management — exposes flow.runs.start / get as agent
   // tools so an operator can fire a v4 flow from chat and watch it.

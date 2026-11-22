@@ -7,8 +7,9 @@
  * WHAT A CREATOR MAY MAKE stays within D-4a22cbaa105a: the harness profile's
  * tools are the worker group's less what the harness does itself
  * (`agent-profiles/table.ts`), and the block adds no tool, skill or profile.
- * Claude Code and Codex only, for now: the other harnesses are verified first
- * (decision 23), and Gemini CLI stays out until it can use Arc's endpoint.
+ * The harnesses `creatable.ts` names, each verified before it joined
+ * (decision 23). Gemini CLI, whose wire Arc's endpoint does not serve, runs on
+ * its own sign-in only: its account defaults to `own`, and `arc` is refused.
  *
  * WHO MAY MAKE ONE, and what an agent may not set, are the harness rules'
  * (`agents/harness-permissions/start.ts`, `harnessCreatorRefusal`, and
@@ -26,7 +27,9 @@ import { type ConfigMcpServers, normalizeConfiguredMcpServers } from "../../conf
 import { resolveMcpServerSelection } from "../../config/mcp-selection.js";
 import { LOCAL_MACHINE_NAME, type MachineRecord } from "../../machines/types.js";
 import { planProfiledCreation, type ProfiledCreationPlan } from "../agent-profiles/creation.js";
+import { harnessDefaultEffortRefusal } from "../harness-chat-model/chat-efforts.js";
 import { HARNESS_MODEL_REF } from "../harness-chat-model/model-ref.js";
+import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
 import {
   type HarnessCreator,
   type HarnessCreatorDeps,
@@ -36,7 +39,8 @@ import {
   mcpServerNeedsSecret,
 } from "../harness-permissions/index.js";
 import { CREATABLE_HARNESSES } from "./creatable.js";
-import type { AgentHarnessRow } from "./store.js";
+import { harnessDefaultModelPinRefusal } from "./default-model-gate.js";
+import type { AgentHarnessAccount, AgentHarnessRow } from "./store.js";
 
 /** Who is making the agent: the operator on the page, or an agent in its turn (`harness-permissions`). */
 export type { HarnessCreator };
@@ -60,6 +64,8 @@ export type HarnessCreationDeps = HarnessCreatorDeps & {
    * model is found, and such an agent whose harness brings none is refused.
    */
   arcDefaultModel?: (params: { harness: HarnessId; among: readonly string[] }) => Promise<HarnessArcDefaultModel>;
+  /** The operator's rules on models kept out of automatic use; the routing store's when left out (`pin-gate.ts`). */
+  pinGate?: HarnessPinGate;
 };
 
 const MAX_MODELS = 32;
@@ -89,11 +95,29 @@ function isRefusal(value: unknown): value is HarnessCreationRefusal {
   return typeof value === "object" && value !== null && (value as { ok?: unknown }).ok === false;
 }
 
-const KNOWN_FIELDS = new Set(["name", "machine", "account", "reach", "readOnly", "model", "models", "mcpServers"]);
+const KNOWN_FIELDS = new Set([
+  "name",
+  "machine",
+  "account",
+  "reach",
+  "readOnly",
+  "model",
+  "models",
+  "effort",
+  "mcpServers",
+]);
 
 /** Whether a harness has a read-only flag: its definition says so (decision 18). */
 export function harnessHasReadOnly(harness: HarnessId): boolean {
   return harnessDefinition(harness).reach?.readOnly !== undefined;
+}
+
+/**
+ * The accounts a harness can run on, the first its default: Arc's own provider where Arc's endpoint serves its wire
+ * (its definition has an `endpoint`), and its own sign-in always (decision 7). Gemini CLI has its own sign-in only.
+ */
+export function harnessAccounts(harness: HarnessId): AgentHarnessAccount[] {
+  return harnessDefinition(harness).endpoint ? ["arc", "own"] : ["own"];
 }
 
 export type HarnessBlockContext = {
@@ -132,11 +156,20 @@ export function parseHarnessBlock(
   if (isRefusal(machine)) {
     return machine;
   }
-  const account = block.account ?? "arc";
+  // A harness whose wire Arc's endpoint does not serve (Gemini CLI) runs on its own sign-in alone.
+  const accounts = harnessAccounts(harness);
+  const account = block.account ?? accounts[0];
   if (account !== "arc" && account !== "own") {
     return refuse(
       "invalid_harness",
       "harness.account is 'arc', Arc's own provider, or 'own', the harness's own login.",
+    );
+  }
+  if (!accounts.includes(account)) {
+    const name = harnessDefinition(harness).displayName;
+    return refuse(
+      "harness_account_unsupported",
+      `${name} runs only on its own sign-in, since Arc's endpoint does not serve its wire, so harness.account is 'own' for it.`,
     );
   }
   const reach = block.reach ?? "folder";
@@ -176,6 +209,16 @@ export function parseHarnessBlock(
   if (model !== null && models.length > 0 && !models.includes(model)) {
     return refuse("invalid_harness", "harness.model is one of harness.models when you give both.");
   }
+  const effort = block.effort === undefined || block.effort === null ? null : block.effort;
+  if (effort !== null) {
+    const why =
+      typeof effort === "string"
+        ? harnessDefaultEffortRefusal(harnessDefinition(harness), effort)
+        : "harness.effort is one level, written as one word, such as high.";
+    if (why) {
+      return refuse("invalid_harness", why);
+    }
+  }
   const mcpServers = readNames(
     block.mcpServers,
     MAX_SERVERS,
@@ -194,7 +237,7 @@ export function parseHarnessBlock(
   }
   return {
     ok: true,
-    row: { harness, machine, account, reach, readOnly, model, models, mcpServers },
+    row: { harness, machine, account, reach, readOnly, model, models, mcpServers, effort: effort as string | null },
   };
 }
 
@@ -316,6 +359,10 @@ export async function planHarnessCreation(
     if (refused) {
       return refused;
     }
+  }
+  const pinRefusal = harnessDefaultModelPinRefusal(creator, parsed.row.model, null, deps.pinGate, "created");
+  if (pinRefusal) {
+    return pinRefusal;
   }
   const row = await withArcDefaultModel(parsed.row, deps);
   if ("ok" in row) {

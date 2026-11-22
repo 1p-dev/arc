@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createJournalTool } from "../agents/tools/journal-tool.js";
 import { ARC, arcServiceDeps, memoryJournal, PROJECTS } from "./journal.test-helpers.js";
+import { writeLifecycleTaskEvent } from "./lifecycle-events.js";
 import { appendJournalEntry, queryJournal, type JournalServiceDeps } from "./service.js";
 
 /**
@@ -98,6 +99,27 @@ describe("a journal read's project", () => {
       "worker-away",
       "worker-one",
     ]);
+  });
+
+  // arc-live's picker asks for the runtime's own rows (a started harness's start and finish), and keeps the scope a plain
+  // read keeps: the reader's branch and project.
+  it("keeps the same scope for a read that asks for the runtime's own rows", async () => {
+    const deps = arc();
+    for (const who of [ARC.worker1, ARC.away, ARC.stranger]) {
+      await writeLifecycleTaskEvent(
+        {
+          sessionKey: who.sessionKey,
+          entry: undefined,
+          event: { runId: "r1", data: { phase: "start" } },
+          teammate: true,
+        },
+        deps,
+      );
+    }
+    expect(writers(deps, ARC.manager)).toEqual([]);
+    expect(writers(deps, ARC.manager, { runtime: true })).toEqual(["worker-one"]);
+    expect(writers(deps, ARC.manager, { runtime: true, scope: "all" })).toEqual(["stranger", "worker-one"]);
+    expect(writers(deps, ARC.away, { runtime: true, scope: "all" })).toEqual(["worker-away"]);
   });
 
   it("a project that names none here is refused by field, without repeating it", () => {

@@ -11,15 +11,16 @@
  */
 
 /** Every built-in harness, by its routing name, in the order the pages list them. */
-export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini"] as const;
+export const HARNESS_IDS = ["claude", "codex", "kimi", "opencode", "gemini", "copilot"] as const;
 export type HarnessId = (typeof HARNESS_IDS)[number];
 
 /**
  * How a harness signs in when its session does not go through Arc's endpoint: a canonical OAuth account of Arc's
- * projected into its on-disk login (`agents/claude-cli-provision.ts`), its own login in its own home, or an approved
- * Vault binding.
+ * projected into its on-disk login (`agents/claude-cli-provision.ts`), its own login in its own home, or a token from
+ * Arc's Vault in a variable of its session's own process (`vault-token`): the item the operator named for that
+ * harness's own login (`acp.logins.<id>`, `agents/harnesses/own-login.ts`).
  */
-export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "vault-binding"] as const;
+export const HARNESS_LOGIN_KINDS = ["canonical-oauth", "native-login", "vault-token"] as const;
 export type HarnessLoginKind = (typeof HARNESS_LOGIN_KINDS)[number];
 
 /** The surface of Arc's model endpoint a harness speaks to (a `PROTOCOL_PROXY_ENDPOINTS` id), and its wire there. */
@@ -96,8 +97,14 @@ export type HarnessReach = {
  *   (Claude Code's `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` name rule, `docs/technical/subsystems/machines.md`).
  * - `approves-tools-by-name`: an MCP tool runs only when approved by name in its config
  *   (`mcp_servers.<server>.tools.<tool>.approval_mode = "approve"`), Codex's rule under an approval policy of never.
+ * - `refuses-session-stdio-servers`: its adapter refuses the stdio servers `session/new` names and takes only HTTP and
+ *   SSE ones there (Copilot CLI 1.0.114: "Rejecting non-http/sse MCP server … from client"); a stdio server reaches it
+ *   only at launch (`mcp.launchFlag`), where no secret may go, so an agent's own local server is left out with a notice.
  */
-export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by-name";
+export type HarnessMcpQuirk =
+  | "scrubs-credential-env-names"
+  | "approves-tools-by-name"
+  | "refuses-session-stdio-servers";
 
 /**
  * How Arc's own MCP reaches a session of the harness (decision 12). Every harness has it, on this installation and on a
@@ -112,6 +119,24 @@ export type HarnessMcpQuirk = "scrubs-credential-env-names" | "approves-tools-by
  *   Its process is the session's own, so the relay is the session's. The bridge goes in the session's `session/new`.
  */
 export type HarnessArcMcpRoute = "over-acp" | "stdio-bridge";
+
+/**
+ * How a harness takes a reasoning effort, for its chats' picker (`agents/harness-chat-model/chat-models.ts`) and Arc's
+ * ACP client, which sends it (`acp/harness-client/runtime.ts`).
+ * - `acp-option`: a session config option in ACP's `thought_level` category (`session/set_config_option`), found by
+ *   that category once the session lists its options, and by `id` before then. `levels` is every value it takes,
+ *   lowest first, in the harness's own words. A chat offers the levels its model takes: on Arc's account the catalogue's
+ *   levels for the model that are among these, and only where `throughEndpoint` (a session through Arc's endpoint lists
+ *   no such option where Arc's settings for the harness name no model as reasoning); on its own login those the open
+ *   session lists, else these. `default` is the level Arc sets when nothing else names one.
+ * - `none`: it takes none, or none is known, and its chats offer no effort.
+ */
+/** ACP's config option category for reasoning effort, the key Arc names a session's effort by (`backendExtras`). */
+export const HARNESS_EFFORT_CATEGORY = "thought_level";
+
+export type HarnessEffort =
+  | { via: "acp-option"; id: string; levels: readonly string[]; throughEndpoint: boolean; default?: string }
+  | { via: "none" };
 
 /**
  * How a harness's ACP adapter holds sessions (lane F, 21 Nov 2026).
@@ -164,10 +189,6 @@ export type HarnessDefinition = {
     command: string;
     /** The adapter's npm package and version (an exact pin or a range) when the command runs one through npx. */
     adapter?: { package: string; version: string };
-    /** The config option id it takes effort under, where that is not the ACP category `thought_level`. */
-    effortOptionId?: string;
-    /** The effort Arc sets when nothing else named one. */
-    defaultEffort?: string;
     /** The session mode Arc sets on Linux when nothing else named one. */
     linuxDefaultMode?: string;
     /**
@@ -241,6 +262,12 @@ export type HarnessDefinition = {
     stateFolder?: string;
     /** For a canonical-OAuth harness: the file in its home that Arc projects the account into. */
     credentialFile?: string;
+    /**
+     * For a `vault-token` harness: the variable it reads its own sign-in from (Copilot CLI's `COPILOT_GITHUB_TOKEN`,
+     * Gemini CLI's `GEMINI_API_KEY`), filled at each start from the Vault item `acp.logins.<id>` names. It goes only in
+     * the session's own process environment, so the harness runs a process per session (`acp.process`).
+     */
+    tokenEnv?: string;
   };
   /**
    * The provider whose accounts its own login draws on (`anthropic`, `openai-codex`). None for a harness with no
@@ -263,6 +290,8 @@ export type HarnessDefinition = {
     slots?: HarnessModelSlots;
   };
   models: { control: HarnessModelControlNaming };
+  /** How it takes a reasoning effort. */
+  effort: HarnessEffort;
   /**
    * The variable that moves its home, the one that carries its settings inline, and the one its adapter reads config
    * overrides from as JSON (Codex's `CODEX_CONFIG`, which carries `developer_instructions` for its process).
@@ -287,6 +316,13 @@ export type HarnessDefinition = {
     transports: readonly ("http" | "sse")[];
     /** Whether it takes an MCP server carried inside the ACP connection (`{ type: "acp" }`, decision 11). */
     overAcp: boolean;
+    /**
+     * The flag its adapter takes extra MCP servers in at launch, as JSON (`{ "mcpServers": { <name>: { type: "local",
+     * command, args, env, tools } } }`), for a harness that refuses stdio servers in `session/new`
+     * (`refuses-session-stdio-servers`): Arc's bridge goes there. Only a harness with a process per session has one, so
+     * the flag is the session's own; nothing secret goes in it, since any process on the machine reads a command line.
+     */
+    launchFlag?: string;
     /**
      * Whether the MCP servers it starts stay in its own process session (it never starts one with `setsid` or Node's
      * `detached`), seen on a live probe. Where true, Sidekick's relay on a paired computer takes a connection only from

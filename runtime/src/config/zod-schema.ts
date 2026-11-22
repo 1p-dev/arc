@@ -438,6 +438,7 @@ export const PlayerOneSchema = z
           })
           .strict()
           .optional(),
+        logins: z.record(z.string(), z.string()).optional(),
       })
       .strict()
       .optional(),

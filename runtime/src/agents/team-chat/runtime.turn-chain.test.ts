@@ -6,6 +6,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import {
   __testing as turnChainTesting,
   advanceTeamChatTurnChain,
+  harnessReportChain,
   holdTeamChatTurnChain,
 } from "../../sessions/team-chat-turn-chain.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS, type TeamChatCausalChain } from "../../sessions/team-chat.js";
@@ -27,6 +28,8 @@ import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-st
 
 const MAIN = "agent:main:main";
 const HARNESS = "agent:claude:subagent:harness-chat";
+/** A harness that started another harness: its turns hold their waking message's chain, as `commands/agent.ts` does. */
+const STARTER_HARNESS = "agent:codex:subagent:starter-harness";
 
 let tempDir = "";
 
@@ -49,7 +52,7 @@ afterEach(() => {
 });
 
 const config = {
-  agents: { list: [{ id: "main" }, { id: "claude" }] },
+  agents: { list: [{ id: "main" }, { id: "claude" }, { id: "codex" }] },
   tools: { sessions: { visibility: "all" } },
 } as PlayerOneConfig;
 
@@ -57,7 +60,7 @@ const loadSessionEntry = (key: string) => ({
   cfg: {},
   storePath: "",
   store: {},
-  entry: key === MAIN || key === HARNESS ? { sessionId: `s-${key}`, updatedAt: 1 } : undefined,
+  entry: [MAIN, HARNESS, STARTER_HARNESS].includes(key) ? { sessionId: `s-${key}`, updatedAt: 1 } : undefined,
   canonicalKey: key,
 });
 
@@ -137,5 +140,65 @@ describe("an embedded agent and a harness that always answer each other", () => 
 
     expect(harness.lastChain()).toMatchObject({ hop: 1 });
     expect(harness.lastChain()?.id).not.toBe("old");
+  });
+});
+
+/**
+ * Security review of lane N, finding 1: a harness's `manager_respond` report carries its turn's origin, so its starter
+ * may answer it, and the two could answer each other with nobody there. The report carries its turn's chain one hop on
+ * (`harnessReportChain`, as `manager_respond` uses it), the starter's turn counts its sends on it
+ * (`InputProvenance.chain`: an embedded agent's own chain, a harness's held one), and the loop limit stops them.
+ */
+describe("a starter and the harness it started, answering each other through reports", () => {
+  async function cycle(starterKey: string, starterIsHarness: boolean) {
+    const starterSends = (reportChain?: TeamChatCausalChain) => {
+      if (!starterIsHarness) {
+        // An embedded agent's turn takes the report's chain as its own (`attempt.ts`).
+        return sender(starterKey, reportChain);
+      }
+      // A harness's turn holds it while the turn runs (`commands/agent.ts`).
+      holdTeamChatTurnChain(starterKey, reportChain);
+      return sender(starterKey);
+    };
+    // The starter starts the harness from the operator's turn: no chain.
+    let starter = starterSends();
+    let messages = 0;
+    let stoppedBy: "report" | "send" | undefined;
+    for (let round = 0; round <= TEAM_CHAT_MAX_CAUSAL_HOPS && !stoppedBy; round++) {
+      const sent = (await starter.run({ action: "send", sessionKey: HARNESS, message: "Carry on." })) as Answer;
+      if (sent.details?.status !== "accepted") {
+        expect(sent.details).toMatchObject({ status: "error", code: "team_chat_causal_hop_limit" });
+        stoppedBy = "send";
+        break;
+      }
+      messages++;
+      // The starter's message wakes a harness turn, which reports to its starter.
+      const release = holdTeamChatTurnChain(HARNESS, starter.lastChain());
+      const report = harnessReportChain(HARNESS);
+      release();
+      if (!report) {
+        stoppedBy = "report";
+        break;
+      }
+      messages++;
+      starter = starterSends(report);
+    }
+    return { messages, stoppedBy };
+  }
+
+  it("stop at the loop limit for main and its harness", async () => {
+    const { messages, stoppedBy } = await cycle(MAIN, false);
+    expect(stoppedBy).toBeDefined();
+    expect(messages).toBe(TEAM_CHAT_MAX_CAUSAL_HOPS);
+  });
+
+  it("stop at the loop limit for a harness and the harness it started", async () => {
+    const { messages, stoppedBy } = await cycle(STARTER_HARNESS, true);
+    expect(stoppedBy).toBeDefined();
+    expect(messages).toBe(TEAM_CHAT_MAX_CAUSAL_HOPS);
+  });
+
+  it("a report from a turn no message started starts a chain at hop 1", () => {
+    expect(harnessReportChain(HARNESS)).toMatchObject({ hop: 1 });
   });
 });

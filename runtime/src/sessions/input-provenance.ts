@@ -12,9 +12,11 @@ import {
   normalizeFlowInputSource,
   normalizeHostedChatLocalAuthor,
   normalizeHttpApiApp,
+  isAcpHarnessSessionPeerId,
   normalizeTeamChatRemoteAuthor,
   type TeamChatRemoteAuthor,
 } from "./remote-author.js";
+import { normalizeTeamChatCausalChain, type TeamChatCausalChain } from "./team-chat-causal-chain.js";
 import { normalizeScheduledJobs, scheduledJobsStamp } from "./turn-scheduled-jobs.js";
 
 /**
@@ -103,7 +105,33 @@ export type InputProvenance = {
    * can only be refused more.
    */
   scheduledJobs?: string[];
+  /**
+   * The team-chat chain a harness session's report to its starter continues
+   * (`sessions/team-chat-turn-chain.ts`): the harness turn's own, one hop on.
+   * The turn the report starts, or the running turn it joins, counts its sends
+   * on it, so a starter and its harness answering each other stop at the loop
+   * limit as two agents do. Only on `remote_peer`; it can only bring the limit
+   * nearer.
+   */
+  chain?: TeamChatCausalChain;
 };
+
+/**
+ * A harness session's report to the session that started it, stamped with its
+ * turn's origin (`gateway/server-methods/chat-send-harness.ts`): a
+ * `remote_peer` message from a peer naming an ACP session, carrying an origin,
+ * which the attributed-peer door takes from such a peer alone
+ * (`assertAttributedPeerInput`). It comes from another session of this
+ * installation, as a teammate's message does. A report sent between turns
+ * carries none and is judged at its door, as before.
+ */
+export function isHarnessSessionReport(provenance: InputProvenance | undefined): boolean {
+  return (
+    provenance?.kind === "remote_peer" &&
+    provenance.origin !== undefined &&
+    isAcpHarnessSessionPeerId(provenance.remoteAuthor?.peerId)
+  );
+}
 
 /**
  * The provenance with its origin stamped, unless it already carries one: a
@@ -160,7 +188,12 @@ export function normalizeInputProvenance(value: unknown): InputProvenance | unde
         : undefined,
     ...(isMessageOrigin(record.origin) ? { origin: record.origin } : {}),
     ...scheduledJobsStamp(normalizeScheduledJobs(record.scheduledJobs)),
+    ...chainStamp(record.kind === "remote_peer" ? normalizeTeamChatCausalChain(record.chain) : undefined),
   };
+}
+
+function chainStamp(chain: TeamChatCausalChain | undefined): { chain?: TeamChatCausalChain } {
+  return chain ? { chain } : {};
 }
 
 /**

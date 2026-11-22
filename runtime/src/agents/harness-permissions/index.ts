@@ -41,6 +41,9 @@
  * - `projects.ts`: what being in a project lets it change there: a project's
  *   knowledge connections and a shared Fold source only through a `manage`
  *   link (`harnessProjectChangeRefusal`).
+ * - `agent-reading.ts`: whether an agent counts as a harness agent for a
+ *   refusal when its row cannot be read (`readHarnessAgentForRefusal`): a
+ *   seeded id, or a `harness` profile; never every agent during a fault.
  *
  * Every door that asks it:
  *
@@ -87,6 +90,8 @@
  * - `context-connections/default-service.ts`,
  *   `knowledge/fold-sources/default-service.ts`: `harnessProjectChangeRefusal`,
  *   which their services ask before every changing action.
+ * - `agents/tools/teammate-tool.ts`: `readHarnessAgentForRefusal`, whether a
+ *   start names a harness agent, and none while that cannot be read.
  *
  * Enforced by the service that owns the data, and so not here (AGENTS.md: a
  * permission is enforced in the service that owns the data): the Vault's grant
@@ -140,6 +145,11 @@ export {
   scheduledJobMaker,
   type ScheduledMakerDeps,
 } from "./scheduled.js";
+export {
+  type HarnessAgentReading,
+  type HarnessAgentReadingFacts,
+  readHarnessAgentForRefusal,
+} from "./agent-reading.js";
 export { harnessProjectChangeRefusal, type HarnessProjectFacts } from "./projects.js";
 export { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "./session.js";
 export {

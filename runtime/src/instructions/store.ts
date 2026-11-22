@@ -7,12 +7,16 @@
  *   2. `PROJECT-AGENTS.md`  -- every agent and chat in one Project
  *   3. `AGENTS.md`          -- one agent (its workspace file, owned elsewhere)
  *
- * This module owns the exact locations of the first two, plus the guarded
- * read/write service the runtime RPCs use. Nothing else may rebuild these
- * paths: the site file follows the resolved state dir (NOT `$HOME`), and the
- * project file follows the immutable project id under the existing project
- * content root, so renaming a Project or repointing its default Workspace
- * changes nothing.
+ * This module owns the exact locations of the first two, and of the shared
+ * `HARNESS-AGENTS.md` every harness session is handed beside the site file,
+ * plus the guarded read/write service the runtime RPCs use. The operator's
+ * own page writes through it at once; an agent's change is written through it
+ * only after the operator's yes on a card (`edit-request.ts`). Nothing else
+ * may rebuild these paths (`locations.ts` only recognises them, for the file
+ * tools' refusals): the site file follows the resolved state dir (NOT
+ * `$HOME`), and the project file follows the immutable project id under the
+ * existing project content root, so renaming a Project or repointing its
+ * default Workspace changes nothing.
  */
 
 import { createHash } from "node:crypto";
@@ -26,17 +30,20 @@ import { resolveProjectContentRoot } from "../projects/skills-store.js";
 import { isPathInside } from "../security/scan-paths.js";
 import { openContainedFileSync, readDescriptorRange } from "../workspaces/pinned-fs.js";
 import {
+  AGENT_INSTRUCTIONS_FILENAME,
+  ALL_AGENTS_FILENAME,
+  HARNESS_AGENTS_FILENAME,
+  PROJECT_AGENTS_FILENAME,
+} from "./locations.js";
+import {
   INSTRUCTION_FILE_TOO_LARGE,
   INSTRUCTION_PROMPT_MAX_CHARS,
   instructionFileSaveRefusal,
   instructionPromptWarning,
 } from "./prompt-limit.js";
 
-export const ALL_AGENTS_FILENAME = "ALL-AGENTS.md";
-export const PROJECT_AGENTS_FILENAME = "PROJECT-AGENTS.md";
-/** The practices every harness agent is handed, beside ALL-AGENTS.md (`agents/agent-harness/practices.ts`). */
-export const HARNESS_AGENTS_FILENAME = "HARNESS-AGENTS.md";
-export const AGENT_INSTRUCTIONS_FILENAME = "AGENTS.md";
+// The names live in the leaf `locations.ts`, which the path policy reads without this store.
+export { AGENT_INSTRUCTIONS_FILENAME, ALL_AGENTS_FILENAME, HARNESS_AGENTS_FILENAME, PROJECT_AGENTS_FILENAME };
 
 /**
  * Shared write ceiling for an always-loaded instruction file.
@@ -62,7 +69,7 @@ export type InstructionScope = (typeof INSTRUCTION_SCOPES)[number];
 
 export type InstructionFileTarget = {
   scope: InstructionScope;
-  /** Required for the project scope; ignored for the site scope. */
+  /** Required for the project scope; ignored for the others. */
   projectId?: string;
 };
 

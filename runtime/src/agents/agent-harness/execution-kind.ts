@@ -119,5 +119,6 @@ export function rosterHarnessOf(row: AgentHarnessRow): GatewayAgentHarness {
     model: row.model,
     models: [...row.models],
     mcpServers: [...row.mcpServers],
+    effort: row.effort,
   };
 }

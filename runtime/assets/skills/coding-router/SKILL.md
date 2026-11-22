@@ -96,7 +96,7 @@ For a persisted job task, use the coordinator's atomic `task_spawn_worker` path 
 
 ## Step 4 — A harness runs on its harness's own models, which the platform picks
 
-This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCode) does **not** use Arc's model router or `taskType` for its turns: it runs models of the family its harness can call, through Arc's endpoint or its own login. You cannot make Claude Code use a GPT or Gemini model, and a harness's built-in default is often wrong for coding (the Codex adapter's default is a `gpt-*-codex` variant that ChatGPT-subscription accounts reject).
+This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot CLI) does **not** use Arc's model router or `taskType` for its turns: it runs models of the family its harness can call, through Arc's endpoint or its own login. You cannot make Claude Code use a GPT or Gemini model, and a harness's built-in default is often wrong for coding (the Codex adapter's default is a `gpt-*-codex` variant that ChatGPT-subscription accounts reject).
 
 **So do not pass a model when you start one.** The session takes the harness agent's own default model when its settings name one, else what routing picks for it (`config-routing`, "Coding-harness model selection"):
 
@@ -104,7 +104,7 @@ This is the opposite of Step 3. A harness (Claude Code, Codex, Kimi Code, OpenCo
 - else the **catalogue's recommended coding model** for the harness's provider, for subscription-billed harnesses (Claude Code, Codex), translated to the harness's own id (a bare Codex model id plus a separate high-reasoning option, or Claude `opus`);
 - if the harness rejects the id, it falls back to its own default.
 
-To change a running session's model, use the chat's model picker or `/acp model`, which Arc sends to the adapter as an ACP config option. A harness can only use models its account has. Do not encode Codex reasoning effort in the model id; current adapters take it as a separate session option.
+To change a running session's model or effort, use the chat's model picker, or `/model` and `/think` typed in its chat, which Arc sends to the adapter as ACP config options at its next turn. A harness can only use models its account has, and only the effort levels its harness takes for the model; one that takes none (Gemini CLI) shows no effort. Do not encode Codex reasoning effort in the model id; current adapters take it as a separate session option.
 
 ## Harness setup is one-time — record it ready, don't re-run it
 
@@ -126,8 +126,8 @@ A harness's setup **persists per instance**: the CLI (in the tools directory sho
 | Choose where a harness or heavy work runs (a paired computer, a server or this machine), take a seat, see what is running where | `machines` |
 | Run a harness agent on the operator's own computer, PC, Mac or Linux server paired through Sidekick | `machines-sidekick` |
 | Add a server, or run work on one over ssh | `machines-ssh` |
-| Start a harness agent (Claude Code, Codex, Kimi Code, OpenCode), or make one | `acp-router` |
-| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` |
+| Start a harness agent (Claude Code, Codex, Kimi Code, OpenCode, Gemini CLI, GitHub Copilot CLI), or make one | `acp-router` |
+| Install / set up a harness (it isn't on this instance yet) | `claude-code-setup` / `codex-setup` / `copilot-setup` / `gemini-setup` / `kimi-setup` / `opencode-setup` |
 | Connect the operator's own OpenCode Desktop app to Arc (models, MCP), not a harness Arc starts | `opencode-desktop-connect` |
 | Want the Claude Code working method on Arc | `claudeish` |
 | Want the Codex working method on Arc | `codexish` |

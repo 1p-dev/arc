@@ -8,14 +8,17 @@ import type { AgentHarness } from "@/lib/harness-agents";
  *
  * APPLIES: its chats, name and picture, its Role and Instructions (the ROLE.md
  * and AGENTS.md in its home, which its harness reads at every session start),
- * its strengths, its home (the Workspace tab), its projects and its memory.
+ * its strengths, its home (the Workspace tab), its projects and its memory,
+ * and its model and effort: the levels its harness takes, in its chats' picker
+ * and on a `teammate` start, and a default effort on the agent
+ * (`agent.harness.set` `effort`), where its harness takes one at all.
  * Its harness settings are Settings > Model and Settings > Computer, and its
  * MCP servers are Advanced > Tools (`pages/agents/harness/`); the sections each
  * kind of agent has are in `pages/agents/agent-settings-tabs.ts` and
  * `agent-advanced-tabs.ts`.
  * REFUSED: Arc's skills (the harness brings its own, so the Skills tab is not
- * here), effort, pins and compaction, the permission modes (its harness approves
- * its own requests), and core teams. LATER: voice, channels, jobs and
+ * here), pins and compaction, the permission modes (its harness approves its
+ * own requests), and core teams. LATER: voice, channels, jobs and
  * schedules. In its chats the composer keeps attachments and voice notes, which
  * reach a harness turn as files and text, and offers no Speak Back or call,
  * which need Arc's own voice (`agentSupportsSpokenReplies`).
@@ -51,6 +54,8 @@ export function harnessAgentControlPolicy(
 export type HarnessSettingChoices = {
   harnesses: string[];
   readOnly: Record<string, boolean>;
+  /** The accounts each harness can run on: Arc's only where Arc's endpoint serves its wire (Gemini CLI has its own only). */
+  accounts?: Record<string, Array<"arc" | "own">>;
   mcpServers: Array<{ name: string; operatorOnly: boolean }>;
   /** The computers paired through Sidekick it may run on, by their names in the machines list. */
   machines: string[];
@@ -67,13 +72,23 @@ export type HarnessOfferedModels = {
   /** What its own sign-in offers. */
   own: string[];
   automatic?: string;
+  /**
+   * The effort levels each model takes on each account, in its harness's own words; absent for a harness that takes
+   * no effort, and an empty list for a model that takes none.
+   */
+  efforts?: { arc: Record<string, string[]>; own: Record<string, string[]> };
+  /** The levels Automatic takes on each account: those of the model a chat with no default runs on. */
+  automaticEfforts?: { arc: string[]; own: string[] };
 };
 
 /** The settings a person edits on the page: the harness block less the harness, which is fixed. */
 export type HarnessSettingsDraft = Pick<
   AgentHarness,
   "machine" | "account" | "reach" | "readOnly" | "model" | "models" | "mcpServers"
->;
+> & {
+  /** Its default effort, or null for its harness's own; left out where a caller names none. */
+  effort?: string | null;
+};
 
 export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraft {
   return {
@@ -83,6 +98,7 @@ export function harnessSettingsDraft(harness: AgentHarness): HarnessSettingsDraf
     readOnly: harness.readOnly,
     model: harness.model,
     models: [...harness.models],
+    effort: harness.effort ?? null,
     mcpServers: [...harness.mcpServers],
   };
 }
@@ -95,6 +111,8 @@ export function harnessSettingsPatch(
   const was = harnessSettingsDraft(before);
   const patch: Partial<HarnessSettingsDraft> = {};
   for (const key of Object.keys(was) as Array<keyof HarnessSettingsDraft>) {
+    // A setting the draft does not name is not a change to it.
+    if (draft[key] === undefined) continue;
     if (JSON.stringify(was[key]) !== JSON.stringify(draft[key])) {
       Object.assign(patch, { [key]: draft[key] });
     }

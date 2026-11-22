@@ -6,7 +6,7 @@ import {
   resolveHarnessRoute,
 } from "../../agents/harness-model.js";
 import { reconcileThinkLevel } from "../../auto-reply/thinking.js";
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { HARNESS_EFFORT_CATEGORY, harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -183,6 +183,11 @@ export async function applyManagerRuntimeControls(params: {
   handle: AcpRuntimeHandle;
   meta: SessionAcpMeta;
   getCachedRuntimeState: (sessionKey: string) => CachedRuntimeState | null;
+  /**
+   * The levels the session's model takes now, for the check its stored effort meets (`harnessTurnEffortLevels`);
+   * undefined when they cannot be known. Absent: no check, as for a backend with no harness definitions.
+   */
+  offeredEfforts?: () => Promise<readonly string[] | undefined>;
   /** Test seam; defaults to the host platform. */
   platform?: NodeJS.Platform;
 }): Promise<{ modelNotice?: string; currentModel?: string }> {
@@ -216,13 +221,29 @@ export async function applyManagerRuntimeControls(params: {
   // refused control the session set aborts the turn.
   let defaultedMode = false;
   const defaultedConfigKeys = new Set<string>();
-  // The defaults a harness's definition names (`acp.defaultEffort`, `acp.linuxDefaultMode`): Codex's effort, high,
+  // The defaults a harness's definition names (`effort.default`, `acp.linuxDefaultMode`): Codex's effort, high,
   // the platform's resting effort for autonomous work unless the routed entry names one, and its no-inner-sandbox mode
   // on Linux, since its own sandbox (bubblewrap) cannot start in a tenant's container (lane F, 21 Nov 2026). Effort is
   // sent under its ACP category, which the backend maps to the adapter's own option id; it stays apart from the model
   // id. An explicit per-session setting always wins.
-  const harnessAcp = harnessDefinitionOf(params.meta.agent)?.acp;
-  if (harnessAcp?.defaultEffort) {
+  // A stored effort meets the levels the session's model takes now: one set before its model, account or allowed models
+  // changed, or by an older build or `/acp set`, is dropped, and the defaults below apply in its place, so a turn never
+  // sends a level its model is not offered (security review of lane I, L-2).
+  const storedEffort = normalizeText(options.backendExtras?.[HARNESS_EFFORT_CATEGORY]);
+  if (storedEffort && params.offeredEfforts) {
+    const offered = await params.offeredEfforts().catch(() => undefined);
+    if (offered && !offered.includes(storedEffort)) {
+      const { [HARNESS_EFFORT_CATEGORY]: _dropped, ...extras } = options.backendExtras ?? {};
+      options = { ...options, backendExtras: extras };
+      log.warn(
+        `evt=harness_effort_dropped session=${params.sessionKey} effort=${storedEffort} offered=${offered.join(",") || "none"}`,
+      );
+    }
+  }
+  const definition = harnessDefinitionOf(params.meta.agent);
+  const harnessAcp = definition?.acp;
+  const effortDefault = definition?.effort.via === "acp-option" ? definition.effort.default : undefined;
+  if (effortDefault) {
     const extras = options.backendExtras ?? {};
     const hasExplicitEffort = ["thought_level", "reasoning_effort", "effort"].some(
       (key) => normalizeText(extras[key]) !== undefined,
@@ -230,9 +251,9 @@ export async function applyManagerRuntimeControls(params: {
     if (!hasExplicitEffort) {
       options = {
         ...options,
-        backendExtras: { ...extras, thought_level: routedThinking ?? harnessAcp.defaultEffort },
+        backendExtras: { ...extras, [HARNESS_EFFORT_CATEGORY]: routedThinking ?? effortDefault },
       };
-      defaultedConfigKeys.add("thought_level");
+      defaultedConfigKeys.add(HARNESS_EFFORT_CATEGORY);
     }
   }
   if (harnessAcp?.linuxDefaultMode && !normalizeText(options.runtimeMode) && platform === "linux") {
