@@ -104,6 +104,12 @@ export type KindFacts = {
   providerBlock?: (row: KindRow) => string | undefined;
   /** The model is ignored: off for every kind. */
   ignored?: (row: KindRow) => boolean;
+  /**
+   * Why the row's account does not serve its model, or undefined when it does: GitHub Copilot serves an account only
+   * the models its plan serves (`providers/github-copilot-models.ts`). Such a row serves nothing, as an unavailable
+   * provider's does, so the kind falls to its next row.
+   */
+  modelUnserved?: (row: KindRow) => string | undefined;
   /** The account level's verdict for the row's provider, when the kind reads an account's place. */
   accountReason?: (row: KindRow) => NotRoutableReason | undefined;
   /**
@@ -381,11 +387,31 @@ export function resolveKindOrder(params: {
   const ordered = known(stored.routable).filter((row) => !blockedKeys.has(row.key) && !offKeys.has(row.key));
   const orderedKeys = new Set(ordered.map((row) => row.key));
   const rest = rows.filter((row) => !orderedKeys.has(row.key) && !blockedKeys.has(row.key) && !offKeys.has(row.key));
+  // A provider's default its account does not serve gives way to the provider's first row the account does serve
+  // (GitHub Copilot Free: Claude Sonnet 5.5 leads describing images, GPT-4.1 is what Free serves), so the kind's
+  // default never lands on a model the account is refused; with none, the kind falls to its next provider.
+  const standIns = new Set<string>();
+  for (const row of rest) {
+    if (row.offeredOnly || !facts.modelUnserved?.(row)) {
+      continue;
+    }
+    const standIn = rest.find(
+      (other) =>
+        other.provider === row.provider &&
+        other.offeredOnly &&
+        !allowedKeys.has(other.key) &&
+        !standIns.has(other.key) &&
+        !facts.modelUnserved?.(other),
+    );
+    if (standIn) {
+      standIns.add(standIn.key);
+    }
+  }
   const defaults = defaultOrder(
-    rest.filter((row) => !row.offeredOnly || allowedKeys.has(row.key)),
+    rest.filter((row) => !row.offeredOnly || allowedKeys.has(row.key) || standIns.has(row.key)),
     facts.providerOrder,
   );
-  const offered = rest.filter((row) => row.offeredOnly && !allowedKeys.has(row.key));
+  const offered = rest.filter((row) => row.offeredOnly && !allowedKeys.has(row.key) && !standIns.has(row.key));
 
   const upper = [...ordered, ...defaults];
   const lower = [...blockedRows, ...offered];
@@ -422,7 +448,7 @@ export function resolveKindOrder(params: {
     if (needsOk) {
       facts.noteNeedsOk?.(row);
     }
-    const blocked = facts.providerBlock?.(row);
+    const blocked = facts.providerBlock?.(row) ?? facts.modelUnserved?.(row);
     const off = blocked ? ({ drop: "provider_unavailable", detail: blocked } as const) : undefined;
     const ignored = facts.ignored?.(row) ? ({ drop: "model_ignored" } as const) : undefined;
     const kept: KindDrop | undefined = off ?? ignored ?? (verdict.routable ? undefined : { drop: verdict.drop });

@@ -134,6 +134,17 @@ export function copilotModelServed(modelId: string, served: ReadonlySet<string> 
   return served === undefined || served.has(modelId.trim());
 }
 
+/**
+ * Whether the connected accounts serve a provider's model: GitHub Copilot's from its accounts' stored answers (served,
+ * or nothing known yet); every other provider's, yes. The one question a chat model, a kind's row and a pin all ask.
+ */
+export function accountsServeModel(store: AuthProfileStore | undefined, provider: string, modelId: string): boolean {
+  if (normalizeProviderIdForAuth(provider) !== GITHUB_COPILOT_PROVIDER_ID) {
+    return true;
+  }
+  return copilotModelServed(modelId, copilotServedModels(store));
+}
+
 function nameOf(id: string): string {
   return curatedRowsForProvider(GITHUB_COPILOT_PROVIDER_ID).find((row) => row.id === id)?.name ?? id;
 }

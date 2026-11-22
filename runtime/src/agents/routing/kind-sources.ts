@@ -3,6 +3,7 @@ import type { RoutingKind } from "../../canon/routing-kinds.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { needsOkAccountOf, type ProviderRoutability, providerRoutability } from "../auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
+import { accountsServeModel } from "../providers/github-copilot-models.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { noteNeedsOk } from "./consent-held.js";
 import { isTurnedOff, type KindRow, type ListedKind, type KindStoredLists } from "./kind-resolver.js";
@@ -89,6 +90,8 @@ export type KindAccountFacts = {
   /** The account the operator's OK would allow for the kind, for a row held for it. */
   needsOkAccount: (row: Pick<KindRow, "provider">) => string | undefined;
   noteNeedsOk: (row: Pick<KindRow, "key">) => void;
+  /** Why the row's account does not serve its model (GitHub Copilot's plan), or undefined when it does. */
+  modelUnserved?: (row: Pick<KindRow, "key" | "provider">) => string | undefined;
   /** Whether the credential store could be read: unreadable, every answer above reads "kept nothing out". */
   storeReadable: () => boolean;
 };
@@ -143,6 +146,13 @@ export function kindAccountFacts(params: {
     accountReason: (row) => {
       const answer = verdictOf(row.provider);
       return answer && !answer.routable ? answer.reason : undefined;
+    },
+    // A model the account's plan does not serve (GitHub Copilot) is passed over, so a kind's default never lands on it.
+    modelUnserved: (row) => {
+      const model = splitKindKey(row.key)?.model;
+      return model && !accountsServeModel(readStore(), row.provider, model)
+        ? "the account's plan does not serve this model"
+        : undefined;
     },
     // Asked only of a kept-out row, whose answer was read: anything else is read as an account that can bill.
     accountCanBill: (row) => {
